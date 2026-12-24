@@ -39,6 +39,7 @@ import type { DurableSessionHost } from "../sessions/durable-host";
 import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
 import { PANEL, panelCall, type PanelShow } from "./bridge/panel";
+import { ROUTINES, routinesCall, type RoutinesCall } from "./bridge/routines";
 import { SETTINGS, settingsCall } from "./bridge/settings";
 import type { SessionWatches } from "../sessions/session-watches";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
@@ -188,8 +189,8 @@ export interface AgentManagerOptions {
     /** The site of a page that MOSS or the person keeps closed to web reading (`WebFetch` refuses it too), for a session in `root`. */
     closedSite?(url: string, root: string): string | undefined;
   };
-  /** `Sessions`: one of its calls, done as the person's own (through the one door between their environments). Without it none is offered it. */
-  sessionCalls?(call: SessionsCall, params: Record<string, unknown>): Promise<unknown>;
+  /** `Sessions` and `Routines`: one of their calls, done as the person's own (through the one door between their environments). Without it neither is offered. */
+  sessionCalls?(call: SessionsCall | RoutinesCall, params: Record<string, unknown>): Promise<unknown>;
   /** `Sessions` starting one: the person's own `agent.start`, for that session (`by`), without its first message. */
   sessionStart?(params: SessionStart, by: StartedFor): Promise<{ session: string }>;
   /** The sessions agents propose to the person (`sessions/proposals.ts`). */
@@ -199,7 +200,9 @@ export interface AgentManagerOptions {
   /** `Sessions`, watch: once those the engine keeps them with are up (`sessions/session-watches.ts`). */
   sessionWatches?(): Pick<SessionWatches, "watch" | "unwatch"> | undefined;
   /** `Settings`: the default bot's own tools for them, for this session and what started its turn. Without it none is offered it. */
-  settings?(session: string, turn: { origin(): TurnOrigin; started?: TurnInput }): readonly CoreToolDef[];
+  settings?(session: string, turn: SessionTurn): readonly CoreToolDef[];
+  /** Asks the person on a card of this session's, which says who wanted it where their own message didn't: `Routines` makes and changes none without. */
+  confirm?(session: string, turn: SessionTurn, title: string, rows: Record<string, string>, signal?: AbortSignal): Promise<boolean>;
   terminals?: {
     tabs: Pick<TerminalTabs, "list" | "read">; folder(treePath: string): Promise<string | undefined>;
     /** The tabs an agent opens itself (`computers/agent-terminals.ts`), and a folder of this disk as the tree names it. */
@@ -377,6 +380,9 @@ type ListingStart = Pick<Entry, "backend" | "root" | "computer" | "sandboxHeld">
 
 /** What a session's context is counted by, of one that runs or was stopped. */
 type AtRest = Pick<Entry, "id" | "backend" | "daemon" | "bot" | "model" | "said" | "peer">;
+
+/** The turn a session is in: who started it, and with what. */
+export interface SessionTurn { origin(): TurnOrigin; started?: TurnInput }
 
 interface Entry {
   /** What started its turn. */
@@ -3316,10 +3322,15 @@ export class AgentManager {
               mayRemove: async (paths) => (await judged({ served: `mcp__moss__${WORKSPACE.name}`, input: { remove: [...paths] }, removesWorktrees: paths }))
                 ?? { allowed: false, message: "Nothing was removed: this environment has no approvals to judge it." },
             })
+            : c.tool === ROUTINES.name
+            ? await routinesCall(c.input, {
+              readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", backend: e.backend.id, root: this.#o.host.get(e.id)?.root ?? `home/${e.computer}`,
+              ask: (call, params) => this.#o.sessionCalls!(call, params), confirm: (title, rows) => this.#o.confirm!(e.id, this.#turnOf(e), title, rows, signal),
+            })
             : c.tool === SETTINGS.name
             ? await settingsCall(c.input, {
               readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ...(signal ? { signal } : {}),
-              tools: this.#o.settings!(e.id, { origin: () => e.driver.currentOrigin() ?? "agent", ...(e.began === undefined ? {} : { started: e.began }) }),
+              tools: this.#o.settings!(e.id, this.#turnOf(e)),
             })
             : c.tool === PANEL.name
             ? await panelCall(c.input, {
@@ -3410,9 +3421,11 @@ export class AgentManager {
 
   /** The tools for the window beside the conversation and for the person's list of sessions, each loaded when it is needed: for one of the person's coding sessions, here, with its
    *  folder. (A bot has no such window.) */
+  #turnOf(e: Entry): SessionTurn { return { origin: () => e.driver.currentOrigin() ?? "agent", ...(e.began === undefined ? {} : { started: e.began }) }; }
+
   #windowTools(e: Entry): readonly BridgeToolDef[] {
     if (e.bot !== undefined || e.peer !== undefined || e.chat === true || projectLead(this.#o.host.get(e.id))) return [];
-    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE]), ...(this.#o.settings === undefined ? [] : [SETTINGS])];
+    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE]), ...(this.#o.settings === undefined ? [] : [SETTINGS]), ...(this.#o.sessionCalls === undefined || this.#o.confirm === undefined ? [] : [ROUTINES])];
   }
 
   /** What the bridge offers a session now: its own tools, the plugins' tools in its scope as they are this moment, and

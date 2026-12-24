@@ -1,7 +1,8 @@
 // The person's coding routines on every environment (protocol code-routines.ts): what MOSS Code's Routines page lists and what is done there.
 //
 // * **The engine is the bots' own** (`routines/engine.ts`), a second one over files of another kind: `<home>/settings/code-routines/code/<name>.md`,
-//   inside the settings folder, which no bot and no agent writes. Only these calls, the person's own, make a file there; one with a raised level
+//   inside the settings folder, which no bot and no agent writes. Only these calls make a file there: the person's own, and a coding
+//   session's agent's once the person said yes on its card (`agents/bridge/routines.ts`); one with a raised level
 //   or any trigger but a schedule isn't loaded.
 // * **It runs where its folder is.** This is that environment's part: the person's calls from another one come here by the one door
 //   (links/one-door.ts), which also keeps what each environment last listed.

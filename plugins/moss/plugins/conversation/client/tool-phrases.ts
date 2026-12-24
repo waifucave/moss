@@ -44,6 +44,10 @@ const BY_WORD: Record<string, Record<string, Phrase>> = (() => {
       watch: p("watched", "watching", "watch", "a pull request", "# pull requests"), unwatch: p("stopped watching", "ending the watch on", "stop watching", "a pull request", "# pull requests"),
       worktrees: p("checked", "checking", "check", "the worktrees", "the worktrees # times"), remove_worktrees: p("cleaned up", "cleaning up", "clean up", "worktrees", "worktrees # times"),
     },
+    Routines: {
+      list: p("checked", "checking", "check", "your routines", "your routines # times"), read: p("read", "reading", "read", "a routine", "# routines"), create: p("made", "making", "make", "a routine", "# routines"),
+      change: p("changed", "changing", "change", "a routine", "# routines"), pause: p("paused", "pausing", "pause", "a routine", "# routines"),
+    },
     Settings: { search: look("a setting", "# settings"), get: look("a setting", "# settings"), set: p("changed", "changing", "change", "a setting", "# settings") },
   };
 })();

@@ -227,6 +227,8 @@ import { createHash as createDeviceHash } from "node:crypto";
 import { startKeySync, type DeviceLinks } from "./links/node";
 import { OneDoor } from "./links/one-door";
 import { SESSIONS_CALLS } from "./agents/bridge/sessions";
+import { ROUTINES_CALLS } from "./agents/bridge/routines";
+import type { SessionTurn } from "./agents/manager";
 import { dangerousUrlMatch, SHIPPED_DANGEROUS_DOMAINS } from "./agent/dangerous-domains";
 import { readJsonFile, writeJsonFile } from "./devices/json-file";
 import { lateKeyOrigins, notifyingSecretStore, type KeySync } from "./sync/keys";
@@ -321,7 +323,7 @@ import { APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_
 import { SecretPrompts } from "./settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
-import { managesSettings, settingsTools, type SettingsTools } from "./settings-list/bot-tools";
+import { confirmChange, managesSettings, settingsTools, type SettingsTools } from "./settings-list/bot-tools";
 import { readRuleMethods, readRules, setReadRule } from "./settings-list/reads";
 import { ProjectTexts, projectTextMethods } from "./agents/moss-code/project-texts";
 import { BRANCH_PREFIX, branchPrefixOf } from "./agents/places";
@@ -4351,6 +4353,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const r = SETTINGS_LIST_METHODS.appWindowSettings.result.safeParse(await mossServer!.ask(app, "app.windowSettings", set ? { set } : {}, 10_000).catch(() => undefined));
     return r.success ? r.data.settings : undefined;
   };
+  /** What a coding session's agent reaches of the settings, and its cards for them. */
+  const agentSettings = (session: string, { origin, started }: SessionTurn): SettingsTools | undefined => {
+    const broker = daemonParts?.broker, bots = daemonParts?.bots;
+    return broker === undefined ? undefined : {
+      session, home: mossHome, origin, ...(started === undefined ? {} : { started: () => started }), granted: () => true, routines: () => undefined,
+      nameOf: (kind, id) => {
+        const n = kind === "bot" ? bots?.bots.records?.get(id)?.name : kind === "plugin" ? partsRegistry?.registry.get(id)?.name : bots?.host.get(id)?.title;
+        return typeof n === "string" ? n.trim() || undefined : n?.en;
+      },
+      list: settingsListWire.list, changed: listChanged, window: windowSettings, step: async () => ({ ok: false }), dispatch: async () => { throw new Error("not from here"); },
+      request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
+    };
+  };
   const listChanged = (what: "reads" | "secrets" | "mutes" | "neighbours") => {
     const computer = daemonParts?.node?.registry.self().name;
     // A relay or a point's filler may also be an entry of the list.
@@ -7161,24 +7176,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // An agent's `Sessions`: the calls the person's window makes, carried to the environment that keeps the session.
           sessionCalls: async (method, params) => {
             const caller = { kind: "user", client: "app" } as const, run = personMethods(mossLaneHandlers)(method);
-            if (!SESSIONS_CALLS.includes(method) || run === undefined) throw new Error("This environment isn't ready yet. Try again in a moment.");
+            if (!([...SESSIONS_CALLS, ...ROUTINES_CALLS] as string[]).includes(method) || run === undefined) throw new Error("This environment isn't ready yet. Try again in a moment.");
             return oneDoor.through(method, params, caller, () => run(params, { caller }));
           },
           sessionStart: ({ title, ...params }, by) => agentCalls["agent.start"]!(params, { caller: { kind: "user", client: "app" }, by, named: title === undefined ? {} : { title } }) as Promise<{ session: string }>,
           proposals: () => proposals,
           // Its `Settings`: the default bot's own tools for them, with its cards; the levels, the secrets and `SettingsAction` stay the person's.
-          settings: (session, { origin, started }) => {
-            const broker = daemonParts?.broker, bots = daemonParts?.bots;
-            return broker === undefined ? [] : settingsTools({
-              session, home: mossHome, origin, ...(started === undefined ? {} : { started: () => started }), granted: () => true, routines: () => undefined,
-              nameOf: (kind, id) => {
-                const n = kind === "bot" ? bots?.bots.records?.get(id)?.name : kind === "plugin" ? partsRegistry?.registry.get(id)?.name : bots?.host.get(id)?.title;
-                return typeof n === "string" ? n.trim() || undefined : n?.en;
-              },
-              list: settingsListWire.list, changed: listChanged, window: windowSettings, step: async () => ({ ok: false }), dispatch: async () => { throw new Error("not from here"); },
-              request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
-            });
-          },
+          settings: (session, turn) => { const deps = agentSettings(session, turn); return deps === undefined ? [] : settingsTools(deps); },
+          confirm: async (session, turn, title, rows, signal) => { const deps = agentSettings(session, turn); return deps !== undefined && await confirmChange(deps, title, rows, signal); },
           // MOSS's list, the project's and the person's additions to it, and the web plugin's own setting: what its WebFetch never reads.
           closedSite: (url, root) => {
             let more: unknown;

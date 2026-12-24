@@ -1,4 +1,5 @@
-// The Routines page's calls (protocol code-routines.ts), the person's own from the app: no bot, plugin, agent or phone makes or changes one.
+// The Routines page's calls (protocol code-routines.ts), the person's own from the app: no bot, plugin or phone makes or changes one, and a coding session's
+// agent only with the person's yes on its card (`agents/bridge/routines.ts`).
 // They come with the agents and go with them: until they are up a call is told to try again.
 import { AGENTS_METHODS, ERR } from "@waifucave/moss-protocol";
 import { handler, MethodError, requireUser, type MethodHandler } from "../bots/rpc";
