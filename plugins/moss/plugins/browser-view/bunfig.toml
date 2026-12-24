@@ -1,4 +1,5 @@
 [test]
 # First a throwaway home for every test, and the real home's app folders guarded (packages/core/test/throwaway-home.ts):
-# a preload, so the plugin's own files import nothing outside its folder.
-preload = ["../../../../packages/core/test/throwaway-home.ts", "./test/setup.ts"]
+# a preload, so the plugin's own files import nothing outside its folder. Last, so are the app's rule on which of the panel's
+# browser calls need a press (apps/desktop/test/press-rule.ts), which the tests' stand-in browser holds to.
+preload = ["../../../../packages/core/test/throwaway-home.ts", "./test/setup.ts", "../../../../apps/desktop/test/press-rule.ts"]

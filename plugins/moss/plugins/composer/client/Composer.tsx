@@ -716,8 +716,11 @@ export function Composer(props: ComposerProps) {
         {attachments.length > 0 && (
           <ul className="cl-composer__attachments">
             {attachments.map((a) => (
-              <li key={a.id} className="cl-composer__attachment" data-kind={a.kind === "image" && safeAsset(a.previewUrl) ? "image" : "file"} title={a.path ?? a.name}>
-                {a.kind === "image" && safeAsset(a.previewUrl) ? <img className="cl-composer__thumb" src={safeAsset(a.previewUrl)} alt={a.name} /> : <><IconFile /><span className="cl-composer__attachment-name">{a.name}</span></>}
+              <li key={a.id} className="cl-composer__attachment" data-kind={a.place !== undefined ? "part" : a.kind === "image" && safeAsset(a.previewUrl) ? "image" : "file"} title={a.place !== undefined ? `${a.name}, ${a.place}` : a.path ?? a.name}>
+                {a.place !== undefined ? <>
+                  {safeAsset(a.previewUrl) ? <img className="cl-composer__part" src={safeAsset(a.previewUrl)} alt="" /> : <IconFile />}
+                  <span className="cl-composer__part-words"><span className="cl-composer__attachment-name">{a.name}</span><span className="cl-composer__part-place">{a.place}</span></span>
+                </> : a.kind === "image" && safeAsset(a.previewUrl) ? <img className="cl-composer__thumb" src={safeAsset(a.previewUrl)} alt={a.name} /> : <><IconFile /><span className="cl-composer__attachment-name">{a.name}</span></>}
                 {onRemoveAttachment && (
                   <button type="button" className="cl-composer__remove" aria-label={S.remove(a.name)} onClick={() => onRemoveAttachment(a.id)}>
                     <IconCross />
