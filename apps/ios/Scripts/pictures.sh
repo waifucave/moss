@@ -261,6 +261,7 @@ for AP in light dark; do
   shoot $AP code $CODE floating-middle -screen session -scenario visualReply -open c2 -scrollTo v3
   shoot $AP code $CODE floating-environments -screen environments -scenario tabBarMany
   shoot $AP moss $MOSS chat-files -screen conversation -scenario replyFiles -open alpha -settingsTab files
+  shoot $AP moss $MOSS chat-files-largest -screen conversation -scenario replyFiles -open alpha -settingsTab files -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS chat-keyboard -screen conversation -scenario quiet -focus
   shoot $AP code $CODE chat-shard -screen settings -settingsTab shard
   shoot $AP code $CODE shard-places -screen settings -settingsTab shard -scrollTo shard-places
@@ -416,6 +417,11 @@ for AP in light dark; do
   shoot $AP moss $MOSS files-kept-largest -screen conversation -scenario keptFiles -open alpha -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS library -screen conversation -scenario keptFiles -open alpha -settingsTab library
   shoot $AP moss $MOSS library-largest -screen conversation -scenario keptFiles -open alpha -settingsTab library -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  # More files than a screen holds: they fade under the tab row, and the last one comes free of it.
+  shoot $AP moss $MOSS library-many -screen conversation -scenario keptFiles -open alpha -settingsTab library -libraryMany
+  shoot $AP moss $MOSS library-many-end -screen conversation -scenario keptFiles -open alpha -settingsTab library -libraryMany -scrollTo o.many.30
+  shoot $AP moss $MOSS library-many-largest -screen conversation -scenario keptFiles -open alpha -settingsTab library -libraryMany -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP moss $MOSS library-many-end-largest -screen conversation -scenario keptFiles -open alpha -settingsTab library -libraryMany -scrollTo o.many.30 -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS host-device -screen settings -scenario quiet -settingsTab 'devices|laptop0000000002'
   shoot $AP moss $MOSS host-device-main -screen settings -scenario quiet -settingsTab 'devices|studio0000000001'
   shoot $AP moss $MOSS host-device-phone -screen settings -scenario quiet -settingsTab 'devices|phone00000000003'
@@ -428,6 +434,7 @@ for AP in light dark; do
   done
   shoot $AP moss $MOSS settings-look-glow -screen conversation -open alpha -settingsTab bot-glow
   shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
+  shoot $AP moss $MOSS bot-routines-largest -screen conversation -open alpha -settingsTab routines -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS bot-routine-edit -screen conversation -open alpha -settingsTab routine-edit
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-task -screen home -newBot -newBotTask "Plan our meals for the week and write the shopping list. We don't eat fish."
