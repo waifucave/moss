@@ -77,8 +77,9 @@ export class MessageLedger {
   upTo = 0;
   /** When the person last wrote or reacted: they had seen what stood there. */
   personAt = -1;
-  /** The bot said more here than its greeting. */
+  /** The bot said more here than its greeting; and it sent something with its tool (`sent` on the record), so it knows of its own thread. */
   talked = false;
+  sent = false;
   readonly #marks = new Map<string, Marks>();
   /** The records that came back late, by the id they have had. */
   readonly #late = new Map<string, number>();
@@ -101,7 +102,7 @@ export class MessageLedger {
     if (said !== undefined) {
       if (late) this.#late.set(said.id, r.seq);
       if (said.by === "person") this.personAt = Math.max(this.personAt, said.at);
-      if (said.by === "bot" && r.type === "driver" && r.event["greeting"] !== true) this.talked = true;
+      if (said.by === "bot" && r.type === "driver" && r.event["greeting"] !== true) this[r.event["sent"] === true ? "sent" : "talked"] = true;
       if (said.by === "bot") this.#latest = { id: said.id, seq: r.seq };
       if (said.replyTo !== undefined) this.#threads.set(said.replyTo.thread, [...(this.#threads.get(said.replyTo.thread) ?? []), r.seq]);
     }

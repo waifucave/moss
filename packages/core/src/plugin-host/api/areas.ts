@@ -238,7 +238,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       const host = side().host;
       const v = sessionOfKind(id);
       if (page.opened === true && ctx.process === "ui") await s.whole?.(id);
-      const stands = host.standing(id), opts = { kind: v.kind, sealed: sealedFor(ctx), pictures: true, ...(stands === undefined ? {} : { stands }) };
+      const stands = host.standing?.(id), opts = { kind: v.kind, sealed: sealedFor(ctx), pictures: true, ...(stands === undefined ? {} : { stands }) };
       // What this computer set aside and waits to be copied back is shown after the log's own (`conversationPage`).
       return conversationPage(host, id, { ...(typeof page.before === "number" ? { before: page.before } : {}), limit }, opts, HISTORY_SCAN_STEP);
     },
@@ -252,7 +252,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       if (since !== undefined && !(Number.isInteger(since) && (since as number) >= -1)) throw new ContractError("invalid", "since is an event's seq, or -1 for every event");
       const host = side().host;
       const v = sessionOfKind(id);
-      const stands = host.standing(id), opts = { kind: v.kind, sealed: sealedFor(ctx), pictures: true, ...(stands === undefined ? {} : { stands }) };
+      const stands = host.standing?.(id), opts = { kind: v.kind, sealed: sealedFor(ctx), pictures: true, ...(stands === undefined ? {} : { stands }) };
       const me = asPlugin(ctx);
       // The whole watch, its slot included, for a replay that fails (set once `watch` returns, before any page runs).
       let unsubscribe: Unsubscribe = () => {};

@@ -23,8 +23,8 @@ export function personLine(input: Omit<UserInput, "id"> & { id?: string | undefi
   ].join("\n");
 }
 
-export function reactionWords(x: { message: string; emoji: string | null; text: string }): string {
-  return x.emoji === null ? `They took back their reaction to your message ${x.message}: ${oneLine(x.text, 200)}` : `They reacted ${x.emoji} to message ${x.message}: ${oneLine(x.text, 200)}`;
+export function reactionWords(x: { message: string; emoji: string | null; quoted: string }): string {
+  return x.emoji === null ? `They took back their reaction to your message ${x.message}: ${oneLine(x.quoted, 200)}` : `They reacted ${x.emoji} to message ${x.message}: ${oneLine(x.quoted, 200)}`;
 }
 
 /** The bot was stopped while it wrote a message: what the person saw of it stands in the conversation. */

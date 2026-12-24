@@ -61,7 +61,7 @@ export type UserInput = {
   /** To a bot: the message it answers (`bots/messages/`), with that one's words as they were then, for the bot. */
   replyTo?: { message: string; thread: string; by: "person" | "bot"; at: number; text: string; files?: string[] };
   /** To a bot: what the person reacted to since the bot heard from them last. */
-  reactions?: { message: string; emoji: string | null; text: string }[];
+  reactions?: { message: string; emoji: string | null; quoted: string }[];
   /** To a bot, set as it is handed to its driver and never recorded: its id. */
   id?: string;
   /** Set when another computer relayed it (`peer.session.send`): the relaying computer's device, and whether the
@@ -87,8 +87,9 @@ type DeliveredBody =
   | { from: "bot"; bot: string; session: string; text: string; depth?: number }
   | { from: "agent"; agent: string; text: string; depth?: number }
   /** The person's reaction to the bot's latest message, a few seconds after it (`DurableSessionHost.react`): their word in the chat, like a short message, so
-   *  the turn it starts is theirs. `emoji: null`: taken back. `text`: how the message it is on begins. */
-  | { from: "reaction"; message: string; emoji: string | null; text: string; at: number; device: string }
+   *  the turn it starts is theirs. `emoji: null`: taken back. `quoted`: how the message it is on begins, never
+   *  the person's words. */
+  | { from: "reaction"; message: string; emoji: string | null; quoted: string; at: number; device: string }
   /** Another session's `SendMessage` to a session the person started (spec revision 20, §9.5, lane CM), from any session, a
    *  bot's too: the sending session is recorded (`session_message`); its turn is never the person's. */
   | { from: "session"; session: string; text: string; depth?: number }

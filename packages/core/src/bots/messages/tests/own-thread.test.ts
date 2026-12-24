@@ -1,5 +1,7 @@
 // A bot in a thread of its own (spec §6.4): what it writes stays with it, and the person reads what it sends.
 import { afterAll, describe, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import { REACTION_SETTLES_MS } from "../../../sessions/durable-host";
 import { removeTemps } from "../../tests/fixtures";
 import { NEW_WAY } from "../lines";
@@ -114,6 +116,25 @@ describe("a bot's own thread", () => {
     await t.close();
   });
 
+  test("a call that arrives in one piece is let go bubble by bubble all the same", async () => {
+    const t = await talk({ follow: true });
+    await t.tell("what should I cook?");
+    await until("the bot to have it", () => t.model.seen.length === 1);
+    const input = { text: "Soup it is.\n\nWith bread.\n\nShall I write the list?" };
+    const call = t.model.begins("MessagePerson", JSON.stringify(input), 100_000);
+    let there = false;
+    const sending = t.model.call("MessagePerson", input, call).then(() => { there = true; });
+    await until("the first bubble", () => t.live.some((e) => e.type === "reply_bubble"));
+    expect(t.live.filter((e) => e.type === "reply_bubble")).toHaveLength(1);
+    for (let i = 0; i < 40 && !there; i++) { t.clock.advance(200); await new Promise((r) => setTimeout(r, 2)); }
+    await sending;
+    expect(t.live.filter((e) => e.type === "reply_bubble")).toHaveLength(2);
+    expect(said(t)).toEqual(["person: what should I cook?", `bot: ${input.text}`]);
+    t.model.ends();
+    await t.turnOver(1);
+    await t.close();
+  });
+
   test("a message that was begun and refused leaves nothing, and the next one starts afresh", async () => {
     const t = await talk({ follow: true });
     await t.tell("hello");
@@ -163,8 +184,14 @@ describe("a bot's own thread", () => {
     expect(JSON.stringify(next.model.options.systemPrompt)).toContain("MessagePerson");
     await exchange(next, "fine", "Good.");
     expect(next.model.seen[1]).not.toContain(NEW_WAY);
+    // Nor on another environment, which has the conversation and nothing of the runtime's own.
+    rmSync(join(next.home, "sessions-runtime"), { recursive: true, force: true });
     expect(said(next)).toEqual(["person: hello", "bot: Hello yourself.", "person: and now?", "bot: Now I write to you.", "person: fine", "bot: Good."]);
     await next.close();
+    const moved = await talk({ home: t.home, clock: t.clock });
+    await exchange(moved, "still there?", "Yes.");
+    expect(moved.model.seen[0]).not.toContain(NEW_WAY);
+    await moved.close();
   });
 
   test("a report comes into the bot's thread, which decides whether it is worth a message", async () => {
@@ -240,6 +267,9 @@ describe("reactions, corrections and taking back", () => {
     t.model.ends();
     await t.turnOver(2);
     expect(t.page().find((e) => e["message"] === ask)!["reactions"]).toEqual({ person: like });
+    // The turn it began shows no input of its own: the reaction was there already.
+    const at = t.page().findIndex((e) => e.type === "message_reaction");
+    expect(t.page().slice(at).map((e) => e.type)).toEqual(["message_reaction", "turn_started", "assistant_message", "turn_completed"]);
     await t.close();
   });
 

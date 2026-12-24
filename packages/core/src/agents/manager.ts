@@ -3913,7 +3913,7 @@ export async function promptOf(input: TurnInput, titleOf?: (session: string) => 
       return { text: input.app === undefined ? `Message from the plugin ${input.pluginId}:\n\n${input.text}` : `Message from a page the plugin ${input.pluginId} drew:\n\n${PAGE_MESSAGE_FRAME}\n${input.text}` };
     case "reaction":
       // (A bot's conversation alone has reactions.)
-      return { text: `The user reacted ${input.emoji ?? "with nothing"} to: ${input.text}` };
+      return { text: `The user reacted ${input.emoji ?? "with nothing"} to: ${input.quoted}` };
     case "note":
     case "notice":
       return { text: `[${input.label}] ${input.text}` };

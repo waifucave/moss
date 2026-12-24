@@ -4357,7 +4357,7 @@ export class DurableSessionHost implements SessionHost {
     if (files.length === 0) return false;
     const s = this.#sessions.get(id);
     if (s === undefined) return false;
-    const event: { type: string; [key: string]: unknown } = { type: "reply_files", threadId: id, files: structuredClone(files), ...(caption === undefined || caption === "" ? {} : { caption }), ...(sent?.of === undefined ? {} : { of: sent.of }) };
+    const event: { type: string; [key: string]: unknown } = { type: "reply_files", threadId: id, files: structuredClone(files), ...(caption === undefined || caption === "" ? {} : { caption }), ...(sent === undefined ? {} : { sent: true }), ...(sent?.of === undefined ? {} : { of: sent.of }) };
     const reply = sent?.replyTo === undefined || s.meta.kind !== "bot" ? undefined : this.#replyTo(s, sent.replyTo);
     if (reply !== undefined) event["replyTo"] = { message: reply.message, thread: reply.thread };
     if (s.replyPending !== undefined) {
@@ -4400,8 +4400,8 @@ export class DurableSessionHost implements SessionHost {
   latestMessage(id: string): BotMessage | undefined { const s = this.#botTalk(id), latest = this.#ledger(s).latest; return latest === undefined ? undefined : this.#messageAt(s, latest); }
   /** When the person last wrote or reacted in a bot's conversation; -1: never. */
   personAt(id: string): number { return this.#ledger(this.#botTalk(id)).personAt; }
-  /** Whether the bot has said more there than its greeting. */
-  talked(id: string): boolean { return this.#ledger(this.#botTalk(id)).talked; }
+  /** Whether all the bot said there was shown as it wrote it (its greeting aside), and nothing sent with its tool. */
+  wayBefore(id: string): boolean { const { talked, sent } = this.#ledger(this.#botTalk(id)); return talked && !sent; }
   /** How each message of a session stands now, for the events its readers get (`ProjectOptions.stands`); undefined for a session that isn't a bot's. */
   standing(id: string): ((m: BotMessage) => BotMessage) | undefined {
     const s = this.#sessions.get(id);
@@ -4437,7 +4437,7 @@ export class DurableSessionHost implements SessionHost {
     if (s.meta.kind !== "bot") return input;
     const reply = answers === undefined ? undefined : this.#replyTo(s, answers);
     if (answers !== undefined && reply === undefined) this.#warn(`session ${s.meta.id}: a message answers one that isn't in the conversation; it goes on as a message of its own`);
-    const reactions = this.#ledger(s).untold().slice(-20).map((x) => ({ message: x.message, emoji: x.emoji, text: this.#beginningOf(s, x.message) }));
+    const reactions = this.#ledger(s).untold().slice(-20).map((x) => ({ message: x.message, emoji: x.emoji, quoted: this.#beginningOf(s, x.message) }));
     this.#unreact(s);
     return {
       ...input,
@@ -4466,7 +4466,7 @@ export class DurableSessionHost implements SessionHost {
     const text = s.reply?.logged(m.text) ?? m.text;
     running!.times?.answered();
     const record = this.#record(s, { type: "driver", event: {
-      type: "assistant_message", threadId: "main", text, ...(files === undefined || files.length === 0 ? {} : { files }),
+      type: "assistant_message", threadId: "main", text, sent: true, ...(files === undefined || files.length === 0 ? {} : { files }),
       ...(reply === undefined ? {} : { replyTo: { message: reply.message, thread: reply.thread } }),
     } }, true);
     return { message: messageOf(record)!, ...(m.replyTo !== undefined && reply === undefined ? { noSuch: true as const } : {}) };
@@ -4535,7 +4535,7 @@ export class DurableSessionHost implements SessionHost {
       for (const x of this.#ledger(s).untold()) {
         // Idle, only what is on its latest message starts a turn, and never one that was only taken back.
         if (s.running === undefined && (!x.latest || x.emoji === null)) continue;
-        try { this.#accept(s, { from: "reaction", message: x.message, emoji: x.emoji, text: this.#beginningOf(s, x.message), at: x.at, device: device ?? "" }); }
+        try { this.#accept(s, { from: "reaction", message: x.message, emoji: x.emoji, quoted: this.#beginningOf(s, x.message), at: x.at, device: device ?? "" }); }
         catch (err) { this.#warn(`session ${s.meta.id}: a reaction wasn't given to the bot: ${errorText(err)}`); }
       }
     }, REACTION_SETTLES_MS);

@@ -690,6 +690,8 @@ const LIVE_FOLDER_FILE_TOOLS: ReadonlySet<string> = new Set(["Read", "Write", "E
 const PROMPT_HOLD_TIMEOUT_S = Math.floor(2_147_483_647 / 1000);
 /** The most times one host turn goes on after a core tool ended the runtime's turn (`CoreToolResult.endTurn`). */
 export const MAX_CONTINUATIONS = 4;
+/** The runtime ends the turn at a hook's word, as MOSS asked for a message that is the last thing (`ends_turn`): the person is told nothing of it. */
+const ENDS_WITH_MESSAGE = "The turn ends with the message.";
 const SANDBOX_CHANGED = "MOSS continues this turn under a changed sandbox.";
 /** The most times one host turn tells the bot of files it named that were not shown. */
 const MAX_FILE_NOTES = 3;
@@ -1041,7 +1043,7 @@ export class BotSessionDriver implements SessionDriver {
   /** What the bot writes is its own thread now, and it messages the person with a tool (`BotDriverDeps.messages`): as the runtime was opened. */
   #ownThread = false;
   /** The message being written now, by its call: followed until it is sent or refused. One at a time: another one of the same round comes whole. */
-  #draft: { call: string; index: number; words: WordsOfCall } | undefined;
+  #draft: { call: string; index: number; words: WordsOfCall; begun?: boolean } | undefined;
   /** What was sent to the person in this host turn, and the call its turn ends with. */
   #sent: string[] = [];
   #endsWith: string | undefined;
@@ -2082,7 +2084,7 @@ export class BotSessionDriver implements SessionDriver {
     // goes on in a new runtime turn.
     const ends = this.#endsWith !== undefined && this.#endsWith === (input.tool_use_id ?? toolUseId);
     if (ends) this.#endsWith = undefined;
-    const stop = this.#continueWith !== undefined ? { continue: false, stopReason: SANDBOX_CHANGED } : ends ? { continue: false, stopReason: "The turn ends with the message." } : {};
+    const stop = this.#continueWith !== undefined ? { continue: false, stopReason: SANDBOX_CHANGED } : ends ? { continue: false, stopReason: ENDS_WITH_MESSAGE } : {};
     // A command that ran here, failed, and names another computer's path: told where that path is, beside its result.
     const failedHere = !remote && name === "Bash" && typeof input.tool_response === "string" && bashFailed(input.tool_response);
     // And a command that ran in the sandbox and failed for want of a network: the one line saying it can be asked to run outside.
@@ -2655,7 +2657,11 @@ export class BotSessionDriver implements SessionDriver {
     } else if (f?.type === "content_block_start" && f.content_block?.type === "tool_use" && f.content_block.name === MESSAGE_TOOL && typeof f.content_block.id === "string") {
       if (this.#draft === undefined && !this.#hooks.rewritesReplies()) this.#draft = { call: f.content_block.id, index: f.index ?? 0, words: new WordsOfCall() };
     } else if (f?.type === "content_block_delta" && f.delta?.type === "input_json_delta" && typeof f.delta.partial_json === "string" && this.#draft?.index === (f.index ?? 0)) {
-      const words = this.#draft.words.push(f.delta.partial_json), shown = words === "" ? "" : this.#writing.next(words);
+      const { words: reads, begun } = this.#draft, words = reads.push(f.delta.partial_json);
+      this.#draft.begun = true;
+      // A provider that gives a call in one piece: the message comes whole, and the host lets its bubbles go at a person's pace (`say`).
+      if (begun !== true && reads.whole) { this.#draft = undefined; return; }
+      const shown = words === "" ? "" : this.#writing.next(words);
       if (shown !== "" && !t.interrupted) t.ctl.record({ type: "assistant_delta", threadId: "main", delta: shown });
     }
   }
@@ -2677,6 +2683,7 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#ownThread) {
       // Its own words stay with it, and what these tools did is in the conversation itself.
       if (event.type === "assistant_delta" || event.type === "assistant_message") { t.ctl.alive?.(); return; }
+      if (event.type === "hook_notice" && event["stopsTurn"] === true && String(event["text"]).endsWith(ENDS_WITH_MESSAGE)) return;
       const call = typeof event["callId"] === "string" ? event["callId"] : undefined;
       if (event.type === "tool_call" && call !== undefined && TALKING_TOOLS.has(String(event["name"]))) { this.#talking.add(call); t.ctl.alive?.(); return; }
       if (event.type === "tool_result" && call !== undefined && this.#talking.delete(call)) { if (this.#draft?.call === call) this.#dropDraft(); return; }
@@ -3213,7 +3220,7 @@ export class BotSessionDriver implements SessionDriver {
       ...(earlier === undefined ? [] : [earlier]),
       ...(kept === undefined ? [] : [kept.text]),
     ];
-    const own = this.#ownThread, before = own && this.#readState().ownThread !== true && this.#d.messages!.talked(this.#ctx.sessionId);
+    const own = this.#ownThread, before = own && this.#readState().ownThread !== true && this.#d.messages!.wayBefore(this.#ctx.sessionId);
     if (before) lead.push(NEW_WAY);
     this.#sent = [];
     this.#endsWith = undefined;

@@ -9,6 +9,9 @@ export class WordsOfCall {
   #key = "";
   #afterColon = false;
 
+  /** The message's text is written to its end. */
+  whole = false;
+
   /** More of the call's JSON: what the message's text gains by it. */
   push(json: string): string {
     this.#raw += json;
@@ -23,7 +26,7 @@ export class WordsOfCall {
         else if (this.#depth === 1 && c === ",") this.#afterColon = false;
         continue;
       }
-      if (c === "\"") { this.#in = undefined; continue; }
+      if (c === "\"") { if (this.#in === "text") this.whole = true; this.#in = undefined; continue; }
       let said = c;
       if (c === "\\") {
         // An escape that isn't whole yet waits for the rest, and so does the first half of a pair.

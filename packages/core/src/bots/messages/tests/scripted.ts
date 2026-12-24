@@ -1,6 +1,7 @@
 // A bot side on the real bot driver over a runtime the test plays: what the model is given, what it writes and calls, frame by frame. No runtime is started
 // and no model asked.
 import { botDriverFactory, type BotDriverDeps } from "../../../runtime-sdk/turn-loop/driver";
+import { TOOL_USE_ID_META } from "../../../runtime-sdk/turn-loop/servers";
 import { catalogPointDecl } from "../../../../../plugin-sdk/src/catalogs/index";
 import { FakeClock } from "../../../contracts/fakes/clock";
 import { FakePluginRegistry } from "../../../contracts/fakes/plugin-registry";
@@ -86,7 +87,7 @@ export class Model {
   async call(name: string, input: Record<string, unknown>, id = `call_${++this.#calls}`): Promise<{ text: string; isError: boolean; ends: boolean }> {
     this.frame({ type: "assistant", message: { id: crypto.randomUUID(), role: "assistant", model: "m", content: [{ type: "tool_use", id, name, input }], stop_reason: "tool_use", usage: { input_tokens: 1, output_tokens: 1 } } });
     const server = this.options.mcpServers?.["moss_core"] as { instance: { callTool(n: string, a: unknown, x?: unknown): Promise<{ content: { text: string }[]; isError: boolean }> } };
-    const r = await server.instance.callTool(name, input, { _meta: { "clover/toolUseId": id } });
+    const r = await server.instance.callTool(name, input, { _meta: { [TOOL_USE_ID_META]: id } });
     const text = r.content[0]!.text;
     let ends = false;
     for (const m of this.options.hooks?.["PostToolUse"] ?? []) for (const h of m.hooks) {

@@ -45,6 +45,8 @@ describeWithEmbeddedRuntime("a bot's own thread on the embedded runtime", (spawn
       expect(events.filter((e) => e.type === "tool_call").map((e) => e["name"])).toEqual(["SearchConversation"]);
       expect(String(events.find((e) => e.type === "tool_result")!["content"] ?? JSON.stringify(events.find((e) => e.type === "tool_result")))).toContain("Peonies it is.");
       expect(events.findLast((e) => e.type === "turn_completed")).toMatchObject({ stopReason: "end_turn" });
+      // The person sees nothing of how the turn ended.
+      expect(events.slice(events.findIndex((e) => e["text"] === "That is all.")).map((e) => e.type)).toEqual(["assistant_message", "turn_completed"]);
       // The conversation goes on after a turn that ended with its message.
       await turn(2, "and?");
       expect(projectRecords(side.host.history(id), { kind: "bot", sealed: true }).findLast((e) => e.type === "turn_completed")).toMatchObject({ stopReason: "end_turn" });

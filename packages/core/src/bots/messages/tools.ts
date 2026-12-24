@@ -28,8 +28,8 @@ export interface PersonMessages {
   change(session: string, message: string, text: string | null): BotMessage;
   react(session: string, message: string, emoji: string | null): void;
   message(session: string, id: string): BotMessage | undefined;
-  /** The bot has said more than its greeting. */
-  talked(session: string): boolean;
+  /** Everything the bot said there so far was shown as it wrote it, and nothing sent with a tool. */
+  wayBefore(session: string): boolean;
   latest(session: string): BotMessage | undefined;
   meanwhile(session: string): { messages: BotMessage[]; reactions: Untold[] };
   log(session: string): MessageLog;
@@ -74,7 +74,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
     const { messages: wrote, reactions } = messages.meanwhile(session);
     return [
       ...(wrote.length === 0 ? [] : ["The person wrote meanwhile (it reaches you as your next message too, so answer it once):", ...wrote.map((m) => messageLine(m, { most: 2_000 }))]),
-      ...reactions.map((r) => `${reactionWords({ ...r, text: messages.message(session, r.message)?.text ?? "" })}.`),
+      ...reactions.map((r) => `${reactionWords({ ...r, quoted: messages.message(session, r.message)?.text ?? "" })}.`),
     ];
   };
   /** The files blocks a bot wrote in its text all the same: it knows them from before. */

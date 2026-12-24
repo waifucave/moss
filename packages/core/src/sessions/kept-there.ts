@@ -46,6 +46,8 @@ export interface KeptThereOptions {
   ask?(computer: string, call: ThereCall, params: Record<string, unknown>): Promise<unknown>;
   /** The person's message, taken to the environment that runs the session (`BotService.sendUserToSession`). */
   send(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }>;
+  /** The environment that runs a bot's conversation now, by the lease (`BotService.computerFor`). Without it the session's own view says. */
+  botOn?(bot: string): string | undefined;
   /** Waits out the moment in which a session is handed over to the environment that runs it (`SessionMoves.settled`). */
   settled?(id: string): Promise<void>;
   /** The person opened a session (`SessionMoves.opened`). */
@@ -90,7 +92,7 @@ export class KeptThere {
   acts(id: string): string | undefined { return this.asks && this.o.host.get(id)?.kind === "coding" ? this.keeper(id) : undefined; }
 
   /** The other environment that runs the bots now, for a bot's conversation; undefined where it runs here. */
-  botAt(id: string): string | undefined { const v = this.o.host.get(id); return this.asks && v?.kind === "bot" && this.o.host.runsNowHere?.(id) === false ? v.computer : undefined; }
+  botAt(id: string): string | undefined { const v = this.o.host.get(id); return this.asks && v?.kind === "bot" && this.o.host.runsNowHere?.(id) === false ? (v.bot === undefined ? undefined : this.o.botOn?.(v.bot)) ?? v.computer : undefined; }
 
   async settled(id: string): Promise<void> { await this.o.settled?.(id); }
   opened(id: string): void { this.o.opened?.(id); }
