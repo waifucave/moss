@@ -42,7 +42,7 @@ describe("the actions (no bots in MOSS Code's window)", () => {
     for (const [name, fn] of [
       ["New session", h.onNew],
       ["Search", h.onSearch],
-      ["Outputs", h.onOutputs],
+      ["Library", h.onOutputs],
       ["Plugins", h.onPlugins],
       ["More", h.onMore],
     ] as const) {
@@ -69,7 +69,9 @@ describe("the actions (no bots in MOSS Code's window)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     const account = screen.getByRole("button", { name: "Account: Sam" });
     fireEvent.click(account);
-    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.textContent)).toEqual(["Settings", "Usage"]);
+    expect([...document.querySelectorAll("[role=menuitem] .cl-menu__label")].map((e) => e.textContent)).toEqual(["Settings", "Usage"]);
+    // The window's own key stands beside it.
+    expect(["⌘ ,", "Ctrl+,"]).toContain(document.querySelector("[role=menuitem] .cl-menu__end")!.textContent!);
     fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
     expect([h.onOpenSettings.mock.calls.length, document.querySelector("[role=menu]")]).toEqual([2, null]);
     fireEvent.click(account);
@@ -78,12 +80,12 @@ describe("the actions (no bots in MOSS Code's window)", () => {
   });
 
   test("the account's menu: what MOSS has of it, each row with its place; one it isn't given has no row", () => {
-    const links = { onLanguage: mock(() => undefined), onDevices: mock(() => undefined), onKeys: mock(() => undefined), onHelp: mock(() => undefined) };
+    const links = { onLanguage: mock(() => undefined), onDevices: mock(() => undefined), onKeys: mock(() => undefined), onHelp: mock(() => undefined), onApps: mock(() => undefined) };
     setup({ onOpenUsage: () => undefined, accountLinks: links });
     const open = () => fireEvent.click(screen.getByRole("button", { name: "Account: Sam" }));
     open();
-    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.textContent)).toEqual(["Settings", "Usage", "Language", "Help", "Devices", "Keys and sign-ins"]);
-    for (const [name, on] of [["Language", links.onLanguage], ["Help", links.onHelp], ["Devices", links.onDevices], ["Keys and sign-ins", links.onKeys]] as const) {
+    expect([...document.querySelectorAll("[role=menuitem] .cl-menu__label")].map((e) => e.textContent)).toEqual(["Settings", "Usage", "Language", "Help", "Get the apps", "Devices", "Keys and sign-ins"]);
+    for (const [name, on] of [["Language", links.onLanguage], ["Help", links.onHelp], ["Get the apps", links.onApps], ["Devices", links.onDevices], ["Keys and sign-ins", links.onKeys]] as const) {
       if (document.querySelector("[role=menu]") === null) open();
       fireEvent.click(screen.getByRole("menuitem", { name }));
       expect(on).toHaveBeenCalledTimes(1);
@@ -325,4 +327,17 @@ describe("the sidebar across a reload of the window's document (a plugin with it
       delete (proto as { clientHeight?: number }).clientHeight;
     }
   });
+});
+
+test("the session the person talks with has the wave as its mark, and a press on it ends the talk; what asks for them comes first", () => {
+  const onEndTalk = mock(() => undefined);
+  const withTalk = (needsYou: boolean) => PROJECTS.map((p) => ({ ...p, sessions: p.sessions.map((s) => (s.id === "session-panels" ? { ...s, talks: true as const, ...(needsYou ? { needsYou: { cards: 1, questions: 0 } } : { needsYou: undefined }) } : s)) })) as SidebarProject[];
+  const h = setup({ projects: withTalk(false), onEndTalk });
+  expect(screen.getByRole("img", { name: "You are talking with it" })).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "End the talk" }));
+  expect(onEndTalk).toHaveBeenCalledTimes(1);
+  expect(h.onNavigate).not.toHaveBeenCalled();
+  cleanup();
+  setup({ projects: withTalk(true), onEndTalk });
+  expect(screen.queryByRole("img", { name: "You are talking with it" })).toBeNull();
 });

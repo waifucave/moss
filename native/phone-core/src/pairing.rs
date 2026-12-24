@@ -86,6 +86,19 @@ pub fn parse_qr(input: &str) -> Result<Offer, CoreError> {
     Ok(Offer { id, secret: Zeroizing::new(secret), host_key, relay: a[3].as_str().map(str::to_string), direct: strings(&a[4]), lan: strings(&a[5]), expires_at })
 }
 
+/// A statement as the pairing carries it, read as the lists carry theirs. Bytes, floats and the rest are nothing a statement holds.
+fn json_of(v: &Cbor) -> serde_json::Value {
+    use serde_json::Value;
+    match v {
+        Cbor::Text(s) => Value::String(s.clone()),
+        Cbor::Bool(b) => Value::Bool(*b),
+        Cbor::Uint(n) => (*n).into(),
+        Cbor::Array(l) => Value::Array(l.iter().map(json_of).collect()),
+        Cbor::Map(m) => Value::Object(m.iter().map(|(k, x)| (k.clone(), json_of(x))).collect()),
+        _ => Value::Null,
+    }
+}
+
 /// The computer's side as its welcome sent it.
 struct HostSide {
     record: RecordFields,
@@ -260,6 +273,8 @@ struct Agreed {
     transcript: Vec<u8>,
     t: f64,
     group: String,
+    /// The stay in the person's devices this pairing opens for the computer.
+    opened: crate::group::Opened,
     pair_key: Ed25519Key,
     group_key: Ed25519Key,
     /// Counts this pairing as open in its core until it is confirmed, rejected or dropped.
@@ -411,7 +426,14 @@ pub(crate) async fn begin_offer(ep: &iroh::Endpoint, identity: Arc<Identity>, st
         return Err(CoreError::refused("the computer doesn't hold the pairing's secret"));
     }
     // The computer's side is fixed now: reveal the nonce it couldn't see; then both show the words.
-    send_msg(&mut send, &Cbor::Array(vec![Cbor::text("reveal"), Cbor::map(vec![("nonce", Cbor::bytes(*nonce))])])).await?;
+    // The outs about it that it shows, and the ones known here, are what this pairing comes after.
+    let left: Vec<serde_json::Value> = w.get("left").and_then(Cbor::as_array).unwrap_or(&[]).iter().take(crate::belong::MAX_NAMED).map(json_of).collect();
+    let (opened, tell) = crate::group::stay_for(&storage, &host.record.id, w.get("stay").and_then(Cbor::as_f64), &left)?;
+    let mut reveal = vec![("nonce", Cbor::bytes(*nonce))];
+    if tell {
+        reveal.push(("yours", Cbor::int(opened.stay)));
+    }
+    send_msg(&mut send, &Cbor::Array(vec![Cbor::text("reveal"), Cbor::map(reveal)])).await?;
     let transcript = sas::final_transcript(&full, &*nonce);
     let words = sas::sas_words(&offer.secret, &transcript);
     let group = group.to_string();
@@ -428,7 +450,7 @@ pub(crate) async fn begin_offer(ep: &iroh::Endpoint, identity: Arc<Identity>, st
         app,
         storage,
         identity,
-        state: Mutex::new(Some(Agreed { conn, send, peer_msg, offer, host, transcript, t, group, pair_key, group_key, _open: open })),
+        state: Mutex::new(Some(Agreed { conn, send, peer_msg, offer, host, transcript, t, group, opened, pair_key, group_key, _open: open })),
     })
 }
 
@@ -554,6 +576,8 @@ async fn confirm(mut s: Agreed, storage: Arc<dyn SecretStorage>, identity: Arc<I
         paired_at: now_ms() as i64,
     };
     computers::store_pairing(&storage, &computer, items)?;
+    // Not worth losing a whole pairing for: unsaved, it reads as one from before.
+    let _ = crate::group::paired(&storage, &computer.id, s.opened);
     let _ = identity;
     // The computer adds this phone once both confirms crossed, and closes the connection a moment after; closing it
     // here first could drop this phone's confirm before it is read.

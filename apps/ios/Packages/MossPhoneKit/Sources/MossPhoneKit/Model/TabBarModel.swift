@@ -9,10 +9,13 @@ import Observation
 public protocol BarStore: AnyObject {
     func ids(computer: String) -> [String]?
     func save(_ ids: [String], computer: String)
+    /// Whether the person was in a chat last, not in a session: a new one begins there.
+    var chatLast: Bool { get set }
 }
 public final class MemoryBarStore: BarStore {
     public var lists: [String: [String]]
-    public init(_ lists: [String: [String]] = [:]) { self.lists = lists }
+    public var chatLast: Bool
+    public init(_ lists: [String: [String]] = [:], chatLast: Bool = false) { self.lists = lists; self.chatLast = chatLast }
     public func ids(computer: String) -> [String]? { lists[computer] }
     public func save(_ ids: [String], computer: String) { lists[computer] = ids }
 }
@@ -46,6 +49,11 @@ public final class DefaultsBarStore: BarStore {
     }
     public func ids(computer: String) -> [String]? { defaults.stringArray(forKey: key(for: computer)) }
     public func save(_ ids: [String], computer: String) { defaults.set(ids, forKey: key(for: computer)) }
+    /// No environment is named so.
+    public var chatLast: Bool {
+        get { defaults.bool(forKey: key(for: "#chat")) }
+        set { defaults.set(newValue, forKey: key(for: "#chat")) }
+    }
 }
 
 /// One item of the bar: a session, the icon it shows and whether it needs the person.
@@ -55,7 +63,7 @@ public struct BarItem: Identifiable, Hashable, Sendable {
     public var id: String { row.id }
     public var needsYou: Bool { (row.needsYou?.total ?? 0) > 0 }
     /// What VoiceOver says: the session's title and where it runs.
-    public var label: String { "\(row.title ?? "Untitled"), \(row.computer)" }
+    public var label: String { "\(row.title ?? row.untitled), \(row.computer)" }
 }
 
 /// A computer's sessions in the picker.

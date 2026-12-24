@@ -72,7 +72,7 @@ export const CLOUD_CARD_TEXT = {
   },
   "cloud-repair-token-expired": { title: "Pair a cloud environment again", what: "This cloud environment didn't pair before its code expired. Pair it again?", yes: "Pair again", no: "Not now" },
   "cloud-repair-main-changed": { title: "Pair a cloud environment again", what: "The main environment changed before this cloud environment paired. Pair it again from here?", yes: "Pair again", no: "Not now" },
-  "cloud-make-main": { title: "Make it the main environment", what: "Make this cloud environment the main environment? Your bots run there from then on.", yes: "Make it the main", no: "Not now" },
+  "cloud-make-main": { title: "Make it the main environment", what: "Make this cloud environment the main one? Your bots run there from then on.", yes: "Make it the main", no: "Not now" },
 } as const;
 
 const yesNo = (t: { yes: string; no: string }): NonNullable<ApprovalRequest["options"]> => [

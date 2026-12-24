@@ -15,11 +15,20 @@ const SESSIONS_MAX = 500;
 export interface TaskInfo {
   title: string;
   kind: "command" | "agent";
+  /** Of an agent: the call that sent it off, by which the session's view has its row. */
+  call?: string;
   /** Stops it; absent, it can't be stopped by itself. */
   stop?: () => Promise<unknown> | unknown;
   /** A command whose network is its session's own (the sandbox on Linux): what it serves is reached from that session's
    *  commands alone, never from the person's browser. */
   inside?: boolean;
+  /** Work a connector does for the session (`runtime-sdk/turn-loop/connector-tasks.ts`): the engine's to end, not the agent's, so it goes on
+   *  when the agent's process ends. */
+  connector?: true;
+  /** When it began, for one kept over a restart. */
+  startedAt?: number;
+  /** What it says of itself now, on one line. */
+  note?: () => string | undefined;
   /** What it printed so far; absent, a file (`output`) or nothing. */
   read?: () => string | undefined;
 }
@@ -48,7 +57,7 @@ export class SessionTasks {
     const old = tasks.get(id);
     if (old !== undefined && old.endedAt === undefined) return;
     tasks.delete(id);
-    tasks.set(id, { title: "Background command", kind: "command", ...info, id, startedAt: this.now() });
+    tasks.set(id, { title: "Background command", kind: "command", ...info, id, startedAt: info?.startedAt ?? this.now() });
     const ended = [...tasks.values()].filter((t) => t.endedAt !== undefined);
     for (const t of ended.slice(0, Math.max(0, ended.length - FINISHED_MAX))) tasks.delete(t.id);
   }
@@ -67,9 +76,19 @@ export class SessionTasks {
     delete t.stop;
   }
 
-  /** The agent went away: everything it ran ended with it. */
-  gone(session: string): void {
-    for (const t of this.#sessions.get(session)?.values() ?? []) this.ended(session, t.id);
+  /** Whether this is work a connector does for the session. */
+  ofConnector(session: string, id: string): boolean {
+    return this.#sessions.get(session)?.get(id)?.connector === true;
+  }
+
+  /** The agent went away: everything it ran ended with it. What goes on without it, by id, is given back. */
+  gone(session: string): string[] {
+    const on: string[] = [];
+    for (const t of this.#sessions.get(session)?.values() ?? []) {
+      if (t.connector !== true) this.ended(session, t.id);
+      else if (t.endedAt === undefined) on.push(t.id);
+    }
+    return on;
   }
 
   forget(session: string): void {
@@ -97,7 +116,7 @@ export class SessionTasks {
   async servers(session: string): Promise<ReadonlyMap<string, string>> {
     const out = new Map<string, string>();
     for (const t of this.list(session)) {
-      if (t.kind !== "command" || t.endedAt !== undefined) continue;
+      if (t.kind !== "command" || t.connector === true || t.endedAt !== undefined) continue;
       t.server ??= serverIn((await this.read(session, t.id).catch(() => ({ text: "" }))).text);
       if (t.server !== undefined) out.set(t.id, t.server);
     }

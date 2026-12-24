@@ -1188,6 +1188,7 @@ public actor CoreEngineClient: EngineClient {
     public func botOrder() async throws -> BotOrder? { try await link().botOrder() }
     public func setBotOrder(_ order: BotOrder) async throws -> BotOrder? { try await link().setBotOrder(order) }
     public func markRead(bot: String) async throws { try await link().markRead(bot: bot, at: now()) }
+    public func markSeen(session: String, upTo: Int64) async throws { try await link().markSeen(session: session, upTo: upTo) }
 
     public func notices() async throws -> [EngineNotice] { try await link().notices() }
     public func noticesSeen(id: String?) async throws { try await link().noticesSeen(id: id) }
@@ -1428,7 +1429,7 @@ public actor CoreEngineClient: EngineClient {
         if r.computer.isEmpty { r.computer = computer?.name ?? "" }
         let c = try await link()
         // An earlier start of the same folder whose answer never came: looked for first, never a second session blindly.
-        if let i = unsureStarts.firstIndex(where: { $0.request.computer == r.computer && $0.request.root == r.root && $0.request.backend == r.backend && $0.request.projectName == r.projectName }) {
+        if let i = unsureStarts.firstIndex(where: { $0.request.computer == r.computer && $0.request.root == r.root && $0.request.backend == r.backend && $0.request.projectName == r.projectName && $0.request.chat == r.chat }) {
             let u = unsureStarts[i]
             let rows = try await c.sessions()
             if let made = Self.started(u.request, in: rows, before: u.before, since: u.at) { unsureStarts.remove(at: i); return made }
@@ -1453,7 +1454,7 @@ public actor CoreEngineClient: EngineClient {
     /// A session this request made: new since `before`, in its folder with its agent, started at or after the call (a minute's skew).
     static func started(_ r: StartRequest, in rows: [SessionRow], before: Set<String>, since: Int64) -> String? {
         rows.first { row in
-            guard row.sideOf == nil, !before.contains(row.id), row.computer == r.computer, row.root == r.root,
+            guard row.sideOf == nil, !before.contains(row.id), row.computer == r.computer, row.chat == r.chat, r.chat || row.root == r.root,
                   row.backend == r.backend, row.startedAt >= since - 60_000 else { return false }
             if let name = r.projectName { return row.isProjectLead && row.codingProject?.name == name }
             return row.codingProject == nil

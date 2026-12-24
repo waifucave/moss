@@ -67,13 +67,22 @@ export function knownTool(name: string): string | undefined {
   return word !== undefined && Object.hasOwn(PHRASES, word) ? word : undefined;
 }
 
-/** A connector's name as a person reads it: `google-drive` is "Google drive". */
-const connectorName = (namespace: string): string => { const words = (namespace.replace(/^mcp-+|-+mcp$/g, "") || namespace).replace(/-+/g, " ").trim(); return words.charAt(0).toUpperCase() + words.slice(1); };
+/** A connector's name as a person reads it: `google-drive` is "Google drive". One added by its address goes by its plugin's name and its
+ *  server's, which are the same word (`mcp-notion-notion`): it is said once. */
+export const connectorName = (namespace: string): string => { const words = (namespace.replace(/^mcp-+|-+mcp$/g, "") || namespace).replace(/^(.+)-\1$/, "$1").replace(/-+/g, " ").trim(); return words.charAt(0).toUpperCase() + words.slice(1); };
+
+const owner = (name: string): string => (/s$/i.test(name) ? `${name}'` : `${name}'s`);
 
 /** `mcp__<namespace>__<Tool>` split, or null for any other name. */
 export function splitPluginTool(name: string): { namespace: string; tool: string } | null {
   const m = /^mcp__([a-z0-9-]+)__(.+)$/.exec(name);
   return m ? { namespace: m[1] ?? "", tool: m[2] ?? "" } : null;
+}
+
+/** Whether a tool is a connector's: not one of MOSS's own. */
+export function isConnectorTool(name: string): boolean {
+  const plugin = splitPluginTool(name);
+  return plugin !== null && plugin.namespace !== "moss";
 }
 
 /** A tool of the bot's own plugin (the plugin's name is the bot's id, or starts with it and a dash: `alpha`, `alpha-stage`). */
@@ -114,7 +123,7 @@ function phraseFor(name: string, full = false): Phrase {
   if (bridged && PHRASES[bridged[1] ?? ""]) return PHRASES[bridged[1] ?? ""]!;
   const plugin = splitPluginTool(name);
   // An unknown connector's tool: whose it is, and its name. One of MOSS's own needs no owner.
-  const thing = plugin ? (plugin.namespace === "moss" ? toolWords(name) : `${connectorName(plugin.namespace)}'s ${plugin.tool.replace(/_+/g, " ")}`) : full ? name : shortenPaths(name);
+  const thing = plugin ? (plugin.namespace === "moss" ? toolWords(name) : `${owner(connectorName(plugin.namespace))} ${plugin.tool.replace(/_+/g, " ")}`) : full ? name : shortenPaths(name);
   return p("used", "using", "use", thing, `${thing} # times`);
 }
 
@@ -207,10 +216,13 @@ export function scriptAction({ name, status, callId, edits, does }: ToolCall): T
   return { name: scriptNames.get(name.toLowerCase()) ?? name, status, callId, ...(does !== undefined ? { does } : {}), ...(edits !== undefined ? { edits } : {}) };
 }
 
+/** A call that sends off an agent: the steps under it are that agent's, not a script's. */
+export const sendsAgent = (call: Pick<ToolCall, "name" | "tool">): boolean => ["Agent", "Task"].includes(call.tool ?? call.name);
+
 /** The whole run as one summary line, first letter capitalized: "Ran a command, edited 2 files, and
  *  read a file"; past three kinds, the rest count as calls ("…, and 3 more"). */
 export function toolSentence(calls: readonly ToolCall[], full = false): string {
-  const children = calls.length === 1 ? calls[0]?.children : undefined;
+  const children = calls.length === 1 && !sendsAgent(calls[0]!) ? calls[0]?.children : undefined;
   if (children?.length) {
     // Both the host's lower-case names and the coding bridge's runtime
     // names describe the same actions. Never use script text as a heading.

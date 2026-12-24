@@ -1,6 +1,6 @@
 // The sidebar's props contract: plain data and callbacks the host routes back (spec §5.5).
 import type { ReactNode } from "react";
-import type { AgentMarkProps, ShardMood } from "@waifucave/moss-plugin-sdk/ui";
+import type { AgentMarkProps, ProjectColour, ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 
 /** What `main` shows (the shell's `main` spot is keyed by these routes, spec §5.5). */
 export type SidebarRoute =
@@ -80,8 +80,14 @@ export interface SidebarSession {
   removed?: number;
   /** The other environments it can move to, by name: none for one that can't. */
   moveTo?: readonly string[];
+  /** The person's own, in no project: it can go into one. */
+  joins?: true;
   /** Its agent can go on from an answer in a session of its own. */
   branches?: true;
+  /** A coding session: its conversation can be written to a file. */
+  exports?: true;
+  /** Whether its environment stays awake for it; absent: there is no such switch (a bot's task, one in the archive). */
+  awake?: boolean;
   /** Archived: why, in the engine's words, when it wasn't the person's own press. */
   why?: string;
   /** Its pull requests, the newest first. */
@@ -104,9 +110,17 @@ export interface SidebarSession {
   transcript?: TranscriptView;
   /** Its approval level, by its name. */
   level?: string;
+  /** The main conversation of a project: its icon and colour. The row stands for the whole project. */
+  mark?: { icon?: string; colour?: ProjectColour };
+  /** That project's other sessions: the row is the chosen one while one of them shows. */
+  of?: readonly string[];
+  /** Its conversation isn't kept on this environment yet: opening the row brings it here. */
+  away?: true;
   /** Its folder is on this computer. */
   here?: boolean;
   pinned?: boolean;
+  /** The person's own word for it: it stands with the others that have it. */
+  label?: string;
   /** A chat (`SessionView.chat`); `elsewhere`: the environment it runs on, when it isn't this one. */
   chat?: true;
   elsewhere?: string;
@@ -115,6 +129,8 @@ export interface SidebarSession {
   offline?: boolean;
   /** The app the person is using, which it waits for. */
   waitsFor?: string;
+  /** The person speaks with it aloud now. */
+  talks?: true;
 }
 
 /** A project folder and the sessions in it. */
@@ -130,8 +146,8 @@ export interface OutsideRow {
 
 export interface SidebarProject {
   outside?: OutsideRow[];
-  /** Named projects own their sessions across folders. */
-  lead?: string;
+  /** The runs of one routine, the newest first: folded until the person looks, but for one that needs them. */
+  routine?: true;
   id: string;
   name: string;
   /** Its tree path (`home/<Computer>/…`). */
@@ -188,6 +204,8 @@ export interface SidebarProps {
   /** Plugins and themes. */
   onPlugins?: () => void;
   onMore?: () => void;
+  /** Offers the Projects and the Routines page. */
+  projectsPage?: boolean;
   /** A new session in one project. */
   onNewSession?: (projectId: string) => void;
   /** Close a finished agent's or session's tab. */
@@ -206,13 +224,18 @@ export interface SidebarProps {
   /** A shift-click on a row: its session to a window of its own. */
   onOpenWindow?: (sessionId: string) => void;
   /** The rest of the account's menu: the language, the devices, the keys and sign-ins, the help pages, a word to the makers. */
-  accountLinks?: { onLanguage?: () => void; onDevices?: () => void; onKeys?: () => void; onHelp?: () => void; onFeedback?: () => void };
+  accountLinks?: { onLanguage?: () => void; onDevices?: () => void; onKeys?: () => void; onHelp?: () => void; onFeedback?: () => void; onApps?: () => void };
   /** What a row's menu does (its three dots, or a secondary click); a part left out has no row there. Deleting asks: the engine's sealed
    *  card names what goes and decides. */
+  /** What the last thing asked for in a row's menu came to, when it wasn't done. */
+  refused?: string;
+  onRefusedSeen?: () => void;
+  /** Ends the talk that is open. */
+  onEndTalk?: () => void;
   sessionMenu?: {
     onWindow?: (id: string) => void;
     onOpenPr?: (id: string, url: string) => void;
-    onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean } | { transcript: TranscriptView } | { unread: true }) => void;
+    onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { label: string | null } | { archived: boolean } | { transcript: TranscriptView } | { unread: true }) => void;
     onCopy?: (text: string) => void;
     onDelete?: (id: string) => void;
     /** Shows a session's folder on this computer. */
@@ -221,10 +244,15 @@ export interface SidebarProps {
     programs?: () => Promise<readonly { id: string; name: string }[]>;
     /** Opens the page that moves a session to another environment. */
     onMove?: (id: string, title: string, to: string) => void;
+    /** Puts it into one of `projects`. */
+    onProject?: (id: string, project: string) => void;
+    projects?: readonly { id: string; name: string }[];
     /** Where its permissions are changed. */
     onLevel?: (id: string) => void;
     /** Goes on from its last answer in a session of its own. */
     onBranchOff?: (id: string) => void;
+    onExport?: (id: string) => void;
+    onAwake?: (id: string, on: boolean) => void;
   };
   /** The sessions the person archived, folded at the list's end: each can be put back. */
   archived?: readonly SidebarSession[];

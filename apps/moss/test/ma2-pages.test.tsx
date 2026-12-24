@@ -61,10 +61,10 @@ async function botTab(r: { container: HTMLElement }, tab: string): Promise<void>
 
 /** MOSS's window bridge over the real engine seam, as main wires it (no press gate: there is no main here). Every call
  *  the page makes is recorded by name. */
-async function setup(opts: { longTalk?: { bot: string; messages: number }; models?: unknown[] } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
+async function setup(opts: { longTalk?: { bot: string; messages: number }; models?: unknown[]; routinesAway?: string[]; routineOn?: string } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
   const home = mkdtempSync(join(tmpdir(), "ma2-"));
   homes.push(home);
-  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
+  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.routinesAway !== undefined ? { routinesAway: opts.routinesAway } : {}), ...(opts.routineOn !== undefined ? { routineOn: opts.routineOn } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
   closers.push(() => e.close());
   const client = (await dial(daemonEndpoint(home)))!;
   closers.push(() => client.close());
@@ -798,10 +798,10 @@ describe("Settings", () => {
     const redraw = async (): Promise<void> => { await act(async () => { r.rerender(draw()); }); };
     const device = (name: string) => [...r.container.querySelectorAll<HTMLElement>(".cl-settings__row[data-item]")].find((el) => el.querySelector(".cl-settings__label")?.textContent === name)!;
     await until(() => device("Phone") !== undefined);
-    // This computer has no Remove button; the phone does. A row says what the device is and when it was seen.
+    // This computer, the main one, hands that role on and has no Remove button; the phone does. A row says what the device is and when it was seen.
     const buttons = (name: string) => [...device(name).querySelectorAll("button")].map((b) => b.textContent);
     expect(buttons("Phone")).toEqual(["Rename", "Remove"]);
-    expect(buttons("Studio")).toEqual(["Rename"]);
+    expect(buttons("Studio")).toEqual(["Rename", "Transfer main"]);
     expect(device("Phone").querySelector(".cl-settings__detail")?.textContent).toMatch(/^Phone · MOSS · MOSS Code · Last seen /);
     expect(device("Studio").querySelector(".cl-settings__detail")?.textContent).toBe("Environment · This device · Main · Online now");
     expect(callsOf(e, "device.pair.begin").length).toBe(0);
@@ -994,6 +994,12 @@ describe("Settings", () => {
     // The bot's settings from plugins: the fake's voice plugin, drawn from its schema on its own tab.
     await botTab(r, "plugin:moss/voice");
     await until(() => r.container.querySelector("[data-plugin-settings=\"moss/voice\"] [data-bot-setting=voice] select") !== null);
+    // A choice says what it costs beside its name, and its sentence once it is the one picked.
+    const voiceModel = r.container.querySelector("[data-bot-setting=model]")!;
+    expect([...voiceModel.querySelectorAll("option")].map((o) => o.textContent)).toContain("S3 Pro Free · free");
+    expect(voiceModel.textContent).not.toContain("not Swahili");
+    await act(async () => { fireEvent.change(voiceModel.querySelector("select")!, { target: { value: "s3-pro-free" } }); });
+    expect(voiceModel.textContent).toContain("68 languages, not Swahili.");
     r.unmount();
   });
 
@@ -1320,6 +1326,15 @@ describe("a long conversation", () => {
 });
 
 describe("the side panel's routines", () => {
+  test("one that runs on another environment says where, and an environment that can't be reached is named", async () => {
+    const { engine } = await setup({ routineOn: "Laptop", routinesAway: ["Attic"] });
+    const bot = engine.view().bots.find((b) => b.id === "juniper")!;
+    const r = render(h(SidePanel, { bot, onClose: () => {} }));
+    await until(() => r.container.querySelectorAll("[data-routine]").length === 3);
+    expect([...r.container.querySelectorAll(".routine__when")].map((x) => / · on (\w+)$/.exec(x.textContent ?? "")?.[1])).toEqual(["Laptop", undefined, undefined]);
+    expect(r.container.querySelector("[data-routines-away]")?.textContent).toBe("Attic can't be reached now, so its routines may be missing or out of date.");
+  });
+
   test("pause and resume, run now, and edit (name, schedule, what it does) each reach the engine's routine methods", async () => {
     const { e, engine } = await setup();
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;

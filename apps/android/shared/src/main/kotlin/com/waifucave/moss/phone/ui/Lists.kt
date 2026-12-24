@@ -648,7 +648,8 @@ fun SessionsScreen(
     val projects = if (archived) emptyList() else projectGroups(rows)
     val rest = if (archived) rows else rows.filter { it.codingProject == null }
     val pinned = if (byFolder) rest.filter { it.pinned } else emptyList()
-    val groups = if (byFolder) rest.filterNot { it.pinned }.groupBy { it.computer to it.root }.values.toList() else listOf(rest)
+    val chats = if (byFolder) rest.filter { it.chat && !it.pinned } else emptyList()
+    val groups = if (byFolder) rest.filterNot { it.pinned || it.chat }.groupBy { it.computer to it.root }.values.toList() else listOf(rest)
     val duplicates = groups.mapNotNull { it.firstOrNull()?.project }.groupingBy { it }.eachCount()
     val since = (model.connection as? ConnectionState.Unreachable)?.since
     val reconnecting = LocalReconnecting.current
@@ -681,7 +682,7 @@ fun SessionsScreen(
                             Box {
                                 RoundButton(MossIcon.More.vector, "Session list actions") { more = true }
                                 DropdownMenu(more, { more = false }) {
-                                    DropdownMenuItem({ Text("New session") }, { more = false; onNew() })
+                                    DropdownMenuItem({ Text("New session") }, { more = false; scope.launch { drawer.close() }; onNew() })
                                     if (onNewProject != null) DropdownMenuItem({ Text("New project") }, { more = false; onNewProject() })
                                     DropdownMenuItem({ Text(if (showSearch) "Close search" else "Search") }, { more = false; showSearch = !showSearch; query = "" })
                                     HorizontalDivider()
@@ -738,6 +739,13 @@ fun SessionsScreen(
                                     }
                                 }
                             }
+                            if (chats.isNotEmpty()) {
+                                item { Row(Modifier.fillMaxWidth().padding(start = SIDE, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    GroupHeading("Chats", Modifier.weight(1f))
+                                    IconButton(onClick = { scope.launch { drawer.close() }; onProject(chats.first()) }) { Icon(MossIcon.Pencil.vector, "New chat", tint = c.secondary) }
+                                } }
+                                items(chats, key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession) { scope.launch { drawer.close() }; onOpen(s) } }
+                            }
                             if (byFolder && groups.isNotEmpty()) item { GroupHeading("Folders", Modifier.padding(start = SIDE, top = 12.dp)) }
                             for (group in groups) {
                                 if (byFolder) item {
@@ -749,7 +757,7 @@ fun SessionsScreen(
                                             NameText(first.project.ifBlank { "No folder" }, MossType.name, c.text)
                                             if ((duplicates[first.project] ?: 0) > 1) NameText(first.computer, MossType.footnote, c.secondary)
                                         }
-                                        if (!first.root.isNullOrBlank()) IconButton(onClick = { onProject(first) }) {
+                                        if (!first.root.isNullOrBlank()) IconButton(onClick = { scope.launch { drawer.close() }; onProject(first) }) {
                                             Icon(MossIcon.Pencil.vector, "New session in " + first.project, tint = c.secondary)
                                         }
                                     }
@@ -775,7 +783,7 @@ fun SessionsScreen(
                         !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
                         archived && rows.isEmpty() && !restoreFailed -> Text("No archived sessions", modifier = Modifier.align(Alignment.Center))
                         !archived && model.groups.isEmpty() && !model.loadFailed -> EmptyState(MossIcon.Terminal.vector, "No sessions", "Start one here, or on your environment.",
-                            "New session" to onNew, Modifier.align(Alignment.Center))
+                            "New session" to { scope.launch { drawer.close() }; onNew() }, Modifier.align(Alignment.Center))
                         searching && q.isNotEmpty() && rows.isEmpty() -> EmptyState(MossIcon.SearchOff.vector, "No results for “$query”", "Check the spelling or try a new search.",
                             modifier = Modifier.align(Alignment.Center))
                     }
@@ -812,7 +820,7 @@ private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, ba
     val onBar = bar?.isOnBar(s.id) == true
     val barLabel = if (onBar) "Remove from bar" else "Add to bar"
     val barToggle = { if (onBar) bar?.remove(s.id) else bar?.add(s.id); Unit }
-    val title = if (s.isProjectLead && grouped) "Main agent" else s.title ?: "Untitled"
+    val title = if (s.isProjectLead && grouped) "Main agent" else s.title ?: s.untitled
     val needs = waiting || s.badge == SessionBadge.needsYou
     val look = AgentLook.of(s.backend)
     Box {

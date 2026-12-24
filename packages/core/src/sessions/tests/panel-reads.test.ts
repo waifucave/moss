@@ -9,6 +9,7 @@ import type { SessionView } from "@waifucave/moss-protocol";
 import type { SessionRecord } from "../../contracts/session-host";
 import { DIFF_FILE_MAX_LINES, folderDiff, folderDiffLines } from "../diff";
 import { personGit } from "../work/git";
+import { keepContext, windowOf } from "../context-kept";
 import { phoneDiff, sessionPanelMethods } from "../panel-reads";
 
 const temps: string[] = [];
@@ -133,7 +134,7 @@ describe("the session panels' reads", () => {
   const view = (o: Partial<SessionView> = {}): SessionView => ({ id: "s_code", kind: "coding", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, model: "anthropic/claude-sonnet-5-5", root: "home/Studio/work", ...o }) as SessionView;
   const turn = (seq: number, contextTokens?: number): SessionRecord => ({ type: "turn_ended", seq, sessionId: "s_code", ts: seq, end: { reason: "end_turn", usage: { inputTokens: 100, outputTokens: 10, ...(contextTokens === undefined ? {} : { contextTokens }) } } }) as unknown as SessionRecord;
 
-  function methods(o: { view?: SessionView; awaiting?: string; records?: SessionRecord[]; folder?: string; home?: string; window?: number } = {}) {
+  function methods(o: { view?: SessionView; awaiting?: string; records?: SessionRecord[]; folder?: string; home?: string; window?: number; place?: { limit: number; room: number }; compacting?: "now" | "waits" } = {}) {
     const records = o.records ?? [];
     return sessionPanelMethods({
       home: o.home ?? temp("home"),
@@ -142,7 +143,7 @@ describe("the session panels' reads", () => {
       history: (_id, { afterSeq, limit }) => records.filter((r) => r.seq > afterSeq).slice(0, limit),
       length: () => records.length,
       localFolder: (root) => (o.folder !== undefined ? { path: o.folder } : { reason: `The session's folder is on Laptop (${root}).` }),
-      contextWindowOf: () => o.window,
+      contextWindowOf: () => o.window, compactPlaceOf: () => o.place, compactingOf: () => o.compacting,
       connectorsOf: async () => ({ total: 3, needSignIn: 1 }),
     }) as Record<string, (params: unknown, ctx: unknown) => Promise<unknown>>;
   }
@@ -247,21 +248,25 @@ describe("the session panels' reads", () => {
     expect(await methods({ home: temp("empty") })["session.outputs"]!({ id: "s_code" }, USER)).toEqual({ items: [], more: 0 });
   });
 
-  test("session.context with kinds: what fills it, counted since the conversation was made short; what is unexplained is the rest", async () => {
-    let seq = 0;
-    const said = (text: string) => ({ type: "input", seq: seq++, sessionId: "s_code", ts: 1, disposition: "started", input: { from: "user", text } }) as unknown as SessionRecord;
-    const did = (event: Record<string, unknown>) => ({ type: "driver", seq: seq++, sessionId: "s_code", ts: 1, event }) as unknown as SessionRecord;
-    const ends = (tokens: number) => turn(seq++, tokens);
-    const read = async (records: SessionRecord[], v = view({ kind: "coding" })) => ((await methods({ view: v, records, window: 200_000 })["session.context"]!({ id: "s_code", kinds: true }, USER)) as { kinds?: unknown }).kinds;
-    const one = () => [said("m".repeat(400)), did({ type: "tool_call", id: "1", kind: "read", title: "Read", rawInput: "i".repeat(398) }), did({ type: "tool_call_update", id: "1", status: "completed", output: "o".repeat(3_600) }),
-      did({ type: "tool_call_update", id: "2", parentCallId: "9", status: "completed", output: "s".repeat(8_000) }), did({ type: "text", text: "a".repeat(800) })];
-    expect(await read([...one(), ends(5_000)])).toEqual({ messages: 100, answers: 200, tools: 999, rest: 3_701, summarized: false });
-    // Made short by MOSS, or by the agent itself, which shows as a much smaller context.
-    expect(await read([...one(), ends(5_000), did({ type: "compaction", phase: "ended" }), said("m".repeat(400)), ends(2_000)])).toEqual({ messages: 100, answers: 0, tools: 0, rest: 1_900, summarized: true });
-    expect(await read([...one(), ends(50_000), said("m".repeat(400)), ends(2_000)])).toEqual({ messages: 100, answers: 0, tools: 0, rest: 1_900, summarized: true });
-    // Never more than was measured, and nothing said after it.
-    expect(await read([...one(), ends(650), said("m".repeat(4_000))])).toMatchObject({ rest: expect.any(Number), messages: 50 });
-    expect(await read([...one(), ends(5_000)], view({ kind: "bot" as SessionView["kind"] }))).toBeUndefined();
+  test("session.context with parts: what the agent said fills it, against the place it is made short at; the names only when asked for", async () => {
+    const home = temp("context");
+    const parts = { messages: 40_000, systemPrompt: 1_000, systemTools: 2_000, mcpTools: 3_000, memoryFiles: 2_000, skills: 1_000, mcpInstructions: 0, agents: 1_000 };
+    const fill = { window: 200_000, tokens: 50_000, measured: true, parts, deferred: { systemTools: 0, mcpTools: 9_000 }, items: { mcpTools: [{ name: "find", tokens: 3_000, server: "issues" }], deferredMcpTools: [], memoryFiles: [], agents: [], skills: [] } };
+    keepContext(home, "s_code", fill, 77);
+    const place = { limit: 150_000, room: 25_000 };
+    const read = (o: Parameters<typeof methods>[0], p: object = {}) => methods({ home, window: 200_000, records: [turn(0, 50_100)], place, ...o })["session.context"]!({ id: "s_code", ...p }, USER);
+    expect(await read({})).toEqual({ used: 0.25, tokens: 50_000, window: 200_000, place, at: 77, measured: true });
+    expect(await read({}, { parts: true })).toMatchObject({ tokens: 50_000, fill: { parts, deferred: fill.deferred, items: fill.items } });
+    // Being made short, and made short: while no turn has run since.
+    expect(await read({ compacting: "waits" })).toMatchObject({ compacting: "waits" });
+    const short = (seq: number, outcome: string) => ({ type: "driver", seq, sessionId: "s_code", ts: seq, event: { type: "compaction", phase: "ended", outcome } }) as unknown as SessionRecord;
+    keepContext(home, "s_code", { ...fill, tokens: 9_000, measured: false }, 90);
+    expect(await read({ records: [turn(0, 50_100), short(1, "compacted")] })).toMatchObject({ tokens: 9_000, measured: false, compactedAt: 1 });
+    expect(await read({ records: [turn(0, 50_100), short(1, "failed")] })).not.toHaveProperty("compactedAt");
+    // An agent that says no more after it: the number of before no longer holds.
+    keepContext(home, "s_code", null, 91);
+    expect(await read({ records: [turn(0, 50_100), short(1, "compacted")] })).toEqual({ reported: false });
+    expect(await read({ records: [turn(0, 50_100), short(1, "compacted"), turn(2, 8_000)] })).toMatchObject({ tokens: 8_000, place });
   });
 
   test("session.context: the last measured turn against the model's window; a bot's is null without a window or a measured turn, a coding session's or an agent's says its agent reported none", async () => {
@@ -296,6 +301,17 @@ describe("the session panels' reads", () => {
     expect(((await m["session.diff"]!({ id: "s_code" }, as("moss/panel-diff"))) as { files: unknown[] }).files.length).toBe(4);
     // The user's own clients are as they were.
     expect(((await m["session.diff"]!({ id: "s_code" }, USER)) as { files: unknown[] }).files.length).toBe(4);
+  });
+
+  test("a session's window is what its runtime said of the model it runs on, else the catalog's", () => {
+    const catalog = (m: string) => (m === "a/known" ? 1_000_000 : undefined);
+    expect(windowOf({ model: "a/known", window: 200_000 }, "a/known", catalog)).toBe(200_000);
+    expect(windowOf({ model: "a/other", window: 200_000 }, "a/known", catalog)).toBe(1_000_000);
+    expect(windowOf({ model: "a/other", window: 200_000 }, "a/new", catalog)).toBeUndefined();
+    // On another environment by its own default: only what was said is known.
+    expect(windowOf({ model: "a/other", window: 200_000 }, undefined, catalog)).toBe(200_000);
+    expect(windowOf(undefined, "a/known", catalog)).toBe(1_000_000);
+    expect(windowOf(undefined, undefined, catalog)).toBeUndefined();
   });
 
   test("session.connectors: the counts the daemon gives", async () => {

@@ -15,7 +15,7 @@
 import {
   type BotView, type Caller, type CardMeta, type CommandView, type ComputerView, type MossWindow, type DeviceView, type FileStat, type HostProcess,
   type HoldTarget, type HoldView, type InstallSource, type MemoryEntry, type PlanReading, type PluginState, type RoutineRunView, type RoutineView,
-  type Screenshot, type SessionView, type TabOwner, type TabView, type UsageRow, type Viewport, BUNDLED_ROOT_PLUGIN,
+  type BrowserPageReading, type BrowserPartWords, type BrowserPointArea, type Screenshot, type SessionView, type TabOwner, type TabView, type UsageRow, type Viewport, BUNDLED_ROOT_PLUGIN,
   topPluginIdOf, type ActivityState, type ActivityView, type DataKind, type PictureView, type PicturePublishMeta,
 } from "@waifucave/moss-protocol";
 
@@ -684,7 +684,9 @@ export interface ConversationApi {
   get(session: string): Promise<SessionView>;
   /** Every session's view as it changes: a new one (a coding session started from the CLI, another window or a bot's agent), a status change, a title. */
   watch(listener: (session: SessionView) => void): Unsubscribe;
-  history(session: string, page: { before?: number; limit: number }): Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>;
+  /** `opened`: the person opens it in this page. A conversation that is only listed here (`SessionView.listed`) then comes first; without it such
+   *  a session reads as empty. From a page alone. */
+  history(session: string, page: { before?: number; limit: number; opened?: true }): Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>;
   /** A follow whose replay can't read the session's history ends with one `{ type: "follow_ended", reason }` event. */
   follow(session: string, listener: (event: Record<string, unknown>) => void, opts?: { since?: number }): Unsubscribe;
   note(session: string, note: { label?: string; text: string }): Promise<void>;
@@ -698,8 +700,25 @@ export interface SessionsApi {
   list(): Promise<SessionView[]>;
   get(session: string): Promise<SessionView>;
   watch(listener: (session: SessionView) => void): Unsubscribe;
-  history(session: string, page: { before?: number; limit: number }): Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>;
+  /** `opened`: the person opens it in this page. A conversation that is only listed here (`SessionView.listed`) then comes first; without it such
+   *  a session reads as empty. From a page alone. */
+  history(session: string, page: { before?: number; limit: number; opened?: true }): Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>;
   follow(session: string, listener: (event: Record<string, unknown>) => void, opts?: { since?: number }): Unsubscribe;
+}
+
+/** A talk that is open: the person speaks with `session`, which runs on `environment`, and this plugin listens. */
+export interface OpenTalk { id: string; session: string; environment: string; plugin: string; since: number; until: number }
+
+/** `user.send`, host halves only: the talks the person opened in a part of this plugin's, with a press (`useTalk`). While one is open the plugin sends that one
+ *  session what it hears the person say, as their messages; the engine and the person end it whatever the plugin does. */
+export interface TalksApi {
+  /** Hears this plugin's open talks, now and each time one begins or ends. */
+  watch(listener: (talks: OpenTalk[]) => void): Unsubscribe;
+  /** What the person said. `cut`: with it they talked over the agent's answer before: how much of that had sounded and what hadn't, where the voice can tell. The
+   *  engine tells the agent so, in its own words. `through`, where a voice model talks with the person and hands work over: what it asks for, and what it said to them just
+   *  before; `text` is then still the person's own words. */
+  say(talk: string, words: { text: string; cut?: { heard?: string; unheard?: string }; through?: { asks: string; said?: string } }): Promise<{ seq: number }>;
+  close(talk: string): Promise<void>;
 }
 
 /** The activity feed (spec revision 19, §3.6, G4), by kind: `activity.read.sessions` for code sessions,
@@ -1042,6 +1061,9 @@ export interface BrowserApi {
   /** The person's explicit "Give back" of a tab they took over (the bot is told and goes on). A component's alone, like `show` and
    *  `hide`; it only lets go, it can never take a tab. */
   giveBack(tab: string): Promise<void>;
+  /** What the person points at in the page: its parts, or with `of` (a part's place in that list, or an area) the words of what they
+   *  chose. A component's alone, one call for each press of theirs; it only reads, and never a field's value. */
+  point(tab: string, of?: number | BrowserPointArea): Promise<BrowserPageReading | BrowserPartWords>;
   screenshot(tab: string, opts?: { format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<Screenshot>;
   /** Resolves with the DevTools method's own result, unwrapped. */
   cdp<R = unknown>(tab: string, method: string, params?: Record<string, unknown>, opts?: { viewport?: Viewport }): Promise<R>;
@@ -1338,6 +1360,7 @@ export interface PluginApi {
    *  `activity.read.bots`) and live pictures (`picture.read.sessions`, `picture.read.bots`) by kind. `pictures.publish`
    *  is a host half's alone, for a server whose manifest says `picture: true`. */
   readonly sessions?: SessionsApi;
+  readonly talks?: TalksApi;
   readonly activity?: ActivityApi;
   readonly pictures?: PicturesApi;
   /** In host halves, no capability: `currentCaller`, whose tool call the host half is serving. */

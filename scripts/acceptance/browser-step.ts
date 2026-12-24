@@ -621,7 +621,7 @@ async function f5Clause(ctx: ExampleCtx, session: string, fixture: BrowserFixtur
 
 
 
-export const DEVICE_STEP = "a code session's Browser panel, with Phone picked in its device menu, shows its page as a phone's (the page reads a mobile user agent with Android, touch points, client hints mobile with platform Android, and the server sees a mobile User-Agent, with Sec-CH-UA-Mobile ?1 where the browser sends that header at all), and Fit puts the desktop's values back (no Mobile, no touch points, mobile false, the desktop's own header)";
+export const DEVICE_STEP = "a code session's Browser panel, with Phone picked in its device menu, shows its page as a phone's (the page reads a mobile user agent with Android, touch points, client hints mobile with platform Android, and the server sees a mobile User-Agent, with Sec-CH-UA-Mobile ?1 where the browser sends that header at all), and Fit puts the desktop's values back (no Mobile, no touch points, mobile false, the desktop's own header); a part of the page the person points at stands in the message box with its picture, nothing sent";
 
 /** The device row: the person's own presses in the window (the panel's device menu), and the page read through the session's
  *  own js tool on the built-in browser, so what is read is what the page itself reports and what the server saw. Nothing here sets the preview. */
@@ -731,7 +731,29 @@ export async function browserDeviceStep(ctx: ExampleCtx, fixture: BrowserFixture
   const fit = await reloadUntil("the page reading as a desktop again", (page) => /mobile-token=false android=false touch-points=0 hints-mobile=false/.test(page));
   const seenFit = lastDevice();
   if (seenFit === undefined || /Mobile/.test(seenFit.agent) || /Android/.test(seenFit.agent) || seenFit.mobile === "?1" || seenFit.mobile !== before!.mobile) fail(`at Fit the page reported ${fit} and the panel drew ${await panelState()}, but the server saw ${serverSaw()}, not the desktop's User-Agent with the desktop's Sec-CH-UA-Mobile (${before!.mobile || "none"})`);
-  return `Phone in the panel's device menu: the page reported ${phone}; the panel drew ${drawnPhone}; the server saw mobile ${seenPhone!.mobile || "(no header)"} and platform ${seenPhone!.platform || "(no header)"} (…${seenPhone!.agent.slice(-40)}); Fit: the page reported ${fit}, the server saw mobile ${seenFit!.mobile || "(no header)"} (…${seenFit!.agent.slice(-40)})`;
+
+  // The person points at the page's heading: a press in its picture, and what was pressed is in the message box, with its picture. Nothing
+  // is sent, the page got no press, and the session's tab is still its agent's.
+  const asked = ctx.requests().length;
+  await press("the pointer button", ".cl-browser__button[aria-label='Point at a part of the page']");
+  const layer = await until("the page's picture to point in", 20_000, () => inPanel<string>("(() => { const l = document.querySelector('.cl-browser__point'), i = l?.querySelector('img'); return i && i.complete && i.naturalWidth > 0 ? i.naturalWidth + ' px wide' : null; })()"), async () => `the panel said ${await inPanel<string>("document.querySelector('.cl-browser__error')?.innerText")}`);
+  // The page begins with its heading: the picture fills the frame at the page's own size.
+  await until("a press on the page's heading in its picture", 20_000, async () => {
+    for (const d of await treeDocs(cdp)) {
+      const r = await cdp.evaluate(d.session, "(() => { const r = document.querySelector('.cl-browser__point')?.getBoundingClientRect(); return r ? { x: r.x, y: r.y } : null; })()").catch(() => null) as { x: number; y: number } | null;
+      if (r === null) continue;
+      await cdp.click(d.session, r.x + 60, r.y + 40);
+      return true;
+    }
+    return undefined;
+  });
+  const chip = await until("the part in the message box, with its picture", 20_000, () => inPanel<string>("(() => { const c = document.querySelector('.cl-composer__attachment[data-kind=part]'), i = c?.querySelector('img'); return i && i.complete && i.naturalWidth > 0 ? c.innerText.replace(/\\s+/g, ' ') + ' (' + i.naturalWidth + ' by ' + i.naturalHeight + ')' : null; })()"), async () => `the panel said ${await inPanel<string>("document.querySelector('.cl-browser__error')?.innerText")}`);
+  if (!chip.includes("Browser fixture device page") || !chip.includes("127.0.0.1")) fail(`the part in the message box isn't the page's heading with its page: ${chip}`);
+  if ((await inPanel<boolean>("!!document.querySelector('.cl-browser__give-back')")) === true) fail("pointing at the page took its tab over");
+  const sent = ctx.requests().slice(asked).filter((r) => r.tools.length > 0);
+  if (sent.length > 0) fail(`pointing at a part of the page sent something: ${sent.length} turn(s), the last ${JSON.stringify(sent.at(-1)!.lastUserText.slice(-120))}`);
+  await press("the part's cross", ".cl-composer__attachment[data-kind=part] .cl-composer__remove");
+  return `Phone in the panel's device menu: the page reported ${phone}; the panel drew ${drawnPhone}; the server saw mobile ${seenPhone!.mobile || "(no header)"} and platform ${seenPhone!.platform || "(no header)"} (…${seenPhone!.agent.slice(-40)}); Fit: the page reported ${fit}, the server saw mobile ${seenFit!.mobile || "(no header)"} (…${seenFit!.agent.slice(-40)}); pointed at in its picture (${layer}): ${chip} in the message box`;
 }
 
 /** What the panel shows live floats (row 48 of the owner's list), with the pages in the background host: the person's own presses in the

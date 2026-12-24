@@ -39,7 +39,7 @@ SendGate), and keeps that rule for every holder.
 | `others.look`, `others.take` | moss/settings only | `app.settings` (existing) | yes → yes | What another coding agent has set up here, read at the press and without its keys; taking what was ticked, a connector or a skill on its own sealed card |
 | `session.setCompactAt` | moss/composer | `sessions.work` (existing) | yes → yes | When a session's agent summarizes its own conversation, as a part of its context |
 | `session.setStyle` | moss/composer | `sessions.work` (existing) | yes → yes | How a session's agent answers, by the name of a style there is |
-| `session.addFolder`, `session.removeFolder` | moss/composer | `sessions.work` (existing) | yes → yes | Another folder for a session, picked in main's own dialog (the page names the session only) or, on another environment, by a token of `agent.folders`; and one of those taken back |
+| `session.addFolder`, `session.changeFolder`, `session.removeFolder` | moss/composer | `sessions.work` (existing) | yes → yes | Another folder for a session, picked in main's own dialog (the page names the session only) or, on another environment, by a token of `agent.folders`; and one of those taken back |
 | `session.points`, `session.pointLook` | moss/composer | `conversation.read` (existing) | no → no | The messages a session's files can go back to, and what that does to each file. Read by the computer that runs the session |
 | `session.goBack` | moss/composer | `sessions.work` (existing) | yes → yes | The folder's files as they were before a message; how they are now is kept first |
 | `session.outputs`, `session.context`, `session.connectors` | moss/panel | `conversation.read` (existing) | no → no | |
@@ -56,11 +56,11 @@ SendGate), and keeps that rule for every holder.
 | `session.skipQuestion` | MOSS's own parts (moss/conversation) | `sessions.work` (existing) | yes → yes | The question a session's agent waits on, skipped by the person: the agent is told to go on without an answer. Never an installed part's. |
 | `session.moveStatus` | MOSS's own parts | `sessions.read` (existing) | no → no | Names, sizes and ids of the door's, never a path. |
 | `session.markSeen` | moss/panel-diff | `sessions.read` (existing) | yes → yes | A note of the person's own; nothing of the session's changes. |
-| `session.switchBranch`, `session.createPr`, `session.stopTask`, `session.clearTasks` | moss/panel | NEW `sessions.work` | yes → yes | The person's press only: never a bot's or an agent's. |
+| `session.switchBranch`, `session.createPr`, `session.unlinkPr`, `session.connectorSignIn`, `session.stopTask`, `session.clearTasks` | moss/panel | NEW `sessions.work` | yes → yes | The person's press only: never a bot's or an agent's. |
 | `account.status` | any tree part (shell, sidebar, settings) | NEW `account.read` | no → no | Returns signed in or not, provider, the user's id, email and name. `shell.account` is different: it is what the shell reports, a name and a detail. |
 | `archive.list`, `archive.history` | any tree part (archive, conversation) | `conversation.read` (existing) | no → no | Archived conversations. |
 | `plugin.list`, `plugin.get`, `plugin.ui` | any tree part (bot-editor, character, plugin-index, settings) | NEW `plugins.read` | no → no | Every plugin's record and manifest. `plugins.watch` stays events-only ("it can call nothing"). |
-| `plugin.index.list`, `plugin.index.search` | any tree part (plugin-index) | NEW `plugins.read` | no → no | |
+| `plugin.index.list`, `plugin.index.search`, `plugin.connector.list` | any tree part (plugin-index) | NEW `plugins.read` | no → no | |
 | `plugin.auth.list`, `plugin.dev.list`, `plugin.grant.list`, `command.list`, `notify.mutes` | moss/plugin-index | NEW `plugins.read` | no → no | |
 | `plugin.logs` | moss/settings, moss/plugin-index | `logs.read` (existing) | no → no | Line cap kept (`PART_LOG_LINES_MAX`). |
 | `models.list` | moss/bot-editor | `bots.read` (existing) | no → no | Which models a bot can be set to, with whether each provider is signed in. The composer gets it through its spot, not here. Alternative: under `bots.edit`. |

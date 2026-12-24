@@ -7,12 +7,16 @@
 // * Another computer is asked by the name's place in the conversation, not for a path of the asker's: it finds the name in its own
 //   copy, judges the file by its own read rules, and only then answers. Nothing is copied before the person opens it.
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, open, readdir, realpath, rename, rm, stat, statfs, utimes } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readdir, realpath, rename, rm, stat, statfs, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { cleanFileName, receivedRootOf, refusedKind } from "../bots/staged-files";
+import { awayError } from "../links/away";
 import { ContractError } from "../contracts/common";
 import { listedFile, osOpen, treeToLocal, type ReplyFileDoorDeps } from "./reply-file-door";
+import { outdirPath } from "./outdir";
+import { smallPreview } from "./picture-previews";
+import { ownFile } from "./library/own";
 import { writtenPlace } from "./reply-files";
 
 const Disk = z.string().min(1).max(4_096);
@@ -23,21 +27,28 @@ export const Moved = z.object({ from: z.string().min(1).max(200), to: z.string()
 export type Moved = z.infer<typeof Moved>;
 export const MOVES_KEPT = 20;
 
-/** A name in the conversation: a listed file by its entry, or a path as it is written there. */
-export type Named = { seq: number; n: number } | { path: string };
+/** A name in the conversation: a listed file by its entry, or a path as it is written there; or a file of the session's outputs folder; or, with no session (`OWN` in its place), one of the person's own files in the library. */
+export type Named = { seq: number; n: number } | { path: string } | { output: string } | { own: string; on: string };
+export const OWN = "own";
 export const FileAsk = z.object({
-  id: z.string().min(1).max(256), name: z.union([z.object({ seq: z.number().int().nonnegative(), n: z.number().int().min(1).max(20) }), z.object({ path: Disk })]),
+  id: z.string().min(1).max(256), name: z.union([z.object({ seq: z.number().int().nonnegative(), n: z.number().int().min(1).max(20) }), z.object({ path: Disk }), z.object({ output: z.string().min(1).max(255) }), z.object({ own: z.string().min(1).max(255), on: z.string().min(1).max(200) })]),
+  /** A picture's small preview with it. */
+  preview: z.literal(true).optional(),
   /** From this byte on; absent, only what it is. */
   offset: z.number().int().nonnegative().optional(), max: z.number().int().min(1).max(3 * 1024 * 1024).optional(),
 });
 export type FileAsk = z.infer<typeof FileAsk>;
-export const FileAnswer = z.object({ exists: z.boolean(), size: z.number().int().nonnegative().optional(), changedAt: z.number().optional(), dataBase64: z.string().max(5 * 1024 * 1024).optional() });
+export const FileAnswer = z.object({ exists: z.boolean(), /** It is a folder: named, never sent. */ folder: z.literal(true).optional(), size: z.number().int().nonnegative().optional(), changedAt: z.number().optional(), dataBase64: z.string().max(5 * 1024 * 1024).optional(), preview: z.string().max(400_000).optional() });
 export type FileAnswer = z.infer<typeof FileAnswer>;
 
 export interface NamedFilesDeps extends ReplyFileDoorDeps {
+  /** The folder of the person's own library files here. */
+  own?: string;
   session(id: string): { computer: string; root?: string; moved?: readonly Moved[] } | undefined;
   /** Asks `computer` about the same name in its copy of the session. */
   ask(computer: string, q: FileAsk): Promise<unknown>;
+  /** Whether it was one of the person's environments and isn't any more. */
+  out?(computer: string): boolean;
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -58,7 +69,7 @@ function went(m: Moved, path: string): string | undefined {
   return rel === "" ? best.now : under(best.now, rel);
 }
 
-export interface Place { computer: string; path: string }
+export interface Place { computer: string; path: string; /** `path` is a name in the session's outputs folder there. */ output?: true; /** A name in the folder of the person's own library files there. */ own?: true }
 
 /** Where a name written at `seq` may lie, the session's own place first, then where it stayed. */
 export function placesOf(s: { computer: string; moved?: readonly Moved[] }, seq: number, written: string, on?: string): Place[] {
@@ -82,6 +93,18 @@ export function placesOf(s: { computer: string; moved?: readonly Moved[] }, seq:
   return places;
 }
 
+/** A path as a reply's link or its running words have it, as it may lie on a disk, the likeliest first: as it is written, without the line it
+ *  points at (`shell.ts:12`, `shell.ts#L12`), out of a `file:` address, and with its `%20`s read. */
+export function spellings(written: string): string[] {
+  const out = new Set<string>();
+  const add = (p: string) => { if (p === "") return; out.add(p); const bare = p.replace(/(?:#L\d+(?:[-:]L?\d+)?|:\d+(?:[:-]\d+)?)$/i, ""); if (bare !== "") out.add(bare); };
+  const file = /^file:\/\/(?:localhost)?(\/.*)$/i.exec(written)?.[1];
+  const read = (p: string) => { try { return decodeURIComponent(p); } catch { return p; } };
+  if (file !== undefined) add(read(file).replace(/^\/(?=[A-Za-z]:)/, ""));
+  else { add(written); if (/%[0-9a-f]{2}/i.test(written)) add(read(written)); }
+  return [...out].slice(0, 4);
+}
+
 /** The records that say `path` as it is written there, the last of each stretch the session spent on one computer, latest first. MOSS's own
  *  notes don't count: the one an agent is given on arriving names, on the new computer, what stayed on the old. */
 async function saidAt(deps: NamedFilesDeps, id: string, path: string, moved: readonly Moved[]): Promise<number[]> {
@@ -101,13 +124,26 @@ async function saidAt(deps: NamedFilesDeps, id: string, path: string, moved: rea
 const isNote = (r: object): boolean => { const i = r as { type?: string; input?: { from?: string } }; return i.type === "input" && i.input?.from === "notice"; };
 
 async function look(deps: NamedFilesDeps, id: string, name: Named): Promise<{ name: string; places: Place[] }> {
+  if ("own" in name) return { name: name.own, places: [{ computer: name.on, path: name.own, own: true }] };
   const s = deps.session(id);
   if (s === undefined) throw new ContractError("not_found", "That session isn't here.");
+  if ("output" in name) {
+    // Its keeper's folder first; the copy that stayed where it was before a move.
+    const on = [s.computer, ...(s.moved ?? []).map((m) => m.from).reverse()].filter((c, i, all) => all.findIndex((x) => same(x, c)) === i);
+    return { name: name.output, places: on.map((computer) => ({ computer, path: name.output, output: true as const })) };
+  }
   if ("path" in name) {
-    const seqs = await saidAt(deps, id, name.path, s.moved ?? []);
+    const paths = spellings(name.path);
+    // (A link's address comes with its spaces as `%20`, whichever way the reply wrote it.)
+    let seqs: number[] = [];
+    for (const p of [name.path, ...paths]) if ((seqs = await saidAt(deps, id, p, s.moved ?? [])).length > 0) break;
     if (seqs.length === 0) throw new ContractError("not_found", "That file isn't named in this conversation.");
-    const on = /^(?:home|disk)\/([^/]+)\//.exec(name.path)?.[1];
-    return { name: slashes(name.path).split("/").filter((p) => p !== "").at(-1) ?? name.path, places: seqs.flatMap((seq) => placesOf(s, seq, name.path, on)) };
+    // Each way to read it where the session is now, before any where it stayed.
+    const places = seqs.flatMap((seq) => {
+      const each = paths.map((p) => placesOf(s, seq, p, /^(?:home|disk)\/([^/]+)\//.exec(p)?.[1]));
+      return each[0]!.flatMap((_, n) => each.flatMap((at) => at[n] ?? [])).concat(each.flatMap((at) => at.slice(each[0]!.length)));
+    });
+    return { name: slashes(paths.at(-1) ?? name.path).split("/").filter((p) => p !== "").at(-1) ?? name.path, places };
   }
   const entry = listedFile(deps, id, name.seq, name.n);
   if (entry === undefined) throw new ContractError("not_found", "no file is listed there");
@@ -117,10 +153,19 @@ async function look(deps: NamedFilesDeps, id: string, name: Named): Promise<{ na
   return { name: entry.name, places: placesOf(s, name.seq, written, entry.treePath === undefined ? undefined : /^(?:home|disk)\/([^/]+)/.exec(entry.treePath)?.[1]) };
 }
 
-/** A place of this computer's on its disk, by the read rules here. Undefined: no such file. */
-async function here(deps: NamedFilesDeps, id: string, path: string): Promise<{ path: string; size: number; changedAt: number } | undefined> {
+/** A place of this computer's on its disk, by the read rules here. Undefined: neither a file nor a folder is there. */
+async function here(deps: NamedFilesDeps, id: string, { path, output, own }: Place): Promise<{ path: string; size: number; changedAt: number; folder?: true } | undefined> {
+  if (own === true) {
+    const file = deps.own === undefined ? undefined : await ownFile(deps.own, path);
+    const st = file === undefined ? undefined : await stat(file).catch(() => undefined);
+    return st === undefined ? undefined : { path: file!, size: st.size, changedAt: st.mtimeMs };
+  }
   let at: string | undefined;
-  if (isDisk(path) || path.startsWith("~/") || /^file:/i.test(path)) { const w = writtenPlace(path, deps.userHome); at = w !== undefined && "path" in w ? w.path : undefined; }
+  if (output === true) {
+    // A plain file of that folder itself, never a path.
+    const file = join(outdirPath(deps.mossHome, id), path);
+    at = !path.startsWith(".") && !/[\\/]/.test(path) && (await lstat(file).catch(() => undefined))?.isFile() ? file : undefined;
+  } else if (isDisk(path) || path.startsWith("~/") || /^file:/i.test(path)) { const w = writtenPlace(path, deps.userHome); at = w !== undefined && "path" in w ? w.path : undefined; }
   else if (/^(home|disk|bots)\//.test(path)) at = treeToLocal(deps, path);
   else {
     // As a tool names a file of the session's folder: the folder it is, or was, in here.
@@ -133,7 +178,7 @@ async function here(deps: NamedFilesDeps, id: string, path: string): Promise<{ p
   const why = await deps.refusal?.(id, real);
   if (why !== undefined) throw new ContractError("refused", `That file can't be read on ${deps.computer} (${why}).`);
   const st = await stat(real).catch(() => undefined);
-  return st?.isFile() ? { path: real, size: st.size, changedAt: st.mtimeMs } : undefined;
+  return st?.isFile() ? { path: real, size: st.size, changedAt: st.mtimeMs } : st?.isDirectory() ? { path: real, size: 0, changedAt: st.mtimeMs, folder: true } : undefined;
 }
 
 /** What this computer answers another of the person's about a name in a session both have: only what lies here. */
@@ -141,9 +186,12 @@ export async function answerFile(deps: NamedFilesDeps, raw: unknown): Promise<Fi
   const q = FileAsk.parse(raw);
   for (const p of (await look(deps, q.id, q.name)).places) {
     if (!same(p.computer, deps.computer)) continue;
-    const f = await here(deps, q.id, p.path);
+    const f = await here(deps, q.id, p);
     if (f === undefined) continue;
-    return { exists: true, size: f.size, changedAt: f.changedAt, ...(q.offset === undefined ? {} : { dataBase64: (await bytes(f.path, q.offset, Math.min(q.max ?? CHUNK, f.size - q.offset))).toString("base64") }) };
+    // (To an older MOSS that asks, a folder is no file.)
+    if (f.folder === true) { if ("path" in q.name && q.offset === undefined) return { exists: false, folder: true }; continue; }
+    const preview = q.preview === true ? await smallPreview(f.path) : undefined;
+    return { exists: true, size: f.size, changedAt: f.changedAt, ...(preview === undefined ? {} : { preview }), ...(q.offset === undefined ? {} : { dataBase64: (await bytes(f.path, q.offset, Math.min(q.max ?? CHUNK, f.size - q.offset))).toString("base64") }) };
   }
   return { exists: false };
 }
@@ -160,26 +208,31 @@ export type Found = { name: string; size: number; changedAt: number } & ({ path:
 /** The first of its places where the file is. Undefined: it is nowhere any more. Throws, with the computer's name, when one that may
  *  have it can't be reached. */
 export async function findFile(deps: NamedFilesDeps, id: string, name: Named): Promise<Found | undefined> {
+  const f = await find(deps, id, name);
+  return f?.folder === true ? undefined : f;
+}
+
+async function find(deps: NamedFilesDeps, id: string, name: Named): Promise<(Found & { folder?: true }) | undefined> {
   const at = await look(deps, id, name);
   let away: string | undefined;
   const asked = new Set<string>();
   for (const p of at.places) {
     if (same(p.computer, deps.computer)) {
-      const f = await here(deps, id, p.path);
-      if (f !== undefined) return { name: at.name, ...f };
+      const f = await here(deps, id, p);
+      if (f !== undefined && (f.folder !== true || "path" in name)) return { name: at.name, ...f };
       continue;
     }
     if (asked.has(p.computer.toLowerCase())) continue;
     asked.add(p.computer.toLowerCase());
     try {
       const a = FileAnswer.parse(await deps.ask(p.computer, { id, name }));
-      if (a.exists) return { name: at.name, computer: p.computer, size: a.size ?? 0, changedAt: a.changedAt ?? 0 };
+      if (a.exists || a.folder === true) return { name: at.name, computer: p.computer, size: a.size ?? 0, changedAt: a.changedAt ?? 0, ...(a.folder === true ? { folder: true as const } : {}) };
     } catch (err) {
       if (!(err instanceof ContractError) || err.code !== "computer_offline") throw err;
       away = p.computer;
     }
   }
-  if (away !== undefined) throw new ContractError("computer_offline", `${at.name} is on ${away}, which can't be reached now. Try again when it is back.`);
+  if (away !== undefined) throw awayError(away, { out: deps.out, there: `${at.name} is there` });
   return undefined;
 }
 
@@ -189,6 +242,13 @@ export async function pieceOf(deps: NamedFilesDeps, id: string, name: Named, f: 
   const a = FileAnswer.parse(await deps.ask(f.computer, { id, name, offset, max }));
   if (!a.exists || a.size !== f.size || a.changedAt !== f.changedAt || a.dataBase64 === undefined) throw new ContractError("refused", `${f.name} changed on ${f.computer} while it was opened. Open it again.`);
   return Buffer.from(a.dataBase64, "base64");
+}
+
+/** A picture's small preview, made on the computer that has it. */
+export async function previewOf(deps: NamedFilesDeps, id: string, name: Named): Promise<string | undefined> {
+  const f = await findFile(deps, id, name);
+  if (f === undefined) return undefined;
+  return "path" in f ? smallPreview(f.path) : FileAnswer.parse(await deps.ask(f.computer, { id, name, preview: true })).preview;
 }
 
 const FETCHED = /^from-[0-9a-f]{24}$/;
@@ -239,7 +299,7 @@ export async function fetchFile(deps: NamedFilesDeps, id: string, name: Named, f
 const computerOf = async (dir: string): Promise<string> => { const h = await open(join(dir, ".from"), "r").catch(() => undefined); if (h === undefined) return ""; try { return (await h.readFile("utf8")).trim(); } finally { await h.close(); } };
 
 /** The session host's side of it, for both who asks and who answers. */
-export function namedFilesDeps(door: ReplyFileDoorDeps, host: { get(id: string): { kind: string; computer: string; root?: string } | undefined; movedOf(id: string): readonly Moved[] | undefined }, ask?: NamedFilesDeps["ask"]): NamedFilesDeps {
+export function namedFilesDeps(door: ReplyFileDoorDeps & Pick<NamedFilesDeps, "own" | "out">, host: { get(id: string): { kind: string; computer: string; root?: string } | undefined; movedOf(id: string): readonly Moved[] | undefined }, ask?: NamedFilesDeps["ask"]): NamedFilesDeps {
   return {
     ...door,
     session: (id) => { const v = host.get(id), moved = host.movedOf(id); return v?.kind !== "coding" ? undefined : { computer: v.computer, ...(v.root === undefined ? {} : { root: v.root }), ...(moved === undefined ? {} : { moved }) }; },
@@ -250,12 +310,16 @@ export function namedFilesDeps(door: ReplyFileDoorDeps, host: { get(id: string):
 /** The person's app on a named file: opened as if it were here, shown in its folder where it is here, or only asked after. What the
  *  person should read is answered, not thrown. */
 export async function openNamed(deps: NamedFilesDeps, id: string, name: Named, action: "open" | "reveal" | "stat"): Promise<{ name: string; exists?: boolean; size?: number; why?: string }> {
-  let called = "path" in name ? (slashes(name.path).split("/").at(-1) || "file") : "file";
+  let called = "path" in name ? (slashes(name.path).split("/").at(-1) || "file") : "output" in name ? name.output : "own" in name ? name.own : "file";
   try {
-    const f = await findFile(deps, id, name);
+    const f = await find(deps, id, name);
     if (f === undefined) return { name: called.slice(0, 255), exists: false };
     called = f.name;
-    if (action !== "stat") {
+    if (f.folder === true && action !== "stat") {
+      if ("computer" in f) throw new ContractError("refused", `${f.name} is a folder on ${f.computer}, so it can't be opened here.`);
+      // (Shown in the folder it is in: an app is a folder too, and isn't to be started.)
+      try { await (deps.open ?? osOpen)(f.path, true); } catch { throw new ContractError("refused", `MOSS couldn't open ${f.name} here.`); }
+    } else if (action !== "stat") {
       if (action === "reveal" && "computer" in f) throw new ContractError("refused", `${f.name} is on ${f.computer}, so its folder can't be shown here. Open it to get a copy.`);
       const path = "path" in f ? f.path : await fetchFile(deps, id, name, f);
       // A path pressed in a tool's row is to be looked at: one that would run is shown in its folder.

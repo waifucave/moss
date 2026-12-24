@@ -5,7 +5,7 @@
 // accessible name. It paints no background of its own: the window frame puts the sidebar's material
 // (or its solid colour) behind it.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { HelpMark, SessionShard, sessionShardState, useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark, MossIcon, ProjectMark, SessionShard, sessionShardState, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import {
   IconArchive,
   IconArrow,
@@ -25,7 +25,7 @@ import {
   IconOffline,
   IconOutputs,
   IconPause,
-  IconWaits,
+  IconTalks, IconWaits,
   IconPlugins,
   IconPlus,
   IconPlusSmall,
@@ -119,7 +119,7 @@ function PullRequests({ prs }: { prs: NonNullable<SidebarSession["prs"]> }) {
 }
 
 /** The row's name, to write anew: Return or leaving it keeps it, Escape doesn't. */
-function NameField({ title, onDone }: { title: string; onDone: (title: string | undefined) => void }) {
+function NameField({ title, label, max = 200, onDone }: { title: string; /** What it is for, when not the name. */ label?: string; max?: number; onDone: (title: string | undefined) => void }) {
   const [name, setName] = useState(title);
   const field = useRef<HTMLInputElement>(null);
   const over = useRef(false);
@@ -131,7 +131,7 @@ function NameField({ title, onDone }: { title: string; onDone: (title: string | 
     onDone(keep && next !== "" && next !== title ? next : undefined);
   };
   return (
-    <input ref={field} className="cl-sidebar__name-field" type="text" maxLength={200} value={name} aria-label={S.renameLabel(title)} spellCheck={false}
+    <input ref={field} className="cl-sidebar__name-field" type="text" maxLength={max} value={name} aria-label={label ?? S.renameLabel(title)} spellCheck={false}
       onChange={(e) => setName(e.target.value)} onBlur={() => done(true)}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
@@ -144,7 +144,7 @@ function NameField({ title, onDone }: { title: string; onDone: (title: string | 
 /** A session's row. `fold`: it has sessions of its own under it, and an arrow to fold them away. */
 function SessionRow({ session, props, fold }: { session: SidebarSession; props: SidebarProps; fold?: { folded: boolean; /** Something waits in one that is folded away. */ waits: boolean; onFold: () => void } }) {
   const target: SidebarRoute = { kind: "agent", agentId: session.id };
-  const selected = sameRoute(props.route, target);
+  const selected = sameRoute(props.route, target) || (props.route.kind === "agent" && session.of?.includes(props.route.agentId) === true);
   // A request waits in what the window shows: the session itself, or on the pages that show others' requests any of them.
   const waits = (props.projects ?? []).some((p) => p.sessions.some((x) => needsYouCount(x.needsYou) > 0 && (props.route.kind !== "agent" || props.route.agentId === x.id)));
   const finished = FINISHED.has(session.status);
@@ -160,29 +160,31 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
   const dots = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState(false);
   const closeMenu = useCallback(() => setMenu(false), []);
-  const [naming, setNaming] = useState(false);
+  const [naming, setNaming] = useState<false | "title" | "label">(false);
   // Once the name is written the keyboard is back on the row's dots, where it came from.
   const named = useRef(false);
   useLayoutEffect(() => {
     if (!naming && named.current) dots.current?.focus();
-    named.current = naming;
+    named.current = naming !== false;
   }, [naming]);
   // At the row's end stands one mark: what asks for the person, else that it can't be reached, else that it waits for them to stop using an app, else that it works or is new.
   const offline = session.offline === true && attention === undefined;
   const waitsFor = attention === undefined && !offline ? session.waitsFor : undefined;
-  const marked = offline || waitsFor !== undefined || attention !== undefined || unread || mood === "thinking" || mood === "working";
+  // One the person talks with says so before anything but what asks for them.
+  const talks = session.talks === true && attention === undefined;
+  const marked = talks || offline || waitsFor !== undefined || attention !== undefined || unread || mood === "thinking" || mood === "working";
   const pr = session.prs?.find((x) => x.state === "open" || x.state === "draft") ?? session.prs?.[0];
   return (
-    <li className="cl-sidebar__agent" data-status={session.status} data-own-window={own || undefined} data-depth={session.depth || undefined} data-attention={attention} data-waits={waitsFor !== undefined || undefined} data-menu={menu || undefined} {...(session.depth ? { style: { "--cl-steps": Math.min(session.depth, MAX_STEPS) } as CSSProperties } : {})}>
+    <li className="cl-sidebar__agent" data-status={session.status} data-own-window={own || undefined} data-depth={session.depth || undefined} data-attention={attention} data-waits={waitsFor !== undefined || talks || undefined} data-menu={menu || undefined} {...(session.depth ? { style: { "--cl-steps": Math.min(session.depth, MAX_STEPS) } as CSSProperties } : {})}>
       {naming && (
-        <NameField title={session.title} onDone={(title) => {
+        <NameField key={naming} title={naming === "title" ? session.title : session.label ?? ""} {...(naming === "label" ? { label: S.labelName(session.title), max: 40 } : {})} onDone={(words) => {
           setNaming(false);
-          if (title !== undefined) does?.onOrganize?.(session.id, { title });
+          if (words !== undefined) does?.onOrganize?.(session.id, naming === "label" ? { label: words } : { title: words });
         }} />
       )}
       <button
         type="button"
-        hidden={naming}
+        hidden={naming !== false}
         className="cl-sidebar__row cl-sidebar__row--nested"
         aria-current={selected ? "page" : undefined}
         data-session={session.id}
@@ -196,6 +198,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
       >
         {/* A row is the session's name (the owner, 12-20): no shard and no agent icon. Its state is one small dot, drawn
             only while it works or waits on the person; the agent and the environment are in its tooltip. */}
+        {session.mark !== undefined && <ProjectMark id={session.id} icon={session.mark.icon} colour={session.mark.colour} size={16} />}
         <span className="cl-sidebar__names">
           <Fade className="cl-sidebar__title">{session.title}</Fade>
           {session.backend && <small className="cl-sidebar__where">
@@ -213,7 +216,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
         {/* Its pull requests only (the look reference of 2026-12-22): the branch and its lines are in the tooltip, under the box and in the overview. */}
         {session.prs?.length ? <PullRequests prs={session.prs} /> : null}
         <span className="cl-sidebar__end" data-empty={(!marked && fold === undefined && !session.prs?.length) || undefined}>
-          {offline
+          {talks ? <span className="cl-sidebar__talks" role="img" aria-label={S.talks} title={S.talks}><IconTalks /></span> : offline
             ? <span className="cl-sidebar__offline" role="img" aria-label={S.offlineOn(session.computer)} title={S.offlineOn(session.computer)}><IconOffline /></span>
             : waitsFor !== undefined ? <span className="cl-sidebar__waits" role="img" aria-label={S.waitsForApp(waitsFor)} title={S.waitsForApp(waitsFor)}><IconWaits /></span>
             : <span className="cl-sidebar__state" role="img" aria-label={statusLabel} title={statusLabel} data-mood={mood} data-status={attention} data-unread={unread || undefined} />}
@@ -223,6 +226,9 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
         <button type="button" className="cl-sidebar__fold" aria-expanded={!fold.folded} aria-label={fold.folded ? S.unfold(session.title) : S.fold(session.title)} onClick={fold.onFold}>
           {fold.folded ? <IconChevronRight /> : <IconChevronDown />}
         </button>
+      )}
+      {session.talks === true && props.onEndTalk !== undefined && !naming && attention === undefined && (
+        <button type="button" className="cl-sidebar__talk" aria-label={S.endTalk} title={S.endTalk} onClick={props.onEndTalk} />
       )}
       {finished && props.onCloseAgent && (props.canCloseAgent?.(session.id) ?? true) && (
         <button type="button" className="cl-sidebar__close" aria-label={S.close(session.title)} title={S.close(session.title)} onClick={() => props.onCloseAgent?.(session.id)}>
@@ -241,10 +247,16 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
           {...(does.onWindow && !session.archived ? { onWindow: () => does.onWindow!(session.id) } : {})}
           {...(does.onFolder && session.here ? { onFolder: () => does.onFolder!(session.id), onProgram: (program: string) => does.onFolder!(session.id, program), ...(does.programs ? { programs: does.programs } : {}) } : {})}
           {...(does.onLevel && !session.archived ? { onLevel: () => does.onLevel!(session.id) } : {})}
+          {...(does.onExport && session.exports ? { onExport: () => does.onExport!(session.id) } : {})}
+          {...(does.onAwake && session.awake !== undefined ? { awake: { on: session.awake, onSwitch: (on: boolean) => does.onAwake!(session.id, on) } } : {})}
           {...(does.onBranchOff && session.branches ? { onBranchOff: () => does.onBranchOff!(session.id) } : {})}
+          {...(does.onProject && session.joins && does.projects?.length ? { projects: does.projects, onProject: (to: string) => does.onProject!(session.id, to) } : {})}
           {...(does.onMove && session.moveTo?.length ? { moveTo: session.moveTo, onMove: (to: string) => does.onMove!(session.id, session.title, to) } : {})}
           {...(does.onOrganize ? {
-            ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming(true), onTranscript: (transcript: TranscriptView) => does.onOrganize!(session.id, { transcript }), ...(session.unread ? {} : { onUnread: () => does.onOrganize!(session.id, { unread: true }) }) }),
+            ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming("title"), labels: {
+              ...(session.label === undefined ? {} : { on: session.label }), all: [...new Set((props.projects ?? []).flatMap((p) => p.sessions.flatMap((x) => x.label ?? [])))].sort((a, b) => a.localeCompare(b)),
+              onPick: (label: string | null) => does.onOrganize!(session.id, { label }), onNew: () => setNaming("label"),
+            }, onTranscript: (transcript: TranscriptView) => does.onOrganize!(session.id, { transcript }), ...(session.unread ? {} : { onUnread: () => does.onOrganize!(session.id, { unread: true }) }) }),
             onArchive: () => does.onOrganize!(session.id, { archived: !session.archived }),
           } : {})}
           {...(does.onCopy ? { onCopyId: () => does.onCopy!(session.id), ...(session.branch ? { onCopyBranch: () => does.onCopy!(session.branch!) } : {}) } : {})}
@@ -254,6 +266,12 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
     </li>
   );
 }
+
+/** The Projects page's route. */
+const PROJECTS_PAGE: SidebarRoute = { kind: "app", appId: "projects" };
+/** The Routines page's. */
+const ROUTINES_PAGE: SidebarRoute = { kind: "app", appId: "routines" };
+const waits = (s: SidebarSession) => needsYouCount(s.needsYou) > 0 || s.status === "needs-you";
 
 /** A label's name over its sessions: a press folds them away. */
 function HeadingRow({ name, fold }: { name: string; fold: { folded: boolean; waits: boolean; onFold: () => void } }) {
@@ -271,6 +289,7 @@ function HeadingRow({ name, fold }: { name: string; fold: { folded: boolean; wai
 function ProjectGroup({ project, folded, onFold, isFolded, onFoldRow, props }: { project: SidebarProject; folded: boolean; onFold: () => void; /** Of a session with sessions of its own under it. */ isFolded: (session: string) => boolean; onFoldRow: (session: string) => void; props: SidebarProps }) {
   // An id from React, never from the project's own id: a space or a quote in it would break `aria-controls`.
   const listId = useId();
+  const sessions = folded && project.routine ? project.sessions.filter(waits) : project.sessions;
   return (
     <li className="cl-sidebar__project" data-folded={folded || undefined}>
       <div className="cl-sidebar__project-head">
@@ -278,25 +297,26 @@ function ProjectGroup({ project, folded, onFold, isFolded, onFoldRow, props }: {
           type="button"
           className="cl-sidebar__project-toggle"
           aria-expanded={!folded}
-          aria-controls={folded ? undefined : listId}
+          aria-controls={folded && sessions.length === 0 ? undefined : listId}
           aria-label={folded ? S.unfold(project.name) : S.fold(project.name)}
           title={project.path}
           onClick={onFold}
         >
+          {project.routine && <MossIcon name="routine" size={16} />}
           <Fade className="cl-sidebar__project-name">{project.name}</Fade>
           {project.elsewhere !== undefined && <span className="cl-sidebar__elsewhere" role="img" aria-label={S.onEnvironment(project.elsewhere)} title={S.onEnvironment(project.elsewhere)}><IconElsewhere /></span>}
           {folded ? <IconChevronRight /> : <IconChevronDown />}
         </button>
-        {props.onNewSession && project.lead === undefined && !["moss:pinned", ARCHIVED, CHATS].includes(project.id) && (
+        {props.onNewSession && !project.routine && !project.id.startsWith("moss:") && ![ARCHIVED, CHATS].includes(project.id) && (
           <button type="button" className="cl-sidebar__icon-button" aria-label={S.newSessionIn(project.name)} title={S.newSessionIn(project.name)} onClick={() => props.onNewSession?.(project.id)}>
             <IconPlusSmall />
           </button>
         )}
       </div>
-      {!folded &&
+      {(!folded || (project.routine && sessions.length > 0)) &&
         (project.sessions.length > 0 || project.outside?.length ? (
           <ul className="cl-sidebar__sessions" id={listId}>
-            {drawnRows(project.sessions, isFolded).map(({ session, has, folded: shut, waits }) => {
+            {drawnRows(sessions, isFolded).map(({ session, has, folded: shut, waits }) => {
               const fold = { folded: shut, waits, onFold: () => onFoldRow(session.id) };
               return session.heading ? <HeadingRow key={session.id} name={session.title} fold={fold} /> : <SessionRow key={session.id} session={session} props={props} {...(has ? { fold } : {})} />;
             })}
@@ -357,6 +377,7 @@ function banners(props: SidebarProps): Banner[] {
       tone: "attention",
     });
   }
+  if (props.refused !== undefined) out.push({ key: "refused", icon: <IconLink />, text: props.refused, ...(props.onRefusedSeen ? { action: { label: S.refusedSeen, onClick: props.onRefusedSeen } } : {}), tone: "attention" });
   const link = props.link;
   if (link && link.state !== "connected") {
     const text = link.state === "running" ? S.running(link.main) : link.state === "unreachable" ? S.unreachable(link.main) : link.state === "takeover" ? S.takeover(link.main, link.here) : S.offline;
@@ -405,7 +426,7 @@ export function Sidebar(props: SidebarProps) {
   const action = (key: string, icon: ReactNode, label: string, onClick: (() => void) | undefined) =>
     onClick ? (
       <li key={key}>
-        <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-current={props.route.kind === key && (key === "new" || key === "plugins") ? "page" : undefined} onClick={onClick}>
+        <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-current={(props.route.kind === key && (key === "new" || key === "plugins")) || (key === "outputs" && props.route.kind === "app" && props.route.appId === "library") || (key === "projects" && sameRoute(props.route, PROJECTS_PAGE)) || (key === "routines" && sameRoute(props.route, ROUTINES_PAGE)) ? "page" : undefined} onClick={onClick}>
           {icon}
           <Fade className="cl-sidebar__title">{label}</Fade>
         </button>
@@ -447,8 +468,10 @@ export function Sidebar(props: SidebarProps) {
       <ul className="cl-sidebar__actions">
         {action("new", <IconPlus />, props.side === "chat" ? S.untitledChat : S.newSession, props.onNew)}
         {action("search", <IconSearch />, S.search, props.onSearch)}
+        {action("projects", <MossIcon name="project" size={18} />, S.projectsPage, props.projectsPage ? () => props.onNavigate(PROJECTS_PAGE) : undefined)}
         {action("outputs", <IconOutputs />, S.outputs, props.onOutputs)}
         {action("plugins", <IconPlugins />, S.plugins, props.onPlugins)}
+        {action("routines", <MossIcon name="routine" size={18} />, S.routinesPage, props.projectsPage && props.side !== "chat" ? () => props.onNavigate(ROUTINES_PAGE) : undefined)}
         {action("more", <IconMore />, S.more, props.onMore)}
       </ul>
 
@@ -456,7 +479,7 @@ export function Sidebar(props: SidebarProps) {
         <section className="cl-sidebar__section" aria-label={props.chats !== undefined ? S.sideChat : S.projects}>
           <ul className="cl-sidebar__list cl-sidebar__projects">
             {(props.projects ?? []).map((project) => (
-              <ProjectGroup key={project.id} project={project} folded={folded.has(project.id)} onFold={() => fold(project.id)} {...rowsFold} props={props} />
+              <ProjectGroup key={project.id} project={project} folded={folded.has(project.id) !== (project.routine === true)} onFold={() => fold(project.id)} {...rowsFold} props={props} />
             ))}
             {props.chats !== undefined && <Recents chats={props.chats} route={props.route} row={(chat) => <SessionRow key={chat.id} session={chat} props={props} />} />}
             {/* What the person put away: folded until they look, so the fold is kept the other way round. */}

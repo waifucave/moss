@@ -112,6 +112,8 @@ interface Mount {
   frame?: { key: string; processId: number; routingId: number; osPid?: number };
   /** A frame's document says it holds unsaved work (`useHoldAwake`): it isn't put to sleep while it, or a frame under it, does. */
   held?: true;
+  /** A part of a layer installed after it was served waits to be placed: the document is kept meanwhile (`keepsDocument`). */
+  layersWait?: true;
   /** Its hold is one whose work comes back by itself (`useHoldAwake(held, { survivesQuit: true })`): it keeps the frame awake
    *  but is nothing to ask about before a quit, a restart or a close. */
   heldSurvivesQuit?: true;
@@ -928,20 +930,34 @@ export class UiRuntime {
     const declared = this.declares(part, spot);
     // A part that won a cell, or declares its spot, may place the cell's runner-up inside itself (`<Spot entry>`): a bot's own Browser
     // panel around MOSS's stock one, or the shell's fallback to it. `entry="stock"` names the shipped (bundled `moss` tree's) one.
-    const asksRunnerUp = hints.entry !== undefined;
-    const peek = asksRunnerUp ? resolveCell({ plugins: this.plugins, choices: this.choices, ctx, tree: this.tree }, spot, cellKey) : undefined;
-    const ownWinner = peek !== undefined && part.plugin !== undefined && peek.shown[0]?.plugin.id === part.plugin.id && peek.shown[0].entry.id === part.entryId;
-    const runnerUp = peek !== undefined && (declared || ownWinner)
-      ? peek.runnersUp.find((c) => (hints.entry === "stock" ? c.plugin.topId === "moss" && c.plugin.source === "bundled" : entryRef(c.entry) === hints.entry))
-      : undefined;
-    if (!declared && runnerUp === undefined) return { spot, ...(cellKey !== undefined ? { key: cellKey } : {}), shape, items: [], hidden: false, conflict: false, undeclared: true };
-    const cell = peek ?? resolveCell({ plugins: this.plugins, choices: this.choices, ctx, tree: this.tree }, spot, cellKey);
-    // A data entry is the declaring part's to draw (`entries`): nothing is mounted for it.
-    let shown = cell.shown.filter((c) => c.entry.kind !== "data");
-    if (runnerUp !== undefined && !(hints.entry === "stock" ? false : shown.some((c) => entryRef(c.entry) === hints.entry))) shown = [runnerUp];
-    else if (hints.entry === "stock" && runnerUp === undefined) shown = shown.filter((c) => c.plugin.topId === "moss" && c.plugin.source === "bundled");
-    if (part.surfaceRef !== undefined) shown = shown.filter((c) => entryRef(c.entry) === part.surfaceRef);
-    if (hints.entry !== undefined) shown = shown.filter((c) => hints.entry === "stock" || entryRef(c.entry) === hints.entry);
+    const among = (plugins: readonly UiPlugin[]): { cell: ReturnType<typeof resolveCell>; shown: Candidate[] } | undefined => {
+      if (!declared && hints.entry === undefined) return undefined;
+      const cell = resolveCell({ plugins, choices: this.choices, ctx, tree: this.tree }, spot, cellKey);
+      const ownWinner = hints.entry !== undefined && part.plugin !== undefined && cell.shown[0]?.plugin.id === part.plugin.id && cell.shown[0].entry.id === part.entryId;
+      const runnerUp = hints.entry !== undefined && (declared || ownWinner)
+        ? cell.runnersUp.find((c) => (hints.entry === "stock" ? c.plugin.topId === "moss" && c.plugin.source === "bundled" : entryRef(c.entry) === hints.entry))
+        : undefined;
+      if (!declared && runnerUp === undefined) return undefined;
+      // A data entry is the declaring part's to draw (`entries`): nothing is mounted for it.
+      let shown = cell.shown.filter((c) => c.entry.kind !== "data");
+      if (runnerUp !== undefined && !(hints.entry === "stock" ? false : shown.some((c) => entryRef(c.entry) === hints.entry))) shown = [runnerUp];
+      else if (hints.entry === "stock" && runnerUp === undefined) shown = shown.filter((c) => c.plugin.topId === "moss" && c.plugin.source === "bundled");
+      if (part.surfaceRef !== undefined) shown = shown.filter((c) => entryRef(c.entry) === part.surfaceRef);
+      if (hints.entry !== undefined) shown = shown.filter((c) => hints.entry === "stock" || entryRef(c.entry) === hints.entry);
+      return { cell, shown };
+    };
+    let found = among(this.plugins);
+    // A layer this document was served without can only be framed by one loaded again (below). While the document holds something of the
+    // person's, the new part waits until it lets go (`refreshHolds`), and what shows without it stays.
+    const isNew = (p: UiPlugin) => p.layer !== doc.layer && doc.allowedLayers?.includes(p.layer) === false;
+    const waits = found?.shown.find((c) => c.entry.kind !== "web" && isNew(c.plugin));
+    if (waits !== undefined && this.keepsDocument(doc)) {
+      if (doc.layersWait !== true) this.log(`layers: ${doc.id} holds unsaved work or an open dialog: ${waits.plugin.id} is placed once it lets go`);
+      doc.layersWait = true;
+      found = among(this.plugins.filter((p) => !isNew(p)));
+    }
+    if (found === undefined) return { spot, ...(cellKey !== undefined ? { key: cellKey } : {}), shape, items: [], hidden: false, conflict: false, undeclared: true };
+    const { cell, shown } = found;
     const places = new Set<string>();
     const items: SpotItem[] = [];
     for (const c of shown) {
@@ -1140,6 +1156,7 @@ export class UiRuntime {
   /** Drops a frame's document and everything under it, and issues a fresh single-use token for its next load. */
   private reissue(m: Mount): string {
     this.opts.onGone?.(m.id);
+    delete m.layersWait;
     for (const id of [...m.children.values()]) this.drop(id);
     m.children.clear();
     // A new document holds nothing yet.
@@ -1199,6 +1216,12 @@ export class UiRuntime {
     return false;
   }
 
+  /** Whether a document isn't to be loaded again for a new layer now: it holds itself (Settings is open in it, or something typed), or a
+   *  frame under it holds work that would be lost with it. */
+  private keepsDocument(doc: Mount): boolean {
+    return doc.held === true || this.asksDeep(doc);
+  }
+
   /** Tells each parent document, from `from` up, of a frame whose holding changed (`child-hold`): `survivesQuit` when every
    *  hold at or under it is one whose work comes back by itself. */
   private refreshHolds(from: Mount | undefined): void {
@@ -1206,6 +1229,11 @@ export class UiRuntime {
     while (at !== undefined) {
       const doc = this.docOf(at);
       if (doc === undefined || doc.kind !== "frame" || doc.parent === undefined) return;
+      // What waited for it to let go is asked for again.
+      if (doc.layersWait === true && !this.keepsDocument(doc)) {
+        delete doc.layersWait;
+        this.post(doc.id, { type: "respot" });
+      }
       const held = this.heldDeep(doc);
       const now = !held ? "none" : this.asksDeep(doc) ? "asks" : "survives";
       if ((doc.heldTold ?? "none") !== now) {
@@ -1726,8 +1754,8 @@ export class UiRuntime {
     if (element.startsWith("field:")) {
       const value = card.fields[element.slice("field:".length)];
       if (value === undefined || typeof value !== "object") return undefined;
-      return fieldPage({ cardId: card.id, token, field: element.slice("field:".length), tokens, value: value as { type: "text"; text: string }, // A change of the person's own is asked by its title.
-        ...(card.kind === "change" && card.origin === "user" ? { titled: true } : {}) });
+      return fieldPage({ cardId: card.id, token, field: element.slice("field:".length), tokens, value: value as { type: "text"; text: string }, // Every card but a tool's asks with its title (a tool's asks in `summary`, and its title only names it).
+        ...(card.kind !== "tool" && card.kind !== "agent-permission" ? { titled: true } : {}) });
     }
     if (element.startsWith("button:")) {
       const option = card.options.find((o) => o.id === element.slice("button:".length));
@@ -1893,6 +1921,13 @@ export class UiRuntime {
     if (composer !== undefined) return { windowId: composer.windowId, pluginId: composer.pluginId, only: { session: composer.session } };
     const part = this.actInThisLayer(frame, mountId);
     if (part.plugin === undefined || !part.plugin.capabilities.has("user.send")) throw new LayerError("only the composer's entry and a part whose plugin has the user.send capability send the user's words");
+    return { windowId: part.windowId, pluginId: part.plugin.id };
+  }
+
+  /** The part that opens a talk (`useTalk`): one whose plugin holds `user.send`, the composer's entry among them. */
+  talker(frame: FrameRef, mountId: string): { windowId: number; pluginId: string } {
+    const part = this.actInThisLayer(frame, mountId);
+    if (part.plugin === undefined || !part.plugin.capabilities.has("user.send")) throw new LayerError("only a part whose plugin has the user.send capability opens a talk");
     return { windowId: part.windowId, pluginId: part.plugin.id };
   }
 

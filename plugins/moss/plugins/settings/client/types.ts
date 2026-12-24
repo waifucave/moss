@@ -70,6 +70,8 @@ export interface SettingsDevice {
   /** This device. */
   here?: boolean;
   main?: boolean;
+  /** Only this environment had removed it, before the person's devices were one group: the others have it. */
+  removedHere?: boolean;
   /** Reached over its link now. */
   online?: boolean;
   /** When it was last seen over its link, in ms (shown when it is not online now). */
@@ -146,6 +148,8 @@ export interface OneAtATimeView {
 }
 
 export interface SettingsModalProps {
+  /** False until every section is known: the list is drawn then, so none that comes later moves the ones under it. Left out: it is known. */
+  listed?: boolean;
   /** MOSS uses the shared window without the coding group. */
   app?: "moss" | "code";
   /** The settings list and its neighbours (door.ts); undefined while the host can't reach them. */
@@ -222,6 +226,10 @@ export interface SettingsModalProps {
   onRemoveDevice?: (id: string) => void;
   /** Ask to make a computer the main one: a sealed card too (§6.4). */
   onMakeMain?: (id: string) => void;
+  /** This environment leaves the person's devices. */
+  onLeave?: () => void;
+  /** A device removed on this environment alone comes back. */
+  onAddBack?: (id: string) => void;
   /** Pairing a device without an account (§8.1): the code this device shows with its expiry, then the step the engine's card is at. */
   pairing?: SettingsPairing;
   /** Which relay the links use (§8.3); undefined while it loads. */
@@ -286,6 +294,8 @@ export const PAGE_CHAT: { readonly [K in Exclude<Extract<keyof SettingsModalProp
   onRequestLevel: { setting: "computer.level" },
   onRemoveDevice: { action: "device.revoke" },
   onMakeMain: { action: "main.set" },
+  onLeave: { action: "device.leave" },
+  onAddBack: { action: "device.addBack" },
   onSetToolType: { setting: "coding.toolType" },
   onSetAttach: { setting: "computers.mode" },
   onSetRelay: { action: "device.relay.set" },

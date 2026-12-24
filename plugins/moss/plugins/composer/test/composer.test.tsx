@@ -247,7 +247,7 @@ describe("model, voice and actions", () => {
     expect(document.activeElement?.textContent).toContain("GPT-6");
     fireEvent.click(screen.getByRole("menuitem", { name: /^Effort/ }));
     // Each level says in a line what it means.
-    expect(screen.getByRole("menuitemradio", { name: /^High/ }).textContent).toBe("HighThinks before each step, for harder work");
+    expect(screen.getByRole("menuitemradio", { name: /^High/ }).textContent).toBe("High"); // names only, as in the reference (117)
     fireEvent.click(screen.getByRole("menuitemradio", { name: /^High/ }));
     expect(onChange).toHaveBeenCalledWith({ model: "openai/gpt-6", effort: "high" });
     expect(menu.isConnected).toBe(false);
@@ -285,7 +285,7 @@ describe("model, voice and actions", () => {
     expect(onChange).toHaveBeenCalledWith({ model: "m/17", effort: undefined });
   });
 
-  test("the menu itself lists the newest of each model; a dated copy of one says its id under More models", () => {
+  test("the menu itself lists the newest of each model; under More models only a dated copy of one says its id, not the plain one beside it", () => {
     const models = [["a/fable-5", "Claude Fable 5"], ["a/fable-5-2", "Claude Fable 5.2"], ["a/haiku-4-5-20251001", "Claude Haiku 4.5"], ["a/haiku-4-5", "Claude Haiku 4.5"], ["o/6-sol", "GPT-6 Sol"], ["o/6-2-sol", "GPT-6.2 Sol"], ["o/6-2", "GPT-6.2"], ["x/grok", "Grok"]]
       .map(([id, label]) => ({ id: id!, label: label!, signedIn: true }));
     expect([...newestOfEach(models)]).toEqual(["a/fable-5-2", "a/haiku-4-5", "o/6-2-sol", "o/6-2", "x/grok"]);
@@ -293,7 +293,13 @@ describe("model, voice and actions", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: /More models/ }));
     const more = within(screen.getByRole("menu", { name: "More models" })).getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__words")!.textContent);
-    expect(more).toEqual(["Claude Fable 5", "Claude Haiku 4.5a/haiku-4-5-20251001", "GPT-6 Sol"]);
+    expect(more).toEqual(["Claude Fable 5", "Claude Haiku 4.5haiku-4-5-20251001", "GPT-6 Sol"]);
+    // The plain one is an older model itself by now: still one line.
+    cleanup();
+    setup({ model: { model: "x/grok", models: [...models, { id: "a/haiku-5-5", label: "Claude Haiku 5.5", signedIn: true }], onChange: () => undefined } });
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /More models/ }));
+    expect(within(screen.getByRole("menu", { name: "More models" })).getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__words")!.textContent)).toEqual(["Claude Fable 5", "Claude Haiku 4.5haiku-4-5-20251001", "Claude Haiku 4.5", "GPT-6 Sol"]);
   });
 
   test("the one in use stands first, so 1 is the model taken most; then the strongest of each maker first", () => {

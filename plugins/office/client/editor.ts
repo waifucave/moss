@@ -332,7 +332,13 @@ export class Editor implements EditorLike {
     const left = () => Math.min(SNAPSHOT_MS, deadline - Date.now());
     let before: Snapshot;
     try {
-      before = await this.#snapshot(left());
+      before = await this.#snapshot(left()).catch(async (e: unknown) => {
+        // WordCraft starts with nothing open, and then its list is a refusal: the panel makes a blank document a moment later, and a
+        // file that is only looked at comes before any is there. The file takes the blank one's place.
+        if (this.app.id !== "wordcraft" || this.#bound !== undefined) throw e;
+        await this.#blank();
+        return this.#snapshot(left());
+      });
     } catch (e) {
       return no(`${title} didn't say which documents it holds, so the open couldn't be confirmed and wasn't tried (${msg(e)})`);
     }
@@ -368,11 +374,7 @@ export class Editor implements EditorLike {
           // A list that can't be read after the close is an editor with nothing open.
           before = now ?? { docs: [], via: "after the close" };
           if (before.docs.length === 0) {
-            try {
-              await this.#askWithin("execute", ["file.new", {}], CLOSE_MS);
-            } catch {
-              await this.#askWithin("request", ["file.new", {}], CLOSE_MS).catch(() => undefined);
-            }
+            await this.#blank();
             try {
               before = await this.#snapshot(left());
             } catch {
@@ -412,6 +414,11 @@ export class Editor implements EditorLike {
       }
     }
     return no(`${title} didn't show ${name} as a new open document within ${Math.round(total / 1000)} s, so it wasn't opened (before: ${describeSnapshot(before)}; after: ${describeSnapshot(after)}${why !== "" ? `; ${why}` : ""})`);
+  }
+
+  /** Has the editor make a blank document, for a file to take the place of. */
+  async #blank(): Promise<void> {
+    await this.#askWithin("execute", ["file.new", {}], CLOSE_MS).catch(() => this.#askWithin("request", ["file.new", {}], CLOSE_MS)).catch(() => undefined);
   }
 
   /** Closes `d` by the editor's own close, trying its calls in turn; says what it threw or answered (a refusal reads as either). */

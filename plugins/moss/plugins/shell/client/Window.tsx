@@ -9,7 +9,9 @@
 // Sealed cards (§5.5) count a click only while nothing covers them:
 // - **Dialogs.** While any card this window will draw is waiting, no dialog opens (the bar says why). A dialog
 //   already open when a card comes stays open, on the same page: that includes a card raised from the dialog
-//   itself (pairing a device, removing one, a level change), which is never drawn under it.
+//   itself (pairing a device, removing one, a level change), which is never drawn under it. What waits in a conversation
+//   meanwhile is said by one line over the dialog; a press on it leads there, and the dialog steps aside (`dialogAside`:
+//   not drawn, all of it kept) until that is answered.
 // - **The title bar.** It is translucent, and the conversation scrolls under it. The bot tab tells the
 //   conversation how tall the bar is (`--cl-inset-top`), so its content starts below the bar and a card it
 //   brings into view stops below it.
@@ -19,7 +21,7 @@
 // room.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { markKeyMoves } from "./key-moves";
-import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
+import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversationDock, useOverWaits } from "@waifucave/moss-plugin-sdk/ui";
 import { ChromeActionRow, ChromeContext, SidebarButton, type ChromeApi, type ChromePartId } from "./chrome";
 import { IconChevronDown, IconPlaceBack, IconPlaceForward, IconSidebar } from "./icons";
 import { usePanelResize } from "./PanelResize";
@@ -126,6 +128,11 @@ export interface WindowProps {
   onTitleMenu?: () => void;
   /** The strip of open sessions (`SessionTabs`): it takes the title's place at the bar's start, and a page's own line follows it. */
   tabs?: ReactNode;
+  /** Right after the tabs, and before the panel toggles: what belongs to the session shown (a project's menu; its tools). */
+  afterTabs?: ReactNode;
+  barTools?: ReactNode;
+  /** The conversation is the wide side of the split, the panel the narrow one. */
+  wideConversation?: boolean;
   /** The panel toggles, at the title bar's end. */
   toggles?: ReactNode;
   /** The `main` spot: the bot tab (conversation and composer), a settings page, or an app. */
@@ -165,6 +172,8 @@ export interface WindowProps {
   controlsEnd?: number;
   /** A dialog over the window: settings, the language chooser. */
   dialog?: ReactNode;
+  /** The dialog stands aside while the person looks at what waited under it. */
+  dialogAside?: boolean;
   /** Any card (an approval or a question) this window will draw is waiting: the shown session's, an agent's
    *  in the panel, or one raised from a dialog (Settings asking for a level change or to remove a device).
    *  No dialog opens while one does, and an open one closes through `onCloseDialog`. */
@@ -191,9 +200,10 @@ export interface WindowProps {
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** The dialog layer: it takes the focus in, keeps Tab inside, closes on Escape, and gives the focus back
- *  to whatever had it when the dialog opened. */
-function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () => void }) {
+ *  to whatever had it when the dialog opened. `aside`: it is not drawn and takes no key, and all it holds stays. */
+function DialogLayer({ children, aside, onClose }: { children: ReactNode; aside: boolean; onClose?: () => void }) {
   const layer = useRef<HTMLDivElement>(null);
+  const { line } = useOverWaits(layer);
   useLayoutEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const el = layer.current;
@@ -210,7 +220,7 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
   // dialog stayed open until something in it was pressed.
   const close = useRef(onClose);
   // Something typed in it and not kept yet: the dialog stays for it.
-  close.current = onClose && (() => {
+  close.current = aside ? undefined : onClose && (() => {
     const typed = layer.current?.querySelector<HTMLElement>("[data-unsaved]");
     if (typed) typed.focus(); else onClose();
   });
@@ -249,15 +259,16 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
     }
   };
   return (
-    <div className="cl-window__dialog" ref={layer} tabIndex={-1} onKeyDown={onKeyDown}>
+    <div className="cl-window__dialog" ref={layer} hidden={aside} tabIndex={-1} onKeyDown={onKeyDown}>
       {children}
+      {line}
     </div>
   );
 }
 
 const STANDARD_SHAPE: ChromeShape = { bar: "standard", panel: "column", vars: {} };
 
-export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShowSidebar, places, search, sidebarNotice = false, notices = false, bell, person, title, onTitleMenu, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
+export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShowSidebar, places, search, sidebarNotice = false, notices = false, bell, person, title, onTitleMenu, afterTabs, barTools, wideConversation = false, tabs, toggles, children, side, panel, panelFull = false, dialog, dialogAside = false, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
   // The colours stay as the last skin left them while the paint fades out, so text never jumps ahead of its ground.
   const [shown, setShown] = useState(skin);
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
@@ -364,6 +375,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShow
   const stockBar = (
     <>
           {tabs}
+          {afterTabs}
           {pageBar !== undefined ? (
             <div className="cl-window__page-bar">{pageBar}</div>
           ) : tabs !== undefined || placed.has("title") ? null : onTitleMenu ? (
@@ -379,6 +391,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShow
           <span className="cl-window__note" role="status">
             {cardPending && held ? S.dialogHeld : ""}
           </span>
+          {barTools}
           {toggles ? (
             <div className="cl-window__toggles" role="toolbar" aria-label={S.panelToggles}>
               {toggles}
@@ -391,7 +404,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShow
 
   return (
     <ChromeContext.Provider value={api}>
-    <div className="cl-window" data-panel={panel ? "open" : undefined} data-panel-full={full || undefined} data-side={side ? "open" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-plain-bar={plainBar || undefined} data-skin={groupsOf(skin)}
+    <div className="cl-window" data-panel={panel ? "open" : undefined} data-panel-full={full || undefined} data-side={side ? "open" : undefined} data-split={wideConversation ? "conversation" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-plain-bar={plainBar || undefined} data-skin={groupsOf(skin)}
       data-bar-mode={shape.bar} data-collapsed={sidebarHidden || chrome?.sidebarCollapsed || undefined} data-sidebar={sidebarHidden ? "hidden" : undefined} data-notices={notices || undefined} data-reveal={reveal || undefined} data-places={places !== undefined || undefined} data-panel-mode={resize.mode} data-panel-over={resize.mode !== "column" || undefined} data-panel-sized={resize.width !== undefined || undefined} data-resizing={resize.resizing || sideResize.resizing || undefined} data-sidebar-sized={sidebarKept !== undefined || undefined}
       ref={rootBox} style={{ ...conversationChrome(), ...person, ...vars, ...chromeVars } as CSSProperties}>
       {sidebarHidden ? (
@@ -435,7 +448,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShow
         )}
       </section>
       {panel && !panelsPlaced && <aside className="cl-window__panel" ref={panelBox}>{full ? null : resize.handle}{panel}</aside>}
-      {showDialog && <DialogLayer onClose={onCloseDialog}>{dialog}</DialogLayer>}
+      {showDialog && <DialogLayer aside={dialogAside} onClose={onCloseDialog}>{dialog}</DialogLayer>}
       {search && <SearchLayer cards={search.cards} onClose={search.onClose}>{search.content}</SearchLayer>}
     </div>
     </ChromeContext.Provider>

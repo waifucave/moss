@@ -8,7 +8,7 @@ export type SessionKind = "bot" | "side-thread" | "agent" | "coding";
 
 /** The panels the default plugins are (each fills `panel`, keyed by these). A third-party plugin may
  *  fill any of them instead, or add its own key. */
-export type PanelViewId = "session" | "terminal" | "diff" | "browser" | "files" | "side-chat" | "tasks" | "agent";
+export type PanelViewId = "session" | "terminal" | "diff" | "browser" | "files" | "side-chat" | "outputs" | "tasks" | "agent" | "members" | "project";
 
 /** A panel a plugin adds (a `panel` entry whose key isn't a stock panel's): its id in the window is `<plugin id>#<key>`. */
 export interface OwnPanel {

@@ -21,6 +21,8 @@ import { DIFFERENT_DOCUMENT, unsavedReason } from "./identity";
 import { renamedPath } from "../shared/rename";
 
 export interface PanelView {
+  /** A file of the person's own, on its own page: no other file is opened in its place. */
+  aside?: true;
   /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button). */
   fetched: PanelState["fetched"] | "checking" | "unbundled";
   got?: number;
@@ -40,6 +42,10 @@ export interface PanelView {
 type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?: PluginApi["files"] };
 
 export interface ControllerOptions {
+  /** The file is only looked at (`vendor/craft/view.ts`): no channel to the host half, so no bot finds it, no save and no new document. */
+  view?: true;
+  /** A file of the person's own outside a session: no bot's call goes to it (`Frames`). */
+  aside?: true;
   documentId?: string;
   api: Api;
   app: CreativeApp;
@@ -86,8 +92,9 @@ export class PanelController {
     this.#o = o;
     this.#session = o.session;
     this.#activeAt = (o.now ?? Date.now)();
-    this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
+    this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty, ...(o.aside === true ? { aside: true as const } : {}) };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
+    if (o.view === true) return;
     // The person's own Save inside the editor (Ctrl/Cmd+S): the file is written through MOSS and the editor told it is stored.
     const person = o.editor.onPersonSave?.((save) => void this.#personSave(save));
     if (person !== undefined) this.#undo.push(person);
@@ -182,8 +189,9 @@ export class PanelController {
   }
 
   async init(): Promise<void> {
-    if (this.#o.app.id === "pdfcraft") this.#offerReader();
-    void this.#connect();
+    // A file only shown has no channel to MOSS, so nothing could read a page for it.
+    if (this.#o.app.id === "pdfcraft" && this.#o.view !== true) this.#offerReader();
+    if (this.#o.view !== true) void this.#connect();
     if (this.#o.bundle) {
       const build = await this.#o.bundle().catch(() => undefined);
       if (this.#disposed) return;
@@ -238,7 +246,7 @@ export class PanelController {
     while (!this.#disposed && this.#channel === undefined) {
       try {
         await this.#o.api.host.call("hello", {});
-        const ch = await openChannel(this.#o.api, CHANNEL, { app: this.#o.app.id, ...(this.#o.documentId ? { documentId: this.#o.documentId } : {}), ...(this.#session !== undefined ? { session: this.#session } : {}) });
+        const ch = await openChannel(this.#o.api, CHANNEL, { app: this.#o.app.id, ...(this.#o.documentId ? { documentId: this.#o.documentId } : {}), ...(this.#o.aside === true ? { aside: true } : {}), ...(this.#session !== undefined ? { session: this.#session } : {}) });
         if (this.#disposed) {
           void ch.close("the panel closed");
           return;

@@ -189,7 +189,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             ModelEffortChip(group?.base?.shortName ?: group?.title ?: "Model and effort", offers.effort,
                 onClick = { dictation.end(); onControls(if (offers.efforts.size > 1) Controls.SLIDER else Controls.MODEL) }, modifier = Modifier.weight(1f))
             // A side chat only reads: it has no level to choose.
-            if (model.currentSession?.sideOf == null) LevelButton(PermissionLevel.of(model.level), model.computerName, onClick = { dictation.end(); onControls(Controls.LEVEL) })
+            if (model.currentSession?.sideOf == null) LevelButton(PermissionLevel.of(model.level), model.computerName, model.isChat, onClick = { dictation.end(); onControls(Controls.LEVEL) })
         }
     }
 }

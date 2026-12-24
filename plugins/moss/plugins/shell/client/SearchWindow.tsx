@@ -9,6 +9,7 @@
 // A press or Return runs what a row does at once, inside that press (what it asks of the engine needs it).
 import { ChoiceMenu, type MenuItem, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import { chatOf, oneOfEach, sharesPlace } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { documentIcon, IconAction, IconClose, IconFindSession, IconGear, IconMore, IconProject, IconRoutine } from "./icons";
 import { fit, filtersOf, groupsOf, projectThings, sessionThings, TABS, tileStep, when, wordsOf, type Filter, type FoundKind, type SaidHit, type Thing } from "./find";
@@ -18,6 +19,8 @@ import { S } from "./strings";
 
 export interface SearchProps {
   sessions: readonly SessionView[];
+  /** The session the window shows: of a chat with versions, that one stands for it. */
+  shown?: string;
   /** The sessions that wait for the person, by what this window knows. */
   waits: ReadonlySet<string>;
   /** The environments that can't be reached now, and this one's name. */
@@ -52,7 +55,7 @@ export interface SearchProps {
 }
 
 interface Item extends Thing { icon: ReactNode; side?: string; waits?: true; off?: true; more?: MenuItem[]; file?: string; run(): void }
-interface Library { id: string; name: string; at: number; /** What made it; without one it is the person's own, made in the library. */ session?: string; title?: string; computer: string; project?: { name: string }; off?: true }
+interface Library { id: string; name: string; at: number; /** What made it; without one it is the person's own, made in the library. */ session?: string; title?: string; /** What made it is a chat. */ chat?: true; computer: string; project?: { name: string }; off?: true }
 
 /** What of a coding routine is shown here. */
 interface Routine { id: string; name: string; computer: string; state: string; offline?: true; needsYou?: true; running?: string }
@@ -105,8 +108,8 @@ export function SearchWindow(p: SearchProps) {
 
   const asked = query.trim();
   const said = useAnswer(asked, 2, p.ask === undefined ? undefined : async (q) => {
-    const r = (await p.ask!("session.search", { query: q.slice(0, 200), limit: 30 })) as { hits: SaidHit[]; old: { id: string; title?: string; at: number }[]; reading: boolean };
-    return { hits: r.hits, old: r.old, more: r.reading };
+    const r = (await p.ask!("session.search", { query: q.slice(0, 200), limit: 30 })) as { hits: SaidHit[]; old: { id: string; title?: string; at: number }[]; reading: boolean; away?: string[] };
+    return { hits: r.hits, old: r.old, more: r.reading, away: r.away ?? [] };
   });
   // The words filter what an answer to shorter ones still holds.
   const library = useAnswer(asked, 0, p.ask === undefined || p.onFile === undefined ? undefined : async (q) => {
@@ -126,12 +129,14 @@ export function SearchWindow(p: SearchProps) {
   const canWindow = p.onWindow !== undefined, canOrganize = p.onOrganize !== undefined, canOpen = p.onFileOpen !== undefined;
   const sessions = useMemo((): Item[] => {
     const views = new Map(p.sessions.map((s) => [s.id, s] as const));
+    // A chat is one row, by the version in front; another one has a row only for words that stand in it alone.
+    const front = new Set(oneOfEach(p.sessions, p.shown).map((s) => s.id));
     return sessionThings(p.sessions, { off, untitled: S.untitled, offline: S.isOffline, archived: S.archived, ...(here === undefined ? {} : { here }) }).map((t) => {
       const v = views.get(t.id)!;
       const waiting = waits.has(t.id) || (v.needsYou !== undefined && v.needsYou.cards + v.needsYou.questions > 0);
       const works = !waiting && RUNS.has(v.status);
       return {
-        ...t, icon: <IconFindSession />, side: when(v.updatedAt, now), ...(waiting ? { waits: true as const } : {}), run: () => onSession(t.id),
+        ...t, icon: <IconFindSession />, side: when(v.updatedAt, now), ...(front.has(t.id) ? {} : { behind: true as const }), ...(waiting ? { waits: true as const } : {}), run: () => onSession(t.id),
         tags: [...(t.tags ?? []), ...(waiting ? ["waits"] : works ? ["works"] : [])],
         more: [
           ...(canWindow && v.archived !== true ? [{ id: "window", label: S.openInWindow, action: true, onPick: done(() => latest.current.onWindow!(t.id)) }] : []),
@@ -140,7 +145,7 @@ export function SearchWindow(p: SearchProps) {
         ],
       };
     });
-  }, [p.sessions, waits, off, here, now, canWindow, canOrganize]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [p.sessions, p.shown, waits, off, here, now, canWindow, canOrganize]); // eslint-disable-line react-hooks/exhaustive-deps
   const things = useMemo((): Item[] => [
     ...sessions,
     ...(said?.old ?? []).map((o): Item => ({ id: `old:${o.id}`, kind: "session", title: o.title?.trim() ? o.title : S.untitled, detail: S.beforeMoss, words: asked, at: o.at, icon: <IconFindSession />, side: when(o.at, now), run: () => onOld(o.id, o.title) })),
@@ -153,7 +158,7 @@ export function SearchWindow(p: SearchProps) {
         run: () => (f.off === true && session !== undefined ? onSession(session) : onFile?.(f.id)),
         more: [
           ...(canOpen && f.off !== true ? (["open", "reveal"] as const).map((how) => ({ id: how, label: how === "open" ? S.openInApp : S.showInFolder, action: true, onPick: done(() => latest.current.onFileOpen!(f.id, how)) })) : []),
-          ...(session !== undefined ? [{ id: "session", label: S.goToSession, action: true, onPick: done(() => latest.current.onSession(session)) }] : []),
+          ...(session !== undefined ? [{ id: "session", label: f.chat === true ? S.goToChat : S.goToSession, action: true, onPick: done(() => latest.current.onSession(session)) }] : []),
         ],
       };
     }),
@@ -169,7 +174,15 @@ export function SearchWindow(p: SearchProps) {
   ], [sessions, said, library, routines, p.sessions, actions, now, canOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const kept = useMemo(() => (filters.length === 0 ? things : things.filter((t) => filters.every((f) => t.tags?.includes(f.id) === true))), [things, filters]);
-  const groups = useMemo(() => groupsOf(kept, asked, only, said?.hits, filters.length > 0), [kept, asked, only, said, filters]);
+  const hits = useMemo(() => {
+    const front = new Map(oneOfEach(p.sessions, p.shown).map((s) => [chatOf(s), s.id]));
+    const of = new Map(p.sessions.map((s) => [s.id, chatOf(s)]));
+    return said?.hits.map((h) => {
+      const one = front.get(of.get(h.session) ?? "");
+      return one !== undefined && one !== h.session && h.seq !== undefined && sharesPlace(one, { session: h.session, seq: h.seq }, p.sessions) ? { ...h, session: one } : h;
+    });
+  }, [said, p.sessions, p.shown]);
+  const groups = useMemo(() => groupsOf(kept, asked, only, hits, filters.length > 0), [kept, asked, only, hits, filters]);
   const rows = groups.flatMap((g) => g.rows);
   const offered = useMemo(() => {
     if (filtering === undefined) return [];
@@ -353,6 +366,7 @@ export function SearchWindow(p: SearchProps) {
               {only !== undefined && filtering === undefined && <button type="button" className="cl-search__all" onClick={() => show(undefined)}>{S.searchEverything}</button>}
             </div>
           )}
+          {said !== undefined && said.away.length > 0 && filtering === undefined && (only === undefined || only === "session") && <p className="cl-search__away" role="status">{S.notSearched(said.away)}</p>}
         </div>
         <div className="cl-search__keys">
           {key(S.keyClose, ["Esc"], p.onClose)}

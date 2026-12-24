@@ -32,6 +32,11 @@
   margin-top: 8px;
 }
 
+/* Right under its card, nearer (34 to its middle). */
+.cl-conv__unit[data-unit="question"]:has(.cl-conv-ask) + .cl-conv-working[data-phase="asks"] {
+  margin-top: -1px;
+}
+
 /* A reply's row of small buttons keeps its own room, most of it out of the gap that follows. */
 .cl-conv__unit[data-final] {
   margin-bottom: -11px;
@@ -163,7 +168,85 @@
   display: none;
 }
 
-.cl-conv__column .cl-conv-user:not(:hover, :focus-within) .cl-conv-user__meta:not([data-always]) :is(time, .cl-conv-copy, .cl-conv-action),
+/* Which version of a message is shown: always there, since what followed another one is behind it. */
+.cl-conv-user__versions {
+  display: inline-flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-conv__column .cl-conv-user__versions > .cl-conv-action:disabled {
+  color: color-mix(in srgb, var(--moss-color-text) 20%, transparent);
+}
+
+/* A message being written anew: as wide as the answers, on its own ground, with its two buttons under the words. */
+.cl-conv-user__edit {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 11.5px 12px 10px 16px;
+  border-radius: var(--moss-radius-large);
+  background: light-dark(var(--moss-color-control), var(--moss-color-raised));
+}
+
+.cl-conv-user__field {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 320px;
+  padding: 0;
+  overflow-y: auto;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  resize: none;
+}
+
+.cl-conv-user__edit-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.cl-conv-user__why {
+  margin-right: auto;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-plugin-moss-size-meta);
+}
+
+.cl-conv-user__cancel,
+.cl-conv-user__send {
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+  cursor: pointer;
+}
+
+.cl-conv-user__cancel:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-conv-user__send {
+  background: var(--moss-color-text);
+  color: var(--moss-color-surface);
+}
+
+.cl-conv-user__send:disabled {
+  background: color-mix(in srgb, var(--moss-color-text) 35%, transparent);
+  cursor: default;
+}
+
+.cl-conv__column .cl-conv-user:not(:hover, :focus-within) .cl-conv-user__meta:not([data-always]) :is(time, .cl-conv-copy, .cl-conv-user__actions > .cl-conv-action),
 .cl-conv__column .cl-conv-bot:not(:hover, :focus-within) .cl-conv-bot__actions :is(time, .cl-conv-copy, .cl-conv-action:not([data-pin][aria-pressed="true"], .cl-conv-send-on)) {
   color: transparent;
 }
@@ -271,8 +354,8 @@
   border-radius: var(--moss-radius-medium);
 }
 
-/* The kind of step is in its words; its drawing, and where it ran, show in the opened run. */
-.cl-conv__column .cl-conv-tools__summary > .cl-conv-tools__icon,
+/* The kind of step is in its words; its drawing, and where it ran, show in the opened run. A connector's own picture says whose step it is, so it stays. */
+.cl-conv__column .cl-conv-tools__summary > .cl-conv-tools__icon:not([data-own]),
 .cl-conv__column .cl-conv-tools:not([data-open]) .cl-conv-tools__computer {
   display: none;
 }
@@ -462,7 +545,7 @@ button.cl-conv-working__beside:hover {
   font-weight: var(--moss-font-weight-regular);
 }
 
-.cl-conv__column .cl-conv-call__head > .cl-conv-call__toggle > :is(.cl-conv-call__icon, .cl-conv-status:not([data-status="waiting"], [data-status="interrupted"])) {
+.cl-conv__column .cl-conv-call__head > .cl-conv-call__toggle > :is(.cl-conv-call__icon:not([data-own]), .cl-conv-status:not([data-status="waiting"], [data-status="interrupted"])) {
   display: none;
 }
 
@@ -715,9 +798,16 @@ button.cl-conv-working__beside:hover {
   text-decoration: none;
 }
 
+/* When and where, under an open message: with the pointer on it or the keyboard in it, as the time under an answer. Its place is kept. */
 .cl-conv-folded__facts {
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
+}
+
+@media (hover: hover) {
+  .cl-conv-folded:not(:hover, :has(:focus-visible)) .cl-conv-folded__facts {
+    color: transparent;
+  }
 }
 
 .cl-conv-report[data-status="failed"] .cl-conv-folded__row,
@@ -727,6 +817,7 @@ button.cl-conv-working__beside:hover {
 
 /* A code block: hardly lifted from the page, its language in grey, no line under it. */
 .cl-conv__column .cl-conv-code {
+  max-width: calc(100% + 2 * var(--cl-text-inset));
   margin: 0 calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
   border: none;
   border-radius: var(--moss-radius-medium);
@@ -1359,4 +1450,62 @@ button.cl-conv-edits__file:hover {
     animation: cl-fade-end linear both !important;
     animation-timeline: scroll(self inline) !important;
   }
+}
+
+/* A session a project's main agent started: the words, and under them its row, hung from a small corner. */
+.cl-conv-started {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  padding-inline: var(--cl-text-inset);
+}
+
+.cl-conv-started p {
+  margin: 0;
+}
+
+.cl-conv-started__row {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 0 6px 0 20px;
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: none;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-conv-started__row::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 1px;
+  width: 11px;
+  height: 11px;
+  border-bottom: 1px solid var(--moss-color-hairline-raised);
+  border-left: 1px solid var(--moss-color-hairline-raised);
+  border-bottom-left-radius: 8px;
+}
+
+button.cl-conv-started__row {
+  cursor: pointer;
+}
+
+button.cl-conv-started__row:hover {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+.cl-conv-started__title {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.cl-conv-started__needs {
+  color: var(--moss-color-attention-text);
 }

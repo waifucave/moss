@@ -4,8 +4,11 @@ import { computerView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from 
 import type { ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
 import { MoveButton, useMoveSession } from "@waifucave/moss-plugin-sdk/move";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { menuTop } from "../client/SessionMenu";
 import { agentStatus, LISTING, SidebarEntry, type SidebarEntryProps, toShellRoute, toSidebarRoute, type ShellRoute } from "../client/entry";
 
 afterEach(cleanup);
@@ -51,6 +54,15 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
   await act(() => settle());
   return { routes, core, picks };
 }
+
+test("Library leads to the page with what the sessions made, and is marked while it shows", async () => {
+  const { routes } = await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Library" }));
+  expect(routes).toEqual([{ route: "library", params: { title: "Library" } }]);
+  cleanup();
+  await mount({ route: "library", params: { title: "Library" } });
+  expect(screen.getByRole("button", { name: "Library" }).getAttribute("aria-current")).toBe("page");
+});
 
 describe("a row's branch and pull requests", () => {
   const pr = (number: number, state: "open" | "draft" | "merged" | "closed", checks?: "running" | "passed" | "failed") => ({ number, repo: "acme/moss", title: `PR ${number}`, url: `https://github.com/acme/moss/pull/${number}`, state, ...(checks ? { checks } : {}) });
@@ -230,6 +242,65 @@ describe("the sidebar entry", () => {
       expect(screen.getByText("It is on Laptop now.")).toBeTruthy();
     });
 
+    test("a chat: its agent isn't asked, the size stands before the yes, and the folders added to it are said to stay", async () => {
+      let stand: unknown = null;
+      const { core } = await mount(undefined, { computers: TWO, props: { side: "chat", onSide: () => undefined }, list: async () => [s("chat-1", { kind: "coding", chat: {}, root: "home/Studio/.moss-chats/chat-1", title: "Trip ideas" })], calls: {
+        "session.moveStatus": () => stand, "session.move": () => { stand = { state: "ready", computer: "Laptop", agent: "unasked", place: "home/Laptop/.moss-chats/chat-1", worktree: false, size: 2_000_000, free: 80_000_000_000, things: [] }; return { ok: true }; },
+        "session.offers": () => ({ joins: true, compacts: true, commands: [], folders: ["home/Studio/Recipes"] }), "session.moveGo": () => ({ ok: true }) } as never });
+      await open("chat-1", "Laptop");
+      const page = screen.getByRole("dialog", { name: "Move Trip ideas to Laptop" });
+      expect(moves(core)).toEqual([["session.move", { id: "chat-1", computer: "Laptop", ask: false }]]);
+      for (const words of ["The whole chat goes to Laptop, with every file in its folder.", "2 MB, of 80 GB free there", "The folder you added, Recipes, stays where it is"]) expect(page.textContent).toContain(words);
+      expect(page.textContent).not.toContain(".moss-chats");
+      fireEvent.click(within(page).getByRole("button", { name: "Move to Laptop" }));
+      await act(() => settle());
+      expect(moves(core)[1]).toEqual(["session.moveGo", { id: "chat-1", take: [] }]);
+    });
+
+    test("a project: who goes, who stays and why stand before the yes, no agent is asked, and one of its sessions has no such row", async () => {
+      let stand: unknown = null;
+      const project = { id: "store", name: "Store" };
+      const { core } = await mount(undefined, { computers: TWO, list: async () => [s("store", { kind: "coding", title: "Store", project }), s("ui", { kind: "coding", title: "Design", project })], calls: {
+        "session.moveStatus": () => stand, "session.move": () => { stand = { state: "ready", computer: "Laptop", agent: "unasked", place: "home/Laptop/MOSS/store", worktree: false, size: 2_000_000, free: 80_000_000_000, things: [], project: { sessions: 2, folders: ["home/Studio/Pictures/shop"], apart: ["store"], stays: [
+          { session: "a", title: "Check the prices", environment: "Studio", why: "program", agent: "Codex" }, { session: "b", title: "Photos", environment: "Attic", why: "elsewhere" }, { session: "c", environment: "Studio", why: "folder" }] } }; return { ok: true }; },
+        "session.moveGo": () => { stand = { state: "done", computer: "Laptop", root: "home/Laptop/MOSS/store" }; return { ok: true }; } } as never });
+      await open("store", "Laptop");
+      const page = screen.getByRole("dialog", { name: "Move Store to Laptop" });
+      expect(moves(core)).toEqual([["session.move", { id: "store", computer: "Laptop", ask: false }]]);
+      for (const words of ["The project goes to Laptop with its 2 sessions. Its folder will lie there in MOSS/store.", "The project's other folder, shop, stays too.", "Its sessions that are on Laptop already work in a copy of store from before. What goes now comes with a copy of its own, so they work in two folders there.", "The folders here stay as they are."]) expect(page.textContent).toContain(words);
+      expect(within(within(page).getByRole("list", { name: "Stay where they are, and in the project" })).getAllByRole("listitem").map((l) => l.title)).toEqual([
+        "Check the prices · A session of Codex", "Photos · Runs on Attic", "Its folder isn't there any more"]);
+      fireEvent.click(within(page).getByRole("button", { name: "Move to Laptop" }));
+      await act(() => settle());
+      expect(screen.getByRole("button", { name: "Open the project" })).toBeTruthy();
+    });
+
+    test("a chat's press asks by itself; refused, the page says why and offers it again", async () => {
+      let works = true;
+      const { core } = await mount(undefined, { computers: TWO, props: { side: "chat", onSide: () => undefined }, list: async () => [s("chat-1", { kind: "coding", chat: {}, root: "home/Studio/.moss-chats/chat-1", title: "Trip ideas" })], calls: {
+        "session.moveStatus": () => (works ? null : { state: "packing", computer: "Laptop", asking: false }), "session.move": () => { if (works) throw new Error("This session is working. Move it when it is done, or stop it first."); return { ok: true }; } } as never });
+      await openMenu("chat-1");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Laptop" }));
+      expect(moves(core)).toHaveLength(1);
+      await act(() => settle());
+      expect(screen.getByRole("alert").textContent).toContain("This session is working.");
+      works = false;
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await act(() => settle());
+      expect(moves(core)[1]).toEqual(["session.move", { id: "chat-1", computer: "Laptop", ask: false }]);
+      expect(screen.getByText("Getting ready to move to Laptop")).toBeTruthy();
+    });
+
+    test("a chat another environment runs can be brought here, while that one can be reached", async () => {
+      const chat = (id: string, computer: string) => s(id, { kind: "coding", chat: {}, computer, root: `home/${computer}/.moss-chats/${id}`, title: id });
+      await mount(undefined, { computers: TWO, props: { side: "chat", onSide: () => undefined }, list: async () => [chat("chat-1", "Laptop"), chat("chat-2", "Attic")] });
+      expect(await openMenu("chat-2")).not.toContain("Move");
+      expect(await openMenu("chat-1")).toContain("Move");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
+      expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Studio"]);
+    });
+
     test("a refusal is shown in the engine's words and the page stays; Escape closes it and stops nothing", async () => {
       const { core } = await mount(undefined, { computers: TWO, calls: { "session.moveStatus": () => null, "session.move": () => { throw new Error("This session is working. Move it when it is done, or stop it first."); } } as never });
       await open("code-1", "Laptop");
@@ -294,10 +365,11 @@ describe("the sidebar entry", () => {
     const { core } = await mount(undefined, { list: async () => [row, s("old-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Put away", archived: true })] });
     fireEvent.contextMenu(document.querySelector(`[data-session="${row.id}"]`)!);
     await act(() => settle());
-    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Mark as unread", "Rename", "Transcript", "Permission mode", "More", "Archive", "Delete"]);
+    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Mark as unread", "Rename", "Label", "Save as a file", "Transcript", "Permission mode", "More", "Archive", "Delete"]);
     // A row with more to it has a menu of its own.
     fireEvent.click(screen.getByRole("menuitem", { name: "More" }));
     expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Copy session ID", "Copy branch name"]);
+    expect(screen.getByRole("menuitemcheckbox", { name: "Keep awake" }).getAttribute("aria-checked")).toBe("false");
     fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
     fireEvent.keyDown(document.activeElement!, { key: "p" });
     await openMenu(row.id);
@@ -315,6 +387,23 @@ describe("the sidebar entry", () => {
     expect(asked(core)).toEqual([
       ["session.organize", { id: row.id, edit: { pinned: true } }], ["session.organize", { id: row.id, edit: { archived: true } }], ["session.organize", { id: row.id, edit: { title: "Better name" } }],
     ]);
+  });
+
+  test("a coding session is saved as a file from its menu, and kept awake by a switch under More; one in the archive has no such switch, a bot's task neither", async () => {
+    const at = { kind: "coding" as const, root: "home/Studio/projects/moss" };
+    const { core } = await mount(undefined, { list: async () => [s("on", { ...at, title: "On", awake: true }), s("off", { ...at, title: "Off" }), SESSIONS[0]!] });
+    await openMenu("off");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save as a file" }));
+    for (const id of ["off", "on"]) {
+      await openMenu(id);
+      fireEvent.click(screen.getByRole("menuitem", { name: "More" }));
+      fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Keep awake" }));
+      // The switch leaves the menu open.
+      while (document.querySelector("[role=menu]")) fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    }
+    const of = (...methods: string[]) => core.calls.filter((c) => methods.includes(c.method)).map((c) => [c.method, c.params]);
+    expect(of("session.export", "session.keepAwake")).toEqual([["session.export", { id: "off" }], ["session.keepAwake", { id: "off", on: true }], ["session.keepAwake", { id: "on", on: false }]]);
+    expect(await openMenu("agent-1")).not.toContain("Save as a file");
   });
 
   test("Branch off stands in the menu of a session whose agent can go on from an answer, and in no other", async () => {
@@ -360,6 +449,19 @@ describe("the sidebar entry", () => {
     expect(document.querySelector(".cl-sidebar__menu")!.hasAttribute("data-over")).toBe(false);
   });
 
+  test("a session's menu stands whole in its window: under its row, over it, or on the window's foot where neither has the room", () => {
+    const row = { top: 300, bottom: 334 };
+    expect(menuTop(row, 365, { top: 0, bottom: 900 })).toBe(338);
+    expect(menuTop({ top: 700, bottom: 734 }, 365, { top: 0, bottom: 900 })).toBe(331);
+    // The smallest window the app takes (640 x 420).
+    for (const top of [90, 190, 300]) expect(menuTop({ top, bottom: top + 34 }, 365, { top: 0, bottom: 420 }) + 365).toBeLessThanOrEqual(412);
+    // A row scrolled out of the list below the window.
+    expect(menuTop({ top: 610, bottom: 644 }, 365, { top: 0, bottom: 420 })).toBe(47);
+    // As high as that window lets it be (it scrolls inside then): under the bar, whose buttons stay free, down to the foot.
+    expect(menuTop(row, 420 - 53, { top: 0, bottom: 420 })).toBe(45);
+    expect(readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8")).toContain("max-height: min(480px, var(--cl-menu-room, 100vh - 53px));");
+  });
+
   test("a session whose turn ended has a dot until it is open; the menu marks one as unread and opens its folder in a program", async () => {
     const root = "home/Studio/projects/moss";
     const list = [s("shown", { kind: "coding", root, title: "Shown", unread: true }), s("done", { kind: "coding", root, title: "Done", unread: true }), s("old", { kind: "coding", root, title: "Old" })];
@@ -385,9 +487,31 @@ describe("the sidebar entry", () => {
     expect(screen.queryByText("Put away")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Archived/ }));
     expect(screen.getByText("Put away")).toBeTruthy();
-    expect(await openMenu("old-1")).toEqual(["Open in", "More", "Put back", "Delete"]);
+    expect(await openMenu("old-1")).toEqual(["Open in", "Save as a file", "More", "Put back", "Delete"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Put back" }));
     expect(asked(core)).toEqual([["session.organize", { id: "old-1", edit: { archived: false } }]]);
+  });
+
+  test("a label gathers the sessions that share one, before the folders; the menu sets one of the others', a new one, or none", async () => {
+    const root = "home/Studio/projects/moss";
+    const { core } = await mount(undefined, { list: async () => [
+      s("plain", { kind: "coding", root, title: "Plain" }), s("w1", { kind: "coding", root, title: "One", label: "Waiting" }), s("w2", { kind: "coding", root: "home/Studio/other", title: "Two", label: "Waiting" }),
+      s("d", { kind: "coding", root, title: "Three", label: "Done" }), s("p", { kind: "coding", root, title: "Four", label: "Done", pinned: true }),
+    ] });
+    const groups = [...document.querySelectorAll(".cl-sidebar__project")].map((g) => [g.querySelector(".cl-sidebar__project-name")!.textContent, ...[...g.querySelectorAll("[data-session]")].map((r) => (r as HTMLElement).dataset.session)]);
+    expect(groups).toEqual([["Pinned", "p"], ["Done", "d"], ["Waiting", "w1", "w2"], ["moss", "plain"]]);
+    expect(screen.queryByRole("button", { name: /New session in Waiting/ })).toBeNull();
+    const labels = async (id: string) => { await openMenu(id); fireEvent.click(screen.getByRole("menuitem", { name: /^Label/ })); return [...document.querySelectorAll("[data-second] .cl-menu__label")].map((e) => e.textContent); };
+    expect(await labels("plain")).toEqual(["Done", "Waiting", "New label…"]);
+    fireEvent.click([...document.querySelectorAll("[data-second] .cl-menu__label")].find((e) => e.textContent === "Waiting")!);
+    expect(await labels("w1")).toEqual(["Done", "Waiting", "New label…", "No label"]);
+    fireEvent.click(screen.getByText("No label"));
+    await labels("plain");
+    fireEvent.click(screen.getByText("New label…"));
+    const field = screen.getByRole("textbox", { name: "A label for Plain" });
+    fireEvent.change(field, { target: { value: "Later " } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(asked(core)).toEqual([["session.organize", { id: "plain", edit: { label: "Waiting" } }], ["session.organize", { id: "w1", edit: { label: null } }], ["session.organize", { id: "plain", edit: { label: "Later" } }]]);
   });
 
   test("a session started by another in the same folder stands under it, a step further in for each that did; one whose starter isn't there stays where it is", async () => {
@@ -459,6 +583,16 @@ describe("the sidebar entry", () => {
       expect(to).toEqual(["code"]);
     });
 
+    test("a chat's versions are one row: the one shown, else the one last spoken in", async () => {
+      const versions = [chat(1, { title: "Words" }), chat(2, { title: "Words", chat: { version: { root: "c1", from: "c1", at: 4 } } }), chat(3, { title: "Other" })];
+      await on("chat", "c1", { list: async () => versions });
+      expect(rows()).toEqual(["Other", "Words"]);
+      expect(document.querySelector('[data-session="c1"]')?.getAttribute("aria-current")).toBe("page");
+      cleanup();
+      await on("chat", "c3", { list: async () => versions });
+      expect([...document.querySelectorAll("[data-session]")].map((e) => e.getAttribute("data-session"))).toEqual(["c3", "c2"]);
+    });
+
     test("on the coding side: the folders as they were, and no chat", async () => {
       const { routes, to } = await on("code");
       expect(rows()).toEqual(expect.arrayContaining(["The panels", "The docs", "Spreads", "Fix the dates"]));
@@ -476,6 +610,37 @@ describe("the sidebar entry", () => {
       await mount(undefined, { list: async () => [...SESSIONS, chat(1, { needsYou: { cards: 1, questions: 0 } })], props: { side: "code", onSide: () => undefined, onNotice: (n) => told.push(n) } });
       expect(told.at(-1)).toBe(1);
       expect(screen.getByRole("button", { name: "Chats: something waits for you" })).toBeTruthy();
+    });
+
+    test("the projects are reached from both sides; the routines are coding's", async () => {
+      const { routes } = await on("chat", "c1");
+      expect(screen.queryByRole("button", { name: "Routines" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Projects" }));
+      expect(routes).toEqual([{ route: "projects", params: {} }]);
+      cleanup();
+      await on("code");
+      expect(screen.getByRole("button", { name: "Projects" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Routines" })).toBeTruthy();
+    });
+
+    test("the library stands on both sides", async () => {
+      for (const side of ["chat", "code"] as const) {
+        const { routes } = await on(side, side === "chat" ? "c1" : "code-1");
+        fireEvent.click(screen.getByRole("button", { name: "Library" }));
+        expect(routes).toEqual([{ route: "library", params: { title: "Library" } }]);
+        cleanup();
+      }
+    });
+
+    test("a chat with a label stands under it on the chats' side, a session with the same one on the coding side", async () => {
+      const both = { list: async () => [...SESSIONS, chat(1), chat(2, { label: "Trip" }), s("code-t", { kind: "coding", root: "home/Studio/web", title: "Trip page", label: "Trip" })] };
+      await on("chat", "c1", both);
+      expect(rows()).toEqual(["Chat 2", "Chat 1"]);
+      expect(screen.getByRole("button", { name: /Trip$/ })).toBeTruthy();
+      cleanup();
+      await on("code", "code-1", both);
+      expect(rows()).toContain("Trip page");
+      expect(rows()).not.toContain("Chat 2");
     });
 
     test("with no chats yet, Recent says so", async () => {
@@ -676,23 +841,96 @@ test("a session with no folder uses the same page, and a button opens it: Move h
   const page = screen.getByRole("dialog");
   expect(page.textContent).toContain("The whole conversation goes to Studio.");
   expect(page.textContent).not.toContain("folder");
+  // The shared window, with the keyboard in it.
+  expect([page.classList.contains("cl-over"), document.activeElement === page]).toEqual([true, true]);
   await act(async () => { fireEvent.click(within(page).getByRole("button", { name: "Move to Studio" })); await settle(); });
   expect(asked.find(([m]) => m === "session.moveGo")).toEqual(["session.moveGo", { id: "chat-1", take: [] }]);
 });
 
-test("named projects group their lead and members across folders beside independent sessions", async () => {
+test("a project is one row for all its sessions: it says what any of them needs, and is the chosen one while one of them shows", async () => {
   const project = { id: "store", name: "Store" };
-  const { routes } = await mount(undefined, { list: async () => [
+  const list = async () => [
     ...SESSIONS,
-    s("ui", { kind: "coding", root: "home/Studio/web", title: "Design", project }),
+    s("ui", { kind: "coding", root: "home/Studio/web", title: "Design", project, needsYou: { cards: 1, questions: 0 } }),
     s("store", { kind: "coding", root: "home/Studio/projects/moss", title: "Store", project }),
-  ] });
-  const group = screen.getByText("Project · Store").closest("li")!;
-  expect(group.previousElementSibling).toBeNull();
-  expect(group.textContent).toContain("Design");
-  expect(group.textContent).not.toContain("The panels");
-  fireEvent.click(screen.getByText("Main agent"));
+  ];
+  const { routes } = await mount(undefined, { list });
+  const group = screen.getByText("Projects", { selector: ".cl-sidebar__project-name *, .cl-sidebar__project-name" }).closest("li")!;
+  expect(group.querySelectorAll("[data-session]").length).toBeGreaterThan(0);
+  expect([...new Set([...group.querySelectorAll("button[data-session]")].map((e) => e.getAttribute("data-session")))]).toEqual(["store"]);
+  expect(screen.queryByText("Design")).toBeNull();
+  expect(group.querySelector('.cl-sidebar__state[data-status="needs-you"]')).not.toBeNull();
+  fireEvent.click(screen.getByText("Store"));
   expect(routes).toEqual([{ route: "agent", params: { session: "store" } }]);
+  cleanup();
+  await mount({ route: "agent", params: { session: "ui" } }, { list });
+  expect(screen.getByText("Store").closest("button")!.getAttribute("aria-current")).toBe("page");
+});
+
+test("a session goes into a project from its row's menu, and a refusal is said; one in a project and a finished project aren't offered", async () => {
+  const answers: object[] = [{ refused: { about: "environment", why: "Studio can't be reached now, and this project is there." } }, { ok: true }];
+  const { core } = await mount(undefined, { list: async () => [s("alone", { kind: "coding", title: "Alone" }), s("store", { kind: "coding", title: "Store", project: { id: "store", name: "Store" } })], calls: {
+    "projects.list": () => ({ projects: [{ id: "store", name: "Storefront", computer: "Studio" }, { id: "old", name: "Old shop", finishedAt: 5, computer: "Studio" }] }), "projects.moveSession": () => answers.shift(),
+  } });
+  await act(() => settle());
+  const menu = (id: string) => { fireEvent.click(document.querySelector(`button[data-session-menu="${id}"]`)!); return screen.getAllByRole("menuitem").map((e) => e.textContent); };
+  expect(menu("store")).not.toContain("Move");
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  const move = async () => { menu("alone"); fireEvent.click(screen.getByRole("menuitem", { name: "Move" })); expect(screen.queryByRole("menuitem", { name: "Old shop" })).toBeNull(); fireEvent.click(screen.getByRole("menuitem", { name: "Storefront" })); await act(() => settle()); };
+  await move();
+  expect(screen.getByText(/Studio can't be reached now/)).toBeTruthy();
+  await move();
+  expect(screen.queryByText(/Studio can't be reached now/)).toBeNull();
+  expect(core.calls.filter((c) => c.method === "projects.moveSession").map((c) => c.params)).toEqual([{ session: "alone", project: "store" }, { session: "alone", project: "store" }]);
+});
+
+test("a side chat of a project's main conversation that waits is told on the project's row, and a press opens it", async () => {
+  const { routes } = await mount(undefined, { list: async () => [
+    s("store", { kind: "coding", title: "Store", project: { id: "store", name: "Store" } }),
+    s("aside", { kind: "coding", title: "Aside", sideOf: "store", needsYou: { cards: 1, questions: 0 } }),
+  ] });
+  const row = screen.getByText("Store").closest("button")!;
+  expect(row.querySelector('.cl-sidebar__state[data-status="needs-you"]')).not.toBeNull();
+  fireEvent.click(row);
+  expect(routes).toEqual([{ route: "agent", params: { session: "aside" } }]);
+});
+
+test("pinned projects stand first under Pinned with their own marks, one kept elsewhere is brought here as it is opened, and the Projects page has a row", async () => {
+  const of = (id: string, name: string) => ({ id, name }), asked: unknown[] = [];
+  const { routes } = await mount(undefined, { list: async () => [
+    s("shop", { kind: "coding", title: "Shop", project: of("shop", "Shop") }), s("store", { kind: "coding", title: "Store", project: of("store", "Store"), pinned: true }), s("ui", { kind: "coding", title: "Design", project: of("store", "Store") }), s("notes", { kind: "coding", title: "Notes", pinned: true }),
+  ], calls: { "projects.list": () => ({ projects: [
+    { id: "store", name: "Storefront", icon: "leaf", colour: "teal", pinned: true, computer: "Studio" }, { id: "garden", name: "Garden", pinned: true, computer: "Laptop" }, { id: "shop", name: "Shop", computer: "Studio" },
+  ] }), "projects.openSession": (p: { id: string }) => { asked.push(p); return { ok: true }; } } });
+  await act(() => settle());
+  const rows = (name: string) => [...new Set([...screen.getByText(name).closest(".cl-sidebar__project")!.querySelectorAll("button[data-session]")].map((e) => e.getAttribute("data-session")))];
+  expect(rows("Storefront")).toEqual(["garden", "store", "notes"]);
+  expect(rows("Shop")).toEqual(["shop"]);
+  expect(screen.getByText("Storefront").closest("button")!.querySelector("[data-project-mark]")!.getAttribute("data-project-mark")).toBe("teal");
+  fireEvent.click(screen.getByText("Garden"));
+  await act(() => settle());
+  expect(asked).toEqual([{ project: "garden", session: "garden" }]);
+  expect(routes.at(-1)).toEqual({ route: "agent", params: { session: "garden" } });
+  fireEvent.click(screen.getByRole("button", { name: "Projects" }));
+  expect(routes.at(-1)!.route).toBe("projects");
+});
+
+test("the runs of a routine stand under it, folded, the newest first; one that needs the person comes forward", async () => {
+  const run = (id: string, startedAt: number, more: Partial<SessionView> = {}) => s(id, { kind: "coding", title: "Check the shop", startedAt, startedBy: { kind: "routine", routine: "r_shop0001" }, ...more });
+  const at = (h: number) => new Date(2026, 5, 1, h).getTime();
+  const { routes } = await mount(undefined, { list: async () => [...SESSIONS, run("one", at(8)), run("two", at(10)), run("three", at(9), { needsYou: { cards: 1, questions: 0 } })],
+    calls: { "coderoutines.list": () => ({ routines: [{ id: "r_shop0001", name: "Shop, every morning", computer: "Studio", running: "three", needsYou: true, needsYouSince: at(9) + 5 * 60_000 }] }) } });
+  await act(() => settle());
+  const group = () => screen.getByText("Shop, every morning").closest("li")!;
+  const rows = () => [...group().querySelectorAll("[data-session]")].map((e) => e.getAttribute("data-session"));
+  expect(group().previousElementSibling).toBeNull();
+  expect(group().textContent).toContain("Needs you since Jun 1 9:05 AM");
+  expect(rows().filter((id, i, all) => all.indexOf(id) === i)).toEqual(["three"]);
+  fireEvent.click(screen.getByRole("button", { name: /Shop, every morning/ }));
+  expect(rows().filter((id, i, all) => all.indexOf(id) === i)).toEqual(["two", "three", "one"]);
+  expect(group().textContent).toContain("Check the shop · Jun 1 at 10:00 AM");
+  fireEvent.click(screen.getByRole("button", { name: "Routines" }));
+  expect(routes.at(-1)!.route).toBe("routines");
 });
 
 test("a press discovers sessions grouped by local folder and another opens the selected session", async () => {
@@ -709,4 +947,16 @@ test("a press discovers sessions grouped by local folder and another opens the s
   expect(routes.at(-1)).toEqual({ route: "agent", params: { session: "adopted" } });
   expect(screen.queryByText("Budget")).toBeNull();
   expect(core.calls.find(c => c.method === "agent.adoptOutside")?.params).toEqual({ token: "row1" });
+});
+
+test("the session the person talks with is marked from the engine's word, and a press on the mark ends the talk", async () => {
+  const talk = { id: "talk_1", session: "code-1", environment: "Studio", plugin: "moss/voice", since: 0, until: 1 };
+  const { core, routes } = await mount(undefined, { calls: { "talk.list": () => ({ talks: [], on: true }), "talk.end": () => ({ ok: true }) } });
+  expect(screen.queryByRole("img", { name: "You are talking with it" })).toBeNull();
+  await act(async () => { core.emit("talks_changed", { talks: [talk], on: true }); await settle(); });
+  fireEvent.click(screen.getByRole("button", { name: "End the talk" }));
+  await act(() => settle());
+  expect([core.calls.filter((c) => c.method === "talk.end").map((c) => c.params), routes]).toEqual([[{ id: "talk_1" }], []]);
+  await act(async () => { core.emit("talks_changed", { talks: [], on: true }); await settle(); });
+  expect(screen.queryByRole("img", { name: "You are talking with it" })).toBeNull();
 });

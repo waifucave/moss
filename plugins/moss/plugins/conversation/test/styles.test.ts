@@ -18,6 +18,7 @@ const LEAVES = [
   ".cl-conv-thinking__label", ".cl-conv-tools__sentence", ".cl-conv-call__detail", ".cl-conv-call__path",
 
   ".cl-code-direction", // An arrow drawing on its own, turned round in a right-to-left reply.
+  ".cl-conv-file[data-small]", // A Markdown file's small picture on its card in the library: a file's text, outside any conversation, never a frame.
   ".cl-conv__jump", // A button with only an arrow and text, never a frame.
   ".cl-conv__jump-words", // Its words.
   ".cl-conv-new__wave", // A drawn line beside the word "New".
@@ -32,7 +33,7 @@ const LEAVES = [
 
 /** Out-of-flow elements inside the view: the turn strip and its preview, a copy button's label over its button,
  *  and the screen-reader line (1 by 1 pixels). */
-const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce", ".cl-conv-marked",
+const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce", ".cl-conv-marked", ".cl-conv-started__row::before",
   // A folded row's own press, under its words and inside the row.
   ".cl-conv-folded__toggle"];
 
@@ -54,6 +55,12 @@ describe("the conversation stylesheet", () => {
     expect(has(".cl-conv-ui__choice:has(input:focus-visible)", "outline-style", "solid")).toBe(true);
     expect(has(".cl-conv-ui__choice:has(:checked)", "background", "var(--cl-conv-ui-wash)")).toBe(true);
     expect(has(".cl-conv-ui__button:disabled", "cursor", "default")).toBe(true);
+  });
+
+  test("a code block is as wide as its longest line and at most as wide as the words, and scrolls a longer one inside", () => {
+    const props = (selector: string) => Object.fromEntries(parseCss(css).filter((r) => r.prelude === selector).flatMap((r) => r.declarations.map((d) => [d.property, d.value])));
+    expect(props(".cl-conv-code")).toMatchObject({ width: "fit-content", "max-width": "100%", "box-sizing": "border-box" });
+    expect(props(".cl-conv-code__pre")["overflow-x"]).toBe("auto");
   });
 
   test("a measured overflow beside the tool chevron keeps its mask without an animation", () => {
@@ -203,8 +210,8 @@ describe("the window's title bar over the view", () => {
     expect(decl(".cl-conv__notice", "padding-left")).toBe("var(--cl-axis-shift, 0px)");
     expect(decl(".cl-conv__notice > p", "max-width")).toBe(decl(".cl-conv__column", "max-width"));
     expect(decl(".cl-conv__notice > p", "margin")).toBe("0 auto");
-    expect(decl(".cl-conv__notice > p", "padding")).toMatch(/ 36px$/);
-    expect(decl(".cl-conv__column", "padding")).toMatch(/ 36px /);
+    expect(decl(".cl-conv__notice > p", "padding")).toMatch(/ var\(--cl-conv-edge, 36px\)$/);
+    expect(decl(".cl-conv__column", "padding")).toMatch(/ var\(--cl-conv-edge, 36px\) /);
     // The composer's own rule (plugins/moss/plugins/composer/client/styles.css `.cl-composer__error`): the same colour and size.
     const composer = parseCss(readFileSync(join(import.meta.dir, "../../composer/client/styles.css"), "utf8"));
     const composerError = (property: string) => composer.find((r) => r.prelude === ".cl-composer__error")?.declarations.find((d) => d.property === property)?.value;

@@ -8,7 +8,7 @@ import { FolderPoints } from "../work/points";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SessionView, SessionWork, SessionWorkCall } from "@waifucave/moss-protocol";
+import { SessionTask, type SessionView, type SessionWork, type SessionWorkCall } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import type { SessionRecord } from "../../contracts/session-host";
 import { backgroundOutputOf, reportingTasks } from "../../agents/moss-code/backend";
@@ -17,7 +17,7 @@ import { folderCounts, folderDiff, folderDiffLines } from "../diff";
 import { switchBranch } from "../work/branches";
 import { createPr } from "../work/create-pr";
 import { WorkFeed, type WorkHost } from "../work/feed";
-import { askGithub, askQuery, type GhRunner } from "../work/github";
+import { askGithub, askQuery, type GhRunner, madePrs, makesPr } from "../work/github";
 import { AGAIN_MS, ASK_GAP_MS, CHECKS_EVERY_MS, OPEN_EVERY_MS, PullRequests, type PullsTimer } from "../work/pulls";
 import { branchesOf, githubRepoOf, repoOf } from "../work/repo";
 import { askComputer, mountSessionWork, sessionWork, type SessionWorkDeps } from "../work/rpc";
@@ -190,6 +190,20 @@ describe("what GitHub says of a branch", () => {
     expect(q.variables).toEqual({ o0: "acme", n0: "app", b0: "fix", o1: "acme", n1: "app", b1: 'x"){evil' });
   });
 
+  test("a pull request is asked about by its number in the same question, whoever's branch it is from", async () => {
+    const other = { ...node({ number: 13, owner: "stranger" }), url: "https://github.com/acme/tools/pull/13", repository: { nameWithOwner: "acme/tools" } };
+    const asks = [ASK, { owner: "acme", name: "tools", number: 13 }, { owner: "acme", name: "tools", number: 14 }];
+    const q = askQuery(asks);
+    expect([q.variables, q.query.includes("pullRequest(number:$p1)")]).toEqual([{ o0: "acme", n0: "app", b0: "fix", o1: "acme", n1: "tools", p1: 13, o2: "acme", n2: "tools", p2: 14 }, true]);
+    const r = await askGithub(async () => ({ ok: true, err: "", out: JSON.stringify({ data: { a0: { pullRequests: { nodes: [] } }, a1: { pullRequest: other }, a2: null } }) }), asks);
+    expect(r.ok && [...r.found].map(([k, p]) => [k, p.map((x) => x.number)])).toEqual([["acme/app#fix", []], ["acme/tools!13", [13]], ["acme/tools!14", []]]);
+  });
+
+  test("a command that makes a pull request, and the addresses it prints", () => {
+    expect(["gh pr create --fill", "cd ../tools && gh -R acme/tools pr create -t x", "gh pr new", "gh pr view 3", "echo gh; npm pr create", "git push"].map(makesPr)).toEqual([true, true, true, false, false, false]);
+    expect(madePrs("Creating pull request for fix into main in acme/tools\n\nhttps://github.com/acme/tools/pull/13\n  https://github.com/acme/tools/pull/13\nsee https://github.com/acme/app/pull/2 for more\nhttps://github.com/acme/app/issues/4\nhttps://example.com/acme/app/pull/5\n")).toEqual(["https://github.com/acme/tools/pull/13"]);
+  });
+
   test("no GitHub CLI, no sign-in and the hourly limit are told apart; one repository that can't be read doesn't spoil the rest", async () => {
     const of = async (r: Awaited<ReturnType<GhRunner>>) => { const a = await askGithub(async () => r, [ASK]); return a.ok ? "ok" : a.why; };
     expect(await of({ ok: false, out: "", err: "", missing: true })).toBe("signed-out");
@@ -304,7 +318,10 @@ function ghStandIn(o: { signedIn?: boolean; create?: { ok: boolean; out: string;
     calls.push({ args, ...(x.input === undefined ? {} : { input: x.input }) });
     if (args[0] === "auth") return { ok: o.signedIn !== false, out: "", err: "" };
     if (args[0] === "pr") return o.create ?? { ok: true, out: "https://github.com/acme/app/pull/9\n", err: "" };
-    return answer(Object.keys((JSON.parse(x.input!) as { variables: object }).variables).filter((k) => k.startsWith("b")).map(() => o.nodes?.() ?? []));
+    const asked = (JSON.parse(x.input!) as { variables: Record<string, string | number> }).variables;
+    const at = Object.keys(asked).filter((k) => /^[bp]/.test(k)).map((k) => (k.startsWith("b") ? { pullRequests: { nodes: o.nodes?.() ?? [] } }
+      : { pullRequest: { ...node({ number: asked[k] as number }), url: `https://github.com/${asked[`o${k.slice(1)}`]}/${asked[`n${k.slice(1)}`]}/pull/${asked[k]}`, repository: { nameWithOwner: `${asked[`o${k.slice(1)}`]}/${asked[`n${k.slice(1)}`]}` } } }));
+    return { ok: true, err: "", out: JSON.stringify({ data: { rateLimit: { remaining: 4_900, resetAt: "2026-01-02T01:00:00Z" }, ...Object.fromEntries(at.map((a, i) => [`a${i}`, a])) } }) };
   };
   return { gh, calls, made: () => calls.filter((c) => c.args[0] === "pr") };
 }
@@ -366,6 +383,7 @@ function hostOf(views: SessionView[], records: Record<string, SessionRecord[]> =
   const watchers = new Set<(v: SessionView) => void>();
   const taps = new Set<(e: { record: SessionRecord; view: SessionView }) => void>();
   const branches = new Map<string, readonly string[]>();
+  const linked = new Map<string, readonly string[]>();
   const cleared = new Map<string, number>();
   const stopped: string[] = [];
   const work = new Map<string, SessionWork>();
@@ -374,11 +392,11 @@ function hostOf(views: SessionView[], records: Record<string, SessionRecord[]> =
     list: () => views.map((v) => ({ ...v })), get: (id) => views.find((v) => v.id === id),
     watch: (fn) => { watchers.add(fn); return () => watchers.delete(fn); }, tap: (fn) => { taps.add(fn); return () => taps.delete(fn); },
     setWork: (id, w) => { if (w === undefined) work.delete(id); else work.set(id, w); },
-    workBranches: (id) => branches.get(id) ?? [], setWorkBranches: (id, b) => { branches.set(id, b); },
+    workBranches: (id) => branches.get(id) ?? [], setWorkBranches: (id, b) => { branches.set(id, b); }, linkedPrs: (id) => linked.get(id) ?? [], setLinkedPrs: (id, u) => { linked.set(id, u); const v = views.find((x) => x.id === id); if (v !== undefined) for (const fn of watchers) fn({ ...v }); },
     history: (id, o) => (records[id] ?? []).filter((r) => r.seq > o.afterSeq).slice(0, o.limit), length: (id) => (records[id] ?? []).length,
     tasks, tasksClearedAt: (id) => cleared.get(id) ?? 0, clearTasks: (id) => { tasks.clear(id); cleared.set(id, 1_000); }, stop: async (id) => { stopped.push(id); },
   };
-  return { host, work, branches, stopped, tasks, say: (id: string, patch: Partial<SessionView>) => { const v = views.find((x) => x.id === id)!; Object.assign(v, patch); for (const fn of watchers) fn({ ...v }); } };
+  return { host, work, branches, linked, stopped, tasks, record: (record: SessionRecord) => { for (const fn of taps) fn({ record, view: views.find((v) => v.id === record.sessionId)! }); }, say: (id: string, patch: Partial<SessionView>) => { const v = views.find((x) => x.id === id)!; Object.assign(v, patch); for (const fn of watchers) fn({ ...v }); } };
 }
 const until = async (ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await Bun.sleep(10); expect(ok()).toBe(true); };
 
@@ -403,6 +421,45 @@ describe("a session's row", () => {
     git(dir, "switch", "-q", "main");
     await until(() => h.work.get("s_code")?.branch === "main");
     expect(h.work.get("s_code")!.prs?.map((p) => p.number)).toEqual([9]);
+    feed.close();
+  });
+
+  test("a tool call's change waits for the next reading's time; a turn's end and a switch made in a terminal don't", async () => {
+    const { dir } = clone();
+    const h = hostOf([view()]);
+    const feed = new WorkFeed({ host: h.host, pulls: new PullRequests({ gh: ghStandIn().gh, changed: () => {} }), folderOf: () => dir, firstLookMs: 0, gapMs: 60_000, settleMs: 5 });
+    feed.start();
+    await until(() => h.work.get("s_code")?.changes === 1);
+    h.say("s_code", { status: "prompting" });
+    writeFileSync(join(dir, "more.txt"), "1\n2\n");
+    h.record(driver(1, { type: "tool_result" }));
+    await Bun.sleep(100);
+    expect(h.work.get("s_code")!.changes).toBe(1);
+    h.say("s_code", { status: "idle" });
+    await until(() => h.work.get("s_code")?.changes === 2);
+    git(dir, "switch", "-q", "main");
+    await until(() => h.work.get("s_code")?.branch === "main");
+    feed.close();
+  });
+
+  test("a pull request its agent made elsewhere is linked to it, one from its own branch is only its own; the person takes a link away", async () => {
+    const { dir } = clone();
+    git(dir, "push", "-q", "origin", "fix");
+    const h = hostOf([view({ status: "prompting" }), view({ id: "s_other", root: "home/Studio/work" })]);
+    const s = ghStandIn({ nodes: () => [node({ number: 9 })] });
+    const pulls: PullRequests = new PullRequests({ gh: s.gh, changed: () => feed.pullsChanged() });
+    const feed = new WorkFeed({ host: h.host, pulls, folderOf: () => dir, firstLookMs: 60_000, gapMs: 0, settleMs: 5 });
+    feed.start();
+    const ran = (seq: number, id: string, command: string, output: string) => { h.record(driver(seq, { type: "agent_tool_call", id, title: command, status: "pending", rawInput: { command } })); h.record(driver(seq + 1, { type: "agent_tool_call_update", id, status: "completed", output })); };
+    ran(1, "look", "gh pr view 3 --json url", "https://github.com/acme/tools/pull/3\n");
+    ran(3, "own", "gh pr create --fill", "https://github.com/acme/app/pull/9\n");
+    ran(5, "there", "cd ../tools && gh pr create --fill", "https://github.com/acme/tools/pull/13\n");
+    expect(h.linked).toEqual(new Map([["s_code", ["https://github.com/acme/app/pull/9", "https://github.com/acme/tools/pull/13"]]]));
+    const said = (id: string) => (h.work.get(id)?.prs ?? []).map((p) => [p.repo, p.number, p.linked]);
+    await until(() => said("s_code").length === 2);
+    expect([said("s_code"), said("s_other"), s.calls.length]).toEqual([[["acme/app", 9, undefined], ["acme/tools", 13, true]], [["acme/app", 9, undefined]], 1]);
+    h.host.setLinkedPrs("s_code", []);
+    expect(said("s_code")).toEqual([["acme/app", 9, undefined]]);
     feed.close();
   });
 
@@ -533,6 +590,18 @@ describe("the calls", () => {
     expect([ended, s.h.stopped]).toEqual([["cmd1"], ["s_child"]]);
     await s.call("session.clearTasks");
     expect((await s.call("session.tasks")).tasks.map((t: any) => t.id)).toEqual(["s_child"]);
+  });
+
+  test("a connector's work goes on when the agent's process ends, and an older window reads it as an ordinary command", async () => {
+    const s = service({ views: [view()] });
+    s.h.tasks.started("s_code", "connector-1", { kind: "command", connector: true, title: "Video studio", startedAt: 5, note: () => "1 of 3", stop: () => {} });
+    s.h.tasks.started("s_code", "cmd1", { kind: "command", title: "Build" });
+    expect(s.h.tasks.gone("s_code")).toEqual(["connector-1"]);
+    const all = await s.call("session.tasks");
+    expect(all.tasks.map((t: any) => [t.id, t.state])).toEqual([["connector-1", "running"], ["cmd1", "done"]]);
+    expect(all.tasks[0]).toEqual({ id: "connector-1", kind: "command", title: "Video studio", state: "running", startedAt: 5, failed: 0, canStop: true, connector: true, note: "1 of 3" });
+    const older = SessionTask.omit({ connector: true, note: true });
+    expect(older.parse(all.tasks[0])).toEqual({ id: "connector-1", kind: "command", title: "Video studio", state: "running", startedAt: 5, failed: 0, canStop: true });
   });
 
   test("what a command printed so far is read from its file, its end when it is long", async () => {

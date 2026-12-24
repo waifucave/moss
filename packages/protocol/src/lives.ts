@@ -1,0 +1,134 @@
+// Where the thing a call is about lives (the owner's ruling of 2026-12-24: one engine for all environments, no second way beside it). Every call a
+// person can make, from an app, a phone or a plugin's page, is declared here once: a session, a project, a routine, a bot or an environment, or it is
+// this device's own. The engine's one door (packages/core/src/links/one-door.ts) looks it up and carries the call to where the thing is, so a new call
+// works from every environment by its line here. A call without a line fails the tests, on every door (test/lives.test.ts, and the plugins' API in
+// packages/plugin-sdk/src/catalogs/api-lives.ts).
+//
+// `by` names the way of its own a call still has, until the door takes it over (docs/moss-spec.md §6.4). The list only gets shorter.
+
+/** What a call may be about. `here`: this device alone. */
+export type LivesWhere = "session" | "project" | "routine" | "bot" | "environment" | "card" | "here";
+
+/** The ways beside the door, each with what it is and why it is still there. */
+export const OTHER_WAYS = {
+  copy: "Read from the copy kept here, which follows where it lives; a session that is only listed gets its conversation when it is opened.",
+  told: "Changed on whichever environment the person is at and told to the others: the newest change wins, also when one was off.",
+  message: "The person's message, peer.session.send, shared with the bots' conversations. Step 2.",
+  end: "The session store's own way, link.session.stop: only to a MOSS that is older, and for what an agent ends (TaskStop).",
+  work: "The folder and the tasks of a session, link.session.work: only to a MOSS that is older, and for an agent that runs there for a session kept here (step 8).",
+  files: "A picture or a file taken to the session first, picture.put and file.put, or read from there, session.file. Step 2.",
+  library: "The library's own index of what sessions made, session.made. Step 2.",
+  start: "What a start needs from an environment and the start itself, link.agent.place. Step 3.",
+  move: "A session's move and what is made beside it, between two engines. Step 3.",
+  cards: "Cards of the other environments (approvals/cards-there.ts). Step 6.",
+  settings: "The settings list, settings.* over the link, and an environment's level. Step 7.",
+  tree: "Files and terminals by their place in the tree, home/<Environment>/…: a stream of its own.",
+  live: "A browser's page or a screen, live: a stream of its own; the press that starts it follows in step 7.",
+  main: "The bots' own relay to the main environment. Step 8.",
+  nothing: "Can't be done from another environment yet: there the person sees only what is on theirs.",
+} as const;
+export type OtherWay = keyof typeof OTHER_WAYS;
+
+export interface Lives {
+  of: LivesWhere;
+  /** The param that names it. */
+  key?: string;
+  by?: OtherWay;
+  /** The way of its own that an environment whose MOSS is older still answers, until two released versions know the door: the handler here takes it then. */
+  older?: OtherWay;
+  /** Changes or starts something there: not from another environment while that one is set to read only. */
+  writes?: true;
+  /** A list: every environment that can be asked now is asked, and their answers are one list (`links/one-door.ts` joins them). */
+  all?: true;
+  /** What a phone must be paired with an answer key for, in words: held to before the call goes anywhere. */
+  paired?: string;
+  /** A read that is answered from what is known here while that environment is away or its MOSS too old. */
+  elseHere?: true;
+}
+
+type Lines = readonly (readonly [Lives, string])[];
+const LINES: Lines = [
+  // ---- a coding session: done where it is kept, through the one door ----
+  [{ of: "session", key: "id" }, "session.interrupt session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.sendWaiting session.addFolder session.removeFolder session.changeFolder session.unlinkPr session.setStyle session.setCompactAt session.keepAwake session.setPlugin"],
+  [{ of: "session", key: "id", paired: "change a session's mode" }, "session.setConfig"],
+  [{ of: "session", key: "session" }, "session.resend"],
+  [{ of: "session", key: "session", elseHere: true }, "models.list"],
+  [{ of: "session", key: "id", elseHere: true }, "session.composerOffers session.connectors session.context"],
+  [{ of: "session", key: "id", by: "copy" }, "session.get session.attach session.detach session.history session.openQuestions session.nextMessages"],
+  [{ of: "session", by: "copy" }, "session.list session.links"],
+  [{ of: "session", key: "id", by: "told" }, "session.read session.organize session.pin session.pins session.setIcon"],
+  [{ of: "session", key: "id", by: "message" }, "session.send"],
+  [{ of: "session", by: "message" }, "user.send"],
+  // (A talk: the microphone, the voice and what is open are this device's. The session may be any of the person's: what they say goes there as their message does.)
+  [{ of: "here" }, "talk.open talk.end talk.list talk.allow"],
+  [{ of: "session", key: "id", older: "end" }, "session.stop"],
+  // (A read of one that is away answers from here with why.)
+  [{ of: "session", key: "id", older: "work", elseHere: true }, "session.diff session.turnChanges session.changes session.branches session.points session.tasks session.taskSteps session.taskOutput session.servers"],
+  [{ of: "session", key: "id", older: "work" }, "session.diffLines session.markSeen session.pointLook session.stopTask session.clearTasks"],
+  [{ of: "session", key: "id", older: "work", writes: true }, "session.switchBranch session.goBack session.createPr session.openPage"],
+  [{ of: "session", key: "id", by: "files" }, "session.stageImage session.stageFile session.stagePicture session.putFile session.replyFile session.replyFileOpen"],
+  [{ of: "session", key: "id", by: "library" }, "session.outputs session.outputOpen library.preview library.read library.open"],
+  [{ of: "session", by: "library" }, "library.list library.place library.own"],
+  [{ of: "session", key: "id", by: "move" }, "session.move session.moveStatus session.moveGo session.moveStop session.moveCopy session.sideChat session.branch"],
+  [{ of: "session", key: "id", by: "library" }, "session.delete"],
+  [{ of: "session", key: "id", by: "nothing" }, "session.folderOpen session.connectorSignIn"],
+  [{ of: "session", all: true }, "session.search"],
+  [{ of: "session", key: "id", by: "tree" }, "session.files"],
+  // ---- starting one ----
+  [{ of: "environment", key: "computer", by: "start" }, "agent.start agent.backends agent.options agent.folders agent.repositories agent.clone agent.cloneStatus agent.cloneStop"],
+  [{ of: "here" }, "session.programs archive.list archive.history agent.definitions agent.recent agent.listOutside agent.adoptOutside codeAgent.open codeAgent.send session.post"],
+  // ---- projects and routines ----
+  // (One is where its main agent is. What is said about it is a record on every environment, and its sessions are listed on each.)
+  [{ of: "project", key: "id", elseHere: true }, "projects.get"],
+  [{ of: "project", key: "id" }, "projects.tell"],
+  [{ of: "project", key: "session", paired: "finish a project" }, "agent.finishProject"],
+  [{ of: "session", key: "session" }, "projects.moveSession"],
+  [{ of: "project", by: "copy" }, "projects.list"],
+  [{ of: "session", key: "session", by: "copy" }, "projects.openSession"],
+  [{ of: "project", key: "id", by: "told" }, "projects.edit"],
+  [{ of: "environment", key: "computer", by: "start" }, "projects.create"],
+  // (A coding routine is named with the environment its folder is on.)
+  [{ of: "environment", key: "computer" }, "coderoutines.get"],
+  [{ of: "environment", key: "computer", writes: true }, "coderoutines.create coderoutines.edit coderoutines.delete coderoutines.runNow coderoutines.stop"],
+  [{ of: "routine", all: true }, "coderoutines.list"],
+  [{ of: "session", key: "session", by: "copy" }, "coderoutines.openRun"],
+  // (A bot's routine: it runs on the environment whose folder holds its file.)
+  [{ of: "routine", all: true }, "routine.list"],
+  [{ of: "routine", key: "id" }, "routine.runs routine.webhookKey"],
+  [{ of: "routine", key: "id", paired: "run a routine now", writes: true }, "routine.runNow"],
+  [{ of: "routine", key: "id", paired: "read a routine's instructions" }, "routine.get"],
+  [{ of: "routine", key: "id", paired: "edit a routine", writes: true }, "routine.edit"],
+  // ---- bots ----
+  [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.remove bot.delete bot.restore bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
+  [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.archived bot.summaries bot.order bot.setOrder bot.home bot.move.status memory.list memory.read"],
+  [{ of: "bot", key: "id", by: "main" }, "bot.conversation"],
+  [{ of: "bot", by: "main" }, "bots.pause"],
+  // ---- cards ----
+  [{ of: "card", key: "id", by: "cards" }, "card.get card.frame card.answer"],
+  [{ of: "card", by: "cards" }, "card.list card.pending"],
+  // ---- an environment ----
+  [{ of: "environment", key: "computer", by: "settings" }, "settings.list settings.choices settings.icon settings.set"],
+  [{ of: "environment", by: "settings" }, "computer.list computer.get computer.setLevel computer.rename hold.list tool.permissions"],
+  [{ of: "environment", by: "nothing" }, "usage.rows usage.summary usage.plans plugin.logs computer.acting"],
+  [{ of: "environment", by: "tree" }, "tree.stat tree.read tree.write tree.list tree.remove tree.move tree.writeAt tree.create tree.walk tree.setattr tree.glob tree.grep tree.mkdir tree.readlink tree.symlink tree.watch tree.unwatch terminal.open terminal.write terminal.resize terminal.close"],
+  [{ of: "environment", by: "live" }, "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.take browser.giveBack browser.screenshot browser.cdp browser.point browser.watchable browser.stream screen.displays screen.watch screen.stop screen.remote.displays screen.remote.watch screen.remote.stop"],
+  // ---- the same on every environment, by a copy of it ----
+  [{ of: "environment", by: "told" }, "plugin.list plugin.get plugin.setEnabled plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.settings.set plugin.install plugin.remove plugin.update plugin.pin plugin.auth.list plugin.auth.signIn plugin.auth.signOut plugin.connector.list signins.renewHere tool.setPermission tool.setAvailability tool.takeBackRule models.setDefault coding.list coding.get coding.set secret.saved secret.save secret.remove reads.list reads.deny reads.remove device.list device.environments device.rename device.revoke main.get main.set main.handOver notify.mutes notify.setMuted"],
+  // ---- this device's own: its windows, its programs, its links ----
+  [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit ui.keyTaken settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computers.mountStatus"],
+  [{ of: "here" }, "plugin.restart plugin.grant.add plugin.grant.remove plugin.grant.list plugin.review plugin.renameFolder plugin.confirmAdult plugin.dev.list plugin.dev.add plugin.dev.remove plugin.dev.renew plugin.index.list plugin.index.add plugin.index.remove plugin.index.search plugin.iconSource plugin.ui plugin.shown plugin.layer.api plugin.layer.call plugin.layer.watch plugin.layer.unwatch point.list point.active.list point.active.set command.list command.run"],
+  [{ of: "here" }, "phone.push device.leave device.addBack device.samePhone device.pair.begin device.pair.join device.pair.confirm device.pair.cancel device.relay.get device.relay.set account.status account.signIn account.signOut account.delete clock.status link.list device.answerKey.set device.programKey.set device.programKey.reset"],
+  [{ of: "here" }, "setup.state setup.dismiss sandbox.state sandbox.setup cli.path.get cli.path.set mcpApp.open mcpApp.request home.erase app.open app.where app.capture pair.status pair.quit pair.exiting app.openIn layer.token ui.settings ui.set notify.send notices.list notices.seen notices.dismiss update.status app.unsavedHold update.apply release.status release.bring release.record"],
+  [{ of: "here" }, "card.confirm browser.stream.data browser.report presence.report card.placement host.ready host.exiting host.menu host.surfaces host.status host.tab.frame browser.view.open browser.view.close browser.view.input activity.list picture.list picture.open picture.close screen.permissions screen.ask stream.open stream.write stream.ack stream.end stream.cancel"],
+];
+
+/** Every call's line. A call named twice is a mistake the tests say. */
+export const LIVES: ReadonlyMap<string, Lives> = new Map(LINES.flatMap(([lives, names]) => names.split(" ").map((name) => [name, lives] as const)));
+/** The names as they stand above, doubles too. */
+export const LIVES_NAMES: readonly string[] = LINES.flatMap(([, names]) => names.split(" "));
+
+/** The calls the one door carries: done where their thing is kept, or asked of every environment, by nothing but their line. */
+export const carried = (method: string): (Lives & ({ key: string; all?: never } | { all: true; key?: never })) | undefined => {
+  const l = LIVES.get(method);
+  return l === undefined || l.by !== undefined || l.of === "here" || (l.key === undefined && l.all !== true) ? undefined : (l as ReturnType<typeof carried>);
+};

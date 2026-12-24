@@ -57,17 +57,20 @@ describe("the acceptance units on Macs", () => {
 });
 
 describe("CI's own definition, a selection script or a lockfile", () => {
-  const LINUX = ["acceptance-linux", "packages", "gallery", "core-linux", "link", "scripts", "cli-linux", "typecheck"];
+  const macs = (p: { jobs: Array<{ id: string; macos: number }> }) => p.jobs.filter((j) => j.macos > 0).map((j) => [j.id, j.macos]);
+  const LINUX = ["acceptance-linux", "packages", "gallery", "link", "scripts", "cli-linux", "typecheck"];
 
   test("everything still runs on Linux and Windows; on Macs only the jobs whose definition changed", () => {
-    const gallery = own([CI], edited("name: gallery ${{ matrix.shard }} of 6", "name: gallery ${{ matrix.shard }} of six"));
+    const gallery = own([CI], edited("name: gallery ${{ matrix.shard }} of 10", "name: gallery ${{ matrix.shard }} of ten"));
     expect(gallery.own.mode).toBe("full");
-    expect(gallery.macos).toBe(0);
+    // (the parity rows' macOS leg, a minute long, is all that is left)
+    expect(macs(gallery)).toEqual([["parity-mac", 1]]);
     const scoped = planForFiles([CI]);
+    expect(job(gallery, "core-linux-own")!.checks).toBe(job(scoped, "core-linux")!.checks);
     for (const id of LINUX) expect([id, job(gallery, id)!.checks]).toEqual([id, job(scoped, id)!.checks]);
     expect(gallery.windows).toBe(scoped.windows);
     const installers = own([CI], edited('what: "dmg, zip"', 'what: "dmg and zip"'));
-    expect([job(installers, "installers")!.macos, installers.macos]).toEqual([1, 1]);
+    expect(macs(installers)).toEqual([["installers", 1], ["parity-mac", 1]]);
     const acceptance = own([CI], edited("name: acceptance · ${{ matrix.unit }}", "name: acceptance: ${{ matrix.unit }}".replace(": $", " - $")));
     expect(job(acceptance, "acceptance")!.macos).toBe(STANDING_MAC_UNITS.length);
     const macos = own([CI], edited("name: macOS (core, cli, scripts, verify, link)", "name: macOS (core, cli, scripts, verify and link)"));
@@ -85,14 +88,14 @@ describe("CI's own definition, a selection script or a lockfile", () => {
     expect(own(["brand-new-top/x.ts"]).macos).toBe(planForFiles(["brand-new-top/x.ts"]).macos);
   });
 
-  test("a selection script takes no Mac; the rest of the same diff takes what it would alone", () => {
-    expect(own(["scripts/ci/plan.ts"]).macos).toBe(0);
+  test("a selection script takes no Mac but the parity rows'; the rest of the same diff takes what it would alone", () => {
+    expect(macs(own(["scripts/ci/plan.ts"]))).toEqual([["parity-mac", 1]]);
     const f = "packages/core/test/platform/keychain.darwin.test.ts";
     expect(job(own(["scripts/ci/plan.ts", f]), "macos")!.macos).toBeGreaterThan(0);
     expect(job(own(["scripts/ci/plan.ts", "scripts/build-daemon.ts"]), "sealed-core")!.macos).toBe(1);
   });
 
-  test("a lockfile that brings no new package takes no Mac; a new or bumped one, or a changed setting, takes every Mac job", () => {
+  test("a lockfile that brings no new package takes no Mac but the parity rows'; a new or bumped one, or a changed setting, takes every Mac job", () => {
     const lock = (packages: string, more = "") => `{\n  "lockfileVersion": 1,${more}\n  "workspaces": { "": { "name": "x", }, },\n  "packages": {\n${packages}\n  }\n}\n`;
     const a = '    "react": ["react@19.0.0", "", {}, "sha512-a"],\n    "zod": ["zod@4.0.0", "", {}, "sha512-b"],';
     expect(lockBringsNothing(lock(a), lock('    "react": ["react@19.0.0", "", {}, "sha512-a"],'))).toBe(true);
@@ -105,7 +108,7 @@ describe("CI's own definition, a selection script or a lockfile", () => {
     const real = readFileSync(join(root, "bun.lock"), "utf8");
     expect(lockBringsNothing(real, real)).toBe(true);
     const files = ["bun.lock", "pnpm-lock.yaml"];
-    expect(own(files, { base: { "bun.lock": lock(a) }, head: { "bun.lock": lock('    "react": ["react@19.0.0", "", {}, "sha512-a"],') } }).macos).toBe(0);
+    expect(macs(own(files, { base: { "bun.lock": lock(a) }, head: { "bun.lock": lock('    "react": ["react@19.0.0", "", {}, "sha512-a"],') } }))).toEqual([["parity-mac", 1]]);
     expect(own(files, { base: { "bun.lock": lock(a) }, head: { "bun.lock": lock(a.replaceAll("19.0.0", "19.0.1")) } }).macos).toBe(planForFiles(files).macos);
   });
 

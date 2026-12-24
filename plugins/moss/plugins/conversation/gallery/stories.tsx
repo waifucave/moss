@@ -3,7 +3,7 @@
 import { botFaceLook, faceAccentPaint, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccent } from "../client/openui/palette";
 import { TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ConversationView, type ConversationViewProps } from "../client/ConversationView";
 import type { MessageContext } from "../client/context";
 import { MarkdownText } from "../client/Markdown";
@@ -14,10 +14,18 @@ import { AccentContext } from "../client/openui/block-context";
 import { ThinkingRow } from "../client/messages/ThinkingRow";
 import type { BotItem, ConversationItem, QuestionItem, ToolCall } from "../client/types";
 import {
+  approval,
+  bot,
+  CONFIRM_CARD,
+  ELICITATION_CARD,
+  user,
   APPROVAL_PENDING,
   APPROVAL_STATES,
+  AWAY_EDIT,
   NO_INTERNET,
   NO_INTERNET_CARD,
+  CONNECTOR_CARD,
+  CONNECTOR_SIGN_IN,
   ACCESS_CARDS,
   APP_ACCESS,
   APP_ACCESS_KINDS,
@@ -61,6 +69,8 @@ import {
   longConversation,
   openuiBlock,
   thinking,
+  CONNECTOR_PICTURE,
+  CONNECTOR_STEPS,
 } from "./fixtures";
 import { mockRuntime } from "./mock-runtime";
 import type { Story } from "./story";
@@ -69,7 +79,7 @@ const noop = () => undefined;
 
 // The cards pending and their sealed frames' words (an MCP Apps view draws nothing until the app serves them: the
 // SDK's AppView is empty, so the tool's text result shows).
-const runtime = mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"] } }, { titledCards: [NO_INTERNET_CARD] });
+const runtime = mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"], [CONNECTOR_CARD]: ["later", "sign-in"] } }, { titledCards: [NO_INTERNET_CARD, CONFIRM_CARD, ELICITATION_CARD, CONNECTOR_CARD] });
 
 const COMMON: Omit<ConversationViewProps, "items"> = {
   bot: BOT,
@@ -94,6 +104,30 @@ function View(props: Partial<ConversationViewProps> & { items: readonly Conversa
   );
 }
 
+const NAMED_PLACES: ConversationItem[] = [
+  user(at(0, 16, 7), "Where did you leave the calendar?"),
+  bot(at(0, 16, 7), "The page is [calendar.tsx](/Users/sam/garden/src/calendar.tsx:42), and it reads [planting.csv](data/planting.csv). The built pages are in `/Users/sam/garden/out`.\n\n- The pictures it shows: `~/Pictures/season-photos`\n- Build it again with `bun run build`"),
+];
+
+const ROWS_CARD = "card-rows";
+const rowsRuntime = mockRuntime({ cards: { [ROWS_CARD]: {
+  title: "Let a routine run at a higher level?", what: "It would run without asking until you take it back.", detail: "Routine: Nightly backup\nBot: Alpha\nLevel: Fully automatic",
+} } }, { titledCards: [ROWS_CARD] });
+const ROWS: ConversationItem[] = [
+  user(at(0, 16, 7), "Let the backup run without asking me each night."),
+  approval(at(0, 16, 7), { cardId: ROWS_CARD, cardKind: "change", options: [{ id: "deny", kind: "deny" }, { id: "approve", kind: "approve" }] }),
+];
+
+/** The card with "Show all" pressed. */
+function OpenedRows() {
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const t = setInterval(() => { const b = page.current?.querySelector<HTMLButtonElement>('.cl-conv-approval__show-all[aria-expanded="false"]'); if (b) { clearInterval(t); b.click(); } }, 20);
+    return () => clearInterval(t);
+  }, []);
+  return <div ref={page} style={{ display: "contents" }}><TestLayer runtime={rowsRuntime}><ConversationView {...COMMON} items={ROWS} /></TestLayer></div>;
+}
+
 /** A long conversation of which the newest part is there, the rest a page at a time and a moment after it is asked for, as an engine gives it. */
 function ReadBack() {
   const [all] = useState(() => {
@@ -102,14 +136,20 @@ function ReadBack() {
     return [{ ...items.find((i) => i.kind === "user")!, id: "first", text: "The first message." } as ConversationItem, ...items];
   });
   const [from, setFrom] = useState(all.length - 20);
-  // Each page once, as the app's own reading does: what has come and isn't drawn yet isn't asked for again.
+  // Each page once, as the app's own reading does: what has come and isn't drawn yet isn't asked for again. It comes after a moment; where the check holds it
+  // (`data-hold`), when the check says so (`read-on`), so nothing of it hangs on how fast the machine is.
   const asked = useRef<number | undefined>(undefined);
+  const at = useRef<HTMLDivElement>(null);
   const earlier = () => {
-    if (asked.current === from) return;
+    const el = at.current;
+    if (asked.current === from || el === null) return;
     asked.current = from;
-    setTimeout(() => setFrom(Math.max(0, from - 15)), 300);
+    const come = () => { delete el.dataset.asked; setFrom(Math.max(0, from - 15)); };
+    if (el.dataset.hold === undefined) return void setTimeout(come, 300);
+    el.dataset.asked = "";
+    el.addEventListener("read-on", come, { once: true });
   };
-  return <View items={all.slice(from)} hasEarlier={from > 0} onLoadEarlier={earlier} />;
+  return <div ref={at} data-read-from={from} style={{ display: "contents" }}><View items={all.slice(from)} hasEarlier={from > 0} onLoadEarlier={earlier} /></div>;
 }
 
 /** Message parts on their own, in the conversation's column, for states a whole view cannot hold
@@ -218,11 +258,24 @@ export const stories: Story[] = [
     ),
   },
   {
+    id: "conversation/connector-steps",
+    title: "A connector's steps",
+    notes: "The picture is the one the connector's own server gave (a made-up one here), in the run's row and in its steps; the second connector has none, so its steps keep the drawing.",
+    render: () => <View items={CONNECTOR_STEPS} initialExpanded={[CONNECTOR_STEPS[1]!.id]} connectors={{ "mcp-notes-notes": CONNECTOR_PICTURE }} />,
+  },
+  {
     id: "conversation/approval",
     height: 640,
     title: "An approval waiting for the user",
     notes: "Every word inside the card is a sealed frame the core draws; the plugin only places them.",
     render: () => <View items={APPROVAL_PENDING} turn={{ running: true, phase: "waiting" }} />,
+  },
+  {
+    id: "conversation/approval-away",
+    height: 640,
+    title: "An approval of a session whose environment can't be reached",
+    notes: "It stays, and says so over its answers, before anyone presses.",
+    render: () => <View items={AWAY_EDIT} turn={{ running: true, phase: "waiting" }} />,
   },
   {
     id: "conversation/approval-states",
@@ -243,6 +296,17 @@ export const stories: Story[] = [
     height: 640,
     title: "No internet: Wait, or the local model",
     render: () => <View items={NO_INTERNET} />,
+  },
+  {
+    id: "conversation/approval-rows",
+    height: 640,
+    title: "A change that asks, everything shown: its labelled rows start at the question's own edge",
+    render: () => <OpenedRows />,
+  },
+  {
+    id: "conversation/connector-sign-in",
+    title: "A connector that waits for a sign-in",
+    render: () => <View items={CONNECTOR_SIGN_IN} />,
   },
   {
     id: "conversation/approval-app",
@@ -267,7 +331,7 @@ export const stories: Story[] = [
     id: "conversation/questions-pages",
     title: "The second of two questions, several choices",
     notes: "One question at a time; boxes where several may be chosen; the button waits for a choice.",
-    render: () => <Parts><div className="cl-conv__column"><CodeQuestion item={QUESTION_MULTI} ctx={CTX} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "3:30" }]} /></div></Parts>,
+    render: () => <Parts><div className="cl-conv__column" style={{ width: "100%" }}><CodeQuestion item={QUESTION_MULTI} ctx={CTX} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "3:30" }]} /></div></Parts>,
   },
   {
     id: "conversation/question-own",
@@ -344,6 +408,17 @@ export const stories: Story[] = [
     title: "A reply showing its files",
     notes: "A Markdown picture drawn inline from its preview, then one send_file call's files: a card, a gone file greyed with 'not found', and a too-large one. A click opens the real file; a secondary click offers Show in folder.",
     render: () => <View items={REPLY_FILES} />,
+  },
+  {
+    id: "conversation/named-places",
+    title: "A coding session that moved: its reply's links and paths, and one pressed that stayed",
+    notes: "A link to a file with its line, a folder and code that is one whole path open where the thing is now; a command is only code. Under it, what a press says about a folder that stayed on the other environment.",
+    render: () => (
+      <>
+        <View items={NAMED_PLACES} onOpenFile={() => undefined} />
+        <div className="cl-conv__notice"><p role="status">season-photos is a folder on Laptop, so it can't be opened here.</p></div>
+      </>
+    ),
   },
   {
     id: "conversation/turns",

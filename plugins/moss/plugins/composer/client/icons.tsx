@@ -1,10 +1,15 @@
 import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
 
 export const IconPlus = iconComponent("plus", 18, "cl-composer-icon");
+/** In a menu's row, as wide as the signs of the other rows, so all the words begin on one line. */
+export const IconPlusRow = iconComponent("plus", 16, "cl-composer-icon");
 export const IconArrowUp = iconComponent("arrow-up", 16, "cl-composer-icon");
 /** The square of the look reference: 12 wide, its corners 3. */
 export const IconStop = () => <span className="cl-composer__square" aria-hidden="true" />;
 export const IconMic = iconComponent("microphone", 18, "cl-composer-icon");
+export const IconMicSmall = iconComponent("microphone", 17, "cl-composer-icon");
+export const IconMicOff = iconComponent("microphone-off", 17, "cl-composer-icon");
+export const IconSpeakerOff = iconComponent("mute", 17, "cl-composer-icon");
 export const IconCross = iconComponent("close", 12, "cl-composer-icon");
 /** Takes a session's own level back: the cross in its box. */
 export const IconBack = iconComponent("close", 17, "cl-composer-icon");

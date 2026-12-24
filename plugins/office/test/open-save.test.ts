@@ -620,6 +620,15 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect((await w.tool("OfficeOpen", { path: A, app: appId })).error).toBe(false);
     });
 
+    test("an editor with nothing open yet takes the first file (WordCraft starts so, and then has no list of documents to give)", async () => {
+      const w = await world(appId, {});
+      w.craft.docs = [];
+      w.craft.active = 0;
+      w.craft.mode = "empty-only";
+      expect(await w.editor.open(`A.${ext}`, a0, true)).toEqual({ opened: true });
+      expect(w.craft.docs.map((d) => [d.title, d.content])).toEqual([[`A.${ext}`, "A-original"]]);
+    });
+
     test("a new document saved under the very name the editor gives it is written, again and again", async () => {
       const w = await world(appId, {});
       const name = `Document1.${ext}`;

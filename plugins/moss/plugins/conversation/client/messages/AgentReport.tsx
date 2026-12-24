@@ -36,7 +36,7 @@ export function AgentReport({ item, ctx }: { item: AgentReportItem; ctx: Message
           <div className="cl-conv-event__plain">{item.text}</div>
         ) : (
           <div className="cl-conv-md">
-            <MarkdownText text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} />
+            <MarkdownText text={item.text} onOpenLink={ctx.actions.onOpenLink} onOpenFile={ctx.actions.onOpenFile} onCopy={ctx.actions.onCopy} />
           </div>
         )}
       </Folded>

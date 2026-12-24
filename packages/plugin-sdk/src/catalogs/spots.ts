@@ -135,6 +135,14 @@ export const SPOTS: readonly SpotInfo[] = [
     fields: z.object({ title: Text, extensions: z.array(z.string().regex(FILE_EXTENSION_RE)).min(1).max(64) }),
     props: z.object({ path: z.string(), extension: z.string() }),
     doc: "A way to open a file in a plugin's own panel, for the file extensions it names (`extensions`: lower case, no dot, such as `ai` or `docx`). A list, not keyed: several plugins may open one extension and the Files panel offers each of them. `title` is the title of the plugin's own panel: the Files panel draws each matching entry's component with the file's `path` and `extension`, and the component draws \"Open in <title>\", opens the panel and hands it the file (as a `file.preview` component does). A file with no preview and a binary body shows its entries where the preview would be; a plugin whose own `file.preview` already draws for the file is not offered twice." },
+  { name: "file.view", shape: "list", declaredBy: "file-view", botsOffer: false, needs: ["files"],
+    fields: z.object({ extensions: z.array(z.string().regex(FILE_EXTENSION_RE)).min(1).max(64), text: z.boolean().optional() }),
+    props: z.object({ id: z.string(), name: z.string(), extension: z.string(), piece: z.object({ id: z.string(), ask: z.number(), at: z.number(), dataBase64: z.string(), next: z.number().optional() }).optional(), onNeed: z.unknown(), text: z.string().optional(), small: z.boolean().optional() }),
+    doc: "A file shown where it is only looked at, for the file extensions the entry names (the library, beside its list): the first entry that names the extension draws it. It gets the file's bytes, never a path: `onNeed(id, ask, at)` asks for the piece that begins at `at`, and it comes as `piece` with the same `id` and `ask` (`next`: where the following one begins); `onNeed(id, ask, -1)` says it has them all. `id` changes when another file is picked. Nothing it changes is kept, so it offers no way to change it. An entry with `text: true` gets the file's text in `text` instead and asks for nothing; `small`: it is drawn as a small picture of the file, with nothing to press." },
+  { name: "file.edit", shape: "list", declaredBy: "file-view", botsOffer: false, needs: ["files"],
+    fields: z.object({ title: Text, extensions: z.array(z.string().regex(FILE_EXTENSION_RE)).min(1).max(64), makes: z.string().regex(FILE_EXTENSION_RE).optional() }),
+    props: z.object({ id: z.string(), extension: z.string(), path: z.string().optional(), place: z.object({ ask: z.number(), path: z.string().optional(), name: z.string().optional() }).optional(), save: z.number().optional(), onPlace: z.unknown(), onState: z.unknown() }),
+    doc: "An editor for a file of the person's own outside a session (the library's New, and a file made there): `extensions` are the ones it opens, `makes` the one a new file gets, `title` its name in the New menu. `path` is the file's tree path; none for a new one, which is not written before its first save: `onPlace(id, ask, extension)` then asks where, and `place` answers with the same `ask` (no `path`: not saved, and the page said why). `onState(id, { dirty })` says whether it holds changes that aren't saved. `save`, each time it is another number, is the person's Save pressed outside the editor: once it is through, `onState(id, { dirty, saved })` names that number." },
   // Surfaces.
   { name: "island.tab", shape: "list", declaredBy: "island", botsOffer: false, context: ["surface"],
     fields: z.object({ title: Text, icon: Path.optional(), size: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).optional(), idle: z.boolean().optional(), attention: z.enum(["never", "badge", "expand"]).optional() }),
@@ -157,7 +165,7 @@ export const BOTS_OFFER: ReadonlyMap<string, true | readonly string[]> = new Map
 
 /** The stock right panels, each a `panel` entry's key (the session column included): a `panel` entry with one of these
  *  keys replaces that panel; with any other key it adds a panel of its own (§5.5). */
-export const STOCK_PANEL_KEYS: readonly string[] = ["session", "terminal", "diff", "browser", "files", "tasks", "agent"];
+export const STOCK_PANEL_KEYS: readonly string[] = ["session", "terminal", "diff", "browser", "files", "tasks", "agent", "members", "project"];
 
 /** What an added panel's key looks like: lower-case words and digits with hyphens, as an id in the shell's state. */
 export const OWN_PANEL_KEY_RE = /^[a-z][a-z0-9-]{0,31}$/;

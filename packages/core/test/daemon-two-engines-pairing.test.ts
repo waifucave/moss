@@ -4,16 +4,19 @@
 // Then the device list on both sides, the
 // removal's own card, and the relay choice kept across a restart.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
 import { catalogPointDecl } from "../../plugin-sdk/src/catalogs/index";
 import { FileSecretStore } from "../src/auth/secret-store";
+import { notifyingSecretStore, type NotifyingSecretStore } from "../src/sync/keys";
 import { Drivers } from "../src/bots/tests/fixtures";
 import { FakePluginRegistry } from "../src/contracts/fakes/plugin-registry";
 import { startDaemon, type RunningDaemon } from "../src/daemon";
+import { orderThere, placedOrders } from "../src/deletion/placed";
 import { MemoryNetwork } from "../src/links/memory-wire";
+import { storeHomeFor } from "../src/agent/paths";
 
 setDefaultTimeout(90_000);
 
@@ -50,12 +53,13 @@ async function rpc(path: string) {
 }
 
 
-type Engine = { daemon: RunningDaemon; home: string; app: Awaited<ReturnType<typeof rpc>> };
+type Engine = { daemon: RunningDaemon; home: string; app: Awaited<ReturnType<typeof rpc>>; keys: NotifyingSecretStore };
 
-async function engine(root: string, name: string, net: MemoryNetwork): Promise<Engine> {
+async function engine(root: string, name: string, net: MemoryNetwork, agents: false | { defaultModel: () => string } = false): Promise<Engine> {
   const home = join(root, name);
+  const keys = notifyingSecretStore(new FileSecretStore(join(home, "secrets.json")));
   const daemon = await startDaemon({
-    home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, appPeer: "none",
+    home, secrets: keys, agentProvider: null, appPeer: "none",
     links: {
       wire: (k) => net.endpoint(k.publicKey), handshake: null, publicTime: null,
       mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name, os: "macos" },
@@ -64,7 +68,7 @@ async function engine(root: string, name: string, net: MemoryNetwork): Promise<E
       userHome: join(root, `${name}-user`),
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
       bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: () => new Drivers().factory, defaultModel: () => ({ model: "winter-test/calls" }) },
-      agents: false,
+      agents,
     },
   });
   running.push(daemon);
@@ -73,7 +77,7 @@ async function engine(root: string, name: string, net: MemoryNetwork): Promise<E
   const hello = await app.request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token: readFileSync(join(home, "run", "app.token"), "utf8"), clientName: "test-app", features: [] });
   expect(hello["error"]).toBeUndefined();
   expect((await app.request("events.subscribe", { areas: ["devices"] }))["error"]).toBeUndefined();
-  return { daemon, home, app };
+  return { daemon, home, app, keys };
 }
 
 const ok = async <T>(e: Engine, method: string, params?: unknown): Promise<T> => {
@@ -151,6 +155,28 @@ test("two engines on two temp homes pair without an account, list each other, an
   expect((await ok<Devices>(a, "device.list", {})).devices[0]!.name).toBe("Studio");
 });
 
+test("what a deleted session's agent left on the other environment goes there once the two engines are linked", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-dv-placed-")));
+  const net = new MemoryNetwork();
+  const session = "agent_placed01", saved = "22222222-0000-4000-8000-000000000001", other = "22222222-0000-4000-8000-000000000002";
+  // Studio still owes the deletion: Laptop couldn't be reached when the session was deleted.
+  orderThere(join(root, "Studio"), [{ id: session, computer: "Laptop", saved: [saved] }]);
+  const kept = join(storeHomeFor(join(root, "Laptop")), "projects", "-there");
+  mkdirSync(kept, { recursive: true });
+  for (const id of [saved, other]) writeFileSync(join(kept, `${id}.jsonl`), "{}\n");
+  const agents = { defaultModel: () => "winter-test/calls" };
+  const a = await engine(root, "Studio", net, agents);
+  const b = await engine(root, "Laptop", net, agents);
+  const begun = await ok<{ pairingId: string; qr: string }>(a, "device.pair.begin", {});
+  await ok(b, "device.pair.join", { code: begun.qr });
+  const broker = a.daemon.mossParts.broker()!;
+  await until("the host's card", async () => broker.cards().length === 1);
+  expect(existsSync(join(kept, `${saved}.jsonl`))).toBe(true);
+  await approve(a, broker.cards()[0]!.id);
+  await until("the agent's files gone there", async () => !existsSync(join(kept, `${saved}.jsonl`)) && placedOrders(a.home).length === 0);
+  expect(existsSync(join(kept, `${other}.jsonl`))).toBe(true);
+});
+
 test("the relay choice: n0's public relays until chosen, kept in the settings, refused without an https address, and read back after a restart", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-dv-relay-")));
   const first = await engine(root, "Studio", new MemoryNetwork());
@@ -163,4 +189,49 @@ test("the relay choice: n0's public relays until chosen, kept in the settings, r
   expect(await ok(again, "device.relay.get", {})).toEqual({ mode: "custom", url: "https://relay.example.test/" });
   expect(await ok(again, "device.relay.set", { mode: "off" })).toEqual({ mode: "off" });
   expect(await ok(again, "device.relay.set", { mode: "n0" })).toEqual({ mode: "n0" });
+});
+
+test("a third engine paired with one is one of all three: every list has them with no card on the one that wasn't asked, it is linked with it, and one that leaves is off every list", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-dv-group-")));
+  const net = new MemoryNetwork();
+  const [a, b, c] = [await engine(root, "Studio", net), await engine(root, "Laptop", net), await engine(root, "Server", net)];
+  const pair = async (host: Engine, joiner: Engine): Promise<void> => {
+    const begun = await ok<{ pairingId: string; qr: string }>(host, "device.pair.begin", {});
+    await ok(joiner, "device.pair.join", { code: begun.qr });
+    const broker = host.daemon.mossParts.broker()!;
+    await until("the host's card", async () => broker.cards().length === 1);
+    await approve(host, broker.cards()[0]!.id);
+    await until("the host's card answered", async () => broker.cards().length === 0);
+  };
+  const names = async (e: Engine): Promise<string> => (await ok<Devices>(e, "device.list", {})).devices.map((d) => d.name).sort().join(",");
+  await pair(a, b);
+  await until("two on both lists", async () => (await names(a)) === "Laptop,Studio" && (await names(b)) === "Laptop,Studio");
+  await pair(a, c);
+  for (const e of [a, b, c]) await until("all three on each list", async () => (await names(e)) === "Laptop,Server,Studio");
+  expect(b.daemon.mossParts.broker()!.cards()).toEqual([]);
+  expect(c.daemon.mossParts.broker()!.cards()).toEqual([]);
+  await until("Laptop linked with Server", async () => (await ok<{ devices: { name: string; online: boolean }[] }>(b, "device.list", {})).devices.find((d) => d.name === "Server")!.online);
+
+  // A key saved on each reaches the other, as on any of the person's environments.
+  await a.keys.set("exa-api-key", "dummy-from-studio");
+  await b.keys.set("web-search-api-key", "dummy-from-laptop");
+  await until("each key on both", async () => (await b.keys.get("exa-api-key")) === "dummy-from-studio" && (await a.keys.get("web-search-api-key")) === "dummy-from-laptop");
+
+  const leaving = await ok<{ applied: boolean; card?: string }>(b, "device.leave", {});
+  expect(leaving.applied).toBe(false);
+  expect(await names(b)).toBe("Laptop,Server,Studio");
+  await approve(b, leaving.card!);
+  await until("Laptop alone", async () => (await names(b)) === "Laptop");
+  for (const e of [a, c]) await until("Laptop off the others' lists", async () => (await names(e)) === "Server,Studio");
+  // It deletes the key it had from the others and keeps its own; theirs stay.
+  await until("the others' key gone from Laptop", async () => (await b.keys.get("exa-api-key")) === null);
+  expect(await b.keys.get("web-search-api-key")).toBe("dummy-from-laptop");
+  expect(await a.keys.get("exa-api-key")).toBe("dummy-from-studio");
+
+  // Paired again in the same run, with one of them: on every list, and the keys sync anew.
+  await pair(c, b);
+  for (const e of [a, b, c]) await until("all three on each list again", async () => (await names(e)) === "Laptop,Server,Studio");
+  await until("the others' key on Laptop again", async () => (await b.keys.get("exa-api-key")) === "dummy-from-studio");
+  await a.keys.set("exa-api-key", "dummy-newer");
+  await until("a change after it, on Laptop too", async () => (await b.keys.get("exa-api-key")) === "dummy-newer");
 });

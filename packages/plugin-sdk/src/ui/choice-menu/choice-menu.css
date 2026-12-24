@@ -62,8 +62,15 @@
 
 .cl-menu__section + .cl-menu__section {
   margin-top: 5px;
-  padding-top: 5px;
-  border-top: var(--moss-line-width) solid var(--cl-menu-line);
+}
+
+/* The line between two parts goes from where the rows' words begin to where their values end. */
+.cl-menu__section + .cl-menu__section::before {
+  content: "";
+  display: block;
+  height: var(--moss-line-width);
+  margin: 0 10px 5px;
+  background: var(--cl-menu-line);
 }
 
 .cl-menu__title,
@@ -118,6 +125,8 @@
   font-size: var(--moss-font-size-control);
 }
 
+/* The tick wears the person's colour in every row, one that isn't a choice too (the environment a session works in). */
+.cl-menu__end > [data-moss-icon="check"],
 .cl-menu__item[aria-checked="true"] > .cl-menu__end {
   color: var(--cl-person-line, var(--moss-color-text));
 }
@@ -217,14 +226,45 @@
 .cl-menu[data-foot] > .cl-menu__scroll + .cl-menu__section {
   flex: none;
   margin-top: 5px;
-  padding-top: 5px;
-  border-top: var(--moss-line-width) solid var(--cl-menu-line);
+}
+
+.cl-menu[data-foot] > .cl-menu__scroll + .cl-menu__section::before {
+  content: "";
+  display: block;
+  height: var(--moss-line-width);
+  margin: 0 10px 5px;
+  background: var(--cl-menu-line);
+}
+
+/* One that scrolls whole (a small window) does so too, by a veil of its own ground: its rim stays sharp. Without more below there is none. */
+.cl-menu:not([data-foot])::after {
+  content: "";
+  position: sticky;
+  bottom: -6px;
+  flex: none;
+  height: 24px;
+  margin: -24px 0 0;
+  background: linear-gradient(to top, var(--moss-composer-background), transparent);
+  opacity: 0;
+  pointer-events: none;
 }
 
 @supports (animation-timeline: scroll()) {
   .cl-menu__scroll {
     animation: cl-menu-more linear both;
     animation-timeline: scroll(self);
+  }
+
+  .cl-menu:not([data-foot])::after {
+    animation: cl-menu-veil linear both;
+    animation-timeline: scroll(nearest);
+  }
+}
+
+@keyframes cl-menu-veil {
+  from,
+  95% {
+    opacity: 1;
   }
 }
 

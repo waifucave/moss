@@ -42,7 +42,7 @@
 import { notRunningReason } from "../runtime-sdk/model-plugins/local-servers";
 import { NO_DEFAULT_MODEL_CODE, noDefaultModelReason } from "../default-model";
 import {
-  MOSS_ERR, type BotView, type Caller, type ChangeResult, type Level, type RoutineRunView, type SessionView, type Text, type TurnOrigin, type UserMessageInput,
+  MOSS_ERR, type BotView, type Caller, type ChangeResult, type Level, type RoutineRunView, type SessionView, type SpokenWords, type Text, type TurnOrigin, type UserMessageInput,
 } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
@@ -175,10 +175,10 @@ export interface BotSessionContext {
 export interface BotRelay {
   /** `peer.session.send`: the message as its device sent it (its signature too, which the runner checks), the device,
    *  and this computer's stamp. */
-  sendUser(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number }): Promise<{ seq: number }>;
+  sendUser(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number; spoken?: SpokenWords }): Promise<{ seq: number }>;
   /** The person's message to a session other than a bot's conversation (an agent, a coding session) that runs on `computer`:
    *  tried through the outbox's window, then refused "Not delivered: <computer> is off"; never held, never kept as a draft. */
-  sendUserToSession?(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number }): Promise<{ seq: number }>;
+  sendUserToSession?(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number; spoken?: SpokenWords }): Promise<{ seq: number }>;
   /** Another session's message. `waitingFor` (`seq` is then 0: recorded nowhere yet): an agent's report or a routine's
    *  result held in the outbox for that computer, which arrives once when it is back, or a message that computer answers
    *  but hasn't taken yet. A message for a computer that stays off through the outbox's window is refused, "Not
@@ -192,6 +192,9 @@ export interface BotRelay {
   /** Tries what waits in the outbox now (the lease moved). */
   flush?(): void;
 }
+
+/** The person's message as it goes to the environment that runs the session: as its device sent it, with what a talk says beside it. */
+const relayed = (input: Omit<UserInput, "from">, message: UserMessageInput) => ({ message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt, ...(input.spoken !== undefined ? { spoken: input.spoken } : {}) });
 
 export type DriverFactory = (ctx: BotSessionContext) => SessionDriver;
 
@@ -708,14 +711,14 @@ export class BotService {
     }
     if (runner === undefined) return this.#o.host.sendUser(live.mainSession, input);
     if (!this.#o.relay) throw new ContractError("bot_asleep", `can't reach ${runner}, the environment running ${id}; the draft is kept`);
-    return this.#o.relay.sendUser(runner, live.mainSession, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });
+    return this.#o.relay.sendUser(runner, live.mainSession, relayed(input, message));
   }
 
   /** The person's message to a session that isn't a bot's conversation and runs on `computer`, another computer (an agent, a
    *  coding session): relayed there as it was sent (§6.4). Refused plainly where this computer has no way to it. */
   async sendUserToSession(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> {
     if (!this.#o.relay?.sendUserToSession) throw new ContractError("refused", `Not delivered: ${this.#o.host.get(id)?.title ?? id} runs on ${computer}, and this environment has no way to send it there`);
-    return this.#o.relay.sendUserToSession(computer, id, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });
+    return this.#o.relay.sendUserToSession(computer, id, relayed(input, message));
   }
 
   /** Another session's message to a bot's conversation, wherever it runs: the host forwards it to the runner when that
@@ -1126,7 +1129,7 @@ export class BotService {
    * `bot.remove` does), then the archive's copy and everything kept by its id go for good (`deleteArchived`). Returns
    * every session of it, for what is kept beside each (driver state, runtime transcripts, staged images).
    */
-  async deleteBot(id: string, before?: (sessions: string[]) => void): Promise<string[]> {
+  async deleteBot(id: string, before?: (sessions: string[]) => void | Promise<void>): Promise<string[]> {
     const store = this.#need();
     const live = store.has(id) ? this.#o.host.list({ bot: id }).map((s) => s.id) : [];
     if (store.has(id)) await this.archiveBot(id);
@@ -1138,6 +1141,12 @@ export class BotService {
     const { pinned, others } = this.order();
     this.setOrder({ pinned: pinned.filter((x) => x !== id), ...(others === undefined ? {} : { others: others.filter((x) => x !== id) }) });
     return [...new Set([...live, ...archived])];
+  }
+
+  /** The ids of a bot's sessions here, listed or archived. */
+  sessionIdsOf(id: string): string[] {
+    const store = this.#records;
+    return [...new Set([...this.#o.host.list({ bot: id }).map((s) => s.id), ...(store?.archived().some((a) => a.id === id) ? store.archivedSessionIds(id) : [])])];
   }
 
   /** The name of a bot `deleteBot` can delete (a record, listed or archived), as the person sees it; undefined if none. */

@@ -92,6 +92,12 @@ describe("the view", () => {
     expect(screen.getByRole("log", { name: "Conversation with Alpha" })).toBeTruthy();
   });
 
+  test("a session of another environment that can't be reached now says where its conversation is", () => {
+    renderView({ items: [], environment: "Laptop", notHere: true });
+    expect(screen.getByText("This conversation is on Laptop, which can't be reached now. It shows here once Laptop is back.")).toBeTruthy();
+    expect(screen.queryByText("This is the start of your conversation with Alpha.")).toBeNull();
+  });
+
   test("a transcript not read yet draws no empty state: nothing until the host says it has read it", () => {
     const { rerenderWith } = renderView({ items: [], loaded: false });
     expect(screen.queryByText("This is the start of your conversation with Alpha.")).toBeNull();
@@ -156,6 +162,22 @@ describe("the view", () => {
     expect(container.querySelector(".cl-conv-call .cl-conv-call .cl-conv-result__range")).toBeNull();
     fireEvent.click(container.querySelector(".cl-conv-call__children .cl-conv-call__toggle")!);
     expect(container.querySelector(".cl-conv-call .cl-conv-call .cl-conv-result__range")?.textContent).toBe("Line 1");
+  });
+
+  test("an agent sent into the background: its call has the words it was sent off with, its steps stand under it, and a step after the turn's end starts no turn", () => {
+    const sent = { type: "tool_call", callId: "a", name: "Agent", argsJson: JSON.stringify({ description: "Write the plan", prompt: "Write it." }), ts: NOW };
+    const away = { type: "tool_result", callId: "a", output: JSON.stringify({ status: "async_launched", agentId: "x", description: "Write the plan" }), ts: NOW };
+    const over = { type: "turn_completed", usage: { inputTokens: 1, outputTokens: 1 }, ts: NOW };
+    const step = [{ type: "tool_call", callId: "w", name: "Write", argsJson: JSON.stringify({ file_path: "/x/plan.md" }), parentCallId: "a", ts: NOW }, { type: "tool_result", callId: "w", output: "ok", ts: NOW }];
+    // Waited for: the turn runs while it works.
+    expect(project([sent, step[0]!]).turn?.running).toBe(true);
+    const { items, turn } = project([sent, away, over, ...step]);
+    expect([items.filter((i) => i.kind === "tool").length, turn?.running ?? false]).toEqual([1, false]);
+    const { container } = renderView({ items });
+    expect(container.querySelector(".cl-conv-tools__summary")?.textContent).toMatch(/Started an agent.*Write the plan/);
+    fireEvent.click(container.querySelector(".cl-conv-tools__summary")!);
+    expect(container.querySelector(".cl-conv-call__children")?.textContent).toContain("plan.md");
+    expect(container.querySelector("[data-result=agent]")?.textContent).toBe("Write the planIn the background");
   });
 
   test("a pinned card leaves one waiting announcement without a second visible working row", async () => {
@@ -284,6 +306,26 @@ describe("user and bot messages", () => {
     // The language label of a code block (model text beside the Copy button) is isolated.
     const code = renderView({ items: [bot(at(0, 1, 0), "```\u202Esh\nnpm test\n```")] });
     expect(code.container.querySelector(".cl-conv-code__lang bdi")).not.toBeNull();
+  });
+
+  test("in a coding session a link to a file and code that is one whole path open it, as they are written; an address never does, nor a command or a pattern", () => {
+    const onOpenLink = mock((_url: string) => undefined), onOpenFile = mock((_path: string) => undefined);
+    const text = "[shell](/Users/me/shop/src/shell.ts:12) [notes](docs/my%20notes.md) [plan](<docs/the plan.md>) [disk](file:///Users/me/a.txt) [win](C:/shop/a.txt) [line](shell.ts:12) "
+      + "[bad](javascript:alert(1)) [proto](//evil.example/x) [web](https://moss.dev/a) `/Users/me/shop/out` `~/shop/a b.txt` `/api/users` `~/bin/run --all` `/Users/me/*.ts` `npm test`\n\n```\n/Users/me/shop/out\n```";
+    const { container } = renderView({ items: [bot(at(0, 1, 0), text)], onOpenLink, onOpenFile });
+    const files = [...container.querySelectorAll<HTMLElement>("[data-file]")];
+    for (const f of files) fireEvent.click(f);
+    expect(onOpenFile.mock.calls.map((c) => c[0])).toEqual(["/Users/me/shop/src/shell.ts:12", "docs/my%20notes.md", "docs/the%20plan.md", "file:///Users/me/a.txt", "C:/shop/a.txt", "shell.ts:12", "/Users/me/shop/out", "~/shop/a b.txt"]);
+    expect(files.map((f) => f.title)).toEqual(onOpenFile.mock.calls.map((c) => c[0]));
+    fireEvent.keyDown(files[0]!, { key: "Enter" });
+    expect(onOpenFile).toHaveBeenLastCalledWith("/Users/me/shop/src/shell.ts:12");
+    for (const name of ["bad", "proto"]) expect(linkNamed(container, name).hasAttribute("data-blocked")).toBe(true);
+    expect(onOpenLink).not.toHaveBeenCalled();
+    fireEvent.click(linkNamed(container, "web"));
+    expect(onOpenLink).toHaveBeenCalledWith("https://moss.dev/a");
+    // Where nothing opens files (a bot's conversation), they are plain text.
+    const plain = renderView({ items: [bot(at(0, 2, 0), "[there](/Users/me/a.ts) `/Users/me/shop/out`")] });
+    expect([plain.container.querySelector("[data-file]"), linkNamed(plain.container, "there").hasAttribute("data-blocked")]).toEqual([null, true]);
   });
 
   test("one link rule: only absolute http, https and mailto reach the host; footnotes stay inside", () => {
@@ -746,7 +788,7 @@ describe("tool runs", () => {
   test("another plugin's tool is named as the plugin serves it with its plugin after, never as the bare `mcp__plugin__Tool` (backlog 360, checked at the tip)", () => {
     const { container } = renderView({ items: [tool(at(0, 1, 0), { name: "mcp__reel-reel__Export", detail: "scene 3" }), tool(at(0, 1, 1), { name: "mcp__reel-reel__Export", detail: "scene 4" })] });
     const rows = [...container.querySelectorAll(".cl-conv-tools")].map((t) => t.textContent ?? "").join("\n");
-    expect(rows).toContain("Used Reel reel's Export 2 times");
+    expect(rows).toContain("Used Reel's Export 2 times");
     expect(rows).not.toContain("mcp__");
     // Collapsed or open: the words, never the id.
     expect(container.textContent).not.toContain("mcp__reel-reel__Export");
@@ -781,6 +823,18 @@ describe("tool runs", () => {
 });
 
 describe("approvals", () => {
+  test("a card whose environment can't be reached says so over its answers, before anyone presses; with it back the card says nothing of it", async () => {
+    const words = async (away: boolean) => {
+      const { container, unmount } = await renderSettled({ items: APPROVAL_PENDING.map((i) => (i.kind === "approval" && away ? { ...i, away: "Laptop" } : i)) });
+      const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!, line = card.querySelector(".cl-conv-approval__away"), answers = card.querySelector('[data-kind="deny"], [data-kind="approve"]') ?? card.querySelector(".cl-conv-approval__card")!.lastElementChild!;
+      const got = [line?.textContent, line === null ? undefined : (line.compareDocumentPosition(answers) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, framesOf(card, "button")];
+      unmount();
+      return got;
+    };
+    expect(await words(true)).toEqual(["Laptop can't be reached now. You can answer once it is back.", true, ["deny", "allow_once"]]);
+    expect(await words(false)).toEqual([undefined, undefined, ["deny", "allow_once"]]);
+  });
+
   test("a pending card places every sealed field it has, Deny and Allow once; what else can be allowed is one press away, in the arrow's menu", async () => {
     const { container } = await renderSettled({ items: APPROVAL_PENDING });
     const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!;

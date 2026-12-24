@@ -15,7 +15,12 @@ export const S = {
   justNow: "Just now",
   took: (time: string) => `took ${time}`,
 
+  startedSession: "Started a session",
+  startingSession: "Starting a session",
+  needsYou: "Needs you",
   empty: (bot: string) => `This is the start of your conversation with ${bot}.`,
+  /** A session of another environment that is only listed here: that one can't be reached now. */
+  notHere: (environment: string) => `This conversation is on ${environment}, which can't be reached now. It shows here once ${environment} is back.`,
   showEarlier: "Show earlier messages",
   earlierFailed: "Earlier messages couldn't be loaded.",
   showLater: "Show later messages",
@@ -38,6 +43,8 @@ export const S = {
   needsInput: "Needs your input",
   tokens: (count: string) => `${count} tokens`,
   tasksRunning: (count: number) => n(count, "1 task running", "# tasks running"),
+  /** An agent its call only sent off: what it does then stands under the call. */
+  agentAway: "In the background",
   agentsWorking: (count: number) => n(count, "1 agent working", "# agents working"),
   /** The person is using an app the agent needs: it goes on by itself when they stop. */
   waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
@@ -120,6 +127,8 @@ export const S = {
   approvalMoreOptions: "More options",
   /** A card folded to its title and buttons (the room is short): opens it, so what it asks can be read before pressing a button. */
   approvalOpen: "Show what it asks",
+  /** The card is of a session on another environment, which can't be reached now. */
+  approvalAway: (environment: string) => `${environment} can't be reached now. You can answer once it is back.`,
   approvalApproved: "Approved",
   approvalDenied: "Denied",
   approvalExpired: "Denied: no answer in time",
@@ -195,7 +204,15 @@ export const S = {
   noteHookFrom: "Hook from",
   /** The failed turn's note: send the message that began it again. */
   tryAgain: "Try again",
-  editMessage: "Edit in a new chat",
+  /** The person's own message in a chat, written anew in its place; each time makes another version, with what followed it. */
+  editMessage: "Edit",
+  editCancel: "Cancel",
+  editSend: "Send",
+  editRefused: "It could not be sent. Try again.",
+  versionOf: (n: number, all: number) => `${n} / ${all}`,
+  versionBefore: "Version before",
+  versionAfter: "Version after",
+  versionFiles: "The files in this chat are as they are now, with what was changed after this message.",
   tryAgainSending: "Sending\u2026",
   tryAgainRefused: "It could not be sent again: send it from the composer.",
 

@@ -8,11 +8,11 @@ import { autoOpenBot } from "./auto-open";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { bridge } from "./bridge";
-import { BotList, type Page } from "./list/BotList";
+import { BotList, needsYou, type Page } from "./list/BotList";
 import { SecretEntry } from "./conversation/SecretEntry";
 import { Conversation } from "./conversation/Conversation";
 import { Strip } from "./cards/CardFrame";
-import { MossIcon, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, OverWaitsLine, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { EnvironmentScreen, HostSlot } from "./panel/EnvironmentScreen";
 import type { PanelTabs } from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { SidePanel } from "./panel/SidePanel";
@@ -106,8 +106,10 @@ export function App() {
   }, [botPanel]);
   /** The cards already waiting when Settings or a bot's panel opened (those don't move it aside). */
   const cardsAtOpen = useRef<Set<string> | undefined>(undefined);
+  /** The bot whose request the person went to from Settings or a bot's panel, which stands aside until it is answered. */
+  const [looked, setLooked] = useState<string | undefined>(undefined);
   const openPage = (p: Page): void => {
-    if ("page" in p && p.page === "settings") { setBotPanel(undefined); setSettings({}); return; }
+    if ("page" in p && p.page === "settings") { setLooked(undefined); setBotPanel(undefined); if (settings === undefined) setSettings({}); return; }
     setPage(p);
   };
   /** The setup guide: `auto` until the engine's setup says whether it opens by itself; `open` once shown (it stays
@@ -217,7 +219,14 @@ export function App() {
   const dialogOpen = settings !== undefined || botPanel !== undefined;
   if (!dialogOpen) cardsAtOpen.current = undefined;
   else if (cardsAtOpen.current === undefined) cardsAtOpen.current = new Set(shownView.cards.map((c) => c.id));
-  const dialogAside = dialogOpen && shownView.cards.some((c) => !cardsAtOpen.current!.has(c.id));
+  // A bot's question, a private entry it needs and a card from before are no card that came: one line over the dialog says that they wait, and a
+  // press on it leads to that bot with the dialog aside.
+  const asking = needsYou(shownView);
+  const waits = shownView.bots.filter((b) => asking.has(b.id));
+  const looking = looked !== undefined && asking.has(looked);
+  useEffect(() => { if (looked !== undefined && (!looking || !dialogOpen)) setLooked(undefined); }, [looked, looking, dialogOpen]);
+  const dialogAside = dialogOpen && (looking || shownView.cards.some((c) => !cardsAtOpen.current!.has(c.id)));
+  const waitsLine = waits.length === 0 ? undefined : <OverWaitsLine who={waits[0]!.name} more={waits.length - 1} go={() => { setPage({ bot: waits[0]!.id }); setLooked(waits[0]!.id); }} />;
   const strip = !stripShown ? null : <Strip cards={stripCards} botName={(id) => names.get(id)} onOpen={(id) => setPage({ bot: id })} />;
   const banner = CONNECTION_WORDS[shownView.connection.kind];
   // Watch in Settings with no bot open (the Plugins page, or no bot yet): the screen has the panel for itself.
@@ -238,7 +247,7 @@ export function App() {
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
-        {bot && !dialogOpen && view.secretPrompts?.filter(p => p.bot === bot.id).map(p => <SecretEntry key={p.request} prompt={p} />)}
+        {bot && (!dialogOpen || dialogAside) && view.secretPrompts?.filter(p => p.bot === bot.id).map(p => <SecretEntry key={p.request} prompt={p} />)}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? <PluginsPage strip={strip} />
           : bot !== undefined ? <Conversation
@@ -284,7 +293,7 @@ export function App() {
           aside (kept as they are) and are back once no card waits. */}
       {settings !== undefined ? (
         <SettingsPage
-          bots={view.bots} botsRun={view.botsRun} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} settingsRev={view.settingsRev ?? 0} aside={dialogAside}
+          bots={view.bots} botsRun={view.botsRun} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} settingsRev={view.settingsRev ?? 0} aside={dialogAside} waits={waitsLine}
           {...(settings.section !== undefined ? { section: settings.section } : {})} {...(settings.item !== undefined ? { item: settings.item } : {})}
           onClose={() => setSettings(undefined)}
           onSetupGuide={() => {
@@ -298,7 +307,7 @@ export function App() {
       ) : null}
       {botPanel !== undefined && settings === undefined && view.bots.some((b) => b.id === botPanel) ? (
         <BotPanel
-          key={botOpens} bot={view.bots.find((b) => b.id === botPanel)!} aside={dialogAside} rev={view.settingsRev ?? 0} {...(botTab !== undefined ? { tab: botTab } : {})}
+          key={botOpens} bot={view.bots.find((b) => b.id === botPanel)!} aside={dialogAside} waits={waitsLine} rev={view.settingsRev ?? 0} {...(botTab !== undefined ? { tab: botTab } : {})}
           onClose={() => { const id = botPanel; setBotPanel(undefined); setBotTab(undefined); document.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(id)}"]`)?.focus(); }}
         />
       ) : null}

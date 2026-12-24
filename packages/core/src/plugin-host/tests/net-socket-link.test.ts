@@ -27,7 +27,7 @@ const HOST_JS = `
 const failure = (e) => ({ code: e?.code, message: String(e?.message ?? e) });
 const text = (b) => new TextDecoder().decode(b);
 let kept;
-const watch = (s) => { const got = []; let closed; s.onmessage = (t) => got.push(t); s.onbytes = (b) => got.push(["bytes", b.length, text(b.slice(0, 60))]); const end = new Promise((r) => (s.onclose = (i) => { closed = { ...i, error: i.error && failure(i.error) }; r(closed); })); return { got, end }; };
+const watch = (s) => { const got = []; let closed; s.onmessage = (t) => got.push(t); s.onbytes = (b) => got.push(["bytes", b.length, text(b.slice(0, 60))]); const end = new Promise((r) => (s.onclose = (i) => { closed = { ...i, error: i.error && failure(i.error) }; r(closed); })); return { s, got, end }; };
 const until = async (fn) => { for (let i = 0; i < 400 && !fn(); i++) await new Promise((r) => setTimeout(r, 10)); };
 export async function open(a, ctx) { try { const s = await ctx.api.net.socket(a.url, a.init ?? {}, a.options ?? {}); s.close(); return { protocol: s.protocol, bytes: typeof s.sendBytes }; } catch (e) { return failure(e); } }
 export async function talk(a, ctx) {
@@ -61,6 +61,7 @@ export async function several(a, ctx) {
 }
 export async function brief(a, ctx) { const w = watch(await ctx.api.net.socket(a.url, {}, { bytes: true })); const end = await w.end; return { got: w.got, end }; }
 export async function keep(a, ctx) { kept = watch(await ctx.api.net.socket(a.url)); return "open"; }
+export async function later(a) { const n = kept.got.length; kept.s.send(a.text); await until(() => kept.got.length > n); return kept.got.slice(n); }
 export async function ended() { return await kept.end; }
 export async function viaCall(a, ctx) { return "socket" in ctx.api.net; }
 `;
@@ -204,6 +205,15 @@ describe("a plugin's net.socket", () => {
       expect(r.slice(0, 4)).toEqual(["open", "open", "open", "open"]);
       expect(r[4]).toMatchObject({ code: "refused" });
       expect((r[4] as { message: string }).message).toContain("4 sockets open");
+    } finally { w.end(); }
+  }, 60_000);
+
+  test("it outlives the call it was opened in", async () => {
+    const w = world(["network:voice.example.test"]);
+    try {
+      await w.call("keep", { url: `${BASE}/x` });
+      expect(await w.call<string[]>("later", { text: "still here" })).toEqual(["still here"]);
+      expect(await w.call<string[]>("later", { text: "and now" })).toEqual(["and now"]);
     } finally { w.end(); }
   }, 60_000);
 

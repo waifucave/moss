@@ -13,7 +13,7 @@ struct EnvironmentList: View {
         let visible = sessions.sessions.filter {
             $0.archived != true && ($0.kind == "coding" || $0.kind == "agent") && (selected == nil || $0.computer == selected)
         }
-        let byPath = Dictionary(grouping: visible) { $0.computer + "\u{0}" + ($0.root ?? "") }
+        let byPath = Dictionary(grouping: visible) { $0.chat ? "chats" : $0.computer + "\u{0}" + ($0.root ?? "") }
         return byPath.map { SessionGroup(project: $0.key, sessions: $0.value.sorted { $0.updatedAt > $1.updatedAt }) }
             .sorted { ($0.sessions.first?.updatedAt ?? 0) > ($1.sessions.first?.updatedAt ?? 0) }
     }
@@ -45,15 +45,15 @@ struct EnvironmentList: View {
                 ForEach(groups) { group in
                     if let first = group.sessions.first {
                         HStack {
-                            MossGlyph(.folder)
-                            Text(first.project.isEmpty ? "No folder" : first.project)
+                            MossGlyph(first.chat ? .chat : .folder)
+                            Text(first.chat ? "Chats" : first.project.isEmpty ? "No folder" : first.project)
                                 .font(.headline).fadesWhenLong(wrapLines: 1)
                             Spacer()
-                            if first.root != nil {
+                            if first.root != nil || first.chat {
                                 Button { compose(first) } label: {
                                     MossGlyph(.edit, size: 22).frame(width: 44, height: 44).contentShape(.rect)
                                 }
-                                .accessibilityLabel("New session in " + first.project + " on " + first.computer)
+                                .accessibilityLabel(first.chat ? "New chat" : "New session in " + first.project + " on " + first.computer)
                             }
                         }
                         .padding(.top, 8)
@@ -62,7 +62,7 @@ struct EnvironmentList: View {
                                 HStack {
                                     ShardFrame(size: 18, time: nil)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(row.title ?? "Untitled").fadesWhenLong(wrapLines: 1)
+                                        Text(row.title ?? row.untitled).fadesWhenLong(wrapLines: 1)
                                         Text(AgentLook.of(row.backend).name).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
                                     }
                                     Spacer()

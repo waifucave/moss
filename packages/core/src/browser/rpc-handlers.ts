@@ -11,6 +11,7 @@
 //   the app and to the layers of plugins holding `browser`, never to another plugin).
 import { BROWSER_METHODS, MOSS_ERR, ERR } from "@waifucave/moss-protocol";
 import { MossRpcError, type MossConn, type MossHandler } from "../ipc/moss";
+import { PagePoints } from "./point-page";
 import { BrowserError } from "./policy";
 import type { BrowserCaller, BrowserService } from "./service";
 import { cdpMethodsFor } from "./api-handlers";
@@ -39,9 +40,10 @@ export function browserRpcHandlers(
 ): Record<string, MossHandler> {
   const svc = (): BrowserService => {
     const s = getService();
-    if (s === undefined) throw new MossRpcError(ERR.RETRY, "the browser isn't up yet");
+    if (s === undefined) throw new MossRpcError(ERR.RETRY, "the browser isn't up yet", { code: "not_yet" });
     return s;
   };
+  const points = new PagePoints();
   const guard = async <T>(work: () => Promise<T>): Promise<T> => {
     try {
       return await work();
@@ -96,6 +98,12 @@ export function browserRpcHandlers(
       panelCaller(conn, bundled);
       const p = parse(M.browserGiveBack.params, raw) as { id: string };
       return guard(async () => { svc().hold(p.id, false); return { ok: true }; });
+    },
+    // The person points at a part of the page their panel shows: read with the engine's own script, one call for each press of theirs.
+    [M.browserPoint.name]: (conn, raw) => {
+      const caller = panelCaller(conn, bundled);
+      const p = parse(M.browserPoint.params, raw) as { id: string; of?: number | { x: number; y: number; width: number; height: number } };
+      return guard(() => points.point((tab, method, params) => svc().cdp(caller, tab, method, params), p.id, p.of));
     },
     [M.browserScreenshot.name]: (conn, raw) => {
       const caller = panelCaller(conn, bundled);

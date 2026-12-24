@@ -191,8 +191,8 @@
     "plugin.moss.bar.height": "45px",
     "plugin.moss.scrim": "#00000033",
     "plugin.moss.line.code": 1.4,
-    "plugin.moss.diff.added.soft": "#1A7F371A",
-    "plugin.moss.diff.removed.soft": "#C2364F17",
+    "plugin.moss.diff.added.soft": "#1A7F3729",
+    "plugin.moss.diff.removed.soft": "#C2364F24",
     "plugin.moss.branch": "#6F52C4",
     "plugin.moss.unread": "#8A8A8A",
     "plugin.moss.mark": "#161A33"
@@ -270,8 +270,8 @@
       "plugin.moss.code.type": "#DBB28B",
       "plugin.moss.bar.tint": "#191919D9",
       "plugin.moss.scrim": "#00000080",
-      "plugin.moss.diff.added.soft": "#8CC28324",
-      "plugin.moss.diff.removed.soft": "#DA6F8024",
+      "plugin.moss.diff.added.soft": "#56BA4429",
+      "plugin.moss.diff.removed.soft": "#EC445629",
       "plugin.moss.branch": "#B19EDE",
       "plugin.moss.unread": "#848484",
       "plugin.moss.mark": "#F6F4EE"

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cssVariable, TOKENS } from "../client/tokens";
 import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./css";
@@ -34,6 +34,8 @@ const POSITIONED: string[] = [
   ".cl-window[data-panel-over] .cl-window__panel", ".cl-chrome-drag--fallback", ".cl-chrome-fallback",
   // The menus of the panels plugins add (`OwnPanelToggles`): a plugin's own, and "Other panels" for the plugins past the bar's room; each opens under its button.
   ".cl-panel-toggles__menu",
+  // The menu of a project, under its button in the bar and inside the window.
+  ".cl-project-lead__menu",
   // A session tab's top corner (the `session.corner` spot, spec revision 20): small controls over the tab's own top right, inside the tab.
   ".cl-agent-tab__corner",
   // A divider's handle (the panel's and the sidebar's edges): a strip inside the area it resizes, its highlight and its circle.
@@ -66,6 +68,14 @@ describe("the shell stylesheet", () => {
     const positioned = positionedRules(css);
     expect(positioned.map((p) => p.selector).sort()).toEqual([...POSITIONED].sort());
     expect(positioned.filter((p) => p.escapes)).toEqual([]);
+  });
+
+  test("a page's box in the body takes no part in the layout, and nothing else in the window wears its name", () => {
+    const own = parseCss(css).filter((r) => r.prelude.includes("cl-window__page-box"));
+    expect(own.map((r) => [r.prelude, r.declarations.map((d) => `${d.property}: ${d.value}`)])).toEqual([[".cl-window__page-box", ["display: contents"]], [".cl-window__page-box[hidden]", ["display: none"]]]);
+    const client = join(import.meta.dir, "../client");
+    const wearing = readdirSync(client).filter((f) => f.endsWith(".tsx")).map((f) => [f, readFileSync(join(client, f), "utf8").split("cl-window__page-box").length - 1]).filter(([, n]) => n !== 0);
+    expect(wearing).toEqual([["Shell.tsx", 1]]);
   });
 
   test("animations stop for reduced motion", () => {
@@ -400,13 +410,17 @@ describe("the panel filling the area", () => {
   });
 });
 
+test("the window itself never scrolls: a focus past its edge can't push it up", () => {
+  expect(parseCss(css).find((r) => r.prelude === ".cl-window")?.declarations.find((d) => d.property === "overflow")?.value).toBe("clip");
+});
+
 describe("the sidebar hidden", () => {
   const rules = parseCss(css);
   const decl = (selector: string, property: string) => rules.find((r) => r.prelude === selector)?.declarations.find((d) => d.property === property)?.value;
 
   test("the grid has no sidebar track, in the column and with a drawer, and the content takes the whole width", () => {
     expect(decl('.cl-window[data-sidebar="hidden"]', "grid-template-columns")).toBe("minmax(0, 1fr)");
-    expect(decl('.cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"]', "grid-template-columns")).toBe("minmax(360px, 2fr) minmax(0, 3fr)");
+    expect(decl('.cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"]', "grid-template-columns")).toBe("minmax(360px, 1fr) minmax(0, 1fr)");
     expect(decl('.cl-window[data-sidebar="hidden"][data-panel="open"]:not([data-panel-mode="column"])', "grid-template-columns")).toBe("minmax(0, 1fr)");
     expect(decl('.cl-window[data-sidebar="hidden"][data-panel-full] .cl-window__panel', "grid-column")).toBe("1 / -1");
   });

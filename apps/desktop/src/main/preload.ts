@@ -113,6 +113,7 @@ if (isRoot && location.pathname === "/menu.html") {
     // key press or click that came to another frame does not activate this one, so it can't unlock a gated call here.
     composer: (mount, op, args) => ipcRenderer.invoke("moss:composer", { mount, op, args, active: activated() }),
     userSend: (mount, to, message) => ipcRenderer.invoke("moss:user-send", { mount, to, message, active: activated() }),
+    talk: (mount, session, environment) => ipcRenderer.invoke("moss:talk", { mount, session, ...(environment !== undefined ? { environment } : {}), active: activated() }),
     shell: (mount, method, args) => ipcRenderer.invoke("moss:shell", { mount, method, args, active: activated() }),
     shellReport: (mount, report) => ipcRenderer.send("moss:shell-report", { mount, report }),
     sessionWindow: (mount, ask) => ipcRenderer.send("moss:session-window", { mount, ask }),
@@ -120,7 +121,7 @@ if (isRoot && location.pathname === "/menu.html") {
     terminalInput: (mount, terminalId, input) => ipcRenderer.invoke("moss:terminal-input", { mount, terminalId, input }),
     dragOffer: (mount, offer) => ipcRenderer.invoke("moss:drag-offer", { mount, offer }),
     dragClaim: (mount, token) => ipcRenderer.invoke("moss:drag-claim", { mount, token }),
-    appView: (mount, call, rect) => ipcRenderer.invoke("moss:app-view", { mount, session: call.session, callId: call.callId, rect }),
+    appView: (mount, call, rect, gone) => ipcRenderer.invoke("moss:app-view", { mount, session: call.session, callId: call.callId, rect, ...(gone === true ? { gone } : {}) }),
     sealedFrame: (mount, cardId, element, look, tokens) => ipcRenderer.invoke("moss:sealed-frame", { mount, cardId, element, ...(look !== undefined ? { look } : {}), ...(tokens !== undefined ? { tokens } : {}) }),
     cardKey: (mount, cardId) => ipcRenderer.invoke("moss:card-key", { mount, cardId }),
     cardNote: (mount, cardId, text) => ipcRenderer.invoke("moss:card-note", { mount, cardId, text }),

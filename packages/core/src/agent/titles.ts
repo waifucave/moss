@@ -243,7 +243,7 @@ export function titleOnce(call: Pick<InternalCall, "provider" | "model" | "effor
 }
 
 /** One short text on a resolved call (`what` it is, for its errors); `max`: once this many characters are written the call is ended. */
-async function writeOnce(what: string, call: Pick<InternalCall, "provider" | "model" | "effort">, instructions: string, content: string, timeoutMs: number, max = Number.POSITIVE_INFINITY): Promise<string> {
+export async function writeOnce(what: string, call: Pick<InternalCall, "provider" | "model" | "effort">, instructions: string, content: string, timeoutMs: number, max = Number.POSITIVE_INFINITY): Promise<string> {
   const ac = new AbortController();
   const run = (async () => {
     let text = "";

@@ -61,12 +61,16 @@ function metaWithAgent(b: Block): string {
 
 export function BlockView(p: BlockViewProps) {
   const { block: b, rect, open } = p;
+  const [fit, setFit] = useState<{ shift: number; maxH: number } | undefined>(undefined);
+  // An open card that rises over its own gap takes the whole block up with it, so nothing of it lies unseen over what is below.
+  const up = open ? (fit?.shift ?? 0) : 0;
   // Open, it grows a little to the right; its points stay where its lines meet it (`--bw`, `--bh`: its closed size).
   const grow = open ? Math.min(OPEN_GROW[b.type], p.room?.grow ?? Infinity) : 0;
   // The agent's colour(s) at full hue: `--brand` (and `--brand2` for a two-colour mark); none for a black-and-white brand,
   // whose mark and motion then wear the theme's text colour (styles.css).
   const style = {
-    left: rect.x, top: rect.y, width: rect.w + grow, "--bw": `${rect.w}px`, "--bh": `${rect.h}px`, minHeight: rect.h,
+    left: rect.x, top: rect.y - up, width: rect.w + grow, "--bw": `${rect.w}px`, "--bh": `${rect.h}px`, minHeight: rect.h,
+    ...(up > 0 ? { "--up": `${up}px` } : {}),
     ...(b.brand !== undefined ? { "--brand": b.brand } : {}), ...(b.brand2 !== undefined ? { "--brand2": b.brand2 } : {}),
   } as CSSProperties;
   // Announced whole: the title, the agent's name (its mark names it on screen), its model and effort, its state.
@@ -76,7 +80,6 @@ export function BlockView(p: BlockViewProps) {
   // Open, the card takes the room that is free around it and no more: down first, then up over its own gap, else its height is capped
   // and its last line scrolls inside it (the composer stays). No block moves for it. `natural` is read with the cap off, before paint.
   const card = useRef<HTMLDivElement>(null);
-  const [fit, setFit] = useState<{ shift: number; maxH: number } | undefined>(undefined);
   const roomDown = p.room?.down;
   const roomUp = p.room?.up;
   const roomGrow = p.room?.grow;
@@ -139,7 +142,7 @@ export function BlockView(p: BlockViewProps) {
       <div
         ref={card}
         className="cv-card"
-        {...(open && fit !== undefined ? { "data-fit": fit.shift > 0 ? "up" : "down", style: { maxHeight: fit.maxH, top: -fit.shift } as CSSProperties } : {})}
+        {...(open && fit !== undefined ? { "data-fit": fit.shift > 0 ? "up" : "down", style: { maxHeight: fit.maxH } } : {})}
       >
         <button
           ref={head}

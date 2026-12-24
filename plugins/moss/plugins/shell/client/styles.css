@@ -1,7 +1,7 @@
 /* The window frame. Every colour, face and size is a theme token from lane B's catalog (`--moss-*`,
    listed in tokens.ts), or the moss plugin's own (`--moss-plugin-moss-*`). Sizes follow the
    reference app's (as measured for lane G's base theme): a 45 px title bar, toggles 28 px square and 32
-   apart, a panel taking three fifths beside the conversation's two.
+   apart, a panel as wide as the conversation beside it.
 
    The window root paints nothing, so the window's material shows through the sidebar (a tint over it, or
    a solid colour where there is no material); the main column and the panel paint the surface. */
@@ -14,7 +14,8 @@
   width: 100%;
   height: 100%;
   min-height: 0;
-  overflow: hidden;
+  /* Never scrolled, not even by a focus that lands past its edge (`hidden` would let it). */
+  overflow: clip;
   background: transparent;
   color: var(--moss-color-text);
   font-family: var(--moss-font-sans);
@@ -30,7 +31,7 @@
 }
 
 .cl-window[data-panel="open"] {
-  grid-template-columns: auto minmax(360px, 2fr) minmax(0, 3fr);
+  grid-template-columns: auto minmax(360px, 1fr) minmax(0, 1fr);
 }
 
 .cl-window button {
@@ -484,6 +485,20 @@ button.cl-tab--start[data-selected] {
   visibility: visible;
 }
 
+/* All of them fit where each gives up a little more (SessionTabs.tsx measures it): narrower together, down to a width that still shows how a name
+   begins, and none is cut at the row's end. Each gives its cross's room to the name until the pointer or the keyboard is on it (only the open one ever shows a cross). */
+.cl-tabs__scroll[data-tight] > .cl-tab {
+  min-width: 88px;
+}
+
+.cl-tabs__scroll[data-tight] > .cl-tab:not(:hover, :focus-within) .cl-tab__close {
+  display: none;
+}
+
+.cl-tabs__scroll[data-tight] > .cl-tab:not(:hover, :focus-within) .cl-tab__main {
+  padding-right: 6px;
+}
+
 /* While its copy floats over the row, the pill under it and any neighbour the copy covers in part draw nothing (their boxes stay, so no tab
    moves): the name and the close mark show once, and nothing peeks out past the copy's edge.
    After the rules above, at their weight, so a selected or front pill's close mark hides too. */
@@ -602,6 +617,19 @@ button.cl-tab--start[data-selected] {
   padding: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-s)) var(--moss-space-xl);
   background: var(--moss-plugin-moss-scrim);
   -webkit-app-region: no-drag;
+}
+
+.cl-window__dialog[hidden] {
+  display: none;
+}
+
+/* A page's box in the body is no box of its own: only a page left for a look at a request is hidden with it. */
+.cl-window__page-box {
+  display: contents;
+}
+
+.cl-window__page-box[hidden] {
+  display: none;
 }
 
 /* This window's tabs, the sessions' and the panel's alike, measured from the owner's reference of 2026-12-22: corners of 8, and 31 high where the
@@ -1045,7 +1073,11 @@ button.cl-tab--start[data-selected] {
   overflow-y: auto;
 }
 
+/* (measured, 159: its words begin 28 from the panel's edge, its box 15, and the box ends level with the conversation's, whose row of choices it hasn't) */
 .cl-tasks-one {
+  --cl-conv-edge: 28px;
+  --cl-composer-edge: 15px;
+  --cl-composer-foot: 38px;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -1252,7 +1284,8 @@ button.cl-tab--start[data-selected] {
   flex: none;
   align-items: center;
   gap: 4px;
-  height: var(--moss-plugin-moss-bar-height);
+  /* The row under the tabs, lower than theirs (the owner's pictures 110 and 144). */
+  height: 37px;
   padding: 0 var(--moss-space-s) 0 21px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
@@ -1565,6 +1598,11 @@ button.cl-tab--start[data-selected] {
   --cl-panel-top: 0px;
 }
 
+/* A project's main conversation is the wide side: three parts to the panel's two. */
+.cl-window[data-split="conversation"][data-panel="open"][data-panel-mode="column"] {
+  grid-template-columns: auto minmax(360px, 3fr) minmax(0, 2fr);
+}
+
 /* A width the person kept for the panel (`--cl-panel-w`, already held to the room the window leaves; the kept value itself is never
    changed by that): the column's panel takes it and the conversation the rest, and a drawer or float takes it as its width. */
 .cl-window[data-panel="open"][data-panel-sized][data-panel-mode="column"] {
@@ -1713,7 +1751,11 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"] {
-  grid-template-columns: minmax(360px, 2fr) minmax(0, 3fr);
+  grid-template-columns: minmax(360px, 1fr) minmax(0, 1fr);
+}
+
+.cl-window[data-split="conversation"][data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"]:not([data-panel-sized]) {
+  grid-template-columns: minmax(360px, 3fr) minmax(0, 2fr);
 }
 
 .cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-sized][data-panel-mode="column"] {
@@ -1819,7 +1861,7 @@ button.cl-tab--start[data-selected] {
 .cl-bell__button {
   position: absolute;
   top: 8.5px;
-  left: calc(var(--cl-safe-left, 0px) + 98px);
+  left: calc(var(--cl-safe-left, 0px) + 90px);
   z-index: 3;
   display: grid;
   place-items: center;
@@ -2134,53 +2176,225 @@ button.cl-tab--start[data-selected] {
 .cl-first-project .day-model .day-options button { width:100%; }
 .cl-first-project .day-model button > svg { flex: none; align-self: center; }
 
-/* The roster stays above the conversation. Leave room for the canvas switch at the right. */
+/* The line over a routine's run that waits stays above the conversation. Room for the corner's own control at the right. */
 .cl-window__content .cl-agent-tab[data-place="main"] > .cl-bot-tab:has(.cl-project) > .cl-bot-tab__conversation {
   --cl-inset-top: 0px;
 }
+
 .cl-project {
   display: flex;
   align-items: center;
-  gap: var(--moss-space-s);
+  gap: 8px;
+  box-sizing: border-box;
+  height: 40px;
   margin: 0 56px 0 16px;
-  min-height: 44px;
-  padding: 6px 0;
-  overflow-x: auto;
-  white-space: nowrap;
-  font-size: var(--moss-font-size-caption);
-  color: var(--moss-color-text-muted);
-}
-.cl-project-members {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  gap: var(--moss-space-s);
-  overflow-x: auto;
-  min-width: 0;
-}
-.cl-project-confirm { flex: 1; min-width: 140px; white-space: normal; }
-.cl-project button {
-  border: 1px solid var(--moss-color-hairline-raised);
-  background: var(--moss-color-surface);
-  border-radius: var(--moss-radius-medium);
-  padding: 6px 10px;
-  font: inherit;
   color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
+  white-space: nowrap;
+}
+
+/* The window that tells every session of a project. */
+.cl-tell .cl-over__body {
+  gap: 8px;
+}
+
+.cl-tell__text {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
+  color: var(--moss-color-text);
+  line-height: 20px;
+  resize: vertical;
+}
+
+.cl-tell__text::placeholder {
+  color: var(--moss-color-text-placeholder);
+}
+
+.cl-tell__text:focus-visible {
+  border-color: var(--cl-field-edge, var(--moss-color-text-secondary));
+  outline: none;
+}
+
+.cl-tell__sum {
+  margin: 0 0 8px;
+}
+
+.cl-tell__missed {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-tell__missed > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--moss-color-hairline);
+}
+
+.cl-tell__missed > li > span:last-child {
+  color: var(--moss-color-text-muted);
+  text-align: right;
+}
+
+.cl-project__note {
+  min-width: 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+/* A project in the bar: its menu after the tab, its two tools before the panel's own. */
+.cl-project-lead,
+.cl-project-tools {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: no-drag;
+}
+
+/* Over the conversation, under its button (its place is the button's, `ProjectHeader`): the bar itself cuts what leaves it. */
+.cl-project-lead__menu {
+  position: absolute;
+  z-index: 5;
+  width: 200px;
+}
+
+.cl-project__icon,
+.cl-project-back,
+.cl-opening__card button {
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
   cursor: pointer;
 }
-.cl-project button:hover { background: var(--moss-color-hover); }
-.cl-project-member {
-  display: grid;
-  align-items: center;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 2px 6px;
-  text-align: left;
-  flex: 0 0 220px;
+
+.cl-project__icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
 }
-.cl-project-member small {
-  grid-column: 2 / -1;
-  font-size: inherit;
+
+.cl-project-back {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  overflow: hidden;
+  font-size: var(--moss-font-size-control);
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+}
+
+.cl-project__icon:hover,
+.cl-project__icon[aria-expanded="true"],
+.cl-project-back:hover,
+.cl-opening__card button:hover {
+  background: var(--moss-color-hover);
+}
+
+/* The top of a project's main conversation: its day on a thin line, the welcome in the size of an answer, and the card of suggestions. */
+.cl-opening {
+  display: grid;
+  gap: 14px;
+  /* The day stands 22 px under the bar, nearer than a conversation's first words. */
+  margin-top: -11px;
+  padding-inline: 4px;
+  color: var(--moss-color-text);
+}
+
+.cl-opening p {
+  margin: 0;
+}
+
+.cl-opening .cl-opening__day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
   color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-opening__day::before,
+.cl-opening__day::after {
+  content: "";
+  flex: 1;
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+
+.cl-opening__card {
+  box-sizing: border-box;
+  width: min(100%, 480px);
+  padding: 6px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: 12px;
+}
+
+.cl-opening__card h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 10px 8px;
+  font-size: var(--moss-font-size-body);
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-opening__card ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-opening__card button {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: start;
+}
+
+.cl-opening__card button > span {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cl-opening__card strong {
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-opening__card button span span,
+.cl-opening__card button > svg {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-opening__card button span span {
+  font-size: var(--moss-font-size-control);
+  line-height: 1.4;
+}
+
+:is(.cl-project-lead, .cl-project-tools, .cl-opening__card) button:focus-visible,
+.cl-project-back:focus-visible {
+  outline: var(--cl-ring-width, 2px) solid var(--cl-ring-color, var(--moss-color-text-secondary));
+  outline-offset: -1px;
 }
 
 /* Only the live main transcript borrows the composer's space. A sealed stack,
@@ -2252,6 +2466,113 @@ button.cl-tab--start[data-selected] {
   scrollbar-color: color-mix(in srgb, var(--moss-color-text) 26%, transparent) transparent;
 }
 
+/* The sidebar's rows keep their width when there are more than fit: no bar there on a Mac, the list goes soft at its lower end instead. */
+:root:not([data-moss-bars]) .cl-window .cl-sidebar__scroll {
+  scrollbar-width: none;
+}
+
 :root[data-moss-bars] :is(.cl-conv-code__pre, .cl-panel-options):not([data-scrolling])::-webkit-scrollbar-thumb {
   background-color: transparent;
+}
+
+/* Under the box that starts a chat: the last files, three across (the look reference of 2026-12-23: 203 x 141, 12 apart). */
+.cl-recent-files {
+  margin-top: 60px;
+}
+
+.cl-recent-files__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding: 0 14px;
+}
+
+.cl-recent-files__title,
+.cl-recent-files__all {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-recent-files__all {
+  cursor: pointer;
+}
+
+.cl-recent-files__all:hover {
+  color: var(--moss-color-text);
+}
+
+.cl-recent-files__cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0 8px;
+}
+
+.cl-recent-files__card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-large);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-recent-files__card:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-recent-files__picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 101px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--moss-color-hairline);
+  background: var(--moss-color-control);
+}
+
+/* A page that comes up from the foot of its frame. */
+.cl-recent-files__picture > img,
+.cl-recent-files__picture > .cl-search__text {
+  box-sizing: border-box;
+  align-self: flex-end;
+  width: 76%;
+  height: 79px;
+  border-radius: 6px 6px 0 0;
+}
+
+.cl-recent-files__picture > img {
+  object-fit: cover;
+  object-position: top;
+}
+
+.cl-recent-files__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 39px;
+  padding: 0 12px;
+}
+
+/* A long name fades before its ending, as a tab's does. */
+.cl-recent-files__name {
+  flex: 1;
+}
+
+.cl-recent-files__when {
+  flex: none;
+  color: var(--moss-color-text-muted);
 }

@@ -417,7 +417,7 @@ export class MossEngine {
   private orderSends = 0;
   private activity = new Map<string, ActivityView>();
   /** The pending cards MOSS knows (ids, bots, kinds), and where the router put each. */
-  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string; origin?: string; small?: true }>();
+  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string; origin?: string; small?: true; away?: string }>();
   private placements = new Map<string, CardPlacement>();
   /** The cards a `card_placed` event placed on this connection (an event always wins over a `card.placement` answer,
    *  which may have been taken before it), and the cards resolved on it (a late answer never brings one back): MOSS
@@ -566,7 +566,7 @@ export class MossEngine {
       if (!this.sealed.isPending(c.id)) continue;
       const p = this.placements.get(c.id);
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
-      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && (c.change === "local-model" || c.change === "default-model") ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), place: p.kind });
+      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && (c.change === "local-model" || c.change === "default-model") ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), ...(c.away !== undefined ? { away: c.away } : {}), place: p.kind });
     }
     const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}), ...(this.saidOfTalk !== undefined ? { said: this.saidOfTalk } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
@@ -1043,9 +1043,9 @@ export class MossEngine {
   private cardArrived(card: unknown): void {
     this.sealed.fromCore(card);
     this.appIcons.want(card as { accessRow?: unknown; computer?: unknown });
-    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown; origin?: unknown; access?: unknown };
+    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown; origin?: unknown; access?: unknown; away?: unknown };
     if (typeof c?.id !== "string") return;
-    this.cards.set(c.id, { id: c.id, ...(typeof c.origin === "string" ? { origin: c.origin } : {}), ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(c.access !== undefined ? { small: true as const } : {}), ...(typeof c.change === "string" ? { change: c.change } : {}) });
+    this.cards.set(c.id, { id: c.id, ...(typeof c.origin === "string" ? { origin: c.origin } : {}), ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(c.access !== undefined ? { small: true as const } : {}), ...(typeof c.away === "string" ? { away: c.away.slice(0, 80) } : {}), ...(typeof c.change === "string" ? { change: c.change } : {}) });
     // Placement can arrive before card_requested. The snapshot deliberately
     // skips event-owned placements, so finish the notification decision here.
     const place = this.placements.get(c.id);
@@ -1388,10 +1388,14 @@ export class MossEngine {
     void this.client?.request("bot.markRead", { id: bot, at }, 5_000).catch(() => undefined);
   }
 
-  async routines(bot: string): Promise<RoutineRow[] | { waiting: true }> {
-    const r = await this.read<{ routines: RoutineView[] }>("routines", "routine.list", { bot });
+  async routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[] } | { waiting: true }> {
+    const [r, environments] = await Promise.all([
+      this.read<{ routines: RoutineView[]; away?: string[] }>("routines", "routine.list", { bot }),
+      this.ask<{ computers?: { name: string; link?: string }[] }>("computer.list"),
+    ]);
     if (r === undefined) return { waiting: true };
-    return r.routines.filter((x) => x.bot === bot).map(routineRowOf);
+    const here = environments?.computers?.find((c) => c.link === "self")?.name;
+    return { rows: r.routines.filter((x) => x.bot === bot).map((x) => ({ ...routineRowOf(x), ...(here === undefined || x.computer === here ? {} : { on: x.computer }) })), away: r.away ?? [] };
   }
 
   async routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }> {
@@ -1521,7 +1525,7 @@ export class MossEngine {
   async settings(): Promise<SettingsView> {
     const [account, devices, computers, plugins] = await Promise.all([
       this.read<{ signedIn: boolean; user?: { name?: string; email?: string } }>("account", "account.status"),
-      this.read<{ devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; isThis?: boolean; isMain?: boolean; online?: boolean; lastSeenAt?: number }[] }>("devices", "device.list"),
+      this.read<{ devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; isThis?: boolean; isMain?: boolean; online?: boolean; lastSeenAt?: number }[]; removedHere?: { id: string; name: string; kind: string }[] }>("devices", "device.list"),
       this.read<{ computers: { name: string; level: string; self?: boolean; link?: string; state?: string; hasDisplay?: boolean }[] }>("devices", "computer.list"),
       this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string }[] }>("plugins", "plugin.list"),
     ]);
@@ -1543,6 +1547,7 @@ export class MossEngine {
       signIns,
       computers: computers === undefined ? "waiting" : computers.computers.map((c) => ({ name: c.name, level: String(c.level), ...(c.self === true || c.link === "self" ? { self: true as const } : {}),
         ...(c.state !== undefined && c.state !== "online" ? { screenUnavailable: "Offline" as const } : c.hasDisplay === false ? { screenUnavailable: "No display" as const } : {}) })),
+      ...((devices?.removedHere?.length ?? 0) > 0 ? { removedHere: devices!.removedHere!.map((d) => ({ id: d.id, name: d.name, kind: d.kind })) } : {}),
       devices: devices === undefined ? "waiting" : devices.devices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis === true ? { here: true } : {}), ...(d.isMain === true ? { main: true } : {}), ...(d.online === true ? { online: true } : {}), ...(typeof d.lastSeenAt === "number" ? { lastSeen: d.lastSeenAt } : {}) })),
     };
   }
@@ -1582,7 +1587,7 @@ export class MossEngine {
         if ((s.scope !== undefined && s.scope !== "bot") || s.type === "secret") continue;
         const { scope: _scope, options, choices, title, description, ...rest } = s;
         // A field whose choices its plugin names (`settings.choices`): drawn as a choice; as text where they can't be read.
-        const named = choices === true ? await this.pluginChoices(`plugin:${p.pluginId}.${s.key}`) : undefined;
+        const named = choices === true ? await this.pluginChoices(`plugin:${p.pluginId}.${s.key}@${bot}`) : undefined;
         if (named !== undefined) {
           out.push({ ...rest, type: "enum", options: named, title: textOf(title), ...(description !== undefined ? { description: textOf(description) } : {}), pluginId: p.pluginId, pluginName: textOf(p.name) });
           continue;
@@ -1597,12 +1602,12 @@ export class MossEngine {
   }
 
   /** What a plugin names for one of its fields on this environment, or undefined when it can't be read. */
-  private async pluginChoices(list: string): Promise<{ value: string; title: string }[] | undefined> {
+  private async pluginChoices(list: string): Promise<NonNullable<BotSetting["options"]> | undefined> {
     const listed = await this.ask<{ computers: { computer: string; self: boolean }[] }>("settings.list", {});
     const computer = listed?.computers.find((c) => c.self)?.computer;
     if (computer === undefined) return undefined;
-    const r = await this.ask<{ choices: { value: unknown; title: string }[] }>("settings.choices", { computer, list });
-    return r?.choices.flatMap((c) => (typeof c.value === "string" ? [{ value: c.value, title: c.title }] : []));
+    const r = await this.ask<{ choices: { value: unknown; title: string; detail?: string; help?: string }[] }>("settings.choices", { computer, list });
+    return r?.choices.flatMap((c) => (typeof c.value === "string" ? [{ value: c.value, title: c.title, ...(c.detail !== undefined ? { detail: c.detail } : {}), ...(c.help !== undefined ? { help: c.help } : {}) }] : []));
   }
 
   async setBotSetting(bot: string, pluginId: string, key: string, value: unknown): Promise<boolean> {

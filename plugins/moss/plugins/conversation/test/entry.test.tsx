@@ -79,6 +79,7 @@ describe("project", () => {
     const waiting = project(pending);
     expect((waiting.items[0] as ToolItem).call).toMatchObject({ status: "waiting", detail: "git push" });
     expect(waiting.items[1]).toMatchObject({ kind: "approval", cardId: "card-1", state: "pending", computer: "Studio", cardKind: "tool" });
+    expect(waiting.items[1]).not.toHaveProperty("away");
     expect(waiting.turn).toEqual({ running: true, phase: "waiting", startedAt: pending[0]!.ts as number });
     const approved = project([...pending, ev("card_resolved", { id: "card-1", outcome: "approved", device: "dev_iphone" })], { name: () => "iPhone" });
     expect((approved.items[0] as ToolItem).call.status).toBe("running");
@@ -193,7 +194,7 @@ describe("project", () => {
 describe("the conversation entry", () => {
   const HISTORY = [ev("user_message", { text: "Hello there" }), ev("assistant_message", { text: "Hi! What can I do?" })];
 
-  function mount(extra: { calls?: Record<string, (p: never) => unknown>; file?: (p: { action: string }) => unknown; follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; seen?: number; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
+  function mount(extra: { calls?: Record<string, (p: never) => unknown>; file?: (p: { action: string }) => unknown; follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; seen?: number; sessions?: { id: string; kind: string; bot?: string; backend?: string; title?: string }[]; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
     let listener: ((e: CoreEvent) => void) | undefined;
     const core = fakeCore({
       "archive.history": extra.history ?? (() => ({ events: [ev("user_message", { text: "From the old app" }), ev("approval_requested", { toolName: "Bash" })] })),
@@ -205,7 +206,7 @@ describe("the conversation entry", () => {
     const api = fakeApi({
       // Code sessions (`sessions.*`), as MOSS Code's window reads them.
       sessions: {
-        list: async () => [],
+        list: async () => (extra.sessions ?? []) as never,
         watch: () => () => undefined,
         get: async (session: string) => ({ id: session, kind: await (extra.kind ?? "bot"), ...(extra.seen === undefined ? {} : { seen: extra.seen }) }) as never,
         history: extra.liveHistory ?? (async () => ({ events: HISTORY, hasMore: false })),
@@ -235,6 +236,44 @@ describe("the conversation entry", () => {
     );
     return { core, push: (e: CoreEvent) => listener?.(e) };
   }
+
+  test("a coding session's agent is named after what it works on, a bot's after what it is", async () => {
+    const liveHistory = async () => ({ events: [ev("agent_message", { agent: "agent-1", text: "Halfway." })], hasMore: false });
+    const agent = { id: "agent-1", kind: "agent", backend: "Codex", title: "The orders page" };
+    for (const [own, name] of [[{ id: "s_alpha", kind: "coding" }, "The orders page"], [{ id: "s_alpha", kind: "bot", bot: "alpha" }, "Codex"]] as const) {
+      mount({ kind: own.kind, liveHistory, sessions: [own, agent] });
+      await act(() => settle());
+      expect(screen.getByRole("button", { name: `Message from agent ${name}` })).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  /** The pictures asked for from now on: this world serves none, so each has failed already when it is looked for. */
+  const picturesTried = () => {
+    const tried: string[] = [], set = HTMLImageElement.prototype.setAttribute;
+    HTMLImageElement.prototype.setAttribute = function (name: string, value: string) { if (name === "src" && !tried.includes(value)) tried.push(value); set.call(this, name, value); };
+    return { tried, stop: () => { HTMLImageElement.prototype.setAttribute = set; } };
+  };
+
+  test("a connector's step has the connector's own picture, the drawing when it has none or it doesn't load; asked only for a session with such a step", async () => {
+    const { tried, stop } = picturesTried();
+    const step = (callId: string, name: string) => [ev("tool_call", { callId, name, argsJson: "{}" }), ev("tool_result", { callId, output: "ok" })];
+    const events = [ev("user_message", { text: "go" }), ...step("c1", "mcp__mcp-notes-notes__search"), ev("assistant_message", { text: "One." }), ...step("c2", "mcp__mcp-plain-plain__search"), ev("assistant_message", { text: "Two." }), ...step("c3", "Bash"), ...step("c4", "mcp__mcp-other-other__search"), ev("assistant_message", { text: "Three." })];
+    const calls = { "session.pins": () => ({ pins: [] }), "session.connectors": () => ({ total: 2, needSignIn: 0, items: [{ plugin: "mcp-notes", name: "Notes", needSignIn: false, icon: true, servers: ["mcp-notes-notes"] }, { plugin: "mcp-other", name: "Other", needSignIn: false, icon: true, servers: ["mcp-other-other"] }, { plugin: "mcp-plain", name: "Plain", needSignIn: false, servers: ["mcp-plain-plain"] }] }) } as never;
+    const { core } = mount({ kind: "coding", calls, liveHistory: async () => ({ events, hasMore: false }), props: { sessionKind: "coding" } });
+    await act(() => settle());
+    stop();
+    const img = document.querySelector(".cl-conv-tools__connector");
+    if (img !== null) fireEvent.error(img);
+    // One step of three: the second's connector has none, and a run of several tools is no one connector's.
+    expect(tried).toEqual(["/_icon/mcp-notes"]);
+    expect([...document.querySelectorAll(".cl-conv-tools__summary .cl-conv-tools__icon")].map((m) => m.querySelector("svg") !== null)).toEqual([true, true, true]);
+    expect(core.calls.filter((c) => c.method === "session.connectors").map((c) => c.params)).toEqual([{ id: "s_alpha" }]);
+    cleanup();
+    const plain = mount({ kind: "coding", calls, props: { sessionKind: "coding" } });
+    await act(() => settle());
+    expect(plain.core.calls.some((c) => c.method === "session.connectors")).toBe(false);
+  });
 
   test("an answer is pinned and taken off in the engine's keeping, read again when another window changed it; a bot's conversation and a side chat have none", async () => {
     let pins: number[] = [];

@@ -8,7 +8,8 @@
 //   `GROUP_COLS` columns wide (a session and its children) and takes up to `GROUP_ROWS` rows of bands; the next band
 //   then opens a new group to the right. Thirty sessions are four groups side by side, not one column thirty tall.
 // * A block the person dragged sits where they put it (`moved`); its slot stays reserved, and nothing new is placed
-//   over where it now is.
+//   over where it now is. Dropped on another block it goes to the nearest free place beside it (`nearestFree`): a block
+//   that lies under another can't be pressed.
 import type { BlockType } from "./model";
 
 export const SIZE: Readonly<Record<BlockType, { w: number; h: number }>> = {
@@ -132,6 +133,41 @@ export function bounds(rects: readonly Rect[]): Rect {
   return { x, y, w: right - x, h: bottom - y };
 }
 
+/** The canvas's pan and zoom: where the world's corner is in the canvas's box, and its scale. */
+export interface View { x: number; y: number; k: number }
+/** What of the canvas's box is seen: its size, and how far the window's bar covers its top. */
+export interface Room { w: number; h: number; inset: number }
+
+const inBox = (r: Rect, v: View): Rect => ({ x: v.x + r.x * v.k, y: v.y + r.y * v.k, w: r.w * v.k, h: r.h * v.k });
+
+/** Whether any of `rects` shows: enough of one to be seen and pressed. */
+export function anyInView(rects: readonly Rect[], v: View, room: Room): boolean {
+  return rects.some((r) => {
+    const b = inBox(r, v);
+    return Math.min(b.x + b.w, room.w) - Math.max(b.x, 0) >= Math.min(24, b.w * 0.3)
+      && Math.min(b.y + b.h, room.h) - Math.max(b.y, room.inset) >= Math.min(24, b.h * 0.3);
+  });
+}
+
+/** `v` moved as little as puts all of `box` in view, `margin` clear of the edges; of one larger than the room, its top left. */
+export function reveal(box: Rect, v: View, room: Room, margin = 16): View {
+  const b = inBox(box, v);
+  const by = (from: number, size: number, lo: number, hi: number) => (from < lo || size > hi - lo ? lo - from : from + size > hi ? hi - from - size : 0);
+  return { x: Math.round(v.x + by(b.x, b.w, margin, room.w - margin)), y: Math.round(v.y + by(b.y, b.h, room.inset + margin, room.h - margin)), k: v.k };
+}
+
+/** The view that shows the nearest of `rects`. */
+export function backTo(rects: readonly Rect[], v: View, room: Room): View {
+  let best = v;
+  let least = Infinity;
+  for (const r of rects) {
+    const to = reveal(r, v, room, 40);
+    const far = Math.hypot(to.x - v.x, to.y - v.y);
+    if (far < least) { best = to; least = far; }
+  }
+  return best;
+}
+
 /** How much wider an open block is than its closed size (its card grows to the right). */
 export const OPEN_GROW: Readonly<Record<BlockType, number>> = { main: 70, sub: 70, bot: 40 };
 
@@ -171,4 +207,38 @@ export function fitOpenCard(natural: number, closedH: number, room: Pick<OpenRoo
   if (natural <= below) return { shift: 0, maxH: Math.max(natural, closedH) };
   const shift = Math.min(natural - below, room.up);
   return { shift, maxH: Math.max(closedH, below + shift) };
+}
+
+/** The place nearest to `want` where it lies on none of `others`: its own when it is free, else a gap past an edge of one of them. */
+export function nearestFree(want: Rect, others: readonly Rect[], gap = GAP): Point {
+  if (!others.some((o) => overlaps(want, o))) return { x: want.x, y: want.y };
+  const xs = [want.x, ...others.flatMap((o) => [o.x - gap - want.w, o.x + o.w + gap])];
+  const ys = [want.y, ...others.flatMap((o) => [o.y - gap - want.h, o.y + o.h + gap])];
+  let best: Point | undefined;
+  let least = Infinity;
+  for (const x of xs) {
+    for (const y of ys) {
+      const far = Math.hypot(x - want.x, y - want.y);
+      if (far >= least || others.some((o) => overlaps({ ...want, x, y }, o, gap))) continue;
+      best = { x, y };
+      least = far;
+    }
+  }
+  // Past the outermost edge there is always room.
+  return best!;
+}
+
+/** `rects` with no block on another: one the person placed (`placed`) that lies on another gives way to the nearest free place, in the
+ *  order given; the slots stay. A place is chosen free as a block is dropped, so this is for one that stopped being free since (a
+ *  session that came back, a place from before). */
+export function settle(rects: ReadonlyMap<string, Rect>, placed: ReadonlySet<string>): Map<string, Rect> {
+  const out = new Map(rects);
+  const firm = [...rects].filter(([id]) => !placed.has(id)).map(([, r]) => r);
+  for (const [id, r] of rects) {
+    if (!placed.has(id)) continue;
+    const at = { ...r, ...nearestFree(r, firm) };
+    out.set(id, at);
+    firm.push(at);
+  }
+  return out;
 }

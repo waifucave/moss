@@ -18,10 +18,12 @@
 // forward from the session's start, a page at a time by its `cursor`, so an old session opens at its start and the
 // next page comes as the reader nears the end (the view's `onLoadLater`), until the whole session is shown.
 import { S } from "./strings";
+import { isConnectorTool } from "./tool-phrases";
 import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { failureEndWhenIdle } from "@waifucave/moss-plugin-sdk/session-words";
-import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
@@ -32,7 +34,7 @@ import { codeLibrary } from "./openui/code/library";
 import { TurnLiveContext } from "./openui/press";
 import { SettingsFeed, type Feed, type LiveLookup, type Snapshot } from "./openui/code/connected";
 import { liveKindOfSecret } from "../src/live";
-import type { MessageSpotProps } from "./context";
+import type { MemberLive, MessageSpotProps } from "./context";
 import { firstOf, keptAtEnd, readBack, reaches } from "./earlier";
 import { project, type CoreEvent } from "./project";
 import type { Fresh } from "./fresh";
@@ -45,6 +47,9 @@ export interface ConversationEntryProps {
   sessionKind?: string;
   /** Opens an agent's live tab: a bot's tab opens it in the panel (the owner's item 90). */
   onOpenAgent?: (agentId: string) => void;
+  /** This conversation leads a project; `opening`: what stands at its very beginning (the shell's welcome), once it is known. */
+  leads?: boolean;
+  opening?: () => ReactNode;
   /** Opens the panel of background tasks (the shell's, in a coding session). */
   onOpenTasks?: () => void;
   /** A reply's own ways on (the shell's, in a coding session): a side chat about it, and a new session from it; `branchFrom` says from which. */
@@ -52,7 +57,9 @@ export interface ConversationEntryProps {
   onBranch?: (seq: number) => void;
   branchFrom?: "answer" | "end";
   /** Goes back to before a message of a chat, with its words in the box of a chat of its own (the shell's). */
-  onEditMessage?: (at: { text: string; after?: number }) => void;
+  onEditMessage?: (at: { seq: number; text: string }) => Promise<unknown>;
+  versions?: readonly MessageVersions[];
+  onVersion?: (session: string, at: number) => void;
   /** This is a side chat: the session it stands beside, which the person may send words of it to. */
   sendOnTo?: string;
   onOpenFile?: (path: string) => void;
@@ -65,7 +72,7 @@ export interface ConversationEntryProps {
   now?: SharedTime;
   /** Open at a message: its event's `seq`, read back to when it lies further back. `ask` is a new number each time it is asked for, so the same message can be gone
    *  to again. A message that isn't found leaves the conversation where it opened. */
-  at?: { seq: number; ask: number };
+  at?: { seq: number; ask: number; later?: true };
   /** An old session from the archive: read from `archive.history`, page by page from its start, read only. */
   archived?: boolean;
 }
@@ -218,13 +225,13 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const archived = props.archived === true;
   // The kind of the session shown, from the session itself (never from what the placing part says): a live session's own
   // view says it; an archived one's can't be told, so its spots need both reads.
-  const [kindOf, setKindOf] = useState<{ session: string; kind: string; computer?: string } | undefined>(undefined);
+  const [kindOf, setKindOf] = useState<{ session: string; kind: string; computer?: string; /** Only listed here (`SessionView.listed`). */ listed?: boolean } | undefined>(undefined);
   useEffect(() => {
     if (archived) return;
     let live = true;
     conv?.get?.(props.session).then((v) => {
       if (!live) return;
-      setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }) });
+      setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }), listed: v.listed === true });
       setChosen({ session: props.session, view: viewOf(v), ...(v.chat !== undefined ? { chat: true } : {}) });
       setSeen({ session: props.session, upTo: v.seen });
     }, () => undefined);
@@ -288,7 +295,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         if (frame === undefined) frame = raf(flush);
       }, ...(since === undefined ? [] : [{ since }]));
     };
-    const read = conv?.history?.(props.session, { limit: HISTORY_PAGE });
+    const read = conv?.history?.(props.session, { limit: HISTORY_PAGE, opened: true });
     if (read === undefined) {
       setLoadedFor(props.session);
       follow();
@@ -339,7 +346,11 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }, [archived, conv, props.session]);
   useEffect(() => () => { back.current = undefined; }, [conv, props.session]);
   // The message it is opened at lies before what was read: read back to it first (the view goes to it once it is there).
-  const goTo = props.at, ready = loadedFor === props.session;
+  // The window's document loaded anew (a plugin was installed) while the reader was up in it: they are put back where they were.
+  const [place, setPlace] = useKept<{ seq: number; top: number } | undefined>(`place:${props.session}`, undefined);
+  const returning = useRef<{ session: string; at?: { seq: number; top: number; ask: number } } | undefined>(undefined);
+  if (returning.current?.session !== props.session) returning.current = { session: props.session, ...(place === undefined ? {} : { at: { ...place, ask: -1 } }) };
+  const goTo = props.at ?? returning.current.at, ready = loadedFor === props.session;
   const reached = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!ready || goTo === undefined || reached.current === goTo.ask) return;
@@ -422,6 +433,19 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     });
     return () => { live = false; stop?.(); };
   }, [conv, core, archived, props.session]);
+  // The project's own sessions, when this conversation leads one.
+  const leads = props.leads === true;
+  const [members, setMembers] = useState<Readonly<Record<string, MemberLive>>>({});
+  useEffect(() => {
+    setMembers({});
+    if (!core || archived || !leads) return;
+    let live = true;
+    const mine = (s: SessionView | undefined): s is SessionView => s?.kind === "coding" && s.project?.id === props.session && s.id !== props.session;
+    const of = (s: SessionView): MemberLive => ({ ...(s.title ? { title: s.title } : {}), state: (s.needsYou?.cards ?? 0) + (s.needsYou?.questions ?? 0) > 0 ? "needs" : s.status === "prompting" || s.status === "starting" ? "working" : "still" });
+    const stop = core.on("session_changed", (e) => { const s = (e as { session?: SessionView }).session; if (mine(s)) setMembers((m) => ({ ...m, [s.id]: of(s) })); });
+    void Promise.resolve(conv?.list?.()).then((list) => { if (live && Array.isArray(list)) setMembers((m) => ({ ...Object.fromEntries(list.filter(mine).map((s) => [s.id, of(s)])), ...m })); }, () => undefined);
+    return () => { live = false; stop?.(); };
+  }, [conv, core, archived, leads, props.session]);
   const background = useMemo(() => ({
     agents: Object.values(agentStatus).filter((a) => AGENT_AT_WORK.has(a.status)).length + (own?.session === props.session ? own.agents : 0),
     commands: own?.session === props.session ? own.commands : 0,
@@ -443,6 +467,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       const me = (e as { session?: SessionView }).session;
       if (me?.id !== props.session) return;
       setChosen({ session: me.id, view: viewOf(me), ...(me.chat !== undefined ? { chat: true } : {}) });
+      setKindOf((k) => (k?.session !== me.id || k.listed === (me.listed === true) ? k : { ...k, listed: me.listed === true }));
       setSeen({ session: me.id, upTo: me.seen });
     });
   }, [core, archived, props.session]);
@@ -480,6 +505,21 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     [cardsKey],
   );
   const { items, turn, came } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session, waitingAbove: props.sessionKind === "coding" }), [events, cardEvents, names, nameOf, props.sessionKind]);
+  // The connectors' own pictures, for their steps: asked once the session has a step of one, and again when the connectors changed.
+  const usesConnector = !archived && code && items.some((i) => i.kind === "tool" && isConnectorTool(i.call.name));
+  const [connectors, setConnectors] = useState<{ session: string; pictures: Readonly<Record<string, string>> } | undefined>(undefined);
+  useEffect(() => {
+    if (core === undefined || !usesConnector) return;
+    let live = true;
+    const read = () => void core.call("session.connectors", { id: props.session }).then((r) => {
+      if (!live) return;
+      const pictures = Object.fromEntries(((r as { items?: { plugin: string; icon?: true; servers?: string[] }[] }).items ?? []).flatMap((c) => (c.icon === true ? (c.servers ?? []).map((s) => [s, `/_icon/${encodeURIComponent(c.plugin)}`] as const) : [])));
+      setConnectors((was) => (was?.session === props.session && JSON.stringify(was.pictures) === JSON.stringify(pictures) ? was : { session: props.session, pictures }));
+    }, () => undefined);
+    read();
+    const off = core.on("moss.settings.invalidate", read);
+    return () => { live = false; off(); };
+  }, [core, usesConnector, props.session]);
   // How far the person has seen this session, on any device (`SessionView.seen`): once both it and the session's end are here. The bots' conversations have a look of their own.
   const onSeen = useCallback((upTo: number) => void core?.call("session.read", { id: props.session, upTo }).catch(() => undefined), [core, props.session]);
   const fresh = useMemo<Fresh | undefined>(
@@ -562,9 +602,13 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         earlierFailed={earlierFailed}
         onLoadEarlier={() => void loadEarlier()}
         onBackAtEnd={backAtEnd}
+        onPlace={setPlace}
         {...(goTo !== undefined ? { goTo } : {})}
-        {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer } : {})}
+        {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer, notHere: kindOf.listed === true } : {})}
+        {...(connectors?.session === props.session ? { connectors: connectors.pictures } : {})}
         loaded={loadedFor === props.session}
+        {...(leads ? { members } : {})}
+        {...(props.opening !== undefined ? { opening: props.opening } : {})}
         onOpenLink={(url) => void openLink(url)}
         {...(archived ? { initialFollow: false, hasLater: later !== undefined, onLoadLater: loadLater } : {})}
         {...(here ? { device: here } : {})}
@@ -596,6 +640,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
           onEditMessage: props.onEditMessage,
           onAgain: (text: string, failed: boolean) => (failed ? core.call("session.resend", { session: props.session }) : send({ session: props.session }, { text })),
         })}
+        {...(archived || props.onVersion === undefined || props.versions === undefined ? {} : { versions: props.versions, onVersion: props.onVersion })}
         {...(archived || props.sendOnTo === undefined || send === undefined ? {} : {
           // The person's own words now: their press, through the one door for them.
           onSendOn: (text: string) => send({ session: props.sendOnTo! }, { text }).catch((err: unknown) => { throw new Error(sendOnRefusal(err)); }),
@@ -655,8 +700,10 @@ function useNames(api: ReturnType<typeof usePluginApi>, backendName: (backend: s
     ]).then(([sessions, devices]) => {
       if (!live) return;
       const out: Record<string, string> = {};
+      // A bot's agent reads by what it is; a coding session's by what it works on, as in the sidebar (many of one kind work at once).
+      const own = sessions.find((s) => s.id === session), ofBot = own?.kind === "bot" || own?.bot !== undefined;
       for (const s of sessions) {
-        out[`agent:${s.id}`] = backendName(s.backend) ?? s.title ?? s.id;
+        out[`agent:${s.id}`] = (ofBot ? backendName(s.backend) ?? s.title : s.title ?? backendName(s.backend)) ?? s.id;
         // A sending session reads by its title, its agent's name when it has none.
         out[`session:${s.id}`] = s.title ?? backendName(s.backend) ?? s.id;
         if (startedBy(s, session)) out[`nested:${s.id}`] = session;

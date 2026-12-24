@@ -172,6 +172,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func botSummaries() async throws -> [BotSummary]
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
     func markRead(bot: String, at: Int64) async throws
+    /// The person has seen a coding session up to this event (`session.read`).
+    func markSeen(session: String, upTo: Int64) async throws
     /// `nil`: an engine that keeps no order.
     func botOrder() async throws -> BotOrder?
     func setBotOrder(_ order: BotOrder) async throws -> BotOrder?
@@ -259,6 +261,8 @@ public extension ConnectionLink {
     func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
     /// A link without screens reads as an engine that doesn't offer them.
     func screenDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
+    /// A link that doesn't know the call keeps nothing.
+    func markSeen(session: String, upTo: Int64) async throws {}
     /// A link that doesn't know icons can't keep one.
     func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
     /// A link that doesn't know the call can't set a level.

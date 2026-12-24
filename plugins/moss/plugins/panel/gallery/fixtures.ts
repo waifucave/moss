@@ -26,7 +26,7 @@ export const SESSION: SessionViewProps = {
     onMemory: noop,
     awake: { on: true, onSwitch: noop },
   },
-  connectors: { total: 7, needSignIn: 1, onOpen: noop, items: ["Calendar", "Design files", "Issues", "Weather", "Whiteboard"].map((name) => ({ plugin: `acme/${name}`, name, needSignIn: name === "Issues", ...(name === "Design files" ? { off: true } : {}) })), onSwitch: noop },
+  connectors: { total: 7, needSignIn: 1, onOpen: noop, items: ["Calendar", "Design files", "Issues", "Weather", "Whiteboard"].map((name) => ({ plugin: `acme/${name}`, name, needSignIn: name === "Issues", ...(name === "Issues" ? { canSignIn: true as const } : {}), ...(name === "Design files" ? { off: true } : {}) })), onSwitch: noop, onSignIn: noop },
   outputs: {
     items: [
       { id: "o1", name: "Panel layout review", kind: "page" },
@@ -50,9 +50,12 @@ export const SESSION: SessionViewProps = {
       { id: "pr155", title: "F-M1: the conversation parts", repo: "moss", number: 155, state: "open", checks: "failed", counts: { total: 124, done: 107, failed: 9 }, added: 14_005, removed: 1_106 },
       { id: "pr156", title: "The panel's tabs keep their order after a restart", repo: "moss", number: 156, state: "open", checks: "running", counts: { total: 124, done: 98, failed: 0 }, added: 39, removed: 6 },
       { id: "pr152", title: "C0: rename to MOSS", repo: "moss", number: 152, state: "merged", added: 812, removed: 790 },
+      { id: "pr13", title: "A name with a space opens", repo: "website", number: 13, state: "open", checks: "running", counts: { total: 5, done: 0, failed: 0 }, added: 39, removed: 6, linkedBy: "MOSS" },
+      { id: "pr7", title: "The guide says how to pair a phone", repo: "website", number: 7, state: "merged", linkedBy: "MOSS" },
     ],
     onOpenPr: noop,
     onCopyPr: noop,
+    onUnlinkPr: noop,
   },
 };
 
@@ -63,6 +66,7 @@ export const TASKS: SessionTaskRow[] = [
   { id: "t2", session: "t2", title: "Check the forms in dark mode", backend: "", status: "running", startedAt: ago(12), canStop: true, steps: true },
   { id: "t3", session: "t3", title: "Rewrite the setup notes", backend: "", status: "needs-you", startedAt: ago(8), canStop: true },
   { id: "t4", title: "Development server", backend: "", command: true, status: "running", startedAt: ago(96), canStop: true, output: true, server: { url: "http://localhost:5173/" } },
+  { id: "t8", title: "Video studio", backend: "", command: true, status: "running", startedAt: ago(26), canStop: true, note: "Drawing 3 of 10 scenes" },
   { id: "t5", session: "t5", title: "Smaller pictures for the shop", backend: "", status: "completed", startedAt: ago(200), endedAt: ago(118), failed: 1, steps: true },
   { id: "t6", title: "Run all the tests", backend: "", command: true, status: "failed", startedAt: ago(140), endedAt: ago(131), output: true },
   { id: "t7", title: "Build the site", backend: "", command: true, status: "completed", startedAt: ago(150), endedAt: ago(148), output: true },
@@ -82,9 +86,11 @@ export const BOT_COLUMN: SessionViewProps = {
   kind: "bot",
   agents: [
     { id: "agent-export", title: "Fix the CSV export's dates", backend: "Codex", status: "running" },
+    { id: "connector-1", title: "Video studio", backend: "", command: true, status: "running", startedAt: ago(26), canStop: true, note: "Drawing 3 of 10 scenes", opens: false },
     { id: "task-digest", title: "Weekly notes digest", backend: "Task", status: "completed" },
   ],
   onOpenAgent: noop,
+  onStopTask: noop,
   outputs: {
     items: [
       { id: "b1", name: "This week in the moss repo", kind: "page" },

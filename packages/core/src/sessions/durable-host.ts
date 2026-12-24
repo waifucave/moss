@@ -63,6 +63,7 @@
 // * **Every session's caller names its bot** (`callerOf`): a side thread and a background agent carry their bot,
 //   from their own meta or their parent's.
 import { MOVES_KEPT, type Moved } from "./named-files";
+import { SUBAGENT_ENDED_EVENT } from "./subagent-ended";
 import { EARLIER_SHOWN_BASE, EARLIER_SHOWN_SPAN, onlyOpening } from "./earlier-shown";
 export { EARLIER_SHOWN_BASE, isShownEarlierSeq } from "./earlier-shown";
 import { existsSync, readdirSync, rmSync } from "node:fs";
@@ -70,18 +71,20 @@ import { join } from "node:path";
 import {
   clampSentAt, pluginIdToSegment, SessionChat, SessionView as SessionViewSchema, STOPPED_BEFORE_RUN_WHY, TRANSIENT_EVENT_TYPES,
   FILE_EDIT_PATH_MAX, FILE_EDITS_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH,
-  type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type SessionWork, type TurnOrigin,
+  type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type SessionWork, type TurnOrigin, SESSION_LABEL_MAX,
 } from "@waifucave/moss-protocol";
 import type { TitleSource } from "../contracts/session-titles";
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import { compareStamps, type Clock } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
+import { awayError } from "../links/away";
 import { CUT_QUESTION_TAIL, engineCutQuestion } from "./cut-questions";
 import {
   originOf,
   DELIVERY_ID_MAX, RESUMABLE_STOP_REASONS,
   type AgentStopReason, type DeliveredInput, type Disposition, type SessionDriver, type SessionHost, type SessionRecord,
   type SessionRecordBody, type SessionSpec, type TurnControl, type TurnEnd, type TurnInput, type UserInput,
+  type Compacted,
 } from "../contracts/session-host";
 import { blocking } from "../loop-watch";
 import { readJson, writeJsonAtomic } from "./atomic-file";
@@ -89,6 +92,7 @@ import { MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } f
 import { ReplyBubbles } from "../bots/reply-bubbles";
 import { TurnTimes } from "../bots/turn-times";
 import { endsAnswer, type LiveEvent } from "../sync/live-turns";
+import { CONTEXT_EVENT, keepContext } from "./context-kept";
 import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-lines";
 import { fileNameOf, pictureReadBy, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
@@ -96,6 +100,7 @@ import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, ses
 import { ExchangeDepths } from "./exchange-depth";
 import { EngineSessionGraph, derivedStarter } from "./session-graph";
 import { SessionIcons, sessionIconsPath } from "./session-icons";
+import { projectsPath, ProjectStore } from "../projects/store";
 import { SessionTasks, type TaskInfo } from "./work/tasks";
 import { EngineSessionTitles, titleText, type TitleStore, type Titler } from "./session-titles";
 import { isNotDeliveredOff, wireDeliveryId } from "../links/outbox";
@@ -156,8 +161,8 @@ export const CATCH_UP_SCAN_MAX = 20_000;
  *  context window is full; `user`, the user's `session.compact`. */
 export type CompactReason = "cache" | "full" | "user";
 /** What a compaction came to. `dropped`: a cache-timed one the user's message or interrupt stopped; `skipped`: one not
- *  run, since a turn ran or something waited; `unsupported`: the driver can't compact (an ACP agent compacts itself). */
-export type CompactOutcome = "compacted" | "dropped" | "failed" | "skipped" | "unsupported";
+ *  run, since a turn ran or something waited; `nothing`: there was nothing to summarize yet; `unsupported`: the driver can't compact (an ACP agent compacts itself). */
+export type CompactOutcome = "compacted" | "nothing" | "dropped" | "failed" | "skipped" | "unsupported";
 
 /** A driver that compacts its conversation on the host's word (lane A's embedded runtime). It summarizes the
  *  conversation so far, rebuilds the system prompt's harness blocks (§6.1: the MCP block and the bot's instructions
@@ -165,7 +170,7 @@ export type CompactOutcome = "compacted" | "dropped" | "failed" | "skipped" | "u
  *  may compact on its own when the context fills; it says so with `compaction` events (`{ type: "compaction", phase:
  *  "started" | "ended", reason: "full" }`) through `TurnControl.record`. */
 export interface CompactingDriver extends SessionDriver {
-  compact(req: { reason: CompactReason; signal: AbortSignal }): Promise<{ compacted: boolean }>;
+  compact(req: { reason: CompactReason; signal: AbortSignal }): Promise<Compacted>;
 }
 
 export function canCompact(driver: SessionDriver): driver is CompactingDriver {
@@ -216,6 +221,11 @@ export interface EarlierLog {
   delivered?: number;
 }
 
+/** A proposal of `Suggest`: what a no is kept by, and the plugin that waits for the person's OK. */
+export interface Suggestion { key: string; plugin: string }
+/** The most refused proposals a session keeps, and the longest. */
+const REFUSED_MAX = 200, REFUSED_CHARS = 2_000;
+
 export interface SessionMeta {
   meta: 1;
   project?: SessionView["project"];
@@ -243,6 +253,12 @@ export interface SessionMeta {
   attachedVisited?: string[];
   /** The branches its folder was on as its turns ended, the latest last: whose pull requests are its own (work/feed.ts). */
   workBranches?: string[];
+  /** The pull requests its agent made with its own commands, by their address, the latest last (work/feed.ts). */
+  linkedPrs?: string[];
+  /** The connectors and plugins `Suggest` proposed in it and the person said no to (registry/suggest.ts), the latest last: not proposed in it again. */
+  refusedSuggestions?: string[];
+  /** Its proposal the person hasn't answered: the plugin waits on this environment, so it doesn't go along in a move. */
+  suggestion?: Suggestion;
   /** When the person last cleared its finished tasks (`session.clearTasks`): what ended before isn't listed. */
   tasksClearedAt?: number;
   /** `SessionView.sideOf`: the coding session this side chat stands beside. */
@@ -267,6 +283,8 @@ export interface SessionMeta {
    *  never replaced by the engine. */
   titleBy?: TitleSource;
   pinned?: boolean;
+  /** The person's own word for it. */
+  label?: string;
   /** How much its conversation shows (`SessionView.transcript`); absent: the usual. */
   transcript?: "short" | "all";
   /** The answers the person pinned, by their records' numbers, the oldest pin first. */
@@ -280,8 +298,8 @@ export interface SessionMeta {
   archived?: boolean;
   /** Why MOSS put it in the archive itself, for the person. */
   archivedWhy?: string;
-  /** When its name, pin, archive and view were last changed: of a session on two computers, the last change wins (`hearTold`). */
-  organizedAt?: { title?: number; pinned?: number; archived?: number; transcript?: number; pins?: number };
+  /** When its name, pin, label, archive and view were last changed: of a session on two computers, the last change wins (`hearTold`). */
+  organizedAt?: { title?: number; pinned?: number; archived?: number; transcript?: number; pins?: number; label?: number };
   /** This computer's records set aside when its copy forked from the computer running the session (`setAside`). */
   earlier?: EarlierLog[];
   /** Set when the session ends, so a start needn't read its log. */
@@ -290,7 +308,7 @@ export interface SessionMeta {
   owes?: true;
   /** Which computer keeps a session that was handed over (agents/moves.ts), by the move that brought it there. Its log says where
    *  it began, never who keeps it now, so this decides here whether the session is a copy. `heard`: its agent waits to be told. */
-  kept?: { by: string; move: string; heard?: { label: string; text: string } };
+  kept?: { by: string; move: string; heard?: { label: string; text: string; later?: true; rests?: true }; /** This environment's own, which the others list (`toList`): its conversation goes only where it was opened. */ own?: true; /** A copy without its conversation, as its environment lists it (`listAs`). */ listed?: { status: SessionStatus; at: number; needsYou: SessionView["needsYou"] } };
   /** Where it was before and where what went along lies now, oldest first (`named-files.ts`). */
   moved?: Moved[];
   /** It is being handed to another computer, which hasn't said yet that it has it: nothing runs or is written here meanwhile.
@@ -304,15 +322,15 @@ export interface SessionMeta {
 export const PINS_MAX = 50;
 const PIN_TEXT = 160;
 
-export interface SessionHanding { to: string; move: string; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
+export interface SessionHanding { to: string; move: string; /** Notes that waited for its next turn (`letGo`). */ notes?: DeliveredInput[]; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["title", "titleBy", "pinned", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "chat", "pluginsOff", "workBranches", "tasksClearedAt", "startedBy", "branchOf", "wroteBy", "moved"] as const;
+export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "chat", "pluginsOff", "workBranches", "linkedPrs", "refusedSuggestions", "tasksClearedAt", "startedBy", "branchOf", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
 /** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
 export interface ToldSession {
-  id: string; title?: string; titleBy?: TitleSource; pinned?: boolean; transcript?: "short" | "all"; pins?: number[]; seen?: number; archived?: boolean; archivedWhy?: string;
+  id: string; title?: string; titleBy?: TitleSource; pinned?: boolean; label?: string; transcript?: "short" | "all"; pins?: number[]; seen?: number; archived?: boolean; archivedWhy?: string;
   at: NonNullable<SessionMeta["organizedAt"]>;
-  settings?: { model?: string; effort?: string; level?: string; awake?: true };
+  settings?: { model?: string; effort?: string; level?: string; awake?: true; /** The project it is in; null: none. */ project?: { id: string; name: string } | null };
 }
 
 /** The fields `update` and a reattaching `open` may change; who the session is (kind, bot, parent) never changes.
@@ -369,6 +387,8 @@ export interface DurableSessionHostOptions {
   log?: (message: string) => void;
   /** The person's session icons (the daemon makes one store and shares it with the settings sync); a host made without one keeps its own, in `<home>/settings/session-icons.json`. */
   icons?: SessionIcons;
+  /** What the person says about their projects (the daemon's one store, which its sync shares); a host made without one keeps its own, in `<home>/settings/projects.json`. */
+  projects?: ProjectStore;
   /** Titles a code session after a turn of it ends (§9.5 "Titles"): the titler, on a model tag, and the light model of a
    *  session's model's family. Without it no session is titled by the engine. */
   titles?: { titler: Titler; lightModelFor: (model: string | undefined) => string };
@@ -470,6 +490,8 @@ interface Running {
   origin: TurnOrigin;
   abort: AbortController;
   folds: FoldChannel;
+  /** The notes its driver keeps and hasn't taken yet (`TurnControl.takeNotes`). */
+  notes?: QueueItem[];
   /** The turn's tool calls with no result yet, by call id: a release ends them interrupted before it ends the turn. */
   openCalls: Map<string, string>;
   /** The picture each open call reads, by call id: its preview is made when the call ends well. */
@@ -648,7 +670,7 @@ type TurnStartedBody = Extract<SessionRecordBody, { type: "turn_started" }> & { 
 
 /** An input record of a note that joined the running turn (`joined`): its disposition stays `note`, as a replay reads it; clients
  *  are shown it as joined (the wire's `folded`). */
-type InputBody = Extract<SessionRecordBody, { type: "input" }> & { joined?: true };
+type InputBody = Extract<SessionRecordBody, { type: "input" }> & { joined?: true; /** A note given while a turn ran that waits for the next one. */ waits?: true };
 
 function rememberClientId(map: Hosted["clientIds"], id: string, entry: { seq: number; disposition: Disposition }): void {
   map.delete(id);
@@ -792,7 +814,7 @@ class Replay {
             break;
           case "note":
             // While a turn ran, a note folded into it (or, for a driver that can't fold, was only recorded).
-            if (!this.running) this.pending.push({ seq: r.seq, input: r.input });
+            if (!this.running || (r as { waits?: unknown }).waits === true) this.pending.push({ seq: r.seq, input: r.input });
             else {
               this.turn?.folds.push({ seq: r.seq, input: r.input });
               this.ranFolds.push({ seq: r.seq, input: r.input });
@@ -872,7 +894,7 @@ class Replay {
           const started = subagentOfEvent(r.event, r.ts);
           const end = started === undefined ? subagentEndOf(r.event) : undefined;
           if (started !== undefined) this.subagentIds.add(started.id);
-          if (started !== undefined || (end !== undefined && this.subagentIds.has(end.id))) {
+          if (started !== undefined || sentAway(r.event) !== undefined || (end !== undefined && this.subagentIds.has(end.id))) {
             this.subagentEvents.push({ event: r.event, ts: r.ts });
             // The newest only: a long session's rows are at most `SUBAGENTS_MAX` anyway.
             if (this.subagentEvents.length > SUBAGENT_EVENTS_KEPT) this.subagentEvents.splice(0, this.subagentEvents.length - SUBAGENT_EVENTS_KEPT);
@@ -962,8 +984,13 @@ export function subagentOfEvent(event: { type: string; [key: string]: unknown },
   return { id: id.slice(0, 128), name, ...(model === undefined ? {} : { model }), state: "running", startedAt: at };
 }
 
+/** Whether a call's end only sent its agent into the background: that agent's own end comes apart (`SUBAGENT_ENDED_EVENT`). */
+const sentAway = (event: { type: string; [key: string]: unknown }): string | undefined => (event.type === "agent_tool_call_update" && event["background"] === true ? callIdOf(event)?.slice(0, 128) : undefined);
+
 /** The end a driver event gives a subagent row: its call ended (or the core closed it). */
 function subagentEndOf(event: { type: string; [key: string]: unknown }): { id: string; state: "done" | "failed" } | undefined {
+  if (event.type === SUBAGENT_ENDED_EVENT && typeof event["id"] === "string") return { id: event["id"].slice(0, 128), state: event["failed"] === true ? "failed" : "done" };
+  if (sentAway(event) !== undefined) return undefined;
   const id = callIdOf(event);
   if (id === undefined) return undefined;
   if (event.type === "agent_tool_call_update" && (event["status"] === "completed" || event["status"] === "failed")) {
@@ -993,7 +1020,7 @@ const withMoved = (meta: SessionMeta, moved: Moved | undefined): Pick<SessionMet
 
 /** Why a session being handed over takes nothing here, with what the person can do. */
 function handingRefusal(h: SessionHanding): ContractError {
-  if (h.quiet === true) return new ContractError("computer_offline", `${h.to} can't be reached now, and this session is there. Try again when it is back.`);
+  if (h.quiet === true) return awayError(h.to, { out: undefined, there: "this session is there" }); // (Out, it is here again: `SessionMoves.settle`.)
   return new ContractError("refused", h.copy === undefined
     ? `This session is being moved to ${h.to}. It goes on when ${h.to} has answered; you can make a copy here instead.`
     : `This session was moved to ${h.to}. Its copy here goes on.`);
@@ -1046,6 +1073,10 @@ function readMeta(path: string): SessionMeta | undefined {
   // (A mark that can't be read is a chat still: never more than its own folder.)
   if (meta.chat !== undefined && !SessionChat.safeParse(meta.chat).success) meta.chat = {};
   if (meta.workBranches !== undefined && !(Array.isArray(meta.workBranches) && meta.workBranches.length <= 50 && meta.workBranches.every((b) => typeof b === "string" && b.length > 0 && b.length <= 256))) delete meta.workBranches;
+  if (meta.linkedPrs !== undefined && !(Array.isArray(meta.linkedPrs) && meta.linkedPrs.length <= 50 && meta.linkedPrs.every((u) => typeof u === "string" && u.length > 0 && u.length <= 500))) delete meta.linkedPrs;
+  const short = (t: unknown): boolean => typeof t === "string" && t.length > 0 && t.length <= REFUSED_CHARS;
+  if (meta.refusedSuggestions !== undefined && !(Array.isArray(meta.refusedSuggestions) && meta.refusedSuggestions.length <= REFUSED_MAX && meta.refusedSuggestions.every(short))) delete meta.refusedSuggestions;
+  if (meta.suggestion !== undefined && !(short(meta.suggestion?.key) && short(meta.suggestion?.plugin))) delete meta.suggestion;
   if (meta.tasksClearedAt !== undefined && !Number.isFinite(meta.tasksClearedAt)) delete meta.tasksClearedAt;
   if (meta.attachedVisited !== undefined) {
     const visited = attachedVisitedList(meta.attachedVisited);
@@ -1090,6 +1121,9 @@ export class DurableSessionHost implements SessionHost {
   /** The icons the person chose (`session.setIcon`): every view carries its session's, whatever the session's own log holds
    *  (only the computer running a session writes its log; any device may pick an icon, so it lives beside the settings). */
   readonly icons: SessionIcons;
+  /** The person's projects (`projects/store.ts`): a project's name and pin on every view are its record's, whichever environment wrote them last. */
+  readonly projects: ProjectStore;
+  readonly #offProjects: Unsubscribe;
   /** How the sessions hang together (§9.5): who started each, what each waits on, its agent's subagents, the links. */
   readonly graph: EngineSessionGraph;
   /** What runs beside each session's conversation: its background commands and its agent's own agents. */
@@ -1135,6 +1169,12 @@ export class DurableSessionHost implements SessionHost {
       const s = this.#sessions.get(id);
       if (s !== undefined) this.#emitView(s);
     });
+    this.projects = opts.projects ?? new ProjectStore(projectsPath(this.#home));
+    this.#offProjects = this.projects.watch((id) => {
+      // Finished or deleted on another environment: the sessions this one keeps go on by themselves from then on.
+      const over = this.#projectOver(id);
+      for (const s of this.#sessions.values()) if (s.meta.project?.id === id) { if (over && !s.copy && s.meta.id !== id) this.#detachMember(s); else this.#emitView(s); }
+    });
     this.titles = opts.titles === undefined ? undefined : new EngineSessionTitles({ ...opts.titles, store: this.#titleStore(), warn: this.#warn });
     this.#restore();
     this.#offApprovals = opts.approvals?.watch?.(() => this.#recountCards());
@@ -1170,7 +1210,7 @@ export class DurableSessionHost implements SessionHost {
       }
       existing.driver = driver;
       // A driver that can't fold takes no notes: what waited for one is dropped, recorded so, its senders told.
-      if (!driver.canFold && existing.pending.length > 0) {
+      if (!driver.canFold && driver.keepsNotes?.() !== true && existing.pending.length > 0) {
         const notes = existing.pending;
         existing.pending = [];
         this.#dropItems(existing, notes, UNFOLDED_NOTE_WHY);
@@ -1590,8 +1630,22 @@ export class DurableSessionHost implements SessionHost {
   }
 
   taskEnded(id: string, task: string, failed = false): void {
+    this.#agentEnded(id, task, failed);
     this.tasks.ended(id, task, failed);
     if (this.graph.has(id)) this.graph.taskEnded(id, task);
+  }
+
+  /** The task was an agent in the background: its row ends with it. */
+  #agentEnded(id: string, task: string, failed: boolean): void {
+    const call = this.tasks.list(id).find((t) => t.id === task && t.endedAt === undefined)?.call;
+    const s = this.#sessions.get(id);
+    if (call !== undefined && s !== undefined && this.graph.has(id)) this.#subagentGone(s, call.slice(0, 128), failed);
+  }
+
+  #subagentGone(s: Hosted, id: string, failed: boolean): void {
+    const event = { type: SUBAGENT_ENDED_EVENT, id, ...(failed ? { failed: true } : {}) };
+    this.#tryRecord(s, { type: "driver", event });
+    this.#trackSubagent(s, event, this.#clock.now());
   }
 
   /** The session waits for the person to stop using this app, or no longer. */
@@ -1601,8 +1655,11 @@ export class DurableSessionHost implements SessionHost {
 
   /** The session's agent went away with its tasks (its process ended): none of them will wake it. */
   tasksGone(id: string): void {
-    this.tasks.gone(id);
-    if (this.graph.has(id)) this.graph.tasksGone(id);
+    for (const t of this.tasks.list(id)) if (t.endedAt === undefined) this.#agentEnded(id, t.id, true);
+    const on = this.tasks.gone(id);
+    if (!this.graph.has(id)) return;
+    this.graph.tasksGone(id);
+    for (const task of on) this.graph.taskStarted(id, task);
   }
 
   /** What the session's folder says of its work, for its view: read here for a session that runs here (work/feed.ts), told by
@@ -1624,6 +1681,44 @@ export class DurableSessionHost implements SessionHost {
     const s = this.#sessions.get(id);
     if (s === undefined) return;
     this.#keepMeta(s, { ...s.meta, workBranches: branches.map((b) => b.slice(0, 256)) });
+  }
+
+  linkedPrs(id: string): readonly string[] {
+    return this.#sessions.get(id)?.meta.linkedPrs ?? [];
+  }
+
+  setLinkedPrs(id: string, urls: readonly string[]): void {
+    const s = this.#sessions.get(id);
+    if (s === undefined) return;
+    const { linkedPrs: _were, ...meta } = s.meta;
+    this.#keepMeta(s, { ...meta, ...(urls.length === 0 ? {} : { linkedPrs: [...urls] }) });
+    this.#emitView(s);
+  }
+
+  refusedSuggestions(id: string): readonly string[] {
+    return this.#sessions.get(id)?.meta.refusedSuggestions ?? [];
+  }
+
+  refuseSuggestion(id: string, key: string): void {
+    const s = this.#sessions.get(id);
+    if (s === undefined || key.length > REFUSED_CHARS) return;
+    this.#keepMeta(s, { ...s.meta, refusedSuggestions: [...(s.meta.refusedSuggestions ?? []).filter((k) => k !== key), key].slice(-REFUSED_MAX) });
+  }
+
+  suggestion(id: string): Suggestion | undefined {
+    return this.#sessions.get(id)?.meta.suggestion;
+  }
+
+  setSuggestion(id: string, suggestion: Suggestion | undefined): void {
+    const s = this.#sessions.get(id);
+    if (s === undefined) return;
+    const { suggestion: _was, ...meta } = s.meta;
+    this.#keepMeta(s, { ...meta, ...(suggestion === undefined ? {} : { suggestion }) });
+  }
+
+  /** The sessions whose proposal this plugin is. */
+  suggestedBy(plugin: string): string[] {
+    return [...this.#sessions.values()].flatMap((s) => (s.meta.suggestion?.plugin === plugin ? [s.meta.id] : []));
   }
 
   tasksClearedAt(id: string): number {
@@ -1685,6 +1780,15 @@ export class DurableSessionHost implements SessionHost {
     await this.#stopHere(s, reason);
   }
 
+  /** A resting session's agent ends because the session goes to another computer: nobody is told that it stopped. Answers the notes that
+   *  waited for its next turn, which are the mover's to bring on. */
+  async letGo(id: string): Promise<DeliveredInput[]> {
+    const s = this.#must(id);
+    const notes = s.pending.flatMap((q) => (q.input.from === "user" ? [] : [structuredClone(q.input) as DeliveredInput]));
+    await this.#stopHere(s, "stopped", false, true);
+    return notes;
+  }
+
   /** Whether the session is a synced copy of one another computer runs: not a bot's main conversation (the lease decides
    *  where that one runs), its log came from another computer, its meta names that computer, and no driver runs it here.
    *  (An agent this computer's bot placed on another computer is this computer's own session, run here through a remote
@@ -1693,14 +1797,20 @@ export class DurableSessionHost implements SessionHost {
     return s.meta.kind !== "bot" && s.copy && s.driver === undefined && this.#computer !== undefined && s.meta.computer !== this.#computer;
   }
 
+  /** Whether this computer runs the session now: what the engine itself writes into its log belongs here. */
+  runsNowHere(id: string): boolean {
+    const s = this.#sessions.get(id);
+    return s !== undefined && !this.#elsewhere(s) && this.#runHere(s);
+  }
+
   /** Whether `deliver` and `stop` send this session's input and stops to the computer that runs it. */
   runsElsewhere(id: string): boolean {
     const s = this.#sessions.get(id);
     return s !== undefined && this.#elsewhere(s);
   }
 
-  /** `deleting`: the person's delete, whose files go right after: nothing is owed from a log about to be removed. */
-  async #stopHere(s: Hosted, reason: string, deleting = false): Promise<void> {
+  /** `deleting`: the person's delete, whose files go right after: nothing is owed from a log about to be removed. `moving`: see `letGo`. */
+  async #stopHere(s: Hosted, reason: string, deleting = false, moving = false): Promise<void> {
     if (isEnded(s.view.status) || s.stopping) return;
     const id = s.meta.id;
     s.stopping = true;
@@ -1715,6 +1825,7 @@ export class DurableSessionHost implements SessionHost {
       // What the turn held and never handed (or, for an acking driver, never took) goes in line first, so the drop
       // below answers its senders too.
       this.#putBack(s, this.#untaken(s, running, { reason: "stopped" }, { start: true }));
+      this.#putBack(s, running.notes?.splice(0) ?? [], { wait: true });
       running.folds.close();
       this.#closeOpenCalls(s, running.openCalls);
       this.#closeOpenQuestions(s);
@@ -1727,10 +1838,14 @@ export class DurableSessionHost implements SessionHost {
       s.queue = [];
       s.pending = [];
       s.owed.clear();
+    } else if (moving) {
+      // (Its notes go with the move, so none is said not to have been delivered; all else is.)
+      s.pending = s.pending.filter((q) => q.input.from === "user");
+      this.#dropWaiting(s, `${s.meta.title ?? id} was moved to another environment`);
     } else this.#dropWaiting(s, `${s.meta.title ?? id} was stopped (${reason})`);
     // A bot that let go of its conversation (archived or removed: its sessions are stopped after) is told nothing: nothing may
     // start a turn in a conversation that is leaving.
-    if (reportsTurns(s.meta) && !deleting && !this.#botLetGo(this.#botOf(s))) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `${ENGINE_DELIVERY_PREFIX}report:${id}:stop${(s.meta as { resumed?: boolean }).resumed === true ? `:${this.#logOf(s).length}` : ""}`));
+    if (reportsTurns(s.meta) && !deleting && !moving && !this.#botLetGo(this.#botOf(s))) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `${ENGINE_DELIVERY_PREFIX}report:${id}:stop${(s.meta as { resumed?: boolean }).resumed === true ? `:${this.#logOf(s).length}` : ""}`));
     this.#setStatus(s, "stopped");
     this.#settleOwed(s);
   }
@@ -1839,22 +1954,53 @@ export class DurableSessionHost implements SessionHost {
     await this.stop(id, "stopped");
     if (this.#sessions.get(id) !== lead || !isEnded(lead.view.status)) throw new ContractError("conflict", "The main agent is still running.");
     const { project: _project, ...meta } = lead.meta;
+    const about = this.projects.get(id);
+    if (about !== undefined) Object.assign(meta, { title: about.name, titleBy: "user", pinned: about.pinned === true });
     writeJsonAtomic(sessionMetaPath(this.#home, meta.bot, id), meta);
     lead.meta = meta;
-    delete lead.view.project;
+    lead.view = viewOfMeta(meta, lead.view.status, lead.view.updatedAt, lead.view.failure);
     delete lead.projectReports;
     this.#emitView(lead);
     for (const s of this.#sessions.values()) if (s.meta.project?.id === id) this.#detachMember(s);
+    this.#aboutProject(() => this.projects.edit(id, { finishedAt: this.#clock.now() }, this.#clock.now()));
   }
 
-  #detachMember(s: Hosted): void {
+  /** A change of what is said about a project that follows from what the person did to a session. That stands whatever state the
+   *  projects' file is in: one that can't be read is left as it is, and said once. */
+  #aboutProject(change: () => unknown): void {
+    try { change(); } catch (err) {
+      if (this.#projectsTold) return;
+      this.#projectsTold = true;
+      this.#warn(`sessions: the projects' file (settings/projects.json) can't be read or written (${(err as { code?: string }).code ?? (err instanceof Error ? err.name : "error")}); what was done to a session holds, the file is left as it is`);
+    }
+  }
+  #projectsTold = false;
+
+  /** Whether a project has ended. Its main conversation says so where it is kept; on another environment the project's record does. */
+  #projectOver(id: string): boolean {
+    const lead = this.#sessions.get(id), about = this.projects.get(id);
+    return lead === undefined || lead.copy ? about === undefined || about.finishedAt !== undefined : lead.meta.project?.id !== id;
+  }
+
+  /** Puts a session this environment keeps into a project of the person's, or takes it out (`undefined`). Its folder, level, model and
+   *  conversation stay; from now on its turns are told to that project's main agent, and what it still owed the last one goes. */
+  setProject(id: string, project: { id: string; name: string } | undefined): void {
+    const s = this.#must(id);
+    if (!this.keptHere(id) || s.meta.kind !== "coding" || s.meta.project?.id === id) throw new ContractError("conflict", `session ${id} isn't one that joins or leaves a project here`);
+    if (s.meta.project?.id === project?.id) return;
+    if (s.meta.project !== undefined) this.#detachMember(s, false);
+    this.#writeMeta(s, { project: project === undefined ? undefined : { ...project } });
+    this.#emitView(s);
+  }
+
+  #detachMember(s: Hosted, told = true): void {
     const lead = s.meta.project?.id;
     delete s.meta.project;
     delete s.view.project;
     for (const [id, owed] of s.owed) {
-      if (owed.to === lead && (owed.input.from === "task-notification" || owed.input.from === "notice")) this.#owedDone(s, id, "project finished");
+      if (owed.to === lead && (owed.input.from === "task-notification" || owed.input.from === "notice")) this.#owedDone(s, id, "no longer in that project");
     }
-    this.#emitView(s);
+    if (told) this.#emitView(s);
   }
 
   projectReport(lead: string, member: string) {
@@ -1971,20 +2117,14 @@ export class DurableSessionHost implements SessionHost {
 
   /**
    * The person deletes a session (the deletion lane, item 3; called only through `session.delete`, whose gate is the
-   * person's): the session, its side chats and every session it started (its side threads and agents, deepest first) stop, let go of
+   * person's): the session, its side chats, a chat's other versions and every session it started (its side threads and agents, deepest first) stop, let go of
    * their drivers and are forgotten, and each one's log is deleted before its meta, so a start never restores it (a log
    * with no meta would be picked up again by `open`). Returns each one deleted, with its bot and kind, for the caller
    * to remove what is kept beside the transcript (`deletion/session-files.ts`).
    */
   async remove(id: string): Promise<{ id: string; bot?: string; kind: SessionKind }[]> {
     if (!this.#sessions.has(id)) throw new ContractError("not_found", `no session ${id}`);
-    const order: Hosted[] = [];
-    const walk = (sid: string): void => {
-      for (const child of [...this.#sessions.values()]) if ((child.meta.parent === sid || child.meta.sideOf === sid) && !order.includes(child)) walk(child.meta.id);
-      const s = this.#sessions.get(sid);
-      if (s && !order.includes(s)) order.push(s);
-    };
-    walk(id);
+    const order = this.#goesWith(id);
     const out: { id: string; bot?: string; kind: SessionKind }[] = [];
     for (const s of order) {
       const sid = s.meta.id;
@@ -1997,11 +2137,27 @@ export class DurableSessionHost implements SessionHost {
       delete s.driver;
       this.#approvals?.cancelSession(sid);
       this.forget(sid);
+      // A project goes with its main session; a copy deleted here is only this environment's.
+      if (!s.copy) this.#aboutProject(() => this.projects.put(sid, undefined));
       rmSync(sessionLogPath(this.#home, s.meta.bot, sid), { force: true });
       rmSync(sessionMetaPath(this.#home, s.meta.bot, sid), { force: true });
       out.push({ id: sid, ...(s.meta.bot === undefined ? {} : { bot: s.meta.bot }), kind: s.meta.kind });
     }
     return out;
+  }
+
+  /** A session and all that is deleted with it, the ones it started first: its side chats, its agents and threads, a chat's versions. */
+  goesWith(id: string): SessionView[] { return this.#goesWith(id).map((s) => ({ ...s.view })); }
+
+  #goesWith(id: string): Hosted[] {
+    const order: Hosted[] = [];
+    const walk = (sid: string): void => {
+      for (const child of [...this.#sessions.values()]) if ((child.meta.parent === sid || child.meta.sideOf === sid) && !order.includes(child)) walk(child.meta.id);
+      const s = this.#sessions.get(sid);
+      if (s && !order.includes(s)) order.push(s);
+    };
+    for (const v of [...this.versionsOf(id), id]) walk(v);
+    return order;
   }
 
   /** Lane BT's restore: picks up the sessions whose files came back into `transcripts/` (a bot brought back from the
@@ -2015,6 +2171,7 @@ export class DurableSessionHost implements SessionHost {
   async close(): Promise<void> {
     this.#offApprovals?.();
     this.#offIcons();
+    this.#offProjects();
     this.#closed = true;
     for (const s of this.#sessions.values()) this.#stopOwedRetry(s);
     // The record of links waiting for its write is written now: nothing kept is lost across a clean stop.
@@ -2083,7 +2240,9 @@ export class DurableSessionHost implements SessionHost {
   recordCore(id: string, event: { type: string; [key: string]: unknown }): SessionRecord {
     const s = this.#sessions.get(id);
     if (!s) throw new ContractError("not_found", `no session ${id}`);
-    return this.#record(s, { type: "driver", event: structuredClone(event) });
+    const kept = this.#record(s, { type: "driver", event: structuredClone(event) });
+    this.#trackSubagent(s, event, this.#clock.now());
+    return kept;
   }
 
   /** Changes what a session's view says about it: its computer, title, model or effort (a bot's main conversation
@@ -2096,18 +2255,37 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** List changes never stop a driver or discard a conversation. Publish only after the write succeeds. */
-  organize(id: string, edit: { title: string } | { pinned: boolean } | { transcript: "short" | "standard" | "all" } | { archived: boolean; why?: string } | { unread: true }): void {
+  organize(id: string, edit: { title: string } | { pinned: boolean } | { label: string | null } | { transcript: "short" | "standard" | "all" } | { archived: boolean; why?: string } | { unread: true }): void {
+    this.#organize(id, edit);
+    // A chat's versions are one chat to the person.
+    if (!("unread" in edit)) for (const v of this.versionsOf(id)) this.#organize(v, edit);
+  }
+
+  /** The other versions of a chat that this computer has (`SessionView.chat.version`). */
+  versionsOf(id: string): string[] {
+    const chat = this.#sessions.get(id)?.meta.chat;
+    if (chat === undefined) return [];
+    const root = chat.version?.root ?? id;
+    return [...this.#sessions.values()].filter((s) => s.meta.id !== id && s.meta.arriving === undefined && (s.meta.id === root || s.meta.chat?.version?.root === root)).map((s) => s.meta.id);
+  }
+
+  #organize(id: string, edit: { title: string } | { pinned: boolean } | { label: string | null } | { transcript: "short" | "standard" | "all" } | { archived: boolean; why?: string } | { unread: true }): void {
     const s = this.#sessions.get(id);
     if (!s) throw new ContractError("not_found", "No such session");
     if (s.meta.kind !== "coding" && s.meta.kind !== "agent") throw new ContractError("refused", "Choose a coding session");
     if ("unread" in edit) return this.setOwn(id, { unread: edit.unread });
     const next = { ...s.meta };
     if ("title" in edit) {
-      const title = titleText(edit.title, 200);
+      const title = titleText(edit.title, s.meta.project?.id === id ? 120 : 200);
       if (!title) throw new ContractError("refused", "Enter a title");
       next.title = title;
       next.titleBy = "user";
     } else if ("pinned" in edit) next.pinned = edit.pinned;
+    else if ("label" in edit) {
+      const label = edit.label === null ? "" : titleText(edit.label, SESSION_LABEL_MAX);
+      if (edit.label !== null && !label) throw new ContractError("refused", "Enter a label");
+      if (label) next.label = label; else delete next.label;
+    }
     else if ("transcript" in edit) {
       if (edit.transcript === "standard") delete next.transcript;
       else next.transcript = edit.transcript;
@@ -2116,10 +2294,13 @@ export class DurableSessionHost implements SessionHost {
       delete next.archivedWhy;
       if (edit.archived && edit.why !== undefined) next.archivedWhy = edit.why.slice(0, 300);
     }
-    next.organizedAt = { ...next.organizedAt, ["title" in edit ? "title" : "pinned" in edit ? "pinned" : "transcript" in edit ? "transcript" : "archived"]: this.#clock.now() };
+    next.organizedAt = { ...next.organizedAt, ["title" in edit ? "title" : "pinned" in edit ? "pinned" : "label" in edit ? "label" : "transcript" in edit ? "transcript" : "archived"]: this.#clock.now() };
     writeJsonAtomic(sessionMetaPath(this.#home, next.bot, id), next);
     s.meta = next;
     s.view = viewOfMeta(next, s.view.status, s.view.updatedAt, s.view.failure);
+    // A project is called and pinned as its main session is.
+    const said = "title" in edit ? { name: next.title! } : "pinned" in edit ? { pinned: edit.pinned } : undefined;
+    if (next.project?.id === id && said !== undefined) this.#aboutProject(() => this.projects.edit(id, said, this.#clock.now()));
     this.#emitView(s);
     // Its side chats go into the archive and come back with it.
     if ("archived" in edit) for (const side of this.sideChats(id)) if ((side.archived ?? false) !== edit.archived) this.organize(side.id, edit);
@@ -2559,6 +2740,8 @@ export class DurableSessionHost implements SessionHost {
       };
       for (const k of ["backend", "model", "effort", "root", "routine", "definition", "shellMode", "attachedComputer"] as const) if (view[k] !== undefined) meta[k] = view[k];
       if (view.kind === "coding" && view.level !== undefined) meta.level = view.level;
+      // A run of a routine there stands under its routine here too.
+      if (view.kind === "coding" && view.startedBy?.kind === "routine") meta.startedBy = { ...view.startedBy };
       if (view.kind === "coding" && view.chat !== undefined) meta.chat = view.chat;
       // Another computer's title is words it sent: one plain line, or none, as every title here.
       const title = view.title === undefined ? "" : titleText(view.title, 200);
@@ -2623,6 +2806,8 @@ export class DurableSessionHost implements SessionHost {
     else if (!isEnded(hosted.view.status) && hosted.meta.kept !== undefined && hosted.meta.ended !== undefined) this.#writeMeta(hosted, { ended: undefined });
     if (isEnded(hosted.view.status) && this.graph.has(hosted.meta.id)) this.graph.ended(hosted.meta.id);
     this.#emitView(hosted);
+    // A project's main session works on over there: what its sessions here owe it can go.
+    if (hosted.meta.project?.id === hosted.meta.id && !isEnded(hosted.view.status)) for (const m of this.#sessions.values()) if (m.owed.size > 0 && m.meta.project?.id === hosted.meta.id) this.#settleOwed(m);
   }
 
   // -- a session handed to another computer (agents/moves.ts) ------------------------------------------------------------
@@ -2633,11 +2818,55 @@ export class DurableSessionHost implements SessionHost {
   /** Whether this computer keeps it: its log is the one that goes on. */
   keptHere(id: string): boolean { const s = this.#sessions.get(id); return s !== undefined && !s.copy && s.meta.arriving === undefined; }
 
+  /** Whether this environment has the session from another one's list alone, its conversation not here. */
+  listedOnly(id: string): boolean { return this.#sessions.get(id)?.meta.kept?.listed !== undefined; }
+
+  /** What the person's other environments list a coding session kept here by. From the first time on, what is changed of it anywhere is
+   *  told to the others (`told`). */
+  toList(id: string): { view: SessionView; meta: HandedMeta } {
+    const s = this.#must(id);
+    if (s.meta.kept === undefined && this.#computer !== undefined) this.#writeMeta(s, { kept: { by: this.#computer, move: id, own: true } });
+    return { view: this.#viewOf(s), meta: this.handedMeta(id) };
+  }
+
+  /** A coding session `from` keeps, as it lists it: shown here under it. One whose conversation is here follows by its records. */
+  listAs(view: SessionView, meta: HandedMeta, from: string): void {
+    let s = this.#sessions.get(view.id);
+    if (s !== undefined && (!s.copy || s.meta.kept?.listed === undefined)) return;
+    const listed = { status: view.status, at: view.updatedAt, needsYou: view.needsYou };
+    if (s === undefined) {
+      this.ingest(view, [], { from, late: false, arriving: true });
+      s = this.#must(view.id);
+      this.#writeMeta(s, { ...Object.fromEntries(HANDED_META.map((k) => [k, meta[k]])), arriving: undefined, kept: { by: from, move: view.id, listed }, computer: from });
+    } else {
+      // Its name, pin and archive come with what is told of it, where the last change wins.
+      const { root, backend, model, effort, level, awake, project } = view;
+      this.#writeMeta(s, { root, backend, model, effort, level, awake, project, kept: { by: from, move: view.id, listed }, computer: from });
+    }
+    this.#emitView(s);
+  }
+
+  /** The whole conversation of a listed one has come: a copy like any other from now on. */
+  hasWhole(id: string): void {
+    const s = this.#must(id);
+    if (s.meta.kept?.listed === undefined) return;
+    const { listed: _until, ...kept } = s.meta.kept;
+    this.#writeMeta(s, { kept });
+    this.#emitView(s);
+  }
+
+  /** `from` keeps none but these any more: what was only listed of its others goes. */
+  listNoMore(from: string, but: ReadonlySet<string>): string[] {
+    const gone = [...this.#sessions.values()].filter((s) => s.copy && s.meta.kept?.listed !== undefined && s.meta.kept.by.toLowerCase() === from.toLowerCase() && !but.has(s.meta.id));
+    for (const s of gone) { this.forget(s.meta.id); this.#removeFiles(s.meta); }
+    return gone.map((s) => s.meta.id);
+  }
+
   told(id: string): ToldSession {
     const { meta } = this.#must(id);
-    const { title, titleBy, pinned, transcript, pins, seen, archived, archivedWhy, model, effort, level, awake } = meta;
+    const { title, titleBy, pinned, label, transcript, pins, seen, archived, archivedWhy, model, effort, level, awake } = meta;
     const plain = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-    return { id, ...plain({ title, titleBy, pinned, transcript, pins, seen, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: plain({ model, effort, level, awake }) } : {}) };
+    return { id, ...plain({ title, titleBy, pinned, label, transcript, pins, seen, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: { ...plain({ model, effort, level, awake }), project: meta.project === undefined ? null : { ...meta.project } } } : {}) };
   }
 
   /** What `from` told of a session both have: the keeper's settings on its copy, and each of name, pin and archive that was changed
@@ -2649,20 +2878,23 @@ export class DurableSessionHost implements SessionHost {
     const keeper = s.copy && by.toLowerCase() === from.toLowerCase();
     if (!keeper && !this.keptHere(t.id)) return;
     const now = s.meta.organizedAt ?? {};
-    const later = (k: "title" | "pinned" | "transcript" | "pins" | "archived"): boolean => { const a = t.at[k] ?? 0, b = now[k] ?? 0; return keeper ? a >= b : a > b; };
+    const later = (k: "title" | "pinned" | "label" | "transcript" | "pins" | "archived"): boolean => { const a = t.at[k] ?? 0, b = now[k] ?? 0; return keeper ? a >= b : a > b; };
     const patch: Partial<SessionMeta> = {};
     const at = { ...now };
-    const take = (k: "title" | "pinned" | "transcript" | "pins" | "archived", p: Partial<SessionMeta>) => { if (!later(k)) return; Object.assign(patch, p); if (t.at[k] !== undefined) at[k] = t.at[k]; };
+    const take = (k: "title" | "pinned" | "label" | "transcript" | "pins" | "archived", p: Partial<SessionMeta>) => { if (!later(k)) return; Object.assign(patch, p); if (t.at[k] !== undefined) at[k] = t.at[k]; };
     const title = t.title === undefined ? undefined : titleText(t.title, 200) || undefined;
     if (title !== undefined) take("title", { title, titleBy: t.titleBy });
     take("pinned", { pinned: t.pinned });
     // Only from a computer that says when it was chosen: one of an older version knows no such choice.
     if (t.at.transcript !== undefined) take("transcript", { transcript: t.transcript });
+    const label = t.label === undefined ? undefined : titleText(t.label, SESSION_LABEL_MAX) || undefined;
+    // Never set or taken off there, and nothing here: nothing to take.
+    if (label !== undefined || t.at.label !== undefined) take("label", { label });
     if (t.at.pins !== undefined) take("pins", { pins: t.pins });
     take("archived", { archived: t.archived, archivedWhy: t.archivedWhy });
     if (Object.keys(at).length > 0) patch.organizedAt = at;
     if (t.seen !== undefined && t.seen > (s.meta.seen ?? -1)) patch.seen = t.seen;
-    if (keeper && t.settings !== undefined) Object.assign(patch, { model: t.settings.model, effort: t.settings.effort, level: t.settings.level, awake: t.settings.awake });
+    if (keeper && t.settings !== undefined) Object.assign(patch, { model: t.settings.model, effort: t.settings.effort, level: t.settings.level, awake: t.settings.awake, ...(t.settings.project === undefined ? {} : { project: t.settings.project ?? undefined }) });
     if (Object.entries(patch).every(([k, v]) => Bun.deepEquals(s.meta[k as keyof SessionMeta], v))) return;
     this.#writeMeta(s, patch);
     this.#emitView(s);
@@ -2716,6 +2948,8 @@ export class DurableSessionHost implements SessionHost {
     if (handing === undefined) throw new ContractError("conflict", `session ${id} isn't being handed over`);
     this.#writeMeta(s, { ...withMoved(s.meta, handing.moved), handing: undefined, kept: { by: handing.to, move: handing.move }, computer: handing.to, root });
     s.copy = true;
+    s.stopping = false;
+    delete s.stopReason;
     this.#emitView(s);
   }
 
@@ -2725,11 +2959,11 @@ export class DurableSessionHost implements SessionHost {
 
   /** A session handed over to this computer: its records first, as a copy, and only when all are here is it this computer's.
    *  Stopped, as it was let go: what its agent hears, or a message, starts it on its saved conversation. */
-  async arrive(view: SessionView, meta: HandedMeta, records: SessionRecord[], o: { from: string; move: string; root: string; heard?: { label: string; text: string } }): Promise<void> {
+  async arrive(view: SessionView, meta: HandedMeta, records: SessionRecord[], o: { from: string; move: string; root: string; heard?: { label: string; text: string; later?: true; rests?: true } }): Promise<void> {
     if (this.#computer === undefined) throw new ContractError("refused", "This environment has no name yet.");
     const was = this.#sessions.get(view.id);
     if (was !== undefined && !was.copy) throw new ContractError("refused", `This session is on ${this.#computer} already.`);
-    if (view.kind !== "coding" || view.bot !== undefined || view.parent !== undefined || view.project !== undefined) throw new ContractError("invalid", "only a coding session of the person's own is handed over");
+    if (view.kind !== "coding" || view.bot !== undefined || view.parent !== undefined) throw new ContractError("invalid", "only a coding session of the person's own is handed over");
     try {
       for (let at = 0; at < records.length; at += ARRIVE_PAGE) {
         this.ingest(view, records.slice(at, at + ARRIVE_PAGE), { from: o.from, late: false, ...(was === undefined ? { arriving: true as const } : {}) });
@@ -2742,14 +2976,27 @@ export class DurableSessionHost implements SessionHost {
         ...Object.fromEntries(HANDED_META.map((k) => [k, meta[k]])), arriving: undefined, handing: undefined, earlier: undefined,
         kept: { by: this.#computer, move: o.move, ...(o.heard === undefined ? {} : { heard: o.heard }) }, computer: this.#computer, root: o.root, ended: { status: "stopped", at, reason: "stopped" },
       }, "stopped");
+      // A project is where its main session is.
+      const about = s.meta.project?.id === view.id ? this.projects.get(view.id) : undefined;
+      if (about !== undefined) this.#aboutProject(() => this.projects.put(view.id, { ...about, computer: this.#computer!, root: o.root, updatedAt: at }));
       s.copy = false;
       delete s.foreignTurn;
       this.#emitView(s);
+      if (reportsTurns(s.meta)) this.#oweFromLog(s);
     } catch (err) {
       const s = this.#sessions.get(view.id);
       if (was === undefined && s?.meta.arriving !== undefined) { this.forget(view.id); this.#removeFiles(s.meta); }
       throw err;
     }
+  }
+
+  /** What a session's log says it still owes: this computer's to deliver from now on. */
+  #oweFromLog(s: Hosted): void {
+    const replay = new Replay(), log = this.#logOf(s);
+    for (let from = 0; from < log.length; from += RESTATE_PAGE) for (const r of log.read(from, from + RESTATE_PAGE)) replay.apply(r);
+    s.owed.clear();
+    for (const [id, owed] of replay.owed) s.owed.set(id, owed);
+    this.#settleOwed(s);
   }
 
   /** Its agent has been told. */
@@ -2762,22 +3009,27 @@ export class DurableSessionHost implements SessionHost {
    *  one, and its use was counted already: its records are copies.
    *
    *  `upTo` (agents/beside.ts): only its first records, to the end of a turn; what waited in line then isn't the new one's. `root`:
-   *  it works in another folder. `side`: a side chat of `id`, which begins with a log of its own and changes nothing. */
-  duplicate(id: string, as: string, title: string | undefined, o: { upTo?: number; root?: string; side?: true } = {}): void {
+   *  it works in another folder. `side`: a side chat of `id`, which begins with a log of its own and changes nothing. `version`: another
+   *  version of the chat `id` is (`SessionView.chat.version`), so its name and its pin are the same. */
+  duplicate(id: string, as: string, title: string | undefined, o: { upTo?: number; root?: string; side?: true; version?: NonNullable<SessionView["chat"]>["version"] } = {}): void {
     const s = this.#must(id);
     if (this.#computer === undefined || this.#sessions.has(as)) throw new ContractError("conflict", `session ${as} is there already`);
-    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, title: _t, titleBy: _b, awake: _w, unread: _u, seen: _s, ...rest } = structuredClone(s.meta);
+    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, label: _l, title: _t, titleBy: _b, awake: _w, unread: _u, seen: _s, suggestion: _g, ...rest } = structuredClone(s.meta);
     const at = this.#clock.now();
     const apart = o.upTo !== undefined || o.side === true;
     if (apart) {
       // A new session of the person's own: not its project's member, and nothing of what was done with the first one since.
-      for (const k of ["project", "archived", "archivedWhy", "organizedAt", "tasksClearedAt", "wroteBy"] as const) delete rest[k];
+      for (const k of ["project", "archived", "archivedWhy", "organizedAt", "tasksClearedAt", "wroteBy", "linkedPrs"] as const) delete rest[k];
       Object.assign(rest, { startedAt: at, startedBy: { kind: "user" } });
     }
     if (o.root !== undefined) { rest.root = o.root; delete rest.workBranches; }
+    // A copy of a project's main session leads nothing, and isn't its own member.
+    if (rest.project?.id === id) delete rest.project;
+    if (rest.chat !== undefined) rest.chat = o.version === undefined ? {} : { version: o.version };
+    const same = o.version === undefined ? {} : { ...(s.meta.title === undefined ? {} : { title: s.meta.title, titleBy: s.meta.titleBy }), ...(s.meta.pinned === true ? { pinned: true } : {}), ...(s.meta.label === undefined ? {} : { label: s.meta.label }) };
     if (o.side === true) Object.assign(rest, { sideOf: id, level: "read-only", branchOf: undefined });
     else if (o.upTo !== undefined) rest.branchOf = id;
-    const meta: SessionMeta = { ...rest, id: as, ...(title === undefined ? {} : { title, titleBy: "user" as const }), kept: { by: this.#computer, move: as }, ended: { status: "stopped", at, reason: "stopped" } };
+    const meta: SessionMeta = { ...rest, computer: this.#computer, id: as, ...same, ...(title === undefined ? {} : { title, titleBy: "user" as const }), kept: { by: this.#computer, move: as }, ended: { status: "stopped", at, reason: "stopped" } };
     const file = new SessionLogFile(sessionLogPath(this.#home, meta.bot, as), as, this.#warn);
     file.load();
     const from = this.#logOf(s);
@@ -2870,10 +3122,18 @@ export class DurableSessionHost implements SessionHost {
     return s !== undefined && (s.compacting !== undefined || s.turnCompaction);
   }
 
+  /** Whether the session is being compacted at the person's word or by itself, or will be as its turn ends. */
+  compactingOf(id: string): "now" | "waits" | undefined {
+    return this.isCompacting(id) ? "now" : (this.#sessions.get(id)?.deferredCompact.length ?? 0) > 0 ? "waits" : undefined;
+  }
+
   /** Compacts the session (§6.3). While it is idle, the driver compacts now and what arrives meanwhile waits; a
    *  cache-timed one gives way to the user's message or interrupt (`dropped`). While a turn runs, a cache-timed one is
    *  `skipped` (the turn refreshes the cache), and a forced one runs as the turn ends, before what waits. */
   async compact(id: string, reason: CompactReason): Promise<CompactOutcome> {
+    // The person's word to a stopped agent takes it up again, as a message of theirs does.
+    const stopped = this.#sessions.get(id);
+    if (reason === "user" && stopped !== undefined && stopped.meta.handing === undefined && this.#resumable(stopped)) await this.#resume(stopped);
     const s = this.#live(id);
     const driver = s.driver;
     if (!driver || !canCompact(driver)) return "unsupported";
@@ -2960,7 +3220,10 @@ export class DurableSessionHost implements SessionHost {
     void Promise.resolve()
       .then(() => driver.compact({ reason, signal: abort.signal }))
       .then(
-        (r): CompactOutcome => (r.compacted ? "compacted" : abort.signal.aborted ? "dropped" : "failed"),
+        (r): CompactOutcome => {
+          if (r.compacted && r.fill !== undefined) this.#keepContext(s, r.fill);
+          return r.compacted ? "compacted" : abort.signal.aborted ? "dropped" : r.nothing === true ? "nothing" : "failed";
+        },
         (err: unknown): CompactOutcome => {
           if (abort.signal.aborted) return "dropped";
           this.#warn(`session ${s.meta.id}: compacting failed: ${errorText(err)}`);
@@ -3067,8 +3330,9 @@ export class DurableSessionHost implements SessionHost {
       running.folds.emit({ seq: record.seq, input });
       return { disposition, seq: record.seq };
     }
-    const record = this.#record(s, { type: "input", input, disposition: "note" });
-    if (!running) s.pending.push({ seq: record.seq, input });
+    const waits = running !== undefined && s.driver?.keepsNotes?.() === true;
+    const record = this.#record(s, { type: "input", input, disposition: "note", ...(waits ? { waits: true as const } : {}) });
+    if (!running || waits) s.pending.push({ seq: record.seq, input });
     // A driver that can't fold never gets a note given while it works: recorded as not delivered (clients show it so).
     else this.#tryRecord(s, { type: "driver", event: { type: INPUTS_DROPPED_EVENT, orders: [record.seq], why: UNFOLDED_NOTE_WHY, owed: [] } }, true);
     return { disposition: "note", seq: record.seq };
@@ -3118,7 +3382,9 @@ export class DurableSessionHost implements SessionHost {
     // The turn's start is recorded before anything changes: if the disk refuses it, the input stays first in line.
     const acks = driver.acksInputs === true;
     // The notes waiting for it are handed to it at its start (below) by a driver that folds.
-    const takes = [orderOf(first), ...(driver.canFold ? s.pending.map(orderOf) : [])];
+    // One that keeps them takes them as it sends the turn's input to its agent; those it didn't take wait on (`#ended`).
+    const keeps = !driver.canFold && driver.keepsNotes?.() === true;
+    const takes = [orderOf(first), ...(driver.canFold || keeps ? s.pending.map(orderOf) : [])];
     const started: TurnStartedBody = { type: "turn_started", origin, inputSeq, ...(this.#computer === undefined ? {} : { on: this.#computer }), ...(acks ? { acks: true as const } : {}), takes };
     let startedSeq = -1;
     try {
@@ -3143,9 +3409,10 @@ export class DurableSessionHost implements SessionHost {
     s.running = running;
     delete s.mirrored;
     const pending = driver.canFold ? s.pending : [];
+    if (keeps) running.notes = s.pending;
     // A driver that can't fold is never handed the notes that waited: dropped, recorded so (clients show them not delivered),
     // their senders told.
-    if (!driver.canFold && s.pending.length > 0) this.#dropItems(s, s.pending, UNFOLDED_NOTE_WHY);
+    if (!driver.canFold && !keeps && s.pending.length > 0) this.#dropItems(s, s.pending, UNFOLDED_NOTE_WHY);
     s.pending = [];
     for (const note of pending) running.folds.emit(note);
     this.#setStatus(s, "prompting");
@@ -3153,6 +3420,7 @@ export class DurableSessionHost implements SessionHost {
       origin,
       signal: running.abort.signal,
       onFold: (fn) => running.folds.subscribe(fn),
+      ...(keeps ? { takeNotes: () => (running.notes?.splice(0) ?? []).map((n) => structuredClone(n.input)) } : {}),
       record: (event) => this.#recordDriver(s, running, event),
       written: (tokens) => {
         if (s.running !== running || !Number.isInteger(tokens) || tokens <= 0 || tokens === running.written) return;
@@ -3233,7 +3501,15 @@ export class DurableSessionHost implements SessionHost {
     // A child that was idle before the restart (its turn ended, nothing queued) is still idle: not waited for until its next turn.
     const idle = s.view.status === "idle" && s.queue.length === 0 && !s.running && !s.compacting;
     this.graph.started(meta.id, meta.kind, meta.startedBy ?? derivedStarter(meta), meta.bot, { ended: isEnded(s.view.status), quiet: true, idle });
-    for (const r of rows ?? []) this.#trackSubagent(s, r.event, r.ts);
+    const away = new Set<string>();
+    for (const r of rows ?? []) {
+      this.#trackSubagent(s, r.event, r.ts);
+      const sent = sentAway(r.event), end = subagentEndOf(r.event);
+      if (sent !== undefined) away.add(sent);
+      if (end !== undefined) away.delete(end.id);
+    }
+    // An agent in the background went with the engine that ran it.
+    if (this.keptHere(meta.id)) for (const id of away) this.#subagentGone(s, id, true);
   }
 
   /** Titles kept in each session's meta, with who gave them. */
@@ -3346,6 +3622,7 @@ export class DurableSessionHost implements SessionHost {
     // What the turn didn't take goes back in line before its end is recorded: a crash between the two leaves the turn
     // running in the log, and the next start puts back only what isn't back yet.
     this.#putBack(s, back, { wait: stopped && s.driver?.canFold === true });
+    this.#putBack(s, running.notes?.splice(0) ?? [], { wait: true });
     // The person's own messages of it the model never took: recorded not run, so the conversation says so.
     if (stopped) this.#dropItems(s, untaken.filter((i) => i.input.from === "user"), STOPPED_BEFORE_RUN_WHY);
     // An agent's report of this turn, owed before the turn's end is recorded (a crash between the two delivers it at the
@@ -3742,7 +4019,8 @@ export class DurableSessionHost implements SessionHost {
     // before delivering any reports a restart found in an old member's log.
     for (const s of this.#sessions.values()) {
       const id = s.meta.project?.id;
-      if (id && id !== s.meta.id && !s.copy && this.#sessions.get(id)?.meta.project?.id !== id) this.#detachMember(s);
+      if (!id || id === s.meta.id || s.copy) continue;
+      if (this.#projectOver(id)) this.#detachMember(s);
     }
     // What was owed when the engine stopped (or crashed) is delivered now, once (each names its delivery).
     for (const s of this.#sessions.values()) if (s.owed.size > 0) this.#settleOwed(s);
@@ -3886,6 +4164,7 @@ export class DurableSessionHost implements SessionHost {
     // more: a late call or delta after its end would read as a turn still running.
     if (s.running !== running) return;
     if (event.type === EDIT_LINES_EVENT) return this.#keepLines(s, event);
+    if (event.type === CONTEXT_EVENT) return this.#keepContext(s, event["fill"]);
     // A call the core already closed as interrupted (before a restart, most often: an agent resumed reporting the
     // call it was cut off in) stays closed: what the driver says of it later is dropped.
     const callId = callIdOf(event);
@@ -3918,6 +4197,12 @@ export class DurableSessionHost implements SessionHost {
       this.#trackSubagent(s, event, this.#clock.now());
       if (s.running === running) this.#trackTurnCompaction(s, event);
     }
+  }
+
+  /** What fills the session's context, beside the log (`context-kept.ts`). */
+  #keepContext(s: Hosted, fill: unknown): void {
+    try { keepContext(this.#home, s.meta.id, fill, this.#clock.now()); }
+    catch (err) { this.#warn(`session ${s.meta.id}: what fills its context wasn't kept: ${errorText(err)}`); }
   }
 
   /** The lines one edit changed, beside the log (`diffs/edit-lines.ts`): what can't be kept is only not shown. */
@@ -4127,10 +4412,19 @@ export class DurableSessionHost implements SessionHost {
   #viewOf(s: Hosted): SessionView {
     const graph = this.graph.has(s.meta.id) ? this.graph.fields(s.meta.id) : {};
     // The icon is the store's, never what a copied view carried: the one place every list, get and `session_changed` is built.
-    const { icon: _copied, turnTokens: _then, ...view } = structuredClone(s.view);
+    const { icon: _copied, turnTokens: _then, ...was } = structuredClone(s.view);
+    const listed = s.meta.kept?.listed;
+    const view = listed === undefined ? was : { ...was, status: listed.status, updatedAt: listed.at, listed: true as const };
+    // So are a project's name and its main session's pin; a finished one's sessions stand alone, their copies here too.
+    const about = view.project === undefined ? undefined : this.projects.get(view.project.id);
+    if (about?.finishedAt !== undefined) delete view.project;
+    else if (about !== undefined) {
+      view.project = { id: view.project!.id, name: about.name };
+      if (view.project.id === s.meta.id) Object.assign(view, { title: about.name, pinned: about.pinned === true });
+    }
     const icon = this.icons.get(s.meta.id);
     const waits = s.meta.kind === "coding" ? s.queue.filter((q) => q.input.from === "user").length : 0;
-    return { ...view, ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: { cards: s.cards, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...graph, ...(icon === undefined ? {} : { icon }) };
+    return { ...view, ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: listed?.needsYou ?? { cards: s.cards, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...graph, ...(icon === undefined ? {} : { icon }) };
   }
 
   #emitView(s: Hosted): void {
@@ -4163,6 +4457,7 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.parent === undefined ? {} : { parent: meta.parent }),
     ...(meta.title === undefined ? {} : { title: meta.title }),
     ...(meta.pinned === undefined ? {} : { pinned: meta.pinned }),
+    ...(meta.label === undefined ? {} : { label: meta.label }),
     ...(meta.transcript === undefined ? {} : { transcript: meta.transcript }),
     ...(meta.pins === undefined ? {} : { pins: meta.organizedAt?.pins ?? 0 }),
     ...(meta.unread === undefined ? {} : { unread: meta.unread }),

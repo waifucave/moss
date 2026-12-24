@@ -14,9 +14,13 @@ export interface AgentLive {
   line?: string;
 }
 
+export interface MemberLive { title?: string; state: "working" | "needs" | "still" }
+
 export interface MessageContext {
   /** Agents started from this session, newest last (live). */
   agents?: readonly AgentLive[];
+  /** The sessions of the project this conversation leads, by id: each one's name and how it stands. */
+  members?: Readonly<Record<string, MemberLive>>;
   botId: string;
   botName: string;
   /** The session this conversation is, for `<AppView call>` (a call id is unique only within it). */
@@ -33,11 +37,13 @@ export interface MessageContext {
   pinned?: ReadonlySet<number>;
   /** The environment this session runs on: a step says where it ran only when that was another one. */
   environment?: string;
+  /** The connectors with a picture of their own, by the name their tools go by (`mcp__<name>__…`): where the app serves it. */
+  connectors?: Readonly<Record<string, string>>;
   /** Every step stands open at first (the view "all"). */
   stepsOpen?: boolean;
   /** Which replies a new session can go on from: any that is finished (`before`: the message the running turn answers), or the last alone (`only`). */
   branchable?: { before?: number; only?: number };
-  /** In a chat: which of the person's messages can be asked again, and what each is gone back to from. */
+  /** In a chat: which of the person's messages can be asked again or written anew, and which have versions. */
   asked?: import("./messages/asked").Asked;
   /** Plugins' small buttons for a message's row of actions (`conversation.message.action`). */
   messageActions?: readonly MessageAction[];

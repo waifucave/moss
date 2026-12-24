@@ -9,10 +9,12 @@
 //                                     on the command line: the payload holds the pairing's secret, and argv is seen by
 //                                     `ps` and kept in shell history); the same four words
 //   moss device list                 the paired devices (`device.list`)
-//   moss device revoke <name>        removes one (`device.revoke`), after a y/N question
+//   moss device revoke <name>        removes one from the person's devices, everywhere (`device.revoke`), after a y/N question
+//   moss device leave                this environment leaves them (`device.leave`), after a y/N question
+//   moss device add-back <name>      adds back a device this environment alone had removed (`device.addBack`), after a y/N question
 //   moss device main                 which computer is the main one now (`main.get`)
 //   moss device main set <name>      makes a computer the main one (`main.set`), after a y/N question: this computer at once
-//                                     (the person's own terminal), another computer on its own sealed card there. The way
+//                                     (the person's own terminal), another one too, or on its own card where it runs an older MOSS. The way
 //                                     back after a main computer restarts with its peer off (lane XC 5c)
 //   moss device folders              the folders here (Windows) another computer's command left more in than MOSS could
 //                                     check (`computer.peerFolders`): no command from another computer gets them again
@@ -45,7 +47,7 @@ export interface DeviceIo {
 
 export interface CliRun { code: number; output: string }
 
-export const DEVICE_USAGE = "usage: moss device pair [--join] | list | revoke <name> | rename <name> <new-name> | relay get | relay set n0|off | relay set custom <https-url> | main [set <name>] | folders [clear <folder>] | key reset <moss|code|host>";
+export const DEVICE_USAGE = "usage: moss device pair [--join] | list | revoke <name> | leave | add-back <name> | rename <name> <new-name> | relay get | relay set n0|off | relay set custom <https-url> | main [set <name>] | folders [clear <folder>] | key reset <moss|code|host>";
 
 type PairingEvent = { pairingId?: string; step?: string; words?: string[]; peerName?: string; reason?: string };
 type PairingView = { pairingId: string; code?: string; qr?: string; words?: string[] };
@@ -66,8 +68,9 @@ export async function runDevice(args: readonly string[], conn: DeviceConn, io: D
   const [sub, ...rest] = args;
   try {
     if (sub === "list") {
-      const { devices } = await conn.request<{ devices: Device[] }>("device.list", {});
-      const lines = devices.map((d) => `${plain(d.name)}${d.isThis === true ? " (this environment)" : ""}${d.kind ? `  ${plain(d.kind, 20)}` : ""}`);
+      const { devices, removedHere } = await conn.request<{ devices: Device[]; removedHere?: Device[] }>("device.list", {});
+      const line = (d: Device, more = ""): string => `${plain(d.name)}${d.isThis === true ? " (this environment)" : ""}${d.kind ? `  ${plain(d.kind, 20)}` : ""}${d.isMain === true ? "  main" : ""}${more}`;
+      const lines = [...devices.map((d) => line(d)), ...(removedHere ?? []).map((d) => line(d, "  removed here"))];
       return { code: 0, output: lines.length === 0 ? "no devices" : lines.join("\n") };
     }
     if (sub === "relay") {
@@ -99,6 +102,24 @@ export async function runDevice(args: readonly string[], conn: DeviceConn, io: D
       if (r?.applied === false) return { code: 0, output: `removing ${plain(d.name)} waits for your OK on its card (in the app, or on a paired device)` };
       const away = d.runsCore === true && d.online === false;
       return { code: 0, output: `removed ${plain(d.name)}${away ? "\nIt was off: it deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers." : ""}` };
+    }
+    if (sub === "leave") {
+      if (rest.length > 0) return { code: 2, output: DEVICE_USAGE };
+      const answer = io.ask === undefined ? undefined : await io.ask("Leave your devices? This environment is alone at once; the others list it until they hear of it. [y/N] ");
+      if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: "nothing changed" };
+      const r = await conn.request<{ applied?: boolean }>("device.leave", {});
+      return { code: 0, output: r?.applied === false ? "leaving waits for your OK on its card, in the app" : "this environment left your devices" };
+    }
+    if (sub === "add-back") {
+      const name = rest[0];
+      if (name === undefined || rest.length !== 1) return { code: 2, output: DEVICE_USAGE };
+      const { removedHere } = await conn.request<{ removedHere?: Device[] }>("device.list", {});
+      const named = (removedHere ?? []).filter((x) => x.name === name);
+      if (named.length !== 1) return { code: 1, output: named.length === 0 ? `no device named ${plain(name)} was removed here alone` : `${named.length} devices are named ${plain(name)}` };
+      const answer = io.ask === undefined ? undefined : await io.ask(`Add ${plain(name)} back? [y/N] `);
+      if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: "not added" };
+      const r = await conn.request<{ applied?: boolean }>("device.addBack", { id: named[0]!.id });
+      return { code: 0, output: r?.applied === false ? `adding ${plain(name)} back waits for your OK on its card, in the app` : `added ${plain(name)} back` };
     }
     if (sub === "main") return await main(rest, conn, io);
     if (sub === "folders") {

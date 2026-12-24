@@ -121,7 +121,7 @@ struct ComposerView: View {
     /// Something to send: text, a picture or a file (the send button shows only then).
     private var hasContent: Bool { !text.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty }
     /// The field's hint: in a coding session, where its work happens (a side chat only reads).
-    private var hint: String { twoRow && !model.isSideChat ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
+    private var hint: String { twoRow && !model.isSideChat && !model.isChat ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
     /// What can be done just now takes that place once the environment says it (`BoxHint`).
     private var shownHint: String { DictationButton.hint(dictation, else: model.hint?.words ?? hint) }
     /// The agent works and what is typed can go to it.
@@ -262,7 +262,7 @@ struct ComposerView: View {
         }
         .sheet(isPresented: $showModelSheet) { ModelEffortSheet(model: model) }
         .sheet(isPresented: $showPermissionSheet) {
-            PermissionSheet(current: permission,
+            PermissionSheet(current: permission, chat: model.isChat,
                             onPick: { level, confirmed in
                                 Task {
                                     await model.setPermission(level, confirmed: confirmed)
@@ -299,7 +299,7 @@ struct ComposerView: View {
                             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { labelFrame = $0 }
                     }
                     Spacer(minLength: 4)
-                    if !model.isSideChat { PermissionButton(level: permission, computerName: model.computerName) { letGoOfKeyboard(); showPermissionSheet = true } }
+                    if !model.isSideChat { PermissionButton(level: permission, computerName: model.computerName, chat: model.isChat) { letGoOfKeyboard(); showPermissionSheet = true } }
                     codingTrailing
                 }
                 .padding(.leading, hasRows ? 4 : 10)

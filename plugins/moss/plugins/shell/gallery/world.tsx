@@ -8,7 +8,7 @@
 import { NOW } from "./clock";
 import { type TestEntry as UiEntry, type TestRuntime as UiRuntime, card, catalogSpot, computerView, deviceView, emitLayerMessage, fakeApi, pluginDetail, pluginSummary, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ActivityView, BotView, CardMeta, ComputerView, DeviceView, PluginApi, PluginSummary, PointEntry, SessionView } from "@waifucave/moss-plugin-sdk";
-import type { CoreClient } from "@waifucave/moss-plugin-sdk/ui";
+import type { CodeRoutineView, CoreClient, ProjectView } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 
 /** A running plugin's UI as `plugin.ui` lists it: its themes and string tables, the rest left plain. */
@@ -42,10 +42,11 @@ import * as panelTerminalClient from "../../panel-terminal/client/index";
 import { FEED } from "../../panel-terminal/gallery/fixtures";
 import panelManifest from "../../panel/moss.json";
 import * as panelClient from "../../panel/client/index";
+import { CHAT_FILES, FILES as LIBRARY_FILES, NOW as LIBRARY_NOW, previewOf as libraryPreview, textOf as libraryText } from "../../panel/gallery/library-fixtures";
 import { SESSION as SESSION_COLUMN, TASK_INSIDE, TASKS } from "../../panel/gallery/fixtures";
 import pluginIndexManifest from "../../plugin-index/moss.json";
 import * as pluginIndexClient from "../../plugin-index/client/index";
-import { ENTRIES as INDEX_ENTRIES, INDEXES } from "../../plugin-index/gallery/fixtures";
+import { CONNECTORS, ENTRIES as INDEX_ENTRIES, INDEXES } from "../../plugin-index/gallery/fixtures";
 import settingsManifest from "../../settings/moss.json";
 import * as settingsClient from "../../settings/client/index";
 import { LOG_LINES, VALUES as SETTINGS } from "../../settings/gallery/fixtures";
@@ -110,6 +111,11 @@ export const BUNDLED: { pluginId: string; capabilities: string[]; entries: UiEnt
   entries: entriesOf(`moss/${p.dir}`, p.manifest),
   client: p.client,
 }));
+
+/** The library's sample files, at the world's own time. */
+const LIBRARY = [...LIBRARY_FILES, ...CHAT_FILES].map((f) => ({ ...f, at: f.at - LIBRARY_NOW + NOW }));
+/** A world with chats has what they made in the library too. */
+export const WITH_CHAT_FILES: Handlers = { "library.list": ({ query }) => ({ items: LIBRARY.filter((f) => !query || f.name.includes(query)).sort((a, b) => b.at - a.at), more: false, asking: false }) };
 
 // -------------------------------------------------------------------------------------------------
 // In flight
@@ -252,6 +258,11 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
         break;
       case "tool": {
         const c = it.call;
+        if (c.started !== undefined) {
+          push("tool_call", it.at, { callId: c.callId, name: c.name, argsJson: JSON.stringify({ role: c.started.title }) });
+          if (c.started.session !== undefined) push("tool_result", it.at, { callId: c.callId, output: JSON.stringify({ member: c.started.session }), isError: false });
+          break;
+        }
         push("tool_call", it.at, { callId: c.callId, name: c.name, ...(c.detail ? { argsJson: JSON.stringify({ [c.edits !== undefined ? "file_path" : c.name === "mcp__opensky__js" ? "title" : "command"]: c.detail, ...(c.about ? { description: c.about } : {}) }) } : {}), ...(c.computer ? { computer: c.computer } : {}) });
         if (c.status === "succeeded" || c.status === "failed") push("tool_result", it.at, { callId: c.callId, output: c.output ?? "", isError: c.status === "failed", ...(c.diff ? { fileDiff: c.diff } : {}), ...(c.edits ? { edits: c.edits } : {}), ...(c.sites ? { siteIcons: c.sites } : {}) });
         if (c.picture) push("picture_preview", it.at, { callId: c.callId, name: c.picture.name, preview: c.picture.url.slice(c.picture.url.indexOf(",") + 1) });
@@ -320,6 +331,8 @@ export interface WorldOptions {
   accountName?: string;
   /** The pages the Browser panel's browser holds, instead of one empty tab (a screen's own titles and site icons). */
   browserTabs?: Parameters<typeof tabView>[1][];
+  /** The models the box offers, instead of the usual four. */
+  models?: { id: string; label: string; provider?: string; signedIn?: boolean; efforts?: readonly string[] }[];
   /** What the core answers in this world alone, by method. */
   answers?: Handlers;
   /** The files of the changes panel, instead of the usual ones. */
@@ -333,6 +346,11 @@ export interface WorldOptions {
   /** Of a session's transcript, how many of its last things come only once `arrivals` says so. */
   comes?: { session: string; items: number };
   /** Plugins beyond MOSS's own: their entries and components. */
+  /** The projects the core lists, and what one of them could hand over first. */
+  projects?: readonly ProjectView[];
+  /** The coding routines the core lists. */
+  routines?: readonly CodeRoutineView[];
+  suggestions?: readonly { title: string; text: string }[];
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
 
@@ -369,6 +387,7 @@ const coreHandlers: Handlers = {
       : [],
   }; },
   "plugin.index.list": () => ({ indexes: INDEXES }),
+  "plugin.connector.list": () => ({ connectors: CONNECTORS }),
   "plugin.index.search": ({ query }) => ({ entries: INDEX_ENTRIES.filter((e) => !query || `${e.id} ${e.name ?? ""} ${e.description ?? ""}`.toLowerCase().includes(query.toLowerCase())) }),
   "plugin.install": ({ source }) => ({ id: source.from === "index" ? source.id : "local", state: "found" }),
   "ui.settings": () => ({ picks: [], lists: [], language: "en-US", globalTheme: "moss/base-theme#base" }),
@@ -376,6 +395,8 @@ const coreHandlers: Handlers = {
   // A sensitive change comes back as a card the core raises (`raise` below adds it to the world's cards).
   "computer.setLevel": () => ({ applied: false, card: "card-level" }),
   "device.revoke": () => ({ applied: false, card: "card-device" }),
+  "device.leave": () => ({ applied: false, card: "card-device" }),
+  "device.addBack": () => ({ applied: false, card: "card-device" }),
   "main.set": () => ({ applied: false, card: "card-main" }),
   "device.pair.begin": () => ({ pairingId: "pair-1", code: "KQ7-M2P", expiresAt: NOW + 600_000 }),
   "device.pair.join": () => ({ pairingId: "pair-2", words: ["amber", "river", "lantern", "moss"], expiresAt: NOW + 600_000 }),
@@ -386,7 +407,7 @@ const coreHandlers: Handlers = {
   "session.interrupt": () => ({ ok: true }),
   "session.stop": () => ({ ok: true }),
   "session.setModel": () => ({ ok: true }),
-  "session.changes": ({ id }) => (SESSIONS.find((s) => s.id === id)?.kind === "coding" && SESSION_COLUMN.changes ? { label: SESSION_COLUMN.changes.label, added: SESSION_COLUMN.changes.added, removed: SESSION_COLUMN.changes.removed, files: SESSION_COLUMN.changes.files, uncommitted: 2, canCreatePr: true, prs: (SESSION_COLUMN.changes.prs ?? []).map((p) => ({ number: p.number, repo: p.repo, title: p.title, state: p.state, url: `https://github.com/${p.repo}/pull/${p.number}`, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added, removed: p.removed ?? 0 } : {}) })) } : null),
+  "session.changes": ({ id }) => (SESSIONS.find((s) => s.id === id)?.kind === "coding" && SESSION_COLUMN.changes ? { label: SESSION_COLUMN.changes.label, repository: "acme/moss", added: SESSION_COLUMN.changes.added, removed: SESSION_COLUMN.changes.removed, files: SESSION_COLUMN.changes.files, uncommitted: 2, canCreatePr: true, prs: (SESSION_COLUMN.changes.prs ?? []).map((p) => ({ number: p.number, repo: p.repo, title: p.title, state: p.state, url: `https://github.com/${p.repo}/pull/${p.number}`, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added, removed: p.removed ?? 0 } : {}), ...(p.linkedBy === undefined ? {} : { linked: true }) })) } : null),
   "session.diff": () => ({ base: "main", target: "working tree", targets: ["last commit"], files: FILES }),
   "session.diffLines": ({ from, to }: { from: number; to: number }) => ({ lines: Array.from({ length: Math.min(to, 400) - from + 1 }, (_, i) => `// line ${from + i}`), total: 400 }),
   "session.markSeen": () => ({ ok: true }),
@@ -415,6 +436,10 @@ const coreHandlers: Handlers = {
     const matching = ARCHIVED.filter((s) => !query || (s.title ?? "").toLowerCase().includes(query.toLowerCase()));
     return { sessions: matching, more: false };
   },
+  // (Asked for one session, the same files are its own.)
+  "library.list": ({ query, kinds, from, limit }) => ({ items: LIBRARY.filter((f) => from !== "own" && f.chat !== true && (!query || f.name.includes(query)) && (!kinds || kinds.includes(f.kind))).slice(0, limit), more: false, asking: false }),
+  "library.preview": ({ id }) => libraryPreview(LIBRARY.find((f) => f.id === id)!),
+  "library.read": ({ id }) => { const f = LIBRARY.find((x) => x.id === id)!; return { name: f.name, ...(libraryText(f.name) === undefined ? {} : { text: libraryText(f.name)! }) }; },
   "archive.history": ({ id }) => ({ events: id === "w-1" ? ARCHIVE_HISTORY : [] }),
 };
 
@@ -451,6 +476,11 @@ export function world(options: WorldOptions = {}): UiRuntime {
   const waitingCards = (id: string) => (options.cards ?? []).filter((c) => c.session === id).length;
   const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s)).map((s) => (options.waiting?.[s.id] === undefined ? s : { ...s, waiting: options.waiting[s.id] }));
 
+  const answers: Handlers = {
+    "coderoutines.list": () => ({ routines: options.routines ?? [] }),
+    "projects.list": () => ({ projects: options.projects ?? [] }),
+    "projects.get": ({ id }) => ({ project: options.projects?.find((p) => p.id === id), sessions: sessions.filter((s) => s.project?.id === id && s.id !== id), suggestions: options.suggestions ?? [] }),
+  };
   /** The lines of the calls' edits, as this world's changes have them. */
   const keptOf = (calls: readonly string[]) => Object.values(transcripts).flatMap((t) => t.items).flatMap((i) => (i.kind === "tool" ? [i.call] : []))
     .flatMap((c) => (calls.includes(c.callId) ? (c.edits ?? []).flatMap((e) => { const f = options.changes?.find((x) => x.path === e.path); return f === undefined ? [] : [{ call: c.callId, path: e.path, ...(f.hunks === undefined ? {} : { hunks: f.hunks }) }]; }) : []));
@@ -473,7 +503,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
         : method === "session.pins" ? (p: unknown) => ({ pins: (events((p as { id: string }).id) as { type: string; seq: number; ts: number; text?: string }[]).filter((e) => e.type === "assistant_message" && options.pins?.some((t) => e.text!.startsWith(t)) === true).map((e) => ({ seq: e.seq, at: e.ts, text: e.text!.split("\n")[0]! })) })
         : method === "session.nextMessages" ? () => ({ messages: options.nextMessages ?? [] })
         : method === "session.turnChanges" ? (p: unknown) => ({ edits: options.keepsTurns === true ? keptOf((p as { calls: string[] }).calls) : [], dropped: false })
-        : options.answers?.[method] ?? coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
+        : answers[method] ?? options.answers?.[method] ?? coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
       if (!handler) return fail(`no such method: ${method}`, method);
       try {
         const result = handler(params) as { applied?: boolean; card?: string };
@@ -630,7 +660,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     api,
     core: () => core,
     // The models a session's box knows by name.
-    composerHost: () => ({ models: async () => ({ models: MODELS.models.map((m) => ({ id: m.id, label: m.label, efforts: MODELS.efforts ?? [] })) }) }),
+    composerHost: () => ({ models: async () => ({ models: options.models ?? MODELS.models.map((m) => ({ id: m.id, label: m.label, efforts: MODELS.efforts ?? [] })) }) }),
     tokens: () => TOKENS,
     approvals,
     sealedText,
@@ -654,7 +684,7 @@ const REMOVAL_CARD = {
   [REMOVAL_CARD_ID]: {
     title: "Remove this device?",
     what: "It is off now: it loses access at once, and deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers.",
-    detail: "The device: Laptop\nWhat it is: desktop",
+    detail: "The device: Laptop\nWhat it is: Environment",
   },
 };
 export const removalCard = (): CardMeta =>

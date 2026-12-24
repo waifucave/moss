@@ -48,10 +48,38 @@
             },
             "fallback": {
               "type": "boolean"
+            },
+            "ownVoice": {
+              "type": "boolean"
+            },
+            "models": {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "detail": {
+                    "type": "string"
+                  },
+                  "help": {
+                    "type": "string"
+                  }
+                }
+              }
             }
           }
         },
-        "doc": "A voice provider, which speaks, listens or both: `speak` answers `{ text, voice, model?, format }` with the audio as it is made (pcm16-24k bytes, through points.stream); the optional `listen` answers `{ audio, format, language? }` (one recording, pcm16-16k bytes; `language` as `de` or `en-US`, when the person said which he speaks) with `{ text }`, or with `{ note }`, one plain sentence he is shown instead; the optional `ready` answers `{ ready, why?, languages? }` to `{ language? }`: whether the user set it up (its key or sign-in) and it writes down that language, and which it can. The optional `live`, beside `listen`, writes a recording down while it is spoken: called with each new piece in turn, `{ take, audio, format, language? }`, it answers `{ text }`, all the words of that take so far; the last call has `end: true` and answers the final words, `drop: true` says the take was thrown away; if a call fails, `listen` gets the whole recording. `about`: one sentence behind the question mark of the choice in Settings, such as what it costs and where the sound goes; `price`: what it costs in a few words, beside its name, such as `$0.27 an hour`. `fallback`: it needs no setting up, so it writes down what is said to coding sessions until the person picks another; no other is used unasked. A bot's voice names the entry's id.",
+        "doc": "A voice provider, which speaks, listens or both: `speak` answers `{ text, voice, model?, format }` with the audio as it is made (pcm16-24k bytes, through points.stream); the optional `listen` answers `{ audio, format, language? }` (one recording, pcm16-16k bytes; `language` as `de` or `en-US`, when the person said which he speaks) with `{ text }`, or with `{ note }`, one plain sentence he is shown instead; the optional `ready` answers `{ ready, why?, languages? }` to `{ language? }`: whether the user set it up (its key or sign-in) and it writes down that language, and which it can. The optional `live`, beside `listen`, writes a recording down while it is spoken: called with each new piece in turn, `{ take, audio, format, language? }`, it answers `{ text }`, all the words of that take so far; the last call has `end: true` and answers the final words, `drop: true` says the take was thrown away; if a call fails, `listen` gets the whole recording. `speak` is asked for a piece at a time, while the text is still being written. `ownVoice`: asked with no `voice`, it speaks in one of its own. `models` names its voice models (`id` as `speak` takes it, `title`, `detail`: what it costs, `help`: a sentence such as the languages it lacks) for the person to choose from for a bot. `about`: one sentence behind the question mark of the choice in Settings, such as what it costs and where the sound goes; `price`: what it costs in a few words, beside its name, such as `$0.27 an hour`. `fallback`: it needs no setting up, so it writes down what is said to coding sessions until the person picks another; no other is used unasked. A bot's voice names the entry's id.",
         "title": "Voice providers",
         "fills": {
           "ok": "when you or a bot's default picks one of its voices, it is sent what your bots say, to speak it, and what you say with push-to-talk; what it writes down is sent to your bot as your message, with nothing shown to you first, or put into your coding session's box for you to read",
@@ -139,6 +167,73 @@
         "fills": {
           "ok": "it is told when your bots speak aloud, which bot and how loud, moment by moment, never their words"
         }
+      },
+      "moss.voice.conversations": {
+        "shape": "list",
+        "fields": {
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "talk",
+            "models"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "talk": {
+              "type": "string",
+              "format": "handler"
+            },
+            "ready": {
+              "type": "string",
+              "format": "handler"
+            },
+            "models": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title",
+                  "words"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "words": {
+                    "type": "string",
+                    "enum": [
+                      "agent",
+                      "itself"
+                    ]
+                  },
+                  "detail": {
+                    "type": "string"
+                  },
+                  "help": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "doc": "A provider that holds a live spoken conversation, for a talk the person opens with one session. `talk` names an object of handlers: `open({ talk, model, voice?, language?, instructions?, history?, sampleRate, playbackDelayMs })` answers what comes out as one stream of frames (a byte for the kind, four for the length, little-endian, then the frame: 1 is 16-bit mono sound at 24 kHz, 0 an event as JSON), and `open({ talk, again: true })` takes the same conversation up when that stream ended before it; `hear({ talk, audio })` takes the microphone's sound, `answer({ talk, answer, ask?, text?, flush?, end?, drop? })` the agent's text as it is written, `tell({ talk, stop: true })` ends it. The runtime package's `speechConversationHandlers` is all of it, with the events it sends. `ready` answers `{ ready }`, with `why` when it isn't. A model's `words`: `agent` speaks the agent's own words, `itself` talks by itself and hands work over; its `detail` is its price.",
+        "title": "Spoken conversations",
+        "fills": {
+          "ok": "when you open a talk with a bot or a session and it is the one you talk through, it is sent what your microphone hears for as long as the talk lasts, what the agent answers, and with a voice that talks by itself what was said there before",
+          "warns": true
+        }
       }
     }
   },
@@ -182,7 +277,7 @@
     "voice": {
       "type": "string",
       "title": "Voice",
-      "description": "This bot's voice, as its provider names it.",
+      "description": "This bot's voice, as its provider names it. Empty: the provider's own choice, where it has one.",
       "default": "",
       "scope": "bot"
     },
@@ -191,7 +286,8 @@
       "title": "Voice model",
       "description": "The provider's voice model for this bot; empty is the provider's default.",
       "default": "",
-      "scope": "bot"
+      "scope": "bot",
+      "choices": "modelChoices"
     },
     "silent": {
       "type": "boolean",
@@ -222,6 +318,14 @@
       "description": "The voice a coding session answers in when you talk to it (a voice provider's plugin and entry). Empty: MOSS's own voice, else this environment's.",
       "default": "",
       "scope": "account"
+    },
+    "conversation": {
+      "type": "string",
+      "title": "Who you talk through",
+      "description": "Who hears you and speaks while you talk with a bot or a session aloud, on your own account there. Empty: the first that is set up and speaks the agent's own words.",
+      "choices": "conversationChoices",
+      "default": "",
+      "scope": "account"
     }
   },
   "contributes": {
@@ -244,6 +348,7 @@
       {
         "id": "replies",
         "on": [
+          "turn.start",
           "message.out",
           "turn.end"
         ],
@@ -278,6 +383,12 @@
         "key": "voice",
         "id": "talk",
         "component": "TalkButton"
+      },
+      {
+        "spot": "composer.action",
+        "key": "conversation",
+        "id": "wave",
+        "component": "WaveButton"
       }
     ]
   }

@@ -1,6 +1,6 @@
 // The side panel's width: its inner edge is a drag handle (a vertical `separator`). The width is ONE app-wide value the person
 // sets (the shell's `panelWidth` setting, a device setting kept across a restart), written once when a drag or a key press ends.
-// With none kept, the panel is as the stylesheet draws it (the 3/5 column, or a layout's `panel.width`); the handle then starts
+// With none kept, the panel is as the stylesheet draws it (half of what the sidebar leaves, or a layout's `panel.width`); the handle then starts
 // from the drawn width. A kept width is clamped to what the window leaves room for and is never changed by the clamp: when the
 // window grows again, the kept width returns.
 //

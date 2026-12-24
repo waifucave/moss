@@ -1,0 +1,50 @@
+{
+  "manifest": 1,
+  "name": "ElevenLabs",
+  "description": "Bots' voices from ElevenLabs, with your own ElevenLabs key. It is one of MOSS Voice's providers. Without a key, bots stay text-only.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "capabilities": [
+    "network:api.elevenlabs.io"
+  ],
+  "auth": [
+    {
+      "method": "api-key",
+      "secret": "elevenlabs-api-key",
+      "help": "Your own ElevenLabs API key, from your account on elevenlabs.io. MOSS keeps it in your credential store and adds it to ElevenLabs' requests itself; this plugin never sees it.",
+      "placement": {
+        "header": "xi-api-key"
+      }
+    }
+  ],
+  "contributes": {
+    "moss.voice.providers": [
+      {
+        "id": "elevenlabs",
+        "name": "ElevenLabs",
+        "speak": "speak",
+        "ready": "ready",
+        "ownVoice": true,
+        "models": [
+          {
+            "id": "eleven_flash_v2_5",
+            "title": "Flash v2.5",
+            "detail": "$40 per million characters",
+            "help": "The quickest, in 32 languages. What is used while nothing is picked."
+          },
+          {
+            "id": "eleven_v4",
+            "title": "Eleven v4",
+            "detail": "$80 per million characters",
+            "help": "The most expressive, in over 90 languages."
+          }
+        ]
+      }
+    ]
+  }
+}

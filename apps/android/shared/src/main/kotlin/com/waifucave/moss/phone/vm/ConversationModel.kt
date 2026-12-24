@@ -72,6 +72,8 @@ class ConversationModel(
     /** Counts what comes and goes here while the person is in the conversation: the bubbles make room for it. */
     var movedRevision by mutableStateOf(0L)
         private set
+    /** What is new to the person in this coding session; a bot's conversation has none, nor has an archived session. */
+    val fresh: SessionFresh? = (source as? Source.OfSession)?.session?.takeIf { it.archived != true }?.let { s -> SessionFresh(s.seen) { client.markSeen(s.id, it) } }
     /** The person's messages on their way from this phone. */
     private var sending = 0
     // History may contain unfinished calls. Only IDs observed live in this turn can animate.
@@ -125,6 +127,8 @@ class ConversationModel(
     var browserTab by mutableStateOf<ViewableTab?>(null)
         private set
     private var turnRunning = false
+    /** A chat: no work is done in a folder of the person's. */
+    val isChat: Boolean get() = (source as? Source.OfSession)?.session?.chat == true
     /** The coding session's own approval level as the computer last said it (an id of [PermissionLevel]); `null`: it follows its computer's. */
     var level by mutableStateOf((source as? Source.OfSession)?.session?.level?.takeIf { PermissionLevel.of(it) != null })
         private set
@@ -152,7 +156,7 @@ class ConversationModel(
     val kind: ConversationKind get() = if (source is Source.OfBot) ConversationKind.bot else ConversationKind.codingSession
     val title: String get() = when (source) {
         is Source.OfBot -> source.bot.name
-        is Source.OfSession -> source.session.title ?: "Session"
+        is Source.OfSession -> source.session.title ?: if (source.session.chat) source.session.untitled else "Session"
     }
     val isRunning: Boolean get() = turnLine != null
     val canSend: Boolean get() = draft.isNotBlank() && !gone
@@ -166,7 +170,7 @@ class ConversationModel(
     val canPress: Boolean get() = !isRunning && question == null && !pressInFlight && !gone
     val placeholder: String get() = when (source) {
         is Source.OfBot -> "Message ${source.bot.name}"
-        is Source.OfSession -> "Message"
+        is Source.OfSession -> if (source.session.chat) "Reply" else "Message"
     }
 
     private suspend fun page(before: Long?): com.waifucave.moss.phone.client.MessagePage = when (source) {
@@ -424,6 +428,7 @@ class ConversationModel(
             // The computer's own answer for this session: the Mac and the phone show the same level and model.
             is EngineEvent.SessionChanged -> if (source is Source.OfSession && event.session.id == sessionID) {
                 currentSession = event.session
+                fresh?.saw(event.session.seen)
                 level = event.session.level?.takeIf { PermissionLevel.of(it) != null }
                 computerName = event.session.computer
                 val m = event.session.model
@@ -612,7 +617,7 @@ class ConversationModel(
     var opens by mutableStateOf<BoxPanel?>(null)
 
     private val sideChat = (source as? Source.OfSession)?.session?.sideOf != null
-    val commands: List<SlashCommand> by derivedStateOf { box?.let { SlashCommands.all(it, offers ?: ComposerOffers(), sideChat) }.orEmpty() }
+    val commands: List<SlashCommand> by derivedStateOf { box?.let { SlashCommands.all(it, offers ?: ComposerOffers(), sideChat) }.orEmpty().filter { !isChat || it.name != "diff" } }
     /** The commands for what is typed after a `/`. */
     val commandRows: List<SlashCommand> by derivedStateOf { SlashCommands.found(draft, commands) }
 
@@ -635,7 +640,7 @@ class ConversationModel(
         if (hint !in can || (BoxHint.Compact in can && BoxHint.Compact !in could)) nextHint()
     }
 
-    private val canHint get() = BoxHint.can(box, commands, isRunning)
+    private val canHint get() = BoxHint.can(box, commands, isRunning, isChat)
     private fun nextHint() {
         hint = BoxHint.next(canHint, hintsSeen)
         hint?.let { now -> hintsSeen = hintsSeen.filter { it != now } + now }

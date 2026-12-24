@@ -41,6 +41,35 @@ export function trustPageSays(header: string): "restricted" | "trusted" | "unkno
   return "unknown";
 }
 
+/** What the editor said of its folder's trust, and where. */
+export interface TrustWord { says: "restricted" | "trusted"; by: "status bar" | "trust page"; text: string }
+/** The editor's first word on its folder's trust. A starting editor says nothing, in its status bar or on its trust page, until it has settled
+ *  the trust, and then says it in both (a busy Linux runner's took two minutes, run 51479406635: the row had asked the one, then the other, and
+ *  read their silence as "not restricted"). So both are looked at together until either speaks, and silence is never an answer: undefined,
+ *  once `bound` is over, is "it said nothing". The page is opened after `quiet` without a word, and again after each `again` without one: what is
+ *  opened in an editor that still starts can be closed or left empty by what is still to come. */
+export async function trustWord(look: () => Promise<{ badge: boolean; header: string }>, open: () => Promise<void>,
+  o: { quiet: number; again: number; bound: number; now: () => number; sleep: (ms: number) => Promise<unknown> }): Promise<TrustWord | undefined> {
+  const start = o.now();
+  let openAt = start + o.quiet;
+  for (;;) {
+    const l = await look();
+    if (l.badge) return { says: "restricted", by: "status bar", text: "Restricted Mode" };
+    const says = trustPageSays(l.header);
+    if (says !== "unknown") return { says, by: "trust page", text: l.header };
+    if (o.now() - start > o.bound) return undefined;
+    if (o.now() >= openAt) {
+      await open();
+      openAt = o.now() + o.again;
+      continue;
+    }
+    await o.sleep(400);
+  }
+}
+
+/** Why a row that builds on an earlier one didn't run. */
+export const notRun = (row: string, why: string): string => `not run: ${row} failed before it (${why.replace(/\s+/g, " ").slice(0, 200)})`;
+
 /** A width kept within a pixel or two (the grid rounds). */
 export const widthKept = (before: number, after: number): boolean => Math.abs(before - after) <= 2;
 
@@ -248,13 +277,52 @@ async function palette(ctx: ExampleCtx, s: string, command: string): Promise<voi
   fail(`the command palette's row "${command}": not within ${Math.round(scaled(30_000) / 1000)} s (rows seen: ${seen})`);
 }
 
-/** The editor's trust page opened from the palette, its header read (the editor's own word on the folder's trust). */
-async function trustPage(ctx: ExampleCtx, s: string): Promise<string> {
-  await palette(ctx, s, "Workspaces: Manage Workspace Trust");
-  return until("the editor's trust page", 20_000, async () => {
-    const t = await ctx.cdp.evaluate(s, "(() => { const h = document.querySelector('.workspace-trust-editor .workspace-trust-header'); return h ? (h.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 200) : ''; })()").catch(() => "");
-    return typeof t === "string" && t !== "" ? t : undefined;
-  });
+/** The words of the editor's trust page, opened first when it isn't open. The page lies over the workbench as a dialog does (the editor's modal
+ *  editor) and keeps the workbench's keys until it is closed, the palette's F1 among them: who has it open reads it, and asks for no palette
+ *  (runs 51497328108 and 51494668167: the page was open, the status bar spoke first, and the row pressed F1 on it for 90 s). */
+export async function trustPageWords(look: () => Promise<{ page: boolean; header: string }>, open: () => Promise<void>, words: (read: () => Promise<string | undefined>) => Promise<string>): Promise<string> {
+  if (!(await look()).page) await open();
+  return words(async () => { const { header } = await look(); return header === "" ? undefined : header; });
+}
+
+const trustLook = async (ctx: ExampleCtx, s: string): Promise<{ page: boolean; header: string }> => {
+  const p = JSON.parse(String(await ctx.cdp.evaluate(s, TRUST_LOOK_JS).catch(() => "{}"))) as { page?: boolean; header?: string };
+  return { page: p.page === true, header: p.header ?? "" };
+};
+
+/** The editor's trust page open and its header read (the editor's own word on the folder's trust). */
+const trustPage = (ctx: ExampleCtx, s: string): Promise<string> =>
+  trustPageWords(() => trustLook(ctx, s), () => palette(ctx, s, "Workspaces: Manage Workspace Trust"), (read) => until("the editor's trust page", 20_000, read));
+
+/** The trust page closed with Escape, as a person goes back to the workbench under it. */
+async function closeTrustPage(ctx: ExampleCtx, s: string): Promise<void> {
+  if (!(await trustLook(ctx, s)).page) return;
+  await chord(ctx, s, "Escape", "Escape", 27, false);
+  await until("the trust page closed by Escape", 10_000, async () => ((await trustLook(ctx, s)).page ? undefined : true));
+}
+
+export const TRUST_LOOK_JS = "JSON.stringify((() => { const e = document.querySelector('.workspace-trust-editor'), h = e && e.querySelector('.workspace-trust-header'); return { page: !!e, header: h ? (h.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 200) : '' }; })())";
+/** `trustWord` on the page: the status bar alone at first (its badge comes a moment after the workbench draws, and the page takes the file's
+ *  place), or the trust page at once (`page`: a folder that may be trusted, of which the status bar says nothing). Fails when the editor
+ *  says nothing at all within the time the badge's wait and the trust page's two had together. */
+async function trustSaid(ctx: ExampleCtx, s: string, what: string, page = false): Promise<TrustWord & { opened: number }> {
+  const t0 = Date.now();
+  let last = "", opened = 0, refused = "";
+  const word = await trustWord(async () => {
+    const f = await facts(ctx, s).catch(() => undefined);
+    const p = await trustLook(ctx, s);
+    last = `status bar shown ${f?.ready === true}, its Restricted Mode ${f?.restrictedBadge === true}, trust page ${p.page ? "open" : "not open"}, its words ${JSON.stringify(p.header)}`;
+    return { badge: f?.restrictedBadge === true, header: p.header };
+  }, async () => {
+    // Open and still without a word: it is waited for, and the palette can't be asked under it.
+    if ((await trustLook(ctx, s)).page) return;
+    out(`state_trust_page_opened n=${++opened} after_ms=${Date.now() - t0} before: ${last}`);
+    // A palette that doesn't know the command yet is the same silence: asked again.
+    await palette(ctx, s, "Workspaces: Manage Workspace Trust").catch((e: unknown) => { refused = e instanceof Error ? e.message : String(e); });
+  }, { quiet: page ? 0 : scaled(20_000), again: scaled(20_000), bound: scaled(60_000), now: Date.now, sleep });
+  if (word === undefined) fail(`the editor said nothing of ${what}'s trust in ${Math.round((Date.now() - t0) / 1000)} s, neither in its status bar nor on its trust page (${last}${refused === "" ? "" : `; the palette: ${refused.slice(0, 160)}`})`);
+  out(`state_trust_word of=${JSON.stringify(what)} says=${word!.says} by=${JSON.stringify(word!.by)} after_ms=${Date.now() - t0} page_opened=${opened}`);
+  return { ...word!, opened };
 }
 
 /** The panel filled with the window, or the split back, by the panel tab row's own button, as a person presses it. The editor's
@@ -498,22 +566,15 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     // Before: the folder isn't trusted (the badge shown on a drawn workbench), the file has breadcrumbs, the chord does nothing.
     out(`state_file_opened_by=${await openFile(ctx, s)}`);
     await until(`${EDITOR_FILE}'s tab`, 20_000, async () => ((await facts(ctx, s)).tabs.some((t) => t.includes(EDITOR_FILE)) ? true : undefined));
-    // The editor shows Restricted Mode once it has settled the folder's trust, a moment after the workbench draws (run 50283161501's
-    // first open: none 3 s after the draw; run 50280087192 read it once and too soon): read until it shows, within a bound.
-    const f0 = (await until("Restricted Mode shown in the status bar", 20_000, async () => { const f = await facts(ctx, s); return f.restrictedBadge ? f : undefined; }).catch(() => undefined)) ?? await facts(ctx, s);
+    // The editor says Restricted Mode once it has settled the folder's trust: its status bar or its own trust page, whichever comes first.
+    const word = await trustSaid(ctx, s, "the folder");
+    if (word.says !== "restricted") fail(`the folder is trusted before anybody trusted it (the editor's ${word.by}: ${word.text.slice(0, 160)}): the row can't show trust coming back`);
+    if (word.by !== "status bar") await badgeFollows(ctx, s, "the folder");
+    // The trust page lies over the file, whose breadcrumbs are read: closed, and back to the file.
+    if (word.opened > 0) await closeTrustPage(ctx, s);
+    if (word.opened > 0) out(`state_file_back_by=${await openFile(ctx, s)}`);
+    const f0 = await facts(ctx, s);
     out(`state_before restricted_badge=${f0.restrictedBadge} banner=${f0.restrictedBanner} breadcrumbs=${f0.breadcrumbs} minimap=${f0.minimap} panel=${f0.panel} sidebar=${f0.sidebar}`);
-    // The source of truth is the editor's own trust page ("You are in Restricted Mode"); the badge is what a person sees. Either passes.
-    const pageSaysRestricted = f0.restrictedBadge ? true : trustPageSays(await trustPage(ctx, s).catch(() => "unreadable")) === "restricted";
-    out(`state_before_restricted badge=${f0.restrictedBadge} trust_page_restricted=${pageSaysRestricted}`);
-    if (!pageSaysRestricted) {
-      // What the editor itself says of the folder's trust: its trust page's header and its trusted-folders list (a parent folder
-      // trusted, or trust turned off, both show there).
-      const header = await trustPage(ctx, s).catch(() => "unreadable");
-      const page = await ctx.cdp.evaluate(s, "(() => { const e = document.querySelector('.workspace-trust-editor'); return e ? (e.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 800) : 'no trust page'; })()").catch(() => "unreadable");
-      out(`state_before_trust_page header=${JSON.stringify(header)} says=${trustPageSays(String(header))} page=${JSON.stringify(page)}`);
-      fail(`the folder wasn't in Restricted Mode before it was trusted (no Restricted Mode in the status bar; the editor's trust page says ${trustPageSays(String(header))}: ${String(header).slice(0, 160)}): the row can't show trust coming back`);
-    }
-    if (!f0.restrictedBadge) await badgeFollows(ctx, s, "the folder");
     const panelWidth = Number(await ctx.cdp.evaluate(s, "window.innerWidth").catch(() => NaN));
     if (f0.breadcrumbs === foldedAt(panelWidth)) fail(`before the setting the file showed ${f0.breadcrumbs ? "" : "no "}breadcrumbs in a panel of ${panelWidth} px: MOSS's look leaves them out below ${NARROW_PANEL_PX} px only`);
     st.breadcrumbs = !f0.breadcrumbs;
@@ -599,17 +660,14 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     st.untrusted = other;
     const o = await editorOn(ctx, other, UNTRUSTED_FOLDER, "to_untrusted");
     await declineStartupQuestion(ctx, o.s, "untrusted_folder");
-    // As on the first folder, the badge shows a moment after the workbench draws (run 50296737940: a bare status bar): read until it
-    // shows, within a bound; the editor's own trust page is the source of truth when it doesn't.
-    const fo = (await until("Restricted Mode shown in the second folder's status bar", 20_000, async () => { const f = await facts(ctx, o.s); return f.restrictedBadge ? f : undefined; }).catch(() => undefined)) ?? await facts(ctx, o.s);
-    const otherRestricted = fo.restrictedBadge ? true : trustPageSays(await trustPage(ctx, o.s).catch(() => "unreadable")) === "restricted";
-    out(`state_untrusted_before restricted_badge=${fo.restrictedBadge} trust_page_restricted=${otherRestricted}`);
-    if (!otherRestricted) fail("the second folder isn't in Restricted Mode though no one trusted it");
+    // As on the first folder: the editor's own first word.
+    const second = await trustSaid(ctx, o.s, "the second folder");
+    if (second.says !== "restricted") fail(`the second folder isn't in Restricted Mode though no one trusted it (the editor's ${second.by}: ${second.text.slice(0, 160)})`);
     // Back to the first session, as the person leaves it (the session left holds nothing unsaved).
     await toSession(ctx, code, "back_to_trusted");
     return `editor ${osName()}: the session's folder showed Restricted Mode and was trusted with the trust page's Trust button; ${STATE_SETTING.key}: ${st.breadcrumbs} and the ${STATE_KEY.key} keybinding were typed into the editor's own settings and keybindings files and saved (both in the server's user data); ${EDITOR_FILE} was left open and the side bar widened ${w0}→${f1.sidebar} px; a second folder was opened and left in Restricted Mode (the editor's server on port ${port})`;
   } catch (e) {
-    st.failed = "set";
+    st.failed = e instanceof Error ? e.message : String(e);
     throw e;
   }
 }
@@ -641,8 +699,20 @@ function holdPort(port: number): Promise<Server | string> {
   });
 }
 
+/** `EDITOR_FILE`'s tab chosen, as a person looks at the file; the answer is the tab that was in front. */
+async function fileInFront(ctx: ExampleCtx, s: string): Promise<string> {
+  const front = async (): Promise<string> => String(await ctx.cdp.evaluate(s, "(() => { const t = document.querySelector('.monaco-workbench .tabs-container .tab.active'); return t ? (t.getAttribute('aria-label') || t.innerText || '').trim().slice(0, 80) : ''; })()").catch(() => ""));
+  const was = await front();
+  if (was.startsWith(EDITOR_FILE)) return was;
+  const tab = await until(`${EDITOR_FILE}'s tab`, 15_000, () => ctx.cdp.centerOf(s, ".monaco-workbench .tabs-container .tab", EDITOR_FILE));
+  await ctx.cdp.click(s, tab.x, tab.y);
+  await until(`${EDITOR_FILE} in front`, 15_000, async () => ((await front()).startsWith(EDITOR_FILE) ? true : undefined), front);
+  return was;
+}
+
 export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
-  if (st.failed !== undefined || st.code === undefined || st.untrusted === undefined) fail(`needs the row before (${st.failed ?? "not run"})`);
+  if (st.failed !== undefined) fail(notRun("the row that trusts the folder and sets the setting", st.failed));
+  if (st.code === undefined || st.untrusted === undefined) fail("not run: it needs the row that trusts the folder and sets the setting, which wasn't run");
   const restart = ctx.restartApp ?? fail("this run's app can't be quit and started again");
   out(`state_sidebar_stored before_quit=${sideBarStored(ctx)} (left at ${st.width} px)`);
   let opened = { s: "", port: undefined as number | undefined };
@@ -681,6 +751,9 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   const s = opened.s;
   await declineStartupQuestion(ctx, s, "trusted_folder_after_restart");
   const tabs = await until(`${EDITOR_FILE}'s tab back`, 20_000, async () => { const f = await facts(ctx, s); return f.tabs.some((t) => t.includes(EDITOR_FILE)) ? f.tabs : undefined; }, async () => JSON.stringify((await facts(ctx, s)).tabs)).catch(() => undefined);
+  // The person left with the untitled file in front, and the editor brings that tab back in front. The setting is of the file, so its tab is chosen first:
+  // an untitled file shows no breadcrumbs whatever the setting says (`breadcrumbs.showInUntitledFiles`, off by default; run 51513789700).
+  if (tabs !== undefined) out(`state_front_after=${JSON.stringify(await fileInFront(ctx, s))} then ${EDITOR_FILE}`);
   const f = await facts(ctx, s);
   out(`state_after tabs=${JSON.stringify(f.tabs)} breadcrumbs=${f.breadcrumbs} minimap=${f.minimap} restricted_badge=${f.restrictedBadge} banner=${f.restrictedBanner} panel=${f.panel} sidebar=${f.sidebar} (set ${st.width}, default ${st.widthDefault})`);
   // A key MOSS's look also writes (the minimap): the person's own setting wins (CE14), held to below.
@@ -697,17 +770,16 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   const fk = await facts(ctx, s);
   out(`state_key_after panel=${fk.panel} (was ${f.panel})`);
   if (fk.panel === f.panel) problems.push(`the keybinding ${STATE_KEY.key} didn't come back (the panel stayed ${f.panel ? "shown" : "hidden"})`);
-  const header = await trustPage(ctx, s);
+  const header = (await trustSaid(ctx, s, "the trusted folder after the restart", true)).text;
   out(`state_trust_page_after=${JSON.stringify(header)} says=${trustPageSays(header)}`);
   if (trustPageSays(header) !== "trusted") problems.push(`the editor's trust page says ${trustPageSays(header)}: ${header}`);
   // The folder no one trusted: still in Restricted Mode (no trust invented).
   // The untitled file is back unsaved, so the editor holds again: the switch is checked for MOSS's leave card (LEAVE_CARD_EXPECTED: none).
   const o = await editorOn(ctx, st.untrusted!, UNTRUSTED_FOLDER, "after_restart_to_untrusted");
   await declineStartupQuestion(ctx, o.s, "untrusted_folder_after_restart");
-  // The badge shows a moment after the workbench draws, as on the first open: read until it shows, within a bound.
-  const fo = (await until("Restricted Mode shown in the second folder's status bar after the restart", 20_000, async () => { const x = await facts(ctx, o.s); return x.restrictedBadge ? x : undefined; }).catch(() => undefined)) ?? await facts(ctx, o.s);
-  const headerO = await trustPage(ctx, o.s);
-  out(`state_untrusted_after restricted_badge=${fo.restrictedBadge} trust_page=${JSON.stringify(headerO)} says=${trustPageSays(headerO)}`);
+  const said = await trustSaid(ctx, o.s, "the second folder after the restart");
+  const headerO = said.by === "trust page" ? said.text : await trustPage(ctx, o.s);
+  out(`state_untrusted_after by=${JSON.stringify(said.by)} trust_page=${JSON.stringify(headerO)} says=${trustPageSays(headerO)}`);
   // The editor's own trust page is the source of truth; the badge is logged.
   if (trustPageSays(headerO) !== "restricted") problems.push(`the folder no one trusted isn't in Restricted Mode after the restart (its trust page: ${JSON.stringify(headerO.slice(0, 120))})`);
   st.restarted = true;
@@ -718,9 +790,10 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
 /** The backup row: the text typed in an untitled file and never saved before the restart is back after it, in its tab, still unsaved,
  *  with nothing done by the person. Read after the back row's restart (no second restart). */
 export async function editorStateBackupStep(ctx: ExampleCtx): Promise<string> {
-  if (st.code === undefined || st.backup === undefined) fail(`needs the set row (${st.failed ?? "not run"})`);
+  if (st.failed !== undefined) fail(notRun("the row that trusts the folder and types the text", st.failed));
+  if (st.code === undefined || st.backup === undefined) fail("not run: it needs the row that trusts the folder and types the text, which wasn't run");
   if (st.backup !== "") fail(`before the restart: ${st.backup}`);
-  if (st.restarted !== true) fail("needs the back row's restart");
+  if (st.restarted !== true) fail("not run: the row before it, whose restart it reads after, didn't come to its end");
   // Back from the untrusted folder's session (left last by the back row): checked for MOSS's leave card (LEAVE_CARD_EXPECTED: none).
   const { s, port } = await editorOn(ctx, st.code!, TRUSTED_FOLDER, "backup_row_to_trusted");
   // The untitled tab back, still unsaved; its text shown with the tab chosen, as a person looks at it.

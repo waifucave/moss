@@ -57,11 +57,19 @@ export type SessionView = {
     };
     added?: number;
     removed?: number;
+    linked?: true;
   }[];
   routine?: string;
   shellMode?: string;
   attachedComputer?: string;
-  chat?: Record<string, never>;
+  chat?: {
+    version?: {
+      root: string;
+      from: string;
+      at: number;
+      files?: true;
+    };
+  };
   level?: string;
   definition?: string;
   queued?: number;
@@ -73,11 +81,13 @@ export type SessionView = {
   archived?: boolean;
   archivedWhy?: string;
   pinned?: boolean;
+  label?: string;
   transcript?: "short" | "all";
   pins?: number;
   unread?: true;
   seen?: number;
   awake?: true;
+  listed?: true;
   turnTokens?: number;
   startedBy?: {
     kind: "user";
@@ -178,6 +188,7 @@ export type DeviceView = {
   }[];
   isThis: boolean;
   isMain: boolean;
+  isCaller?: true;
   addedAt: number;
   lastSeenAt?: number;
   answers?: {
@@ -334,12 +345,13 @@ export type CardMeta = {
   id: string;
   kind: "tool" | "agent-permission" | "plugin-ok" | "change" | "confirm" | "elicitation" | "person-browser";
   computer: string | null;
+  away?: string;
   session?: string;
   bot?: string;
   pluginId?: string;
   ownedBy?: string[];
   origin: "user" | "bot" | "routine" | "task-notification" | "agent" | "plugin" | "peer";
-  subject?: "routine-level" | "computer-level" | "device-add" | "device-revoke" | "main-computer" | "plugin-load" | "dev-folder" | "repo-trust" | "saved-rule" | "connector-permission" | "computer-create" | "computer-resize" | "computer-delete" | "agent-unsandboxed" | "core-setting" | "answer-key-rotate" | "peer-answer-key" | "answer-key-lost" | "agent-adapter" | "bot-provider" | "plugin-remove" | "plugin-setting-host" | "plugin-sign-out" | "plugin-index-remove" | "plugin-update" | "plugin-confirm-adult" | "home-copy" | "account-delete" | "session-delete" | "bot-delete" | "home-erase" | "local-model" | "default-model";
+  subject?: "routine-level" | "computer-level" | "device-add" | "device-revoke" | "main-computer" | "plugin-load" | "dev-folder" | "repo-trust" | "saved-rule" | "connector-permission" | "computer-create" | "computer-resize" | "computer-delete" | "agent-unsandboxed" | "core-setting" | "answer-key-rotate" | "peer-answer-key" | "answer-key-lost" | "agent-adapter" | "bot-provider" | "plugin-remove" | "plugin-setting-host" | "plugin-sign-out" | "plugin-index-remove" | "plugin-update" | "plugin-confirm-adult" | "home-copy" | "account-delete" | "session-delete" | "bot-delete" | "home-erase" | "local-model" | "default-model" | "connector-sign-in";
   access?: "app" | "foreground";
   issuedAt: number;
   expiresAt: number | null;

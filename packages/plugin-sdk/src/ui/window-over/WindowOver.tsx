@@ -1,5 +1,5 @@
-// A window over MOSS Code's window (the look reference of 2026-12-22, 115 and 147): its title large and in bold, a cross, no line under them, and
-// what it asks. Whoever opens it draws the dimmed ground and keeps the focus inside.
+// A window over MOSS Code's window (the look reference of 2026-12-22, 115 and 147): its title large and in medium, a cross, no line under them, and
+// what it asks. Whoever opens it draws the dimmed ground (`.cl-over-ground`) and keeps the focus inside.
 import { useId, type CSSProperties, type FormEvent, type ReactNode, type Ref } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 
@@ -30,7 +30,7 @@ export function WindowOver({ title, closeLabel, onClose, width, height, classNam
     </>
   );
   return (
-    <div ref={ref} className={className === undefined ? "cl-over" : `cl-over ${className}`} style={size} role="dialog" aria-modal="true" aria-labelledby={id}
+    <div ref={ref} className={className === undefined ? "cl-over" : `cl-over ${className}`} style={size} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}
       onKeyDown={(e) => {
         // A menu open in it takes the key for itself.
         if (e.key !== "Escape" || e.defaultPrevented) return;

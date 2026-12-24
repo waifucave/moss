@@ -16,7 +16,7 @@
 //   the computer) asks as in any session.
 // * **On Windows a chat has no commands** (the owner, 2026-12-23): its sandbox can't keep them from the person's other files there yet.
 import { constants } from "node:fs";
-import { cp, lstat, mkdir, realpath, rm } from "node:fs/promises";
+import { cp, lstat, mkdir, readdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -44,8 +44,45 @@ export async function makeChatFolder(o: { mossHome: string; userHome: string }, 
   return realpath(folder);
 }
 
+/** What the agent of such a copy hears first: the environment that runs the chat is away, so neither its files nor its agent's memory are
+ *  here, only what was said. The newest `WORDS_MAX` characters of it. */
+export function chatWordsAlone(o: { from: string; folder: string; said: readonly { by: "user" | "agent"; text: string }[] }): string {
+  const lines = o.said.map((s) => `${s.by === "user" ? "User" : "You"}: ${s.text}`);
+  let from = lines.length;
+  for (let n = 0; from > 0 && n + lines[from - 1]!.length <= WORDS_MAX;) n += lines[--from]!.length;
+  return [
+    `[The user goes on here with a copy of a chat that runs on ${o.from}, which can't be reached now. You have the words of it alone: its files are on ${o.from} and stay there, and your folder ${o.folder} is empty. If you need one of those files, say so. This is what was said, as far as it is here${from > 0 ? "; the beginning is left out" : ""}:`,
+    ...lines.slice(from),
+    "That was the chat so far. The user's next message follows.]",
+  ].join("\n\n");
+}
+const WORDS_MAX = 100_000;
+
 /** A chat's folder into another's, which is empty: as it is, a link staying a link. */
 export const copyChatFolder = (from: string, to: string): Promise<void> => cp(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true, mode: constants.COPYFILE_FICLONE });
+
+/** What the agent of another version of a chat is told first: its memory ends before the message the person writes anew. */
+export const chatVersionWords = (now: string): string => `[The user went back to this point of the chat and writes their message anew. Your folder is ${now} now, as it is today: files made or changed after this point may be in it.]`;
+
+/** How many files and folders `chatChangedSince` looks at. */
+const CHANGED_LOOK_MAX = 5_000;
+
+/** Whether files in a chat's folder were changed, made or removed after `since`. What programs keep for themselves (names with a dot) isn't the person's. */
+export async function chatChangedSince(folder: string, since: number): Promise<boolean> {
+  let looked = 0;
+  const todo = [folder];
+  for (let dir = todo.pop(); dir !== undefined; dir = todo.pop()) {
+    for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      if (e.name.startsWith(".")) continue;
+      if (++looked > CHANGED_LOOK_MAX) return false;
+      const path = join(dir, e.name);
+      const st = await lstat(path).catch(() => undefined);
+      if (st !== undefined && st.mtimeMs > since) return true;
+      if (e.isDirectory()) todo.push(path);
+    }
+  }
+  return false;
+}
 
 /** What the agent of a chat gone on from another is told first. */
 export const chatCopyWords = (was: string, now: string): string => `[The user goes on from here in a new chat, with a folder of its own: ${now}, a copy of the first chat's folder as it is now. ${was} is the first chat's, which goes on there; you can't see it any more.]`;

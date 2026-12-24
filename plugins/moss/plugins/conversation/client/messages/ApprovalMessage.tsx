@@ -100,6 +100,11 @@ const DETAIL_LINES = 12;
 
 const summarised = (kind: ApprovalItem["cardKind"]): boolean => (kind ?? "tool") === "tool" || kind === "agent-permission";
 
+/** Before the answers: the environment that takes them can't be reached now. */
+function Away({ item }: { item: ApprovalItem }) {
+  return item.away === undefined ? null : <p className="cl-conv-approval__away" role="status">{S.approvalAway(item.away)}</p>;
+}
+
 export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: MessageContext }) {
   const [all, setAll] = useState(false);
   // Something of what is approved is not in sight: the reason is cut, the preview is shortened, or part of the command or of a warning lies outside the
@@ -209,6 +214,7 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
                 <Card.Field name={folded ? "title" : "summary"} lines={folded ? 1 : undefined} />
               </div>
             </div>
+            <Away item={item} />
             <Buttons
               asGiven
               options={options.filter((o) => !o.more)}
@@ -231,8 +237,9 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
     );
   }
   const tool = summarised(item.cardKind);
-  // The core's rows for a start card's rest, one press away (never a tool call's input). The no-internet card has none: it is whole as it is.
-  const withDetail = item.cardKind === "change" && item.subject !== "local-model" && item.subject !== "default-model";
+  // The core's rows for a start card's rest, one press away (never a tool call's input). The no-internet card and a connector's sign-in
+  // have none: they are whole as they are.
+  const withDetail = item.cardKind === "change" && item.subject !== "local-model" && item.subject !== "default-model" && item.subject !== "connector-sign-in";
   return (
     <section
       className="cl-conv-approval"
@@ -302,6 +309,7 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
             </>
           )}
           </div>
+          <Away item={item} />
           {tool ? (
             <CardAnswers item={item} first={ctx.keyCard === item.cardId} folded={folded} more={!all && !cut} onMore={() => setAll(true)} lead={<>
               <button ref={openRef} type="button" className="cl-conv-link-button cl-conv-approval__open" data-open-card>

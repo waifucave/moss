@@ -175,6 +175,8 @@ export interface ToolCall {
   diff?: ToolDiff;
   /** The files it changed (a coding agent's call). */
   edits?: FileEdit[];
+  /** The project session it started: what that one is for, and its id once it is there. */
+  started?: { title: string; session?: string };
   /** Sites a web tool's result named, with the icon the tool reported. */
   /** The sites a web tool named. `icon` is an asset the host resolved (never a web URL): see `links.ts`. */
   sites?: { url: string; icon?: string }[];
@@ -230,6 +232,8 @@ export interface ApprovalItem extends ItemBase {
   /** A plugin's card (`confirm`, `plugin-ok`): whose. The sealed `source` field names it too. */
   pluginId?: string;
   computer?: string;
+  /** The environment that takes its answer, while it can't be reached from here. */
+  away?: string;
   /** The tool call it holds, when it holds one. */
   callId?: string;
   state: ApprovalState;
@@ -441,8 +445,10 @@ export interface ConversationActions {
   onBranch?: (seq: number) => void;
   /** Sends the last message's words once more; `failed`: its turn failed, which the engine's own "Try again" takes. Rejects with the reason. */
   onAgain?: (text: string, failed: boolean) => Promise<unknown>;
-  /** Goes on from the answer before a message (none: from the start) in a chat of its own, with these words in its box. */
-  onEditMessage?: (at: { text: string; after?: number }) => void;
+  /** Writes a message of a chat anew, by its `seq`: the chat goes on from there with these words. Rejects with the reason. */
+  onEditMessage?: (at: { seq: number; text: string }) => Promise<unknown>;
+  /** Shows another version of a message, by its session, and what followed it. */
+  onVersion?: (session: string, at: number) => void;
   /** In a side chat: puts words of it into the session it stands beside, as the person's message. Rejects with the reason. */
   onSendOn?: (text: string) => Promise<unknown>;
   /** Send the message that began the failed turn again (the host checks all of it and refuses what it can't). It rejects

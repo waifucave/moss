@@ -59,7 +59,7 @@
   gap: var(--moss-space-l);
   max-width: calc(var(--cl-reading-width, 728px) + 72px);
   margin: 0 auto;
-  padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) 36px calc(max(var(--moss-space-l), var(--cl-scroll-space, 0px)) + var(--cl-underlap, 0px));
+  padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) var(--cl-conv-edge, 36px) calc(max(var(--moss-space-l), var(--cl-scroll-space, 0px)) + var(--cl-underlap, 0px));
 }
 
 /* Every waiting card, in order, is one stack at the conversation's end, after the step that waits. Read back further up it stays at the view's
@@ -227,6 +227,14 @@
   border-top: 1px solid var(--moss-color-hairline);
 }
 
+/* A card that came while someone is at another stands over them all (never under, where it would push them up), its line below it. */
+.cl-conv__stack > .cl-conv__unit[data-over] {
+  order: -1;
+  padding: 0 0 var(--moss-space-s);
+  border-top: 0;
+  border-bottom: 1px solid var(--moss-color-hairline);
+}
+
 /* The chain from a unit down to its card lets the card shrink to its share of the room: each is a column that may be shorter than its content. */
 /* Not everything has room: what is run stands first, then the warning; the reason and the rest give way (ApprovalMessage.tsx marks it). */
 .cl-conv-approval__body[data-tight] > [data-slot="preview"] { order: -2; }
@@ -313,7 +321,7 @@
   box-sizing: border-box;
   max-width: calc(var(--cl-reading-width, 728px) + 72px);
   margin: 0 auto;
-  padding: var(--moss-space-xs) 36px;
+  padding: var(--moss-space-xs) var(--cl-conv-edge, 36px);
   color: var(--moss-color-danger);
   font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-control);
@@ -764,6 +772,17 @@
   font-size: var(--moss-font-size-code);
 }
 
+/* A file or folder named by its path: it opens at a press. Code keeps its look and gets a link's line under the pointer. */
+.cl-conv-md__link[data-file],
+.cl-conv-md__path {
+  cursor: pointer;
+}
+
+.cl-conv-md__path:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 .cl-conv-md pre code {
   padding: 0;
   border-radius: 0;
@@ -790,7 +809,31 @@
   overflow-x: auto;
 }
 
+/* A Markdown file (MarkdownFile.tsx), in whatever shows it: the reading column without the conversation around it. */
+.cl-conv-file {
+  width: 100%;
+  margin: 0;
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-body);
+  line-height: var(--moss-font-line-body);
+}
+
+.cl-conv-file[data-small] {
+  max-width: none;
+  zoom: 0.55;
+}
+
+/* It stands in a list of files; its own points are still a first list's. */
+.cl-conv-file[data-small] ul {
+  list-style: disc;
+}
+
+/* As wide as its longest line, at most as wide as the words around it: a longer line scrolls inside. */
 .cl-conv-code {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
   margin: 0 0 10px;
   overflow: hidden;
   border: 1px solid var(--moss-color-hairline-raised);
@@ -802,6 +845,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
   padding: 3px 6px 3px 12px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
@@ -1721,6 +1765,14 @@
   height: 16px;
 }
 
+/* A connector's own picture in the drawing's place. */
+.cl-conv-tools__connector {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
 /* A theme can add the hint and result to a run. */
 .cl-conv-tools__detail,
 .cl-conv-tools__meta {
@@ -1992,6 +2044,13 @@ button.cl-conv-diff:hover {
 .cl-conv-approval__facts > [data-slot="risk"] {
   flex: 1 1 0;
   min-width: 0;
+}
+
+/* Its environment can't be reached: said in the card, over the answers. */
+.cl-conv-approval__away {
+  margin: 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
 }
 
 .cl-conv-approval__buttons {

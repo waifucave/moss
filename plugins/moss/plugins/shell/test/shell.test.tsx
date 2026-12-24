@@ -11,6 +11,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { OverGround } from "@waifucave/moss-plugin-sdk/window-over";
 import { AgentStatus, AgentTab } from "../client/Tabs";
 import { LISTING } from "../client/data";
 import { WindowShell } from "../client/WindowShell";
@@ -101,6 +102,7 @@ const COMPONENTS: Record<string, EntryComponent> = {
     </>
   ),
   Settings: stub("main:settings"),
+  Editing: () => <iframe data-moss-mount="m-term" title="an editor on a page" />,
   Browser: stub("panel:browser"),
   // A browser view that tells the shell's page host which pages the session's browser holds (a bot opened two).
   BrowserPages: ({ props }) => {
@@ -822,6 +824,21 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(stubText("panel:sheets")).toContain('"session":"code-1"');
   });
 
+  test("the engine is told which plugins' panels the window shows: the list once the person has opened it, then the panel they open; nothing before", async () => {
+    const told: unknown[] = [];
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("sheets", "sheets", "Sheets"), added("docs", "docs", "Documents")], SESSIONS, undefined, {}, { "plugin.shown": (p) => { told.push(p); return { ok: true }; } });
+    expect(told).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle(20));
+    expect(told).toEqual([{ open: [], listed: ["docs", "sheets"] }]);
+    fireEvent.click(document.querySelector('[data-panel-option="docs#docs"]')!);
+    await act(() => settle(20));
+    expect(told.slice(1)).toEqual([{ opened: "docs" }, { open: ["docs"], listed: ["docs", "sheets"] }]);
+    // A stock panel is no plugin's of the list.
+    await openOption("terminal");
+    expect(told).toHaveLength(3);
+  });
+
   test("the shell's report carries what the log says about the panels: a press taken, and the shell's own rule closing a panel whose filler is missing", async () => {
     const reports: { state: { panels: { open: string[] } }; trail?: { n: number; kind?: string; why?: string; press?: { id: string; to: string } } }[] = [];
     const report = (r: (typeof reports)[number]) => { reports.push(r); };
@@ -1034,6 +1051,17 @@ describe("the shell", () => {
     expect(route()).toContain('"route":"plugins"');
   });
 
+  test("a page that edits a file asks before another one takes its place", async () => {
+    await mount({ route: { route: "library", params: { title: "Library" } } }, [{ pluginId: "moss/panel", id: "library", spot: "main", key: "library", component: "Editing", source: "bundled" } as UiEntry]);
+    await hold(true);
+    fireEvent.click(screen.getByRole("button", { name: "go plugins" }));
+    expect(screen.getByRole("alertdialog").textContent).toContain("Leave this tab? Library has changes that aren't saved.");
+    expect(document.querySelector('iframe[title="an editor on a page"]')).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Leave anyway" }));
+    await act(() => settle(20));
+    expect(document.querySelector('iframe[title="an editor on a page"]')).toBeNull();
+  });
+
   test("closing the shown tab from the sidebar with a held panel asks; Keep open keeps it, Close anyway closes it", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] });
     await hold(true);
@@ -1178,6 +1206,113 @@ describe("the shell", () => {
     expect(screen.getByRole("status").textContent).toBe("");
   });
 
+  describe("what waits in a conversation under Settings or another window over this one", () => {
+    const line = () => document.querySelector<HTMLElement>("[data-over-waits]");
+    const field = () => document.querySelector<HTMLInputElement>('[aria-label="typed"]');
+    const layer = () => document.querySelector<HTMLElement>(".cl-window__dialog");
+    const asks = (id: string, n: number): SessionView => ({ ...SESSIONS.find((x) => x.id === id)!, needsYou: { cards: 0, questions: n } });
+    const settle20 = () => act(() => settle(20));
+    let tell: (v: SessionView) => void = () => undefined;
+    const open = async (start: ShellStart, extra: UiEntry[] = []) => {
+      const Typed: EntryComponent = () => <div role="dialog" aria-modal="true"><input aria-label="typed" /></div>;
+      COMPONENTS.TypedStub = Typed;
+      return mount(start, [entry("typed", "main", "TypedStub", { id: "settings", key: "settings", enabledAt: 9, source: "installed" }), ...extra], SESSIONS, (l) => { tell = l; });
+    };
+    const go = async (name: string) => { fireEvent.click(screen.getByRole("button", { name, hidden: true })); await settle20(); };
+
+    test("a session's question is said by one line that names it; a press leads there, and Settings is back with what was typed once it is answered", async () => {
+      await open({ route: { route: "agent", params: { session: "code-1" } } });
+      await go("go settings");
+      expect(line()).toBeNull();
+      const typed = field()!;
+      fireEvent.change(typed, { target: { value: "half a wo" } });
+      await act(async () => tell(asks("code-0", 1)));
+      await settle20();
+      expect(line()!.textContent).toBe("Olderneeds youShow");
+      fireEvent.click(line()!);
+      await settle20();
+      expect(layer()!.hidden).toBe(true);
+      expect(line()).toBeNull();
+      expect(stubText("conversation")).toContain('"session":"code-0"');
+      // Escape is the conversation's now.
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      await settle20();
+      expect(field()).toBe(typed);
+      await act(async () => tell(asks("code-0", 0)));
+      await settle20();
+      expect([layer()!.hidden, field() === typed, field()!.value]).toEqual([false, true, "half a wo"]);
+      expect(stubText("conversation")).toContain('"session":"code-1"');
+    });
+
+    test("a request of the session under Settings is said too; a change the person made themselves and a card of no session aren't", async () => {
+      const { approvals } = await open({ route: { route: "agent", params: { session: "code-1" } } });
+      await go("go settings");
+      act(() => approvals.set([card("c-own", { subject: "device-add" }), card("c-plugin")]));
+      await settle20();
+      expect(line()).toBeNull();
+      act(() => approvals.set([card("c-tool", { kind: "tool", session: "code-1" }), card("c-two", { kind: "tool", session: "code-0" })]));
+      await settle20();
+      expect(line()!.textContent).toContain("and 1 more need you");
+      fireEvent.click(line()!);
+      await settle20();
+      expect(layer()!.hidden).toBe(true);
+      act(() => approvals.set([]));
+      await settle20();
+      expect(layer()!.hidden).toBe(false);
+    });
+
+    test("Settings asked for before the answer comes back as it was, over the session looked at", async () => {
+      await open({ route: { route: "agent", params: { session: "code-1" } } });
+      await go("go settings");
+      const typed = field()!;
+      await act(async () => tell(asks("code-0", 1)));
+      await settle20();
+      fireEvent.click(line()!);
+      await settle20();
+      await go("go settings");
+      expect([layer()!.hidden, field() === typed]).toEqual([false, true]);
+      expect(stubText("conversation")).toContain('"session":"code-0"');
+    });
+
+    test("gone on to another session with nothing typed, Settings is let go; with something typed it is kept for the next time", async () => {
+      await open({ route: { route: "agent", params: { session: "code-1" } } });
+      await go("go settings");
+      await act(async () => tell(asks("code-0", 1)));
+      await settle20();
+      fireEvent.click(line()!);
+      await settle20();
+      await go("go code");
+      expect(layer()).toBeNull();
+      await go("go settings");
+      const typed = field()!;
+      typed.setAttribute("data-unsaved", "");
+      fireEvent.click(line()!);
+      await settle20();
+      await go("go code");
+      expect([layer()!.hidden, field() === typed]).toEqual([true, true]);
+      await go("go settings");
+      expect([layer()!.hidden, field() === typed]).toEqual([false, true]);
+    });
+
+    test("a page's own window (a new project) stands aside the same way and keeps its fields", async () => {
+      COMPONENTS.ProjectsStub = () => { const here = document.querySelector(".cl-window"); return here === null ? null : createPortal(<OverGround onAside={() => undefined}><input aria-label="goal" /></OverGround>, here); };
+      await open({ route: { route: "projects", params: {} } }, [entry("pages", "main", "ProjectsStub", { id: "projects", key: "projects" })]);
+      const goal = document.querySelector<HTMLInputElement>('[aria-label="goal"]')!;
+      const ground = document.querySelector<HTMLElement>(".cl-over-ground")!;
+      fireEvent.change(goal, { target: { value: "Ship it" } });
+      await act(async () => tell(asks("code-0", 1)));
+      await settle20();
+      fireEvent.click(line()!);
+      await settle20();
+      expect(ground.hidden).toBe(true);
+      expect(stubText("conversation")).toContain('"session":"code-0"');
+      await act(async () => tell(asks("code-0", 0)));
+      await settle20();
+      expect([ground.hidden, document.querySelector('[aria-label="goal"]') === goal, goal.value]).toEqual([false, true, "Ship it"]);
+      expect(document.querySelector("[data-stub=conversation]")).toBeNull();
+    });
+  });
+
   test("Settings opened from the start page stays open when a card comes: no jump to the start page", async () => {
     const { approvals } = await mount({ route: { route: "settings", params: {} } });
     await act(() => settle());
@@ -1241,6 +1376,26 @@ describe("the shell", () => {
     expect(document.querySelector(".cl-tasks-one")).toBeNull();
     expect(inRow()).toBe("bin");
     expect(screen.getByRole("button", { name: "unfolded 1" })).toBeTruthy();
+  });
+
+  test("what the session made has a tab of its own: the panel's page says how many files, and the library's page shows them for this session; without the library there is none", async () => {
+    const route = { route: { route: "agent", params: { session: "code-1" } } };
+    COMPONENTS.MadeStub = ({ props }) => <div data-stub="made">{JSON.stringify(props)}</div>;
+    const { core } = await mount(route, [entry("library", "main", "MadeStub", { id: "library", key: "library" })], SESSIONS, undefined, {}, { "library.list": () => ({ items: Array.from({ length: 8 }, (_, n) => ({ id: `o.code-1.${n}` })), more: false, asking: false }) });
+    const asked = () => core.calls.filter((c) => c.method === "library.list").map((c) => c.params);
+    expect(asked()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle());
+    const row = document.querySelector<HTMLElement>('[data-panel-option="outputs"]')!;
+    expect([row.textContent, asked()]).toEqual(["Outputs8", [{ session: "code-1", limit: 100 }]]);
+    fireEvent.click(row);
+    await act(() => settle());
+    expect(JSON.parse(document.querySelector("[data-stub=made]")!.textContent!)).toMatchObject({ session: "code-1" });
+    cleanup();
+    await mount(route);
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle());
+    expect(document.querySelector('[data-panel-option="outputs"]')).toBeNull();
   });
 
   test("a card in a session this window doesn't show holds nothing", async () => {
@@ -1841,54 +1996,135 @@ test("the first project offers installed agents and starts only with a picked fo
   expect(starts).toEqual(["new"]);
 });
 
-test("the project tab shows live member work and opens the member's conversation and back", async () => {
-  const project = { id: "store", name: "Store" };
-  const lead = s("store", { kind: "coding", title: "Store", project });
-  const ui = s("ui", { kind: "coding", title: "Design", project, status: "prompting" });
-  const listeners: ((s: SessionView) => void)[] = [];
-  await mount({ route: { route: "agent", params: { session: lead.id } } }, [], [lead, ui, ...SESSIONS], (l) => listeners.push(l), {}, {}, {
-    history: async () => ({ events: [{ type: "session_message", text: "Check layout" }], hasMore: false }),
+const STORE = { id: "store", name: "Store" };
+const projectView = (more: object = {}) => ({ id: "store", name: "Storefront", icon: "leaf", colour: "teal", computer: "Studio", root: "home/Studio/store", backend: "moss-code", createdAt: 1, updatedAt: 1, ...more });
+
+test("a project's main conversation: its mark and name on the tab, its menu and tools in the bar, its sessions and context beside it", async () => {
+  const lead = s("store", { kind: "coding", title: "Store", project: STORE, needsYou: { cards: 1, questions: 0 } });
+  const ui = s("ui", { kind: "coding", title: "Design", project: STORE, status: "prompting" });
+  const { core } = await mount({ route: { route: "agent", params: { session: lead.id } } }, [entry("moss/panel", "panel", "Column", { key: "members", when: { session: "coding" } }), entry("moss/panel", "panel", "Column", { key: "project", when: { session: "coding" } })], [lead, ui, ...SESSIONS], undefined, {}, {
+    "projects.list": () => ({ projects: [projectView()] }), "projects.edit": () => ({ ok: true }), "projects.get": () => ({ project: projectView(), sessions: [ui], suggestions: [] }),
   });
-  const members = screen.getByRole("navigation", { name: "Project members" });
-  expect(members.textContent).toContain("DesignWorkingCheck layout");
-  expect(members.querySelectorAll("button")).toHaveLength(1);
-  await act(async () => { for (const l of listeners) l({ ...ui, status: "idle" }); await settle(); });
-  expect(members.textContent).toContain("Done");
-  fireEvent.click(members.querySelector("button")!);
+  const tab = document.querySelector('[data-tab="store"]')!;
+  expect(tab.querySelector("[data-project-mark]")!.getAttribute("data-project-mark")).toBe("teal");
+  expect(tab.querySelector(".cl-tab__dot")!.getAttribute("data-status")).toBe("needs-you");
+  expect(document.querySelector(".cl-window")!.getAttribute("data-split")).toBe("conversation");
+  expect([...document.querySelectorAll('[data-panel-tab] [role="tab"]')].map((t) => t.closest("[data-panel-tab]")!.getAttribute("data-panel-tab"))).toEqual(["members", "project"]);
+  expect(document.querySelector('[data-panel-tab="members"] [role="tab"]')!.getAttribute("aria-selected")).toBe("true");
+  expect(document.querySelector(".cl-project")).toBeNull();
+  const pick = (name: string) => { fireEvent.click(screen.getByRole("button", { name: "More for Storefront" })); fireEvent.click(screen.getByRole("menuitem", { name })); };
+  pick("Pin project");
   await act(() => settle(20));
-  expect(stubText("sidebar")).toContain('"session":"ui"');
-  fireEvent.click(screen.getByRole("button", { name: "Back to Store" }));
+  expect(core.calls.filter((c) => c.method === "projects.edit").map((c) => c.params)).toEqual([{ id: "store", patch: { pinned: true } }]);
+  expect(stubText("composer")).toContain('"lead":true');
+  fireEvent.click(screen.getByRole("button", { name: "Project settings" }));
+  await act(() => settle(20));
+  expect(stubText("sidebar")).toContain('"route":"projects","params":{"edit":"store"}');
+});
+
+test("a session of a project leads back to its main conversation", async () => {
+  const lead = s("store", { kind: "coding", title: "Store", project: STORE });
+  await mount({ route: { route: "agent", params: { session: "ui" } } }, [], [lead, s("ui", { kind: "coding", title: "Design", project: STORE }), ...SESSIONS], undefined, {}, { "projects.list": () => ({ projects: [projectView()] }) });
+  fireEvent.click(screen.getByRole("button", { name: "Back to Storefront" }));
   await act(() => settle(20));
   expect(stubText("sidebar")).toContain('"session":"store"');
 });
 
-test("failed, stopped and blocked members remain openable and finishing keeps sessions", async () => {
-  const project = { id: "store", name: "Store" };
-  const sessions = [
-    s("store", { kind: "coding", title: "Store", project }),
-    s("design", { kind: "coding", title: "Design", project, failure: "crashed" }),
-    s("api", { kind: "coding", title: "API", project, status: "stopped" }),
-    s("schema", { kind: "coding", title: "Schema", project, status: "prompting", needsYou: { cards: 1, questions: 0 } }),
-  ];
-  const { core } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], sessions, undefined, {}, {
-    "agent.finishProject": () => ({ ok: true }),
+test("Tell every session sends the person's words once to all of them, closes when each got them, and names the one that didn't", async () => {
+  const answers: object[] = [{ refused: { about: "environment", why: "Studio can't be reached now." } }, { told: 1, missed: [{ session: "ui", title: "Design", environment: "Laptop", why: "off" }] }, { told: 2, missed: [] }];
+  const { core } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE })], undefined, {}, {
+    "projects.tell": () => answers.shift(), "projects.list": () => ({ projects: [projectView()] }),
   });
-  const nav = screen.getByRole("navigation", { name: "Project members" });
-  expect(nav.textContent).toContain("DesignCrashed");
-  expect(nav.textContent).toContain("APIStopped");
-  const row = screen.getByRole("button", { name: /Schema Approval needed/ });
-  fireEvent.click(row);
+  const open = () => fireEvent.click(screen.getByRole("button", { name: "Tell every session" }));
+  const write = (text: string) => fireEvent.change(screen.getByRole("textbox", { name: "Message to every session of Storefront" }), { target: { value: text } });
+  const press = async (name: RegExp) => { fireEvent.click(screen.getByRole("button", { name })); await act(() => settle(20)); };
+  open();
+  expect(screen.getByRole("dialog", { name: "Tell every session" }).closest(".cl-over-ground")!.parentElement!.className).toContain("cl-window");
+  expect((screen.getByRole("button", { name: /^Send/ }) as HTMLButtonElement).disabled).toBe(true);
+  write("Use metres.");
+  await press(/^Send/);
+  expect(screen.getByRole("alert").textContent).toBe("Studio can't be reached now.");
+  await press(/^Send/);
+  expect(document.querySelector(".cl-tell__sum")!.textContent).toBe("1 session got it. This one may not have:");
+  expect(document.querySelector(".cl-tell__missed")!.textContent).toBe("DesignLaptop is off");
+  await press(/^Done/);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  open();
+  write("And grams.");
+  await press(/^Send/);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const sent = core.calls.filter((c) => c.method === "projects.tell").map((c) => c.params as { id: string; text: string; clientMessageId: string });
+  expect(sent.map((p) => [p.id, p.text])).toEqual([["store", "Use metres."], ["store", "Use metres."], ["store", "And grams."]]);
+  // The same words after a slip are the same message.
+  expect(sent[0]!.clientMessageId).toBe(sent[1]!.clientMessageId);
+  expect(sent[2]!.clientMessageId).not.toBe(sent[0]!.clientMessageId);
+});
+
+test("Tell every session isn't drawn over a request that waits in the conversation", async () => {
+  await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE, needsYou: { cards: 1, questions: 0 } })], undefined, {}, { "projects.list": () => ({ projects: [projectView()] }) });
+  fireEvent.click(screen.getByRole("button", { name: "Tell every session" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a session of a project can be taken out of it from the bar", async () => {
+  const { core } = await mount({ route: { route: "agent", params: { session: "ui" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE }), s("ui", { kind: "coding", title: "Design", project: STORE })], undefined, {}, {
+    "projects.list": () => ({ projects: [projectView()] }), "projects.moveSession": () => ({ refused: { about: "environment", why: "Laptop can't be reached now." } }),
+  });
+  fireEvent.click(screen.getByRole("button", { name: "More for Design" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Take out of the project" }));
   await act(() => settle(20));
-  expect(stubText("sidebar")).toContain('"session":"schema"');
-  fireEvent.click(screen.getByRole("button", { name: "Back to Store" }));
+  expect(core.calls.filter((c) => c.method === "projects.moveSession").map((c) => c.params)).toEqual([{ session: "ui", project: null }]);
+  expect(document.body.textContent).toContain("Laptop can't be reached now.");
+});
+
+test("a project's menu moves it to an environment that can be reached, from the one it runs on alone", async () => {
+  const at = (name: string, more: object = {}) => ({ name, device: name.toLowerCase(), state: "online", level: "automatic", link: "up", ...more });
+  const all = [at("Studio", { link: "self" }), at("Laptop"), at("Attic", { state: "offline" }), at("Phone", { kind: "phone" })];
+  const { core, api } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE })], undefined, {}, {
+    "projects.list": () => ({ projects: [projectView()] }), "session.move": () => ({ ok: true }), "session.moveStatus": () => ({ state: "packing", computer: "Laptop", asking: false }),
+  });
+  Object.assign(api, { computers: { list: async () => all, watch: () => () => undefined } });
+  fireEvent.click(screen.getByRole("button", { name: "More for Storefront" }));
   await act(() => settle(20));
-  const finish = () => fireEvent.click(screen.getByRole("button", { name: "Finish project" }));
-  finish();
-  expect(screen.getByText(/Members continue independently/)).toBeDefined();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Move to" }));
+  expect(screen.queryByRole("menuitem", { name: "Attic" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Phone" })).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Laptop" }));
+  await act(() => settle(20));
+  expect(core.calls.filter((c) => c.method === "session.move").map((c) => c.params)).toEqual([{ id: "store", computer: "Laptop", ask: false }]);
+  expect(screen.getByRole("dialog", { name: "Move Storefront to Laptop" })).toBeDefined();
+});
+
+test("finishing a project asks first, once, and keeps every session", async () => {
+  const { core } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE })], undefined, {}, {
+    "agent.finishProject": () => ({ ok: true }), "projects.list": () => ({ projects: [projectView()] }),
+  });
+  const choose = () => { fireEvent.click(screen.getByRole("button", { name: "More for Storefront" })); fireEvent.click(screen.getByRole("menuitem", { name: "Finish project" })); };
+  choose();
+  expect(screen.getByText(/Every session stays/)).toBeDefined();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(core.calls.some((c) => c.method === "agent.finishProject")).toBe(false);
-  finish();
-  finish();
+  choose();
+  const finish = screen.getByRole("button", { name: "Finish project" });
+  fireEvent.click(finish);
+  fireEvent.click(finish);
   await act(() => settle(20));
   expect(core.calls.filter((c) => c.method === "agent.finishProject")).toEqual([{ method: "agent.finishProject", params: { session: "store" } }]);
+});
+
+test("a new project's welcome says it is looking, then what could come first; a press puts it in the composer and sends nothing", async () => {
+  let got: object = { suggestions: [], looking: true };
+  const { ProjectOpening, useOpening } = await import("../client/ProjectHeader");
+  const Welcome = () => { const opened = useOpening("store"); return opened === undefined ? null : <ProjectOpening opened={opened} onTake={(t) => taken.push(t)} />; };
+  const taken: string[] = [], core = fakeCore({ "projects.get": () => ({ project: projectView({ createdAt: new Date(2026, 5, 1, 10, 20).getTime() }), sessions: [], ...got }) });
+  render(<TestLayer runtime={runtimeWith({ core: () => core })}><Welcome /></TestLayer>);
+  await act(() => settle(20));
+  expect(document.querySelector(".cl-opening__day")!.textContent).toContain("Jun 1 at 10:20 AM");
+  expect(screen.getByText(/^Welcome to Storefront/)).toBeDefined();
+  expect(screen.getByRole("status").textContent).toContain("Suggestions follow");
+  got = { suggestions: [{ title: "Read the code", text: "Have a session read the code." }] };
+  await act(async () => { core.emit("projects_changed", { type: "projects_changed" }); await settle(20); });
+  expect(screen.queryByRole("status")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Read the code/ }));
+  expect(taken).toEqual(["Have a session read the code."]);
 });

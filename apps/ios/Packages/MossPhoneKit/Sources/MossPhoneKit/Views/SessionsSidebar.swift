@@ -172,7 +172,8 @@ struct SessionsSidebar: View {
         let rows = order.ordered(matching, waiting: waiting, newestFirst: newestFirst)
         let projects = archived ? [] : CodingProject.groups(rows)
         let ordinary = rows.filter { $0.codingProject == nil }
-        let visible = order == .project ? groups(ordinary.filter { $0.pinned != true }) : []
+        let chats = order == .project ? ordinary.filter { $0.chat && $0.pinned != true } : []
+        let visible = order == .project ? groups(ordinary.filter { $0.pinned != true && !$0.chat }) : []
         let counts = Dictionary(grouping: visible, by: \.project)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -215,9 +216,19 @@ struct SessionsSidebar: View {
                             ForEach(group.rows) { row in sessionButton(row, waiting: waiting.contains(row.id)) }
                         }
                     }
+                    if !chats.isEmpty {
+                        HStack {
+                            Text("Chats").font(.headline).accessibilityAddTraits(.isHeader)
+                            Spacer(minLength: 0)
+                            Button { onProject(chats[0]) } label: {
+                                MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle).frame(width: 44, height: 44).contentShape(.rect)
+                            }.buttonStyle(.plain).accessibilityLabel("New chat")
+                        }.padding(.leading, 24).padding(.trailing, 17)
+                        ForEach(chats) { row in sessionButton(row, waiting: waiting.contains(row.id)) }
+                    }
                     if !visible.isEmpty {
                         Text("Folders").font(.headline).accessibilityAddTraits(.isHeader)
-                            .padding(.leading, 24).padding(.bottom, 14)
+                            .padding(.leading, 24).padding(.bottom, 14).padding(.top, chats.isEmpty ? 0 : 14)
                     }
                     ForEach(visible) { group in
                         project(group, duplicate: (counts[group.project]?.count ?? 0) > 1)
@@ -249,7 +260,7 @@ struct SessionsSidebar: View {
             } else { onPick(row) }
         } label: {
             HStack {
-                SessionListRow(session: row, waiting: waiting, grouped: order == .project && row.pinned != true)
+                SessionListRow(session: row, waiting: waiting, grouped: order == .project && row.pinned != true && !row.chat)
                 if archived { Label("Restore", moss: .restore).font(.callout) }
                 else if row.pinned == true { MossGlyph(.pin, size: 16).foregroundStyle(Theme.subtle).accessibilityLabel("Pinned") }
             }

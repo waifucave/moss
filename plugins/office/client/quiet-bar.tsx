@@ -73,10 +73,11 @@ export function QuietBar({ app, view, act, canvas, appearance, children }: { app
         dirty={view.dirty}
         ready={view.editor === "ready" && view.busy === undefined}
         state={state}
-        {...(view.target?.kind === "path" ? { rename: (name: string) => act.rename(name) } : {})}
+        // The page of a file of the person's own keeps its place itself and would go on under the old name.
+        {...(view.target?.kind === "path" && view.aside !== true ? { rename: (name: string) => act.rename(name) } : {})}
         menu={[
           [
-            { id: "open", label: "Open…", run: () => act.open() },
+            ...(view.aside === true ? [] : [{ id: "open", label: "Open…", run: () => act.open() }]),
             { id: "save", label: "Save", run: () => act.save(), keys: shortcut("S"), data: { "data-office-save": "" } },
             { id: "copy", label: "Save as…", run: () => act.saveAs() },
           ],

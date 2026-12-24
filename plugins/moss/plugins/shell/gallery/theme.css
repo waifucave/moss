@@ -170,8 +170,8 @@
   --moss-plugin-moss-bar-height: 45px; /* The title bar's height, its rule included. */
   --moss-plugin-moss-scrim: #00000033; /* The layer behind a dialog (request: color.scrim). */
   --moss-plugin-moss-line-code: 1.4; /* Code and tool output's line height (request: font.line.code). */
-  --moss-plugin-moss-diff-added-soft: #1A7F371A; /* An added line's tint (request: color.diff.added.soft). */
-  --moss-plugin-moss-diff-removed-soft: #C2364F17; /* A removed line's tint (request: color.diff.removed.soft). */
+  --moss-plugin-moss-diff-added-soft: #1A7F3729; /* An added line's tint (request: color.diff.added.soft). */
+  --moss-plugin-moss-diff-removed-soft: #C2364F24; /* A removed line's tint (request: color.diff.removed.soft). */
   --moss-plugin-moss-branch: #6F52C4; /* A session's branch badge. */
   --moss-plugin-moss-unread: #8A8A8A; /* The unread dot: a neutral grey, apart from running's accent. */
   --moss-plugin-moss-mark: #161A33; /* MOSS's mark: Night on light (docs/moss-brand.md), Paper on dark. */
@@ -263,8 +263,8 @@
   --moss-plugin-moss-sidebar-solid: #262626;
   --moss-plugin-moss-bar-tint: #191919D9;
   --moss-plugin-moss-scrim: #00000080;
-  --moss-plugin-moss-diff-added-soft: #8CC28324;
-  --moss-plugin-moss-diff-removed-soft: #DA6F8024;
+  --moss-plugin-moss-diff-added-soft: #56BA4429;
+  --moss-plugin-moss-diff-removed-soft: #EC445629;
   --moss-plugin-moss-branch: #B19EDE;
   --moss-plugin-moss-unread: #848484;
   --moss-plugin-moss-mark: #F6F4EE;

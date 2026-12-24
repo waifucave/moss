@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { lasted } from "../client/Elapsed";
 import { SessionColumn, SessionTasks } from "../client/entry";
-import { GATHER, SERVER_WAIT } from "../client/tasks";
+import { CONNECTOR_WAIT, GATHER, SERVER_WAIT } from "../client/tasks";
 
 afterEach(cleanup);
 
@@ -120,6 +120,20 @@ describe("the session column", () => {
     expect(of("session.createPr")).toEqual([{ id: "code-1" }, { id: "code-1", draft: true }]);
   });
 
+  test("a pull request the agent made elsewhere names the agent; taken off, the list is read again", async () => {
+    let linked = true;
+    const url = "https://github.com/acme/site/pull/13";
+    const { of } = mount(column, SESSIONS, {
+      "session.changes": () => ({ label: "fix", added: 1, removed: 0, files: 1, prs: linked ? [{ number: 13, repo: "acme/site", title: "Names", url, state: "open", linked: true }] : [] }),
+      "session.unlinkPr": () => { linked = false; return { ok: true }; },
+    });
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "Linked by Codex: Names" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Take off this list" }));
+    await act(() => settle());
+    expect([of("session.unlinkPr"), screen.queryByText("Names")]).toEqual([[{ id: "code-1", url }], null]);
+  });
+
   test("where none can be made there is no button, and a folder with no git draws no changes", async () => {
     mount(column, SESSIONS, { "session.changes": () => ({ label: "main", added: 0, removed: 0, files: 0, prs: [], canCreatePr: false }) });
     await act(() => settle());
@@ -178,10 +192,85 @@ describe("the session column", () => {
     } finally { SERVER_WAIT.everyMs = wait; }
   });
 
+  test("a connector's long work stands among the tasks with its own words, read again while it runs, and can be stopped", async () => {
+    const wait = CONNECTOR_WAIT.ms;
+    CONNECTOR_WAIT.ms = 10;
+    try {
+      let note = "1 of 3";
+      const { of } = mount(() => <SessionTasks props={{ session: "code-1" }} />, SESSIONS, {
+        "session.tasks": () => ({ tasks: [{ id: "connector-1", kind: "command", connector: true, title: "Video studio", state: "running", startedAt: Date.now(), failed: 0, canStop: true, note }], running: 1, finished: 0 }), "session.stopTask": () => ({ stopped: 1 }),
+      });
+      await act(() => settle());
+      expect(screen.getByText("1 of 3")).toBeTruthy();
+      note = "2 of 3";
+      await act(async () => { await Bun.sleep(40); await settle(); });
+      expect(screen.getByText("2 of 3")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /Stop.*Video studio/ }));
+      await act(() => settle());
+      expect(of("session.stopTask")).toEqual([{ id: "code-1", task: "connector-1" }]);
+    } finally { CONNECTOR_WAIT.ms = wait; }
+  });
+
+  test("a bot's panel shows what a connector does for it now, with its stop, and nothing of the bot's own commands", async () => {
+    const at = Date.now();
+    const { of } = mount(() => <SessionColumn props={{ session: "s_alpha", sessionKind: "bot" }} />, SESSIONS, {
+      "session.tasks": () => ({ tasks: [
+        { id: "connector-1", kind: "command", connector: true, title: "Video studio", state: "running", startedAt: at, failed: 0, canStop: true, note: "1 of 3" },
+        { id: "connector-2", kind: "command", connector: true, title: "An older one", state: "done", startedAt: at, endedAt: at, failed: 0, canStop: false },
+        { id: "sh", kind: "command", title: "sleep 100", state: "running", startedAt: at, failed: 0, canStop: true },
+      ], running: 2, finished: 1 }), "session.stopTask": () => ({ stopped: 1 }),
+    });
+    await act(() => settle());
+    expect(screen.getByText("Video studio")).toBeTruthy();
+    expect(screen.getByText("1 of 3")).toBeTruthy();
+    expect([screen.queryByText("sleep 100"), screen.queryByText("An older one")]).toEqual([null, null]);
+    fireEvent.click(screen.getByRole("button", { name: /Stop.*Video studio/ }));
+    await act(() => settle());
+    expect(of("session.stopTask")).toEqual([{ id: "s_alpha", task: "connector-1" }]);
+  });
+
+  test("a connector that waits for a sign-in has its own Sign in; the press asks the engine and says where to go on, and it goes once signed in", async () => {
+    let waits = true;
+    const items = () => [{ plugin: "acme/i", name: "Issues", needSignIn: waits, ...(waits ? { canSignIn: true } : {}) }, { plugin: "acme/w", name: "Weather", needSignIn: false }];
+    const { core, of, routes } = mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />, SESSIONS, {
+      "session.connectors": () => ({ total: 2, needSignIn: waits ? 1 : 0, items: items() }), "session.connectorSignIn": () => ({ ok: true }),
+    });
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to Issues" }));
+    await act(() => settle());
+    expect(of("session.connectorSignIn")).toEqual([{ id: "code-1", plugin: "acme/i" }]);
+    expect(routes).toEqual([]);
+    expect(screen.getByText("Finish signing in in your browser.")).toBeTruthy();
+    waits = false;
+    await act(async () => { core.emit("moss.settings.invalidate", {}); await settle(); });
+    expect(screen.queryByRole("button", { name: "Sign in to Issues" })).toBeNull();
+    expect(screen.queryByText("Finish signing in in your browser.")).toBeNull();
+  });
+
+  /** The pictures asked for from now on: this world serves none, so each has failed already when it is looked for. */
+  const picturesTried = () => {
+    const tried: string[] = [], set = HTMLImageElement.prototype.setAttribute;
+    HTMLImageElement.prototype.setAttribute = function (name: string, value: string) { if (name === "src" && !tried.includes(value)) tried.push(value); set.call(this, name, value); };
+    return { tried, stop: () => { HTMLImageElement.prototype.setAttribute = set; } };
+  };
+
+  test("a connector with a picture of its own shows it, its letter when it doesn't load", async () => {
+    const { tried, stop } = picturesTried();
+    mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />, SESSIONS, {
+      "session.connectors": () => ({ total: 2, needSignIn: 0, items: [{ plugin: "mcp-notes", name: "Notes", needSignIn: false, icon: true }, { plugin: "mcp-plain", name: "Plain", needSignIn: false }] }),
+    });
+    await act(() => settle());
+    stop();
+    const img = document.querySelector("img.cl-session__tile");
+    if (img !== null) fireEvent.error(img);
+    expect(tried).toEqual(["/_icon/mcp-notes"]);
+    expect([...document.querySelectorAll(".cl-session__connector .cl-session__tile")].map((t) => t.textContent)).toEqual(["N", "P"]);
+  });
+
   test("connectors lead to their plugin's page, the rest behind one press; outputs open, all of them behind one press, and one that is gone says so", async () => {
     const { routes, of } = mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />);
     await act(() => settle());
-    const [few, more] = screen.getAllByRole("button", { name: "Show 1 more" });
+    const [few, more] = screen.getAllByRole("button", { name: "Show more" });
     fireEvent.click(few!);
     fireEvent.click(screen.getByRole("button", { name: /Weather/ }));
     expect(routes).toEqual([{ route: "plugins", params: { id: "acme/w" } }]);
@@ -253,7 +342,7 @@ describe("the session column", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Lint/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Dev server/ }));
     const tasks = within(document.querySelector<HTMLElement>(".cl-session__section:last-child")!);
-    fireEvent.click(tasks.getByRole("button", { name: "Show 1 more" }));
+    fireEvent.click(tasks.getByRole("button", { name: "Show more" }));
     fireEvent.click(tasks.getByRole("button", { name: "1 finished 1 failed" }));
     expect([opened, panels]).toEqual([["sub-1"], ["tasks", "tasks", "tasks"]]);
   });

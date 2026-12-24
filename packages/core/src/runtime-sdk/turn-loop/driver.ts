@@ -64,16 +64,21 @@ import { clearQueuedInput, hostInputFoldedCount } from "../fold";
 import { createHostPromptQueue, type HostPromptQueue } from "../prompt-queue";
 import { rowForTag, testProviderNameFor, toolsRefusedFor } from "../provider-selection";
 import { modelProviderKey } from "../model-plugins";
-import { mossSessions } from "../sessions";
+import { sessionKept } from "../session-kept";
+import { MEMORY_GONE } from "../../agents/heard";
+import { earlyReason, RuntimeNeverUp } from "../../projector/errors";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote } from "./plugin-mcp";
 import { botModelNames } from "./model-tool-names";
 import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-settings";
+import { SUGGEST_NAME } from "../../registry/suggest";
+import { RESOURCES_NAME } from "./mcp-resources";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
 import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "./input";
+import { besideMessage } from "../../bots/basic-replies";
 import { botPageCalls, type PageCallDoors } from "./page-calls";
 import { embeddedSessionOptions, fillProvider } from "./embedded-session";
 import { mergedHooks } from "./hook-merge";
@@ -104,12 +109,12 @@ import { blocking, count, during, point } from "../../loop-watch";
 /** The runtime's built-in tools a bot's session is offered (spec §6.7). The runtime's own `SendMessage`, `ListAgents`,
  *  `TaskStop` and `Agent` are not: the core's take those names. Nor are `Skill` and `ToolSearch` (retired for
  *  `Glossary`), `NotebookEdit`, the task list, worktrees and plan mode (the coding agents'), `TaskOutput` (Read reads the output), or the web tools (the
- *  web plugin's). A tool a bot had before is answered with what to use instead (`gone-tools.ts`). */
+ *  web plugin's), or the two for MCP resources (`McpResources` finds what our servers have). A tool a bot had before is answered with what to use instead (`gone-tools.ts`). */
 export const BOT_BUILTIN_TOOLS: readonly string[] = [
   // On Windows the core serves Bash and PowerShell itself (`fence/win-shell-tools.ts`, the daemon's core tools): the
   // runtime has no Windows sandbox, so its own are left out here and the core's plain names take theirs.
   ...(process.platform === "win32" ? [] : ["Bash"]), "Read", "Write", "Edit", "Glob", "Grep", "AskUserQuestion",
-  "Monitor", "ListMcpResourcesTool", "ReadMcpResourceTool",
+  "Monitor",
 ];
 
 /** What the runtime was given of the plugins' servers: each server's name and each of its tools with how it loads. A tool turned
@@ -125,13 +130,11 @@ export const ON_DEMAND_BUILTINS: readonly { name: string; description: string }[
   { name: "Glob", description: "Find files by name pattern (\"**/*.ts\"), anywhere in the folder tree; the search runs in the environment that holds the files." },
   { name: "Grep", description: "Search file contents with a regular expression, anywhere in the folder tree; the search runs in the environment that holds the files." },
   { name: "Monitor", description: "Watch a command that keeps running (a log, a server, a build) and be told of each line it prints, as it happens." },
-  { name: "ListMcpResourcesTool", description: "List the resources MCP servers offer: files, records and other data to read, apart from their tools." },
-  { name: "ReadMcpResourceTool", description: "Read one resource of an MCP server, by its server and uri (ListMcpResourcesTool lists them)." },
 ];
 
 /** The core tools that start on-demand: what a bot doesn't need in an ordinary chat. Building a plugin, a picture of an app it built, making and changing
- *  bots, and running a tool only another environment has. The rest are loaded: talking to others, asking, settings, routines, environments. */
-export const ON_DEMAND_CORE_TOOLS: ReadonlySet<string> = new Set(["PluginInstall", "PluginStatus", "PluginValidate", "AppScreenshot", "MakeBot", "EditBot", REQUEST_ACCESS_TOOL, RUN_TOOL_NAME]);
+ *  bots, proposing a connector, and running a tool only another environment has. The rest are loaded: talking to others, asking, settings, routines, environments. */
+export const ON_DEMAND_CORE_TOOLS: ReadonlySet<string> = new Set(["PluginInstall", "PluginStatus", "PluginValidate", "AppScreenshot", "MakeBot", "EditBot", SUGGEST_NAME, RESOURCES_NAME, REQUEST_ACCESS_TOOL, RUN_TOOL_NAME]);
 
 /** The fields every hook and tool hook sees of a tool call. */
 interface ToolUseInput { tool_name?: string; tool_input?: unknown; tool_use_id?: string; tool_response?: unknown }
@@ -357,6 +360,9 @@ export interface BotDriverDeps {
   canUseTool(ctx: BotSessionContext, origin: () => TurnOrigin | undefined): CanUseTool;
   /** The device line due before a user's message (`sessions/device-line.ts`); undefined when none is due. */
   deviceLine?(ctx: BotSessionContext, input: TurnInput): string | undefined;
+  /** The session's conversation as MOSS keeps it (`agents/heard.ts`), for a runtime that begins without a record of its own. Undefined: nothing
+   *  was said in it yet. */
+  kept?(ctx: BotSessionContext): string | undefined;
   /** A session's reply-file checks for its `send_file` tool (`sessions/reply-files.ts`); without it the tool is not offered. */
   replyFiles?(ctx: BotSessionContext): ReplyFilesDeps | undefined;
   /** Records the files one `send_file` call showed, in that session's conversation. */
@@ -575,6 +581,8 @@ interface Incarnation {
   projector: Projector;
   pump: Promise<void>;
   closed: boolean;
+  /** It was opened to go on with the session's saved conversation. */
+  resumed: boolean;
   /** The runtime's background tasks (shells, monitors) still running, by task id. */
   tasks: Set<string>;
   /** Tasks that ended, in the runtime's order, not yet handed to the host (`#promptHold`, `ctx.wake`). */
@@ -1032,6 +1040,10 @@ export class BotSessionDriver implements SessionDriver {
   #attachedLost: string | undefined;
   /** The local model's driver: its runtime just opened (the next input is led by what was said before), or its context is nearly full. */
   #smallFresh = false;
+  /** What a runtime begun without a record of the conversation is given ahead of its next input; `told`: the person hears that its own is gone. */
+  #keptOwed: { text: string; told: boolean } | undefined;
+  /** This driver ran the conversation here before: its state was on the disk. */
+  #ranBefore = false;
   #smallFull = false;
 
   constructor(ctx: BotSessionContext, deps: BotDriverDeps) {
@@ -1116,12 +1128,16 @@ export class BotSessionDriver implements SessionDriver {
     try {
       const raw = JSON.parse(readFileSync(this.#statePath, "utf8")) as Partial<DriverState>;
       if (typeof raw.backendSessionId === "string" && /^[0-9a-f-]{36}$/.test(raw.backendSessionId)) {
+        this.#ranBefore = true;
         const tasks = keptTasks(raw.tasks);
         const cut = keptTasks(raw.cut);
         return (this.#state = { backendSessionId: raw.backendSessionId, ...(tasks === undefined ? {} : { tasks }), ...(cut === undefined ? {} : { cut }), ...(Array.isArray(raw.texts) ? { texts: raw.texts.filter((t): t is string => typeof t === "string").slice(0, 500) } : {}) });
       }
-    } catch {
-      // none yet
+    } catch (err) {
+      // None yet, or nothing in it that can be read as one. A file that can't be read just now (too many open files) is not "none": a new
+      // conversation written over its id would leave the bot remembering nothing.
+      const code = (err as { code?: unknown } | null)?.code;
+      if (typeof code === "string" && code !== "ENOENT") throw err;
     }
     const state = { backendSessionId: backendIdFor() };
     mkdirSync(join(this.#d.home, "sessions-runtime"), { recursive: true, mode: 0o700 });
@@ -1179,13 +1195,8 @@ export class BotSessionDriver implements SessionDriver {
     this.#writeState(cut.length === 0 ? rest : { ...rest, cut });
   }
 
-  async #hasTranscript(id: string): Promise<boolean> {
-    try {
-      await mossSessions(this.#d.home).getSessionInfo(id);
-      return true;
-    } catch {
-      return false;
-    }
+  #hasTranscript(id: string): Promise<boolean> {
+    return sessionKept(this.#d.home, id);
   }
 
   #mcpServers(): readonly BotMcpServer[] {
@@ -2266,6 +2277,13 @@ export class BotSessionDriver implements SessionDriver {
     this.#tasksCutOff();
     const state = this.#readState();
     const resume = small === undefined && await during("bot runtime: transcript check", () => this.#hasTranscript(state.backendSessionId));
+    if (small === undefined && !resume) {
+      // Its own record is gone, or it never had one here (the conversation came from another computer, or was the local model's so far).
+      let text: string | undefined;
+      try { text = this.#d.kept?.(ctx); } catch { /* the host says nothing of it */ }
+      this.#keptOwed = text === undefined ? undefined : { text, told: this.#ranBefore };
+      if (text !== undefined) this.#log(`bot driver ${ctx.sessionId}: its runtime has no record of this conversation; it goes on from the one MOSS keeps`);
+    }
     const all = this.#mcpServers();
     const refused = new Set<string>();
     const merged = mergedServers(all, (r, holder) => {
@@ -2508,7 +2526,7 @@ export class BotSessionDriver implements SessionDriver {
       takeToolDisplay: (callId) => displays.take(callId),
       takeToolApp: (callId) => apps.take(callId),
     });
-    const inc: Incarnation = { names, query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, tasks: new Set(), stopping: new Set(), taskWhat: new Map(), ended: [], wakes: [] };
+    const inc: Incarnation = { names, query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, resumed: resume, tasks: new Set(), stopping: new Set(), taskWhat: new Map(), ended: [], wakes: [] };
     inc.pump = this.#pump(inc);
     this.#rebuild = false;
     return inc;
@@ -2552,10 +2570,15 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   async #pump(inc: Incarnation): Promise<void> {
+    let up = false;
     try {
-      for await (const msg of inc.query) this.#accept(inc, msg as Record<string, unknown>);
-    } catch (err) {
-      this.#log(`bot driver ${this.#ctx.sessionId}: the runtime ended: ${err instanceof Error ? err.message : String(err)}`);
+      for await (const msg of inc.query) {
+        up = true;
+        this.#accept(inc, msg as Record<string, unknown>);
+      }
+    } catch (thrown) {
+      this.#log(`bot driver ${this.#ctx.sessionId}: the runtime ended: ${thrown instanceof Error ? thrown.message : String(thrown)}${up ? "" : earlyReason(thrown)}`);
+      const err = !up && (thrown as Error | null)?.name === "CLIConnectionError" ? new RuntimeNeverUp(inc.resumed) : thrown;
       const t = this.#turn;
       if (t !== undefined && this.#inc === inc) {
         for (const e of inc.projector.acceptError(err).persist) this.#emit(e);
@@ -3065,10 +3088,10 @@ export class BotSessionDriver implements SessionDriver {
     const offFold = ctl.onFold((folded) => {
       try { this.#d.observe?.input?.(this.#ctx, folded); } catch { /* an observer never fails the turn */ }
       const index = ++book.given;
-      this.#messageIn(this.#inputText(folded), ctl.signal, (text) => this.#foldIn(book, { text, index }), () => book.closed);
+      this.#messageIn(this.#inputText(folded), ctl.signal, (text) => this.#foldIn(book, { text: this.#beside(folded, text), index }), () => book.closed);
     });
     try {
-      return await this.#hostTurn(ctl, inc, book, notes, await firstIn, loading);
+      return await this.#hostTurn(ctl, inc, book, notes, this.#beside(input, await firstIn), loading);
     } finally {
       book.closed = true;
       offFold();
@@ -3088,6 +3111,11 @@ export class BotSessionDriver implements SessionDriver {
     const cut = this.#readState().cut ?? [];
     const earlier = this.#d.small !== undefined && this.#smallFresh ? this.#d.small.earlier(this.#ctx) : undefined;
     this.#smallFresh = false;
+    const kept = this.#keptOwed;
+    if (kept?.told === true) {
+      kept.told = false;
+      ctl.record({ type: "continuity_warning", threadId: this.#ctx.sessionId, warning: "memory_gone", text: MEMORY_GONE });
+    }
     const lead = [
       ...(cut.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Background tasks cut off", text: cutTasksNote(cut) }, this.#ctx.kind)]),
       ...(mcpNote === undefined ? [] : [mcpNote]),
@@ -3095,6 +3123,7 @@ export class BotSessionDriver implements SessionDriver {
       ...notes.map((n) => formatTurnInput({ from: "note", label: n.label, text: n.text, by: { kind: "hook", pluginId: n.pluginId, hook: n.hook } }, this.#ctx.kind)),
       ...carried,
       ...(earlier === undefined ? [] : [earlier]),
+      ...(kept === undefined ? [] : [kept.text]),
     ];
     const text = lead.length === 0 ? first : `${lead.join("\n\n")}\n\n${first}`;
     this.#continueWith = undefined;
@@ -3106,6 +3135,7 @@ export class BotSessionDriver implements SessionDriver {
     const onTaken = () => {
       if (mcpNote !== undefined) this.#builtMcp = mcpFingerprint(nowServers);
       if (cut.length > 0) this.#cutToldOf(cut);
+      if (this.#keptOwed === kept) this.#keptOwed = undefined;
     };
     let end = await this.#runtimeTurn(inc, { text, index: 1, onTaken }, book);
     // A core tool ended the runtime's turn to go on (`CoreToolResult.endTurn`): the runtime opens again if the host's
@@ -3259,6 +3289,11 @@ export class BotSessionDriver implements SessionDriver {
     if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line);
     const { images, ...rest } = input;
     return [formatTurnInput(rest, this.#ctx.kind, line), ...images.map((img) => small.picture(img.n, img.path))].join("\n");
+  }
+
+  /** What the engine itself says beside a person's message to a bot: after the hooks, which see the person's words alone. The local model isn't told. */
+  #beside(input: TurnInput, text: string): string {
+    return input.from === "user" && this.#ctx.kind === "bot" && this.#d.small === undefined ? besideMessage(input.text, text) : text;
   }
 
   /** The device line due before this input, or none; a failing lookup says nothing. */

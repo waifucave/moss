@@ -20,6 +20,8 @@ export const SETTINGS_CALLS: Readonly<Record<string, "read" | "press">> = {
   "tool.takeBackRule": "press",
   "device.rename": "press",
   "main.set": "press",
+  "device.leave": "press",
+  "device.addBack": "press",
   "reads.list": "read",
   "reads.deny": "press",
   "reads.remove": "press",

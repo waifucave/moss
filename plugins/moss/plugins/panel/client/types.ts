@@ -28,6 +28,8 @@ export interface SessionTaskRow {
   task?: string;
   steps?: boolean;
   output?: boolean;
+  /** What it says of itself now. */
+  note?: string;
 }
 
 /** One step of a task, and all that one holds. */
@@ -68,6 +70,8 @@ export interface SessionPr {
   counts?: { total: number; done: number; failed: number };
   added?: number;
   removed?: number;
+  /** Its agent made it elsewhere than on the session's own branch: the agent's name. */
+  linkedBy?: string;
 }
 
 /** The column beside the conversation. In a code session, what it runs on and what it has made. In a bot's
@@ -112,7 +116,7 @@ export interface SessionViewProps {
     branches?: BranchMenuProps;
   };
   /** Their plugins by name where the engine gives them; else the counts alone. */
-  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; /** Turned off for this session. */ off?: boolean }[]; onOpen?: (plugin?: string) => void; /** Turns one off for this session alone, or on again. */ onSwitch?: (plugin: string, on: boolean) => void };
+  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; icon?: true; /** Turned off for this session. */ off?: boolean }[]; onOpen?: (plugin?: string) => void; /** Turns one off for this session alone, or on again. */ onSwitch?: (plugin: string, on: boolean) => void; onSignIn?: (plugin: string) => void; note?: string };
   outputs?: {
     /** A page (HTML or Markdown the bot made to be read), a file, or an image. */
     items: { id: string; name: string; kind: "page" | "file" | "image" }[];
@@ -142,6 +146,8 @@ export interface SessionViewProps {
     onOpenPr?: (id: string) => void;
     /** Copies its address. */
     onCopyPr?: (id: string) => void;
+    /** Takes a linked one out of the session's. */
+    onUnlinkPr?: (id: string) => void;
   };
 }
 

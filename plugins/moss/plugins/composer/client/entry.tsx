@@ -26,7 +26,7 @@
 // other plugin reads it.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { CHAT_LEVEL_WORDS, effortName, LEVEL_WORDS, modelName, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
-import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
+import { MoveHere, useMoveSession } from "@waifucave/moss-plugin-sdk/move";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
 import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useFill, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -40,7 +40,8 @@ import { chatLevels, MOSS_LEVELS } from "./levels";
 import { isAway, planNote, type PlanReading, putAway, readAway } from "./plan-note";
 import { useHint, type HintId } from "./hints";
 import { S } from "./strings";
-import type { ComposerActionId, ComposerBranches, ComposerContext, ComposerFolders, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting } from "./types";
+import { useTalkHere } from "./talk-now";
+import type { ComposerActionId, ComposerBranches, ComposerFolders, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting, ContextFill } from "./types";
 
 /** An environment's folders as one-use tokens and names (`agent.folders`): inside one, or its home with the ones used last. */
 interface FolderList {
@@ -62,6 +63,8 @@ export interface ComposerEntryProps {
   onOpenUsage?: () => void;
   /** Opens the plugins' page, at one of them when it is named (the shell's). */
   onOpenPlugins?: (id?: string) => void;
+  /** Over a background agent's transcript, in the tasks: the box alone, without what it runs in under it. */
+  task?: true;
   /** Words to begin with, in a box that is empty: a new number is a new ask. */
   fill?: { text: string; n: number };
   /** Opens the level's menu (the session's own menu asked for it): a new number is a new ask. */
@@ -75,7 +78,12 @@ export interface ComposerEntryProps {
   /** Asks something in a side chat, and goes on from here in a session of its own (the shell's); `…Off` says why this agent can't. With
    *  neither, the command isn't listed. */
   onSideChat?: (question: string) => void;
+  /** Takes what another part of the window hands over for this session's message: `take` is called with each, and says whether it is in the
+   *  box now. Returns the way to stop. Nothing is ever sent by it. */
+  onHanded?: (take: (part: HandedPart) => boolean) => () => void;
   sideChatOff?: string;
+  /** The main conversation of a project: asked for work, and its folder and environment are the project's, shown beside it. */
+  lead?: boolean;
   onFork?: () => void;
   forkOff?: string;
   /** What the window can do now, as its search lists it: those with a `name` are commands here. */
@@ -198,19 +206,35 @@ interface HeldFile {
   previewUrl?: string;
   /** Its bytes, read when it was attached (the send itself stays inside its key press or click). */
   bytes: Promise<Uint8Array>;
+  /** A part of a page: the page it is of, and what the page says there, a file of its own that goes along with the picture. */
+  place?: string;
+  words?: { name: string; data: Uint8Array };
 }
+
+/** A part of a page the person pointed at in the browser panel (that panel's `PointedPart`). */
+export interface HandedPart { name: string; place: string; picture: Blob; words: { name: string; text: string } }
 
 /** A session's folder as the person writes it: `~/projects/moss` for one in its computer's home. */
 export const writtenPath = (root: string): string => (root.startsWith("home/") ? `~/${root.split("/").slice(2).join("/")}`.replace(/\/$/, "") : root);
+
+/** What counts as full, and the room under it where the conversation is made short, in tokens. */
+interface Place { limit: number; room: number }
+
+/** `session.context`. */
+type ContextRead = { used: number; tokens: number; window: number; place?: Place; at?: number; measured?: boolean; fill?: ContextFill; compacting?: "now" | "waits"; compactedAt?: number } | { reported: false } | null;
+/** How often a conversation being made short is looked at. */
+const COMPACTING_MS = 2_000;
 
 /** What a coding session's box can do now (`session.offers`), read defensively. */
 interface Offers {
   joins: boolean;
   compacts: boolean;
-  /** Where its agent makes the conversation short by itself; absent where nobody can say so. */
-  compactAt?: { now: number; usual: number };
+  /** The size it may reach before its agent makes it short; absent where nobody can say so. */
+  compactAt?: { size: number | null; auto: Place; sizes: Place[] };
   /** Its folders beside its own; absent where it can't be given any. */
   folders?: string[];
+  /** `session.changeFolder` works on it. */
+  changesFolder?: true;
   style?: { now: string; list: { name: string; description: string }[] };
   commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[];
   waiting: { seq: number; text: string; images: number; files: number }[];
@@ -271,7 +295,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const added = useSpotEntries("composer.action", "*", { bot: props.bot }).entries.filter((e) => e.key !== undefined);
   const isMicKey = (key: string): boolean => key === "voice" || key.includes("talk");
   const micEntries = added.filter((e) => e.key !== undefined && isMicKey(e.key));
-  const addedEntries = added.filter((e) => e.key === undefined || !isMicKey(e.key));
+  // And its `conversation` key is the wave that opens a talk, beside the microphone.
+  const waveEntry = added.find((e) => e.key === "conversation");
+  const addedEntries = added.filter((e) => e.key === undefined || (!isMicKey(e.key) && e.key !== "conversation"));
   // A pick changes the session's own model: the session is read again after it, so the label says what the next turn runs on.
   const [rev, setRev] = useState(0);
   const loadedSession = useLoad(() => api.sessions?.get?.(props.session), [api, props.session, rev]);
@@ -283,7 +309,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   }, [api, props.session]);
   const session = liveSession ?? loadedSession;
   const kind = session?.kind ?? props.sessionKind;
-  const computers = useLoad(() => api.computers?.list?.(), [api]);
+  // Read again as one of them comes, goes or changes.
+  const [computersRev, setComputersRev] = useState(0);
+  useEffect(() => api.computers?.watch?.(() => setComputersRev((n) => n + 1)), [api]);
+  const computers = useLoad(() => api.computers?.list?.(), [api, computersRev]);
   // Read again after a pick and when the session's state changes: its agent reports its options once it has started.
   const catalog = useLoad(() => host?.models(), [host, rev, session?.status]);
   // The draft is the user's: it outlives a reload of the window's document (installing or turning on a plugin with
@@ -294,6 +323,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // What each button gets: words of a plugin's (a dictation's) land where the cursor is.
   const field = useRef<HTMLTextAreaElement>(null);
   const insert = useWordsAtCursor(field, draft, setDraft);
+  // Words that come while the box is there (a project's suggestion) are gone on with at once.
+  const begun = useRef(props.fill?.n);
+  useEffect(() => { if (props.fill !== undefined && props.fill.n !== begun.current) field.current?.focus(); }, [props.fill?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   // What is attached with +, dropped or pasted: held here (bytes read at attach time, so the send stays inside its
   // own press), shown as chips by the composer, and sent with the words. Outside a coding session anything that is not a
   // PNG, JPEG or WebP picture is refused with a line; what is over the size or count bounds always is.
@@ -316,7 +348,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     const say = (line: string): void => { if (!said.includes(line)) said.push(line); };
     const pictures = held.current.filter((f) => f.mediaType !== undefined).length;
     let room = MAX_PICTURES - pictures;
-    let fileRoom = MAX_FILES - (held.current.length - pictures);
+    let fileRoom = MAX_FILES - (held.current.length - pictures) - held.current.filter((f) => f.words !== undefined).length;
     const keep: HeldFile[] = [];
     for (const item of items) {
       const mediaType = pictureMediaType(item.name, item.mediaType);
@@ -358,6 +390,26 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       return { name: f.name, mediaType: f.type, size: f.size, ...(previewUrl !== undefined ? { previewUrl } : {}), bytes: f.arrayBuffer().then((b) => new Uint8Array(b)) };
     }));
   }, [take]);
+  // A part of a page: one picture in the box, its words beside it as a file. It waits for the person's own Send.
+  const takePart = useCallback((part: HandedPart): boolean => {
+    const pictures = held.current.filter((f) => f.mediaType !== undefined).length;
+    const files = held.current.length - pictures + held.current.filter((f) => f.words !== undefined).length;
+    if (!takesFiles) return false;
+    if (pictures >= MAX_PICTURES || files >= MAX_FILES) { setNotice(pictures >= MAX_PICTURES ? S.attachTooManyPictures : S.attachTooManyFiles); return true; }
+    let previewUrl: string | undefined;
+    try { previewUrl = URL.createObjectURL(part.picture); } catch { previewUrl = undefined; }
+    heldSeq.current++;
+    held.current = [...held.current, {
+      id: `attached-${heldSeq.current}`, name: part.name, place: part.place, mediaType: "image/png", ...(previewUrl !== undefined ? { previewUrl } : {}),
+      bytes: part.picture.arrayBuffer().then((b) => new Uint8Array(b)), words: { name: S.numbered(part.words.name, held.current.filter((f) => f.words !== undefined).length), data: new TextEncoder().encode(part.words.text) },
+    }];
+    setHeldFiles(held.current);
+    setNotice(undefined);
+    field.current?.focus();
+    return true;
+  }, [takesFiles]);
+  const { onHanded } = props;
+  useEffect(() => onHanded?.(takePart), [onHanded, takePart]);
   const addGrants = useCallback((grants: readonly unknown[]): void => {
     const now = Date.now();
     const items: { name: string; size?: number; previewUrl?: string; bytes: Promise<Uint8Array> }[] = [];
@@ -420,14 +472,31 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     : undefined;
   // A side chat only reads, where its session works: the session's composer has the level and the place.
   const beside = session?.sideOf !== undefined;
+  const lead = props.lead === true;
+  // The person speaks with a session aloud: this one or, said here too, another.
+  const titleOf = useCallback(async (id: string) => (await api.sessions?.get?.(id))?.title, [api]);
+  const talk = useTalkHere({
+    core, session: props.session, can: kind === "coding" && !beside && waveEntry !== undefined, titleOf,
+    ...(where !== undefined ? { environment: where } : {}), ...(props.onOpenSession !== undefined ? { onOpenSession: props.onOpenSession } : {}),
+  });
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
-  // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's, no chat yet), so only that one's
+  // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's session without its project; a chat goes from its menu), so only that one's
   // environment name opens a menu. The page itself is the one the sidebar's menu opens.
   const call = useCallback((method: string, params: unknown) => (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params), [core]);
   const goTo = props.onOpenSession;
   const move = useMoveSession({ call: core ? call : undefined, aside: cardPending, onOpen: (id) => { if (id !== props.session) goTo?.(id); } });
-  const own = core && goTo !== undefined && kind === "coding" && session !== undefined && session.bot === undefined && session.project === undefined && session.chat === undefined && session.archived !== true && computer?.link === "self";
+  const own = core && goTo !== undefined && kind === "coding" && session !== undefined && session.bot === undefined && (session.project === undefined || session.project.id === session.id) && session.chat === undefined && session.archived !== true && computer?.link === "self";
+  // A chat another environment runs says so over its box, with the button that brings it here.
+  const self = computers?.find((c) => c.link === "self")?.name;
+  const runsThere = core && goTo !== undefined && session?.chat !== undefined && !beside && session.archived !== true && self !== undefined && where !== undefined && where !== self;
+  const [copying, setCopying] = useState<{ busy: boolean; refused?: string }>({ busy: false });
+  useEffect(() => setCopying({ busy: false }), [props.session]);
+  const copyWords = () => {
+    setCopying({ busy: true });
+    call("session.moveCopy", { id: props.session }).then((r) => { setCopying({ busy: false }); const id = (r as { id?: unknown }).id; if (typeof id === "string") goTo?.(id); },
+      (err: unknown) => setCopying({ busy: false, refused: err instanceof Error && err.message !== "" ? err.message : "" }));
+  };
   const folderName = root?.split("/").filter(Boolean).pop();
   const begin = kind === "coding" && props.onNewSession !== undefined && where !== undefined && folderName !== undefined
     ? (name?: string) => props.onNewSession!({ computer: name ?? where, folder: folderName }) : undefined;
@@ -436,7 +505,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const moves = own === true && others.length > 0;
   const environments: ComposerProps["environments"] = !moves && begin === undefined ? undefined : {
     others,
-    ...(moves ? { onContinue: (name: string) => move.open(props.session, session?.title?.trim() || S.thisSession, name) } : {}),
+    ...(moves ? { onContinue: (name: string) => move.open(props.session, session?.title?.trim() || S.thisSession, name, session?.project !== undefined ? "project" : false) } : {}),
     ...(begin !== undefined ? { onNew: begin } : {}),
   };
   const current = session?.model;
@@ -497,13 +566,13 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // ones it has are taken back in the same menu.
   const folders = offers?.folders;
   const runsHere = computer?.link === "self";
-  const [looking, setLooking] = useState<{ list?: FolderList; word: string } | undefined>(undefined);
+  const [looking, setLooking] = useState<{ list?: FolderList; word: string; /** The one it goes on in, not one more. */ change?: true } | undefined>(undefined);
   useEffect(() => { setLooking(undefined); }, [props.session]);
-  const adds = (p: Promise<unknown> | undefined): void => {
-    p?.then((got) => { const name = (got as { name?: string } | undefined)?.name; if (name !== undefined) said("add-dir", S.folderAdded(name)); }, (err: unknown) => said("add-dir", refusalText(err), true)).finally(again);
+  const adds = (p: Promise<unknown> | undefined, change?: true): void => {
+    p?.then((got) => { const name = (got as { name?: string } | undefined)?.name; if (name !== undefined) said("add-dir", change ? S.folderChanged(name) : S.folderAdded(name)); }, (err: unknown) => said("add-dir", refusalText(err), true)).finally(again);
   };
-  const look = (at?: string): void => {
-    setLooking({ word: "" });
+  const look = (at?: string, change?: true): void => {
+    setLooking({ word: "", ...(change ? { change } : {}) });
     core?.call("agent.folders", { computer: where!, for: "session.addFolder", ...(at !== undefined ? { at } : {}) }).then((r: FolderList & { refused?: { why: string } }) => {
       if (r.refused !== undefined) throw new Error(r.refused.why);
       setLooking((was) => (was === undefined ? was : { ...was, list: r }));
@@ -514,12 +583,17 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     if (runsHere) adds(core?.call("session.addFolder", { id: props.session }));
     else look();
   };
-  const give = (f: { token: string }) => () => { setLooking(undefined); adds(core?.call("session.addFolder", { id: props.session, folder: f.token })); };
+  const changeFolder = () => {
+    setSlashResult(undefined);
+    if (runsHere) adds(core?.call("session.changeFolder", { id: props.session }), true);
+    else look(undefined, true);
+  };
+  const give = (f: { token: string }) => () => { setLooking(undefined); adds(core?.call(looking?.change ? "session.changeFolder" : "session.addFolder", { id: props.session, folder: f.token }), looking?.change); };
   const list = looking?.list;
   const folderMenu: ComposerFolders | undefined = looking && {
-    environment: where!, word: looking.word, onWord: (word) => setLooking({ ...looking, word }), onClose: () => setLooking(undefined),
-    ...(list?.folder !== undefined ? { name: list.folder.name, onAdd: give(list.folder), onUp: () => look(list.up) } : {}),
-    inside: list?.folders.map((f) => ({ name: f.name, onOpen: () => look(f.token) })),
+    environment: where!, ...(looking.change ? { change: true } : {}), word: looking.word, onWord: (word) => setLooking({ ...looking, word }), onClose: () => setLooking(undefined),
+    ...(list?.folder !== undefined ? { name: list.folder.name, onAdd: give(list.folder), onUp: () => look(list.up, looking.change) } : {}),
+    inside: list?.folders.map((f) => ({ name: f.name, onOpen: () => look(f.token, looking.change) })),
     recent: (list?.recent ?? []).map((f) => ({ name: f.name, ...(f.branch !== undefined ? { branch: f.branch } : {}), onAdd: give(f) })),
   };
   // The files before an earlier message: which there are is read as a turn begins and ends and as the menu opens, what one does before the person says yes.
@@ -657,11 +731,41 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         }
       : undefined;
 
-  // What fills it is counted from the whole conversation: only as the card opens.
-  const [kindsAsked, setKindsAsked] = useState(0);
-  const filled = useLoad<ComposerContext | null>(() => (kindsAsked > 0 && kind === "coding" ? core?.call("session.context", { id: props.session, kinds: true }) : undefined), [core, props.session, kind, kindsAsked]);
-  // How full the context is, read again as a turn begins and ends; an agent that reports none has no meter.
-  const full = useLoad<{ used: number; tokens: number; window: number } | { reported: false } | null>(() => (host && kind === "coding" ? core?.call("session.context", { id: props.session }) : undefined), [core, props.session, kind, session?.status]);
+  // How full the context is, read again as a turn begins and ends; an agent that reports none has no meter. What fills it only once the card was
+  // opened. While the conversation is made short it is looked at again until that is done.
+  const [filling, setFilling] = useState(0);
+  const [looked, setLooked] = useState(0);
+  const context = useLoad<ContextRead>(() => (host && kind === "coding" ? core?.call("session.context", { id: props.session, ...(filling > 0 ? { parts: true } : {}) }) as Promise<ContextRead> | undefined : undefined), [core, props.session, kind, session?.status, filling, looked]);
+  const full = context && "used" in context ? context : undefined;
+  const [pressed, setPressed] = useState<"now" | "waits" | undefined>(undefined);
+  const compacting = full?.compacting ?? pressed;
+  useEffect(() => {
+    if (compacting === undefined) return;
+    const t = setInterval(() => setLooked((n) => n + 1), COMPACTING_MS);
+    return () => clearInterval(t);
+  }, [compacting === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The size chosen counts at once in the card; the turn that runs goes on as it began.
+  const [chosen, setChosen] = useState<{ size: number | null } | undefined>(undefined);
+  const [chosenLate, setChosenLate] = useState(false);
+  useEffect(() => { if (!running) setChosenLate(false); }, [running]);
+  const sizes = beside ? undefined : offers?.compactAt;
+  const size = chosen !== undefined ? chosen.size : sizes?.size ?? null;
+  const reach = sizes === undefined ? full?.place : size === null ? sizes.auto : sizes.sizes.find((p) => p.limit === size) ?? full?.place;
+  const limit = reach?.limit ?? full?.window ?? 0;
+  const used = full === undefined || limit <= 0 ? undefined : Math.min(1, full.tokens / limit);
+  const choose = (next: number | null): void => {
+    setChosen({ size: next });
+    setChosenLate(running);
+    setSlashResult(undefined);
+    core?.call("session.setCompactAt", { id: props.session, size: next }).catch((err: unknown) => said("context", refusalText(err), true)).finally(() => { again(); setLooked((n) => n + 1); });
+  };
+  // What the engine says after it holds.
+  useEffect(() => { setChosen(undefined); }, [offers]);
+  const compactHere = (): void => {
+    setPressed(running ? "waits" : "now");
+    setSlashResult(undefined);
+    core?.call("session.compact", { id: props.session }).catch((err: unknown) => said("compact", refusalText(err), true)).finally(() => { setPressed(undefined); setLooked((n) => n + 1); });
+  };
   const branches: ComposerBranches | undefined = core && kind === "coding" && session?.branch !== undefined ? {
     read: () => core.call("session.branches", { id: props.session }).then((b) => b.branches),
     onSwitch: (branch, create) => { setNotice(undefined); core.call("session.switchBranch", { id: props.session, branch, ...(create ? { create } : {}) }).catch((err: unknown) => setNotice(refusalText(err))); },
@@ -733,7 +837,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // The box's hint: what this session, its agent and this window can do now, in the order a new session sees them.
   const joining = useRef(0);
   const has = (id: string) => entries.some((e) => e.id === id && e.unavailable === undefined);
-  const cramped = full !== undefined && full !== null && "used" in full && percent(full.used) >= FULL && has("compact");
+  const cramped = used !== undefined && percent(used) >= FULL && has("compact");
   // While a card waits nothing of what the agent does just now holds for long: the way to the commands alone.
   const can: HintId[] = kind !== "coding" || host === undefined ? [] : cardPending ? (slash ? ["commands"] : []) : [
     ...(cramped ? ["compact" as const] : []),
@@ -780,6 +884,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   return (
     <>
     {move.page !== null && createPortal(move.page, document.querySelector<HTMLElement>(".cl-window") ?? document.body)}
+    {runsThere && <MoveHere from={where} to={self} off={computer?.state !== "online"} busy={copying.busy} {...(copying.refused !== undefined ? { refused: copying.refused } : {})}
+      onPress={(to) => move.open(props.session, session.title?.trim() || S.thisSession, to, true)} {...(session.listed === true ? {} : { onCopy: copyWords })} />}
     <Composer
       {...(environments ? { environments } : {})}
       {...(props.openLevel !== undefined ? { openLevel: props.openLevel } : {})}
@@ -800,7 +906,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           const files: { name: string; data: Uint8Array }[] = [];
           for (const f of going) {
             if (f.mediaType !== undefined) images.push({ mediaType: f.mediaType, data: await f.bytes });
-            else files.push({ name: f.name, data: await f.bytes });
+            if (f.words !== undefined) files.push(f.words);
+            if (f.mediaType === undefined) files.push({ name: f.name, data: await f.bytes });
           }
           return { ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}) };
         })();
@@ -818,6 +925,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       whileRunning={kind === "coding" ? (offers === undefined ? null : offers.joins ? "joins" : "waits") : kind === "agent" ? null : "interrupts"}
       waiting={waiting}
       {...(note !== undefined && !isAway(note, planOf!, away) ? { planNote: { note, onAway: () => setAway(putAway(note, planOf!)), ...(props.onOpenUsage !== undefined ? { onOpen: props.onOpenUsage } : {}) } } : {})}
+      {...(props.task === true ? { task: true as const } : {})}
       onStop={host ? () => void host.interrupt().catch(() => undefined) : undefined}
       cardPending={cardPending}
       {...(slash ? { slash } : {})}
@@ -834,7 +942,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             })),
           }
         : {})}
-      {...(computer && !beside
+      {...(computer && !beside && props.task !== true
         ? {
             level: {
               computer: computer.name,
@@ -849,28 +957,37 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             },
           }
         : {})}
-      {...(attached ? { attached } : {})}
-      {...(place && !beside ? { place } : {})}
-      {...(full && "used" in full ? { context: {
-        ...full, ...(filled?.kinds !== undefined && filled.tokens === full.tokens ? { kinds: filled.kinds } : {}), ...(compactNow !== undefined ? { onCompact: compactNow } : {}),
-        ...(offers?.compactAt !== undefined && !beside ? { compactAt: { ...offers.compactAt, onChange: (at: number | null) => does("context", () => core?.call("session.setCompactAt", { id: props.session, at }).finally(again)) } } : {}),
-      }, onContextOpen: () => setKindsAsked((n) => n + 1) } : kind === "coding" && host ? { contextLater: true } : {})}
-      {...(branches && !beside ? { branches } : {})}
-      {...(folder && !beside ? { folder } : {})}
+      {...(attached && props.task !== true ? { attached } : {})}
+      {...(place && !beside && !lead && props.task !== true ? { place } : {})}
+      {...(full !== undefined && used !== undefined ? { context: {
+        used, tokens: full.tokens, limit, ...(reach !== undefined ? { room: reach.room } : {}), ...(full.measured !== undefined ? { measured: full.measured } : {}), ...(full.at !== undefined ? { at: full.at } : {}),
+        running: running && compacting !== "now", ...(full.fill !== undefined ? { fill: full.fill } : {}),
+        ...(sizes !== undefined ? { compactAt: { size, sizes: sizes.sizes, later: chosenLate, onChange: choose } } : {}),
+        ...(compactNow !== undefined ? { onCompact: offers?.compacts ? compactHere : compactNow } : {}),
+        ...(compacting !== undefined ? { compacting } : {}), ...(full.compactedAt !== undefined ? { compactedAt: full.compactedAt } : {}),
+        leads: { ...(props.onOpenMemory !== undefined ? { memoryFiles: props.onOpenMemory } : {}), ...(props.onOpenPlugins !== undefined ? { skills: () => props.onOpenPlugins!(), agents: () => props.onOpenPlugins!() } : {}) },
+      }, onContextOpen: () => setFilling((n) => n + 1) } : sizes !== undefined && context && host ? { context: { used: 0, limit, compactAt: { size, sizes: sizes.sizes, later: chosenLate, onChange: choose } } } : kind === "coding" && host ? { contextLater: true } : {})}
+      {...(branches && !beside && !lead ? { branches } : {})}
+      {...(folder && !beside && !lead ? { folder } : {})}
       {...(plugins ? { plugins } : {})}
       {...(folders !== undefined && !beside ? { onAddFolder: addFolder } : {})}
-      {...(session?.chat !== undefined ? { placeholder: S.placeholderChat } : slash ? { placeholder: S.placeholderCommands } : {})}
-      {...(kind === "coding" && hint !== undefined && (session?.chat === undefined || hint === "compact") ? { hint } : {})}
+      {...(offers?.changesFolder === true && !beside ? { onChangeFolder: changeFolder } : {})}
+      {...(props.task === true ? { placeholder: S.placeholderAgent } : lead ? { placeholder: S.placeholderLead(props.bot.name) } : session?.chat !== undefined ? { placeholder: S.placeholderChat } : slash ? { placeholder: S.placeholderCommands } : {})}
+      {...(kind === "coding" && !lead && hint !== undefined && (session?.chat === undefined || hint === "compact") ? { hint } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session, insert }} fallback={standard} />
       )}
-      attachments={heldFiles.map((p) => ({ id: p.id, kind: p.mediaType !== undefined ? "image" as const : "file" as const, name: p.name, ...(p.previewUrl !== undefined ? { previewUrl: p.previewUrl } : {}) }))}
+      attachments={heldFiles.map((p) => ({ id: p.id, kind: p.mediaType !== undefined ? "image" as const : "file" as const, name: p.name, ...(p.previewUrl !== undefined ? { previewUrl: p.previewUrl } : {}), ...(p.place !== undefined ? { place: p.place } : {}) }))}
       maxAttachments={takesFiles ? MAX_PICTURES + MAX_FILES : MAX_PICTURES}
       takesFiles={takesFiles}
       sending={sending}
       onAttach={attach}
       onAddFiles={addFiles}
       onRemoveAttachment={removeAttached}
+      {...(talk.wave !== undefined && waveEntry !== undefined
+        ? { wave: <Spot name="composer.action" spotKey="conversation" entry={`${waveEntry.pluginId}#${waveEntry.id}`} props={{ bot: props.bot, session: props.session, talk: talk.wave }} /> }
+        : {})}
+      {...(talk.now !== undefined ? { talk: talk.now } : {})}
       {...(micEntries.length > 0
         ? {
             mic: micEntries.map((e) => (

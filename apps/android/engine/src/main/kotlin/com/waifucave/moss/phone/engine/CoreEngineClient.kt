@@ -1045,6 +1045,7 @@ class CoreEngineClient(
     override suspend fun botOrder(): BotOrder? = io { c().botOrder()?.let(Typed::order) }
     override suspend fun setBotOrder(order: BotOrder): BotOrder? = io { c().setBotOrder(com.waifucave.moss.phonecore.BotOrder(order.pinned, order.others))?.let(Typed::order) }
     override suspend fun markRead(bot: String): Unit = io { c().markRead(bot, System.currentTimeMillis()) }
+    override suspend fun markSeen(session: String, upTo: Long): Unit = io { c().sessionSeen(session, upTo) }
 
     override suspend fun notices(): List<EngineNotice> = io { c().notices().notices.map(Typed::notice) }
     override suspend fun noticesSeen(id: String?): Unit = io { c().noticesSeen(id); Unit }
@@ -1281,7 +1282,7 @@ class CoreEngineClient(
         val before = c.sessions().map { it.id }.toSet()
         val calledAt = System.currentTimeMillis()
         // A start may have happened though its answer never came: read the sessions back before anyone starts again.
-        val start = CoreStart(request.backend, request.computer, request.root, request.model, request.effort, null)
+        val start = CoreStart(request.backend, request.computer, request.root, request.model, request.effort, null, request.chat)
         ReadBack.afterUncertain(
             { request.projectName?.let { c.startProject(start, it) } ?: c.startSession(start) },
             ::uncertain,
@@ -1291,6 +1292,8 @@ class CoreEngineClient(
         val w = e.computersWords.lowercase()
         throw when {
             "install" in w -> StartException(StartError.notInstalled)
+            // Only an environment older than chats asks for a folder here; every other no is told in its own way below.
+            request.chat -> if (e.code == -32602L) StartException(StartError.folderRefused) else e
             "folder" in w || "fence" in w || "home" in w || "root" in w -> StartException(StartError.folderRefused)
             else -> e
         }

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { cssVariable, TOKENS } from "../client/tokens";
 import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./css";
 
-const css = ["styles.css", "new-session.css"].map((f) => readFileSync(join(import.meta.dir, "../client", f), "utf8")).join("\n");
+const css = ["styles.css", "new-session.css", "projects.css", "routines.css"].map((f) => readFileSync(join(import.meta.dir, "../client", f), "utf8")).join("\n");
 const rules = parseCss(css);
 
 /** What may move, fade, blur or transform. The canvas holds no sealed frame anywhere (no card, no `Card*` element:
@@ -25,6 +25,8 @@ const LEAVES = [
   ".cv-port", // a point showing as the cursor comes near
   ".cv-send", // disabled
   ".cv-start__word", // a choice's name on the new session page (the fade)
+  ".cv-routine__said", // what a run said at its end, on its row
+  ".cv-projects__name", ".cv-projects__goal", // a project's name and goal on its card (the fade)
   ".cv-chip", // an agent this computer lacks
   ".cv-create", // disabled
 ];
@@ -61,9 +63,19 @@ describe("the canvas stylesheet", () => {
     expect(positioned.map((p) => p.selector).sort()).toEqual([...POSITIONED].sort());
     expect(positioned.filter((p) => p.escapes && !INSIDE_THE_WORLD.has(p.selector) && p.selector !== ".cv-start__menu").map((p) => p.selector)).toEqual([]);
     const viewport = rules.find((r) => r.prelude === ".cv-viewport")!;
-    expect(viewport.declarations).toContainEqual({ property: "overflow", value: "hidden" });
+    // `clip`: a `hidden` box the browser still scrolls to what gets the focus, behind the canvas's back.
+    expect(viewport.declarations).toContainEqual({ property: "overflow", value: "clip" });
     // The points sit at -6px through calc(), which the escape check doesn't read: they are inside the world too.
     expect(rules.filter((r) => r.prelude.startsWith(".cv-port[data-port")).length).toBe(4);
+  });
+
+  test("the room a block feels the cursor in lies under every block's card, so a press on a block close to another is that block's own", () => {
+    const of = (prelude: string, property: string) => rules.find((r) => r.context.length === 0 && r.prelude === prelude)?.declarations.find((d) => d.property === property)?.value;
+    // A block is no layer of its own: its card is one, above the "near" area of any other.
+    for (const node of [".cv-node", ".cv-node[data-open]", ".cv-node[data-dragging]"]) expect([node, of(node, "z-index")]).toEqual([node, undefined]);
+    expect(of(".cv-node::before", "z-index")).toBe("0");
+    expect(of(".cv-card", "z-index")).toBe("var(--cv-z)");
+    for (const node of [".cv-node", ".cv-node[data-open]", ".cv-node[data-dragging]"]) expect(Number(of(node, "--cv-z"))).toBeGreaterThan(0);
   });
 
   test("a text that does not fit fades, never an ellipsis", () => {

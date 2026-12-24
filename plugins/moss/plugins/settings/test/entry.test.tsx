@@ -1,5 +1,5 @@
 // Settings on the runtime: MOSS's own settings from the core and the plugin API, every change through them.
-import { computerView, deviceView, fakeApi, fakeCore, pluginDetail, pluginSummary, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, computerView, deviceView, fakeApi, fakeCore, pluginDetail, pluginSummary, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { EntryComponent } from "../client/local";
 import type { PluginDetail, PluginSummary } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -45,6 +45,9 @@ const screenCalls: string[] = [];
 let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
 let signInRefusal: string | undefined;
 
+/** The first list the last mount drew, before anything has answered. */
+let firstList: string[] = [];
+const tabsNow = () => [...document.querySelectorAll("button.cl-settings__section")].map((b) => b.textContent!);
 async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdList?: Promise<void>; phoneAlerts?: boolean; holdReads?: Promise<void>; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
@@ -87,6 +90,8 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "computer.setLevel": () => ({ applied: false, card: "card-1" }),
     "device.revoke": () => ({ applied: false, card: "card-2" }),
     "main.set": () => ({ applied: false, card: "card-3" }),
+    "device.list": () => ({ devices: [], removedHere: [{ id: "d9", name: "Old laptop", kind: "desktop", runsCore: true, online: false, isThis: false, isMain: false, addedAt: 1 }] }),
+    "device.addBack": () => ({ applied: false, card: "card-7" }),
     "device.pair.begin": () => ({ pairingId: "p1", code: "KQ7-M2P", qr: "clover-pair:1:abcdefghij", expiresAt: Date.now() + 9 * 60_000 }),
     // The joining Settings page gets the comparison in its own result, never from an event.
     "device.pair.join": () => ({ pairingId: "p2", peerName: "Studio", words: ["amber", "river", "lantern", "moss"], expiresAt: 0 }),
@@ -124,7 +129,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     api: () => api,
     core: () => core,
     spot: (name) => (name === "settings.section" ? { shape: "list" } : undefined),
-    entries: extra.component ? [{ pluginId: "tarot-panel", id: "settings", spot: "settings.section", component: "Section", fields: { title: "Tarot" }, source: "installed", enabledAt: 1 }] : [],
+    entries: extra.component ? [{ pluginId: "moss/usage", id: "settings", spot: "settings.section", component: "Section", fields: { title: "Usage" }, source: "bundled", enabledAt: 1 }, { pluginId: "tarot-panel", id: "settings", spot: "settings.section", component: "Section", fields: { title: "Tarot" }, source: "installed", enabledAt: 1 }] : [],
     component: () => extra.component,
   });
   const tree = (at: typeof params) => (
@@ -133,6 +138,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     </TestLayer>
   );
   const { rerender } = render(tree(params));
+  firstList = tabsNow();
   await act(() => settle());
   /** A place opens Settings again while it is open (lane E's `useOpen`). */
   const reopen = async (at: typeof params) => {
@@ -350,6 +356,7 @@ describe("settings on the runtime", () => {
     expect(row.querySelector(".cl-settings__value")?.textContent).toBe("Studio");
     cleanup();
     await mount({ section: "devices" }, { computers, devices });
+    fireEvent.click(screen.getByRole("button", { name: "Transfer main" }));
     expect(screen.queryByRole("button", { name: "Make Studio the main environment" })).toBeNull();
     expect(screen.getByRole("button", { name: "Make Laptop the main environment" })).toBeTruthy();
   });
@@ -365,6 +372,7 @@ describe("settings on the runtime", () => {
     expect(lv.core.calls.filter((c) => c.method === "settings.set").map((c) => c.params)).toEqual([{ computer: "Studio", id: "computer.level", value: "read-only" }]);
     cleanup();
     const dv = await mount({ section: "devices" });
+    fireEvent.click(screen.getByRole("button", { name: "Transfer main" }));
     expect(screen.getByRole("button", { name: "Make Laptop the main environment" })).toBeTruthy();
     // The main one has no such button.
     expect(screen.queryByRole("button", { name: "Make Studio the main environment" })).toBeNull();
@@ -373,8 +381,18 @@ describe("settings on the runtime", () => {
     expect(dv.core.calls.some((c) => /^device\.(pair|revoke)/.test(c.method))).toBe(false);
   });
 
-  test("Devices: Make main asks the engine (main.set for that environment), which comes back its sealed card; the page applies nothing", async () => {
+  test("Devices: Leave and Add back ask the engine, which comes back its own card", async () => {
     const { core } = await mount({ section: "devices" });
+    fireEvent.click(screen.getByRole("button", { name: "Add Old laptop back" }));
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "device.addBack").map((c) => c.params)).toEqual([{ id: "d9" }]);
+    // Studio is the main one here: it hands that role on, and has no Leave.
+    expect(screen.queryByRole("button", { name: "Leave your devices" })).toBeNull();
+  });
+
+  test("Devices: Transfer main asks the engine (main.set for that environment), which comes back its sealed card; the page applies nothing", async () => {
+    const { core } = await mount({ section: "devices" });
+    fireEvent.click(screen.getByRole("button", { name: "Transfer main" }));
     fireEvent.click(screen.getByRole("button", { name: "Make Laptop the main environment" }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "main.set").map((c) => c.params)).toEqual([{ device: "d2" }]);
@@ -432,6 +450,42 @@ describe("settings on the runtime", () => {
     fireEvent.click(within(chooser).getByRole("radio", { name: /Deutsch/ }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "ui.set").map((c) => c.params)).toContainEqual({ patch: { language: "de" } });
+  });
+
+  test("the list is drawn once every section is known: none that comes later moves the ones under it", async () => {
+    await mount({}, { component: () => <p>A section</p> });
+    const settled = tabsNow();
+    expect(settled.indexOf("Usage")).toBeLessThan(settled.indexOf("Plugins"));
+    expect([[], settled]).toContainEqual(firstList);
+    // The page itself is there meanwhile.
+    expect(document.querySelector(".cl-settings__page")).not.toBeNull();
+  });
+
+  test("the window loads anew with Settings open: it is on the same page", async () => {
+    await mount({ section: "appearance" });
+    await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Plugins" })); await settle(); });
+    // The page goes and another takes its place: nothing unmounts, and what was kept is there for the new one.
+    const kept = Object.entries({ ...sessionStorage });
+    cleanup();
+    for (const [k, v] of kept) sessionStorage.setItem(k, v as string);
+    await mount({ section: "appearance" });
+    expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Plugins");
+    // Opened again after it was closed, it is on the page it was asked for.
+    cleanup();
+    await mount({ section: "appearance" });
+    expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Appearance");
+  });
+
+  test("while Settings is open the window isn't loaded anew, but for the page of a plugin that brings its own; nothing is asked before a quit for it", async () => {
+    await mount({ section: "appearance" }, { component: () => <p>A section</p> });
+    const holds = () => bridgeCalls("holdAwake").map((c) => c.args);
+    expect(holds()).toEqual([[true, { survivesQuit: true }]]);
+    await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Usage" })); await settle(); });
+    expect(holds()).toHaveLength(1);
+    await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Tarot" })); await settle(); });
+    expect(holds().slice(1)).toEqual([[false]]);
+    await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Plugins" })); await settle(); });
+    expect(holds().slice(2)).toEqual([[true, { survivesQuit: true }]]);
   });
 
   test("the first settings list leaves the extension tab under the pointer", async () => {

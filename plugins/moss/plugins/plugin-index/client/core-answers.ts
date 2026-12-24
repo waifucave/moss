@@ -288,6 +288,19 @@ export interface CoreAnswers {
       why: string;
     }[];
   };
+  "plugin.connector.list": {
+    connectors: {
+      id: string;
+      name: string;
+      address: string;
+      about: string;
+      access: "sign-in" | "key" | "none";
+      limit?: string;
+      docs: string;
+      read: string;
+      plugin?: string;
+    }[];
+  };
   "plugin.index.list": {
     indexes: {
       url: string;

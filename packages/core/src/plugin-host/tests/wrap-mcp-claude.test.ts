@@ -20,6 +20,7 @@ import { ensurePluginRunFiles, guardedMcpServer } from "../../registry/plugin-ru
 import { claudeHooks, mcpServersOf, wrapperNetworkOpen, wrapperOpensNetwork } from "../../registry/wrap";
 import { startPluginHost } from "../daemon-host";
 import { pluginRegistryMethods } from "../registry-methods";
+import { connectorList } from "../../registry/connector-list";
 
 const temps: string[] = [];
 const temp = (prefix: string) => {
@@ -96,6 +97,20 @@ describe("wrapping an MCP server's config or address", () => {
       expect(JSON.stringify(w.broker.cards().find((c) => c.id === r.card))).not.toContain("any host on the network");
       // The bare map, as pasted from a settings file, is the same.
       expect((await w.install("mcp-config", JSON.stringify({ linear: { url: "https://mcp.linear.app/mcp" } }))).id).toBe("mcp-linear-2");
+    } finally {
+      w.opened.close();
+    }
+  });
+
+  test("a connector MOSS knows comes with its own name and what it is for, and the list says that it is added", async () => {
+    const w = await world();
+    try {
+      const listed = (id: string) => connectorList(w.opened.registry.list()).find((c) => c.id === id);
+      expect(listed("notion")?.plugin).toBeUndefined();
+      const r = await w.install("mcp-url", "https://mcp.notion.com/mcp/");
+      expect(r.id).toBe("mcp-notion");
+      expect(w.manifest("mcp-notion")).toMatchObject({ name: "Notion", description: "Reads and changes the pages of your Notion workspace." });
+      expect([listed("notion")?.plugin, listed("linear")?.plugin]).toEqual(["mcp-notion", undefined]);
     } finally {
       w.opened.close();
     }

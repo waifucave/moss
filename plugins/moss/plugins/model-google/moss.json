@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Google Gemini API",
-  "description": "Google Gemini API's models, through its own adapter, and a listener for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
+  "description": "Google Gemini API's models, through its own adapter, and a voice and a listener for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
   "engines": {
     "moss": "^1.0.0"
   },
@@ -38,7 +38,40 @@
         "ready": "ready",
         "listen": "listen",
         "price": "About $0.19 an hour",
-        "about": "It costs about $0.19 an hour on your own Google account, and what you say goes to Google."
+        "about": "It costs about $0.19 an hour on your own Google account, and what you say goes to Google.",
+        "speak": "speak",
+        "ownVoice": true,
+        "models": [
+          {
+            "id": "gemini-3.8-flash-lite-tts",
+            "title": "Gemini 3.8 Flash-Lite TTS",
+            "detail": "about $0.54 an hour, $1.08 from 2027",
+            "help": "What is used while nothing is picked. It lacks 27 languages the larger one speaks, such as Finnish, Swedish, Thai, Lithuanian, Slovenian and Albanian; neither speaks Ukrainian or Urdu."
+          },
+          {
+            "id": "gemini-3.8-flash-tts",
+            "title": "Gemini 3.8 Flash TTS",
+            "detail": "about $0.81 an hour, $1.62 from 2027",
+            "help": "No Ukrainian and no Urdu."
+          }
+        ]
+      }
+    ],
+    "moss.voice.conversations": [
+      {
+        "id": "google",
+        "name": "Google",
+        "talk": "talk",
+        "ready": "ready",
+        "models": [
+          {
+            "id": "gemini-live-1",
+            "title": "Gemini Live 1",
+            "words": "itself",
+            "detail": "About $0.30 an hour heard, $1.08 spoken",
+            "help": "It talks by itself and hands work to the agent. Billed by tokens on your own Google account: about $0.005 for a minute heard and $0.018 for a minute spoken (as of 23 December 2026), beside what the agent costs."
+          }
+        ]
       }
     ]
   }

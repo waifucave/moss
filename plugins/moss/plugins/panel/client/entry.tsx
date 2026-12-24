@@ -10,12 +10,13 @@ import type { ComputerView, PluginApi, SessionView as Session } from "@waifucave
 import { type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SessionView } from "./SessionView";
+import { S } from "./strings";
 import { TasksPanel } from "./TasksPanel";
 import { GATHER, isOver, readInside, rowsOf, useTasks } from "./tasks";
 import type { SessionKind, SessionTaskRow, SessionViewProps, TasksPanelProps } from "./types";
 
 /** `session.changes`, as the core answers it. */
-interface Changes { label: string; repository?: string; added: number; removed: number; files: number; canCreatePr?: boolean; prs: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed"; counts?: { total: number; done: number; failed: number }; added?: number; removed?: number }[] }
+interface Changes { label: string; repository?: string; added: number; removed: number; files: number; canCreatePr?: boolean; prs: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed"; counts?: { total: number; done: number; failed: number }; added?: number; removed?: number; linked?: true }[] }
 
 /** MOSS's own coding agent, as a session's backend names it. */
 const MOSS_CODE = "moss-code";
@@ -32,8 +33,8 @@ interface Loaded {
   session?: Session;
   computers: ComputerView[];
   changes?: Changes;
-  outputs?: { items: { id: string; name: string; kind: "page" | "file" | "image" }[]; more: number };
-  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; off?: boolean }[] };
+  outputs?: { items: { id: string; name: string; kind: "page" | "file" | "image" }[]; more: number; /** The environment that has them, off now. */ away?: string };
+  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; icon?: true; off?: boolean }[] };
 }
 
 /** What of the session's row tells that its changes moved. */
@@ -77,7 +78,9 @@ function useColumn(api: PluginApi, core: CoreClient | undefined, id: string | un
       if (was !== workKey(v)) wait ??= setTimeout(() => { wait = undefined; void changes(); }, GATHER.ms);
       was = workKey(v);
     });
-    return () => { live = false; clearTimeout(wait); stop?.(); };
+    // A connector's sign-in was made or ended.
+    const off = core?.on("moss.settings.invalidate", () => void quiet(core.call("session.connectors", { id })).then((c) => { if (c) put({ connectors: c }); }));
+    return () => { live = false; clearTimeout(wait); stop?.(); off?.(); };
   }, [api, core, id, withChanges]);
   const again = useCallback(() => reader.current(), []);
   const more = useCallback((limit: number) => outputs.current(limit), []);
@@ -121,12 +124,15 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const nameOf = useBackendNames();
   const kind = props.sessionKind ?? "coding";
   const [data, again, moreOutputs, reconnect] = useColumn(api, core, props.session, kind === "coding");
-  const beside = useTasks(api, core, props.session, kind === "coding");
+  const beside = useTasks(api, core, props.session, kind === "coding" || kind === "bot", kind === "bot");
   const pins = usePins(core, kind === "coding" ? data.session : undefined);
   const openLink = useOpenLink();
   const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [unopened, setUnopened] = useState<string | undefined>(undefined);
+  const [signingIn, setSigningIn] = useState<string | undefined>(undefined);
+  const waiting = data.connectors?.items?.filter((c) => c.canSignIn).map((c) => c.plugin).join(" ");
+  useEffect(() => setSigningIn(undefined), [props.session, waiting]);
   useEffect(() => { setCreating(false); setProblem(undefined); setUnopened(undefined); }, [props.session, data.changes?.label]);
   const s = data.session;
   if (!s) return null;
@@ -168,18 +174,20 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
     <SessionView
       kind={kind}
       agents={panel ? rows.filter((t) => !isOver(t)) : rows}
-      {...(core && panel ? { onStopTask: (t: SessionTaskRow) => void core.call("session.stopTask", { id: s.id, task: t.task ?? t.id }).catch(() => undefined).then(beside.again) } : {})}
+      {...(core && (panel || kind === "bot") ? { onStopTask: (t: SessionTaskRow) => void core.call("session.stopTask", { id: s.id, task: t.task ?? t.id }).catch(() => undefined).then(beside.again) } : {})}
       {...(panel ? { finishedTasks: Math.max(beside.tasks?.finished ?? 0, rows.filter(isOver).length), failedTasks: rows.filter((t) => isOver(t) && t.status !== "completed").length, onOpenTasks: () => props.onOpenPanel!("tasks") } : {})}
       {...(props.onOpenAddress ? { onOpenAddress: props.onOpenAddress } : {})}
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}
       environment={environment}
       {...(core && pins.length > 0 ? { pins: { items: pins, ...(props.onShowMessage ? { onShow: props.onShowMessage } : {}), onUnpin: (seq: number) => void core.call("session.pin", { id: s.id, seq, on: false }).catch(() => undefined) } } : {})}
-      {...(data.connectors ? { connectors: { ...data.connectors, ...(core && kind === "coding" ? { onSwitch: (plugin: string, on: boolean) => void core.call("session.setPlugin", { id: s.id, plugin, on }).catch(() => undefined).then(reconnect) } : {}), ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}) } } : {})}
+      {...(data.connectors ? { connectors: { ...data.connectors, ...(core && kind === "coding" ? { onSwitch: (plugin: string, on: boolean) => void core.call("session.setPlugin", { id: s.id, plugin, on }).catch(() => undefined).then(reconnect) } : {}), ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}),
+        ...(core ? { onSignIn: (plugin: string) => { setSigningIn(S.signInRuns); core.call("session.connectorSignIn", { id: s.id, plugin }).catch((err: unknown) => setSigningIn(err instanceof Error ? err.message : String(err))); } } : {}),
+        ...(signingIn !== undefined ? { note: signingIn } : {}) } } : {})}
       {...(data.outputs && data.outputs.items.length > 0 ? {
         outputs: {
           items: data.outputs.items,
           onOpen: (output: string) => void core?.call("session.outputOpen", { id: s.id, output, action: "open" }).then(() => setUnopened(undefined), (err: unknown) => setUnopened(err instanceof Error ? err.message : String(err))),
-          ...(unopened === undefined ? {} : { problem: unopened }),
+          ...(unopened !== undefined ? { problem: unopened } : data.outputs.away !== undefined ? { problem: S.outputsAway(data.outputs.away) } : {}),
           ...(data.outputs.more ? { more: data.outputs.more, onShowMore: () => moreOutputs(100) } : {}),
         },
       } : {})}
@@ -190,7 +198,8 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
               ...(problem === undefined ? {} : { problem }),
               ...(props.onOpenPanel ? { onOpenDiff: () => props.onOpenPanel!("diff") } : {}),
               ...(core && (changes.canCreatePr || creating) ? { onCreatePr: createPr } : {}),
-              prs: changes.prs.map((p) => ({ id: p.url, title: p.title, repo: p.repo, number: p.number, state: p.state, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added } : {}), ...(p.removed !== undefined ? { removed: p.removed } : {}) })),
+              prs: changes.prs.map((p) => ({ id: p.url, title: p.title, repo: p.repo, number: p.number, state: p.state, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added } : {}), ...(p.removed !== undefined ? { removed: p.removed } : {}), ...(p.linked ? { linkedBy: s.backend === undefined || s.backend === MOSS_CODE ? S.ownAgent : nameOf(s.backend) } : {}) })),
+              ...(core ? { onUnlinkPr: (url: string) => void core.call("session.unlinkPr", { id: s.id, url }).then(() => again(), (err: unknown) => setProblem(err instanceof Error ? err.message : String(err))) } : {}),
               onOpenPr: (url: string) => void openLink(url).catch(() => false),
               onCopyPr: (url: string) => void globalThis.navigator?.clipboard?.writeText(url).catch(() => undefined),
             },

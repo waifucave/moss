@@ -110,6 +110,7 @@ export interface AgentsOptions {
   /** What an agent here offers to start with (`agent.options`), for a bot on another environment that means this one. */
   startOptions?: AgentManagerOptions["startOptions"];
   outputStyles?: AgentManagerOptions["outputStyles"];
+  contextWindowOf?: AgentManagerOptions["contextWindowOf"];
   /** The plugins' turn hooks (the bots' `pluginHooks`), read at each call: an agent's permission requests meet
    *  `tool.before` (the manager), and an in-process delegation's tool calls run them in its runtime. */
   hooks?: HookSource;
@@ -166,6 +167,8 @@ export interface AgentsOptions {
   deviceLine?: AgentManagerOptions["deviceLine"];
   /** An agent's own notice to the person (the manager's `tellPerson`). */
   tellPerson?: AgentManagerOptions["tellPerson"];
+  /** `Suggest`, for the same sessions. */
+  suggest?: AgentManagerOptions["suggest"];
   /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
   depths?: AgentManagerOptions["depths"];
   log?: (line: string) => void;
@@ -222,7 +225,7 @@ export function inProcessBackend(deps: Omit<InProcessBackendDeps, "pauseGateFor"
  *  them to `createMossServer` as its `bridge`, and its `handlers` among the server's), the watchdog,
  *  the backends and the manager. `close` ends every agent's process (the sessions stay to be reattached), revokes
  *  every token. */
-export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: BridgeMossParts; tokens: BridgeTokens; backends: () => AgentBackend[]; lists: BackendModelLists; codeAgent: CodeAgentDoor; computer: string; close(): Promise<void> } {
+export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: BridgeMossParts; tokens: BridgeTokens; backends: () => AgentBackend[]; lists: BackendModelLists; codeAgent: CodeAgentDoor; computer: string; /** The agents on the person's other computers; none without a link. */ peers?: AgentPeers; close(): Promise<void> } {
   const tokens = new BridgeTokens();
   // A bot's children are drawn by the bot's own builder (agents/bot-child.ts), by construction: both of MOSS's own
   // backends get it here, and refuse a bot's child without it.
@@ -254,6 +257,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.glossary ? { glossary: o.glossary } : {}),
     ...(o.startOptions ? { startOptions: o.startOptions } : {}),
     ...(o.outputStyles ? { outputStyles: o.outputStyles } : {}),
+    ...(o.contextWindowOf ? { contextWindowOf: o.contextWindowOf } : {}),
     ...(o.hooks ? { hooks: o.hooks } : {}),
     ...(o.levelOf ? { levelOf: o.levelOf } : {}),
     ...(o.watchLevels ? { watchLevels: o.watchLevels } : {}),
@@ -263,6 +267,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
     ...(o.deviceLine ? { deviceLine: o.deviceLine } : {}),
     ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
+    ...(o.suggest ? { suggest: o.suggest } : {}),
     ...(o.depths ? { depths: o.depths } : {}),
     ...(o.log ? { log: o.log } : {}),
     modelsReported: (b, s) => {
@@ -328,6 +333,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
   const codeAgent: CodeAgentDoor = codeAgentDoor(codeAgents);
   return {
     manager, moss, tokens, backends: () => backends(), lists, codeAgent, computer: o.computer,
+    ...(peers === undefined ? {} : { peers }),
     close: async () => {
       peers?.close();
       // The user's coding sessions end with the agents: their relays first, then every agent's process.

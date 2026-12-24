@@ -215,6 +215,11 @@ button.cl-session__row[aria-current="true"] {
   color: var(--moss-color-danger);
 }
 
+/* A connector that waits for a sign-in: the button that starts it. */
+.cl-session__connector > .cl-session__link {
+  padding: 6px 8px;
+}
+
 .cl-session__link {
   flex: none;
   padding: 0;
@@ -271,6 +276,11 @@ button.cl-session__row[aria-current="true"] {
   font-size: 10px;
 }
 
+.cl-session__tile[data-picture] {
+  background: none;
+  object-fit: contain;
+}
+
 /* The changes row: the name and its counts, then Create PR. When the card is too narrow for both, the button moves under the name
    rather than running past the card's padding. */
 .cl-session__push {
@@ -292,6 +302,10 @@ button.cl-session__row[aria-current="true"] {
   display: flex;
   align-items: center;
   gap: var(--moss-space-xs);
+}
+
+.cl-session__changes + .cl-session__list {
+  margin-top: 4px;
 }
 
 .cl-session__diffstat {
@@ -380,6 +394,41 @@ button.cl-session__row[aria-current="true"] {
   margin-right: 28px;
 }
 
+/* Under the row's words, from where they start. */
+.cl-session__with:has(> .cl-session__linked) {
+  flex-wrap: wrap;
+}
+
+.cl-session__linked {
+  position: relative;
+  display: flex;
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 5px 8px 8px 38px;
+}
+
+.cl-session__linked > .cl-session__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 8px;
+}
+
+.cl-session__linked-words {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.cl-session__linked > .cl-session__own-menu {
+  top: calc(100% - 8px);
+  right: auto;
+  left: 38px;
+}
+
 .cl-session__act {
   display: inline-flex;
   flex: none;
@@ -418,6 +467,11 @@ button.cl-session__row[aria-current="true"] {
   text-align: left;
 }
 
+/* A task's own words stand under its name. */
+.cl-session__task > .cl-tasks__note {
+  padding-left: 38px;
+}
+
 .cl-tasks__card > :is(.cl-session__link, .cl-session__meta) {
   display: block;
   padding: 0 12px 10px;
@@ -425,6 +479,15 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-session__row:disabled {
   cursor: default;
+}
+
+/* A task's own words keep to one line and fade at its end. */
+.cl-tasks__note {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
 }
 
 .cl-session__time {
@@ -520,7 +583,7 @@ button.cl-session__row[aria-current="true"] {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -601,7 +664,7 @@ button.cl-session__row[aria-current="true"] {
 .cl-tasks__row {
   display: flex;
   align-items: center;
-  min-height: 42px;
+  min-height: 44px;
   padding-right: 6px;
   border-radius: var(--moss-radius-large);
 }
@@ -620,7 +683,7 @@ button.cl-session__row[aria-current="true"] {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  min-height: 42px;
+  min-height: 44px;
   padding: 4px 6px 4px 12px;
   border: none;
   border-radius: var(--moss-radius-large);
@@ -755,3 +818,662 @@ button.cl-session__row[aria-current="true"] {
   }
 }
 
+
+/* A project's sessions, and what the person said about it: rows of 32 as the column's. */
+.cl-members {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 8px;
+  overflow-y: auto;
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-body);
+}
+
+.cl-members button {
+  font: inherit;
+}
+
+.cl-members__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.cl-members__find {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-control);
+  color: var(--moss-color-text-muted);
+}
+
+.cl-members__find > input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-members__at {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.cl-members__filter {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text-secondary);
+  cursor: pointer;
+}
+
+.cl-members__filter:is(:hover, [aria-expanded="true"], [data-on]) {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+.cl-members__menu {
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: 220px;
+  padding-top: 6px;
+  pointer-events: none;
+}
+
+.cl-members__menu > * {
+  pointer-events: auto;
+}
+
+.cl-members__list,
+.cl-members__folders {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-members__row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.cl-members__row:is(:hover, [aria-current]) {
+  background: var(--moss-color-hover);
+}
+
+.cl-members__mark {
+  display: inline-flex;
+}
+
+.cl-members__title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
+.cl-members__word,
+.cl-members__where,
+.cl-members__line {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-members__word[data-needs] {
+  color: var(--moss-color-text);
+}
+
+.cl-members__where {
+  grid-column: 2 / -1;
+}
+
+.cl-members__where[data-bad] {
+  color: var(--moss-color-danger);
+}
+
+.cl-members__line {
+  margin: 4px 8px;
+}
+
+.cl-members__none {
+  display: grid;
+  gap: 4px;
+  margin: auto;
+  padding: 24px;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.cl-members__none > strong {
+  max-width: 260px;
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-members__tiles {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+/* A square with its picture, and a small mark over its lower corner. */
+.cl-members__tile {
+  position: relative;
+  width: 38px;
+  height: 38px;
+}
+
+.cl-members__tile > :first-child {
+  box-sizing: border-box;
+  width: 33px;
+  height: 33px;
+  padding: 7.5px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: 9px;
+}
+
+.cl-members__tile > :last-child {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  border-radius: 4px;
+  background: var(--moss-color-surface);
+}
+
+.cl-members--about {
+  gap: 4px;
+  padding: 12px 16px;
+}
+
+.cl-members--about > h3 {
+  margin: 12px 0 2px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-members--about > h3:first-child {
+  margin-top: 0;
+}
+
+.cl-members--about > p {
+  margin: 0;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-members__folders > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.cl-members__folders > li > .cl-members__word {
+  margin-left: auto;
+}
+
+.cl-members__edit {
+  display: inline-flex;
+  align-items: center;
+  align-self: start;
+  gap: 8px;
+  height: 28px;
+  margin: 14px 0 0 -8px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  cursor: pointer;
+}
+
+.cl-members__edit:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-members :is(button):focus-visible {
+  outline: var(--cl-ring-width, 2px) solid var(--cl-ring-color, var(--moss-color-text-secondary));
+  outline-offset: -1px;
+}
+
+/* The library: a page of its own, its files in a grid or in rows, the one picked beside them. */
+.cl-library {
+  box-sizing: border-box;
+  display: flex;
+  container: cl-library / inline-size;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-control);
+  line-height: var(--moss-font-line-tight);
+}
+
+.cl-library button,
+.cl-library input {
+  font: inherit;
+}
+
+.cl-library button {
+  border: none;
+  background: transparent;
+  color: inherit;
+}
+
+.cl-library__icon {
+  flex: none;
+}
+
+.cl-library__close {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: var(--moss-radius-medium);
+}
+
+.cl-library button.cl-library__close:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-library__files {
+  display: flex;
+  flex-direction: column;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-library__files[data-look="grid"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: 33px 24px;
+}
+
+.cl-library__files[data-look="list"] {
+  margin: 24px -10px 0;
+}
+
+/* Under the tiles the files stand a little further off. */
+.cl-page__makes + .cl-library__files {
+  margin-top: 40px;
+}
+
+/* A file out of view costs nothing to lay out: the list can hold thousands. */
+.cl-library__cell {
+  min-width: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 36px;
+}
+
+.cl-library__files[data-look="grid"] > .cl-library__cell {
+  contain-intrinsic-size: auto 226px;
+}
+
+.cl-library__file {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--moss-radius-medium);
+  text-align: left;
+}
+
+.cl-library__file[data-look="grid"] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  padding: 0;
+  border-radius: var(--moss-radius-large);
+}
+
+.cl-library button.cl-library__file[data-look="list"]:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-library button.cl-library__file[data-look="list"][aria-current="true"] {
+  background: var(--moss-color-selected);
+}
+
+.cl-library__thumb {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 171px;
+  margin-bottom: 6px;
+  padding: 36px 21px 0;
+  overflow: hidden;
+  border-radius: var(--moss-radius-large);
+  background: var(--moss-color-raised);
+}
+
+.cl-library button.cl-library__file[data-look="grid"]:hover .cl-library__thumb,
+.cl-library button.cl-library__file[data-look="grid"][aria-current="true"] .cl-library__thumb {
+  background: var(--moss-color-selected);
+}
+
+.cl-library__picture {
+  align-self: center;
+  max-width: 100%;
+  max-height: 111px;
+  margin-bottom: 36px;
+  border-radius: var(--moss-radius-medium);
+  object-fit: contain;
+}
+
+.cl-library__paper,
+.cl-library__blank {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--moss-color-hairline);
+  border-bottom: none;
+  border-radius: var(--moss-radius-medium) var(--moss-radius-medium) 0 0;
+  background: var(--moss-color-surface);
+}
+
+.cl-library__paper {
+  padding: 10px 12px 0;
+  overflow: hidden;
+  color: var(--moss-color-text-muted);
+  font-size: 8px;
+  line-height: 1.5;
+  -webkit-mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 32px), transparent);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.cl-library__paper[data-drawn] {
+  white-space: normal;
+}
+
+.cl-library__blank {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 152px;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-library__name,
+.cl-library__from {
+  min-width: 0;
+  overflow: hidden;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
+}
+
+.cl-library__file[data-look="grid"] > .cl-library__name,
+.cl-library__file[data-look="grid"] > .cl-library__under {
+  padding: 0 6px;
+}
+
+.cl-library__file[data-look="list"] > .cl-library__name {
+  flex: 1 1 0;
+}
+
+/* The session's name gives way, the time never. */
+.cl-library__under {
+  display: flex;
+  min-width: 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+}
+
+.cl-library__file[data-look="list"] > .cl-library__under {
+  flex: 0 1 auto;
+  max-width: 50%;
+}
+
+.cl-library__when {
+  flex: none;
+  white-space: pre;
+}
+
+.cl-library__file[data-off] > .cl-library__name {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-library__empty,
+.cl-library__say {
+  margin: 0;
+  color: var(--moss-color-text-muted);
+  line-height: var(--moss-font-line-body);
+}
+
+.cl-library__empty {
+  padding: 64px 0;
+  text-align: center;
+}
+
+.cl-library__end {
+  display: flex;
+  justify-content: center;
+  padding-top: 24px;
+}
+
+.cl-library__beside {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 46%;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 720px;
+  padding: 14px 16px 16px;
+  border-left: 1px solid var(--moss-color-hairline);
+}
+
+.cl-library__beside[data-editing] {
+  flex-basis: 66%;
+  max-width: none;
+}
+
+.cl-library__naming {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+}
+
+.cl-library__naming[data-asks] {
+  flex: none;
+  background: var(--moss-color-surface);
+}
+
+.cl-library__leaving {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-control);
+}
+
+.cl-library__beside-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cl-library__beside-name {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  font-size: var(--moss-font-size-body);
+  font-weight: var(--moss-font-weight-regular);
+  white-space: nowrap;
+}
+
+.cl-library__facts {
+  margin: 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+  line-height: var(--moss-font-line-body);
+  overflow-wrap: anywhere;
+}
+
+.cl-library__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cl-library button.cl-library__act {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-control);
+  white-space: nowrap;
+}
+
+.cl-library button.cl-library__act:hover {
+  background: var(--moss-color-selected);
+}
+
+.cl-library__body {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: auto;
+}
+
+.cl-library__viewer {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.cl-library button.cl-library__act[aria-pressed="true"] {
+  background: var(--moss-color-selected);
+}
+
+.cl-library__text {
+  flex: none;
+  margin: 0;
+  font-family: var(--moss-font-mono);
+  font-size: var(--moss-font-size-label);
+  line-height: var(--moss-font-line-body);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.cl-library__text[data-prose] {
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-library__whole {
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  border-radius: var(--moss-radius-medium);
+  object-fit: contain;
+}
+
+.cl-library__sound {
+  width: 100%;
+  margin: auto 0;
+}
+
+.cl-library__nothing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: auto;
+  color: var(--moss-color-text-muted);
+}
+
+/* In the side panel of the session that made them: under the panel's row, not the window's bar, and two beside each other in a narrow one. */
+.cl-library[data-made] {
+  height: 100%;
+}
+
+.cl-library[data-made] .cl-page {
+  padding: 8px 16px 24px;
+}
+
+.cl-library[data-made] .cl-library__files {
+  margin-top: 14px;
+}
+
+.cl-library[data-made] .cl-library__files[data-look="grid"] {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 20px 16px;
+}
+
+/* Too narrow for both: the file picked takes the page, its close button leads back. */
+@container cl-library (max-width: 820px) {
+  .cl-library[data-beside] > .cl-library__page {
+    display: none;
+  }
+
+  .cl-library__beside {
+    flex: 1 1 0;
+    max-width: none;
+    border-left: none;
+  }
+}

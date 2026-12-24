@@ -36,6 +36,7 @@ import { stageSessionImage, type StageImageMediaType } from "../agent/stage-imag
 import { chatFolderOf, sentRootOf } from "../bots/staged-files";
 import type { PromptPicture } from "./acp/session";
 import type { DurableSessionHost } from "../sessions/durable-host";
+import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
 import type { MossExecTools } from "../contracts/exec-tools";
 import type { AgentRoutingFactory } from "./moss-code/routing";
@@ -48,13 +49,14 @@ import { mkdir, realpath, readFile, rm, stat, mkdtemp } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { botSandbox, ownedFolderChain, saveBackgroundReport } from "../runtime-sdk/turn-loop/driver";
+import { chosenPlace, compactPlaces, sizeOfShare, thresholdOf, usualPlace, type CompactPlace } from "./compact-size";
 import { AgentBackground } from "./background";
 import { botChildSandboxSettings } from "./bot-child";
 import { fileToolRefusal } from "./file-tool-fence";
 import { toTrash } from "./trash";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
-import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
-import type { AgentBackend, AgentCommand, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession, SessionFork } from "../contracts/agent-backend";
+import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type ProjectDetails, type SealedValue, type SessionContextFill, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
+import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession, SessionFork } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
@@ -74,8 +76,8 @@ import { exposureOf, listChangeModeOf } from "./exposure";
 import { withCodeAnswers } from "./code-answers";
 import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, projectTools } from "./projects";
 import type { Told } from "../notify/core-updates";
-import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, bridgeInstructions, isBridgeOwnTool, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
-import { AgentDriver, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
+import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, bridgeInstructions, isBridgeOwnTool, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
+import { AgentDriver, lateResultsOf, LATE_RESULT_NOTE, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { AgentToolDisplays } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
 import { ADAPTER_DECLINED, adapterDeclinedLine, adapterFailedLine, isAdapterBackend, type AdapterBackend, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts } from "./adapter/types";
@@ -85,7 +87,7 @@ import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlot
 import type { ExchangeDepths } from "../sessions/exchange-depth";
 import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, namesUnlistedPaths } from "./paths";
-import { chatCopyWords, chatDeletes, chatFoldersLine, chatInstructions, chatPolicy, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
+import { chatChangedSince, chatCopyWords, chatDeletes, chatFoldersLine, chatInstructions, chatPolicy, chatVersionWords, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
 import { agentPolicyOf, allInMemory, homeReach, reachesInside, realPathOf, withHomeDenied, withSecretsDenied } from "./memory";
 import { inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
 import type { StartLook, StartPlace } from "./start-check";
@@ -93,11 +95,13 @@ import { withPersonLiterals } from "../fence/person-fence";
 import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 import { OutsideHistory, type OutsideSession } from "./acp/outside";
 import { FolderPoints } from "../sessions/work/points";
-import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, removeAgentRecord, writeAgentRecord, markMoving, settleMoving, unmarkMoving, type HandedRecord } from "./records";
+import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, noteAgentSession, noteOpener, removeAgentRecord, removeBegan, writeAgentRecord, markMoving, settleMoving, unmarkMoving, type HandedRecord } from "./records";
 import { redactDeep, AgentTranscript, type AgentRecordFile } from "./transcript";
 import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remote";
 import type { StallWatchdog } from "./watchdog";
 import { StepTimer } from "./start-timing";
+import { sessionKept } from "../runtime-sdk/session-kept";
+import { failedToOpen, heardInLog, keptConversation, MEMORY_BACK, MEMORY_GONE, MEMORY_GONE_EMPTY, NOT_OPENED_AGAIN, NOT_STARTED, placeTaken } from "./heard";
 import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { secretPlaceOf } from "../fence/secret-reads";
 import { homeTreePath, sessionScratchDir } from "../bots/paths";
@@ -109,6 +113,7 @@ import { writable } from "./sandbox/writers";
 import { UNCLASSIFIED_TOOL_KIND, stallLimitFor } from "../contracts/agent-backend";
 import { titleWithName } from "../approvals/title-name";
 import { AGENT_TITLES } from "../approvals/card-words";
+import { spokenLine } from "../talks/spoken-line";
 
 const realOf = (read: () => string): string | undefined => { try { return read(); } catch { return undefined; } };
 const hostOsOf = (): "macos" | "windows" | "linux" => (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
@@ -123,6 +128,8 @@ export interface AgentManagerOptions {
   home: string;
   /** Reads a daemon record file (`readAgentRecordFully`); a test gives one that fails as the disk may. Default: the file. */
   readRecord?: (path: string) => string;
+  /** A model's context window, when the catalog knows it: the sizes a session's conversation may be made short at. */
+  contextWindowOf?: (model: string) => number | undefined;
   /** What an agent here offers to start with (`agent.options`): a bot on another environment asks for it over the link. */
   startOptions?: (backend: string) => Promise<AgentBackendOptions>;
   /** The answer styles there are for a folder (`agent/output-styles.ts`); without it none can be chosen. */
@@ -159,6 +166,8 @@ export interface AgentManagerOptions {
   glossary?: (sessionId: string, q: { query?: string | string[]; load?: string | string[] }, session?: AgentSessionFacts) => Promise<GlossaryAnswer>;
   /** `NotifyPerson`: which sessions may tell the person something, and the way it goes (`notify/core-updates.ts`). Without it none is offered it. */
   tellPerson?: { may(view: Told): boolean; say(sessionId: string, text: string): string };
+  /** `Suggest` (`registry/suggest.ts`), for the sessions `tellPerson.may` names. Without it none is offered it. */
+  suggest?: (sessionId: string, input: unknown) => Promise<{ text: string; isError: boolean }>;
   /** The user's OKs for agents with no admitted sandbox (sandbox/oks.ts): `FileAgentOks` in the daemon. */
   oks?: AgentOks;
   /** The plugins' skills, agent definitions and hooks per session (B-M2's registry); none until then. */
@@ -249,7 +258,7 @@ const DEFAULT_STYLE = "default";
 const FOLDERS_MAX = 20;
 
 /** What an agent takes from the person, as `session.offers` tells it. */
-export interface AgentOffers { joins: boolean; compacts: boolean; sideChats?: true; folders?: string[]; style?: { now: string; list: { name: string; description: string }[] }; compactAt?: { now: number; usual: number }; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
+export interface AgentOffers { joins: boolean; compacts: boolean; sideChats?: true; folders?: string[]; changesFolder?: true; style?: { now: string; list: { name: string; description: string }[] }; compactAt?: { size: number | null; auto: CompactPlace; sizes: CompactPlace[] }; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
 
 /** How often a held agent looks at the switch when the gate can't say it moved. */
 const PAUSE_POLL_MS = 1_000;
@@ -264,10 +273,12 @@ export interface AgentSessionHooks {
   agentOffers(id: string): Promise<AgentOffers>;
   /** `session.addFolder` and `session.removeFolder`. */
   setAgentFolder(id: string, folder: string, on: boolean): Promise<void>;
+  /** `session.changeFolder`. */
+  changeAgentFolder(id: string, folder: string): Promise<void>;
   /** `session.setStyle`. */
   setAgentStyle(id: string, style: string): Promise<void>;
   /** `session.setCompactAt`. */
-  setAgentCompactAt(id: string, at: number | null): Promise<void>;
+  setAgentCompactAt(id: string, size: number | null): Promise<void>;
   /** `session.setLevel`: the session's own approval level; says when it applies. */
   setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
   pluginsSwitched?(id: string): Promise<void>;
@@ -280,7 +291,9 @@ export interface AgentSessionHooks {
 export type AgentCaller =
   | { kind: "project"; session: string }
   | { kind: "bot"; bot: string; session: string; origin: TurnOrigin; level?: Level }
-  | { kind: "user"; device: string; sentAt?: number; clientMessageId: string };
+  | { kind: "user"; device: string; sentAt?: number; clientMessageId: string }
+  /** A run of the person's own coding routine (`code-routines/`): the folder is the one the person chose. */
+  | { kind: "routine"; routine: string; name: string };
 
 /** Whether a bot's new agent came up. `theirs`: it didn't by the person's own act (stopped, a download they declined). */
 export type AgentCameUp = { up: true } | { up: false; why: string; theirs: boolean };
@@ -289,6 +302,8 @@ export interface StartedAgent { sessionId: string; transcript: string; /** A bot
 export interface AgentRequest {
   caller: AgentCaller;
   projectName?: string;
+  /** What the person says about that project, and its icon. */
+  project?: ProjectDetails & { icon?: string };
   backend: string;
   /** The task: the agent's first prompt. A coding session may start without one. */
   prompt: string;
@@ -318,7 +333,12 @@ interface AdapterAsk {
 interface ListedSession extends OutsideSession { backend: string; pluginId: string; root: string; at: number }
 type ListingStart = Pick<Entry, "backend" | "root" | "computer" | "sandboxHeld"> & { bot?: never; id?: never; driver?: never };
 
+/** What a session's context is counted by, of one that runs or was stopped. */
+type AtRest = Pick<Entry, "id" | "backend" | "daemon" | "bot" | "model" | "said" | "peer">;
+
 interface Entry {
+  /** What fills its context, as its agent last said it. */
+  said?: SessionContextFill;
   importHistory?: OutsideHistory;
   /** Routing and level during the first load, before the tab is published. */
   opening?: SessionSpec;
@@ -368,6 +388,15 @@ interface Entry {
   /** The agent has produced something in this session (text, a thought, a tool call, usage): its history exists, so a new
    *  process can resume it. Before that there is nothing to resume, and a `session/resume` of it dies before init. */
   heard?: boolean;
+  /** What the person is told at the next turn of the agent's memory: it goes on without its own, or has it back (`#owe`). */
+  tell?: string | undefined;
+  /** For an agent run for another computer: what of the conversation that one keeps the agent is to be given before its next prompt. */
+  owed?: { after?: string } | undefined;
+  /** The older saved session it goes back to, as the computer that keeps the session says. */
+  back?: string;
+  /** Its saved session couldn't be opened in this turn, and in the one before it: the person was told then. */
+  notOpened?: boolean;
+  toldNotOpened?: boolean;
   unwatch?: () => void;
   /** The bot's copy (`agent.json`) and the daemon's own (records.ts). */
   record: AgentRecordFile;
@@ -428,6 +457,10 @@ export interface RemoteAgentEntry {
   promptOf(input: TurnInput): Promise<{ text: string; images?: PromptPicture[] }>;
   /** The agent's own session id, once it started there. */
   started(agentSessionId: string): void;
+  /** Whether the agent has said anything on the saved session the record names. */
+  heard(): boolean | undefined;
+  /** The older saved session it should go back to (`placeTaken`). */
+  back(): string | undefined;
   /** The plugin whose backend runs it there, as that computer said at its first open. */
   pinned(pluginId: string): void;
   /** The session ended: its records go. */
@@ -466,7 +499,7 @@ export class AgentManager {
   readonly points: FolderPoints | undefined;
   readonly #entries = new Map<string, Entry>();
   /** What each backend's last running session said it takes, for one that hasn't run yet. */
-  readonly #offered = new Map<string, { joins: boolean; commands: readonly AgentCommand[] }>();
+  readonly #offered = new Map<string, Pick<AgentOffers, "joins" | "commands">>();
   /** The group each attached harness session is fed (`bridge/group.ts`), made when its tools are first listed. */
   readonly #groups = new Map<string, HarnessGroup>();
   /** Agents this computer's bots placed on other computers. */
@@ -985,17 +1018,18 @@ export class AgentManager {
 
   /** The folder of a session made beside a chat (beside.ts), `root` the chat's: a branch works in a copy of it, and what a side chat is sent
    *  lies in one of its own. */
-  async chatBeside(root: string, as: string, side: boolean): Promise<{ root?: string; first?: string; drop(): Promise<void> }> {
+  async chatBeside(root: string, as: string, how: "side" | "branch" | { since: number }): Promise<{ root?: string; first?: string; changed?: true; drop(): Promise<void> }> {
     const userHome = this.#o.userHome ?? homedir();
     const was = await this.startRoot(root);
     const folder = await makeChatFolder({ mossHome: this.#o.home, userHome }, as);
     const drop = () => rm(folder, { recursive: true, force: true });
-    if (side) return { drop };
+    if (how === "side") return { drop };
     try {
+      const changed = typeof how === "object" && await chatChangedSince(was, how.since);
       await copyChatFolder(was, folder);
       const now = homeTreePath({ userHome: await realpath(userHome), computer: this.#o.computer, dir: folder });
       if (now === undefined) throw new ContractError("refused", "This environment has no place for a chat's folder.");
-      return { root: now, first: chatCopyWords(was, folder), drop };
+      return { root: now, first: typeof how === "object" ? chatVersionWords(folder) : chatCopyWords(was, folder), ...(changed ? { changed: true as const } : {}), drop };
     } catch (err) {
       await drop().catch(() => {});
       throw err;
@@ -1027,11 +1061,18 @@ export class AgentManager {
       throw new ContractError("refused", "The agent or its folder changed.");
     }
     // A root a bot names (model text) holds to `botRootRefusal`: a folder of the user's own, never their whole home.
-    if (req.caller.kind !== "user") await this.#checkNamedRoot(req.root, rootPath, req.caller.kind, req.caller.kind === "bot" ? req.caller.bot : undefined);
+    if (req.caller.kind === "bot" || req.caller.kind === "project") await this.#checkNamedRoot(req.root, rootPath, req.caller.kind, req.caller.kind === "bot" ? req.caller.bot : undefined);
 
     const id = named ?? this.newSessionId();
     const chat = req.chat === true ? { chat: true as const } : {};
     const project = req.projectName === undefined ? lead?.project : { id, name: req.projectName };
+    // Written before its main agent starts, which reads the goal, the folders and the instructions from it.
+    if (project?.id === id && this.#o.host.projects !== undefined) {
+      const now = this.#o.clock.now(), { icon, ...about } = req.project ?? {};
+      // (A new one stands among the pinned until the person takes it from there.)
+      this.#o.host.projects.put(id, { ...about, name: project.name, pinned: true, computer, root: req.root, backend: backend.id, createdAt: now, updatedAt: now });
+      if (icon !== undefined) this.#o.host.icons?.set(id, icon);
+    }
     const bot = req.caller.kind === "bot" ? req.caller.bot : undefined;
     const parent = req.caller.kind === "bot" ? req.caller.session : undefined;
     const level = req.caller.kind === "bot" ? req.caller.level : undefined;
@@ -1060,6 +1101,7 @@ export class AgentManager {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,
       ...(project ? { project } : {}),
       ...(lead ? { startedBy: { kind: "session" as const, session: lead.id } } : {}),
+      ...(req.caller.kind === "routine" ? { startedBy: { kind: "routine" as const, routine: req.caller.routine } } : {}),
       ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }),
       ...(req.title === undefined ? {} : { title: req.title }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
@@ -1094,6 +1136,7 @@ export class AgentManager {
       // A coding session the user opens with no prompt waits for their first message; the agent starts with it.
       if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
       else if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
+      else if (req.caller.kind === "routine") await this.#o.host.deliver(id, { from: "routine", routine: req.caller.routine, name: req.caller.name, sideThread: id, text: req.prompt });
       else if (req.prompt.length > 0) await this.#o.host.sendUser(id, { text: req.prompt, device: req.caller.device, clientMessageId: req.caller.clientMessageId, sentAt: req.caller.sentAt ?? this.#o.clock.now() });
       // The person opened a coding session and has typed nothing: the agent starts now, while they write, so the first
       // message doesn't pay for it. Only where no card is needed (a start that would ask waits for the message, as ever),
@@ -1114,6 +1157,8 @@ export class AgentManager {
     if (req.caller.kind === "project" && (!projectLead(lead) || lead.computer !== this.#o.computer)) {
       throw new ContractError("refused", "Start members from this project's main session.");
     }
+    // A routine is run by the environment its folder is on.
+    if (req.caller.kind === "routine") throw new ContractError("refused", `This routine's folder is on ${computer}.`);
     const peers = this.#peers;
     if (!peers) throw new ContractError("refused", `this environment has no link to ${computer} yet, so the agent can't run there`);
     const loc = this.#o.tree.resolve(req.root);
@@ -1191,11 +1236,21 @@ export class AgentManager {
       promptOf: (input) => promptOf(input, (id) => this.#o.host.get(id)?.title),
       started: (agentSessionId) => {
         if (r.daemon.agentSessionId === agentSessionId) return;
-        r.daemon = { ...r.daemon, agentSessionId };
+        const { heard: _of, gaveUp: _older, ...before } = r.daemon;
+        r.daemon = { ...before, agentSessionId };
         writeAgentRecord(this.#o.home, r.daemon);
         r.record = { ...r.record, agentSessionId };
         r.transcript.writeRecord(r.record);
       },
+      heard: () => {
+        if (r.daemon.agentSessionId === undefined || r.daemon.heard !== undefined) return r.daemon.heard;
+        const heard = this.#saidOn(id, r.daemon.agentSessionId);
+        if (!heard) return false;
+        r.daemon = { ...r.daemon, heard };
+        if (!preparing || this.#remote.has(id)) writeAgentRecord(this.#o.home, r.daemon);
+        return true;
+      },
+      back: () => this.#placeTaken(r.daemon),
       pinned: (pluginId) => {
         if (r.daemon.pluginId === pluginId) return;
         r.daemon = { ...r.daemon, pluginId };
@@ -1230,6 +1285,7 @@ export class AgentManager {
       if (!have.peer) throw new ContractError("refused", `${o.id} is one of this environment's own agents`);
       if (have.peer.device === device) return { rebound: false, pluginId: have.backend.pluginId };
       have.peer.device = device;
+      this.#openedFor(o.id, device);
       return { rebound: true, pluginId: have.backend.pluginId };
     }
     const backend = this.#o.backends().find((b) => b.id === o.backend);
@@ -1247,35 +1303,38 @@ export class AgentManager {
     const daemon: DaemonAgentRecord = {
       v: 1, sessionId: o.id, backend: backend.id, computer: this.#o.computer, root: o.root, startedAt: this.#o.clock.now(), ...who,
       ...(o.level === undefined ? {} : { level: o.level }), ...(o.chosen === undefined ? {} : { chosen: o.chosen }),
-      ...(o.reattach === undefined ? {} : { agentSessionId: o.reattach }),
-      ...(o.visual === true ? { visual: true as const } : {}), ...(o.folders === undefined ? {} : { folders: o.folders }), ...(o.style === undefined ? {} : { style: o.style }), ...(o.compactAt === undefined ? {} : { compactAt: o.compactAt }),
+      // (A computer from before the mark doesn't say: such a session begins afresh when it can't be opened, as it did.)
+      ...(o.reattach === undefined ? {} : { agentSessionId: o.reattach, heard: o.heard === true }),
+      ...(o.visual === true ? { visual: true as const } : {}), ...(o.folders === undefined ? {} : { folders: o.folders }), ...(o.style === undefined ? {} : { style: o.style }), ...(o.compactAt === undefined ? {} : { compactAt: o.compactAt }), ...(o.compactSize === undefined ? {} : { compactSize: o.compactSize }),
     };
     const record: AgentRecordFile = {
       v: 1, sessionId: o.id, backend: backend.id, computer: this.#o.computer, root: o.root, startedAt: daemon.startedAt, ...who,
       ...(o.model === undefined ? {} : { model: o.model }), ...(o.effort === undefined ? {} : { effort: o.effort }),
     };
     const entry: Entry = this.#entry(o.id, backend, transcript, record, daemon, rootPath, o.reattach === undefined ? undefined : { agentSessionId: o.reattach }, { device });
+    if (o.back !== undefined) entry.back = o.back;
+    this.#openedFor(o.id, device);
     return { rebound: false, pluginId: backend.pluginId };
   }
 
   /** What a move needs to know of a coding session's agent: its own session's id, its backend. Undefined for one with no record. */
-  movable(id: string): { backend: string; name: string; agentSession?: string } | undefined {
+  movable(id: string): { backend: string; name: string; agentSession?: string; folders?: readonly string[] } | undefined {
     const view = this.#o.host.get(id);
     const read = view === undefined ? undefined : readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
     if (view?.backend === undefined || read?.kind !== "ok") return undefined;
-    return { backend: view.backend, name: (this.#o.backends().find((b) => b.id === view.backend) as { name?: string } | undefined)?.name ?? view.backend, ...(read.record.agentSessionId === undefined ? {} : { agentSession: read.record.agentSessionId }) };
+    return { backend: view.backend, name: (this.#o.backends().find((b) => b.id === view.backend) as { name?: string } | undefined)?.name ?? view.backend, ...(read.record.folders === undefined ? {} : { folders: read.record.folders }), ...(read.record.agentSessionId === undefined ? {} : { agentSession: read.record.agentSessionId }) };
   }
 
   /** The switch of a move (moves.ts), once everything lies on the other side: the idle session's agent is stopped where it runs,
    *  and opened at `to` on its saved session. When it can't be opened there, everything is put back and it opens where it was. */
-  async moveSession(id: string, to: { computer: string; root: string; fresh: boolean }): Promise<void> {
+  async moveSession(id: string, to: { computer: string; root: string; fresh: boolean }, also: Partial<DaemonAgentRecord> = {}): Promise<void> {
     const host = this.#o.host as SessionHost & { update(id: string, patch: { computer?: string; root?: string }): SessionView };
     const view = host.get(id);
     const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
     if (view?.root === undefined || read.kind !== "ok") throw new ContractError("refused", "The session's record can't be read.");
     const before = read.record;
-    const { agentSessionId, ...rest } = before;
-    const after: DaemonAgentRecord = { ...rest, computer: to.computer, root: to.root, ...(to.fresh || agentSessionId === undefined ? {} : { agentSessionId }) };
+    const { agentSessionId, heard, ...rest } = before;
+    const after: DaemonAgentRecord = { ...rest, computer: to.computer, root: to.root, ...(to.fresh || agentSessionId === undefined ? {} : { agentSessionId, ...(heard === undefined ? {} : { heard }) }), ...also };
     const set = (r: DaemonAgentRecord): SessionView => {
       markMoving(this.#o.home, before, after);
       const v = host.update(id, { computer: r.computer, root: r.root });
@@ -1303,8 +1362,8 @@ export class AgentManager {
   handedRecord(id: string): HandedRecord | undefined {
     const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
     if (read.kind !== "ok") return undefined;
-    const { backend, pluginId, definition, visual, bridge, startedAt, agentSessionId } = read.record;
-    return { backend, startedAt, ...(pluginId === undefined ? {} : { pluginId }), ...(definition === undefined ? {} : { definition }), ...(visual === undefined ? {} : { visual }), ...(bridge === undefined ? {} : { bridge }), ...(agentSessionId === undefined ? {} : { agentSessionId }) };
+    const { backend, pluginId, definition, visual, bridge, startedAt, agentSessionId, projectMember, rootWas } = read.record;
+    return { backend, startedAt, ...(projectMember === undefined ? {} : { projectMember }), ...(rootWas === undefined ? {} : { rootWas }), ...(pluginId === undefined ? {} : { pluginId }), ...(definition === undefined ? {} : { definition }), ...(visual === undefined ? {} : { visual }), ...(bridge === undefined ? {} : { bridge }), ...(agentSessionId === undefined ? {} : { agentSessionId }) };
   }
 
   /** A session comes to this computer to stay: its agent must be one this computer has, and its folder one it may work in. Then
@@ -1316,10 +1375,11 @@ export class AgentManager {
     if (backend === undefined || (r.pluginId !== undefined ? r.pluginId !== backend.pluginId : !ours) || !(await backend.detect()).installed) throw new ContractError("refused", `Its agent (${name}) isn't on ${this.#o.computer}.`);
     await this.#rootPathAsync(root);
     writeAgentRecord(this.#o.home, { v: 1, sessionId: id, computer: this.#o.computer, root, ...r });
+    if (r.agentSessionId !== undefined) this.#began(id, r.agentSessionId);
   }
 
   /** The session is another computer's now, or was never this one's. */
-  dropRecord(id: string): void { removeAgentRecord(this.#o.home, id); }
+  dropRecord(id: string): void { removeAgentRecord(this.#o.home, id); removeBegan(this.#o.home, id); }
 
   /** The agent of a session let go of for a hand-over that didn't come about, opened where it was. */
   reopen(id: string): boolean {
@@ -1336,8 +1396,31 @@ export class AgentManager {
     const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
     if (read.kind !== "ok") throw new ContractError("refused", "The session's record can't be read.");
     // (Its bridge keeps its name, which the conversation it goes on from names its tools by.)
-    const { agentSessionId: _was, fork: _fork, first: _first, ...rest } = read.record;
+    const { agentSessionId: _was, heard: _said, fork: _fork, first: _first, ...rest } = read.record;
     writeAgentRecord(this.#o.home, { ...rest, sessionId: as, ...(agentSessionId === undefined ? {} : { agentSessionId }), ...o });
+    if (agentSessionId !== undefined) this.#began(as, agentSessionId);
+  }
+
+  /** What a chat's copy stands on when only its words are here: a folder of its own, and an agent that begins with `first`. */
+  async chatOfWords(backend: string, as: string, first: (folder: string) => string): Promise<{ root: string; drop(): Promise<void> }> {
+    const userHome = this.#o.userHome ?? homedir();
+    const folder = await makeChatFolder({ mossHome: this.#o.home, userHome }, as);
+    const drop = async () => { this.dropRecord(as); await rm(folder, { recursive: true, force: true }); };
+    try {
+      const root = homeTreePath({ userHome: await realpath(userHome), computer: this.#o.computer, dir: folder });
+      if (root === undefined) throw new ContractError("refused", "This environment has no place for a chat's folder.");
+      const pluginId = this.#o.backends().find((b) => b.id === backend)?.pluginId;
+      await this.takeRecord(as, { backend, startedAt: this.#o.clock.now(), visual: true, ...(pluginId === undefined ? {} : { pluginId }) }, root);
+      this.firstWords(as, first(folder));
+      return { root, drop };
+    } catch (err) { await drop().catch(() => {}); throw err; }
+  }
+
+  /** What the agent of a session that isn't open is told with the next message it gets. */
+  firstWords(id: string, first: string): void {
+    const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
+    if (read.kind !== "ok") throw new ContractError("refused", "The session's record can't be read.");
+    writeAgentRecord(this.#o.home, { ...read.record, first });
   }
 
   newSessionId(): string { return `agent_${randomBytes(9).toString("base64url")}`; }
@@ -1665,6 +1748,9 @@ export class AgentManager {
     let started = false;
     entry.driver = new AgentDriver({
       ...(backend.compacts === true ? { compacts: true } : {}),
+      runsOn: () => this.#modelOf(entry),
+      keepsNotes: () => projectLead(this.#o.host.get(id)),
+      filled: (fill) => { entry.said = fill; },
       stopChildren: () => entry.background?.children.stopAll(),
       threadId: id,
       after: (ms, fn) => {
@@ -1681,7 +1767,9 @@ export class AgentManager {
           return this.#startAgent(entry, before === undefined ? undefined : this.#reattachOf(entry, before), o?.warm === true);
         }
         started = true;
-        return this.#startAgent(entry, reattach, o?.warm === true);
+        const back = entry.peer ? entry.back : this.#placeTaken(entry.daemon);
+        const there = back === undefined ? undefined : await this.#goBack(entry, back, o?.warm === true);
+        return there ?? this.#startAgent(entry, reattach, o?.warm === true);
       },
       // A turn failed and its agent's process was stopped; the session stays open and its next turn starts the agent again.
       released: () => {
@@ -1714,6 +1802,8 @@ export class AgentManager {
         // The loop brake's depth of this turn (agents/bridge/messenger.ts): the host sets it too as the turn starts (the same store
         // when `depths` is the host's), so this only matters to a manager given no host store.
         this.#messenger.turnStarted(id, input);
+        entry.toldNotOpened = entry.notOpened === true;
+        entry.notOpened = false;
         this.#o.turnStarted?.(id, input, origin);
       },
       toolShows: entry.shows,
@@ -1728,9 +1818,11 @@ export class AgentManager {
         const there = picturesHere(this.#o.home, id, this.#peerPrompt(input));
         const command = this.#isCommand(entry, input);
         const asked = there ?? await promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), command ? undefined : deviceLineOf(this.#o, id, input));
+        // Only for what the agent began on its own: what follows waits for the next message.
+        if (input.from === "task" && input.task === LATE_RESULT_TASK) return asked;
         const prompt = entry.daemon.first === undefined ? asked : { ...asked, text: `${entry.daemon.first}\n\n${asked.text}` };
         // One of the agent's own commands goes as it is: it would take these for its words. They wait for the next message.
-        const more = [this.#skillLine(entry, input), ...(command ? [] : [this.#foldersLine(entry), this.#backLine(entry), this.#styleLine(entry)])].filter((l) => l !== undefined);
+        const more = [this.#skillLine(entry, input), ...(command ? [] : [this.#rootLine(entry), this.#foldersLine(entry), this.#backLine(entry), this.#styleLine(entry)])].filter((l) => l !== undefined);
         return more.length === 0 ? prompt : { ...prompt, text: [prompt.text, ...more].join("\n\n") };
       },
       redact: (v) => transcript.redacted(v),
@@ -1742,9 +1834,11 @@ export class AgentManager {
         // listing its tools) is in the list this turn starts with, whatever the watchers have said.
         await (this.#o.pluginTools?.settled?.(MCP_SETTLE_WAIT_MS) ?? Promise.resolve()).catch(() => {});
         await this.#refreshing.then(() => this.#syncTools(entry)).catch(() => {});
-        const renewed = await this.#renewIfOld(entry, session);
+        // (What it has begun by itself is in the process that runs now: that one isn't replaced before it is done.)
+        const goesOn = lateResultsOf(session)?.hasLate() === true;
+        const renewed = goesOn ? undefined : await this.#renewIfOld(entry, session);
         // Its tools changed and it takes that by being opened again (`toolListChanges: "next-turn"`).
-        let opened = renewed ?? await this.#reopenForTools(entry, session);
+        let opened = renewed ?? (goesOn ? undefined : await this.#reopenForTools(entry, session));
         // Opening takes a moment, and a list that arrived in it (a plugin just switched on, slower than the wait above) is newer than the one the
         // agent was opened with: opened once more now, before its prompt, not at its next turn.
         if (opened !== undefined) {
@@ -1752,20 +1846,29 @@ export class AgentManager {
           opened = await this.#reopenForTools(entry, opened) ?? opened;
         }
         await this.#applyLevel(entry, opened ?? session);
+        await this.#handOver(entry);
         return opened;
       },
       // An agent that keeps its tool list for its next session says so to the person, once per change.
-      noticeBeforeTurn: () => this.#toolsNotice(entry),
+      noticeBeforeTurn: () => {
+        const tell = entry.tell;
+        entry.tell = undefined;
+        return tell ?? this.#toolsNotice(entry);
+      },
       // The agent answered on its own after its last turn (its background work finished): a turn of its session starts,
       // and its end carries that answer to the bot. An agent run here for another computer has no session here: the
       // answer goes with its next turn there.
+      // (One that runs here for another computer has no session here.)
+      ...(entry.peer ? {} : { apart: (event) => { try { (this.#o.host as Partial<Pick<DurableSessionHost, "recordCore">>).recordCore?.(id, event); } catch { /* the session is gone */ } } }),
       lateResult: () => {
         // An agent run here for another computer: that computer keeps its session, and starts the turn there.
         if (entry.peer) {
           this.#peers?.sendLate(entry.peer.device, id);
           return;
         }
-        void this.#o.host.deliver(id, { from: "task", task: LATE_RESULT_TASK, status: "completed", text: LATE_RESULT_TEXT }).catch((err: unknown) => {
+        // (In the person's own session they read this line; no agent there is asked to report to anyone.)
+        const words = entry.bot === undefined ? LATE_RESULT_NOTE : { text: LATE_RESULT_TEXT };
+        void this.#o.host.deliver(id, { from: "task", task: LATE_RESULT_TASK, status: "completed", ...words }).catch((err: unknown) => {
           this.#o.log?.(`agents: ${id}'s late answer waits for its next turn: ${err instanceof Error ? err.message : String(err)}`);
         });
       },
@@ -2154,6 +2257,24 @@ export class AgentManager {
     const t = new StepTimer();
     try {
       return await this.#startAgentTimed(e, reattach, t, warm);
+    } catch (err) {
+      this.#o.log?.(`[agents] ${e.id}: ${e.backend.id} ${reattach === undefined ? "didn't start" : "couldn't open its saved session"}: ${(err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 500)}`);
+      const own = (e.backend as { inProcess?: boolean }).inProcess === true;
+      if (!failedToOpen(err)) throw err;
+      // MOSS's own agent: a plain sentence, the runtime's reason is in the log. Another maker's says itself what is wrong with it.
+      if (reattach === undefined || this.#reattachOf(e, reattach.agentSessionId) === undefined) throw own && reattach === undefined ? new ContractError("failed", NOT_STARTED) : err;
+      // The saved session is kept, and the next message tries it again: the person is told that. Another maker's agent that can't open it then
+      // either has it no more (it can't say which): it begins another, and is given the conversation as MOSS keeps it.
+      if (!own && !warm && e.toldNotOpened === true) {
+        e.toldNotOpened = false;
+        e.token = this.#o.tokens.mint(e.id);
+        e.transcript.redact(e.token);
+        const anew = await this.#startAgentTimed(e, undefined, t, warm);
+        this.#owe(e);
+        return anew;
+      }
+      if (!warm) e.notOpened = true;
+      throw new ContractError("failed", NOT_OPENED_AGAIN);
     } finally {
       // One line a start, whether it ended well or not: where the time went before the agent's first answer.
       this.#o.log?.(`[agents] ${e.id}: ${e.backend.id} ${warm ? "warm " : ""}${reattach === undefined ? "" : "reattached "}${t.line()}`);
@@ -2195,7 +2316,7 @@ export class AgentManager {
       root: e.rootPath,
       // (A chat's added folders go with its own rules: `#chatPlaces`.)
       ...(e.daemon.folders === undefined || e.chat === true ? {} : { folders: this.#foldersOf(e) }),
-      ...(e.daemon.compactAt === undefined ? {} : { compactAt: e.daemon.compactAt }),
+      ...this.#compactShareOf(e),
       ...(e.model === undefined ? {} : { model: e.model }),
       ...(e.effort === undefined ? {} : { effort: e.effort }),
       // The essentials, and for a session the person opened in a graphical client the visual answers section after them: the
@@ -2218,6 +2339,15 @@ export class AgentManager {
       // commands write its working folder and temp), only temp; its file tools ask at the bot's level, as the bot's do.
       fence: this.#fenceOf(e),
       ...(reattach ? { reattach } : fork ? { fork } : {}),
+      begunAnew: () => {
+        if (e.daemon.agentSessionId !== undefined && this.#reattachOf(e, e.daemon.agentSessionId) !== undefined) this.#owe(e);
+      },
+      goesOnWith: (agentSession) => {
+        // (The one it was on isn't one to go back to: this one was given all of it.)
+        e.daemon = { ...e.daemon, ...(e.daemon.agentSessionId === undefined ? {} : { gaveUp: e.daemon.agentSessionId }), agentSessionId: agentSession };
+        if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
+      },
+      began: (agentSession) => this.#began(e.id, agentSession),
       ...(e.importHistory ? { importHistory: e.importHistory } : {}),
       ...(this.#levelOf(e) === "read-only" ? { readOnly: true } : {}),
       level: this.#levelOf(e),
@@ -2238,7 +2368,8 @@ export class AgentManager {
     const pid = (session as { pid?: number }).pid;
     if (pid) this.#o.tokens.bind(e.id, pid);
     const { fork: _begun, ...daemon } = e.daemon;
-    e.daemon = { ...daemon, agentSessionId: session.agentSessionId, bridge: e.serverName };
+    this.#began(e.id, session.agentSessionId);
+    e.daemon = { ...daemon, agentSessionId: session.agentSessionId, bridge: e.serverName, ...(reattach !== undefined ? {} : { heard: fork !== undefined }) };
     // The computer that keeps the session keeps the record of an agent run for it.
     if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
     e.record = { ...e.record, agentSessionId: session.agentSessionId };
@@ -2249,6 +2380,10 @@ export class AgentManager {
     session.onEvent((ev) => {
       if (ev.type !== "text" && ev.type !== "thought" && ev.type !== "tool_call" && ev.type !== "usage") return;
       e.heard = true;
+      if (e.daemon.heard !== true && ev.type !== "usage") {
+        e.daemon = { ...e.daemon, heard: true };
+        if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
+      }
       if (e.daemon.first === undefined || !e.driver.busy()) return;
       const { first: _said, ...told } = e.daemon;
       e.daemon = told;
@@ -2622,8 +2757,9 @@ export class AgentManager {
       setAgentOption: (id, option, value) => this.setOption(id, option, value),
       agentOffers: (id) => this.offers(id),
       setAgentFolder: (id, folder, on) => this.setFolder(id, folder, on),
+      changeAgentFolder: (id, folder) => this.changeFolder(id, folder),
       setAgentStyle: (id, style) => this.setStyle(id, style),
-      setAgentCompactAt: (id, at) => this.setCompactAt(id, at),
+      setAgentCompactAt: (id, size) => this.setCompactAt(id, size),
       setAgentLevel: (id, level) => this.setLevel(id, level),
       pluginsSwitched: () => this.pluginsSwitched(),
       followedLevel: (id) => { const of = this.#o.host.get(id)?.computer; return of === undefined ? undefined : this.#o.levelOf?.(of); },
@@ -2656,22 +2792,27 @@ export class AgentManager {
     if (!e) {
       // Its agent runs on another environment, which says it. A message to it always waits for the turn's end, and only it compacts.
       const there = await this.#remote.get(sessionId)?.driver.offers().catch(() => undefined);
+      const rest = this.#sized(sessionId);
+      if (rest !== undefined) {
+        const last = this.#offered.get(rest.backend.id);
+        return { commands: [...(last?.commands ?? [])], joins: last?.joins ?? rest.backend.compacts === true, compacts: rest.backend.compacts === true, ...this.#placesOf(rest) };
+      }
       return { ...(there ?? { commands: [] }), joins: false, compacts: false };
     }
     const own = e.driver.commands();
     const joins = e.driver.takesMidTurn();
     const last = this.#offered.get(e.backend.id);
     const said = { commands: own !== undefined && own.length > 0 ? own : last?.commands ?? [], joins: joins ?? last?.joins ?? (e.backend.quirks.turns.steering !== undefined || e.backend.compacts === true) };
-    if (own !== undefined || joins !== undefined) this.#offered.set(e.backend.id, said);
     const placed = new Set((e.parts?.skills ?? []).map((s) => s.name));
     const isSkill = (name: string) => placed.has(name.slice(name.lastIndexOf(":") + 1));
     const reported = said.commands.map((c) => ({ ...c, kind: isSkill(c.name) ? "skill" as const : "command" as const }));
+    if (own !== undefined || joins !== undefined) this.#offered.set(e.backend.id, { joins: said.joins, commands: reported });
     const skills = reported.some((c) => c.kind === "skill") ? [] : (await this.#skillsOf(e)).map((s) => ({ name: s.name, description: s.description.replace(/\s+/g, " ").trim().slice(0, 500), kind: "skill" as const }));
-    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#takesFolders(e) && besideOf(e.backend).sideChats === true ? { sideChats: true as const } : {}), ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...this.#stylesOf(e), ...(this.#takesFolders(e) && e.backend.compactsAt !== undefined ? { compactAt: { now: e.daemon.compactAt ?? e.backend.compactsAt, usual: e.backend.compactsAt } } : {}), commands: [...skills, ...reported].slice(0, 1_000) };
+    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#takesFolders(e) && besideOf(e.backend).sideChats === true ? { sideChats: true as const } : {}), ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...(this.#changesFolder(e) ? { changesFolder: true as const } : {}), ...this.#stylesOf(e), ...this.#placesOf(e), commands: [...skills, ...reported].slice(0, 1_000) };
   }
 
   /** The person's own session, run here: the one kind that is given more folders and an answer style. */
-  #takesFolders(e: Entry): boolean { return e.bot === undefined; }
+  #takesFolders(e: Pick<Entry, "bot">): boolean { return e.bot === undefined; }
 
   /** The session's further folders as they really are now; one that is gone, or that it may not have any more, is left out. */
   #foldersOf(e: Entry): string[] {
@@ -2707,6 +2848,34 @@ export class AgentManager {
     if (e.session !== undefined) e.toolsRestart = true;
   }
 
+  /** Whether the session can go on in another folder: MOSS's own agent opens its saved conversation from any; another's lies in its own
+   *  program's folders. A side chat stays where its session is, a project's in the project's folder, and a chat has none of its own. */
+  #changesFolder(e: Entry): boolean {
+    const v = this.#o.host.get(e.id);
+    return e.backend.id === MOSS_CODE_ID && e.bot === undefined && e.chat !== true && v?.kind === "coding" && v.sideOf === undefined && v.project === undefined;
+  }
+
+  /** `session.changeFolder`: from its next turn on the session works in another folder of this environment's home, held to what a new
+   *  session's is. Its agent is opened there on its saved conversation and told of it; if that can't be, it stays where it was. */
+  async changeFolder(sessionId: string, folder: string): Promise<void> {
+    const e = this.#entries.get(sessionId);
+    const refuse = (why: string) => new ContractError("refused", why);
+    if (!e) throw this.#remote.has(sessionId) ? refuse("Its agent runs on another environment. Change the folder there.") : new ContractError("not_found", `no session ${sessionId} runs on this environment`);
+    if (!this.#changesFolder(e)) throw refuse("Only a session of MOSS's own agent can go on in another folder.");
+    const v = this.#o.host.get(sessionId)!;
+    if ((this.#o.host as { handing?(id: string): unknown }).handing?.(sessionId) !== undefined) throw refuse("This session is being moved to another environment.");
+    if (v.status !== "idle") throw refuse("This session is working. Change its folder when it is done, or stop it first.");
+    if ((v.waiting?.tasks ?? 0) + (v.waiting?.children ?? 0) > 0) throw refuse("Something still runs in this session. Stop it first, then change its folder.");
+    const real = await this.#rootPathAsync(folder);
+    if (!(await stat(real)).isDirectory()) throw new ContractError("invalid", "That is a file. Choose the folder it is in.");
+    if (real === e.rootPath) throw refuse("The session works in that folder already.");
+    // What it was given beside the old folder stays, but for what lies in the new one.
+    const beside = (e.daemon.folders ?? []).filter((f) => { try { return !reachesInside(this.#rootPath(f), real); } catch { return false; } });
+    await this.moveSession(sessionId, { computer: e.computer, root: folder, fresh: false }, { folders: beside.length === 0 ? undefined : beside, rootWas: e.rootPath });
+    // The branches its turns ended on were the old folder's.
+    (this.#o.host as { setWorkBranches?(id: string, branches: readonly string[]): void }).setWorkBranches?.(sessionId, []);
+  }
+
   #stylesOf(e: Entry): Pick<AgentOffers, "style"> {
     const styles = this.#o.outputStyles;
     return styles === undefined || !this.#takesFolders(e) ? {} : { style: { now: e.daemon.style ?? DEFAULT_STYLE, list: styles.list(e.rootPath).slice(0, 100).map((s) => ({ name: s.name, description: s.description.slice(0, 500) })) } };
@@ -2738,21 +2907,90 @@ export class AgentManager {
     if (e.session !== undefined && instructionDoorOf(e.backend.id, e.backend.quirks) === "system-prompt") e.toolsRestart = true;
   }
 
+  #modelOf(e: AtRest): string | undefined { return e.model ?? this.#o.host.get(e.id)?.model ?? e.backend.defaultModel?.(); }
+
+  /** The window of the model a session's agent runs on (`context-kept.ts`). One started for another environment has its default there. */
+  windowOf(sessionId: string): number | undefined {
+    const e = this.#sized(sessionId);
+    const model = e === undefined ? this.#remote.get(sessionId)?.record.model ?? this.#o.host.get(sessionId)?.model : this.#modelOf(e);
+    return windowOf(e?.said ?? keptContext(this.#o.home, sessionId)?.fill, model, this.#o.contextWindowOf);
+  }
+
+  /** The session's agent, or the record of one that was stopped here and that the person's next word takes up again. */
+  #sized(sessionId: string): AtRest | undefined {
+    const e = this.#entries.get(sessionId);
+    if (e !== undefined) return e;
+    const host = this.#o.host as SessionHost & Partial<Pick<DurableSessionHost, "canResume">>;
+    const view = this.#remote.has(sessionId) ? undefined : host.get(sessionId);
+    if (view === undefined || host.canResume?.(sessionId) !== true) return undefined;
+    const backend = this.#o.backends().find((b) => b.id === view.backend);
+    const read = readAgentRecordFully(this.#o.home, sessionId, this.#o.readRecord);
+    if (backend === undefined || read.kind !== "ok" || read.record.computer !== this.#o.computer) return undefined;
+    return { id: sessionId, backend, daemon: read.record, ...(view.model === undefined ? {} : { model: view.model }), ...(view.bot === undefined ? {} : { bot: view.bot }) };
+  }
+
+  /** The same window, for an agent that takes another place to make its conversation short. */
+  #compactWindow(e: AtRest): number | undefined {
+    return !this.#takesFolders(e) || e.backend.compactsAt === undefined ? undefined : this.windowOf(e.id);
+  }
+
+  /** The size the person chose, in tokens. One kept as a share of the window, before sizes were, becomes the size it meant. */
+  #compactSizeOf(e: AtRest, window: number): number | undefined {
+    const { compactAt: share, ...rest } = e.daemon;
+    if (share !== undefined) this.#keep(e, { ...rest, compactSize: rest.compactSize ?? sizeOfShare(window, share) });
+    return e.daemon.compactSize;
+  }
+
+  /** What the agent is started with: a share of its model's window, or nothing for its own. */
+  #compactShareOf(e: AtRest): { compactAt?: number } {
+    const window = this.#compactWindow(e);
+    if (window === undefined) return e.daemon.compactAt === undefined ? {} : { compactAt: e.daemon.compactAt };
+    const size = this.#compactSizeOf(e, window);
+    return size === undefined ? {} : { compactAt: thresholdOf(window, size) };
+  }
+
+  #placesOf(e: AtRest): Pick<AgentOffers, "compactAt"> {
+    const window = this.#compactWindow(e);
+    if (window === undefined) return {};
+    const size = this.#compactSizeOf(e, window);
+    return { compactAt: { size: size === undefined ? null : Math.min(window, size), auto: usualPlace(window, e.backend.compactsAt!), sizes: compactPlaces(window, size) } };
+  }
+
+  /** Where a session's conversation is made short, against which its context is counted; undefined where its agent decides that itself. */
+  compactPlace(sessionId: string): CompactPlace | undefined {
+    const e = this.#sized(sessionId);
+    if (e !== undefined) {
+      const at = this.#placesOf(e).compactAt;
+      return at === undefined ? undefined : at.size === null ? at.auto : at.sizes.find((p) => p.limit === at.size);
+    }
+    const r = this.#remote.get(sessionId);
+    // The same agent here has the same usual place.
+    const usual = r === undefined || r.bot !== undefined ? undefined : this.#o.backends().find((b) => b.id === r.backend)?.compactsAt;
+    const window = usual === undefined ? undefined : this.windowOf(sessionId);
+    if (r === undefined || usual === undefined || window === undefined) return undefined;
+    const size = r.daemon.compactSize ?? (r.daemon.compactAt === undefined ? undefined : sizeOfShare(window, r.daemon.compactAt));
+    return size === undefined ? usualPlace(window, usual) : chosenPlace(window, size);
+  }
+
   /** `session.setCompactAt`: the agent is opened again with it at its next turn. */
-  async setCompactAt(sessionId: string, at: number | null): Promise<void> {
+  async setCompactAt(sessionId: string, size: number | null): Promise<void> {
     const r = this.#remote.get(sessionId);
     if (r) {
-      await r.driver.setCompactAt(at);
-      const { compactAt: _was, ...rest } = r.daemon;
-      return this.#keepOf(r, { ...rest, ...(at === null ? {} : { compactAt: at }) });
+      await r.driver.setCompactAt(size);
+      const { compactAt: _share, compactSize: _was, ...rest } = r.daemon;
+      return this.#keepOf(r, { ...rest, ...(size === null ? {} : { compactSize: size }) });
     }
-    const e = this.#entries.get(sessionId);
+    const e = this.#sized(sessionId);
     if (!e) throw new ContractError("not_found", `no session ${sessionId} runs on this environment`);
-    if (!this.#takesFolders(e) || e.backend.compactsAt === undefined) throw new ContractError("refused", "This session's agent decides that itself.");
-    if (at === (e.daemon.compactAt ?? null)) return;
-    const { compactAt: _was, ...rest } = e.daemon;
-    this.#keep(e, { ...rest, ...(at === null ? {} : { compactAt: at }) });
-    if (e.session !== undefined) e.toolsRestart = true;
+    const window = this.#compactWindow(e);
+    if (window === undefined) throw new ContractError("refused", "This session's agent decides that itself.");
+    const now = this.#compactSizeOf(e, window);
+    if (size === (now ?? null)) return;
+    if (size !== null && !compactPlaces(window, now).some((p) => p.limit === size)) throw new ContractError("refused", "Its model has no room for that size.");
+    const { compactSize: _was, ...rest } = e.daemon;
+    this.#keep(e, { ...rest, ...(size === null ? {} : { compactSize: size }) });
+    const running = this.#entries.get(sessionId);
+    if (running?.session !== undefined) running.toolsRestart = true;
   }
 
   #withStyle(e: Entry, door: ReturnType<typeof instructionDoorOf>): (text: string) => string {
@@ -2778,7 +3016,7 @@ export class AgentManager {
   }
 
   /** The record of an agent run here; one run for another environment is kept there. */
-  #keep(e: Entry, daemon: DaemonAgentRecord): void {
+  #keep(e: AtRest, daemon: DaemonAgentRecord): void {
     e.daemon = daemon;
     if (e.peer === undefined) writeAgentRecord(this.#o.home, daemon);
   }
@@ -2809,6 +3047,15 @@ export class AgentManager {
     if (e.chat === true) return chatFoldersLine(folders, hostOsOf());
     return folders.length === 0 ? "[The person took back the folders this session had beside its own: work in its own folder only.]"
       : `[The person gave this session these folders to work in beside its own:\n${folders.map((f) => `- ${f}`).join("\n")}]`;
+  }
+
+  /** Said once to the agent after the person changed the session's folder. */
+  #rootLine(e: Entry): string | undefined {
+    const was = e.daemon.rootWas;
+    if (was === undefined) return undefined;
+    const { rootWas: _told, ...rest } = e.daemon;
+    this.#keep(e, rest);
+    return `[The person changed the folder this session works in: it is ${e.rootPath} now, and no longer ${was}. Paths from before are the old folder's; look at this one before you change anything.]`;
   }
 
   async #skillsOf(e: Entry): Promise<readonly { name: string; description: string }[]> {
@@ -2893,9 +3140,12 @@ export class AgentManager {
     }
     const e = this.#entries.get(sessionId);
     if (!e) throw new ContractError("not_found", `no agent ${sessionId} on this environment`);
+    const before = this.#compactShareOf(e).compactAt;
     await e.driver.setModel(model, effort);
     // The agent started again after a failed turn starts on it.
     e.model = model;
+    // A chosen size is another share of another window: the agent is opened again with that one.
+    if (e.session !== undefined && this.#compactShareOf(e).compactAt !== before) e.toolsRestart = true;
     if (effort !== undefined) e.effort = effort;
     e.record = { ...e.record, model, ...(effort === undefined ? {} : { effort }) };
     e.transcript.writeRecord(e.record);
@@ -2961,6 +3211,10 @@ export class AgentManager {
           const message = (c.input as { message?: unknown } | null | undefined)?.message;
           if (typeof message !== "string" || message.trim() === "") return { content: [{ type: "text", text: "NotifyPerson needs a message." }], isError: true };
           return { content: [{ type: "text", text: this.#o.tellPerson!.say(id, message) }], isError: false };
+        }
+        if (c.tool === SUGGEST.name && this.#mayTell(e) && this.#o.suggest !== undefined) {
+          const r = await this.#o.suggest(id, c.input);
+          return { content: [{ type: "text", text: r.text }], isError: r.isError };
         }
         const lead = this.#o.host.get(id);
         if (projectLead(lead) && !checkTools.has(c.tool)) {
@@ -3037,7 +3291,7 @@ export class AgentManager {
       e.shows.listed(plugin);
       return {
         tools: [...projectTools, ...checks, ...(this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(e.background ? [GLOSSARY, ...plugin] : [])],
-        instructions: projectInstructions(this.#o.backends(), e.root),
+        instructions: projectInstructions(this.#o.backends(), e.root, this.#o.host.projects?.get(id)),
       };
     }
     const facts = e === undefined ? undefined : this.#facts(e);
@@ -3047,7 +3301,7 @@ export class AgentManager {
     const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX });
     // A harness session recorded as attached is fed the one group beside the bridge's own tools (`bridge/group.ts`).
     const group = e === undefined ? undefined : this.#groupFor(e);
-    let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(group?.defs() ?? []), ...plugin];
+    let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON, ...(this.#o.suggest === undefined ? [] : [SUGGEST])] : []), ...(group?.defs() ?? []), ...plugin];
     let instructions = own ? `${essentials}\n\n${own}` : essentials;
     // A harness with no instruction door of its own is told what an attached session does in the group's own description: its
     // tools' descriptions and the server's instructions (`bridge/attached.ts`).
@@ -3200,9 +3454,86 @@ export class AgentManager {
   }
 
   /** How an agent opened again takes up its session: by its history when it has one, and afresh when it has said nothing yet
-   *  (a session whose first turn is only beginning has no history, and resuming one fails before the new process starts). */
+   *  (a session whose first turn is only beginning has no history, and resuming one fails before the new process starts). An agent not
+   *  running here yet has its history from before: its record says so (`heard`), or the session's own. */
   #reattachOf(e: Entry, agentSessionId: string): { agentSessionId: string } | undefined {
-    return e.heard === true ? { agentSessionId } : undefined;
+    return (e.heard ?? e.daemon.heard ?? this.#saidOn(e.id, agentSessionId)) ? { agentSessionId } : undefined;
+  }
+
+  /** Written down beside its agent sessions: who may have them deleted. */
+  #openedFor(id: string, device: string): void {
+    try { noteOpener(this.#o.home, id, device); } catch (err) { this.#o.log?.(`[agents] ${id}: who opened it wasn't written down (${err instanceof Error ? err.message : String(err)})`); }
+  }
+
+  /** Written down at once: an agent session nothing names any more could never be deleted with its conversation. */
+  #began(id: string, agentSession: string): void {
+    try { noteAgentSession(this.#o.home, id, agentSession); } catch (err) { this.#o.log?.(`[agents] ${id}: its agent session wasn't written down (${err instanceof Error ? err.message : String(err)})`); }
+  }
+
+  /** The older saved session that `placeTaken` finds in the session's record, unless its agent said it can't open it. */
+  #placeTaken(d: DaemonAgentRecord): string | undefined {
+    if (d.agentSessionId === undefined) return undefined;
+    try {
+      const older = placeTaken(this.#o.host.history(d.sessionId), d.agentSessionId);
+      return older === d.gaveUp ? undefined : older;
+    } catch { return undefined; }
+  }
+
+  /** The conversation goes back to its older saved session, which an empty one took the place of: opened again, and given what was said since.
+   *  Undefined when it can't be opened: it goes on with the one it has. */
+  async #goBack(e: Entry, older: string, warm: boolean): Promise<AgentSession | undefined> {
+    const own = (e.backend as { inProcess?: boolean }).inProcess === true;
+    const was = e.daemon;
+    try {
+      if (own && !(await sessionKept(this.#o.home, older))) return undefined;
+      const session = await this.#startAgentTimed(e, { agentSessionId: older }, new StepTimer(), warm);
+      e.daemon = { ...e.daemon, heard: true };
+      if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
+      this.#owe(e, older);
+      this.#o.log?.(`[agents] ${e.id}: gone back to its older saved session, which an empty one had taken the place of`);
+      return session;
+    } catch (err) {
+      this.#o.log?.(`[agents] ${e.id}: its older saved session couldn't be opened: ${(err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 500)}`);
+      // MOSS's own is tried at the next start (another program may hold it now); another maker's agent has answered.
+      e.daemon = own || isContractError(err, "closed") || warm ? was : { ...was, gaveUp: older };
+      if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
+      e.token = this.#o.tokens.mint(e.id);
+      e.transcript.redact(e.token);
+      return undefined;
+    }
+  }
+
+  /** The agent goes on without its own record of the conversation, or (`after`) with one that ends at that saved session: the person is told at
+   *  the next turn, and it is given what MOSS keeps ahead of their message. */
+  #owe(e: Entry, after?: string): void {
+    if (e.peer) { e.owed = after === undefined ? {} : { after }; return; }
+    this.#give(e, this.keptOf(e.id, after), after);
+  }
+
+  #give(e: Entry, kept: string | undefined, after: string | undefined): void {
+    this.#o.log?.(`[agents] ${e.id}: ${after === undefined ? "its saved session isn't there" : "its saved session ends before the conversation does"}; ${kept === undefined ? "nothing of it is kept here" : "it is given what is kept here"}`);
+    e.tell = after !== undefined ? MEMORY_BACK : kept === undefined ? MEMORY_GONE_EMPTY : MEMORY_GONE;
+    if (kept === undefined) return;
+    e.daemon = { ...e.daemon, first: e.daemon.first === undefined ? kept : `${e.daemon.first}\n\n${kept}` };
+    if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
+  }
+
+  /** The conversation as this computer keeps it (`keptConversation`). */
+  keptOf(id: string, after?: string): string | undefined {
+    try { return keptConversation(this.#o.host.history(id), after); } catch { return undefined; }
+  }
+
+  /** What an agent run here for another computer is owed of the conversation, asked of that one before the next prompt. */
+  async #handOver(e: Entry): Promise<void> {
+    const { owed, peer } = e;
+    if (owed === undefined || peer === undefined) return;
+    e.owed = undefined;
+    this.#give(e, await this.#peers?.kept(peer.device, e.id, owed.after), owed.after);
+  }
+
+  /** The session's own record: its agent said something on the saved session. One that can't be read counts as said: nothing is given up for it. */
+  #saidOn(id: string, agentSessionId: string): boolean {
+    try { return heardInLog(this.#o.host.history(id), agentSessionId); } catch { return true; }
   }
 
   /** What the person is told at a turn's start when their agent keeps the tool list it started with (`next-session`):
@@ -3370,7 +3701,7 @@ export async function promptOf(input: TurnInput, titleOf?: (session: string) => 
       // The agent is told where each file really is (a message names it by its folder-tree path).
       const files = [...missing, ...(input.files ?? []).map((f) => `[File #${f.n}: ${filePath(f.path)}]`)].join("\n");
       const text = files ? `${input.text}\n\n${files}` : input.text;
-      return { text: deviceLine === undefined ? text : `${deviceLine}\n${text}`, ...(images.length ? { images } : {}) };
+      return { text: [deviceLine, spokenLine(input.spoken), text].filter((l) => l !== undefined).join("\n"), ...(images.length ? { images } : {}) };
     }
     case "bot":
       return { text: input.text };

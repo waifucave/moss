@@ -23,14 +23,14 @@ describe("the composer stylesheet", () => {
 
   test("nothing blurs its backdrop and only icons, labels and a menu's soft edges fade", () => {
     expect(parseCss(css).filter(r => r.declarations.some(d => d.property === "backdrop-filter")).map(r => r.prelude.trim())).toEqual([]);
-    expect((frameUnsafeRules(css, [".cl-composer-icon", ".cl-composer__pill-label", ".cl-composer__pill-detail", ".cl-composer__next-words", ".cl-menu__label", ".cl-composer__waits-text", ".cl-voice-talk__status", ".cl-voice-talk__note", ".cl-composer__attachment-name"])).filter((r) => !/^\s*\.cl-slash__scroll::before,/.test(r))).toEqual([]);
+    expect((frameUnsafeRules(css, [".cl-composer-icon", ".cl-talk__words", ".cl-talk__with", ".cl-talk__wave", ".cl-talk__bar", ".cl-composer__pill-label", ".cl-composer__pill-detail", ".cl-composer__next-words", ".cl-composer__context-name", ".cl-menu__label", ".cl-composer__waits-text", ".cl-voice-talk__status", ".cl-voice-talk__note", ".cl-composer__attachment-name", ".cl-composer__part-place"])).filter((r) => !/^\s*\.cl-slash__scroll::before,/.test(r))).toEqual([]);
   });
 
   test("only an open menu leaves the part; the backdrop and drop hint sit inside the box (review item 1: no menu is open while a card waits, composer.test.tsx)", () => {
     const positioned = positionedRules(css);
     const names = (of: typeof positioned) => of.map((p) => p.selector.replace(/\s+/g, " "));
     // The slash menu is closed while a card waits too (slash.test.tsx); its second menu and note stand within the composer's own height.
-    expect(names(positioned)).toEqual([".cl-composer__box::before", ".cl-composer__menu-place", ".cl-slash", ".cl-menu.cl-slash__menu", ".cl-slash__scroll::before, .cl-slash__scroll::after", ".cl-slash__note", ".cl-composer__filter", ".cl-composer__hint", ".cl-composer__drop"]);
+    expect(names(positioned)).toEqual([".cl-composer__box::before", ".cl-composer__context-sizes", ".cl-composer__menu-place", ".cl-slash", ".cl-menu.cl-slash__menu", ".cl-slash__scroll::before, .cl-slash__scroll::after", ".cl-slash__note", ".cl-composer__filter", ".cl-composer__hint", ".cl-composer__drop"]);
     expect(names(positioned.filter((p) => p.escapes))).toEqual([".cl-composer__menu-place"]);
     // The box's only shadow is the window's own, which it leaves out beside a waiting card (the shell's styles.test.ts).
     const box = parseCss(css).filter((r) => r.prelude.trim().startsWith(".cl-composer__box"));

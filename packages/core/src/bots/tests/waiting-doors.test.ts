@@ -1,10 +1,11 @@
 // The message box's own doors on a coding session: what it can do (`session.offers`), a message told to wait (`session.send`'s `wait`), and
 // a waiting one taken back or sent now. A session another environment keeps answers there. Throwaway homes only.
 import { afterEach, expect, test } from "bun:test";
-import { SESSIONS_METHODS as M, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
+import { carried, SESSIONS_METHODS as M, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
-import { KEPT_ACTS } from "../../sessions/kept-there";
+import { KeptThere } from "../../sessions/kept-there";
+import { doored } from "../../links/tests/doored";
 import { sessionsMethods } from "../rpc";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "./fixtures";
 
@@ -20,12 +21,14 @@ async function setup() {
   b.host.open({ id: "c_one", kind: "coding", computer: "Studio" }, driver);
   const there: unknown[] = [];
   const folders: unknown[] = [];
-  const methods = sessionsMethods({
+  const kept = new KeptThere({ host: b.host, send: () => Promise.reject(new Error("no message goes there here")), ask: async (computer, call, act) => { there.push([computer, act]); expect(call).toBe("session.act"); return { joins: false, compacts: false, commands: [], waiting: [] }; } });
+  const methods = doored(sessionsMethods({
     home, computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000",
     agentOffers: async () => ({ joins: true, compacts: true, sideChats: true, commands: [{ name: "review", description: "Review", kind: "command" }] }),
     setAgentFolder: async (id, folder, on) => { folders.push([id, folder, on]); },
-    actThere: async (computer, act) => { there.push([computer, act]); return { joins: false, compacts: false, commands: [], waiting: [] }; },
-  });
+    changeAgentFolder: async (id, folder) => { folders.push([id, folder]); },
+    there: kept,
+  }), () => kept);
   const call = async (spec: MethodSpec, params: unknown, caller = theApp) => spec.result.parse(await methods[spec.name]!(params, { caller }));
   const send = (text: string, wait?: true) => call(M.sessionSend, { id: "c_one", message: { text, clientMessageId: `m-${text}`, ...(wait ? { wait } : {}) } }) as Promise<{ seq: number }>;
   return { b, call, send, there, folders };
@@ -76,9 +79,9 @@ test("a session another environment keeps is asked there", async () => {
   expect(s.there).toEqual([["Laptop", { method: "session.offers", params: { id } }]]);
   // Its folders and its answer style too, and the environment that keeps it takes each of these.
   s.there.length = 0;
-  for (const [spec, more] of [[M.sessionAddFolder, { folder: "home/Laptop/site" }], [M.sessionRemoveFolder, { folder: "home/Laptop/site" }], [M.sessionSetStyle, { style: "default" }], [M.sessionSetCompactAt, { at: 0.5 }]] as const) await s.call(spec, { id, ...more }).catch(() => undefined);
-  expect(s.there.map((x) => (x as [string, { method: string }])[1].method)).toEqual(["session.addFolder", "session.removeFolder", "session.setStyle", "session.setCompactAt"]);
-  for (const name of ["session.offers", "session.addFolder", "session.removeFolder", "session.setStyle", "session.setCompactAt", "session.takeBack", "session.sendWaiting"]) expect(KEPT_ACTS[name]).toBe("id");
+  for (const [spec, more] of [[M.sessionAddFolder, { folder: "home/Laptop/site" }], [M.sessionRemoveFolder, { folder: "home/Laptop/site" }], [M.sessionChangeFolder, { folder: "home/Laptop/site" }], [M.sessionUnlinkPr, { url: "https://github.com/acme/tools/pull/13" }], [M.sessionSetStyle, { style: "default" }], [M.sessionSetCompactAt, { size: 500_000 }]] as const) await s.call(spec, { id, ...more }).catch(() => undefined);
+  expect(s.there.map((x) => (x as [string, { method: string }])[1].method)).toEqual(["session.addFolder", "session.removeFolder", "session.changeFolder", "session.unlinkPr", "session.setStyle", "session.setCompactAt"]);
+  for (const name of ["session.offers", "session.addFolder", "session.removeFolder", "session.changeFolder", "session.unlinkPr", "session.setStyle", "session.setCompactAt", "session.takeBack", "session.sendWaiting"]) expect(carried(name)?.key).toBe("id");
   await s.b.shutdown();
 });
 
@@ -90,5 +93,27 @@ test("another folder for a coding session, and one taken back: the person's alon
   expect(s.folders).toEqual([["c_one", folder, true], ["c_one", folder, false]]);
   expect(s.call(M.sessionAddFolder, { id: s.b.bots.mainSession("alpha"), folder })).rejects.toThrow("only a coding session");
   expect(s.call(M.sessionAddFolder, { id: "c_one", folder }, { kind: "plugin", pluginId: "weather" } as Caller)).rejects.toThrow();
+  await s.b.shutdown();
+});
+
+test("a pull request its agent made elsewhere is taken off a session by the person alone, and once", async () => {
+  const s = await setup();
+  const [url, other] = ["https://github.com/acme/tools/pull/13", "https://github.com/acme/tools/pull/14"];
+  s.b.host.setLinkedPrs("c_one", [url!, other!]);
+  expect(s.call(M.sessionUnlinkPr, { id: "c_one", url }, { kind: "plugin", pluginId: "weather" } as Caller)).rejects.toThrow();
+  await s.call(M.sessionUnlinkPr, { id: "c_one", url });
+  expect(s.b.host.linkedPrs("c_one")).toEqual([other!]);
+  expect(s.call(M.sessionUnlinkPr, { id: "c_one", url })).rejects.toThrow("isn't linked");
+  await s.b.shutdown();
+});
+
+test("another folder for a coding session to go on in: the person's alone, never a bot's conversation", async () => {
+  const s = await setup();
+  const folder = "home/Studio/site";
+  await s.call(M.sessionChangeFolder, { id: "c_one", folder });
+  expect(s.folders).toEqual([["c_one", folder]]);
+  expect(s.call(M.sessionChangeFolder, { id: s.b.bots.mainSession("alpha"), folder })).rejects.toThrow("only a coding session");
+  for (const caller of [{ kind: "plugin", pluginId: "weather" }, { kind: "session", sessionId: "c_one", sessionKind: "coding" }]) expect(s.call(M.sessionChangeFolder, { id: "c_one", folder }, caller as Caller)).rejects.toThrow();
+  expect(s.folders.length).toBe(1);
   await s.b.shutdown();
 });

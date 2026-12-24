@@ -1,0 +1,69 @@
+// The connectors MOSS knows by itself (the owner, 2026-12-23): the makers' own MCP servers on the web, one list for all that offer one (the
+// plugins page's "Popular plugins", and what an agent suggests). It is data and does nothing: a connector is added by `plugin.install`
+// (`{ from: "wrap", kind: "mcp-url", value: address }`) at the person's press, runs after their OK, and reaches the maker's account once they signed in there.
+//
+// An address is never written from memory: `docs` is the maker's own page it was read on, `read` the day. Who changes one reads the page again.
+import type { KnownConnector } from "@waifucave/moss-protocol";
+import type { PluginRecord } from "../contracts/plugin-registry";
+
+/** One entry, and why it isn't offered yet, if it isn't. */
+interface Entry extends Omit<KnownConnector, "plugin"> { heldBack?: string }
+
+const signIn = (id: string, name: string, address: string, about: string, docs: string, more: Pick<Entry, "limit" | "heldBack"> = {}): Entry => ({ id, name, address, about, access: "sign-in", docs, read: "2026-12-23", ...more });
+const open = (id: string, name: string, address: string, about: string, docs: string): Entry => ({ id, name, address, about, access: "none", docs, read: "2026-12-23" });
+
+export const CONNECTORS: readonly Entry[] = [
+  signIn("notion", "Notion", "https://mcp.notion.com/mcp", "Reads and changes the pages of your Notion workspace.", "https://developers.notion.com/docs/get-started-with-mcp"),
+  signIn("linear", "Linear", "https://mcp.linear.app/mcp", "Finds, writes and updates your Linear issues, projects and comments.", "https://linear.app/docs/mcp"),
+  signIn("atlassian", "Atlassian", "https://mcp.atlassian.com/v2/mcp", "Searches and updates your work in Jira, Confluence and Bitbucket.",
+    "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/"),
+  signIn("sentry", "Sentry", "https://mcp.sentry.dev/mcp", "Looks up the errors of your apps in Sentry and helps you sort them.", "https://mcp.sentry.dev/"),
+  signIn("intercom", "Intercom", "https://mcp.intercom.com/mcp", "Reads and answers your customers' conversations, contacts and help articles in Intercom.", "https://developers.intercom.com/docs/guides/mcp",
+    { limit: "For workspaces hosted in the US. One hosted in the EU has another address." }),
+  signIn("vercel", "Vercel", "https://mcp.vercel.com", "Shows your Vercel projects, their deployments and logs.", "https://vercel.com/docs/mcp/vercel-mcp"),
+  signIn("cloudflare", "Cloudflare", "https://mcp.cloudflare.com/mcp", "Looks after what you run on Cloudflare and searches its documentation.",
+    "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/"),
+  signIn("supabase", "Supabase", "https://mcp.supabase.com/mcp", "Queries and manages your Supabase projects and their databases.", "https://supabase.com/docs/guides/getting-started/mcp"),
+  signIn("hugging-face", "Hugging Face", "https://huggingface.co/mcp?login", "Finds models, datasets, apps and papers on Hugging Face.", "https://github.com/huggingface/hf-mcp-server"),
+  signIn("todoist", "Todoist", "https://ai.todoist.net/mcp", "Reads, adds and finishes your Todoist tasks.", "https://developer.todoist.com/api/v1/todoist-mcp.md"),
+  signIn("airtable", "Airtable", "https://mcp.airtable.com/mcp", "Reads and changes the records of your Airtable bases.", "https://support.airtable.com/docs/using-the-airtable-mcp-server"),
+  signIn("monday", "monday.com", "https://mcp.monday.com/mcp", "Reads and updates your boards on monday.com.", "https://developer.monday.com/api-reference/docs/integrate-with-monday-mcp",
+    { limit: "An administrator of your monday.com account may have to allow it first." }),
+  signIn("webflow", "Webflow", "https://mcp.webflow.com/mcp", "Works on the sites in your Webflow account.", "https://developers.webflow.com/mcp/reference/getting-started",
+    { limit: "A workspace hosted in the EU has another address." }),
+  signIn("gitlab", "GitLab", "https://gitlab.com/api/v4/mcp", "Works with your projects, issues and merge requests on GitLab.com.", "https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_server/",
+    { limit: "An owner of your group on GitLab has to allow it first." }),
+  signIn("neon", "Neon", "https://mcp.neon.tech/mcp", "Manages your Neon databases and runs queries in them.", "https://neon.com/docs/ai/neon-mcp-server"),
+  signIn("clickup", "ClickUp", "https://mcp.clickup.com/mcp", "Finds, adds and updates tasks and documents in ClickUp.", "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server"),
+  signIn("dropbox", "Dropbox", "https://mcp.dropbox.com/mcp", "Finds and reads the files in your Dropbox.", "https://help.dropbox.com/integrations/connect-dropbox-mcp-server",
+    { heldBack: "Dropbox lets only the apps it names sign in by themselves; any other needs an app registered with Dropbox." }),
+  open("microsoft-learn", "Microsoft Learn", "https://learn.microsoft.com/api/mcp", "Searches Microsoft's documentation and its code samples.", "https://learn.microsoft.com/en-us/training/support/mcp"),
+  open("context7", "Context7", "https://mcp.context7.com/mcp", "Looks up the current documentation of code libraries.", "https://context7.com/docs/resources/all-clients"),
+];
+
+const same = (url: string): string | undefined => { try { return new URL(url).href.replace(/\/$/, ""); } catch { return undefined; } };
+
+/** The entry of an address, for the name a plugin made of it gets. */
+export const connectorAt = (address: string): Entry | undefined => { const at = same(address); return at === undefined ? undefined : CONNECTORS.find((c) => same(c.address) === at); };
+
+/** The plugins that are a connector of an address, by that address. */
+function addedBy(plugins: readonly Pick<PluginRecord, "id" | "manifest">[]): Map<string, string> {
+  const added = new Map<string, string>();
+  for (const p of plugins) {
+    const servers = (p.manifest?.contributes as { mcpServers?: Record<string, { type?: unknown; url?: unknown }> } | undefined)?.mcpServers ?? {};
+    for (const s of Object.values(servers)) if (s.type === "http" && typeof s.url === "string") { const at = same(s.url); if (at !== undefined && !added.has(at)) added.set(at, p.id); }
+  }
+  return added;
+}
+
+/** The plugin an address is already added as. */
+export const addedAs = (plugins: readonly Pick<PluginRecord, "id" | "manifest">[], address: string): string | undefined => { const at = same(address); return at === undefined ? undefined : addedBy(plugins).get(at); };
+
+/** The list as it is offered, each with the plugin it is already added as. */
+export function connectorList(plugins: readonly Pick<PluginRecord, "id" | "manifest">[]): KnownConnector[] {
+  const added = addedBy(plugins);
+  return CONNECTORS.flatMap(({ heldBack, ...c }) => {
+    const plugin = added.get(same(c.address)!);
+    return heldBack !== undefined ? [] : [{ ...c, ...(plugin !== undefined ? { plugin } : {}) }];
+  });
+}

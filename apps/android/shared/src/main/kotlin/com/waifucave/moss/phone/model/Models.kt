@@ -325,11 +325,19 @@ data class SessionRow(
     val codingProject: CodingProject? = null,
     /** A side chat: the coding session it stands beside. It is that session's, shown there and in no list of sessions. */
     val sideOf: String? = null,
+    /** The last of its events the person has seen, on any device: what came after it is new. `null`: never opened, or an older environment. */
+    val seen: Long? = null,
+    /** A chat: it has a folder of its own that says nothing to the person, so none is shown and it is listed with the chats. */
+    val chat: Boolean = false,
 ) {
+    /** What it is called while it has no title. */
+    val untitled: String get() = if (chat) "New chat" else "Untitled"
+    /** What stands beside its environment: its folder, or that it is a chat. */
+    val place: String get() = if (chat) "Chat" else project
     val isProjectLead: Boolean get() = codingProject?.id == id
     val motion: SessionMotion get() = sessionMotion(status, waiting)
-    /** The working folder's last component, independent of membership in a named project. */
-    val project: String get() = root?.split("/")?.lastOrNull { it.isNotEmpty() } ?: ""
+    /** The working folder's last component, independent of membership in a named project. A chat has none. */
+    val project: String get() = root.takeUnless { chat }?.split("/")?.lastOrNull { it.isNotEmpty() } ?: ""
 }
 
 // Cards
@@ -567,7 +575,9 @@ data class RecentStart(val last: Choice? = null, val byBackend: List<Choice> = e
 }
 
 /** What `agent.start` takes (`backend`, `computer`, `root`, `model`, `effort`). */
-data class StartRequest(val backend: String, val computer: String, val root: String, val model: String? = null, val effort: String? = null, val projectName: String? = null)
+data class StartRequest(val backend: String, val computer: String, val root: String, val model: String? = null, val effort: String? = null, val projectName: String? = null,
+    /** A chat: it gets a folder of its own, so `root` is empty. */
+    val chat: Boolean = false)
 
 enum class StartError {
     /** The engine refused the folder (outside the fence, or it holds the MOSS home). */

@@ -66,6 +66,7 @@ export const SETTINGS_ACTIONS = {
   "plugin.field": "Change a plugin field marked as requiring its own card. id is the plugin ID, field the setting key, value the new value. Undo with the prior value",
   "plugin.list": "List installed plugins including providers",
   "plugin.index.search": "query to find a plugin",
+  "plugin.connector.list": "List the makers' own connectors MOSS knows, with their addresses for plugin.install",
   "plugin.install": "source {from:index, id}, {from:npm, name} or {from:wrap, kind:mcp-url, value} for an MCP server's https address with no secret in it, optional version. Undo with plugin.remove",
   "plugin.setEnabled": "id, enabled boolean, optional part app for only what it shows in the apps. Reverse to undo",
   "plugin.remove": "id, optional deleteData true to delete its data too. Reinstall to restore the plugin, sign in again",
@@ -90,7 +91,9 @@ export const SETTINGS_ACTIONS = {
   "device.list": "List device IDs",
   "device.pair.begin": "Show code in chat. Compare words on the pairing card. Undo with device.revoke",
   "device.rename": "id, name. Rename again to undo",
-  "device.revoke": "id. Pair again to restore",
+  "device.revoke": "id. Removes it on every environment. Pair again to restore",
+  "device.leave": "This environment leaves the person's devices. Pair again to restore",
+  "device.addBack": "id from removedHere in device.list. Undo with device.revoke",
   "device.relay.get": "Which relay the devices use, with your own server's address",
   "device.relay.set": "mode n0, off or custom, with url for custom. Set the previous one to undo",
   "main.set": "device ID in device. Select the previous environment to undo",
@@ -386,7 +389,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       if (PERSONS_TURN_ONLY.has(e.id) && d.origin() !== "user") return { text: `No change made. ${e.title} changes only when the person asks for it in a message of their own.`, isError: true };
       const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : e.id.startsWith("opensky:") ? changePolicy["opensky:"] : undefined;
       const ask = policy?.(e, p.value) ?? false;
-      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id.startsWith("opensky:") ? "Always allow this app?" : "Always allow these tools?",
+      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id.startsWith("opensky:") ? "Always allow this app?" : "Always allow these tools?",
         { Environment: c.computer, Setting: e.title, ...(ask ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return denied;
       if (!d.granted() || signal?.aborted) return denied;
       const { entry } = await d.list.set(app, { computer: c.computer, id: e.id, value: p.value, confirmed: ask, byBot: true });

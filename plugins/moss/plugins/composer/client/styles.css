@@ -15,7 +15,7 @@
   width: 100%;
   max-width: calc(var(--cl-input-width, 768px) + 64px);
   margin: 0 auto;
-  padding: 0 var(--moss-space-xxl);
+  padding: 0 var(--cl-composer-edge, var(--moss-space-xxl)) var(--cl-composer-foot, 0px);
   color: var(--moss-composer-text);
   font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-body);
@@ -49,7 +49,8 @@
   cursor: pointer;
 }
 
-.cl-composer__next-words {
+.cl-composer__next-words,
+.cl-composer__context-name {
   display: block;
   overflow: hidden;
   text-overflow: clip;
@@ -208,6 +209,11 @@
   cursor: default;
 }
 
+/* A background agent's box in the tasks: an arrow with no ground until there is something to send. */
+.cl-composer__send[data-rest]:disabled {
+  background: transparent;
+}
+
 /* Stop: a plain square, no ground. Never mistaken for Send. */
 .cl-composer__stop {
   display: inline-flex;
@@ -299,26 +305,51 @@
 }
 
 .cl-composer__gauge[data-full] > span {
-  background: var(--moss-color-attention-text);
+  background: var(--moss-color-danger);
 }
 
+/* The card keeps to the window: what is in it scrolls, its foot stays. */
 .cl-composer__context {
   box-sizing: border-box;
   display: flex;
+  position: relative;
   flex-direction: column;
   align-self: flex-end;
-  gap: 8px;
-  width: 359px;
+  width: 360px;
   max-width: 100%;
-  max-height: min(70vh, 640px);
-  overflow-y: auto;
-  padding: 14px 15px 15px;
+  max-height: min(var(--cl-context-height, 760px), var(--cl-menu-room, 100vh - 170px));
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--cl-menu-radius, var(--moss-radius-large));
   outline: none;
   background: var(--moss-composer-background);
   color: var(--moss-color-text);
   font-size: var(--moss-font-size-control);
+}
+
+.cl-composer__context-scroll {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 16px 6px;
+}
+
+.cl-composer__context-scroll > * {
+  flex: none;
+}
+
+/* While there is more below, its lower end goes soft over the foot, as in a long menu. */
+@supports (animation-timeline: scroll()) {
+  .cl-composer__context-scroll {
+    animation: cl-menu-more linear both;
+    animation-timeline: scroll(self);
+  }
+}
+
+.cl-composer__context-title {
+  margin-bottom: 6px;
 }
 
 .cl-composer__context-line,
@@ -329,8 +360,14 @@
   justify-content: space-between;
 }
 
+.cl-composer__context-line > [data-full] {
+  color: var(--moss-color-danger);
+}
+
 .cl-composer__context-foot {
-  margin-top: 6px;
+  flex: none;
+  min-height: 28px;
+  padding: 8px 16px 14px;
 }
 
 .cl-composer__context-line > :last-child,
@@ -341,21 +378,19 @@
 .cl-composer__context-bar {
   display: flex;
   gap: 1px;
-  flex: none;
   height: 4px;
   overflow: hidden;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--moss-composer-text) 16%, transparent);
+  background: color-mix(in srgb, var(--moss-composer-text) 9%, transparent);
 }
 
 .cl-composer__context-bar > span {
   display: block;
   flex: none;
   height: 100%;
-  background: color-mix(in srgb, var(--moss-composer-text) 72%, transparent);
 }
 
-.cl-composer__context-kinds {
+.cl-composer__context-parts {
   display: flex;
   flex-direction: column;
   margin: 0;
@@ -363,83 +398,183 @@
   list-style: none;
 }
 
-/* A square of its colour in the bar, its name, about how much, and its part of the whole. */
-.cl-composer__context-kind {
+.cl-composer__context-parts[data-apart] {
+  margin-top: 20px;
+}
+
+/* A square of its colour in the bar, its name, its tokens, and its part of the whole. */
+.cl-composer__context-part {
   display: grid;
-  grid-template-columns: 11px 1fr auto 48px;
-  gap: 0 13px;
+  grid-template-columns: 10px 1fr auto 44px;
+  gap: 0 8px;
   align-items: center;
   min-height: 24px;
 }
 
-.cl-composer__context-kind > :nth-child(n + 3) {
+.cl-composer__context-part > :nth-child(2) {
+  padding-left: 6px;
+}
+
+.cl-composer__context-part > :nth-child(n + 3) {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-.cl-composer__context-kind > :nth-child(-n + 3) {
+.cl-composer__context-part > :nth-child(-n + 3) {
   color: var(--moss-color-text-muted);
 }
 
 .cl-composer__context-square {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border-radius: 3px;
-  background: color-mix(in srgb, var(--moss-composer-text) 16%, transparent);
 }
 
-:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-kind="messages"] {
-  background: var(--moss-color-attention);
+/* The four largest kinds have a colour of their own, the person's first; the others are grey, and what isn't used is fainter. */
+:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-part] {
+  background: color-mix(in srgb, var(--moss-composer-text) 52%, transparent);
 }
 
-:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-kind="answers"] {
-  background: var(--moss-color-success);
+:is(.cl-composer__context-square, .cl-composer__context-bar > span):is([data-part="messages"], [data-part="used"]) {
+  background: var(--cl-person-line, color-mix(in srgb, var(--moss-composer-text) 80%, transparent));
 }
 
-:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-kind="tools"] {
+:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-part="mcpTools"] {
   background: var(--moss-color-branch);
 }
 
-:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-kind="rest"] {
-  background: color-mix(in srgb, var(--moss-composer-text) 60%, transparent);
+:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-part="systemTools"] {
+  background: var(--moss-color-success);
 }
 
-.cl-composer__context-at {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin: 0;
+:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-part="memoryFiles"] {
+  background: var(--moss-color-attention);
+}
+
+:is(.cl-composer__context-square, .cl-composer__context-bar > span):is([data-part="room"], [data-part="deferredMcpTools"], [data-part="deferredSystemTools"]) {
+  background: color-mix(in srgb, var(--moss-composer-text) 24%, transparent);
+}
+
+:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-part="free"] {
+  background: color-mix(in srgb, var(--moss-composer-text) 9%, transparent);
+}
+
+/* Its name leads to where the person changes it. */
+.cl-composer__context-leads {
   padding: 0;
   border: none;
   background: transparent;
   color: inherit;
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
   cursor: pointer;
 }
 
-.cl-composer__context-at > :first-child {
-  flex: 1 1 auto;
-  text-align: left;
+.cl-composer__context-leads:hover,
+.cl-composer__context-list:hover {
+  color: var(--moss-color-text);
 }
 
-.cl-composer__context-places {
+.cl-composer__context-at {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cl-composer__context-value {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  height: 25px;
+  margin-right: 2px;
+  padding: 0 7px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-composer__context-value:hover,
+.cl-composer__context-value[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--moss-composer-text) 13%, transparent);
+}
+
+.cl-composer__context-sizes {
+  position: absolute;
+  z-index: 1;
+  right: 16px;
+  width: 219px;
+}
+
+.cl-composer__context-sizes > .cl-menu__item {
+  min-height: 30px;
+}
+
+.cl-composer__context-sizes > .cl-menu__item[aria-checked="true"] {
+  background: var(--cl-menu-row);
+}
+
+.cl-composer__context-lists,
+.cl-composer__context-lists > div {
   display: flex;
   flex-direction: column;
-  margin: 0 -10px;
+}
+
+.cl-composer__context-list {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  gap: 0 11px;
+  align-items: center;
+  min-height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-composer__context-names {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0 0 4px 25px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+  list-style: none;
+}
+
+.cl-composer__context-names > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 22px;
 }
 
 .cl-composer__context-compact {
   flex: none;
-  height: 28px;
-  padding: 0 9px;
+  height: 25px;
+  padding: 0 8px;
   border: none;
   border-radius: var(--cl-button-radius, var(--moss-radius-medium));
-  background: color-mix(in srgb, var(--moss-composer-text) 7%, transparent);
+  background: color-mix(in srgb, var(--moss-composer-text) 13%, transparent);
   color: var(--moss-color-text);
+  font: inherit;
   cursor: pointer;
 }
 
 .cl-composer__context-compact:hover {
-  background: color-mix(in srgb, var(--moss-composer-text) 13%, transparent);
+  background: color-mix(in srgb, var(--moss-composer-text) 19%, transparent);
+}
+
+.cl-composer__context-compact[aria-disabled] {
+  color: var(--moss-color-text-muted);
+  cursor: default;
 }
 
 /* The same row inside the box (the theme's `composer.controls.inside`): under the text, send at its end. */
@@ -601,8 +736,9 @@
   color: var(--moss-color-attention-text);
 }
 
-/* An open menu stands on the box, over the conversation: only its own rectangle covers anything, and nothing else moves (the look reference
-   of 2026-12-22). No menu is ever open while a card waits (Composer.tsx closes it and holds the pills), so none can lie over a sealed one. */
+/* An open menu stands over the word that opened it, partly over the box (MenuPlace.tsx says where): only its own rectangle covers anything, and
+   nothing else moves (the look reference of 2026-12-22). No menu is ever open while a card waits (Composer.tsx closes it and holds the pills),
+   so none can lie over a sealed one. */
 .cl-composer__menu-place {
   position: absolute;
   z-index: 1;
@@ -611,12 +747,43 @@
   left: var(--moss-space-xxl);
   display: flex;
   flex-direction: column;
-  padding-bottom: var(--moss-space-xs);
   pointer-events: none;
 }
 
-.cl-composer__menu-place > * {
+.cl-composer__menu-place > .cl-composer__context,
+.cl-composer__menu-place .cl-menu {
   pointer-events: auto;
+}
+
+/* As wide as its longest row, up to the widest of the owner's pictures; one with a field keeps its width while the list gets shorter. */
+.cl-composer__menu-place .cl-menus > .cl-menu {
+  flex: none;
+  width: max-content;
+  min-width: 154px;
+  max-width: min(386px, 100%);
+}
+
+.cl-composer__menu-place .cl-menus > .cl-menu[data-second],
+.cl-composer__menu-place .cl-menus[data-side="end"] > .cl-menu {
+  min-width: 278px;
+}
+
+.cl-composer__menu-place .cl-menus > .cl-menu:has(> .cl-menu__find) {
+  width: 320px;
+}
+
+/* A sentence over the rows goes over more lines instead of widening the menu, so it fits beside the first one (320 in the owner's picture 117). */
+.cl-composer__menu-place .cl-menus > .cl-menu:has(.cl-menu__intro) {
+  width: 320px;
+}
+
+.cl-composer__menu-place[data-onward] .cl-menus {
+  flex-direction: row;
+  align-self: flex-start;
+}
+
+.cl-composer__menu-place[data-onward] > .cl-composer__context {
+  align-self: flex-start;
 }
 
 /* The slash menu, over the whole composer without taking its presses: the first menu stands on the box with its left edge on the box's, the
@@ -840,6 +1007,155 @@
   color: var(--moss-color-text);
 }
 
+/* A talk that is open, over the box in the plan line's shape: the wave in the person's colour, what it does, the newest words, and its presses. */
+.cl-talk {
+  box-sizing: border-box;
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  min-height: 48px;
+  margin-bottom: 4px;
+  padding: 0 8px 0 16px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-composer-radius);
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+}
+
+.cl-talk__wave {
+  flex: none;
+  margin-right: 7px;
+  color: var(--cl-person-line, var(--moss-color-text));
+}
+
+.cl-talk:is([data-muted], [data-phase="over"]) > .cl-talk__wave {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-talk__bar {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+}
+
+.cl-talk__wave[data-moves="listening"] > .cl-talk__bar { animation: cl-talk-wave 1.9s ease-in-out infinite; }
+.cl-talk__wave[data-moves="speaking"] > .cl-talk__bar { animation: cl-talk-wave 0.8s ease-in-out infinite; }
+.cl-talk__wave[data-moves="starting"],
+.cl-talk__wave[data-moves="thinking"] { animation: cl-talk-breath 1.6s ease-in-out infinite; }
+
+@keyframes cl-talk-wave {
+  50% { transform: scaleY(0.45); }
+}
+
+@keyframes cl-talk-breath {
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-talk__wave, .cl-talk__bar { animation: none !important; }
+}
+
+.cl-talk__line {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.cl-talk__state {
+  flex: none;
+}
+
+.cl-talk[data-phase="over"] .cl-talk__state {
+  flex: 0 1 auto;
+  padding: 6px 0;
+}
+
+/* One line of the newest words, their end in sight: what is older goes out at the left. */
+.cl-talk__words {
+  display: flex;
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--moss-color-text-muted);
+  white-space: nowrap;
+}
+
+.cl-talk__words > bdi {
+  flex: none;
+}
+
+.cl-talk__words[data-cut] {
+  mask-image: linear-gradient(to right, transparent, var(--moss-color-text) 32px);
+}
+
+.cl-talk__why {
+  min-width: 0;
+  color: var(--moss-color-attention-text);
+}
+
+.cl-talk__more {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-talk__time {
+  flex: none;
+  margin: 0 6px 0 10px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-talk__with {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
+.cl-talk__with:hover {
+  color: var(--moss-color-text);
+}
+
+.cl-talk__icon,
+.cl-talk__press {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-talk__icon { width: 28px; }
+.cl-talk__press { padding: 0 9px; }
+.cl-talk:is([data-phase="over"]) > .cl-talk__icon { color: var(--moss-color-text-muted); }
+.cl-talk__icon:hover, .cl-talk__press:hover { background: var(--moss-color-hover); color: var(--moss-color-text); }
+
+/* The wave stands 36 from the microphone, as Stop does on its other side. */
+.cl-composer__wave {
+  display: inline-flex;
+  flex: none;
+}
+
+.cl-composer__wave:not([data-alone]) {
+  margin-right: 4px;
+}
+
 /* The messages that wait for the turn's end: one quiet line each, over the box. */
 .cl-composer__waiting {
   display: flex;
@@ -1056,6 +1372,34 @@
   height: 63px;
   border-radius: 12px;
   object-fit: cover;
+}
+
+/* A part of a page the person pointed at: its picture small, its name, and under it the page. */
+.cl-composer__attachment[data-kind="part"] {
+  max-width: 280px;
+  padding-left: 6px;
+}
+.cl-composer__part {
+  flex: none;
+  width: 72px;
+  height: 49px;
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-hover);
+  object-fit: contain;
+}
+.cl-composer__part-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cl-composer__part-place {
+  overflow: hidden;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
 }
 
 .cl-composer__attachment-name {

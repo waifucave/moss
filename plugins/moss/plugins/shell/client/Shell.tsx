@@ -12,11 +12,15 @@
 import { fieldText } from "./local";
 import { panelIconUrl } from "./own-bar";
 import { OwnGlyph } from "./OwnPanelToggles";
+import { versionsIn } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { turnRunning } from "@waifucave/moss-plugin-sdk/session-words";
 import { PanelOptions, type PanelOption } from "./PanelOptions";
 import { onMac, panelOfKey, windowKeyOf, writtenKey, writtenWindowKey, type WindowKey } from "./panel-keys";
 import { PanelTabRow } from "./PanelTabRow";
+import { ProjectLead, ProjectTabMark, ProjectTools } from "./ProjectHeader";
 import { IconGlobe } from "./icons";
+import { useMadeCount } from "./made-count";
+import { handOver } from "./handed";
 import * as T from "./panel-tabs";
 import { SHARED_VIEW_KINDS, type PanelTabs } from "./panel-tabs";
 import { usePageHost } from "./page-host";
@@ -24,7 +28,7 @@ import { SiteIcon } from "./SiteIcon";
 import { useTabTitles } from "./tab-titles";
 import type { ActivityView, ComputerView, EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 type ActivityState = ActivityView["state"];
-import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { DEFAULT_SHARD, OverStateContext, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens, type ProjectToldAll } from "@waifucave/moss-plugin-sdk/ui";
 import { personColour } from "./person-colour";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -36,7 +40,7 @@ import { PanelEmpty, PanelHost } from "./PanelHost";
 import { belongsIn, PanelToggles, VIEWS_BY_KIND, VIEW_ICONS } from "./PanelToggles";
 import type { PanelViewId } from "./panel-types";
 import type { OwnPanel, PanelView } from "./panel-types";
-import { newRoute, placeOn, sideOf, type Sides } from "./side";
+import { newRoute, placeOn, sideOf, withTab, type Sides } from "./side";
 import { S, titleOfSession } from "./strings";
 import { PANEL_WIDTH_KEY, keptWidthOf } from "./PanelResize";
 import { SIDEBAR_WIDTH_KEY, keptSidebarWidthOf } from "./SidebarResize";
@@ -49,8 +53,10 @@ import { useCloseGuard } from "./close-guard";
 import { Bell } from "./Bell";
 import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { FoundKind } from "./find";
+import { type Look, waitsUnder, sameRoute } from "./looks";
 import { IconApp, IconArchive, IconGear, IconNewSession, IconPlugin, IconSidebar } from "./icons";
 import * as Way from "./places";
+import { RecentFiles } from "./RecentFiles";
 import { SearchWindow } from "./SearchWindow";
 import { asQuestion, reasonOf, sideChatsOf, sideTitle, useBesideAgent, type SideAsk } from "./beside";
 import { BranchDialog, type BranchPlace } from "./BranchDialog";
@@ -60,7 +66,9 @@ import { SideChat } from "./SideChat";
 const entryRef = (e: { pluginId: string; id: string }) => `${e.pluginId}#${e.id}`;
 
 /** The panel keys besides the session column, each a `panel` entry's key. */
-const PANEL_KEYS = ["terminal", "diff", "browser", "files", "tasks", "agent"] as const;
+const PANEL_KEYS = ["terminal", "diff", "browser", "files", "tasks", "agent", "members", "project"] as const;
+/** Those a project's sessions alone have. */
+const PROJECT_PANELS: readonly string[] = ["members", "project"];
 
 /** What `main` shows: B's `main` props (`route`, `params`). */
 export interface ShellRoute {
@@ -85,10 +93,14 @@ export interface ShellStart {
   chat?: string;
   /** A coding agent open in the panel. */
   agent?: string;
+  /** The window that tells every session of the project shown, open, or with what came of it. */
+  telling?: true | ProjectToldAll;
   /** The search window is open, on one kind when it is named. */
   search?: FoundKind | true;
   /** It opens as the box for a new session's first message. */
   composing?: boolean;
+  /** The side of the window a page of neither starts on (`side.ts`); none: coding. */
+  side?: Sides["side"];
   /** Where the person has been, the place shown last. */
   places?: readonly ShellRoute[];
   /** The sessions whose tabs are open in the strip, in order (the session `route` shows is added when it is not among them). */
@@ -323,6 +335,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [keptUnder !== null && under === undefined]);
 
   const dialog = route?.route === "settings" ? route : undefined;
+  // What the person left open to look at a request that waited under it (`looks.ts`), the last one last. A page of the window's stays drawn, hidden,
+  // under the number of its place; Settings stays in the dialog's own.
+  const [looks, setLooks] = useState<readonly Look[]>([]);
+  const [place, setPlace] = useState(0);
+  const lastPlace = useRef(0);
+  const look = looks.at(-1);
+  const keptDialog = looks.find((l) => l.route.route === "settings")?.route;
   const shown = dialog ? under : route;
   const session = shown?.route === "agent" ? sessions?.find((s) => s.id === shown.params.session) : undefined;
   const kind: SessionKind | undefined = shown?.route === "agent" ? (session?.kind ?? "agent") : undefined;
@@ -340,9 +359,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const viewIds = [...(column ? ["session"] : []), ...(model.shown ? [...new Set(model.tabs.map((t) => (SHARED_VIEW_KINDS.includes(t.kind) ? t.kind : t.id)))] : [])];
   // Opening a session opens its tab (or selects the one it has): every way in (the sidebar, a canvas block, New session, a card's open, a plugin's go) is a route change.
   const shownId = shown?.route === "agent" ? shown.params.session : undefined;
-  const tabIds = shownId !== undefined && !tabs.includes(shownId) && !elsewhere.has(shownId) ? [...tabs, shownId] : tabs;
+  const tabIds = shownId !== undefined && !elsewhere.has(shownId) ? withTab(tabs, shownId, sessions) : tabs;
   useEffect(() => {
-    if (pinned === undefined && tabIds !== tabs) setTabs(tabIds);
+    if (pinned === undefined && tabIds !== tabs) setTabs([...tabIds]);
   }, [tabIds !== tabs, shownId]);
   const [note, setNote] = useState<Omit<ShellTrail, "kind">>({ n: 0 });
   // What stands beside a coding session: its side chats (sessions of their own, which only this tab's panel shows), and what its agent can do.
@@ -355,7 +374,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const agentSession = agent ? sessions?.find((s) => s.id === agent) : undefined;
 
   const [wish, setWish] = useState<{ of: string; what: "level" | "branch"; n: number } | undefined>(undefined);
-  const navigate = (asked: ShellRoute) => {
+  /** `looking`: the session whose request the person goes to from a window over this one, which is kept for them. */
+  const navigate = (asked: ShellRoute, looking?: string) => {
     if (keptRouteOf(asked) === undefined) return;
     // What a session's menu wants done once the session is on show (`wish`) is no part of the route that is kept.
     const { wish: wished, ...params } = asked.params ?? {};
@@ -366,7 +386,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (chat?.sideOf !== undefined) {
       const home: ShellRoute = { route: "agent", params: { session: chat.sideOf } };
       setTabStates((p) => ({ ...p, [tabKey(home)]: T.openChat(tabsOf(p[tabKey(home)]), chat.id) }));
-      navigate(home);
+      navigate(home, looking);
       return;
     }
     const toSession = next.route === "agent" ? next.params.session : undefined;
@@ -388,15 +408,35 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (key !== "" && tabKey(target) !== key) {
       const heldId = viewIds.find((id) => guard.holds(elOfView(id)));
       if (heldId !== undefined) {
-        guard.request(titleOfView(heldId), elOfView(heldId), () => go(next), { leave: true });
+        guard.request(titleOfView(heldId), elOfView(heldId), () => go(next, looking), { leave: true });
+        return;
+      }
+      // A page that edits a file of its own (the library's).
+      const page = shown !== undefined && shown?.route !== "agent" ? document.querySelector(".cl-window__main") : null;
+      if (guard.holds(page)) {
+        guard.request(shown!.params.title ?? S.untitled, page, () => go(next, looking), { leave: true });
         return;
       }
     }
-    go(next);
+    go(next, looking);
   };
-  const go = (next: ShellRoute) => {
+  const go = (next: ShellRoute, looking?: string) => {
+    if (looking !== undefined && route !== undefined) {
+      setLooks((l) => [...l, { session: looking, route, under: keptUnder, place }]);
+      if (route.route !== "agent" && route.route !== "settings") setPlace(++lastPlace.current);
+    } else if (look !== undefined && sameRoute(next, look.route)) {
+      // Asked for again: it comes back as it was left, Settings over what shows now.
+      comeBack(next.route === "settings" ? route ?? null : look.under, Object.keys(next.params).length > 0 ? next : look.route);
+      return;
+    }
     if (next.route === "settings" && route?.route !== "settings") setUnder(route ?? null);
     setRoute(next);
+  };
+  const comeBack = (over: ShellRoute | null = look!.under, to: ShellRoute = look!.route) => {
+    setLooks((l) => l.slice(0, -1));
+    setPlace(look!.place);
+    setUnder(over);
+    setRoute(to);
   };
   // The sidebar's close button on a session's tab. Only the tab shown has panels to drop: it goes to the start page, asking
   // first when one of its panels holds unsaved work (then the answer comes later, so this says "not now"). Another tab has
@@ -443,7 +483,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const closeSearch = useCallback(() => setSearching(undefined), []);
   // The message to go to, a search's find or a pinned answer, for the conversation to open at; `ask` is new with each press, so the same one is shown again. It goes with the
   // person's next place: coming back to the session shows its end, as ever.
-  const [found, setFound] = useState<{ session: string; seq: number; ask: number } | undefined>(undefined);
+  const [found, setFound] = useState<{ session: string; seq: number; ask: number; later?: true } | undefined>(undefined);
   const foundAsk = useRef(0);
   useEffect(() => { if (route !== undefined && route.route !== "settings") setFound((f) => (f !== undefined && (route.route !== "agent" || f.session !== route.params.session) ? undefined : f)); }, [routeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const setColumn = (on: boolean) => setPanels((p) => ({ ...p, [key]: on ? ["session"] : [] }));
@@ -492,6 +532,21 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // the area over it, since a hidden card cannot be answered. The split comes back while it waits and the panel fills the area again
   // once it is answered (the choice is kept in the tab's panel state). A person's own change card is drawn by Settings or the window's
   // strip, not in the conversation, so it never brings the split back.
+  // What waits in a conversation while a window lies over this one: a line over that window says so, and its press leads there.
+  const waits = useMemo(() => waitsUnder(sessions ?? [], cards, ownChange), [sessions, cards]);
+  const lookedAt = look === undefined ? undefined : sessions?.find((x) => x.id === look.session)?.sideOf ?? look.session;
+  const answered = look !== undefined && sessions !== undefined && !waits.some((w) => w.ids.includes(look.session));
+  useEffect(() => {
+    if (look === undefined || dialog !== undefined) return;
+    if (shownId === lookedAt) { if (answered && searching === undefined && !guard.asking) comeBack(); return; }
+    // The person went on to somewhere else: what they left holding nothing typed is let go; the rest comes back when they open it again.
+    if (look.route.route === "agent" || (look.route.route === "settings" && document.querySelector(".cl-window__dialog [data-unsaved]") === null)) setLooks((l) => l.slice(0, -1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [look, answered, shownId, lookedAt, dialog === undefined, searching === undefined, guard.asking]);
+  const waitsGo = useRef<() => void>(() => undefined);
+  waitsGo.current = () => { const first = waits[0]; if (first !== undefined) navigate({ route: "agent", params: { session: first.ids[0]! } }, first.ids[0]!); };
+  const first = waits[0]?.title, more = waits.length - 1, aside = looks.length;
+  const overState = useMemo(() => ({ aside, ...(first === undefined ? {} : { waits: { who: first, more, go: () => waitsGo.current() } }) }), [aside, first, more]);
   const conversationCard = cards.some((c) => !ownChange(c) && (c.session === undefined || c.session === tabSession));
 
   const appButtons = useSpotEntries("sidebar.app").entries;
@@ -507,9 +562,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const barHeight = barMeasured ?? 45;
   const underBar = barOwn !== undefined ? { barHeight } : {};
   // Chats or coding (`side.ts`), and the last place on each.
-  const [sides, setSides] = useKept<Sides>("shell.sides", () => ({ side: "code", last: {} }));
+  const [sides, setSides] = useKept<Sides>("shell.sides", () => ({ side: props.start?.side ?? "code", last: {} }));
   const shownSide = sideOf(shown, session);
   const onSide = shownSide ?? sides.side;
+  const hasLibrary = useSpotEntries("main", "library").entries.length > 0;
   const shownPlace = shownSide === undefined ? undefined : JSON.stringify(shown);
   useEffect(() => {
     if (shownSide !== undefined && shown) setSides((was) => ({ side: shownSide, last: { ...was.last, [shownSide]: shown } }));
@@ -521,6 +577,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (shown.route === "agent") return titleOfSession(session);
     if (shown.route === "start" || shown.route === "new") return onSide === "chat" ? S.untitledChat : S.newSession;
     if (shown.route === "plugins") return S.plugins;
+    if (shown.route === "projects") return S.projects;
+    if (shown.route === "routines") return S.routines;
     const app = appButtons.find((e) => e.fields?.opens === shown.route);
     return fieldText(app?.fields?.title) ?? (shown.params.title !== undefined ? fieldText(shown.params.title) : undefined) ?? shown.route;
   })();
@@ -540,8 +598,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
         : undefined;
       const environment = environments.length > 1 && actsOn?.link !== "self" ? actsOn?.name : undefined;
       const label = titleOfSession(x);
-      const title = x?.project ? (x.project.id === id ? `${x.project.name} · Project` : `${label} · ${x.project.name}`) : label;
-      return { id, title, ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
+      const title = x?.project && x.project.id !== id ? `${label} · ${x.project.name}` : label;
+      return { id, title, ...(x?.project?.id === id ? { picture: <ProjectTabMark session={x} /> } : {}), ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
     });
   // Closing a tab only closes the tab: the session stays in the sidebar. The selected tab's neighbour takes over (the right one, else the left),
   // or the start page with none; a panel of the tab shown that holds unsaved work asks first, as the sidebar's close does.
@@ -681,12 +739,21 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   // A file the person opened from the changes: the files panel comes forward with it. `n` counts the asks, so the same file opens again.
   const [fileAsk, setFileAsk] = useState<{ session: string; path: string; n: number } | undefined>(undefined);
+  /** Opens a session of a project: one another environment keeps is brought here first, or the refusal says why it can't be. */
+  const openOfProject = (project: string) => async (id: string) => {
+    if (!sessions?.some((x) => x.id === id)) {
+      const r = await core?.call("projects.openSession", { project, session: id }) as { refused?: { why: string } } | undefined;
+      if (r?.refused !== undefined) throw new Error(r.refused.why);
+    }
+    navigate({ route: "agent", params: { session: id } });
+  };
   // The files a step changed, asked for from the transcript: the changes panel comes forward at them. `n` as above.
   const [changesAsk, setChangesAsk] = useState<{ session: string; files: string[]; file?: string; made?: readonly { call: string; path: string }[]; n: number } | undefined>(undefined);
   /** What the stock panels hand each other through the window; never in `panelProps`, which also goes to the core as plain data. */
   const panelLinks = (id: string): Record<string, unknown> =>
     id === "diff" && session?.root !== undefined
       ? { ...(changesAsk !== undefined && changesAsk.session === session.id ? { openChanges: { files: changesAsk.files, ...(changesAsk.file !== undefined ? { file: changesAsk.file } : {}), ...(changesAsk.made !== undefined ? { made: changesAsk.made } : {}), n: changesAsk.n } } : {}), ...(!filled.has("files") ? {} : { onOpenFile: (path: string) => { setFileAsk((a) => ({ session: session.id, path: `${session.root!.replace(/\/+$/, "")}/${path}`, n: (a?.n ?? 0) + 1 })); openPanelTab("files", { person: true }); } }) }
+      : PROJECT_PANELS.includes(id) && session?.project !== undefined ? { project: session.project.id, onOpenSession: openOfProject(session.project.id), onEditProject: () => navigate({ route: "projects", params: { edit: session.project!.id } }) }
       : id === "files" && fileAsk !== undefined && fileAsk.session === tabSession ? { openFile: { path: fileAsk.path, n: fileAsk.n } } : {};
   // The screen each session's panel shows (its part says it), and the one the small window gave back.
   const [screens, setScreens] = useState<Readonly<Record<string, ScreenShown>>>({});
@@ -713,6 +780,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     entriesOf("panel", "session", panelProps("session")),
     ...PANEL_KEYS.map((id) => entriesOf("panel", id, panelProps(id))),
   ];
+  // What the session made is the library's, shown for this one session.
+  const madeHere = entriesOf("main", "library", { route: "library" }).length > 0 && session?.kind === "coding" && session.chat === undefined;
   const filledList = entryLists.map((l) => l.length > 0);
   // The panels plugins add (a `panel` entry whose key isn't a stock panel's): the main process lists those that apply on this tab, and each
   // is named `<plugin id>#<key>` in the window's state so two plugins' keys never collide.
@@ -723,7 +792,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     return { id, title: fieldText(e.fields?.title)!, pluginId: e.pluginId, pluginName: e.pluginName, ...(icon !== undefined ? { icon } : {}) };
   });
   const holdsChats = session?.kind === "coding" && (besideAgent?.sideChats === true || sideChats.length > 0);
-  const filled = new Set<string>([...(filledList[0] ? ["session"] : []), ...(holdsChats ? ["side-chat"] : []), ...PANEL_KEYS.filter((_, i) => filledList[i + 1]), ...ownById.keys()]);
+  const filled = new Set<string>([...(filledList[0] ? ["session"] : []), ...(holdsChats ? ["side-chat"] : []), ...(madeHere ? ["outputs"] : []), ...PANEL_KEYS.filter((id, i) => filledList[i + 1] && (session?.project !== undefined || !PROJECT_PANELS.includes(id))), ...ownById.keys()]);
   // Not before the tab's session is known: its kind decides which panels fit it (`when.session`), and until then it is a guess.
   const settled = (shown?.route !== "agent" || session !== undefined) && (agent === undefined || agentSession !== undefined);
   // Nor before every spot has answered once: a window document that loads again (a plugin's layer first served) starts with empty
@@ -738,6 +807,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       setModel((m) => T.keepKinds(m, fits));
     }
   }, [closing.join("|"), key]);
+  // A project's main conversation has its sessions beside it from the first look; put away, they stay away.
+  const leads = kind === "coding" && session !== undefined && session.project?.id === session.id;
+  useEffect(() => {
+    if (!leads || !filled.has("members") || tabStates[key] !== undefined) return;
+    setModel((m) => { const both = T.openTab(T.openTab(m, "members"), "project"); return T.openTab(both, "members"); });
+  }, [leads, filled.has("members"), key]); // eslint-disable-line react-hooks/exhaustive-deps
   // The browser's pages, as this panel's tabs: the one browser view told which page to show and reporting its pages back.
   const pages = usePageHost({ model, setModel, kind });
   // What each view's part says it shows (`useTabTitle`): its tab's title in place of the panel's name. A browser page's comes from the page.
@@ -790,7 +865,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
             id,
             title: (browser ? undefined : tabTitles.titleOf(id)) ?? nameOf(mine[0]!, base),
             ...(browser ? { covers: mine.map((t) => t.id), onlyFront: true } : {}),
-            content: (header: HTMLElement | null, usedLast: boolean) => tabKind === "tasks" ? (
+            content: (header: HTMLElement | null, usedLast: boolean) => tabKind === "outputs" ? (
+              <Spot key={tabSession} name="main" spotKey="library" props={{ route: "library", session: tabSession, navigate }} fallback={empty} />
+            ) : tabKind === "tasks" ? (
               <TasksView
                 {...(inTasks !== undefined && inTasks.of === tabSession ? { open: inTasks, ...(inTasks.stop !== undefined && sessions?.some((x) => x.id === inTasks.session && turnRunning(x.status)) ? { onStop: inTasks.stop } : {}) } : {})} onBack={() => setInTasks(undefined)}
                 navigate={(to) => (to.route === "agent" && to.params.session !== undefined ? setInTasks({ of: tabSession!, session: to.params.session, title: titleOfSession(sessions?.find((x) => x.id === to.params.session)) }) : navigate(to))}
@@ -798,7 +875,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
                 <Spot name="panel" spotKey="tasks" props={{ ...panelProps(tabKind), setTitle: tabTitles.setterFor(id), onTranscript: (of: string, title: string, stop?: () => void) => setInTasks({ of: tabSession!, session: of, title, ...(stop !== undefined ? { stop } : {}) }), tools: usedLast && taskShown === undefined ? tools : null, ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}) }} fallback={empty} />
               </TasksView>
             ) : (
-              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), ...(tabKind === "screen" ? screenLinks() : {}), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
+              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), ...(tabKind === "screen" ? screenLinks() : {}), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast), ...(kind === "coding" && tabSession !== undefined ? { onPointed: (part: unknown) => handOver(tabSession, part) } : {}) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
             ),
           };
         })
@@ -844,14 +921,14 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
   // A new session from an answer: the folder is the person's to choose where there is a choice.
   const branchPlaces: BranchPlace[] = session?.branch !== undefined && besideAgent?.branches === "answer" ? ["folder", "worktree"] : ["folder"];
-  // Words put into a box the person hasn't written in: of the session they go to, or of the page that starts one.
+  // Words put into the box of a session the person hasn't written in.
   const [fill, setFill] = useState<{ of: string; text: string; n: number } | undefined>(undefined);
   const fillFor = (of: string) => (fill?.of === of ? { fill: { text: fill.text, n: fill.n } } : {});
   const putInBox = (of: string, text: string) => setFill((was) => ({ of, text, n: Math.max(Date.now(), (was?.n ?? 0) + 1) }));
-  const goOnFrom = (at: { of: string; seq?: number; text?: string }, place: BranchPlace) => {
+  const goOnFrom = (at: { of: string; seq?: number }, place: BranchPlace) => {
     setBranching({ ...at, going: place });
     core?.call("session.branch", { id: at.of, place, ...(at.seq === undefined ? {} : { seq: at.seq }) }).then(
-      (r: { id: string }) => { setBranching(undefined); if (at.text !== undefined) putInBox(r.id, at.text); navigate({ route: "agent", params: { session: r.id } }); },
+      (r: { id: string }) => { setBranching(undefined); navigate({ route: "agent", params: { session: r.id } }); },
       (err: unknown) => setBranching({ ...at, note: reasonOf(err) }),
     );
   };
@@ -861,16 +938,26 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (branchPlaces.length > 1) setBranching(at);
     else goOnFrom(at, "folder");
   };
-  // Back to before a message of a chat: a chat of its own up to the answer before it, or a new one for the first message.
-  const editMessage = ({ text, after }: { text: string; after?: number }) => {
+  // Another version of a chat stands where this one stood: in its tab, with its column beside it.
+  const showVersion = (id: string) => {
     if (session === undefined) return;
-    if (after !== undefined) return goOnFrom({ of: session.id, seq: after, text }, "folder");
-    putInBox("new", text);
-    navigate(newRoute("chat"));
+    const from = session.id;
+    const [was, now] = [tabKey({ route: "agent", params: { session: from } }), tabKey({ route: "agent", params: { session: id } })];
+    if (pinned === undefined) setTabs((t) => (t.includes(id) ? t.filter((x) => x !== from) : t.map((x) => (x === from ? id : x))));
+    setPanels((p) => (p[was] === undefined ? p : { ...p, [now]: p[was]! }));
+    navigate({ route: "agent", params: { session: id } });
   };
+  /** A message of a chat written anew: the chat goes on from there. Words that didn't go stand in its box. */
+  const editMessage = async ({ seq, text }: { seq: number; text: string }) => {
+    if (session === undefined || core === undefined) throw new Error(S.notSent);
+    const r = await (core.call as (m: string, p: unknown) => Promise<{ id: string; unsent?: string }>)("session.branch", { id: session.id, place: "folder", instead: seq, text }).catch((err: unknown) => { throw new Error(reasonOf(err)); });
+    if (r.unsent !== undefined) putInBox(r.id, text);
+    showVersion(r.id);
+  };
+  const versions = useMemo(() => (session?.chat === undefined ? [] : versionsIn(session.id, sessions ?? [])), [session?.id, session?.chat, sessions]);
   const beside = session?.kind !== "coding" || besideAgent === undefined ? {} : {
     ...(besideAgent.sideChats === true ? { onSideChat: openBeside } : { sideChatOff: S.sideChatOff(besideAgent.name) }),
-    ...(besideAgent.branches !== undefined ? { onBranch: branchFrom, branchFrom: besideAgent.branches, ...(session.chat !== undefined && besideAgent.branches === "answer" ? { onEditMessage: editMessage } : {}) } : { forkOff: S.forkOff(besideAgent.name) }),
+    ...(besideAgent.branches !== undefined ? { onBranch: branchFrom, branchFrom: besideAgent.branches, ...(session.chat !== undefined && besideAgent.branches === "answer" ? { onEditMessage: editMessage } : {}), ...(versions.length > 0 ? { versions, onVersion: (id: string, at: number) => { setFound({ session: id, seq: at, ask: ++foundAsk.current, later: true }); showVersion(id); } } : {}) } : { forkOff: S.forkOff(besideAgent.name) }),
   };
   // Branching off from the session's menu: the same as from its last answer, once the session and its agent are known.
   const wishes = wish !== undefined && wish.of === session?.id ? wish : undefined;
@@ -880,7 +967,23 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (besideAgent.branches !== undefined) branchFrom();
   }, [wishes?.n, besideAgent]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Opens or fronts a panel's tab. */
-  const openPanelTab = (id: string, o: T.OpenOptions = {}) => setModel((m) => T.openTab(m, id, o));
+  const openPanelTab = (id: string, o: T.OpenOptions = {}) => {
+    const plugin = o.person === true ? ownById.get(id)?.pluginId : undefined;
+    if (plugin !== undefined) core?.call("plugin.shown", { opened: plugin }).catch(() => undefined);
+    setModel((m) => T.openTab(m, id, o));
+  };
+  // The engine is told which plugins' panels the window shows: while MOSS starts, those still waiting come up first, the open panels' before the
+  // ones in the list of panels once the person has opened it.
+  const [listSeen, setListSeen] = useState(false);
+  const listShows = Boolean(kind) && model.shown && model.front === null;
+  const openPlugins = kind && model.shown ? [...new Set(T.kindsOpen(model).flatMap((k) => ownById.get(k)?.pluginId ?? []))].join(" ") : "";
+  const listedPlugins = listSeen || listShows ? [...new Set(own.map((o) => o.pluginId))].join(" ") : "";
+  useEffect(() => { if (listShows) setListSeen(true); }, [listShows]);
+  useEffect(() => {
+    if (core === undefined || (openPlugins === "" && listedPlugins === "")) return;
+    const ids = (s: string) => (s === "" ? [] : s.split(" "));
+    core.call("plugin.shown", { open: ids(openPlugins), listed: ids(listedPlugins) }).catch(() => undefined);
+  }, [core, openPlugins, listedPlugins]);
   const openChanges = (files: readonly string[], file?: string, made?: readonly { call: string; path: string }[]) => {
     if (session === undefined) return;
     setChangesAsk((a) => ({ session: session.id, files: [...files], ...(file !== undefined ? { file } : {}), ...(made !== undefined ? { made } : {}), n: (a?.n ?? 0) + 1 }));
@@ -909,10 +1012,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     : undefined;
 
   // What a panel holds now, as the session's own row says it.
+  const madeCount = useMadeCount(core, kind && madeHere && model.shown && T.frontTab(model) === undefined ? tabSession : undefined);
   const noteOf = (id: string): Pick<PanelOption, "note"> => {
     const added = session?.added ?? 0, removed = session?.removed ?? 0;
     const on = (session?.waiting?.tasks ?? 0) + (session?.subagents ?? []).filter((a) => a.state === "running").length;
     if (id === "diff" && added + removed > 0) return { note: <>{added > 0 && <span className="cl-panel-options__added">+{added.toLocaleString("en-US")}</span>}{removed > 0 && <span className="cl-panel-options__removed">−{removed.toLocaleString("en-US")}</span>}</> };
+    if (id === "outputs" && madeCount !== undefined) return { note: madeCount };
     return id === "tasks" && on > 0 ? { note: S.tasksOn(on) } : {};
   };
   // What the options page lists: every panel this session can open, the stock ones and each plugin's, with their pictures.
@@ -972,7 +1077,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (refocus.current) document.querySelector<HTMLElement>(".cl-window [data-panel-button]")?.focus();
     refocus.current = false;
   }, [model.shown]);
-  const row = <PanelTabRow model={model} float={float} look={lookOf} types={options} onPick={openFromPicker} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onClosePicker={() => setModel(T.closeOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))}
+  const row = <PanelTabRow model={model} float={float} look={lookOf} types={options} onList={() => setListSeen(true)} onPick={openFromPicker} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onClosePicker={() => setModel(T.closeOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))}
     {...(model.shown && T.frontTab(model)?.kind === "tasks" ? { onTools: setTools } : {})} full={panelFull} fullBlocked={conversationCard} onFull={() => setModel((m) => T.setFull(m))} onHide={pressPanel} />;
   const optionsPage = <PanelOptions options={options} onOpen={openFromPicker} {...(kind && VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})} />;
 
@@ -990,6 +1095,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     />
   ) : undefined;
 
+  const editProject = () => navigate({ route: "projects", params: { edit: session!.project!.id } });
   const statusEntries = useSpotEntries("status").entries;
   const status = statusEntries.length > 0 ? <Spot name="status" /> : undefined;
 
@@ -1005,7 +1111,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const projects = sessions?.flatMap((s) => !s.archived && s.project?.id === s.id ? [s.project] : []) ?? [];
   const ownNew = <NewSession key="new" projects={projects} initialChoice={props.firstChoice} onStarted={(id) => { props.clearFirstChoice?.(); navigate({ route: "agent", params: { session: id } }); }} />;
   const ownPage = <>{ownNew}<div className="cl-waiting-place" ref={setBelow} /></>;
-  const main = !shown ? (
+  const mainOf = (shown: ShellRoute | undefined, kept = false) => !shown ? (
     <NothingHere key="loading" title={S.loading} />
   ) : shown.route === "start" ? (
     // A plugin's entry keyed `start` is the start page, given the route's params (the session a tab's corner asks it to
@@ -1030,14 +1136,20 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     <>
     <Spot
       key="new" name="main" spotKey="new"
-      props={{ route: "new", params: shown.params, navigate, belowRef: setBelow, ...(personName !== undefined ? { personName } : {}), ...fillFor("new"), ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
+      props={{ route: "new", params: shown.params, navigate, ...(kept ? {} : { belowRef: setBelow }), ...(personName !== undefined ? { personName } : {}), ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
       fallback={ownPage} stopped={ownPage}
     />
-    {below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
+    {!kept && below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
+    {!kept && below !== null && onSide === "chat" && hasLibrary && core !== undefined && createPortal(
+      <RecentFiles ask={core.call as (m: string, p: unknown) => Promise<unknown>} onFile={(item) => navigate({ route: "library", params: { item, title: S.library } })} onAll={() => navigate({ route: "library", params: { title: S.library } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
+  // Each in a box of its own, so that a page left for a look keeps all it holds.
+  const main = [...looks.filter((l) => l.place !== place), undefined].map((l) => (
+    <div key={l?.place ?? place} className="cl-window__page-box" hidden={l !== undefined}>{mainOf(l === undefined ? shown : l.route, l !== undefined)}</div>
+  ));
 
   const tokens = useTokens();
   const shape = shapeOf(undefined);
@@ -1089,12 +1201,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const here = environments.find((c) => c.link === "self")?.name;
   const walkable = { ...(goBack !== undefined ? { back: goBack } : {}), ...(goForward !== undefined ? { forward: goForward } : {}) };
   // What the window can do now, the most useful first: the search window lists it, and the composer's menu names it.
-  const hasProjects = useSpotEntries("main", "projects").entries.length > 0, hasRoutines = useSpotEntries("main", "routines").entries.length > 0, hasLibrary = useSpotEntries("main", "library").entries.length > 0, hasNew = useSpotEntries("main", "new").entries.length > 0;
+  const hasProjects = useSpotEntries("main", "projects").entries.length > 0, hasRoutines = useSpotEntries("main", "routines").entries.length > 0, hasNew = useSpotEntries("main", "new").entries.length > 0;
   const page = (id: string, title: string): WindowAction => ({ id, name: id, title, about: S.openPage(title), icon: id === "archive" ? <IconArchive /> : <IconApp />, run: () => navigate({ route: id, params: { title } }) });
   const appPages = appsOut.filter((a) => a.id !== "projects" && a.id !== "routines" && a.id !== "library");
   const actions: WindowAction[] = [
     { id: "new-session", name: "new", title: onSide === "chat" ? S.untitledChat : S.newSession, about: S.newSessionAbout, words: ["start", "agent"], keys: onMac() ? "\u2318T" : "Ctrl+T", icon: <IconNewSession />, run: () => navigate(newRoute(onSide)) },
-    ...["terminal", "diff", "browser", "files", "tasks"].flatMap((id): WindowAction[] => {
+    ...["terminal", "diff", "browser", "files", "outputs", "tasks"].flatMap((id): WindowAction[] => {
       const o = stockOptions.find((x) => x.id === id);
       return o === undefined ? [] : [{ id: `panel-${id}`, name: id, title: S.openPanel(o.title), about: S.openPanelAbout(o.title), words: ["panel", "show"], icon: o.icon, ...(o.keys !== undefined ? { keys: o.keys } : {}), run: () => openPanelTab(id, { person: true }) }];
     }),
@@ -1190,6 +1302,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [props.panelEscape, panelFull]);
 
   return (
+    <OverStateContext.Provider value={overState}>
     <ShardProvider value={design} paused={dialog !== undefined || searching !== undefined}>
     <Window
       translucent={props.translucent}
@@ -1209,7 +1322,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       {...(pinned === undefined ? { places: walkable } : {})}
       {...(searching !== undefined && !asksOverAll ? { search: { cards: cardPending, onClose: closeSearch, content: (beside: boolean) => (
         <SearchWindow beside={beside}
-          sessions={sessions ?? []} waits={cardSessions} off={offlineComputers} {...(here !== undefined ? { here } : {})}
+          sessions={sessions ?? []} {...(shownId !== undefined ? { shown: shownId } : {})} waits={cardSessions} off={offlineComputers} {...(here !== undefined ? { here } : {})}
           actions={searched()}
           {...(core ? { ask: (method: string, params: unknown) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, params) } : {})}
           {...(searching.kind !== undefined ? { kind: searching.kind } : {})}
@@ -1235,11 +1348,16 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       tabs={strip}
       {...(barOwn !== undefined && shown ? { pageBar: <Spot key={`bar:${pageRoute}`} name="page.bar" spotKey={pageRoute} entry={entryRef(barOwn)} props={{ route: pageRoute, params: shown.params, navigate, barHeight }} /> } : {})}
       onBarHeight={setBarMeasured}
+      {...(kind === "coding" && session?.project !== undefined && shownId === session.id ? {
+        afterTabs: <ProjectLead key={session.id} session={session} open={(id) => navigate({ route: "agent", params: { session: id } })} onEdit={editProject} />,
+        ...(leads ? { barTools: <ProjectTools key={`tools:${session.id}`} session={session} onEdit={editProject} {...(props.start?.telling !== undefined ? { telling: props.start.telling } : {})} />, wideConversation: true } : {}),
+      } : {})}
       toggles={toggles}
       side={side}
       panelFull={panelFull}
       panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
-      dialog={dialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: dialog.params, navigate, close: closeDialog }} /> : undefined}
+      dialog={dialog ?? keptDialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: (dialog ?? keptDialog)!.params, navigate, close: closeDialog }} /> : undefined}
+      dialogAside={dialog === undefined}
       cardPending={cardPending}
       onCloseDialog={closeDialog}
       status={status}
@@ -1259,5 +1377,6 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       </div>
     )}
     </ShardProvider>
+    </OverStateContext.Provider>
   );
 }

@@ -105,6 +105,8 @@ private sealed class Item {
     data class CardItem(val card: Card) : Item()
     data class Private(val prompt: SecretPrompt) : Item()
     data object Status : Item()
+    /** Before the first thing that came since the person last saw the session's end. */
+    data object New : Item()
 }
 
 /** What a row is called in the list: the same from one drawing to the next. */
@@ -114,6 +116,7 @@ private fun rowKey(item: Item): String = when (item) {
     is Item.CardItem -> "c-" + item.card.id
     is Item.Private -> "private-" + item.prompt.request
     Item.Status -> "status"
+    Item.New -> "new-line"
 }
 
 /** Where a message on the screen stands while earlier ones go in above it (`at` right before, `put` with the rows that hold them). The second one on the screen: the first
@@ -220,10 +223,13 @@ fun ConversationScreen(
     // A bot's answer, a card or a question stands instead of its line.
     val writing = busy && (bot == null || (model.stepLine != null && model.question == null && privatePrompts.isEmpty() && waitingCards.none { cards.note(it) == null }))
     val newestUser = model.messages.lastOrNull { it.role == MessageRole.user }?.id
+    val fresh = model.fresh
+    val firstNew = fresh?.shown?.line
     val rows = buildList<Item> {
         visible.forEachIndexed { i, m ->
             val prev = visible.getOrNull(i - 1)
             if (prev == null || m.at - prev.at > 30 * 60_000) add(Item.Divider("d-" + m.id, TimeText.divider(m.at, now)))
+            if (m.rowId == firstNew) add(Item.New)
             val gap = when {
                 prev == null -> 0.dp
                 prev.role == MessageRole.note || m.role == MessageRole.note -> 4.dp
@@ -376,6 +382,21 @@ fun ConversationScreen(
             }
         }
     }
+    if (fresh != null) {
+        val atEnd = positioned && following
+        val here = positioned && inFront()
+        // What they saw is told once the work is done, or as they leave.
+        LaunchedEffect(fresh, visible, model.hasEarlier, model.isRunning, atEnd, here) {
+            fresh.look(visible, model.hasEarlier, here, atEnd)
+            if (!model.isRunning || !here) fresh.say()
+        }
+        LaunchedEffect(fresh) {
+            try { kotlinx.coroutines.awaitCancellation() } finally {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { fresh.say() }
+                fresh.leaves()
+            }
+        }
+    }
     val newestReply = model.messages.lastOrNull { it.role == MessageRole.bot || it.role == MessageRole.agent }?.id
     // A card in a bot's reply wears the bot's face colour (the faces kit's own, one of the ten names); an agent's reply has none.
     // What the person said after each of the bot's messages: the option of a choice they took stays marked.
@@ -395,6 +416,8 @@ fun ConversationScreen(
     val side = if (bot == null) 24.dp else 22.dp
     val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session
     val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
+    // The list was read again after a gap: what another device saw meanwhile.
+    LaunchedEffect(fresh, row?.seen) { fresh?.saw(row?.seen) }
     val showProject = sessions != null && row?.codingProject != null
     // The session's side chats: `sideChats` is the open panel (at one chat, or at the list).
     val beside = if (row?.sideOf == null) sessions?.beside else null
@@ -452,8 +475,8 @@ fun ConversationScreen(
                     }
                         .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier).testTag("conversation-list"),
                     contentPadding = PaddingValues(start = side, end = side, top = headerHeight + 8.dp, bottom = composerH + 16.dp),
-                    // A short conversation starts at the top (as on the iPhone); a long one opens at its end by the scroll below.
-                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top),
+                    // A short conversation stands at the foot, above the box (as on the iPhone); a long one opens at its end by the scroll below.
+                    verticalArrangement = Arrangement.spacedBy(4.dp, if (startsAtTop) Alignment.Top else Alignment.Bottom),
                 ) {
                     if (model.hasEarlier) item("earlier") {
                         // Whoever asks for them reads further up, also where the button was in sight from the start: the end isn't followed then.
@@ -491,6 +514,7 @@ fun ConversationScreen(
                             is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
                                 PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
                             }
+                            Item.New -> NewLine()
                             Item.Status -> {
                                 val afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user
                                 if (bot != null) ThinkingBubble(model.stepLine ?: "Thinking", room, Modifier.padding(top = if (afterUser) 12.dp else 0.dp).moves(room, 0, comes = room?.makes == true))
@@ -538,15 +562,31 @@ fun ConversationScreen(
                     val last = layout.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf false
                     last.index < layout.totalItemsCount - 1 || last.offset + last.size > layout.viewportEndOffset - with(density) { composerH.roundToPx() }
                 } }
+                // A row that came into view over the composer is read.
+                if (fresh != null) LaunchedEffect(fresh, list, composerH, density) {
+                    snapshotFlow {
+                        val layout = list.layoutInfo
+                        val foot = layout.viewportEndOffset - with(density) { (composerH + 20.dp).roundToPx() }
+                        layout.visibleItemsInfo.lastOrNull { it.offset < foot && (it.key as? String)?.startsWith("m-") == true }?.key as? String
+                    }.collect { key ->
+                        val m = key?.let { k -> model.messages.lastOrNull { "m-" + it.rowId == k } }
+                        com.waifucave.moss.phone.model.EarlierShown.seqOfMessage(m?.id ?: "")?.takeUnless(com.waifucave.moss.phone.model.EarlierShown::isShown)?.let(fresh::sees)
+                    }
+                }
                 if (positioned && endHidden && list.canScrollForward && !pickerOpen && controlsOpen == null && !model.gone) {
                     val kind = when {
                         writing -> JumpKind.Thinking
-                        model.answerRevision > seenAnswer -> JumpKind.Answer
+                        // A coding session counts what came instead.
+                        fresh == null && model.answerRevision > seenAnswer -> JumpKind.Answer
                         else -> JumpKind.Arrow
                     }
                     Box(Modifier.fillMaxSize()) {
-                        JumpToEnd(kind, Modifier.align(Alignment.BottomCenter).padding(bottom = composerH + 10.dp)) {
-                            scope.launch { scrollToEnd() }
+                        JumpToEnd(kind, Modifier.align(Alignment.BottomCenter).padding(bottom = composerH + 10.dp), session = bot == null, replies = fresh?.shown?.count ?: 0) {
+                            // To the first new thing, with the line over it when it stands there: from there on they read down.
+                            val new = fresh?.shown?.takeIf { it.count > 0 }
+                            val at = new?.next?.let { next -> rows.indexOfFirst { it is Item.Msg && it.m.rowId == next } } ?: -1
+                            if (at < 0) scope.launch { scrollToEnd() }
+                            else scope.launch { list.animateScrollToItem((if (rows.getOrNull(at - 1) == Item.New) at - 1 else at) + if (model.hasEarlier) 1 else 0) }
                         }
                     }
                 }
@@ -674,15 +714,15 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
         if (side) RoundButton(MossIcon.ArrowLeft.vector, "All side chats", onClick = onBack)
         else RoundButton(MossIcon.Sidebar.vector, "Open the side panel", onClick = onBack)
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            NameText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: "Session", MossType.name, c.text, Modifier.testTag("session-title"))
-            NameText(if (side) "Side chat" else listOf(session.computer, session.project).filter { it.isNotBlank() }.joinToString(" • "),
+            NameText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: if (session.chat) session.untitled else "Session", MossType.name, c.text, Modifier.testTag("session-title"))
+            NameText(if (side) "Side chat" else listOf(session.computer, session.place).filter { it.isNotBlank() }.joinToString(" • "),
                 MossType.footnote, c.secondary, Modifier.testTag("session-subtitle"))
         }
         if (model.browserTab != null) RoundButton(MossIcon.Browser.vector, "Browser", onClick = onBrowser)
         Box {
             RoundButton(MossIcon.More.vector, "Session actions") { menu = true }
             DropdownMenu(menu, { menu = false }) {
-                if (create != null) DropdownMenuItem({ Text("New session") }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
+                if (create != null) DropdownMenuItem({ Text(if (session.chat) "New chat" else "New session") }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
                     onClick = { menu = false; create() })
                 if (sessions != null) {
                     DropdownMenuItem({ Text(if (session.pinned) "Unpin" else "Pin") },
@@ -703,7 +743,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                     DropdownMenuItem({ Text("Archive", color = c.destructive) }, leadingIcon = { Icon(MossIcon.Archive.vector, null, tint = c.destructive) },
                         onClick = { menu = false; action = CodeAction.Archive })
                     HorizontalDivider()
-                    DropdownMenuItem({ Text("Changes") }, leadingIcon = { Icon(MossIcon.Branch.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
+                    // A chat has files of its own, and no changes to a project.
+                    if (!session.chat) DropdownMenuItem({ Text("Changes") }, leadingIcon = { Icon(MossIcon.Branch.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
                     DropdownMenuItem({ Text("Files") }, leadingIcon = { Icon(MossIcon.Folder.vector, null) }, onClick = { menu = false; action = CodeAction.Files })
                     DropdownMenuItem({ Text("Options") }, leadingIcon = { Icon(MossIcon.Gear.vector, null) }, onClick = { menu = false; action = CodeAction.Options })
                     if (onSideChats != null) DropdownMenuItem({ Text("Side chats") }, leadingIcon = { Icon(MossIcon.Chat.vector, null) }, onClick = { menu = false; onSideChats() })

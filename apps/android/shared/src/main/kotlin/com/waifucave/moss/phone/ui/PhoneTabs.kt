@@ -9,19 +9,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-internal enum class PhoneTab(val title: String, val icon: ImageVector) {
-    Chat("Chat", MossIcon.Chat.vector),
-    Routines("Routines", MossIcon.Calendar.vector),
-    Files("Files", MossIcon.Folder.vector),
-    Home("Home", MossIcon.Home.vector),
-    Canvas("Canvas", MossIcon.Canvas.vector),
-    Environments("Environments", MossIcon.Monitor.vector)
+internal enum class PhoneTab(val title: String, val icon: MossIcon) {
+    Chat("Chat", MossIcon.Chat),
+    Routines("Routines", MossIcon.Calendar),
+    Files("Files", MossIcon.Folder),
+    Home("Home", MossIcon.Home),
+    Canvas("Canvas", MossIcon.Canvas),
+    Environments("Environments", MossIcon.Monitor)
 }
 
 internal val botTabs = listOf(PhoneTab.Chat, PhoneTab.Routines, PhoneTab.Files)
@@ -63,10 +62,14 @@ internal fun PhoneTabs(tabs: List<PhoneTab>, selected: PhoneTab, select: (PhoneT
                         colors = NavigationBarItemDefaults.colors(
                             indicatorColor = c.barPill, selectedIconColor = c.text, unselectedIconColor = c.text,
                         ),
-                        // As on the iPhone: the ones not chosen are the same drawing at half its strength.
+                        // As on the iPhone: the chosen one is solid, the ones not chosen are the drawing in lines at half its strength.
                         icon = {
                             Box(Modifier.alpha(if (active) 1f else .5f)) {
-                                if (tab == PhoneTab.Home) TabShard(tab.title) else Icon(tab.icon, tab.title, modifier = Modifier.size(24.dp))
+                                when {
+                                    tab == PhoneTab.Home -> TabShard(tab.title)
+                                    active -> SolidTabSign(tab.icon, tab.title, Modifier.testTag("tab-solid"))
+                                    else -> Icon(tab.icon.vector, tab.title, modifier = Modifier.size(24.dp))
+                                }
                             }
                         },
                     )

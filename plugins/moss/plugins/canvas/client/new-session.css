@@ -15,6 +15,22 @@
   font-size: var(--moss-font-size-body);
 }
 
+/* At the page's end, over the empty room above the greeting: it takes none of it. */
+.cv-start__news {
+  order: -1;
+  flex: none;
+  align-self: flex-end;
+  height: 28px;
+  margin: 0 0 -28px;
+  padding: 0 4px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--cl-person-line, var(--moss-color-text));
+  font: inherit;
+  cursor: pointer;
+}
+
 /* What stands over the greeting. The page begins under the bar (45), so 51% of the window is 51% of the page less 22; the box at rest is 106 high
    and the greeting with its room 62. From there on the box grows down, and nothing above it moves. */
 .cv-start::before {
@@ -420,21 +436,26 @@
   cursor: pointer;
 }
 
-.cv-start :is(.cv-start__pill, .cv-start__icon, .cv-start__send, .cv-start__act, .cv-start__remove):focus-visible {
+.cv-start :is(.cv-start__pill, .cv-start__icon, .cv-start__send, .cv-start__act, .cv-start__news, .cv-start__remove):focus-visible {
   outline: var(--cl-ring-width, 2px) solid var(--cl-ring-color, var(--moss-color-text-secondary));
   outline-offset: 1px;
 }
 
 /* Only the box, in the window's search (129): 172 high in a rim of 7, a step lighter than the window it fills. */
 .cv-start[data-compose] {
-  justify-items: stretch;
+  align-items: stretch;
   height: auto;
   padding: 7px 7px 0;
   background: transparent;
 }
 
+.cv-start[data-compose]::before {
+  display: none;
+}
+
 .cv-start[data-compose] .cv-start__page {
   width: auto;
+  padding-bottom: 0;
 }
 
 .cv-start[data-compose] .cv-start__box {

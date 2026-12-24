@@ -12,7 +12,7 @@ import { S } from "../strings";
 import { countsOf, madeBy, editedFiles } from "../edits";
 import { Counts } from "./EditsBox";
 import { ToolResult, shortPath, writeVerb } from "../result";
-import { callWords, computerUse, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
+import { callWords, computerUse, connectorName, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords, sendsAgent } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
 
 /** Bounds on what one output block DRAWS (the core already capped what it stores). */
@@ -72,15 +72,24 @@ function runIcon(calls: readonly ToolCall[]): ToolIconName {
   return names.size === 1 ? [...names][0]! : "tools";
 }
 
-function RunMark({ name, status: now, row = false }: { name: ToolIconName; status: ToolCall["status"]; row?: boolean }) {
+/** The picture of the one connector these calls are of, if it has one. */
+function pictureOf(calls: readonly ToolCall[], ctx: MessageContext): string | undefined {
+  const names = new Set(calls.map((c) => splitPluginTool(c.name)?.namespace));
+  const only = names.size === 1 ? [...names][0] : undefined;
+  return only === undefined || ctx.connectors === undefined || !Object.hasOwn(ctx.connectors, only) ? undefined : ctx.connectors[only];
+}
+
+function RunMark({ name, status: now, picture, row = false }: { name: ToolIconName; status: ToolCall["status"]; /** A connector's own picture in the drawing's place; the drawing when it doesn't load. */ picture?: string | undefined; row?: boolean }) {
+  const [failed, setFailed] = useState<string | undefined>(undefined);
+  const own = picture !== undefined && failed !== picture ? picture : undefined;
   // A step whose card waits still runs: the card says what it waits for.
   const status = now === "waiting" ? "running" : now;
-  const moving = status === "running" && hasToolMotion(name);
+  const moving = status === "running" && own === undefined && hasToolMotion(name);
   return (
     <>
-      <span className={row ? "cl-conv-call__icon" : "cl-conv-tools__icon"} data-icon={name}
+      <span className={row ? "cl-conv-call__icon" : "cl-conv-tools__icon"} data-icon={name} data-own={own !== undefined ? "" : undefined}
         {...(moving ? { role: "img", "aria-label": S.toolRunning } : { "aria-hidden": true })}>
-        <ToolIcon name={name} running={moving} size={16} className="cl-conv-icon" />
+        {own !== undefined ? <img className="cl-conv-tools__connector" src={own} alt="" onError={() => setFailed(own)} /> : <ToolIcon name={name} running={moving} size={16} className="cl-conv-icon" />}
       </span>
       {!moving && <StatusGlyph status={status} />}
     </>
@@ -104,7 +113,7 @@ function callName(call: ToolCall, botId: string): string {
   if (!plugin) return call.name;
   if (computerUse(call.name, {}) !== undefined) return S.computerUse;
   // A row always names the tool as the plugin serves it (its own name, never a title that could pass for MOSS's).
-  return isOwnTool(call.name, botId) ? plugin.tool : `${plugin.tool} (${plugin.namespace})`;
+  return isOwnTool(call.name, botId) ? plugin.tool : `${plugin.tool} (${connectorName(plugin.namespace)})`;
 }
 
 /** One own-plugin call as a chip: the tool's own one-line answer when it gave one ("Scene: starry night"), else its name in words. */
@@ -263,7 +272,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
   const kind = runIcon(loading ? item.calls : calls);
   const lines = countsOf(editedFiles(calls));
   const single = others.length === 1 && own.length === 0 ? others[0] : undefined;
-  const detail = single && !single.children ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
+  const detail = single && (!single.children || sendsAgent(single)) ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
   const meta = single ? resultMeta(single) : undefined;
   useDropWhole(summary, ".cl-conv-tools__sentence, .cl-conv-tools__detail", `${toolSentence(others)}|${detail ?? ""}|${computer ?? ""}`);
   // A run of one call has nothing to choose from: opened, it shows the call's result at once.
@@ -291,7 +300,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
           {call.reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
         </>}
       >
-          <RunMark name={toolIcon(call.tool ?? call.name)} status={call.status} row />
+          <RunMark name={toolIcon(call.tool ?? call.name)} status={call.status} picture={pictureOf([call], ctx)} row />
           <CallWords call={call} ctx={ctx} nested={nested} alone={!nested && alone} />
       </CallRow>
     );
@@ -308,7 +317,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
         onClick={onToggle}
       >
         {(status === "running" || status === "waiting") && !line && <RunningDots />}
-        <RunMark name={kind} status={status} />
+        <RunMark name={kind} status={status} picture={pictureOf(calls, ctx)} />
         {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true)}>{toolSentence(others)}{failed > 0 && calls.length > 1 && S.toolSomeFailed(failed)}</span>}
         {detail !== undefined && detail !== "" && <span className="cl-conv-tools__detail"><bdi>{detail}</bdi></span>}
         {meta !== undefined && <span className="cl-conv-tools__meta"><bdi>{meta}</bdi></span>}

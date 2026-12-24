@@ -39,7 +39,7 @@ import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./relea
 import { Pair, type PairState } from "./pair/pair";
 import { mayLeave, quitQuestion, systemEnds, type QuitChoice } from "./pair/quit";
 import { appHello, devOverridesAllowed, pairEnv, readAppToken, readStartInfo } from "./pair/start";
-import { ENGINE_SAID, requestSendWith, requestUserSend } from "./ui/engine-send";
+import { endTalksWithSleep, ENGINE_SAID, requestSendWith, requestTalk, requestUserSend } from "./ui/engine-send";
 import { sentFiles } from "./ui/sent-with";
 import { daemonEndpoint, dial as dialDaemon, RpcCallError, type DaemonClient } from "./protocol/client";
 import { FileGrants, answersFor } from "./ui/file-grants";
@@ -72,6 +72,7 @@ import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { SystemKey, systemKey } from "./system-key";
+import { UpdateNews } from "./news";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
 import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
 import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
@@ -108,6 +109,7 @@ import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, sendImages, se
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { IpcStats, cpuMeter, ipcStatsOn, startIpcStats } from "./ui/ipc-stats";
 import { guardContents, hardenSession, installIpc, installUiSession, registerSchemes, startCensus } from "./ui/electron";
+import { madePageOf, readMadePage } from "./ui/app-page";
 import { FrameWatches } from "./ui/frame-watches";
 import { LAYER_SCHEME } from "./ui/documents";
 import { micHandlers } from "./ui/microphone";
@@ -122,7 +124,7 @@ import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFr
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
-import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowsHasAcrylic } from "./window";
+import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowButtons, windowColours, windowsHasAcrylic } from "./window";
 
 // First of all, before any window or daemon connection: a debugging switch on the signed app would drive its renderer
 // around the daemon's check of who connects (debug-guard.ts).
@@ -362,6 +364,8 @@ const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
   },
   log: (line) => log(line),
 });
+/** What the last update changed, for the new session page (`news.ts`). */
+const updateNews = new UpdateNews(home, app.getVersion());
 /** When a downloaded update installs (updater.ts): at the daemon's first idle moment, or at the user's Quit. */
 const installs = new InstallGate({
   status: async () => {
@@ -540,6 +544,7 @@ async function ready(): Promise<void> {
     if (!shuttingDown) void pair?.handOver().then((took) => log(`pair: main.handOver at suspend: ${took ? "ok" : "no"}`));
   });
   powerMonitor.on("resume", () => windowPause.setSuspended(false));
+  endTalksWithSleep(powerMonitor, () => endTalks({ sleep: true }));
   powerMonitor.on("lock-screen", () => windowPause.setScreenLocked(true));
   powerMonitor.on("unlock-screen", () => windowPause.setScreenLocked(false));
   if (process.platform === "darwin") {
@@ -803,6 +808,7 @@ async function ready(): Promise<void> {
     },
     // Settings' "Open the setup guide" (`app.openSetup`): the same page the app menu's item opens.
     openGuide: async () => { await openPage("welcome"); },
+    news: updateNews,
     // Settings raising an environment's level to Fully automatic (`settings.set`, the settings list), or the composer its session's
     // (`session.setLevel`): main's own question, a
     // native dialog over the window that the page can't draw or answer; only a yes sends the engine `confirmed`. A headless
@@ -1082,6 +1088,23 @@ async function ready(): Promise<void> {
       if (files.length > 0 && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
       return requestUserSend(client, { to: target, text: message.text, ...(message.wait === true && "session" in target ? { wait: true } : {}), ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
     },
+    // A talk to one session: the same gate as one send (a press the main process saw land in that very frame), and the engine keeps it from there.
+    talk: async (windowId, plugin, to, active, frameId) => {
+      const refuse = (reason: string, say = reason): never => {
+        const said = refusalLines.check(`talk:${frameId}`, String(windowId));
+        if (said.ok) log(`talk: refused (${reason})${said.left > 0 ? ` (${said.left} like it left out)` : ""}`);
+        throw new LayerError(say);
+      };
+      const target = sendTarget({ session: to.session });
+      if (target === undefined || !("session" in target)) return refuse("not a session");
+      const client = pair.client;
+      if (client === undefined) return refuse("MOSS Code isn't running");
+      if (!active) return refuse("the frame reported no user activation", "a talk opens only right after your own key press or click");
+      const arrived = Date.now();
+      await sends.settle(windowId);
+      if (!sends.takeIn(windowId, frameId, arrived)) return refuse(`the main process saw no key press or click land in this frame just before (${sends.whyNot(windowId, frameId, arrived)})`, "a talk opens only right after your own key press or click");
+      return requestTalk(client, { session: target.session, ...(typeof to.environment === "string" ? { environment: to.environment } : {}), plugin, window: String(windowId) }, log, why);
+    },
     windowDrag: (windowId, shell) => {
       const win = BrowserWindow.fromId(windowId);
       if (win === null || win.isDestroyed() || win.isFullScreen() || win.isMaximized()) return;
@@ -1106,6 +1129,7 @@ async function ready(): Promise<void> {
     },
     // An MCP Apps page's view: the engine reads the page and answers its messages (`mcpApp.*`, the window's own door).
     appFrame: (windowId, key, call, bounds, note) => webViews.placeApp(windowId, key, call, bounds, note),
+    appGone: (key) => webViews.dropApp(key),
   }, log, ipcStats);
   startCensus(runtime);
   // Asked for (`MOSS_IPC_STATS=1`, or an `ipc-stats` file in the home): every five seconds, in this log, what crossed and what each process cost (counts, no payloads).
@@ -1362,6 +1386,7 @@ async function ready(): Promise<void> {
       onReady: (version) => {
         const t = (key: string) => translate(runtime.coreStrings(), `moss.core.update.ready.${key}`, { version });
         new Notification({ title: t("title"), body: t("body") }).show();
+        updateNews.downloaded(version);
         void installs.downloaded(version);
       },
     }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
@@ -2225,6 +2250,8 @@ function makePair(): Pair {
       guideKeysTimer = setTimeout(() => {
         guideKeysTimer = undefined;
         if (mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootMessage(mainWindow.id, { type: "core-keys" });
+        // Settings' rows, the Plugins page and a session's connectors.
+        for (const part of [SETTINGS_PART, "moss/plugin-index", "moss/panel"]) refreshSettingsPart(part);
       }, 250);
       (guideKeysTimer as { unref?: () => void }).unref?.();
     }
@@ -2997,6 +3024,9 @@ function syncAppearance(): void {
   nativeMark("before syncAppearance");
   const raw = process.platform === "darwin" || process.platform === "win32" ? systemPreferences.getAccentColor() : "";
   runtime?.setAppearance(nativeTheme.shouldUseDarkColors ? "dark" : "light", raw === "" ? undefined : systemAccentFromOs(raw));
+  // The window's own buttons keep the colour they were given: a window that was open when the look changed is told the new one.
+  const buttons = windowButtons({ platform: process.platform, acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()), wayland: session_ === "wayland", ...windowColours(nativeTheme.shouldUseDarkColors) });
+  if (buttons !== undefined) for (const win of appWindows()) win.setTitleBarOverlay(buttons);
   nativeMark("after syncAppearance");
 }
 
@@ -3103,8 +3133,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()),
     title: previewBanner !== undefined ? `${identity.productName} · ${previewBanner}` : devCopyTitle(identity.productName, devCopy),
     dark,
-    solid: dark ? "#262626" : "#ECECEC",
-    symbol: dark ? "#F2F2F2" : "#1F1F1F",
+    ...windowColours(dark),
     wayland: session_ === "wayland",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
   });
@@ -3251,8 +3280,7 @@ async function openSessionWindow(session: string, bounds: Rect | undefined, focu
     acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()),
     title: sessionWindowTitle(undefined, identity.productName),
     dark,
-    solid: dark ? "#262626" : "#ECECEC",
-    symbol: dark ? "#F2F2F2" : "#1F1F1F",
+    ...windowColours(dark),
     wayland: session_ === "wayland",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
   });
@@ -4343,8 +4371,11 @@ const webViews = new WebViews((windowId) => {
     const client = pair.client;
     if (client === undefined || client === null) return undefined;
     return {
-      open: (session, callId) => client.request("mcpApp.open", { session, callId }, 30_000),
-      request: (session, callId, message, pressed) => client.request("mcpApp.request", { session, callId, message, pressed }, 90_000),
+      open: (session, callId) => {
+        const page = madePageOf(callId);
+        return page === undefined ? client.request("mcpApp.open", { session, callId }, 30_000) : readMadePage(page, (p) => client.request("library.read", p, 60_000));
+      },
+      request: async (session, callId, message, pressed) => (madePageOf(callId) === undefined ? client.request("mcpApp.request", { session, callId, message, pressed }, 90_000) : { messages: [] }),
     };
   },
   // A page's link goes the way every other address the app is asked to open goes (`show`'s url kind: the headless
@@ -4405,13 +4436,19 @@ async function browserHostMounted(): Promise<BrowserHost> {
   return browserHost();
 }
 
+/** A talk ends with the window it was opened in, and when this computer goes to sleep: the engine is told, and one without a talk does nothing. */
+function endTalks(p: { window: string } | { sleep: true }): void {
+  void pair?.client?.request("talk.end", p, 5_000).catch(() => undefined);
+}
+
 /** What the app watches in each of its own windows: the input the menu gate counts, hangs (R9), and the native views
  *  placed in it. (The guards come from `web-contents-created`.) */
 function watchWindow(win: BrowserWindow): void {
   const id = win.id;
   windowPause.register(id, { shown: headless || win.isVisible(), minimized: win.isMinimized(), push: (paused) => pushWindowPaused(win, paused) });
   win.on("show", () => windowPause.setShown(id, true));
-  win.on("hide", () => windowPause.setShown(id, false));
+  win.on("hide", () => { windowPause.setShown(id, false); endTalks({ window: String(id) }); });
+  win.on("closed", () => endTalks({ window: String(id) }));
   win.on("minimize", () => windowPause.setMinimized(id, true));
   win.on("restore", () => windowPause.setMinimized(id, false));
   win.webContents.on("did-frame-finish-load", (_ev, _isMain, pid, rid) => {

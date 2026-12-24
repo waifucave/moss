@@ -89,6 +89,12 @@ export const BASIC: ConversationItem[] = [
       "git log --oneline origin/main..origin/c0/rename",
       "```",
       "",
+      "Or with dates, only the parts it touches:",
+      "",
+      "```sh",
+      "git log --no-merges --date=short --format='%h %ad %an %s' origin/main..origin/c0/rename -- packages/core/src packages/plugin-sdk/src packages/protocol/src plugins/moss",
+      "```",
+      "",
       "The full list is on [GitHub](https://github.com/waifucave/moss/pulls).",
     ].join("\n"),
   ),
@@ -182,6 +188,18 @@ export const TOOLS: ConversationItem[] = [
 ];
 
 /** The runs to show open: the first, the web search and the plugin tool's. */
+/** Two connectors' steps, the first with a picture of its own. */
+export const CONNECTOR_STEPS: ConversationItem[] = [
+  user(at(0, 14, 0), "What did we decide about the harbour trip?"),
+  tool(at(0, 14, 0), { name: "mcp__mcp-notes-notes__search_pages", detail: "harbour trip", output: "3 pages" }),
+  tool(at(0, 14, 0), { name: "mcp__mcp-notes-notes__read_page", detail: "Harbour trip, plans", output: "Leave at nine, back by six." }),
+  bot(at(0, 14, 1), "You settled on Saturday. I'll check that it is free."),
+  tool(at(0, 14, 1), { name: "mcp__mcp-calendar-calendar__list_events", detail: "Saturday", output: "Nothing planned" }),
+  bot(at(0, 14, 2), "Saturday is free."),
+];
+/** A made-up picture of a connector's own, as its server would give one: no maker's sign. */
+export const CONNECTOR_PICTURE = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#3a7d5c"/><circle cx="24" cy="26" r="10" fill="#f2efe4"/><path d="M14 50 34 30l16 20z" fill="#f2c14e"/></svg>');
+
 export const TOOLS_OPEN = [runA.id, runC.id, runE.id, runF.id];
 
 export const TOOL_APPS = { [runD.call.callId]: { resourceUri: "ui://charts/build-times" } };
@@ -232,6 +250,9 @@ export const AGENT_EDIT: ConversationItem[] = [
     ],
   }),
 ];
+
+/** The same on another environment, which can't be reached now: the card says so before anyone presses. */
+export const AWAY_EDIT: ConversationItem[] = [{ ...(AGENT_EDIT[0] as Extract<ConversationItem, { kind: "approval" }>), id: "a-away", computer: "Laptop", away: "Laptop" }];
 
 export const APP_CARD = "card-app";
 export const TERMINAL_CARD = "card-terminal";
@@ -317,6 +338,17 @@ export const NO_INTERNET: ConversationItem[] = [
   }),
 ];
 
+/** A connector the session's agent called waits for the person's sign-in. */
+export const CONNECTOR_CARD = "card-connector";
+export const CONNECTOR_SIGN_IN: ConversationItem[] = [
+  user(at(0, 16, 8), "What is open on the sprint board?"),
+  bot(at(0, 16, 8), "The board needs you to sign in first. Tell me when you have, and I'll read it."),
+  approval(at(0, 16, 8), {
+    cardId: CONNECTOR_CARD, cardKind: "change", subject: "connector-sign-in",
+    options: [{ id: "later", kind: "deny" }, { id: "sign-in", kind: "approve" }],
+  }),
+];
+
 export const APPROVAL_STATES: ConversationItem[] = [
   approval(at(0, 9, 0), { cardId: "card-approved", state: "approved", answeredOn: "iPhone" }),
   approval(at(0, 9, 5), { cardId: "card-denied", state: "denied", answeredOn: "Studio" }),
@@ -335,6 +367,7 @@ export const ACCESS_CARDS: Record<string, { kind: "app" | "foreground"; icon?: s
 
 export const SEALED_CARDS: Record<string, SealedCardData> = {
   [NO_INTERNET_CARD]: { title: "No internet. Use the local model instead?", what: "LFM3-VL 2B answers until the connection is back." },
+  [CONNECTOR_CARD]: { title: "Sign in to this connector?", source: "Connector: Sprint board\nAddress: mcp.board.example", what: "Its page opens in your browser." },
   [APPROVAL_PENDING_CARD]: {
     title: "Run a command",
     summary: "Allow Alpha to run this on Studio?",

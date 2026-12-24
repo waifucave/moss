@@ -61,6 +61,24 @@ export const PluginProvenance = z.object({
 });
 export type PluginProvenance = z.infer<typeof PluginProvenance>;
 
+/** A connector MOSS knows by itself (`plugin.connector.list`): a maker's own MCP server on the web. */
+export const KnownConnector = z.object({
+  id: utf16(64, 1), name: utf16(80, 1),
+  /** The maker's own address, as `plugin.install` takes it. */
+  address: z.string().url().max(500),
+  /** What it is for, one plain sentence. */
+  about: utf16(200, 1),
+  /** What the maker asks for once it is added. */
+  access: z.enum(["sign-in", "key", "none"]),
+  /** What has to be so at the maker's first, one sentence for the person. */
+  limit: utf16(200, 1).optional(),
+  /** The maker's page the address was read on, and the day it was read. */
+  docs: z.string().url().max(500), read: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  /** The plugin it is already added as, whatever its state. */
+  plugin: AnyPluginId.optional(),
+});
+export type KnownConnector = z.infer<typeof KnownConnector>;
+
 /** Worked out from the manifest, never declared (§5.3). */
 export const PluginClass = z.enum(["data", "web", "code"]);
 export type PluginClass = z.infer<typeof PluginClass>;
@@ -630,6 +648,11 @@ export const PLUGINS_METHODS = {
     result: z.object({ state: z.enum(["renewed", "sign-in", "failed"]) }),
     doc: "Renews one synced sign-in on this computer, which renews it from then on, when the computer that renewed it is off. `sign-in`: its token is dead; sign in again. `failed`: nothing changed.",
   }),
+  pluginConnectorList: defineMethod({
+    name: "plugin.connector.list", owner: "B", roles: ["app", "cli"],
+    params: Empty, result: z.object({ connectors: z.array(KnownConnector).max(200) }),
+    doc: "The connectors MOSS knows by itself, the makers' own MCP servers on the web, in the order they are shown. Reading it connects nothing: one is added with `plugin.install`, `{ from: \"wrap\", kind: \"mcp-url\", value: address }`.",
+  }),
   pluginInstall: defineMethod({
     /** Whoever installs and from wherever (the app's plugin index, the CLI, a bot, a paste), the plugin lands `found`
      *  and the core raises its sealed OK card at once (`card`, §5.1; F-M2's review, S1): what runs, the capabilities,
@@ -637,7 +660,11 @@ export const PLUGINS_METHODS = {
      *  that card; no install is its OK. */
     name: "plugin.install", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, capability: "plugins.install",
     chat: { action: "plugin.install" },
-    params: z.object({ source: InstallSource }),
+    params: z.object({
+      source: InstallSource,
+      /** "Connect" on a connector of `plugin.connector.list`: once the person said yes, its maker's sign-in opens in their browser by itself. */
+      connect: z.literal(true).optional(),
+    }),
     /** A layer installs from an index or npm only, never a folder on disk or a wrapped item (#179's review, check 2). */
     roleParams: { layer: z.object({ source: z.discriminatedUnion("from", [IndexSource, NpmSource]) }) },
     /** `more`: the other plugins one wrapped MCP config made (one per server), each with its own OK card. */
@@ -795,6 +822,20 @@ export const PLUGINS_METHODS = {
     name: "plugin.ui", owner: "B", roles: ["app"],
     params: Empty, result: z.object({ plugins: z.array(UiPluginView) }),
     doc: "Every running plugin's UI, for the app's plugin runtime to mount in layers (§5.5).",
+  }),
+  pluginShown: defineMethod({
+    name: "plugin.shown", owner: "B", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.window,
+    params: z.object({
+      /** The plugins whose panels stand open in the window. */
+      open: z.array(AnyPluginId).max(64).optional(),
+      /** The plugins in the list of panels the person has opened. */
+      listed: z.array(AnyPluginId).max(256).optional(),
+      /** The plugin whose panel the person has just opened. */
+      opened: AnyPluginId.optional(),
+    }),
+    result: Ok,
+    doc: "What the window shows of plugins: while MOSS starts, those still waiting come up in that order, the open panels' first and then the list's, and next time the ones opened last before others like them. Starts nothing by itself.",
   }),
   pluginLayerApi: defineMethod({
     name: "plugin.layer.api", owner: "B", roles: ["app"],
@@ -1286,6 +1327,6 @@ export const PLUGINS_EVENTS = {
   pluginCardNote: defineEvent({
     type: "plugin_card_note", owner: "B", roles: ["app", "cli", "layer"], capability: "plugins.watch", schema: PluginCardNoteEvent,
     fixture: { type: "plugin_card_note", ts: 1781270000000, card: "card_0a1b2c3d", change: "dev-folder", note: "This folder's 24 hours had already ended; add it again from Plugins › Add." },
-    doc: "A yes on a plugin change card (a removal, an update, an index, a development folder) couldn't do what the card asked: why, for that card. A layer gets it only with `plugins.watch` (the Plugins page).",
+    doc: "A yes on a plugin change card (a removal, an update, an index, a development folder, a connector whose sign-in follows) couldn't do what the card asked: why, for that card. A layer gets it only with `plugins.watch` (the Plugins page).",
   }),
 } as const;

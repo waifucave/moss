@@ -252,6 +252,8 @@ export interface KeySyncOptions {
   now(): number;
   /** Whether `peer` told this computer it was revoked there (the transport's `link(peer).revokedByPeer`). */
   revokedByPeer?(peer: string): boolean;
+  /** Whether this computer left by itself (the person pressed Leave here), so the notice doesn't say another one removed it. */
+  leftItself?(): boolean;
   /** Tells `fn` the moment a peer says so (the transport's `onRevokedByPeer`). */
   onRevokedByPeer?(fn: (peer: string) => void): Unsubscribe;
   /** Which plugin secrets are sign-ins (`OAuthRenewal.handles`); read at each call, so it can come late. */
@@ -329,6 +331,7 @@ export class KeySync {
         return text === undefined ? undefined : stream.digest(text);
       },
       remove: async (id) => { const item = keyItemOf(id); if (item) await source.remove(item); },
+      held: (id) => stream.meta(id)?.deleted === false,
       log: (line) => o.log?.(`[keys sync] ${line}`),
     });
     const stream = await RecordStream.start<string>({
@@ -483,7 +486,7 @@ export class KeySync {
       this.#o.notices?.add({
         kind: "keys-removed-revoked",
         text: sentenceWithNames(
-          `This environment was removed from your devices on another of your environments, so the ${nSignIns > 0 ? "keys and sign-ins" : "keys"} it had from your other environments were removed here: `,
+          `This environment ${this.#o.leftItself?.() === true ? "left your devices" : "was removed from your devices on another of your environments"}, so the ${nSignIns > 0 ? "keys and sign-ins" : "keys"} it had from your other environments were removed here: `,
           names, ".",
         ),
         ...(by === undefined ? {} : { where: { computer: this.#treeName(by) } }),

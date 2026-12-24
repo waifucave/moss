@@ -67,13 +67,16 @@ describe("folders of an environment", () => {
 });
 
 test("a folder of another environment for a session that is there: its token is good for that alone, once, and no path reaches the page", async () => {
-  const p = page({ "agent.folders": folders, "session.addFolder": () => ({ ok: true }) }, { caps: ["sessions.work"], part: "moss/composer" });
+  const p = page({ "agent.folders": folders, "session.addFolder": () => ({ ok: true }), "session.changeFolder": () => ({ ok: true }) }, { caps: ["sessions.work"], part: "moss/composer" });
   const home = await p.call("agent.folders", { computer: "Laptop", for: "session.addFolder" });
   const app = await p.call("agent.folders", { computer: "Laptop", for: "session.addFolder", at: home.recent[0].token });
   expect(JSON.stringify([home, app])).not.toContain("home/");
   expect(await p.call("session.addFolder", { id: "s_1", folder: app.folder.token })).toEqual({ name: "app" });
   expect(p.of("session.addFolder")).toEqual([{ id: "s_1", folder: "home/Laptop/code/app" }]);
   await expect(p.call("session.addFolder", { id: "s_1", folder: app.folder.token })).rejects.toThrow("choose it again");
+  // The one it goes on in is chosen the same way.
+  const next = await p.call("agent.folders", { computer: "Laptop", for: "session.addFolder", at: (await p.call("agent.folders", { computer: "Laptop", for: "session.addFolder" })).recent[0].token });
+  expect([await p.call("session.changeFolder", { id: "s_1", folder: next.folder.token }), p.of("session.changeFolder")]).toEqual([{ name: "app" }, [{ id: "s_1", folder: "home/Laptop/code/app" }]]);
   // To start a session there takes what the new session page has.
   await expect(p.call("agent.folders", { computer: "Laptop" })).rejects.toThrow();
   const start = page({ "agent.folders": folders });
@@ -121,12 +124,23 @@ describe("a start", () => {
     expect(p.shown).toEqual(["agent_1", "agent_1", "agent_1"]);
   });
 
-  test("a chat names no folder; its files go after it as any session's", async () => {
+  test("a chat works in a folder of its own; its files go after it as any session's", async () => {
     const p = page({ "agent.start": () => ({ session: "agent_1" }) });
     expect(await p.call("agent.start", { backend: "moss-code", computer: "Studio", chat: true, prompt: "Hi" })).toEqual({ session: "agent_1" });
     expect(p.of("agent.start")).toEqual([{ backend: "moss-code", computer: "Studio", chat: true, prompt: "Hi" }]);
-    await expect(start(p, { chat: true })).rejects.toThrow("a chat names no folder");
-    await expect(p.call("agent.start", { backend: "moss-code", computer: "Studio", chat: true, worktree: {} })).rejects.toThrow("a chat names no folder");
+    await expect(p.call("agent.start", { backend: "moss-code", computer: "Studio", chat: true, worktree: {} })).rejects.toThrow("a chat works in no worktree");
+  });
+
+  test("a folder the person chose for a chat is given to it before the first words; one that can't be given leaves them unsent", async () => {
+    const p = page({ "agent.start": () => ({ session: "agent_1" }), "session.addFolder": () => ({ ok: true }), "session.send": () => ({ seq: 1 }) });
+    const chat = (q: typeof p) => q.call("agent.start", { backend: "moss-code", computer: "Studio", chat: true, prompt: "What is in it?", root: q.tokens.issue(PART, "home/Studio/docs", "agent.start") });
+    expect(await chat(p)).toEqual({ session: "agent_1" });
+    expect(p.sent.map((s) => s[0]).filter((m) => m !== "agent.options")).toEqual(["agent.start", "session.addFolder", "session.send"]);
+    expect(p.of("agent.start")).toEqual([{ backend: "moss-code", computer: "Studio", chat: true }]);
+    expect(p.of("session.addFolder")).toEqual([{ id: "agent_1", folder: "home/Studio/docs" }]);
+    const q = page({ "agent.start": () => ({ session: "agent_1" }), "session.addFolder": no(undefined, "That folder isn't there any more."), "session.send": () => ({ seq: 1 }) });
+    expect(await chat(q)).toMatchObject({ session: "agent_1", unsent: expect.any(String) });
+    expect(q.of("session.send")).toEqual([]);
   });
 
   test("pictures and files go with the first words, right after the start; a large file in pieces", async () => {
@@ -164,4 +178,14 @@ describe("a start", () => {
     await expect(other.call("agent.folders", { computer: "Laptop" })).rejects.toThrow("MOSS Code's own");
     await expect(other.call("agent.start", { backend: "codex", computer: "Laptop", root: "x" })).rejects.toThrow("not computer");
   });
+});
+
+test("the library's own folder is a start folder like any other; without one it is said", async () => {
+  let root: string | undefined = "home/Studio/MOSS/Library";
+  const p = page({ "library.own": () => ({ folder: "MOSS/Library", ...(root === undefined ? {} : { root }) }), "agent.folders": (x: { root: string }) => ({ root: x.root, name: "Library", parent: "home/Studio/MOSS", folders: [], more: false }) });
+  const got = await p.call("agent.folders", { computer: "Studio", library: true });
+  expect([got.folder.name, JSON.stringify(got).includes("home/"), p.of("agent.folders")]).toEqual(["Library", false, [{ computer: "Studio", root: "home/Studio/MOSS/Library" }]]);
+  expect((await p.call("agent.folders", { computer: "Laptop", library: true })).refused.why).toBe("That folder isn't on Laptop.");
+  root = undefined;
+  expect((await p.call("agent.folders", { computer: "Studio", library: true })).refused.why).toBe("The library has no folder here yet.");
 });

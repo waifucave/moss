@@ -306,7 +306,13 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // 0.0.130 → 0.0.132 (text to speech; the keyed socket's bytes; Bun 1.4.4): checked 2026-12-23 the same way, EMPTY.
     // 0.0.132 → 0.0.135 (what a session's context holds, a live spoken conversation): checked 2026-12-23 with
     // `git diff v0.0.132 lane/ctl-sdk-0.0.135 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.135");
+    // 0.0.135 → 0.0.137 (MCP servers' own instructions, Gemini Live 1): checked 2026-12-23 with
+    // `git diff v0.0.132 v0.0.137 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.137 → 0.0.139 (a stopped writer's session opens again; a spoken conversation as a plugin's handlers): checked 2026-12-24 with
+    // `git diff v0.0.132 v0.0.139 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.139 → 0.0.140 (Linux: a project inside a folder too full to look through keeps its shell): checked 2026-12-24 with
+    // `git diff v0.0.132 v0.0.140 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.140");
   });
 
 

@@ -34,7 +34,7 @@ export function TaskNotification({ item, ctx }: { item: TaskNotificationItem; ct
         {task.kind === "command" && <code className="cl-conv-event__command">{task.command}</code>}
         {item.report && (
           <div className="cl-conv-md">
-            <MarkdownText text={item.report} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} />
+            <MarkdownText text={item.report} onOpenLink={ctx.actions.onOpenLink} onOpenFile={ctx.actions.onOpenFile} onCopy={ctx.actions.onCopy} />
           </div>
         )}
       </Folded>

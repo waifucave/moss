@@ -457,6 +457,12 @@
   background: var(--moss-color-hover);
 }
 
+.cl-settings__button:disabled {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text-muted);
+  cursor: default;
+}
+
 .cl-settings__button--wide {
   margin-top: var(--moss-space-l);
 }
@@ -539,8 +545,13 @@
 
 /* The language chooser: a search box, then three columns of languages, each named in itself and in the
    app's language. */
+.cl-languages .cl-over__head {
+  padding-top: 21px;
+}
+
 .cl-languages .cl-over__body {
-  gap: 14px;
+  gap: 17px;
+  padding-top: 40px;
   padding-bottom: 0;
   overflow: hidden;
 }

@@ -1,11 +1,12 @@
 // Every composer state the gallery shows.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Composer } from "../client/Composer";
 import { IconMic } from "../client/icons";
 import { MOSS_LEVELS, DEFAULT_LEVEL } from "../client/levels";
 import type { SlashCommand } from "../client/slash";
 import type { SlashEntry } from "../client/slash-rows";
-import type { ComposerAttachment, ComposerLevel, ComposerModelChoice, ComposerProps, ComposerSlash } from "../client/types";
+import type { ComposerAttachment, ComposerContext, ComposerLevel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerTalkNow } from "../client/types";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { CURRENT_MODELS } from "./current-models";
 import type { Story } from "./story";
 
@@ -30,6 +31,9 @@ function swatch(a: string, b: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="56" height="56" fill="url(#g)"/></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
+
+/** What the browser panel cuts out of a page: a button. */
+const PART_PICTURE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="154" height="66"><rect width="154" height="66" fill="#fff"/><rect x="12" y="12" width="130" height="42" rx="6" fill="#111"/><text x="48" y="38" font-size="15" font-family="sans-serif" fill="#fff">Sign up</text></svg>')}`;
 
 export const ATTACHMENTS: ComposerAttachment[] = [
   { id: "a1", kind: "image", name: "island-a.png", path: "home/Studio/Desktop/island-a.png", previewUrl: swatch("#8ccbf0", "#2b5d7d") },
@@ -79,11 +83,31 @@ function Coding({ keys = [], press = [], ...props }: Partial<ComposerProps> & { 
   useEffect(() => {
     const field = at.current?.querySelector("textarea");
     for (const [i, key] of keys.entries()) setTimeout(() => { field?.setSelectionRange(field.value.length, field.value.length); field?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); }, 30 * (i + 1));
-    for (const [i, name] of press.entries()) setTimeout(() => { [...(at.current?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.getAttribute("aria-label") === name || b.querySelector(".cl-menu__label")?.textContent === name)?.click(); }, 60 * (i + 1));
+    for (const [i, name] of press.entries()) setTimeout(() => { [...(at.current?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.getAttribute("aria-label") === name || b.querySelector(".cl-menu__label")?.textContent === name || (b.matches(".cl-composer__context-list") && b.children[1]?.textContent === name))?.click(); }, 60 * (i + 1));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return <div ref={at}><Demo botName="Fix the tabs" place={PLACE} context={{ used: 0.34, tokens: 340_000, window: 1_000_000 }} plugins={{ list: PLUGINS, onOpen: noop, onSwitch: noop }} onAddFolder={noop} slash={coding()} {...props} /></div>;
+  return <div ref={at}><Demo botName="Fix the tabs" place={PLACE} context={{ used: 0.34, tokens: 340_000, limit: 1_000_000 }} plugins={{ list: PLUGINS, onOpen: noop, onSwitch: noop }} onAddFolder={noop} slash={coding()} {...props} /></div>;
 }
+
+const PLACES = [1_000_000, 700_000, 500_000, 400_000, 300_000].map((limit) => ({ limit, room: 33_000 }));
+/** A coding session's context of so many tokens: what its agent sends each time, and the messages. */
+const contextOf = (tokens: number, size: number | null = 700_000): ComposerContext => {
+  const parts = { mcpTools: 22_500, systemTools: 18_600, memoryFiles: 3_400, skills: 2_000, systemPrompt: 3_100, agents: 1_100, mcpInstructions: 0 };
+  const limit = size ?? 1_000_000;
+  return {
+    used: tokens / limit, tokens, limit, room: size === null ? 80_000 : 33_000, measured: true, at: Date.now() - 300_000,
+    compactAt: { size, sizes: PLACES, onChange: noop }, onCompact: noop, leads: { memoryFiles: noop, skills: noop, agents: noop },
+    fill: {
+      parts: { ...parts, messages: Math.max(0, tokens - Object.values(parts).reduce((a, b) => a + b, 0)) }, deferred: { mcpTools: 466_200, systemTools: 17_800 },
+      items: {
+        mcpTools: [{ server: "issues", name: "search", tokens: 9_800 }, { server: "calendar", name: "events", tokens: 7_200 }, { server: "moss", name: "ListEnvironments", tokens: 5_500 }],
+        memoryFiles: [{ name: "~/projects/moss/AGENTS.md", tokens: 2_600 }, { name: "~/.moss/AGENTS.md", tokens: 800 }],
+        agents: [{ name: "reviewer", tokens: 700 }, { name: "explorer", tokens: 400 }], skills: [{ name: "release-notes", tokens: 1_200 }, { name: "charts", tokens: 800 }],
+        deferredMcpTools: [{ server: "design", name: "read-frame-and-its-measures-with-every-token-it-uses", tokens: 4_100 }],
+      },
+    },
+  };
+};
 
 const slashOf = (result?: ComposerSlash["result"]): ComposerSlash => ({ commands: COMMANDS, onOpen: noop, onRun: noop, onDismissResult: noop, ...(result ? { result } : {}) });
 
@@ -108,6 +132,26 @@ function Demo(props: Partial<ComposerProps> & { initial?: string }) {
     />
   );
 }
+
+const talkNow = (more: Partial<ComposerTalkNow>): ComposerTalkNow => ({ since: 0, now: 134_000, onEnd: noop, onMicrophone: noop, onHush: noop, onAway: noop, ...more });
+const TALKS = [
+  talkNow({ phase: "starting", now: 0 }),
+  talkNow({ phase: "listening", words: { who: "person", text: "Can you split the panel host from the panels" } }),
+  talkNow({ phase: "thinking", words: { who: "person", text: "Can you split the panel host from the panels, and give each panel its own spot?" } }),
+  talkNow({ phase: "speaking", words: { who: "voice", text: "Done. The host now holds at most two views, one above the other, and each panel is a plugin of its own. The tests pass; shall I go on with the title bar?" } }),
+  talkNow({ phase: "listening", muted: true }),
+  talkNow({ phase: "listening", why: "That didn't reach the session. Say it again." }),
+];
+const TALKS_ELSE = [
+  talkNow({ with: { name: "Split the panel host", onGo: noop }, phase: "listening" }),
+  talkNow({ phase: "starting", now: 0, movedFrom: "Relay retries" }),
+  talkNow({ onMicrophone: undefined, onHush: undefined }),
+  talkNow({ phase: "over", why: "Fish Audio didn't take your key.", onSettings: noop }),
+  talkNow({ phase: "over", costUsd: 0.12 }),
+];
+
+/** A voice plugin's wave, in the look MOSS Voice gives it. */
+const WAVE = (on = false) => <button type="button" className="cl-composer__icon-button" {...(on ? { style: { background: "color-mix(in srgb, var(--cl-person, currentColor) 18%, transparent)" } } : {})} aria-label={on ? "End the talk" : "Talk with the agent"}><MossIcon name="waveform" size={18} /></button>;
 
 /** The composer at the bottom of a frame, where it lives. */
 function Bottom({ children }: { children: ReactNode }) {
@@ -146,6 +190,7 @@ export const stories: Story[] = [
     ),
   },
   { id: "composer/attachments", title: "Images and a file attached", render: () => <Demo initial="Which of these reads better?" attachments={ATTACHMENTS} /> },
+  { id: "composer/page-part", title: "A part of a page the person pointed at", render: () => <Demo initial="Make this the accent colour" attachments={[{ id: "part", kind: "image", name: "Button \u201cSign up\u201d", place: "localhost:3000", previewUrl: PART_PICTURE }]} /> },
   { id: "composer/too-many", title: "Too many attachments", render: () => <Demo attachments={many} /> },
   { id: "composer/running", title: "While the bot works, nothing typed", notes: "The square stops the turn.", render: () => <Demo running /> },
   {
@@ -287,6 +332,35 @@ export const stories: Story[] = [
     render: () => <Bottom><Coding hint="commands" mac mic={MIC} running whileRunning="joins" planNote={{ note: { state: "pace", window: "weekly", used: 25, resetsAt: Date.UTC(2026, 11, 29, 18) }, onOpen: noop, onAway: noop }} waiting={WAITING.slice(0, 1)} /></Bottom>,
   },
   {
+    id: "composer/talk-button",
+    title: "A talk can be opened",
+    notes: "The wave beside the microphone, as in the look reference's picture 169.",
+    height: 220,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} running whileRunning="joins" wave={WAVE()} /></Bottom>,
+  },
+  {
+    id: "composer/talk",
+    title: "A talk with this session, one under the other as it goes",
+    notes: "Starting; the person speaks; the agent works; its answer is spoken (the speaker stops it); the microphone off; a message the session didn't take. End ends it in each, and so does the wave in the box. Typing goes on as before.",
+    height: 860,
+    render: () => (
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {TALKS.map((now, i) => <Coding key={i} hint="commands" mac mic={MIC} running={now.phase === "thinking" || now.phase === "speaking"} whileRunning="joins" wave={WAVE(true)} talk={now} />)}
+      </div>
+    ),
+  },
+  {
+    id: "composer/talk-else",
+    title: "A talk with another session, one without word from the voice, and its ends",
+    notes: "In every other session the line says with whom, and ends it too; just moved here by a press on the wave; what the app knows alone (no word from the voice plugin); ended by itself with why, and the way to Settings; ended, with what the voices cost.",
+    height: 770,
+    render: () => (
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {TALKS_ELSE.map((now, i) => <Coding key={i} hint="commands" mac mic={MIC} wave={WAVE(now.phase !== "over" && now.with === undefined)} talk={now} />)}
+      </div>
+    ),
+  },
+  {
     id: "composer/waits-only",
     title: "An agent that takes nothing while it works",
     render: () => <Bottom><Coding initial="Also run the slow tests" running whileRunning="waits" /></Bottom>,
@@ -306,7 +380,7 @@ export const stories: Story[] = [
         <Coding hint="commands" mac mic={MIC} />
         <Coding hint="attach" mac mic={MIC} />
         <Coding hint="rewind" mac mic={MIC} />
-        <Coding hint="compact" mac mic={MIC} context={{ used: 0.93, tokens: 930_000, window: 1_000_000 }} />
+        <Coding hint="compact" mac mic={MIC} context={{ used: 0.93, tokens: 930_000, limit: 1_000_000 }} />
         <Coding hint="btw" running whileRunning="joins" mac mic={MIC} />
         <Coding hint="queue" running whileRunning="joins" mac={false} mic={MIC} />
       </div>
@@ -332,9 +406,54 @@ export const stories: Story[] = [
   },
   {
     id: "composer/slash-context",
-    title: "/context: how full it is, and with what",
-    height: 520,
-    render: () => <Bottom><Coding initial="/context" keys={["Enter"]} context={{ used: 0.34, tokens: 340_000, window: 1_000_000, compactAt: { now: 0.7, usual: 0.92, onChange: noop }, onCompact: noop, kinds: { messages: 6_200, answers: 41_000, tools: 254_000, rest: 38_800, summarized: false } }} /></Bottom>,
+    title: "/context: nearly full, and with what",
+    notes: "As in the owner's picture 173: against the size chosen, the parts by size, what is only loaded when needed, the lists, and the way to make it short, which stays in view.",
+    height: 860,
+    render: () => <Bottom><Coding initial="/context" keys={["Enter"]} context={contextOf(650_500)} /></Bottom>,
+  },
+  {
+    id: "composer/context-sizes",
+    title: "The sizes to choose from",
+    notes: "Picture 175: over the card, the chosen one on a lighter row with the tick; the agent works.",
+    height: 860,
+    render: () => <Bottom><Coding running whileRunning="joins" initial="/context" keys={["Enter"]} press={["Auto-compact at 700K"]} context={{ ...contextOf(231_100), running: true, at: Date.now() }} /></Bottom>,
+  },
+  {
+    id: "composer/context-first",
+    title: "Before a session's first answer",
+    notes: "Nothing is counted yet: the size can be chosen, and there is nothing to make short.",
+    height: 420,
+    render: () => <Bottom><Coding initial="/context" keys={["Enter"]} context={{ used: 0, limit: 1_000_000, compactAt: contextOf(0, null).compactAt! }} /></Bottom>,
+  },
+  {
+    id: "composer/context-names",
+    title: "Nearly empty, one list opened",
+    height: 860,
+    render: () => <Bottom><Coding initial="/context" keys={["Enter"]} press={["MCP tools"]} context={contextOf(61_400, null)} /></Bottom>,
+  },
+  {
+    id: "composer/context-compacting",
+    title: "While it is made short",
+    height: 860,
+    render: () => <Bottom><Coding initial="/context" keys={["Enter"]} context={{ ...contextOf(650_500), compacting: "now" }} /></Bottom>,
+  },
+  {
+    id: "composer/context-compacted",
+    title: "Once it was: about how much, until the next turn counts it",
+    height: 860,
+    render: () => <Bottom><Coding initial="/context" keys={["Enter"]} context={{ ...contextOf(58_900), measured: false, compactedAt: Date.now() }} /></Bottom>,
+  },
+  {
+    id: "composer/context-low",
+    title: "In a low window, and an agent that says less",
+    notes: "The card scrolls inside itself and its button stays; Codex says how much, and nothing of what.",
+    height: 900,
+    render: () => (
+      <div style={{ display: "flex", flexDirection: "column", height: "100%", gap: 12 }}>
+        <div style={{ position: "relative", flex: "none", height: 440, display: "flex", flexDirection: "column", justifyContent: "flex-end", "--cl-context-height": "340px" } as CSSProperties}><Coding initial="/context" keys={["Enter"]} context={contextOf(650_500)} /></div>
+        <Bottom><Coding initial="/context" keys={["Enter"]} context={{ used: 0.36, tokens: 98_000, limit: 272_000 }} /></Bottom>
+      </div>
+    ),
   },
   {
     id: "composer/slash-points",

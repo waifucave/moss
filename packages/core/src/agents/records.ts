@@ -6,7 +6,7 @@
 // A reattach takes who the session is (kind, bot, parent, backend, root, computer) from the session host's own view,
 // and checks this record against it; the record adds only what the host doesn't keep: the agent's own session id and
 // a routine's raised level. The root is resolved and checked again (`checkAgentRoot`) as if the agent were new.
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { LEVELS, type Level } from "@waifucave/moss-protocol";
@@ -30,13 +30,17 @@ export interface DaemonAgentRecord {
   folders?: string[];
   /** They changed since the agent was last told of them: its next prompt says which they are now. */
   foldersUntold?: true;
+  /** The folder it worked in until the person changed it (`session.changeFolder`), until its agent was told. */
+  rootWas?: string;
   /** The person took the folder's files back since the agent last heard from them (`session.goBack`): its next prompt says so. */
   wentBack?: true;
   /** The answer style the person chose for the session (`session.setStyle`), by name; none: the agent's own way. */
   style?: string;
   /** It changed since the agent last heard from them. */
   styleUntold?: true;
-  /** Where the agent makes the conversation short by itself, where the person chose it (`session.setCompactAt`). */
+  /** The size, in tokens, at which the agent makes the conversation short, where the person chose one (`session.setCompactAt`). */
+  compactSize?: number;
+  /** The same as it was kept before 2026-12-23, a share of the model's window: it becomes the size it meant. */
   compactAt?: number;
   /** A routine's raised level the delegation runs at (§7). */
   level?: Level;
@@ -45,6 +49,11 @@ export interface DaemonAgentRecord {
   chosen?: Level;
   /** The agent's own session id, for `session/load` or `session/resume`. */
   agentSessionId?: string;
+  /** Whether the agent has said anything on that saved session (`heard.ts`): one it has is opened again, never replaced by an empty one.
+   *  Absent in a record from before 2026-12-24, and in one copied or moved here: the session's own record then says. */
+  heard?: boolean;
+  /** An older saved session of the conversation that its agent said it can't open: it isn't tried at every start (`heard.ts`, `placeTaken`). */
+  gaveUp?: string;
   /** A side chat or a session gone on from another (beside.ts), whose agent hasn't started yet: the saved session it begins as
    *  a copy of. Gone once it has one of its own (`agentSessionId`). */
   fork?: SessionFork;
@@ -69,6 +78,7 @@ export interface DaemonAgentRecord {
 export const HandedRecord = z.object({
   backend: z.string().min(1).max(200), pluginId: z.string().max(200).optional(), definition: z.string().max(400).optional(), visual: z.literal(true).optional(),
   bridge: z.string().regex(/^moss_[0-9a-f]{16}$/).optional(), agentSessionId: z.string().regex(/^[\w-]{1,128}$/).optional(), startedAt: z.number().finite(),
+  projectMember: z.literal(true).optional(), rootWas: z.string().min(1).max(4096).optional(),
 });
 export type HandedRecord = z.infer<typeof HandedRecord>;
 
@@ -91,6 +101,34 @@ export function writeAgentRecord(home: string, rec: DaemonAgentRecord): void {
   writeFileSync(tmp, JSON.stringify(rec), { mode: 0o600 });
   renameSync(tmp, path);
 }
+
+const beganPath = (home: string, sessionId: string): string => agentRecordPath(home, sessionId).replace(/\.json$/, ".began");
+
+/** Writes down that the session began, or was given, the agent session `agentSession`. The record names the last one alone, and goes when the
+ *  session stops for good; this stays as long as the session does, so deleting it takes every one along (`deletion/agent-sessions.ts`). */
+export function noteAgentSession(home: string, sessionId: string, agentSession: string): void {
+  if (!/^[\w-]{1,128}$/.test(agentSession) || beganSessions(home, sessionId).includes(agentSession)) return;
+  mkdirSync(join(home, "run", "agents"), { recursive: true, mode: 0o700 });
+  appendFileSync(beganPath(home, sessionId), `${agentSession}\n`, { mode: 0o600 });
+}
+
+/** The computer that opened the session's agent here for a session it keeps itself: the last one to, after a takeover (`agent.open`). */
+export function noteOpener(home: string, sessionId: string, device: string): void {
+  if (/\s/.test(device) || openerOf(home, sessionId) === device) return;
+  mkdirSync(join(home, "run", "agents"), { recursive: true, mode: 0o700 });
+  appendFileSync(beganPath(home, sessionId), `for ${device}\n`, { mode: 0o600 });
+}
+
+export function openerOf(home: string, sessionId: string): string | undefined {
+  try { return readFileSync(beganPath(home, sessionId), "utf8").split("\n").filter((l) => l.startsWith("for ")).at(-1)?.slice(4); } catch { return undefined; }
+}
+
+/** Every agent session the session began or was given, as written down (`noteAgentSession`). */
+export function beganSessions(home: string, sessionId: string): string[] {
+  try { return readFileSync(beganPath(home, sessionId), "utf8").split("\n").filter((l) => /^[\w-]{1,128}$/.test(l)); } catch { return []; }
+}
+
+export function removeBegan(home: string, sessionId: string): void { rmSync(beganPath(home, sessionId), { force: true }); }
 
 export function readAgentRecord(home: string, sessionId: string): DaemonAgentRecord | undefined {
   const r = readAgentRecordFully(home, sessionId);
@@ -133,6 +171,8 @@ export function readAgentRecordFully(home: string, sessionId: string, read: (pat
   // A name of any other shape is dropped, not trusted: the session then gets a new one.
   if (r.bridge !== undefined && !(typeof r.bridge === "string" && BRIDGE_NAME_RE.test(r.bridge))) delete r.bridge;
   if (r.visual !== undefined && r.visual !== true) delete r.visual;
+  if (r.heard !== undefined && typeof r.heard !== "boolean") delete r.heard;
+  if (r.gaveUp !== undefined && typeof r.gaveUp !== "string") delete r.gaveUp;
   return { kind: "ok", record: r as DaemonAgentRecord };
 }
 

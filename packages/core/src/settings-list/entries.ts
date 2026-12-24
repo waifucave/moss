@@ -10,7 +10,7 @@
 // and cards); a plugin's on/off switch and the keys of providers with no key stored yet (hundreds of each: the Plugins
 // and Keys pages keep their own calls); a bot's instructions, effort and speed (the bot's page keeps them).
 import type { AppAccessAnswer, BotRecordView, Level, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
-import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
+import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_ID_PREFIX, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
 import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
@@ -53,6 +53,9 @@ export interface SettingsSources {
   apps?(): { row: string; name: string; answer: AppAccessAnswer; at: number; help?: string }[];
   setApp?(row: string, answer: AppAccessAnswer): void;
   appIcon?(row: string): string | null | Promise<string | null>;
+  /** Connecting the person's own browser (browser/own-browser.ts): none where it isn't offered. */
+  ownBrowser?(): Promise<{ name: string; extension: string; on: boolean; connected: boolean; review?: boolean } | undefined>;
+  setOwnBrowser?(on: boolean): Promise<void>;
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
   /** "Agents per bot" here (settings.ts's one reader), and its writer. */
   agentsPerBot?(): number;
@@ -63,6 +66,9 @@ export interface SettingsSources {
     branchPrefix(): string; setBranchPrefix(text: string): Promise<void>;
   };
   setAgentsPerBot?(n: number): Promise<void>;
+  /** Whether the person can talk with a session aloud here (`talks/service.ts`), and the switch. */
+  talks?(): boolean;
+  setTalks?(on: boolean): Promise<void>;
   /** Another program here has the key for a new session, as the app said last. */
   keyTaken?(): boolean;
   /** This environment. */
@@ -79,7 +85,7 @@ export interface SettingsSources {
   /** The plugins that are on and declare settings, by id. */
   pluginsWithSettings(): string[];
   /** The choices a plugin names for one of its fields now (its manifest's `choices`), as it answers them. */
-  pluginChoices?(pluginId: string, key: string): Promise<unknown>;
+  pluginChoices?(pluginId: string, key: string, bot?: string): Promise<unknown>;
   /** The api-key sign-ins with a key stored: the plugin, the entry's index and the plugin's name. */
   storedKeys(failed?: () => void): Promise<{ pluginId: string; index: number; name: string }[]>;
   /** The bots this environment runs. */
@@ -161,19 +167,19 @@ export function checkValue(entry: Pick<SettingsRecordEntry, "title" | "kind" | "
 }
 
 /** The kind and choices of a plugin's declared field, or undefined when the list can't show it. */
-/** The list a plugin's field asks its choices by, and what it names. */
-export const pluginChoiceList = (pluginId: string, key: string): string => `plugin:${pluginId}.${key}`;
-export const pluginOfChoiceList = (list: string): { pluginId: string; key: string } | undefined => {
-  const m = /^plugin:([^.]+)\.(.+)$/.exec(list);
-  return m === null ? undefined : { pluginId: m[1]!, key: m[2]! };
+/** The list a plugin's field asks its choices by, and what it names; a bot's own field names the bot too. */
+export const pluginChoiceList = (pluginId: string, key: string, bot?: string): string => `plugin:${pluginId}.${key}${bot !== undefined ? `@${bot}` : ""}`;
+export const pluginOfChoiceList = (list: string): { pluginId: string; key: string; bot?: string } | undefined => {
+  const m = /^plugin:([^.]+)\.([^@]+)(?:@(.+))?$/.exec(list);
+  return m === null ? undefined : { pluginId: m[1]!, key: m[2]!, ...(m[3] !== undefined ? { bot: m[3] } : {}) };
 };
 
-function pluginField(pluginId: string, v: PluginSettingView): Pick<SettingsRecordEntry, "kind" | "choices" | "choicesFrom" | "min" | "max"> | undefined {
+function pluginField(pluginId: string, v: PluginSettingView, bot?: string): Pick<SettingsRecordEntry, "kind" | "choices" | "choicesFrom" | "min" | "max"> | undefined {
   switch (v.type) {
     case "boolean": return { kind: "toggle" };
     case "number": return { kind: "number", ...(v.min !== undefined ? { min: v.min } : {}), ...(v.max !== undefined ? { max: v.max } : {}) };
     case "string": {
-      const list = pluginChoiceList(pluginId, v.key);
+      const list = pluginChoiceList(pluginId, v.key, bot);
       return v.choices === true && list.length <= 64 ? { kind: "choice", choicesFrom: list } : { kind: "text" };
     }
     case "color": return { kind: "text" };
@@ -211,16 +217,17 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const model = defaultModel ? await quiet(async () => blocking("settings list: default model", defaultModel)) : undefined;
   const tools = toolRows ? await quiet(async () => blocking("settings list: tool permissions", toolRows)) : undefined;
   const apps = s.apps ? await quiet(async () => s.apps!()) : undefined;
+  const ownBrowser = s.ownBrowser ? await quiet(async () => s.ownBrowser!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, keyTaken: s.keyTaken?.() === true, apps, localModel, offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), relay, screen, sandbox, model, tools };
+  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, localModel, offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), talks: s.talks?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setLocalModel" | "setOffline" | "setAgentsPerBot"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix"> };
+export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "setLocalModel" | "setOffline" | "setAgentsPerBot" | "setTalks"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -415,6 +422,13 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     put({ ...at, id: "coding.branchPrefix", title: "New branches start with", help: "The branch of a new worktree, like moss/quiet-river. Empty: only the name.", kind: "text", value: coding.branchPrefix, belongs: "person", rule: "open" }, async (value) => { await c.setBranchPrefix(value as string); });
   }
 
+  if (state.talks !== undefined && s.setTalks !== undefined) {
+    put({
+      id: "talks.enabled", section: "coding", title: "Talk with your agents", help: "A wave beside the microphone opens a talk with the session: you speak, its answer is said aloud, and one press ends it.",
+      apps: CODE, kind: "toggle", value: state.talks, belongs: "computer", rule: "open",
+    }, async (value) => { await s.setTalks!(value as boolean); });
+  }
+
   // ---- Appearance
   put({ id: "ui.appearance", section: "appearance", title: "Light or dark", apps: BOTH, kind: "choice", choices: [{ value: "light", title: "Light" }, { value: "dark", title: "Dark" }, { value: "system", title: "System" }], value: ui?.appearance ?? "system", belongs: "computer", rule: "open" }, async (value) => {
     await s.call("ui.set", { patch: { appearance: value } });
@@ -500,6 +514,17 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   }
 
   // ---- The apps OpenSky asked about, each with the person's answer (they fill up as the cards are answered).
+  const browser = state.ownBrowser;
+  if (browser !== undefined) {
+    put({
+      id: "opensky:connect", section: APP_ACCESS_SECTION, title: `Connect ${browser.name}`, apps: BOTH, kind: "toggle", value: browser.on, belongs: "computer", rule: "open",
+      help: `Agents then work in ${browser.name} on ${self.name} in tabs of their own, behind your windows. Turning it on opens the page of ${browser.extension} there, where you add it.${browser.review === true ? " The extension is being reviewed: until that is done, its page there shows the version before." : ""}`,
+    }, async (value) => { await s.setOwnBrowser?.(value === true); });
+    if (browser.on) put({
+      id: "opensky:connect.state", section: APP_ACCESS_SECTION, title: browser.extension, apps: BOTH, kind: "state",
+      value: browser.connected ? "Connected" : browser.review === true ? "The extension is being reviewed" : `Waiting: add it in ${browser.name} on ${self.name}`, belongs: "computer", rule: "no",
+    });
+  }
   const kept = new Set([...(state.apps ?? [])].sort((a, b) => b.at - a.at).slice(0, APP_ROWS_MAX).map((a) => a.row));
   for (const a of state.apps ?? []) {
     if (!kept.has(a.row) && a.at !== 0) continue;
@@ -572,7 +597,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     for (const { pluginId, bots: per } of parts.botFields) {
       for (const v of per[bot.id] ?? []) {
         if (v.scope !== "bot" || v.hidden === true || v.asks === true) continue;
-        const field = pluginField(pluginId, v);
+        const field = pluginField(pluginId, v, bot.id);
         const value = v.type === "secret" ? undefined : shownValue(v);
         if (field === undefined || (v.type !== "secret" && v.value !== undefined && value === undefined)) continue;
         put({

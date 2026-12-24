@@ -5,6 +5,8 @@
 //   the same folder and is held at `read-only`, the level that changes nothing. It has an empty log of its own: what is said in it stays
 //   there until the person sends it on themselves, as their message.
 // * **A branch** has the conversation up to one answer, in the same folder or in a worktree of its own, and goes on as any session.
+// * **Another version of a chat** (`instead`) has it up to before a message of the person's, which they write anew. To them it is the same
+//   chat (`SessionView.chat.version`).
 // * **Beside a chat** (chat.ts): a side chat reads the chat's folder; a branch has a copy of it, since each chat has a folder of its own.
 // * The agent's memory is copied by the agent's own means: MOSS's here at once (saved-fork.ts), another's as its program starts
 //   (`session/fork`, `DaemonAgentRecord.fork`). An agent with no such means has neither.
@@ -41,7 +43,7 @@ export interface BesidesOptions {
     keptHere(id: string): boolean;
     handing(id: string): unknown;
     handedMeta(id: string): HandedMeta;
-    duplicate(id: string, as: string, title: string | undefined, o?: { upTo?: number; root?: string; side?: true }): void;
+    duplicate(id: string, as: string, title: string | undefined, o?: { upTo?: number; root?: string; side?: true; version?: ChatVersion }): void;
   };
   manager: {
     movable(id: string): { backend: string; name: string; agentSession?: string } | undefined;
@@ -57,10 +59,12 @@ export interface BesidesOptions {
   fork(from: string, at?: AnswerPoint): Promise<string>;
   worktree: { make(root: string): Promise<{ root: string; branch: string }>; drop(w: { root: string; branch: string }): Promise<void> };
   /** The folder of a session made beside a chat, `as` (`AgentManager.chatBeside`). */
-  chatFolder?(root: string, as: string, side: boolean): Promise<{ root?: string; first?: string; drop(): Promise<void> }>;
+  chatFolder?(root: string, as: string, how: "side" | "branch" | { since: number }): Promise<{ root?: string; first?: string; changed?: true; drop(): Promise<void> }>;
   /** A tree path as a folder here, for the agent's ears. */
   folder(root: string): Promise<string>;
 }
+
+type ChatVersion = NonNullable<NonNullable<SessionView["chat"]>["version"]>;
 
 /** A new session as the asking computer's copy begins. */
 export interface Beside { id: string; view: SessionView; meta: HandedMeta }
@@ -99,18 +103,38 @@ export class Besides {
     }
   }
 
-  async #make(id: string, title: string | undefined, o: { side?: true; upTo?: number; root?: string; fork: SessionFork | undefined; own: boolean; whole?: AnswerPoint; first?: string }): Promise<Beside> {
+  /** The chat from before the person's message at `seq` on: what they write in its place goes to the new version. */
+  async version(id: string, seq: number): Promise<Beside> {
+    const { view, agent, can } = this.#of(id);
+    if (view.chat === undefined || can.branches !== "answer") throw refuse("Only a message in a chat can be written anew.");
+    if (!["idle", "stopped", "failed"].includes(view.status)) throw refuse("Write the message anew once the chat has finished its answer.");
+    const cut = this.#before(id, seq);
+    if (cut.upTo > 0 && agent.agentSession === undefined) throw refuse("The agent's memory of this conversation isn't here any more.");
+    // Whose message it is: one of the part this version shares with an earlier one is that one's.
+    let of = view;
+    for (let v = of.chat?.version; v !== undefined && cut.upTo <= v.at; v = of.chat?.version) {
+      const from = this.o.host.get(v.from);
+      if (from === undefined) break;
+      of = from;
+    }
+    return this.#make(id, undefined, {
+      upTo: cut.upTo, fork: cut.at === undefined ? undefined : { from: agent.agentSession!, at: cut.at }, own: this.#own(agent), ...(cut.whole === undefined ? {} : { whole: cut.whole }),
+      since: cut.sent, version: { root: of.chat?.version?.root ?? of.id, from: of.id, at: cut.upTo },
+    });
+  }
+
+  async #make(id: string, title: string | undefined, o: { side?: true; upTo?: number; root?: string; fork: SessionFork | undefined; own: boolean; whole?: AnswerPoint; first?: string; version?: ChatVersion; since?: number }): Promise<Beside> {
     const { host, manager } = this.o;
     const as = manager.newSessionId();
     const { fork, whole } = o;
     const saved = o.own && fork !== undefined ? await this.o.fork(fork.from, fork.at).catch((err: unknown) => { if (whole === undefined) throw err; return this.o.fork(fork.from, whole); }) : undefined;
     const { chat, root: from } = host.get(id)!;
-    const own = chat === undefined ? undefined : await this.o.chatFolder?.(from!, as, o.side === true);
+    const own = chat === undefined ? undefined : await this.o.chatFolder?.(from!, as, o.side === true ? "side" : o.since === undefined ? "branch" : { since: o.since });
     const root = own?.root !== undefined ? { root: own.root } : o.root === undefined ? {} : { root: o.root };
     const first = own?.first ?? o.first;
     try {
       manager.copyRecord(id, as, saved, { ...root, ...(saved === undefined && o.fork !== undefined ? { fork: o.fork } : {}), ...(first === undefined ? {} : { first }) });
-      host.duplicate(id, as, title, { ...root, ...(o.upTo === undefined ? {} : { upTo: o.upTo }), ...(o.side === undefined ? {} : { side: o.side }) });
+      host.duplicate(id, as, title, { ...root, ...(o.upTo === undefined ? {} : { upTo: o.upTo }), ...(o.side === undefined ? {} : { side: o.side }), ...(o.version === undefined ? {} : { version: { ...o.version, ...(own?.changed === undefined ? {} : { files: true as const }) } }) });
     } catch (err) {
       manager.dropRecord(as);
       await own?.drop().catch(() => {});
@@ -150,8 +174,29 @@ export class Besides {
     return false;
   }
 
+  /** Where the log is cut before the person's message at `seq`: after the last turn that ended with an answer, or at its start. */
+  #before(id: string, seq: number): { at?: AnswerPoint; whole?: AnswerPoint; upTo: number; sent: number } {
+    let ended: number | undefined;
+    let said: number | undefined;
+    let mine: SessionRecord | undefined;
+    let first: number | undefined;
+    for (const r of this.#records(id)) {
+      if (r.type === "input" && r.input.from === "user" && r.requeues === undefined) {
+        first ??= r.seq;
+        if (r.seq === seq) { mine = r; break; }
+      }
+      if (wordsOf(r) !== undefined) said = r.seq;
+      if (r.type === "turn_ended" && said !== undefined) { ended = r.seq; said = undefined; first = undefined; }
+    }
+    if (mine === undefined) throw refuse("That message isn't in this chat.");
+    if (first !== seq) throw refuse("Write the first message after an answer anew.");
+    if (ended === undefined) return { upTo: 0, sent: mine.ts };
+    const { at, whole, upTo } = this.#answer(id, undefined, ended);
+    return { at, ...(whole === undefined ? {} : { whole }), upTo, sent: mine.ts };
+  }
+
   /** The answer at `seq` (the last one, without it): the last words of a turn that has ended, and where the log is cut after it. */
-  #answer(id: string, seq: number | undefined): { at: AnswerPoint; whole?: AnswerPoint; upTo: number; last: boolean } {
+  #answer(id: string, seq: number | undefined, end = Number.POSITIVE_INFINITY): { at: AnswerPoint; whole?: AnswerPoint; upTo: number; last: boolean } {
     if (seq !== undefined && isShownEarlierSeq(seq)) throw refuse("That answer came from another environment. Choose a later one.");
     const heard = new Map<string, number>();
     const pointOf = (text: string): AnswerPoint => { const sha256 = answerHash(text), nth = (heard.get(sha256) ?? 0) + 1; heard.set(sha256, nth); return { sha256, nth }; };
@@ -162,6 +207,7 @@ export class Besides {
     let found: { at: AnswerPoint; whole?: AnswerPoint; upTo: number } | undefined;
     let last = true;
     for (const r of this.#records(id)) {
+      if (r.seq > end) break;
       if (r.type === "turn_started") {
         if (found !== undefined && seq !== undefined) { last = false; break; }
         said = undefined;
@@ -182,7 +228,7 @@ export class Besides {
 }
 
 /** A whole reply in the log: one record, or the end of one said in pieces. */
-function wordsOf(r: SessionRecord): string | undefined {
+export function wordsOf(r: SessionRecord): string | undefined {
   if (r.type !== "driver" || typeof r.event["text"] !== "string" || r.event["text"] === "") return undefined;
   return r.event.type === "agent_text_end" || (r.event.type === "agent_text" && (r.event["reply"] === undefined || r.event["reply"] === "")) ? r.event["text"] : undefined;
 }
@@ -195,7 +241,7 @@ const treeWords = (was: string, now: string, branch: string) => `[The user goes 
 
 const CALLS = {
   [M.sessionSideChat.name]: (b: Besides, raw: unknown) => b.sideChat(parsed(M.sessionSideChat, raw).id),
-  [M.sessionBranch.name]: (b: Besides, raw: unknown) => { const { id, ...o } = parsed(M.sessionBranch, raw); return b.branch(id, o); },
+  [M.sessionBranch.name]: (b: Besides, raw: unknown) => { const { id, ...o } = parsed(M.sessionBranch, raw); return o.instead === undefined ? b.branch(id, o) : b.version(id, o.instead); },
 };
 function parsed<S extends { name: string; params: z.ZodType }>(spec: S, raw: unknown): z.output<S["params"]> {
   const p = spec.params.safeParse(raw ?? {});

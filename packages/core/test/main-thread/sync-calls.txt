@@ -205,10 +205,11 @@ agents/plugin-reach.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 agents/plugin-reach.ts | statSync | 2 | NOT YET JUDGED (LS)
 agents/program-path.ts | existsSync | 1 | NOT YET JUDGED (LS)
 agents/program-path.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-agents/records.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-agents/records.ts | readFileSync | 2 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
+agents/records.ts | appendFileSync | 2 | kept sync: one line added to a small file in MOSS's own run folder when an agent session begins; written before anything runs on it
+agents/records.ts | mkdirSync | 3 | NOT YET JUDGED (LS)
+agents/records.ts | readFileSync | 4 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
 agents/records.ts | renameSync | 1 | NOT YET JUDGED (LS)
-agents/records.ts | rmSync | 2 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
+agents/records.ts | rmSync | 3 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
 agents/records.ts | writeFileSync | 2 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
 agents/remote.ts | closeSync | 2 | NOT YET JUDGED (LS)
 agents/remote.ts | existsSync | 1 | NOT YET JUDGED (LS)
@@ -439,6 +440,8 @@ browser/headless/winpipe.ts | ffi CreateProcessW | 1 | NOT YET JUDGED (LS)
 browser/headless/winpipe.ts | ffi TerminateJobObject | 1 | NOT YET JUDGED (LS)
 browser/headless/winpipe.ts | ffi TerminateProcess | 1 | NOT YET JUDGED (LS)
 browser/headless/winpipe.ts | ffi WriteFile | 1 | NOT YET JUDGED (LS)
+browser/own-browser.ts | existsSync | 2 | kept sync: what was kept of the connection, once at start, and one folder a browser when the person opens Settings or presses Connect
+browser/own-browser.ts | readFileSync | 1 | kept sync: what was kept of the connection (three short values), once at start
 build-kind.ts | existsSync | 1 | NOT YET JUDGED (LS)
 bundled-plugins-dir.ts | closeSync | 1 | NOT YET JUDGED (LS)
 bundled-plugins-dir.ts | fstatSync | 1 | NOT YET JUDGED (LS)
@@ -459,6 +462,8 @@ cli-path/link.ts | renameSync | 1 | kept sync: touches only <MOSS home>/bin/moss
 cli-path/link.ts | rmSync | 2 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
 cli-path/link.ts | symlinkSync | 1 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
 cli-path/link.ts | writeFileSync | 1 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
+code-routines/service.ts | mkdirSync | 1 | kept sync: once per press of Create, <MOSS home>/settings/code-routines (engine-owned, never a live folder)
+code-routines/service.ts | writeFileSync | 1 | kept sync: once per press of Create, one small file in <MOSS home>/settings/code-routines (engine-owned)
 computer-use/adapters/apps/finder.ts | accessSync | 1 | NOT YET JUDGED (LS)
 computer-use/adapters/apps/finder.ts | existsSync | 1 | NOT YET JUDGED (LS)
 computer-use/adapters/apps/finder.ts | lstatSync | 1 | NOT YET JUDGED (LS)
@@ -720,7 +725,11 @@ deletion/erase-home.ts | rmSync | 5 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | rmdirSync | 1 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | unlinkSync | 3 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | writeFileSync | 3 | NOT YET JUDGED (LS)
+deletion/placed.ts | mkdirSync | 1 | kept sync: one small file in MOSS's own transcripts folder, touched when the person deletes a session or an environment is back
+deletion/placed.ts | readFileSync | 1 | kept sync: one small file in MOSS's own transcripts folder, touched when the person deletes a session or an environment is back
+deletion/placed.ts | rmSync | 1 | kept sync: one small file in MOSS's own transcripts folder, touched when the person deletes a session or an environment is back
 deletion/session-files.ts | existsSync | 1 | NOT YET JUDGED (LS)
+deletion/session-files.ts | lstatSync | 1 | kept sync: one look at a path in MOSS's own folders just removed, when the person deletes a session
 deletion/session-files.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 deletion/session-files.ts | readFileSync | 2 | NOT YET JUDGED (LS)
 deletion/session-files.ts | renameSync | 1 | NOT YET JUDGED (LS)
@@ -1004,12 +1013,13 @@ fence/win-home-registry.ts | spawnSync | 1 | NOT YET JUDGED (LS)
 fence/win-home-registry.ts | statSync | 1 | NOT YET JUDGED (LS)
 fence/win-home-registry.ts | writeFileSync | 3 | NOT YET JUDGED (LS)
 fence/win-home-registry.ts | writeSync | 2 | NOT YET JUDGED (LS)
+fence/win-marks.ts | ffi CloseHandle | 2 | kept sync: closes the handle of a named object in memory (a mutex); no file, folder or other process is waited for
 fence/win-ports-notice.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 fence/win-project-rules.ts | lstatSync | 2 | NOT YET JUDGED (LS)
 fence/win-project-rules.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 fence/win-sandbox.ts | execFileSync | 3 | NOT YET JUDGED (LS)
 fence/win-sandbox.ts | existsSync | 1 | NOT YET JUDGED (LS)
-fence/win-sandbox.ts | ffi CloseHandle | 2 | NOT YET JUDGED (LS)
+fence/win-sandbox.ts | ffi CloseHandle | 1 | kept sync: a lease's handle, in the command line's short runs and where the pool of Windows took none; the engine's are closed beside its main thread (closeBeside)
 fence/win-sandbox.ts | ffi CreateFileW | 1 | NOT YET JUDGED (LS)
 fence/win-sandbox.ts | ffi LockFileEx | 1 | NOT YET JUDGED (LS)
 fence/win-sandbox.ts | ffi UnlockFileEx | 1 | NOT YET JUDGED (LS)
@@ -1111,6 +1121,7 @@ login-shell-path.ts | lstatSync | 1 | NOT YET JUDGED (LS)
 login-shell-path.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 login-shell-path.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 login-shell-path.ts | statSync | 1 | NOT YET JUDGED (LS)
+loop-witness.ts | readFileSync | 1 | Linux, and only where a test unit runs the witness: one look at its own /proc status file as it starts
 migration/builtin-skills.ts | lstatSync | 2 | NOT YET JUDGED (LS)
 migration/builtin-skills.ts | readFileSync | 2 | NOT YET JUDGED (LS)
 migration/builtin-skills.ts | rmdirSync | 1 | NOT YET JUDGED (LS)
@@ -1385,6 +1396,12 @@ plugin-host/api/storage.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 plugin-host/api/storage.ts | renameSync | 1 | kept sync: the plugin API's storage.synced.set and delete handlers are synchronous
 plugin-host/api/storage.ts | writeFileSync | 1 | kept sync: the plugin API's storage.synced.set and delete handlers are synchronous
 plugin-host/bundles.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
+plugin-host/connector-icons.ts | mkdirSync | 1 | kept sync: its own folder in the home's cache, when a connector gives its picture
+plugin-host/connector-icons.ts | readdirSync | 1 | kept sync: its own folder in the home's cache (one picture a connector), once at start
+plugin-host/connector-icons.ts | renameSync | 1 | kept sync: one picture put in its place, once a week a connector at most
+plugin-host/connector-icons.ts | rmSync | 2 | kept sync: one picture of its own, when another takes its place or its connector is removed
+plugin-host/connector-icons.ts | statSync | 1 | kept sync: the age of each picture kept, once at start
+plugin-host/connector-icons.ts | writeFileSync | 1 | kept sync: one picture of at most 256 KB, once a week a connector at most
 plugin-host/daemon-host.ts | appendFileSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/daemon-host.ts | mkdirSync | 3 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/daemon-host.ts | realpathSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
@@ -1441,6 +1458,9 @@ plugins/supervisor.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 plugins/supervisor.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
 plugins/supervisor.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 project-settings.ts | lstatSync | 1 | NOT YET JUDGED (LS)
+projects/service.ts | existsSync | 1 | the suggestions file under MOSS's home, read once and kept; never a live folder
+projects/store.ts | existsSync | 1 | the projects file under MOSS's home, read once and kept; never a live folder
+projects/store.ts | readFileSync | 1 | the projects file under MOSS's home, read once and kept; never a live folder
 providers/manager.ts | statSync | 1 | NOT YET JUDGED (LS)
 providers/role-health.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 providers/role-health.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -1605,6 +1625,7 @@ routines/engine.ts | openSync | 1 | NOT YET JUDGED (LS)
 routines/engine.ts | readFileSync | 2 | NOT YET JUDGED (LS)
 routines/engine.ts | readdirSync | 3 | NOT YET JUDGED (LS)
 routines/engine.ts | renameSync | 1 | NOT YET JUDGED (LS)
+routines/engine.ts | rmSync | 2 | kept sync: once per press of Delete, the routine's file and its list of runs in the MOSS home
 routines/engine.ts | unlinkSync | 3 | NOT YET JUDGED (LS)
 routines/engine.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 routines/engine.ts | writeSync | 1 | NOT YET JUDGED (LS)
@@ -1838,6 +1859,9 @@ sessions/atomic-file.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | writeSync | 1 | NOT YET JUDGED (LS)
 sessions/bash-edits.ts | statSync | 1 | NOT YET JUDGED (LS)
 sessions/cleaner-log.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
+sessions/context-kept.ts | mkdirSync | 1 | kept sync: the session's own folder under MOSS's home, once as a turn ends; never a live folder
+sessions/context-kept.ts | readFileSync | 1 | kept sync: one small file (counts and names) under MOSS's home, at a look at the card; never a live folder
+sessions/context-kept.ts | rmSync | 1 | kept sync: the same small file, once as a turn ends whose agent said nothing
 sessions/diff.ts | closeSync | 1 | NOT YET JUDGED (LS)
 sessions/diff.ts | fstatSync | 1 | NOT YET JUDGED (LS)
 sessions/diff.ts | lstatSync | 1 | NOT YET JUDGED (LS)

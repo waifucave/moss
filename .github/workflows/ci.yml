@@ -21,10 +21,10 @@ on:
       only:
         description: "all: every job. acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise. preview-device: only the device preview plugin against the real tool (its OK card and the engine's fetch of baguette), one macOS job on macos-26; a change to plugins/preview or the plugin host's outside code starts it in a scoped run too. transfer-speed: only the file copy's speed table (`tree.copy` of a 1 GiB file over the real link against the raw stream, both ways, on a fast link and, on Linux, one shaped to 100 Mbit/s with a 20 ms round trip); it measures and gates nothing. acceptance-upgrade: only the upgrade pair from source (scripts/acceptance/upgrade.ts: the `from` build keeps its state, this build starts on it), one macOS job; nothing else starts it"
         type: choice
-        options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, preview-device, bridge-proof, transfer-speed, acceptance-upgrade]
+        options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, preview-device, bridge-proof, transfer-speed, acceptance-upgrade, macos]
         default: all
       units:
-        description: "with only=acceptance or acceptance-linux: just these acceptance units (comma list, e.g. surface-copy-host,browser-host); empty runs every unit. With scope=own: these units run too"
+        description: "with only=acceptance or acceptance-linux: just these acceptance units (comma list, e.g. surface-copy-host,browser-host); empty runs every unit. With scope=own: these units run too. With only=macos: just these test files of the core (comma list of repo paths)"
         type: string
         default: ""
       # scripts/ci/lane start sets these two: a lane's run is as big as its change. `own` (lane start's default) runs the lane's OWN checks:
@@ -228,7 +228,11 @@ jobs:
             # A push to an integration branch runs the tip checks only; the full run is the queue's and the twice-a-day one's.
             push) bun scripts/ci-changes.ts --tip --why "a push to an integration branch" ;;
             # A manual run of the acceptance alone: no change, so no area but the acceptance run (every unit of it).
-            *) if [ "$ONLY" = bridge-proof ] || [ "$ONLY" = transfer-speed ]; then
+            *) if [ "$ONLY" = macos ]; then
+                 # The macos job alone, in one leg: no Linux job to wait for, so its Mac starts at once.
+                 bun scripts/ci-changes.ts --only-none --why "a manual run of only: $ONLY"
+                 echo "mac_off=macos-legs" >> "$GITHUB_OUTPUT"
+               elif [ "$ONLY" = bridge-proof ] || [ "$ONLY" = transfer-speed ]; then
                  # The bridge proof and the transfer speed table are jobs of their own (`bridge-proof`, `transfer-speed`): no area, no acceptance unit.
                  bun scripts/ci-changes.ts --only-none --why "a manual run of only: $ONLY"
                elif [ "$ONLY" = preview-device ]; then
@@ -344,9 +348,9 @@ jobs:
   # merge queue's) needs them all.
   machine:
     name: ${{ matrix.target }} (workspaces, daemon, app)
-    needs: [changes, typecheck]
+    needs: [changes, typecheck, workspaces-pr, core-linux-own, scripts]
     # Not on a pull request (its workspaces' tests run in `workspaces-pr`, on linux-x64): the merge queue and a manual run.
-    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (github.event_name != 'pull_request' && (needs.changes.outputs.workspaces == 'true' || needs.changes.outputs.daemon == 'true' || needs.changes.outputs.app == 'true')) }}
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (needs.changes.outputs.own != 'true' || (needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts.result != 'failure')) && (github.event_name != 'pull_request' && (needs.changes.outputs.workspaces == 'true' || needs.changes.outputs.daemon == 'true' || needs.changes.outputs.app == 'true')) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 50
     strategy:
@@ -629,8 +633,8 @@ jobs:
   # built the daemon there and ran seven or eight minutes of its fifteen). Windows is its own job again, for the lane gate.
   sealed-core:
     name: sealed core · ${{ matrix.target }}
-    needs: [changes, typecheck]
-    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (github.event_name != 'pull_request' && needs.changes.outputs.daemon == 'true') }}
+    needs: [changes, typecheck, workspaces-pr, core-linux-own, scripts]
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (needs.changes.outputs.own != 'true' || (needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts.result != 'failure')) && (github.event_name != 'pull_request' && needs.changes.outputs.daemon == 'true') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -716,15 +720,17 @@ jobs:
   # it brings itself (docs/moss-layout.md). They replace the lanes' own gallery workflows. Linux, so every gallery
   # renders with the same fonts; the PNGs are kept as one artifact for review.
   #
-  # Six legs (2026-12-16: the one job was cut at its 25-minute limit; 2026-12-19: leg 1 of three was cut at 18 minutes on every large run
+  # Ten legs (2026-12-16: the one job was cut at its 25-minute limit; 2026-12-19: leg 1 of three was cut at 18 minutes on every large run
   # (50498521394, 50508867101, 50507209566, 50508563854) while shooting steadily, no story hung: its 175 pairs took leg 3 16.4 minutes and
   # leg 2 9.6, and leg 1 alone also renders the base theme's and the canvas's galleries (about 3 minutes) before its share; 2026-12-23: of four,
   # leg 1 was cut at 18 minutes on a slow runner and took 10 on another, 51317943848 and 51318007920): the shell's
-  # gallery shoots its (theme, story) pairs in shares, leg i of 6 shooting every sixth pair (MOSS_GALLERY_SHARD=i/6,
-  # plugins/moss/plugins/shell/gallery/shard.mjs), so a story added later is shared out too; the base theme's and the canvas's galleries
-  # render in leg 1 only. Each leg's artifact is gallery-<i>-of-6.
+  # gallery shoots its (theme, story) pairs in shares (MOSS_GALLERY_SHARD=i/10, plugins/moss/plugins/shell/gallery/shard.mjs), so a story added
+  # later is shared out too; the base theme's and the canvas's galleries render in leg 1 only, which takes half a share of the shell's for it.
+  # Ten since 2026-12-24: with projects, routines and the library, and each window's title bar read in a page of its own (5 s a window, 6 to 9
+  # minutes of a leg), legs of six took 12 to 14 minutes and one on a slow runner was cut at 18 (51482880395).
+  # Each leg's artifact is gallery-<i>-of-10.
   gallery:
-    name: gallery ${{ matrix.shard }} of 6
+    name: gallery ${{ matrix.shard }} of 10
     needs: changes
     # Not on a pull request: the merge queue and a manual run.
     if: github.event_name != 'pull_request' && needs.changes.outputs.gallery == 'true'
@@ -733,7 +739,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - name: Start the leg's clock
         run: echo "LEG_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -762,21 +768,24 @@ jobs:
       - name: Build and render every gallery
         env:
           MOSS_GALLERY_OUT: ${{ runner.temp }}/gallery
-          MOSS_GALLERY_SHARD: ${{ matrix.shard }}/6
+          MOSS_GALLERY_SHARD: ${{ matrix.shard }}/10
         run: bun scripts/workspaces.ts run gallery
 
       # This leg's minutes, against its limit (a warning above 70%).
       - name: This leg's minutes
         if: ${{ always() }}
-        run: bash scripts/ci/leg-minutes.sh "gallery ${{ matrix.shard }} of 6" "$LEG_START" 18
+        run: bash scripts/ci/leg-minutes.sh "gallery ${{ matrix.shard }} of 10" "$LEG_START" 18
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         id: upload
+        # A red leg's pictures too, for seven days: its message is about one of them, and without it the cause can only be guessed (2026-12-23:
+        # a line seen through a title bar, whose picture was gone with the leg). A green leg's stay 14 days.
+        if: ${{ !cancelled() }}
         continue-on-error: true
         with:
-          name: gallery-${{ matrix.shard }}-of-6
+          name: gallery-${{ matrix.shard }}-of-10
           path: ${{ runner.temp }}/gallery
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 14 || 7 }}
           if-no-files-found: error
 
       # The upload is not the job's verdict (2026-12-12: a unit whose rows passed went red on GitHub's "Failed to CreateArtifact ... Request
@@ -785,7 +794,7 @@ jobs:
         if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
         shell: bash
         env:
-          ARTIFACT: gallery-${{ matrix.shard }}-of-6
+          ARTIFACT: gallery-${{ matrix.shard }}-of-10
         run: |
           echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
           { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
@@ -1276,9 +1285,9 @@ jobs:
   # every one checked against the files it names. Nothing is signed, uploaded or published.
   installers:
     name: installers · ${{ matrix.os }} (${{ matrix.what }})
-    needs: [changes, typecheck]
+    needs: [changes, typecheck, workspaces-pr, core-linux-own, scripts]
     # Not on a pull request: the merge queue and a manual run.
-    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (github.event_name != 'pull_request' && needs.changes.outputs.installers == 'true' && !contains(needs.changes.outputs.mac_off, 'installers')) }}
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (needs.changes.outputs.own != 'true' || (needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts.result != 'failure')) && (github.event_name != 'pull_request' && needs.changes.outputs.installers == 'true' && !contains(needs.changes.outputs.mac_off, 'installers')) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -1579,6 +1588,17 @@ jobs:
     # (an own run: only for parity's own sources, ci-changes.ts OWN_SOURCES.parity, or when the lane names it)
     if: github.event_name != 'pull_request' && (needs.changes.outputs.parity_rows == 'true' || (needs.changes.outputs.parity_rows != 'false' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.cli == 'true' || needs.changes.outputs.windows == 'true' || needs.changes.outputs.workspaces == 'true' || needs.changes.outputs.daemon == 'true' || needs.changes.outputs.corelinux == 'true')))
     uses: ./.github/workflows/parity.yml
+    with:
+      legs: ${{ needs.changes.outputs.own == 'true' && 'no-mac' || '' }}
+
+  # Its macOS leg in a lane's own run: it waits for the quick Linux jobs as every other Mac job does (in every other run it is `parity`'s own).
+  parity-mac:
+    name: parity on a Mac
+    needs: [changes, typecheck, workspaces-pr, core-linux-own, scripts]
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (needs.changes.outputs.own != 'true' || (needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts.result != 'failure')) && (needs.changes.outputs.own == 'true' && needs.changes.outputs.parity_rows == 'true') }}
+    uses: ./.github/workflows/parity.yml
+    with:
+      legs: mac
 
   # The link sidecar (native/link, lane H's moss-link, iroh) on Windows and Linux, x64 and arm64: it is built, and
   # the core's link tests run over it on loopback (src/links/tests/sidecar.test.ts: pairing, a request, a 3 MiB
@@ -1776,14 +1796,17 @@ jobs:
           # The workspaces' typechecks four at a time (the runner's four cores): one at a time took 10 to 15 minutes.
           WORKSPACES_JOBS: "4"
 
-  # A head that does not typecheck uses no Mac machine: every job with a macOS leg (machine, sealed-core, installers, macos, mount-tests,
-  # acceptance, acceptance-packaged, preview-device, swift, swift-cowork-launcher) needs `typecheck` besides `changes`, and its `if:` is
-  # `!cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (<its own condition>)`. A red typecheck
-  # leaves them skipped; `gate` and `lane gate` still fail on the typecheck itself. `!cancelled()` is what lets a job run when its
-  # `typecheck` need was SKIPPED (an area run without it): a plain `if:` over a skipped need skips the job. A merge-queue group keeps
-  # running its Mac jobs whatever typecheck did (GitHub's `needs` is not conditional, so they now wait for it to finish, not to pass).
-  # A job that mixes Linux and macOS legs (machine, sealed-core, mount-tests) holds its Linux legs back the same way. The Windows jobs and
-  # the parity workflow's macOS leg (a called workflow cannot need a job of this one) are unchanged.
+  # A head that is not sound on Linux uses no Mac. Every job with a macOS leg (machine, sealed-core, installers, macos, mount-tests, acceptance,
+  # acceptance-packaged, preview-device, swift, swift-cowork-launcher, and parity-mac) needs, besides `changes`:
+  #   * `typecheck`, in every run. A red one leaves them skipped; a merge-queue group keeps running them whatever it did.
+  #   * in a lane's OWN run also the packages' tests: `workspaces-pr`, `core-linux-own` and `scripts`. A run that is red there, or that a newer
+  #     push ends before they are done, has taken no Mac (2026-12-24: of 28,289 Mac minutes in 419 own runs, 6,900 were in runs one of these
+  #     had failed). Every other run starts its Macs when it did: there `workspaces-pr` and `core-linux-own` are skipped, a red `scripts` changes
+  #     nothing, and `scripts` is done minutes before the typecheck.
+  # `gate` and `lane gate` still fail on the red job itself. `!cancelled()` is what lets a job run when one of these was SKIPPED (an area run
+  # without it): a plain `if:` over a skipped need skips the job. So a run by hand that is only a Mac's (`only: macos`, `acceptance` with its
+  # `units`, `preview-device`) starts it at once. A job that mixes Linux and macOS legs (machine, sealed-core, mount-tests) holds its Linux legs
+  # back the same way. The Windows jobs wait for nothing.
 
   # The two lockfiles agree with the manifests: bun.lock (the install above every job fails on drift) and
   # pnpm-lock.yaml, which the pnpm scripts and the browser extension use. Resolution only: nothing installed.
@@ -1872,10 +1895,10 @@ jobs:
   # still installs and takes its third of the core's tests when the core changed.
   macos:
     name: macOS (core, cli, scripts, verify, link) ${{ matrix.shard }}/${{ matrix.of }}
-    needs: [changes, typecheck]
+    needs: [changes, typecheck, workspaces-pr, core-linux-own, scripts]
     # Not on a pull request: the lane runs it on its own Mac (the local gate); the merge queue runs it here.
     # (an own run: only when a changed file names macOS, or the compiled gates' own sources changed)
-    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (github.event_name != 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.cli == 'true' || needs.changes.outputs.scriptsmac == 'true' || needs.changes.outputs.verify == 'true' || needs.changes.outputs.link == 'true' || needs.changes.outputs.adapters == 'true') && needs.changes.outputs.macos_legs != 'false') }}
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (needs.changes.outputs.own != 'true' || (needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts.result != 'failure')) && (github.event.inputs.only == 'macos' || github.event_name != 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.cli == 'true' || needs.changes.outputs.scriptsmac == 'true' || needs.changes.outputs.verify == 'true' || needs.changes.outputs.link == 'true' || needs.changes.outputs.adapters == 'true') && needs.changes.outputs.macos_legs != 'false') }}
     runs-on: macos-latest
     timeout-minutes: 60
     strategy:
@@ -1884,7 +1907,9 @@ jobs:
         # An own run without the link's tests takes everything in one leg (the first list): one Mac for about 20 minutes, not three for ten each.
         include: ${{ fromJSON(contains(needs.changes.outputs.mac_off, 'macos-legs') && '[{"shard":1,"of":1,"parts":"cli scripts verify adapters helper"}]' || '[{"shard":1,"of":3,"parts":"cli scripts verify"},{"shard":2,"of":3,"parts":"link","link":"two-engines rest"},{"shard":3,"of":3,"parts":"link adapters helper","link":"back-soon"}]') }}
     env:
-      CORE: ${{ needs.changes.outputs.core }}
+      CORE: ${{ needs.changes.outputs.core == 'true' || github.event.inputs.only == 'macos' }}
+      # A run of `only: macos` may name the core's test files it is for (the `units` input): then those alone run.
+      NAMED: ${{ github.event.inputs.only == 'macos' && github.event.inputs.units || '' }}
       CLI: ${{ needs.changes.outputs.cli == 'true' && contains(matrix.parts, 'cli') }}
       SCRIPTS: ${{ needs.changes.outputs.scriptsmac == 'true' && contains(matrix.parts, 'scripts') }}
       VERIFY: ${{ needs.changes.outputs.verify == 'true' && contains(matrix.parts, 'verify') }}
@@ -1950,12 +1975,22 @@ jobs:
         env:
           MOSS_RUNTIME_EXECUTABLE: ${{ github.workspace }}/dist/winter
           MOSS_RUNTIME_REQUIRE_BINARY: "1"
-        run: bun scripts/platform-tests.ts --root packages/core --cwd packages/core --darwin --shard ${{ matrix.shard }}/${{ matrix.of }} --timeout 20000 --slowest 10
+        run: |
+          only=()
+          if [ -n "$NAMED" ]; then
+            list="$RUNNER_TEMP/named.txt"
+            tr ',' '\n' <<< "$NAMED" | sed 's/^ *//; s/ *$//; /^$/d' | sort -u > "$list"
+            # A name that is no test the core runs on a Mac fails here: it would be a green that ran nothing.
+            bun scripts/platform-tests.ts --root packages/core --cwd packages/core --darwin --list --only-file "$list" | sed 's#^#packages/core/#' | sort -u > "$RUNNER_TEMP/found.txt"
+            if ! diff "$list" "$RUNNER_TEMP/found.txt"; then echo "::error::not a test file of the core that runs on a Mac (the lines marked <)"; exit 1; fi
+            only=(--only-file "$list")
+          fi
+          bun scripts/platform-tests.ts --root packages/core --cwd packages/core --darwin --shard ${{ matrix.shard }}/${{ matrix.of }} --timeout 20000 --slowest 10 ${only[@]+"${only[@]}"}
 
       # These two files normally run only in the Linux shards. Exercise the
       # real macOS temp-folder spellings with the same throwaway-home preload.
       - name: Core · session roots and agent sandbox on macOS
-        if: ${{ !cancelled() && env.CORE == 'true' && contains(matrix.parts, 'helper') }}
+        if: ${{ !cancelled() && env.CORE == 'true' && env.NAMED == '' && contains(matrix.parts, 'helper') }}
         working-directory: packages/core
         env:
           MOSS_RUNTIME_EXECUTABLE: ${{ github.workspace }}/dist/winter
@@ -1969,7 +2004,7 @@ jobs:
       # real supervisor, and the test plugin's Bun stdio server under the real plugin fence connecting to its socket. The
       # proof refuses to run without MOSS_TEST_PLUGIN_HELPER_APP, which only this step sets, and prints its evidence lines.
       - name: Plugin helper · started through Launch Services, reached from the fence
-        if: ${{ !cancelled() && env.CORE == 'true' && contains(matrix.parts, 'helper') }}
+        if: ${{ !cancelled() && env.CORE == 'true' && env.NAMED == '' && contains(matrix.parts, 'helper') }}
         working-directory: packages/core
         run: |
           app="$RUNNER_TEMP/EchoHelper.app"
@@ -2076,20 +2111,21 @@ jobs:
     name: core · linux ${{ needs.changes.outputs.corelinux_reads == 'true' && 'the tests that read the change' || format('{0}/3', matrix.shard) }}
     needs: changes
     # `core`: the core's sources and what its macOS tests read (the macOS legs run too); `corelinux`: what only these Linux shards read.
-    if: needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true'
+    # (a lane's own run takes them as `core-linux-own`)
+    if: needs.changes.outputs.own != 'true' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true')
     runs-on: ubuntu-24.04
     # Shard 3 takes 15 min on a good run (set-up included) and 20+ on a slow runner: the limit leaves room for that, it is not a hang detector.
     timeout-minutes: 35
-    strategy:
+    strategy: &core-linux-strategy
       fail-fast: false
       matrix:
         shard: ${{ fromJSON(needs.changes.outputs.corelinux_reads == 'true' && '[1]' || '[1,2,3]') }}
-    env:
+    env: &core-linux-env
       GIT_AUTHOR_NAME: MOSS CI
       GIT_AUTHOR_EMAIL: ci@moss.invalid
       GIT_COMMITTER_NAME: MOSS CI
       GIT_COMMITTER_EMAIL: ci@moss.invalid
-    steps:
+    steps: &core-linux-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -2181,6 +2217,18 @@ jobs:
           bun scripts/ci/plan.ts --core-reads --base "$BASE" > "$RUNNER_TEMP/core-reads.txt"
           cat "$RUNNER_TEMP/core-reads.txt"
           scripts/with-private-secret-service.sh bun scripts/platform-tests.ts --root packages/core --cwd packages/core --not-darwin --only-file "$RUNNER_TEMP/core-reads.txt" --config packages/core/test/platform-ci.json --timeout 20000 --slowest 10
+
+  # The same job for a lane's own run, under an id of its own because the Mac jobs wait for it: `needs` has no condition, and the full run's
+  # Macs are not to wait for the core's shards.
+  core-linux-own:
+    name: core · linux ${{ needs.changes.outputs.corelinux_reads == 'true' && 'the tests that read the change' || format('{0}/3', matrix.shard) }}
+    needs: changes
+    if: needs.changes.outputs.own == 'true' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy: *core-linux-strategy
+    env: *core-linux-env
+    steps: *core-linux-steps
 
   # A coding session started in the person's home on a bubblewrap WITHOUT `--bind-fd`, where the runtime binds an
   # allowed folder by path and leaves out of the shell every one with a writable folder above it (`path-recheck`): the
@@ -2349,8 +2397,8 @@ jobs:
   # native/mount/ (the `mount` area), the merge queue and a manual run; not on a pull request. In `gate`, not in `lane-gate`.
   mount-tests:
     name: mount · ${{ matrix.what }}
-    needs: [changes, typecheck]
-    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && needs.changes.outputs.mount == 'true') }}
+    needs: [changes, typecheck, workspaces-pr, core-linux-own, scripts]
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (needs.changes.outputs.own != 'true' || (needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts.result != 'failure')) && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && needs.changes.outputs.mount == 'true') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -2476,8 +2524,8 @@ jobs:
   # under the lockfile. scripts/heavy's exclusive lock is free on a fresh runner and is taken as on a Mac.
   acceptance:
     name: acceptance · ${{ matrix.unit }}
-    needs: [changes, typecheck]
-    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && github.event.inputs.only != 'acceptance-upgrade' && needs.changes.outputs.acceptance == 'true' && needs.changes.outputs.mac_units != '[]') }}
+    needs: [changes, typecheck, workspaces-pr, core-linux-own, scripts]
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (needs.changes.outputs.own != 'true' || (needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts.result != 'failure')) && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && github.event.inputs.only != 'acceptance-upgrade' && needs.changes.outputs.acceptance == 'true' && needs.changes.outputs.mac_units != '[]') }}
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
@@ -2644,8 +2692,8 @@ jobs:
   # engines on throwaway homes, paired; the rows of mount-step.ts PACKAGED_COMPUTERS_STEPS. Runs where the `computers` unit runs.
   acceptance-packaged:
     name: "acceptance · computers (packaged: the test-marked engine and the mount helper as the release stages them)"
-    needs: [changes, typecheck]
-    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && github.event.inputs.only != 'acceptance-upgrade' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.mac_units || needs.changes.outputs.acceptance_units), 'computers')) }}
+    needs: [changes, typecheck, workspaces-pr, core-linux-own, scripts]
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (needs.changes.outputs.own != 'true' || (needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts.result != 'failure')) && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && github.event.inputs.only != 'acceptance-upgrade' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.mac_units || needs.changes.outputs.acceptance_units), 'computers')) }}
     runs-on: macos-latest
     timeout-minutes: 60
     env:
@@ -3184,8 +3232,8 @@ jobs:
   # that changes the plugin, the plugin host's outside code or the unit's step file (the `previewdevice` area, scripts/ci-changes.ts, a parked one).
   preview-device:
     name: preview-device (macos-26, Xcode 26.6)
-    needs: [changes, typecheck]
-    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (github.event_name == 'workflow_dispatch' && (github.event.inputs.only == 'preview-device' || needs.changes.outputs.previewdevice == 'true')) }}
+    needs: [changes, typecheck, workspaces-pr, core-linux-own, scripts]
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (needs.changes.outputs.own != 'true' || (needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts.result != 'failure')) && (github.event_name == 'workflow_dispatch' && (github.event.inputs.only == 'preview-device' || needs.changes.outputs.previewdevice == 'true')) }}
     runs-on: macos-26
     timeout-minutes: 30
     env:
@@ -3841,7 +3889,7 @@ jobs:
     name: lane gate
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     # (the last five count only in an own run: there a Linux job the queue adds can be the lane's own check; see "Every job passed")
-    needs: [changes, names, machine, sealed-core, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-old-bwrap, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard, cli-linux, mount-tests, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
+    needs: [changes, names, machine, sealed-core, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard, cli-linux, mount-tests, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -3942,10 +3990,10 @@ jobs:
   # this repository (the owner's ruling, 2026-11-15); they stay on the maintenance branch and its tag.
   swift:
     name: swift (WinterBrowserHost)
-    needs: [changes, typecheck]
+    needs: [changes, typecheck, workspaces-pr, core-linux-own, scripts]
     # On demand only (workflow_dispatch), off the gate's macOS runners (owner's ruling, November 7), and only when the host's own folder changed
     # (scripts/ci-changes.ts PARKED) or the run asked for the parked areas (`parked: true`): the first release does not ship the old Chrome extension's host.
-    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (github.event_name == 'workflow_dispatch' && needs.changes.outputs.swift == 'true') }}
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (needs.changes.outputs.own != 'true' || (needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts.result != 'failure')) && (github.event_name == 'workflow_dispatch' && needs.changes.outputs.swift == 'true') }}
     runs-on: macos-latest
     timeout-minutes: 30 # not measured: it runs on demand only and no recent run had it
     steps:
@@ -3961,10 +4009,10 @@ jobs:
   # signs ad-hoc (`codesign --sign -`) in a temp directory; nothing touches a Keychain or `~/.moss*`. No bun, no workspace install: the package imports nothing but the system.
   swift-cowork-launcher:
     name: swift (WinterCoworkLauncher)
-    needs: [changes, typecheck]
+    needs: [changes, typecheck, workspaces-pr, core-linux-own, scripts]
     # Cowork is paused (spec §12): this runs on demand only (workflow_dispatch), not in an acceptance-only run, and only when Cowork's own sources changed
     # (apple/Cowork, packages/core/src/cowork: scripts/ci-changes.ts PARKED) or the run asked for the parked areas (`parked: true`). Not for CI's own edits, not for `all`.
-    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (github.event_name == 'workflow_dispatch' && github.event.inputs.only != 'acceptance' && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && needs.changes.outputs.cowork == 'true') }}
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (needs.changes.outputs.own != 'true' || (needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts.result != 'failure')) && (github.event_name == 'workflow_dispatch' && github.event.inputs.only != 'acceptance' && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && needs.changes.outputs.cowork == 'true') }}
     runs-on: macos-latest
     timeout-minutes: 30 # not measured: it runs on demand only and no recent run had it
     permissions:
@@ -4050,7 +4098,7 @@ jobs:
   gate:
     name: gate
     if: always()
-    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard, parity, cli-linux, cli-windows, mount-tests, acceptance, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
+    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard, parity, cli-linux, cli-windows, mount-tests, acceptance, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

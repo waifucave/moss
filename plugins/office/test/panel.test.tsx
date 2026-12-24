@@ -6,13 +6,15 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { acceptChannels, type Channel, type DownloadStatus, type FilePickResult } from "@waifucave/moss-plugin-sdk";
 import { emitLayerMessage, fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { useState } from "react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EditorTheme } from "../client/craft-theme";
 import { PanelController } from "../client/controller";
 import { bundledBase, findBundled, glueLoaderOf, NO_LOADER } from "../client/editor";
 import type { Bundled, CellFormat, EditorChrome, EditorFiles, EditorLike, EditorStatus, HeldFile, OpenResult } from "../client/editor";
-import { OfficePanel, OfficePreview } from "../client/index";
+import { OfficeEdit, OfficePanel, OfficePreview } from "../client/index";
+import { QuietBar } from "../client/quiet-bar";
 import { appById, type OfficeApp } from "../shared/apps";
 import { SAVE_REFUSED_LINE } from "../shared/save";
 import { FALLBACK_NOTE, refusalLine, UNCHECKED_LINE, UNREADABLE_NOTE, type Refused } from "../shared/save-guard";
@@ -357,6 +359,33 @@ describe("saves from the panel", () => {
     expect(editor.savedNames).toEqual(["Budget.xlsx"]);
     expect(c.view.note?.text).toBe("Saved to home/S/p/Budget.xlsx.");
     c.dispose();
+  });
+
+  test("Save pressed outside the editor of a file of the person's own: saved where the page says, and told; not saved without a place", async () => {
+    const w = world(), editor = new FakeEditor(sheets), told: { dirty: boolean; saved?: number }[] = [];
+    let at: string | undefined, press!: () => void;
+    function Page() {
+      const [save, setSave] = useState<number | undefined>(undefined);
+      const [place, setPlace] = useState<{ ask: number; path?: string } | undefined>(undefined);
+      press = () => setSave((n) => (n ?? 0) + 1);
+      return <OfficeEdit app={sheets} editor={editor} props={{ id: "new", extension: "xlsx", ...(save === undefined ? {} : { save }), ...(place === undefined ? {} : { place }), onPlace: (_id, ask) => setPlace({ ask, ...(at === undefined ? {} : { path: at }) }), onState: (_id, is) => told.push(is) }} />;
+    }
+    render(<TestLayer runtime={runtimeWith({ api: () => w.api })} pluginId="office"><Page /></TestLayer>);
+    await act(async () => { await until("the channel", () => w.hostChannels.length === 1); });
+    await act(async () => { editor.status = "ready"; editor.dirty = true; editor.tell(); });
+    await act(async () => press());
+    for (let i = 0; i < 20 && !told.some((x) => x.saved === 1); i++) await act(() => settle());
+    expect([told.at(-1), w.writes]).toEqual([{ dirty: true, saved: 1 }, []]);
+    at = "home/S/MOSS/Library/Budget.xlsx";
+    await act(async () => press());
+    for (let i = 0; i < 20 && !told.some((x) => x.saved === 2); i++) await act(() => settle());
+    expect([told.find((x) => x.saved === 2), w.writes.length]).toEqual([{ dirty: false, saved: 2 }, 1]);
+  });
+
+  test("the menu of a file of the person's own saves it; another file is opened from the library, not here, and its name stays the library's", () => {
+    render(<QuietBar app={sheets} appearance="light" view={{ fetched: "ready", size: 1, editor: "ready", dirty: true, aside: true, target: { kind: "path", path: "home/S/MOSS/Library/Budget.xlsx" } }} act={{ open() {}, save() {}, saveAs() {}, rename() {}, history() {}, steps: async () => [], undoSteps() {}, about() {} }} />);
+    fireEvent.click(document.querySelector("[data-quiet-file]")!);
+    expect(screen.getAllByRole("menuitem").map((b) => b.querySelector("span")!.textContent)).toEqual(["Save", "Save as…", "Print…", "About this workbook", "About Sheets"]);
   });
 
   test("a new document: a bot's Save is refused with a path to give; the person's goes to Save as… in .xlsx", async () => {

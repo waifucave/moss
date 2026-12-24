@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone.client
 
+import com.waifucave.moss.phone.vm.NewSessionModel
 import com.waifucave.moss.phone.model.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -24,6 +25,10 @@ class FakeEngineClient(
         idle, projects,
         /** Paired; the coding session c1 has two side chats, one with a question for the person. */
         sideChats,
+        /** Paired; the coding session c1 went on while the person was away: two answers came since they saw it. At work still, or done. */
+        newReplies, newRepliesDone,
+        /** Paired; two chats among the sessions, one still without a title. */
+        chats,
         /** Paired; the coding session c1 works, and two messages wait for its turn's end. */
         messageBox,
         /** Paired, and nothing waits for the person (no cards): the plain list. */
@@ -209,6 +214,20 @@ class FakeEngineClient(
                     ChatMessage("update", MessageRole.agent, "Pairing is running 50 checks. Settings needs approval to remove the old form folder. The review is complete.", clock() - 60_000),
                 )
                 conversations["c3"] = mutableListOf(ChatMessage("review", MessageRole.agent, "Reviewed the new settings form.", clock() - 120_000))
+            }
+            Scenario.chats -> {
+                cardList = mutableListOf()
+                sessionList.clear()
+                sessionList.addAll(SampleChats.sessions)
+                conversations["chat1"] = SampleChats.messages.toMutableList()
+            }
+            Scenario.newReplies, Scenario.newRepliesDone -> {
+                val works = scenario == Scenario.newReplies
+                cardList = mutableListOf()
+                sessionList.clear()
+                sessionList.addAll(SampleNewReplies.sessions(works))
+                conversations["c1"] = SampleNewReplies.messages.toMutableList()
+                if (works) statusLines["c1"] = "Working"
             }
             Scenario.messageBox -> {
                 cardList = mutableListOf()
@@ -590,6 +609,21 @@ class FakeEngineClient(
         if (keptOrder == null) return null
         orderElsewhere(order)
         return order
+    }
+    /** How far the person has seen each coding session, as it was told; an older environment ([keepsSeen] off) keeps nothing of it. */
+    val markedSeen = mutableListOf<Pair<String, Long>>()
+    var keepsSeen = true
+    override suspend fun markSeen(session: String, upTo: Long) {
+        maybeFail()
+        markedSeen.add(session to upTo)
+        if (keepsSeen) seeElsewhere(session, upTo)
+    }
+    /** The person saw a session up to here on another device. */
+    fun seeElsewhere(session: String, upTo: Long) {
+        val i = sessionList.indexOfFirst { it.id == session }
+        if (i < 0 || upTo <= (sessionList[i].seen ?: -1)) return
+        sessionList[i] = sessionList[i].copy(seen = upTo)
+        emit(EngineEvent.SessionChanged(sessionList[i]))
     }
     override suspend fun markRead(bot: String) {
         markedRead.add(bot)
@@ -1157,16 +1191,18 @@ class FakeEngineClient(
     val started = mutableListOf<StartRequest>()
     override suspend fun startSession(request: StartRequest): String {
         maybeFail()
-        val root = request.root.trim()
-        if (root.isEmpty() || root.contains("..") || root.startsWith("home/.moss") || root == ".moss") throw StartException(StartError.folderRefused)
+        val root = if (request.chat) "home/chats/c${101 + started.size}-7f3a" else request.root.trim()
+        if (if (request.chat) request.root.isNotEmpty() || request.backend != NewSessionModel.MOSS_CODE else root.isEmpty() || root.contains("..") || root.startsWith("home/.moss") || root == ".moss") throw StartException(StartError.folderRefused)
         started.add(request)
         val id = "c${100 + started.size}"
         val project = request.projectName?.let { CodingProject(id, it) }
-        val row = SessionRow(id, computer = request.computer, title = project?.name ?: "New session",
+        val row = SessionRow(id, computer = request.computer, title = if (request.chat) null else project?.name ?: "New session",
             status = if (project == null) SessionStatus.starting else SessionStatus.ready, startedAt = clock(), updatedAt = clock(),
-            backend = request.backend, model = request.model, root = root, codingProject = project)
+            backend = request.backend, model = request.model, root = root, codingProject = project, chat = request.chat)
         sessionList.add(row)
         conversations[id] = mutableListOf()
+        // A chat's start is not kept, as on an environment.
+        if (request.chat) { emit(EngineEvent.SessionChanged(row)); return id }
         val last = RecentStart.Choice(request.backend, request.model, request.effort)
         recent = RecentStart(last = last, byBackend = listOf(last) + recent.byBackend.filter { it.backend != request.backend },
             roots = listOf(root) + recent.roots.filter { it != root })

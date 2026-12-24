@@ -119,6 +119,8 @@
 .ma2-publisher-id { color: var(--faint); }
 .ma2-pick { flex-wrap: nowrap; justify-content: flex-end; }
 .ma2-pick select { min-width: 0; max-width: 100%; }
+.ma2-pick:has(.ma2-pick__help) { flex-wrap: wrap; }
+.ma2-pick__help { flex-basis: 100%; text-align: right; }
 /* A bot's Speed and Effort: the word and its choice on one row (the choice's own row is a block-level flex). */
 
 /* A bot's memory, read only. */
@@ -183,6 +185,9 @@
 /* ---- Settings and a bot's panel (2026-12-16): MOSS Code's settings dialog, over the window on a scrim ---- */
 .settings-layer { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 24px 24px; background: var(--scrim); -webkit-app-region: no-drag; }
 .settings-layer[hidden] { display: none; }
+/* The line that a bot waits under it stands in the room above the window. */
+.settings-layer { --cl-over-waits-room: 48px; }
+.settings-layer:has(> [data-app-settings]) { --cl-over-waits-room: var(--bar-h); }
 /* A bot's panel is Settings' own frame (SettingsFrame), sized by Settings' sheet: no size of its own. A tab's name cut by the list's
    width (a plugin's long name) fades at its end, in Settings and in a bot's panel alike. */
 .cl-settings__section > span { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: clip; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }

@@ -49,15 +49,15 @@ export function sizeOf(label: string): number {
 /** The most matches the field of "More models" lists at once. */
 const FOUND_MODELS = 60;
 
-/** What each effort level a provider names means, in one line. */
-export const EFFORT_WORDS: Readonly<Record<string, { name: string; detail: string; tag?: string }>> = {
-  none: { name: "None", detail: "Answers without thinking first" },
-  minimal: { name: "Minimal", detail: "Hardly any thinking, for small clear requests" },
-  low: { name: "Low", detail: "Quick, for simple changes" },
-  medium: { name: "Medium", detail: "Balances speed and care" },
-  high: { name: "High", detail: "Thinks before each step, for harder work" },
-  xhigh: { name: "Extra high", detail: "Thinks much longer, for problems with many parts" },
-  max: { name: "Max", detail: "All the thinking the model has; the slowest", tag: "Uses the most" },
+/** The effort levels providers name; the menu's one sentence says what they are for. */
+export const EFFORT_WORDS: Readonly<Record<string, { name: string; tag?: string }>> = {
+  none: { name: "None" },
+  minimal: { name: "Minimal" },
+  low: { name: "Low" },
+  medium: { name: "Medium" },
+  high: { name: "High" },
+  xhigh: { name: "Extra high" },
+  max: { name: "Max", tag: "Uses the most" },
 };
 /** An effort level's name: ours for the ones known, the provider's own word with a capital for any other. */
 export const effortName = (effort: string): string => EFFORT_WORDS[effort]?.name ?? `${effort.charAt(0).toUpperCase()}${effort.slice(1)}`;
@@ -96,15 +96,20 @@ export function modelSections({ model, effort, models, efforts = [], defaultEffo
   const modes = models.filter((m) => m.variantOf?.model === currentBase);
   const known = baseModels.some((m) => m.signedIn === true);
   const ready = known ? baseModels.filter((m) => m.signedIn === true || m.id === currentBase) : baseModels;
-  // Of each model's versions the menu itself lists the newest; the older ones are under "More models". One name twice (a dated id beside
-  // its plain one) says its id there.
+  // Of each model's versions the menu itself lists the newest; the older ones are under "More models". Of one name twice the
+  // longer id (a dated copy beside its plain one) says it there, without the maker's word before it where the rest tells them apart.
   const newest = newestOfEach(ready);
   const makers = new Set(baseModels.filter((m) => !known || m.signedIn === true).map((m) => m.detail));
-  const twice = new Set(baseModels.filter((m, i) => baseModels.some((o, j) => j !== i && o.label === m.label && o.detail === m.detail)).map((m) => m.id));
+  const bare = (id: string) => id.slice(id.indexOf("/") + 1);
+  const apart = (m: MenuModel): string | undefined => {
+    const twins = baseModels.filter((o) => o !== m && o.label === m.label && o.detail === m.detail);
+    if (twins.every((o) => m.id.length < o.id.length)) return undefined;
+    return twins.some((o) => bare(o.id) === bare(m.id)) ? m.id : bare(m.id);
+  };
   // The menu lists the first few: the one in use, then by strength.
   const inUse = ready.find((m) => m.id === currentBase);
   const first = [...(inUse !== undefined ? [inUse] : []), ...ready.filter((m) => newest.has(m.id) && m !== inUse).sort((a, b) => sizeOf(a.label) - sizeOf(b.label))].slice(0, MAIN_MODELS);
-  const detailOf = (m: MenuModel) => [...(twice.has(m.id) && !newest.has(m.id) ? [m.id] : []), ...(m.endsOn !== undefined ? [modelEnds(m.endsOn)] : [])].join(" · ");
+  const detailOf = (m: MenuModel) => [newest.has(m.id) ? undefined : apart(m), m.endsOn === undefined ? undefined : modelEnds(m.endsOn)].filter((x) => x !== undefined).join(" · ");
   const item = (m: MenuModel) => ({
     id: m.id,
     label: m.label,
@@ -135,7 +140,6 @@ export function modelSections({ model, effort, models, efforts = [], defaultEffo
                 items: efforts.map((e) => ({
                   id: `effort-${e}`,
                   label: effortName(e),
-                  ...(EFFORT_WORDS[e] !== undefined ? { detail: EFFORT_WORDS[e]!.detail } : {}),
                   ...(e === defaultEffort ? { tag: W.effortDefault } : EFFORT_WORDS[e]?.tag !== undefined ? { tag: EFFORT_WORDS[e]!.tag!, tagWaits: true } : {}),
                   checked: e === effortNow,
                   onPick: () => onChange({ model, effort: e }),

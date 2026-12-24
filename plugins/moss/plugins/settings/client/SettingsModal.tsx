@@ -378,21 +378,41 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const [renaming, setRenaming] = useState<string | undefined>(undefined);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [passing, setPassing] = useState(false);
   const env = door?.environments.find((e) => e.computer === opened && !e.self);
   if (env !== undefined && door !== undefined) return <EnvironmentPage env={env} door={door} app={app} onBack={() => setOpened(undefined)} />;
   const rename = (d: SettingsDevice, name: string): void => {
     setRenaming(undefined);
     void door?.renameDevice(d.id, name).then((note) => setNotes((n) => ({ ...n, [d.id]: note ?? "" })), () => setNotes((n) => ({ ...n, [d.id]: S.choiceFailed(S.rename) })));
   };
+  // What a row offers: the main environment hands that role on, from any of them; this one leaves; any other device is removed.
+  const others = values.devices.filter((x) => x.kind === "computer" && !x.main && !x.removedHere);
+  const devices = [...values.devices].sort((a, b) => Number(a.removedHere === true) - Number(b.removedHere === true));
   return (
     <>
       <Subhead title={S.devices} help={S.devicesDetail} />
       {values.botsRun && <p className="cl-settings__note" role="status">{values.botsRun}</p>}
-      {values.devices.map((d) => {
+      {devices.map((d) => {
+        if (d.removedHere) {
+          return (
+            <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], S.removedHere].join(" · ")}>
+              {props.onAddBack && <button type="button" className="cl-settings__button" aria-label={S.addBackFor(d.name)} onClick={() => props.onAddBack?.(d.id)}>{S.addBack}</button>}
+            </Row>
+          );
+        }
         const other = door?.environments.find((e) => e.computer === d.name && !e.self);
         return (
-          <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], ...(d.apps ?? []).map((a) => a === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words)), notes[d.id] ?? ""].filter(Boolean).join(" · ")}>
-            {renaming === d.id ? <RenameField name={d.name} onKeep={(name) => rename(d, name)} onCancel={() => setRenaming(undefined)} /> : (
+          <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={d.main && passing ? S.transferMainTo : [S.kind[d.kind], ...(d.apps ?? []).map((a) => a === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words)), notes[d.id] ?? ""].filter(Boolean).join(" · ")}>
+            {renaming === d.id ? <RenameField name={d.name} onKeep={(name) => rename(d, name)} onCancel={() => setRenaming(undefined)} /> : d.main && passing ? (
+              <span className="cl-settings__control" role="group" aria-label={S.transferMainTo} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setPassing(false); } }}>
+                {others.map((x, i) => (
+                  <button key={x.id} type="button" className="cl-settings__button" autoFocus={i === 0} disabled={!x.online && !x.here} aria-label={S.makeMain(x.name)} onClick={() => { setPassing(false); props.onMakeMain?.(x.id); }}>
+                    {x.name}
+                  </button>
+                ))}
+                <button type="button" className="cl-settings__button" onClick={() => setPassing(false)}>{S.cancel}</button>
+              </span>
+            ) : (
               <>
                 {other !== undefined && environmentEntries(other, app).length > 0 && (
                   <button type="button" className="cl-settings__button" aria-label={S.environmentSettingsFor(d.name)} onClick={() => setOpened(d.name)}>
@@ -404,12 +424,17 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
                     {S.rename}
                   </button>
                 )}
-                {d.kind === "computer" && !d.main && props.onMakeMain && (
-                  <button type="button" className="cl-settings__button" aria-label={S.makeMain(d.name)} onClick={() => props.onMakeMain?.(d.id)}>
-                    {S.makeMainLabel}
+                {d.main && others.length > 0 && props.onMakeMain && (
+                  <button type="button" className="cl-settings__button" onClick={() => setPassing(true)}>
+                    {S.transferMain}
                   </button>
                 )}
-                {!d.here && props.onRemoveDevice && (
+                {d.here && !(d.main && others.length > 0) && values.devices.some((x) => !x.here && !x.removedHere) && props.onLeave && (
+                  <button type="button" className="cl-settings__button" aria-label={S.leaveLabel} onClick={() => props.onLeave?.()}>
+                    {S.leave}
+                  </button>
+                )}
+                {!d.here && !d.main && props.onRemoveDevice && (
                   <button type="button" className="cl-settings__button" aria-label={S.remove(d.name)} onClick={() => props.onRemoveDevice?.(d.id)}>
                     {S.removeLabel}
                   </button>
@@ -903,8 +928,8 @@ export function SettingsModal(input: SettingsModalProps) {
     else search.current?.focus();
     wasEditing.current = editing;
   }, [editing]);
-  // The marked row is brought into view once per section and item; its rows may arrive after the page, so this looks
-  // again on each render until the row is there.
+  // The marked row is brought into view once per section and item; its rows may arrive after the page (a plugin's own page draws
+  // them without a render here), so this looks again on each change of the page until the row is there.
   const shownItem = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (props.item === undefined) {
@@ -913,10 +938,17 @@ export function SettingsModal(input: SettingsModalProps) {
     }
     const key = `${section}\n${props.item}`;
     if (shownItem.current === key) return;
-    const row = [...(page.current?.querySelectorAll<HTMLElement>("[data-item]") ?? [])].find((el) => el.dataset.item === props.item);
-    if (!row) return;
-    shownItem.current = key;
-    row.scrollIntoView?.({ block: "center" });
+    const look = (): boolean => {
+      const row = [...(page.current?.querySelectorAll<HTMLElement>("[data-item]") ?? [])].find((el) => el.dataset.item === props.item);
+      if (!row) return false;
+      shownItem.current = key;
+      row.scrollIntoView?.({ block: "center" });
+      return true;
+    };
+    if (look() || page.current === null) return;
+    const later = new MutationObserver(() => { if (look()) later.disconnect(); });
+    later.observe(page.current, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-item"] });
+    return () => later.disconnect();
   });
   const q = query.trim().toLowerCase();
   const extras = new Map(props.extraSections?.map(x => [x.id, x]));
@@ -979,10 +1011,10 @@ export function SettingsModal(input: SettingsModalProps) {
           <input ref={search} className="cl-settings__search-input" type="search" placeholder={S.search} aria-label={S.search} value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
       }
-      tabs={tabs}
+      tabs={props.listed === false ? [] : tabs}
       current={section}
       onPick={(id) => { setEditing(false); onSection(id); }}
-      empty={<p className="cl-settings__note">{S.noMatch}</p>}
+      empty={props.listed === false ? null : <p className="cl-settings__note">{S.noMatch}</p>}
       pageLabel={title}
       pageRef={page}
       {...(code ? {} : { pageTitle: <>{title}{help !== undefined ? <HelpMark text={help} /> : null}</> })}

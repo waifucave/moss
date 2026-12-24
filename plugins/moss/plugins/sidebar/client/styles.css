@@ -33,9 +33,10 @@
 }
 
 /* The first row: the window's own controls draw over its start (`--cl-safe-left`, their reach: the traffic lights on macOS, nothing on
-   Windows and Linux), and the window is taken hold of by it wherever no button stands. At least 40 px between its buttons stay free at every
-   width of the sidebar (the reference has 76 at 320): under it the buttons go closer, then the two arrows go (their keys stay), then
-   the switch shows only the side to go to. */
+   Windows and Linux), and the window is taken hold of by it wherever no button stands. At least 32 px stay free between two of its buttons, the bell
+   aside (the reference has 76 at 320), and the bell has its place 90 px after the window's controls, 28 wide, 8 at least from the switch, which the app
+   draws it in whatever the sidebar's width: under 290 the buttons go closer; under 262 the two arrows go (their keys stay) and the switch
+   shows only the side to go to, right after the sidebar's button. */
 .cl-sidebar__top {
   display: flex;
   flex: none;
@@ -88,13 +89,14 @@
 }
 
 .cl-sidebar__switch-option[aria-pressed="true"] {
-  background: light-dark(color-mix(in srgb, var(--moss-color-text) 11%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
+  background: light-dark(var(--moss-color-surface), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
+  box-shadow: inset 0 0 0 1px light-dark(var(--moss-color-hairline), transparent);
   color: var(--moss-color-text);
 }
 
 /* The other side has something that waits for the person: a dot at the icon's corner. */
 .cl-sidebar__switch-option[data-waits] {
-  background: radial-gradient(circle at calc(100% - 9px) 8px, var(--moss-color-attention) 2.5px, transparent 3px);
+  background: radial-gradient(circle at calc(50% + 8px) 8px, var(--moss-color-attention) 2.5px, transparent 3px);
 }
 
 .cl-sidebar__row.cl-sidebar__view-all:not(:hover) {
@@ -192,19 +194,22 @@
   }
 
   .cl-sidebar__switch-option {
-    width: 28px;
+    width: 24px;
   }
 }
 
 @container cl-sidebar-top (max-width: 245px) {
-  .cl-sidebar__places {
-    display: none;
-  }
-}
-
-@container cl-sidebar-top (max-width: 195px) {
+  .cl-sidebar__places,
   .cl-sidebar__switch-option[aria-pressed="true"] {
     display: none;
+  }
+
+  .cl-sidebar__switch {
+    margin-left: 2px;
+  }
+
+  .cl-sidebar__switch-option {
+    width: 28px;
   }
 }
 
@@ -482,6 +487,37 @@
   color: var(--moss-color-text);
 }
 
+/* The session the person talks with: the wave as its mark, and over it the press that ends the talk. */
+.cl-sidebar__talks {
+  display: inline-flex;
+  flex: none;
+  color: var(--cl-person-line, var(--moss-color-text));
+  anchor-name: --cl-talk;
+}
+
+.cl-sidebar__agent:has(> .cl-sidebar__talk) {
+  position: relative;
+  anchor-scope: --cl-talk, --cl-fold;
+}
+
+.cl-sidebar__talk {
+  position: absolute;
+  top: calc(anchor(--cl-talk center) - 12px);
+  left: calc(anchor(--cl-talk center) - 12px);
+  z-index: 1;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: transparent;
+  cursor: pointer;
+}
+
+.cl-sidebar__talk:hover {
+  background: var(--moss-color-hover);
+}
+
 .cl-sidebar__agent > .cl-sidebar__close {
   grid-row: 1;
   z-index: 1;
@@ -515,6 +551,8 @@
   display: grid;
   grid-template-rows: 0fr;
   min-width: 0;
+  /* Not seen, so it doesn't widen the name's place either: the arrow after the name would stand away from it. */
+  contain: inline-size;
 }
 
 .cl-sidebar__where > * {
@@ -663,16 +701,21 @@
 
 .cl-sidebar__menu .cl-menu {
   width: 100%;
-  max-height: min(420px, calc(100vh - 16px));
+  max-height: min(480px, var(--cl-menu-room, 100vh - 53px));
 }
 
 /* The person's stands over their row, as wide as it; a value ends where the row ends. */
-.cl-sidebar__menu[data-row] .cl-menu__section + .cl-menu__section {
-  border-top-color: color-mix(in srgb, var(--moss-color-text) 16%, transparent);
+.cl-sidebar__menu[data-row] .cl-menu {
+  --cl-menu-line: color-mix(in srgb, var(--moss-color-text) 16%, transparent);
 }
 
 .cl-sidebar__menu[data-row] .cl-menu__value + .cl-menu__end:empty {
   display: none;
+}
+
+/* Nothing waits in the window: the menu may lie over a narrow one's drawer too. */
+.cl-sidebar__menu[data-over] {
+  z-index: 5;
 }
 
 /* A row's own menu beside it, past the sidebar: as wide as its longest line. */

@@ -7,7 +7,7 @@
 // the side panel. Settings holds no bots.
 //
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { bridge, shortTime } from "../bridge";
 import { MaterialPicker } from "../faces/MaterialPicker";
 import { Face } from "../faces/Face";
@@ -28,10 +28,11 @@ export const pluginTab = (pluginId: string): string => `plugin:${pluginId}`;
 
 /** The panel: a dialog over the window, its own close and Escape; it steps aside (hidden, kept) while a card waits in the window.
  *  `tab`: the tab to open at (a link that means one subject); without it, the face. */
-export function BotPanel(props: { bot: BotRow; onClose: () => void; aside?: boolean; tab?: string; /** Moves when a setting changed anywhere: the panel reads the bot's again. */ rev?: number }) {
+export function BotPanel(props: { bot: BotRow; onClose: () => void; aside?: boolean; /** The line that says a bot waits for the person under it. */ waits?: ReactNode; tab?: string; /** Moves when a setting changed anywhere: the panel reads the bot's again. */ rev?: number }) {
   return (
     <div className="settings-layer" hidden={props.aside === true} data-bot-panel-layer onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
       <BotSettings key={props.bot.id} bot={props.bot} onClose={props.onClose} rev={props.rev ?? 0} {...(props.tab !== undefined ? { tab: props.tab } : {})} />
+      {props.waits}
     </div>
   );
 }
@@ -480,17 +481,19 @@ function SettingField(props: { row: BotSetting; onSet: (value: unknown) => void 
 
 /** A choice from a list, sent with its own button: a native menu can stay open longer than main's press lasts, so the
  *  write goes from the button's click (or Enter on the list), never from the menu's change. */
-function Pick(props: { value: string; label: string; options: readonly { value: string; label: string; disabled?: boolean }[]; onSave: (value: string) => void; button?: string; data?: string }) {
+function Pick(props: { value: string; label: string; options: readonly { value: string; label: string; help?: string; disabled?: boolean }[]; onSave: (value: string) => void; button?: string; data?: string }) {
   const [v, setV] = useState(props.value);
   useEffect(() => { setV(props.value); }, [props.value]);
   const changed = v !== props.value;
   const save = (): void => { if (changed) props.onSave(v); };
+  const help = props.options.find((o) => o.value === v)?.help;
   return (
     <span className="ma2-inline ma2-pick">
       <select value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); save(); } }} aria-label={props.label} {...(props.data !== undefined ? { [`data-${props.data}`]: "" } : {})}>
         {props.options.map((o) => <option key={o.value} value={o.value} {...(o.disabled === true ? { disabled: true } : {})}>{o.label}</option>)}
       </select>
       {changed ? <button type="button" className="text-button text-button--solid" onClick={save}>{props.button ?? "Save"}</button> : null}
+      {help !== undefined ? <span className="muted small ma2-pick__help">{help}</span> : null}
     </span>
   );
 }
@@ -503,7 +506,7 @@ function Control(props: { row: BotSetting; onSet: (value: unknown) => void }) {
     return (
       <Pick
         value={value} label={r.title} onSave={(v) => props.onSet(v)}
-        options={[...(value === "" || !opts.some((o) => o.value === value) ? [{ value, label: "Choose…", disabled: true }] : []), ...opts.map((o) => ({ value: o.value, label: o.title }))]}
+        options={[...(value === "" || !opts.some((o) => o.value === value) ? [{ value, label: "Choose…", disabled: true }] : []), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
       />
     );
   }

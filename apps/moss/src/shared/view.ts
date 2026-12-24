@@ -47,6 +47,8 @@ export interface CardRow {
   short?: true;
   /** It asks whether an app may be used: its page is a small card, so its frame starts low. */
   small?: true;
+  /** The environment that takes its answer, while it can't be reached from here. */
+  away?: string;
   /** In the conversation of the bot it belongs to, or in the window's own strip. */
   place: "conversation" | "strip";
 }
@@ -317,6 +319,8 @@ export interface RoutineRow {
   /** A run of it waits for the internet now. */
   waitsForInternet?: true;
   nextRunAt?: number;
+  /** The environment it runs on, when that is another one. */
+  on?: string;
 }
 
 /** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. `model`/`effort`:
@@ -380,6 +384,8 @@ export interface SettingsView {
   /** The approval level of each computer (this one first). */
   computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true; screenUnavailable?: "Offline" | "No display" }[] | "waiting";
   devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; here?: boolean; main?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
+  /** Devices this environment alone had removed: the person's others have them, and one can be added back. */
+  removedHere?: { id: string; name: string; kind: string }[];
 }
 
 /** A choice as the one settings list describes it: its title, choices and help, and the one in force. */
@@ -393,7 +399,8 @@ export interface BotSetting {
   type: "string" | "number" | "boolean" | "enum" | "color" | "secret";
   title: string;
   description?: string;
-  options?: { value: string; title: string }[];
+  /** `detail`: a few words beside it, such as its price; `help`: a sentence shown while it is the one picked. */
+  options?: { value: string; title: string; detail?: string; help?: string }[];
   min?: number;
   max?: number;
   value?: unknown;
@@ -511,7 +518,8 @@ export interface MossBridge {
   /** Puts a bot at `index` of the pinned or of the others, counted without it (`bot.setOrder`). */
   placeBot(bot: string, to: { pinned: boolean; index: number }): void;
   pinBot(bot: string, pinned: boolean): void;
-  routines(bot: string): Promise<RoutineRow[] | { waiting: true }>;
+  /** The bot's routines on every environment; `away`: those that can't be reached now, so theirs aren't among them. */
+  routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[] } | { waiting: true }>;
   /** A routine's instructions as its file has them now (`routine.get`), for the edit form. */
   routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }>;
   /** Runs a routine now (`routine.runNow`), after the person's own press. */

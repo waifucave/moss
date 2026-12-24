@@ -101,6 +101,9 @@ export interface FakeEngineOptions {
   longModelsWhileFile?: string;
   /** While this file exists `account.status` answers signed out (the renders' signed-out Account scene: the page's own process writes it). */
   signedOutWhileFile?: string;
+  /** The environments whose routines can't be asked for now, and the one the first of a bot's routines runs on (default: here, on Studio). */
+  routinesAway?: string[];
+  routineOn?: string;
   /** The lease `main.get` answers at first (default: held here, on Studio). */
   lease?: Record<string, unknown>;
   /** While this file exists `main.get` answers the lease its contents name (`running`: Laptop runs the bots;
@@ -261,7 +264,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const routines = new Map<string, RoutineView[]>();
   const routineText = new Map<string, string>();
   const routinesFor = (bot: string): RoutineView[] => {
-    if (!routines.has(bot)) routines.set(bot, routinesOf(bot, now));
+    if (!routines.has(bot)) routines.set(bot, routinesOf(bot, now).map((r, i) => (i === 0 && o.routineOn !== undefined ? { ...r, computer: o.routineOn } : r)));
     return routines.get(bot)!;
   };
   /** Each bot's conversation, as its main session's events. */
@@ -473,7 +476,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { activity: feed.list("bots", { kind: "user" }) };
       case "routine.list":
         piece("routines", method);
-        return { routines: routinesFor(String(params.bot ?? "")) };
+        return { routines: routinesFor(String(params.bot ?? "")), ...(o.routinesAway === undefined ? {} : { away: o.routinesAway }) };
       case "routine.get": {
         piece("routines", method);
         const r = routinesFor(String(params.bot)).find((x) => x.id === params.id);
@@ -747,7 +750,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "settings.choices":
         if (params.list === "plugin:moss/voice.listener") return { choices: listenerChoices(settings.here.find((e) => e.id === params.list)?.value, keyed) };
         if (params.list === "plugin:moss/voice.language") return { choices: [{ value: "", title: "This environment's", now: true }, { value: "de", title: "Deutsch" }, { value: "en", title: "English" }, { value: "fr", title: "Français" }] };
-        if (params.list === "plugin:moss/voice.provider") return { choices: [{ value: "system", title: "This Mac" }, { value: "fish-audio", title: "Fish Audio" }] };
+        if (params.list === "plugin:moss/voice.provider@juniper") return { choices: [{ value: "system", title: "This Mac" }, { value: "fish-audio", title: "Fish Audio" }] };
+        if (params.list === "plugin:moss/voice.model@juniper") return { choices: [{ value: "", title: "The provider's default" }, { value: "s3-pro-free", title: "S3 Pro Free", detail: "free", help: "68 languages, not Swahili." }] };
         return { choices: ((o.models ?? MODELS) as typeof MODELS).filter((m) => m.signedIn !== false).map((m) => ({ value: m.id, title: `${m.name} · ${m.providerName}` })) };
       case "settings.set": {
         const said = (entry: unknown): unknown => {
@@ -872,6 +876,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         }
         return { ok: true };
       case "device.revoke":
+      case "device.leave":
+      case "device.addBack":
         return { applied: false, card: "card_revoke" };
       case "plugin.auth.list":
         if (params.id === "moss/model-anthropic") return { auth: [{ index: 0, method: "api-key", state: "signed-in", ...authOrigin }] };
@@ -892,6 +898,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { plugins: [{ pluginId: "moss/voice", name: "MOSS Voice", settings: [
           { key: "provider", type: "string", title: "Voice provider", scope: "bot", required: false, choices: true, value: "fish-audio", set: true },
           { key: "voice", type: "enum", title: "Voice", scope: "bot", required: false, options: [{ value: "fish:river", title: "River (Fish Audio)" }, { value: "fish:sol", title: "Sol (Fish Audio)" }], value: "fish:river", set: true },
+          { key: "model", type: "string", title: "Voice model", scope: "bot", required: false, choices: true, value: "", set: false },
           { key: "silent", type: "boolean", title: "No voice for this bot", scope: "bot", required: false, value: false, set: false },
         ] }] };
       case "plugin.settings.set":

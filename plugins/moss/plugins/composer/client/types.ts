@@ -16,6 +16,8 @@ export interface ComposerAttachment {
   path?: string;
   /** An asset URL the host resolved for an image's thumbnail. */
   previewUrl?: string;
+  /** A part of a page the person pointed at: its picture is drawn small with its name and this, the page, beside it. */
+  place?: string;
 }
 
 export interface ComposerMessage {
@@ -118,21 +120,47 @@ export interface ComposerSlash {
   folders?: ComposerFolders;
 }
 
+/** What fills the context, part by part, as the agent last said it, and the names behind it (`session.context`). */
+export interface ContextFill {
+  parts: { messages: number; systemPrompt: number; systemTools: number; mcpTools: number; memoryFiles: number; skills: number; mcpInstructions: number; agents: number };
+  /** Loaded only when needed. */
+  deferred: { systemTools: number; mcpTools: number };
+  items: Record<"mcpTools" | "deferredMcpTools" | "memoryFiles" | "agents" | "skills", { name: string; tokens: number; server?: string }[]>;
+}
+
 export interface ComposerContext {
+  /** `tokens` of `limit`; no `tokens`: the agent has said nothing of it yet, as before a session's first answer. */
   used: number;
-  tokens: number;
-  window: number;
-  /** What fills it, in tokens, about; read when the card opens. */
-  kinds?: { messages: number; answers: number; tools: number; rest: number; summarized: boolean };
-  /** Where in the window its agent makes the conversation short by itself, where the person can say so; null: its own place. */
-  compactAt?: { now: number; usual: number; onChange: (at: number | null) => void };
-  /** Makes it short now. */
+  tokens?: number;
+  /** What counts as full: the size chosen, or the model's whole window. */
+  limit: number;
+  /** Kept free under it: the conversation is made short at `limit - room`; absent where its agent decides that itself. */
+  room?: number;
+  /** False: nobody counted it yet, it is about that much. */
+  measured?: boolean;
+  /** When that was read. */
+  at?: number;
+  /** The agent works: the numbers are those of before. */
+  running?: boolean;
+  /** Read when the card opens. */
+  fill?: ContextFill;
+  /** The size the person lets it reach, where they can say so: the one chosen (null: the agent's own place) and those there are. */
+  compactAt?: { size: number | null; sizes: { limit: number; room: number }[]; /** It was chosen while a turn runs, which goes on as it began. */ later?: boolean; onChange: (size: number | null) => void };
+  /** Makes it short now, or as the running turn ends. */
   onCompact?: () => void;
+  /** It is being made short, or will be as the turn ends. */
+  compacting?: "now" | "waits";
+  /** When it was, while no turn has run since. */
+  compactedAt?: number;
+  /** Where the person changes a part. */
+  leads?: Partial<Record<keyof ContextFill["parts"], () => void>>;
 }
 
 /** The folders of the environment a session runs on, to add one from (`/add-dir` where it isn't this one). */
 export interface ComposerFolders {
   environment: string;
+  /** The one the session goes on in is chosen, not one more. */
+  change?: true;
   /** The folder stood in; none: its home. */
   name?: string;
   /** Undefined while they are being read. */
@@ -206,6 +234,8 @@ export interface ComposerProps {
   /** The bot's main conversation has a turn running: a message sent now interrupts it (spec §6.4). */
   running?: boolean;
   onStop?: () => void;
+  /** Over a background agent's transcript in the tasks, whose head stops it: no stop here, and the arrow stands also while there is nothing to send. */
+  task?: true;
   /** Set while no computer running the bot can be reached: the draft stays, sending waits (spec
    *  §6.4: sending needs a live connection). */
   asleep?: { reason: string };
@@ -229,6 +259,8 @@ export interface ComposerProps {
   plugins?: { list: { id: string; name: string; needSignIn: boolean; off?: boolean }[]; onOpen: (id?: string) => void; onSwitch?: (id: string, on: boolean) => void };
   /** Another folder for the session, in the + menu. */
   onAddFolder?: () => void;
+  /** The session goes on in another folder, instead of its own; absent where it can't. */
+  onChangeFolder?: () => void;
   /** What the folder's name can do; each part left out has no row. */
   folder?: { onShow?: () => void; onTerminal?: () => void; repository?: { name: string; onOpen: () => void }; onCopyPath?: () => void };
   /** The person's other environments (`off` says why one can't be had now): the session goes on in one (`onContinue`, where it can be moved), and a new
@@ -255,6 +287,10 @@ export interface ComposerProps {
   /** The microphone button (a voice plugin's `composer.action` entry, handed here by the entry): it stands before Stop and Send,
    *  whatever is in the box, and with nothing to send it stands alone. */
   mic?: ReactNode;
+  /** The wave (a voice plugin's button, handed here by the entry) beside the microphone: it opens a talk with this session, and ends it. */
+  wave?: ReactNode;
+  /** The talk that is open, or has just ended: its line over the box. */
+  talk?: ComposerTalkNow;
   /** The slash menu of plugin commands; without it a `/` is just text. */
   slash?: ComposerSlash;
   /** Open a menu at first (the gallery's still frame of it). */
@@ -264,6 +300,33 @@ export interface ComposerProps {
   /** The row under the text sits inside the box, send at its end (the theme's `composer.controls.inside`); otherwise
    *  that row is under the box and send beside the text. */
   controlsInside?: boolean;
+}
+
+/** The talk that is open. From the engine: that there is one, with whom and since when. From the voice plugin: the rest. */
+export interface ComposerTalkNow {
+  /** It is with another session than this one: its name, where this window knows it, and the way there. */
+  with?: { name?: string; onGo?: () => void };
+  /** The session it was with until a press moved it here. */
+  movedFrom?: string;
+  since: number;
+  /** The time the strip shows, fixed (the gallery's). */
+  now?: number;
+  phase?: "starting" | "listening" | "thinking" | "speaking" | "over";
+  /** The newest line of either, as far as it is known. */
+  words?: { who: "person" | "voice"; text: string };
+  /** The person's microphone is off; the talk goes on. */
+  muted?: boolean;
+  /** One sentence for the person: why it ended, or what did not go through. */
+  why?: string;
+  /** What the voices cost, once it is known. */
+  costUsd?: number;
+  onEnd?: () => void;
+  onMicrophone?: (on: boolean) => void;
+  /** The voice stops; the talk goes on. */
+  onHush?: () => void;
+  onSettings?: () => void;
+  /** Puts away the line of one that ended. */
+  onAway?: () => void;
 }
 
 export interface ComposerBranches {

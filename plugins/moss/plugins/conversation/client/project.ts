@@ -63,6 +63,15 @@ export function toolHint(argsJson: string | undefined): string | undefined {
   return undefined;
 }
 
+/** What a project's main agent starts a session with, and the session it got. An agent of another make says the tool in its own way
+ *  ("Tool: moss/ProjectCreate") and may put its arguments one step in. */
+const STARTS = /(^|__|[/.: ])ProjectCreate$/;
+const readObject = (json: string | undefined): Record<string, unknown> => {
+  try { const v: unknown = JSON.parse(json ?? ""); return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {}; } catch { return {}; }
+};
+const inside = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
+const roleOf = (args: Record<string, unknown>): unknown => args["role"] ?? inside(args["arguments"])["role"] ?? inside(inside(args["invocation"])["arguments"])["role"];
+
 /** A preview's address, one string for one event: a transcript is projected again as it grows, and a picture that is the very same string
  *  isn't compared letter by letter, nor drawn again. */
 const pictureUrls = new WeakMap<CoreEvent, string>();
@@ -320,6 +329,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         Object.assign(call, toolFacts(call.name, str(e.argsJson)));
         const hint = toolHint(str(e.argsJson));
         if (hint) call.detail = hint;
+        const role = STARTS.test(call.name) ? oneLine(roleOf(readObject(str(e.argsJson))), 120) : undefined;
+        if (role) call.started = { title: role };
         const computer = str(e.computer);
         if (computer) call.computer = computer;
         const picture = pictures.get(`c${callId}`);
@@ -334,7 +345,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           nested.add(call);
         }
         add<ToolItem>({ id: `c${callId}`, kind: "tool", at, call });
-        turn = { running: true, phase: "working" };
+        // (A step under a call that has ended is of an agent in the background: it goes on whether a turn runs or not.)
+        if (parent?.kind !== "tool" || parent.call.status === "running") turn = { running: true, phase: "working" };
         break;
       }
       case "tool_result": {
@@ -343,6 +355,11 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         // The core's own result for a call cut off (a stop, a restart, a takeover) reads as interrupted, not failed.
         item.call.status = e.interrupted === true ? "interrupted" : e.isError === true ? "failed" : "succeeded";
         item.call.output = str(e.output) ?? "";
+        if (item.call.started !== undefined) {
+          const member = str(readObject(item.call.output)["member"]);
+          if (member !== undefined && e.isError !== true) item.call.started = { ...item.call.started, session: member };
+          else delete item.call.started;
+        }
         const shown = readDisplay(e.display);
         if (shown) item.call.display = shown;
         const diff = e.fileDiff as { path?: string; added?: number; removed?: number; diffId?: string } | undefined;
@@ -359,7 +376,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       }
       case "card_pending":
       case "card_requested": {
-        const card = e.card as { id: string; kind?: ApprovalItem["cardKind"]; subject?: string; access?: ApprovalItem["access"]; computer?: string | null; options?: ApprovalItem["options"]; pluginId?: string; expiresAt?: number | null; issuedAt?: number } | undefined;
+        const card = e.card as { id: string; kind?: ApprovalItem["cardKind"]; subject?: string; access?: ApprovalItem["access"]; computer?: string | null; away?: string; options?: ApprovalItem["options"]; pluginId?: string; expiresAt?: number | null; issuedAt?: number } | undefined;
         if (!card?.id || byId.has(`a${card.id}`)) break;
         add<ApprovalItem>({
           id: `a${card.id}`, kind: "approval", at: card.issuedAt ?? at, cardId: card.id, state: "pending",
@@ -368,6 +385,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           ...(card.access ? { access: card.access } : {}),
           ...(card.options?.length ? { options: card.options.map((o) => ({ id: o.id, kind: o.kind, ...(o.remember ? { remember: o.remember } : {}), ...(o.more ? { more: o.more } : {}) })) } : {}),
           ...(card.computer ? { computer: card.computer } : {}),
+          ...(card.away ? { away: card.away } : {}),
           ...(card.pluginId ? { pluginId: card.pluginId } : {}),
           ...(card.expiresAt ? { expiresAt: card.expiresAt } : {}),
         });

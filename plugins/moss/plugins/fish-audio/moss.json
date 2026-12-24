@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Fish Audio",
-  "description": "Bots' voices from Fish Audio: speech with its free voice model by default, and listening, with your own Fish Audio key. It is one of MOSS Voice's providers. Without a key, bots stay text-only.",
+  "description": "Bots' voices from Fish Audio: speech with its free voice model by default, or another of its models, and listening, with your own Fish Audio key. It is one of MOSS Voice's providers. Without a key, bots stay text-only.",
   "engines": {
     "moss": "^1.0.0"
   },
@@ -28,7 +28,63 @@
         "ready": "ready",
         "listen": "listen",
         "price": "$0.06 an hour, $0.16 from 2027",
-        "about": "It costs $0.06 an hour ($0.16 from 2027) on your own Fish Audio account, and what you say goes to Fish Audio."
+        "about": "It costs $0.06 an hour ($0.16 from 2027) on your own Fish Audio account, and what you say goes to Fish Audio.",
+        "ownVoice": true,
+        "models": [
+          {
+            "id": "s2.1-pro-free",
+            "title": "S2.1 Pro Free",
+            "detail": "free",
+            "help": "83 languages. What is used while nothing is picked."
+          },
+          {
+            "id": "s3-pro-free",
+            "title": "S3 Pro Free",
+            "detail": "free, for trying it out",
+            "help": "68 languages. Not among them, though S2.1 speaks them: Afrikaans, Belarusian, Breton, Faroese, Georgian, Haitian Creole, Icelandic, Kazakh, Mongolian, Norwegian Nynorsk, Pashto, Sanskrit, Shona, Sindhi, Swahili, Tibetan, Yiddish and Yoruba."
+          },
+          {
+            "id": "s3-pro",
+            "title": "S3 Pro",
+            "detail": "$15 per million bytes",
+            "help": "68 languages. Not among them, though S2.1 speaks them: Afrikaans, Belarusian, Breton, Faroese, Georgian, Haitian Creole, Icelandic, Kazakh, Mongolian, Norwegian Nynorsk, Pashto, Sanskrit, Shona, Sindhi, Swahili, Tibetan, Yiddish and Yoruba."
+          },
+          {
+            "id": "s2.1-pro",
+            "title": "S2.1 Pro",
+            "detail": "$15 per million bytes",
+            "help": "83 languages."
+          },
+          {
+            "id": "drama-3",
+            "title": "Drama 3",
+            "detail": "$50 per million bytes"
+          }
+        ]
+      }
+    ],
+    "moss.voice.conversations": [
+      {
+        "id": "fish-audio",
+        "name": "Fish Audio",
+        "talk": "talk",
+        "ready": "ready",
+        "models": [
+          {
+            "id": "live-3",
+            "title": "Live 3",
+            "words": "agent",
+            "detail": "$1 an hour",
+            "help": "It speaks the agent's own words: English, Chinese, Japanese, Spanish, Portuguese, French, German and Korean. $1 an hour on your own Fish Audio account (as of 23 December 2026), beside what the agent costs."
+          },
+          {
+            "id": "realtime-1-mini",
+            "title": "Realtime 1 mini",
+            "words": "itself",
+            "detail": "$1.20 an hour",
+            "help": "It talks by itself and hands work to the agent. $1.20 an hour (as of 23 December 2026), beside what the agent costs. Its maker has tried it in English only."
+          }
+        ]
       }
     ]
   }

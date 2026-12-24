@@ -27,9 +27,10 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { MenuPlace } from "./MenuPlace";
 import { ChoiceMenu, type MenuItem, type MenuSection, effortName, LEVEL_WORDS, modelName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
-import { IconArrowUp, IconAttach, IconBack, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
+import { IconArrowUp, IconAttach, IconBack, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconPlusRow, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
 import { slashLine } from "./slash";
@@ -40,9 +41,10 @@ import { useSlashMenu } from "./SlashMenu";
 import { Waiting } from "./Waiting";
 import { hintOf, writtenMod } from "./hints";
 import { PlanNote as PlanNoteLine } from "./PlanNote";
+import { Talk } from "./Talk";
 import { PluginMark } from "./PluginMark";
 import { S } from "./strings";
-import type { ComposerActionId, ComposerProps } from "./types";
+import type { ComposerActionId, ComposerContext, ComposerProps } from "./types";
 
 /** At most this many attachments ride one message (the daemon refuses more). */
 export const MAX_ATTACHMENTS = 20;
@@ -106,6 +108,7 @@ export function Composer(props: ComposerProps) {
     waiting = [],
     planNote,
     onStop,
+    task,
     asleep,
     model,
     options = [],
@@ -121,6 +124,8 @@ export function Composer(props: ComposerProps) {
     renderAction,
     added,
     mic,
+    wave,
+    talk,
     slash,
     initialMenu,
     openLevel,
@@ -134,6 +139,7 @@ export function Composer(props: ComposerProps) {
     environments,
     plugins,
     onAddFolder,
+    onChangeFolder,
   } = props;
   const ownField = useRef<HTMLTextAreaElement>(null);
   const field = fieldRef ?? ownField;
@@ -455,7 +461,7 @@ export function Composer(props: ComposerProps) {
   // Mid-turn with nothing typed, Stop takes Send's place; with a draft, Send takes Stop's in a coding session (Esc still stops), and beside a
   // bot, where a message interrupts, both stand. Stop is a square, Send an arrow on the accent: never alike.
   const stopButton =
-    running && onStop && (empty || whileRunning === "interrupts")
+    running && onStop && task !== true && (empty || whileRunning === "interrupts")
       ? action(
           "stop",
           <button key="stop" type="button" className="cl-composer__stop" aria-label={S.stop} title={S.stop} onClick={onStop}>
@@ -465,11 +471,14 @@ export function Composer(props: ComposerProps) {
       : null;
   // The microphone stands beside them, whatever is in the box. Send comes with the first word or picture: at rest there is nothing to send
   // and no button for it (a plugin's own in its place says itself when it shows).
-  const micPlace = mic === undefined ? null : <span key="mic" className="cl-composer__mic">{mic}</span>;
+  // While a talk is open its line has the microphone, and the box's own gives way.
+  const talks = talk !== undefined && talk.phase !== "over";
+  const micPlace = wave === undefined && (mic === undefined || talks) ? null
+    : <span key="mic" className="cl-composer__mic">{wave !== undefined && <span className="cl-composer__wave" data-alone={talks || mic === undefined || undefined}>{wave}</span>}{!talks && mic}</span>;
   const sendButton = action(
     "send",
-    empty ? null : (
-      <button key="send" type="button" className="cl-composer__send" aria-label={S.send} title={S.send} disabled={!sendable} aria-busy={sending || undefined} onClick={() => send()}>
+    empty && task !== true ? null : (
+      <button key="send" type="button" className="cl-composer__send" data-rest={empty || undefined} aria-label={S.send} title={S.send} disabled={!sendable} aria-busy={sending || undefined} onClick={() => send()}>
         <IconArrowUp />
       </button>
     ),
@@ -503,12 +512,14 @@ export function Composer(props: ComposerProps) {
   const levelSections = [{ items: levelRows }, ...(ownLevel ? [{ items: [{ id: "follow", label: S.levelFollow(level!.computer), value: LEVEL_WORDS[level!.follows!]?.short ?? levelName(level!.follows!), action: true, onPick: () => level!.onRequest!(null) }] }] : [])];
   // Never beside a waiting card, not even for the one frame in which it arrives.
   const adding = slash?.folders;
+  const openers = { add: addButton, model: modelPill, level: levelPill, attached: attachedPill, folder: folderPill, environment: environmentPill, branch: branchPill, context: contextPill };
+  const menuSide = adding || menu === "add" || menu === "attached" || menu === "folder" || menu === "environment" || menu === "branch" || (menu === "level" && controlsInside) ? "start" : "end";
   const inFolder = (adding?.inside ?? []).filter((f) => f.name.toLowerCase().includes(adding!.word.trim().toLowerCase())).slice(0, SHOWN_FOLDERS);
   const openMenu =
     cardPending ? null : adding ? (
       <ChoiceMenu label={S.foldersOn(adding.environment)} side="start" opener={folderPill} onClose={adding.onClose} find={{ label: S.filterFolders, value: adding.word, onChange: adding.onWord }} sections={[
         { items: [
-          ...(adding.name !== undefined && adding.onAdd ? [{ id: "add", label: S.addThis(adding.name), icon: <IconPlus />, action: true, onPick: adding.onAdd }] : []),
+          ...(adding.name !== undefined && adding.onAdd ? [{ id: "add", label: adding.change ? S.goOnIn(adding.name) : S.addThis(adding.name), icon: adding.change ? <IconFolder /> : <IconPlusRow />, action: true, onPick: adding.onAdd }] : []),
           ...(adding.onUp ? [{ id: "up", label: S.upOne, icon: <IconArrowUp />, action: true, stays: true, onPick: adding.onUp }] : []),
         ] },
         ...(adding.word === "" ? [{ title: S.recentFolders, items: adding.recent.map((f, i) => ({ id: `r${i}`, label: f.name, icon: <IconFolder />, action: true, ...(f.branch !== undefined ? { value: f.branch } : {}), onPick: f.onAdd })) }] : []),
@@ -586,7 +597,7 @@ export function Composer(props: ComposerProps) {
         { items: [{ id: "here", label: place.computer.name, detail: S.environmentHere, icon: kindIcon(place.computer), checked: true, action: true, stays: true }] },
         ...(environments.onContinue === undefined ? [] : [{ items: environments.others.map((e) => ({ id: e.name, label: S.continueOn(e.name), icon: kindIcon(e), action: true, ...(e.off === undefined ? { onPick: () => environments.onContinue!(e.name) } : { off: true, detail: e.off }) })) }]),
         ...(environments.onNew === undefined ? [] : [{ items: [
-          { id: "new", label: S.newSession, icon: <IconPlus />, action: true, onPick: () => environments.onNew!() },
+          { id: "new", label: S.newSession, icon: <IconPlusRow />, action: true, onPick: () => environments.onNew!() },
           ...(environments.others.length === 0 ? [] : [{ id: "new-on", label: S.newSessionOn, icon: <IconMonitor />, submenu: { label: S.newSessionOn, sections: [{ items: environments.others.map((e) => ({ id: `new:${e.name}`, label: e.name, icon: kindIcon(e), action: true, ...(e.off === undefined ? { onPick: () => environments.onNew!(e.name) } : { off: true, detail: e.off }) })) }] } }]),
         ] }]),
       ].filter((x) => x.items.length > 0)} />
@@ -594,9 +605,13 @@ export function Composer(props: ComposerProps) {
       <ChoiceMenu label={S.folder(place.folder.name)} side="start" opener={folderPill} onClose={closeMenu} sections={[
         { items: [
           ...(folder.onShow ? [{ id: "show", label: S.showFolder, action: true, onPick: folder.onShow }] : []),
-          ...(folder.repository ? [{ id: "repository", label: S.openRepository, detail: folder.repository.name, action: true, onPick: folder.repository.onOpen }] : []),
+          ...(folder.repository ? [{ id: "repository", label: S.openRepository, action: true, onPick: folder.repository.onOpen }] : []),
         ] },
-        { items: folder.onCopyPath ? [{ id: "copy", label: S.copyPath, action: true, onPick: folder.onCopyPath }] : [] },
+        { items: [
+          ...(folder.onCopyPath ? [{ id: "copy", label: S.copyPath, action: true, onPick: folder.onCopyPath }] : []),
+          ...(onChangeFolder ? [{ id: "change", label: S.changeFolder, action: true, onPick: onChangeFolder }] : []),
+          ...(onAddFolder ? [{ id: "add", label: S.addFolderRow, action: true, onPick: onAddFolder }] : []),
+        ] },
         { items: folder.onTerminal ? [{ id: "terminal", label: S.openTerminal, action: true, onPick: folder.onTerminal }] : [] },
       ].filter((s) => s.items.length > 0)} />
     ) : menu === "branch" && branches && place?.branch !== undefined ? (
@@ -623,8 +638,9 @@ export function Composer(props: ComposerProps) {
     ) : null;
 
   useEffect(() => { if (menu === "context") onContextOpen?.(); }, [menu]); // eslint-disable-line react-hooks/exhaustive-deps
+  const contextName = (c: ComposerContext): string => (c.tokens === undefined ? S.context : S.contextLabel(percent(c.used)));
   const contextButton = context && (
-    <button ref={contextPill} type="button" className="cl-composer__meter" aria-label={S.contextLabel(percent(context.used))} title={S.contextLabel(percent(context.used))} aria-haspopup="dialog" aria-expanded={menu === "context"} disabled={cardPending}
+    <button ref={contextPill} type="button" className="cl-composer__meter" aria-label={contextName(context)} title={contextName(context)} aria-haspopup="dialog" aria-expanded={menu === "context"} disabled={cardPending}
       onClick={() => setMenu((m) => (m === "context" ? null : "context"))}>
       <Meter used={context.used} />
     </button>
@@ -693,13 +709,14 @@ export function Composer(props: ComposerProps) {
         }
       }}
     >
-      {openMenu && <div className="cl-composer__menu-place">{openMenu}</div>}
+      {openMenu && <MenuPlace key={adding ? "adding" : menu} opener={() => (adding ? folderPill : openers[menu as keyof typeof openers])?.current ?? (openOption && optionPills.current.get(openOption.id)) ?? null} side={menuSide} {...(menu === "add" && !adding ? { gap: 7 } : {})}>{openMenu}</MenuPlace>}
       {slashMenu.node}
       {slash?.goBack && <GoBack {...slash.goBack} keyed={empty} />}
       {slashResult}
       {planNote && <PlanNoteLine {...planNote} />}
+      {talk && <Talk {...talk} />}
       {waiting.length > 0 && <Waiting messages={waiting} joins={whileRunning === "joins"} />}
-      {next && (
+      {next && !talks && (
         <div className="cl-composer__next" role="group" aria-label={S.next}>
           {next.messages.map((text) => <button key={text} type="button" className="cl-composer__next-one" title={text} onClick={() => next.onPick(text)}><span className="cl-composer__next-words">{text}</span></button>)}
         </div>
@@ -708,8 +725,11 @@ export function Composer(props: ComposerProps) {
         {attachments.length > 0 && (
           <ul className="cl-composer__attachments">
             {attachments.map((a) => (
-              <li key={a.id} className="cl-composer__attachment" data-kind={a.kind === "image" && safeAsset(a.previewUrl) ? "image" : "file"} title={a.path ?? a.name}>
-                {a.kind === "image" && safeAsset(a.previewUrl) ? <img className="cl-composer__thumb" src={safeAsset(a.previewUrl)} alt={a.name} /> : <><IconFile /><span className="cl-composer__attachment-name">{a.name}</span></>}
+              <li key={a.id} className="cl-composer__attachment" data-kind={a.place !== undefined ? "part" : a.kind === "image" && safeAsset(a.previewUrl) ? "image" : "file"} title={a.place !== undefined ? `${a.name}, ${a.place}` : a.path ?? a.name}>
+                {a.place !== undefined ? <>
+                  {safeAsset(a.previewUrl) ? <img className="cl-composer__part" src={safeAsset(a.previewUrl)} alt="" /> : <IconFile />}
+                  <span className="cl-composer__part-words"><span className="cl-composer__attachment-name">{a.name}</span><span className="cl-composer__part-place">{a.place}</span></span>
+                </> : a.kind === "image" && safeAsset(a.previewUrl) ? <img className="cl-composer__thumb" src={safeAsset(a.previewUrl)} alt={a.name} /> : <><IconFile /><span className="cl-composer__attachment-name">{a.name}</span></>}
                 {onRemoveAttachment && (
                   <button type="button" className="cl-composer__remove" aria-label={S.remove(a.name)} onClick={() => onRemoveAttachment(a.id)}>
                     <IconCross />

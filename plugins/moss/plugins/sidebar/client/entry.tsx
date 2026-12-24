@@ -6,10 +6,11 @@
 // The shell hands it where `main` is (`route`) and a way to go elsewhere (`navigate`): B's catalog gives `sidebar` no
 // props, so how the sidebar moves the shell is a question for B and E.
 import type { ActivityView, ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
+import { oneOfEach } from "@waifucave/moss-plugin-sdk/chat-versions";
 type ActivityState = ActivityView["state"];
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
-import { type AgentMarkProps, sessionShardState, Spot, useCore, useOpenLink, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { type AgentMarkProps, sessionShardState, Spot, useCore, useOpenLink, needsYouWords, runTitle, useCodeRoutines, useProjects, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
@@ -54,6 +55,8 @@ export interface SidebarEntryProps {
 }
 
 const HELP = "https://moss.waifucave.com/docs/";
+/** The page about the phone apps: which there are and how a phone is paired. */
+const APPS = `${HELP}phones/`;
 const FEEDBACK = "https://github.com/waifucave/moss/issues";
 const PLAN_MS = 300_000;
 
@@ -137,8 +140,9 @@ export const LISTING = { tries: 5, delayMs: (attempt: number): number => 1_000 *
 export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const api = usePluginApi();
   const [every, setSessions] = useState<SessionView[]>([]);
-  // A side chat is its session's: no row, no count and no mark of its own.
-  const sessions = useMemo(() => every.filter((s) => s.sideOf === undefined), [every]);
+  const shownId = props.route.route === "agent" ? props.route.params.session : undefined;
+  // A side chat is its session's: no row, no count and no mark of its own. A chat's versions are one chat.
+  const sessions = useMemo(() => oneOfEach(every.filter((s) => s.sideOf === undefined), shownId), [every, shownId]);
   // The shell may hold the state (its own sidebar button toggles it); on its own it is local.
   const [ownCollapsed, setOwnCollapsed] = useState(false);
   const collapsed = props.collapsed ?? ownCollapsed;
@@ -156,6 +160,8 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const [offlineComputers, setOfflineComputers] = useState<ReadonlySet<string>>(() => new Set());
   const [sessionActivity, setSessionActivity] = useState<ReadonlyMap<string, ActivityState>>(() => new Map());
   const core = useCore();
+  const known = useProjects();
+  const routines = useCodeRoutines();
   // What is used of the plans, as the person's own apps told MOSS: read as the window opens and every five minutes.
   const [plan, setPlan] = useState<PlanUse | undefined>(undefined);
   useEffect(() => {
@@ -165,6 +171,16 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     read();
     const again = setInterval(read, PLAN_MS);
     return () => { live = false; clearInterval(again); };
+  }, [core]);
+  // The session they talk with aloud: its row says so and ends it, whatever the voice plugin does.
+  const [talk, setTalk] = useState<{ id: string; session: string } | undefined>(undefined);
+  useEffect(() => {
+    if (!core) return;
+    let live = true, heard = false;
+    const take = (e: { talks?: unknown }) => { if (live) setTalk((Array.isArray(e?.talks) ? (e.talks as { id: string; session: string }[]) : []).at(-1)); };
+    const off = core.on("talks_changed", (e) => { heard = true; take(e); });
+    void core.call("talk.list", {}).then((r) => { if (!heard) take(r); }, () => undefined);
+    return () => { live = false; off(); };
   }, [core]);
   // The session the person has open is read: as it opens, as its turn ends before their eyes, and as they come back to the window.
   const open = props.route.route === "agent" && typeof props.route.params.session === "string" ? props.route.params.session : undefined;
@@ -284,7 +300,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   // A side chat has no row: one that waits for the person is told on its session's.
   const asking = new Map<string, SessionView>();
   for (const x of every) if (x.sideOf !== undefined && needsYouCount(x.needsYou) > 0) asking.set(x.sideOf, x);
-  const rowOf = (own: SessionView, lead = false): SidebarSession => {
+  const rowOf = (own: SessionView): SidebarSession => {
     const chat = asking.get(own.id);
     const s = chat === undefined || needsYouCount(own.needsYou) > 0 ? own : { ...own, needsYou: chat.needsYou };
     // A coding session's own level; without one it follows its computer's.
@@ -298,7 +314,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     });
     return {
       id: s.id,
-      title: lead ? "Main agent" : s.title !== undefined && s.title.trim() !== "" ? s.title : s.chat !== undefined ? S.untitledChat : S.untitled,
+      title: s.title !== undefined && s.title.trim() !== "" ? s.title : s.chat !== undefined ? S.untitledChat : S.untitled,
       status: s.status === "idle" && s.failure === undefined ? "idle" : agentStatus(s),
       mood,
       ...(s.branch ? { branch: s.branch } : {}),
@@ -307,16 +323,20 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(s.prs?.length ? { prs: s.prs } : {}),
       ...(s.needsYou ? { needsYou: s.needsYou } : {}), ...(s !== own ? { asksIn: chat!.id } : {}),
       ...(s.backend ? { backend: s.backend, look: looks.get(s.backend) } : {}),
-      computer: s.computer,
+      computer: s.computer, ...(talk?.session === s.id ? { talks: true as const } : {}),
       ...(offlineComputers.has(s.computer) ? { offline: true } : {}),
       ...(s.waiting?.app !== undefined && (s.status === "idle" || s.status === "ready") ? { waitsFor: s.waiting.app } : {}),
       ...(s.transcript !== undefined ? { transcript: s.transcript } : {}),
       ...(level !== undefined ? { level: (s.chat !== undefined ? CHAT_LEVEL_WORDS : LEVEL_WORDS)[level]?.short ?? level } : {}), ...(s.computer === here && s.root !== undefined ? { here: true } : {}),
       ...(s.chat !== undefined ? { chat: true as const, ...(here !== undefined && s.computer !== here ? { elsewhere: s.computer } : {}) } : {}),
-      ...(s.pinned ? { pinned: true } : {}), ...(s.archived ? { archived: true, ...(s.archivedWhy ? { why: s.archivedWhy } : {}) } : {}), ...(s.unread ? { unread: true } : {}),
-      // What the engine never moves has no such row (a bot's task, a project's session, one that works on another environment); the rest it says itself.
-      ...(s.kind === "coding" && s.bot === undefined && s.project === undefined && s.chat === undefined && !s.archived && s.computer === here && reachable.length > 0 ? { moveTo: reachable } : {}),
+      ...(s.pinned ? { pinned: true } : {}), ...(s.label !== undefined ? { label: s.label } : {}), ...(s.archived ? { archived: true, ...(s.archivedWhy ? { why: s.archivedWhy } : {}) } : {}), ...(s.unread ? { unread: true } : {}),
+      // What the engine never moves has no such row (a bot's task, a project's session without its project, one that works on another environment); the rest it says itself.
+      ...(s.kind === "coding" && s.bot === undefined && (s.project === undefined || s.project.id === s.id) && s.sideOf === undefined && !s.archived && s.computer === here && reachable.length > 0 ? { moveTo: reachable } : {}),
+      // A chat another environment runs is brought here.
+      ...(s.chat !== undefined && s.project === undefined && s.sideOf === undefined && !s.archived && here !== undefined && s.computer !== here && s.computer !== undefined && !offlineComputers.has(s.computer) ? { moveTo: [here] } : {}),
+      ...(s.kind === "coding" && s.bot === undefined && s.parent === undefined && s.project === undefined ? { joins: true as const } : {}),
       ...(s.kind === "coding" && !s.archived && s.backend !== undefined && branching.has(s.backend) ? { branches: true as const } : {}),
+      ...(s.kind === "coding" ? { exports: true as const, ...(s.archived ? {} : { awake: s.awake === true }) } : {}),
     };
   };
   // Code sessions by project folder: a coding session the person started, and a bot's coding task (an agent), which is
@@ -325,24 +345,65 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const parents = parentsIn(listed);
   const byId = new Map(listed.map((s) => [s.id, s]));
   const projects: SidebarProject[] = [];
+  const team = new Map<string, SessionView[]>();
+  const place = (row: SidebarSession, pinned: boolean) => {
+    const id = pinned ? "moss:pinned" : "moss:projects";
+    let group = projects.find((p) => p.id === id);
+    if (group === undefined) projects.push((group = { id, path: id, name: pinned ? "Pinned" : "Projects", sessions: [] }));
+    group.sessions.unshift(row);
+  };
   for (const row of listed) {
     const s = byId.get(topOf(row.id, parents))!;
     const path = s.root ?? `home/${s.computer}`;
-    const id = s.pinned ? "moss:pinned" : s.project ? `project:${s.project.id}` : s.chat ? CHATS : path;
+    // The person's own label comes before the folder: those that share one stand together.
+    const own = s.pinned ? { id: "moss:pinned", name: "Pinned" } : s.label !== undefined ? { id: `moss:label:${s.label.toLowerCase()}`, name: s.label } : undefined;
+    // A project stays together: pinned, it is its whole group that stands first.
+    // The runs of a coding routine stand under it.
+    const run = s.kind === "coding" && s.startedBy?.kind === "routine" && !s.project && own === undefined ? s.startedBy.routine : undefined;
+    if (run !== undefined) {
+      const about = routines?.find((r) => r.id === run), name = about?.name ?? s.title ?? S.untitled;
+      let of = projects.find((p) => p.id === `routine:${run}`);
+      if (of === undefined) projects.push((of = { id: `routine:${run}`, path: name, name, routine: true, sessions: [] }));
+      // Each by its time; a name of its own (the person's, or the routine's from before it was renamed) stands before it.
+      const since = about?.running === s.id ? about.needsYouSince : undefined, at = since === undefined ? runTitle(s.startedAt, Date.now()) : needsYouWords(since, Date.now());
+      // What a run started stands under it.
+      of.sessions.push(row === s ? { ...rowOf(s), title: s.title === undefined || s.title === name ? at : `${s.title} · ${at}` } : rowOf(row));
+      continue;
+    }
+    // A project is one row, its main conversation's (below).
+    if (row.project) { team.set(row.project.id, [...(team.get(row.project.id) ?? []), row]); continue; }
+    const id = own !== undefined ? own.id : s.chat ? CHATS : path;
     let project = projects.find((p) => p.id === id);
     if (!project) {
-      project = s.pinned
-        ? { id, path: id, sessions: [], name: "Pinned" }
+      project = own !== undefined
+        ? { id, path: own.name, sessions: [], name: own.name }
         : id === CHATS ? { id, path: S.chats, sessions: [], name: S.chats }
-        : { id, path, sessions: [], name: folderName(path), ...(here !== undefined && s.computer !== undefined && s.computer !== here ? { elsewhere: s.computer } : {}), ...(s.project ? { lead: s.project.id, name: `Project · ${s.project.name}` } : {}) };
-      if (s.pinned) projects.unshift(project);
-      else projects.push(project);
+        : { id, path, sessions: [], name: folderName(path), ...(here !== undefined && s.computer !== undefined && s.computer !== here ? { elsewhere: s.computer } : {}) };
+      projects.push(project);
     }
-    if (!s.pinned && row.id === project.lead) project.path = row.root ?? path;
-    const drawn = rowOf(row, project.lead === row.id);
-    if (row.id === project.lead) project.sessions.unshift(drawn);
-    else project.sessions.push(drawn);
+    project.sessions.push(rowOf(row));
   }
+  // One row per project, with what waits or runs in any of its sessions: the pinned ones first under "Pinned", the others under "Projects".
+  const elsewhere = (known ?? []).filter((p) => p.finishedAt === undefined && p.computer !== here && p.pinned);
+  const rows = [...team].map(([id, all]) => ({ id, all, about: known?.find((p) => p.id === id) }));
+  const order = (id: string) => { const at = (known ?? []).findIndex((p) => p.id === id); return at < 0 ? Infinity : at; };
+  for (const { id, all, about } of rows.sort((a, b) => order(a.id) - order(b.id)).reverse()) {
+    const lead = all.find((s) => s.id === id), members = all.filter((s) => s.id !== id), base = lead ?? members[0]!;
+    // A side chat of any of them that waits counts too; the main conversation's own is opened by the press.
+    const chat = lead === undefined || needsYouCount(lead.needsYou) > 0 ? undefined : asking.get(lead.id);
+    const count = (k: "cards" | "questions") => all.reduce((n, s) => n + ((needsYouCount(s.needsYou) > 0 ? s : asking.get(s.id))?.needsYou?.[k] ?? 0), 0), needs = { cards: count("cards"), questions: count("questions") };
+    const row = rowOf({ ...base, id, title: about?.name ?? base.project!.name, ...(needs.cards + needs.questions > 0 ? { needsYou: needs } : { needsYou: undefined }) } as SessionView);
+    if (row.mood === "idle" && members.some((s) => s.status === "prompting" || s.status === "starting")) row.mood = "working";
+    delete row.backend;
+    // (Its main conversation not listed here: nothing here can move it.)
+    if (lead === undefined) delete row.moveTo;
+    const pinned = about?.pinned ?? lead?.pinned === true;
+    place({ ...row, mark: about ?? {}, of: members.map((s) => s.id), ...(chat !== undefined ? { asksIn: chat.id } : {}), ...(pinned ? { pinned: true } : {}) }, pinned);
+  }
+  // A pinned one whose conversation isn't here yet: opened, it is brought here first (`go`).
+  for (const p of elsewhere) if (!team.has(p.id)) place({ id: p.id, title: p.name, status: "idle", mark: p, computer: p.computer, pinned: true, away: true, ...(p.offline ? { offline: true } : {}), ...((p.state?.needsYou ?? 0) > 0 ? { needsYou: { cards: p.state!.needsYou, questions: 0 } } : {}) }, true);
+  const begun = new Map(sessions.map((s) => [s.id, s.startedAt]));
+  for (const p of projects) if (p.routine) p.sessions.sort((a, b) => begun.get(b.id)! - begun.get(a.id)!);
   for (const project of projects) project.sessions = nested(project.sessions, parents);
   for (const row of outside) {
     const path = `home/${row.computer}/${row.folder}`;
@@ -353,10 +414,11 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     }
     (folder.outside ??= []).push(row);
   }
-  projects.sort((a, b) => Number(!!b.lead) - Number(!!a.lead));
+  // What is pinned, a routine whose run waits, the projects, the labels by name, the folders, then the other routines.
+  const rank = (p: SidebarProject) => (p.id === "moss:pinned" ? 0 : p.id === "moss:projects" ? 1 : p.id.startsWith("moss:label:") ? 2 : !p.routine ? 3 : p.sessions.some((x) => needsYouCount(x.needsYou) > 0) ? 0.5 : 4);
+  projects.sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? a.name.localeCompare(b.name) : 0));
 
   // What a hidden sidebar still has to tell: a session that needs an answer (the one shown has its own card in view, a side chat's may not be) and the link being down.
-  const shownId = props.route.route === "agent" ? props.route.params.session : undefined;
   const notice = projects.reduce((n, p) => n + p.sessions.filter((x) => (x.id !== shownId || x.asksIn !== undefined) && (needsYouCount(x.needsYou) > 0 || x.status === "needs-you")).length, 0) + (link !== undefined && (link.state === "unreachable" || link.state === "offline") ? 1 : 0);
   const told = props.onNotice;
   useEffect(() => { told?.(notice); }, [notice, told]);
@@ -378,9 +440,13 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const go = (r: SidebarRoute) => {
     const to = toShellRoute(r);
     const app = r.kind === "app" ? apps.find((a) => a.id === r.appId) : undefined;
-    props.navigate(app !== undefined ? { ...to, params: { ...to.params, title: app.title } } : to);
+    const goes = () => props.navigate(app !== undefined ? { ...to, params: { ...to.params, title: app.title } } : to);
+    const away = r.kind === "agent" && projects.some((p) => p.sessions.some((x) => x.id === r.agentId && x.away));
+    if (!away || !core || r.kind !== "agent") return goes();
+    void core.call("projects.openSession", { project: r.agentId, session: r.agentId }).then((got: { refused?: unknown } | undefined) => (got?.refused === undefined ? goes() : props.navigate({ route: "projects", params: {} })), () => props.navigate({ route: "projects", params: {} }));
   };
 
+  const [refused, setRefused] = useState<string | undefined>();
   const settingsAt = (section: string) => props.navigate({ route: "settings", params: { section } });
   // A row's menu. What asks the engine is the person's own press there; a refusal changes nothing in the list.
   const openLink = useOpenLink();
@@ -392,7 +458,14 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     onCopy: (text: string) => void globalThis.navigator?.clipboard?.writeText(text).catch(() => undefined),
     ...(core ? { onOrganize: (id: string, edit: object) => ask("session.organize", { id, edit }), onDelete: (id: string) => ask("session.delete", { id }), onFolder: (id: string, program?: string) => ask("session.folderOpen", { id, ...(program === undefined ? {} : { program }) }),
       programs: () => (core.call as (m: string, p: unknown) => Promise<{ programs: { id: string; name: string }[] }>)("session.programs", {}).then((r) => r.programs) } : {}),
-    ...(core ? { onMove: (id: string, title: string, to: string) => move.open(id, title, to) } : {}),
+    ...(core ? { onMove: (id: string, title: string, to: string) => { const s = sessions.find((x) => x.id === id); move.open(id, title, to, s?.project !== undefined ? "project" : s?.chat !== undefined); }, onExport: (id: string) => ask("session.export", { id }), onAwake: (id: string, on: boolean) => ask("session.keepAwake", { id, on }) } : {}),
+    ...(core && (known ?? []).length > 0 ? {
+      projects: (known ?? []).filter((p) => p.finishedAt === undefined).map((p) => ({ id: p.id, name: p.name })),
+      onProject: (session: string, project: string) => {
+        setRefused(undefined);
+        void (core.call as (m: string, p: unknown) => Promise<{ refused?: { why: string } } | undefined>)("projects.moveSession", { session, project }).then((r) => setRefused(r?.refused?.why), (e: unknown) => setRefused(e instanceof Error ? e.message : S.notMoved));
+      },
+    } : {}),
     // A coding session has a level of its own, changed under its box: it opens there. An agent's task has its environment's, changed in Settings.
     onLevel: (id: string) => props.navigate(sessions.find((x) => x.id === id)?.kind === "coding" ? { route: "agent", params: { session: id, wish: "level" } } : { route: "settings", params: { section: "levels" } }),
     onBranchOff: (id: string) => props.navigate({ route: "agent", params: { session: id, wish: "branch" } }),
@@ -408,7 +481,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const side = props.onSide === undefined ? undefined : props.side ?? "code";
   const ofSide = (x: SidebarSession) => side === undefined || (x.chat === true) === (side === "chat");
   const groups = side === undefined ? projects
-    : projects.flatMap((p) => { const mine = p.sessions.filter(ofSide); return p.id === CHATS || (side === "chat" && p.id !== "moss:pinned") || (mine.length === 0 && !p.outside?.length) ? [] : [{ ...p, sessions: mine }]; });
+    : projects.flatMap((p) => { const mine = p.sessions.filter(ofSide); return p.id === CHATS || (side === "chat" && !p.id.startsWith("moss:")) || (mine.length === 0 && !p.outside?.length) ? [] : [{ ...p, sessions: mine }]; });
   const newest = new Map(sessions.map((x) => [x.id, x.updatedAt]));
   const chats = side === "chat" ? projects.filter((p) => p.id === CHATS).flatMap((p) => p.sessions).filter((row) => row.heading !== true).map(({ depth: _depth, ...row }) => row).sort((a, b) => (newest.get(b.id) ?? 0) - (newest.get(a.id) ?? 0)) : undefined;
   const archived = everyArchived.filter(ofSide);
@@ -449,7 +522,9 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
           }, () => setNote("Could not open this session. Refresh the list and try again.")).finally(() => setDiscovering(false));
         },
       } } : {})}
+      {...(core && talk !== undefined ? { onEndTalk: () => ask("talk.end", { id: talk.id }) } : {})}
       apps={apps}
+      projectsPage
       renderAppBadge={(app) => (app.badgeRef !== undefined ? <Spot name="sidebar.app" only={app.badgeRef} props={{}} /> : null)}
       account={account}
       {...(link ? { link } : {})}
@@ -461,13 +536,15 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       {...(props.onClose ? { canCloseAgent: (id: string) => props.route.route === "agent" && props.route.params.session === id, onCloseAgent: (id: string) => void Promise.resolve(props.onClose?.(id)).catch(() => undefined) } : {})}
       onOpenSettings={() => go({ kind: "settings" })}
       onOpenUsage={() => settingsAt("moss/usage#settings")}
-      accountLinks={{ onLanguage: () => settingsAt("languages"), onDevices: () => settingsAt("devices"), onKeys: () => settingsAt("keys"), onHelp: () => void openLink(HELP).catch(() => false), onFeedback: () => void openLink(FEEDBACK).catch(() => false) }}
+      accountLinks={{ onLanguage: () => settingsAt("languages"), onDevices: () => settingsAt("devices"), onKeys: () => settingsAt("keys"), onHelp: () => void openLink(HELP).catch(() => false), onFeedback: () => void openLink(FEEDBACK).catch(() => false), onApps: () => void openLink(APPS).catch(() => false) }}
       {...(plan !== undefined ? { plan } : {})}
+      onOutputs={() => props.navigate({ route: "library", params: { title: S.outputs } })}
       onPlugins={() => go({ kind: "plugins" })}
       onToggleCollapsed={() => setCollapsed((c) => !c)}
       windows={windows}
       {...(props.onOpenWindow !== undefined ? { onOpenWindow: props.onOpenWindow } : {})}
       {...(sessionMenu !== undefined ? { sessionMenu } : {})}
+      {...(refused !== undefined ? { refused, onRefusedSeen: () => setRefused(undefined) } : {})}
       archived={archived}
     />
     </>

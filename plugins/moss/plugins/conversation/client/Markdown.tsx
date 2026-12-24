@@ -6,11 +6,12 @@
 // as live interface (`openui/`), streamed as it comes. This file imports none of that, so a client that doesn't pass
 // `renderFence` (MOSS's window today) shows every block as the code it is.
 import { memo, useContext, useMemo, type ReactNode } from "react";
-import Markdown, { type Components, type Options } from "react-markdown";
+import Markdown, { defaultUrlTransform, type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CodeColours, coloured } from "@waifucave/moss-plugin-sdk/code-colours";
 import { Formula, replyMath } from "./math";
-import { Link } from "./Link";
+import { Link, opensFile } from "./Link";
+import { wholePath } from "./links";
 import { CopyButton } from "./parts";
 import { S } from "./strings";
 
@@ -60,6 +61,8 @@ export type FenceRenderer = (block: FenceBlock) => ReactNode | undefined;
 export interface MarkdownProps {
   text: string;
   onOpenLink?: (url: string) => void;
+  /** Opens a file or folder the text names by its path: a link to one, or code that is one whole path (a coding session's). */
+  onOpenFile?: (path: string) => void;
   onCopy?: (text: string) => void;
   /** The text is still arriving (its last fenced block may be open; a drawn block's controls wait for the whole reply). */
   streaming?: boolean;
@@ -68,6 +71,8 @@ export interface MarkdownProps {
   renderFence?: FenceRenderer;
   /** The host's own pass over the parsed reply (MOSS cuts a bot's reply into its bubbles). Keep it stable. */
   rehypePlugins?: Options["rehypePlugins"];
+  /** Code without its bar: nothing to press. */
+  bare?: boolean;
   /** A press inside a block `renderFence` drew: the person's next message, as plain text. Only a real press calls it. */
   onAction?: (text: string) => void;
 }
@@ -83,14 +88,14 @@ function closedAt(text: string, node: { position?: { start?: { offset?: number }
   return CLOSING_FENCE.test(text.slice(start, end).trimEnd());
 }
 
-function components(text: string, { onOpenLink, onCopy, streaming, renderFence, onAction }: Omit<MarkdownProps, "text">): Components {
+function components(text: string, { onOpenLink, onOpenFile, onCopy, streaming, renderFence, onAction, bare }: Omit<MarkdownProps, "text">): Components {
   return {
     span: ({ node, children }) => {
       const source = node?.properties["data-formula"];
       return typeof source === "string" ? <Formula source={source} /> : <span>{children}</span>;
     },
     a: ({ href, children }) => (
-      <Link className="cl-conv-md__link" href={href} onOpenLink={onOpenLink}>
+      <Link className="cl-conv-md__link" href={href} onOpenLink={onOpenLink} onOpenFile={onOpenFile}>
         {children}
       </Link>
     ),
@@ -104,10 +109,10 @@ function components(text: string, { onOpenLink, onCopy, streaming, renderFence, 
       const language = languageOf(code);
       const plain = (
         <div className="cl-conv-code" data-language={language}>
-          <div className="cl-conv-code__bar">
+          {bare !== true && <div className="cl-conv-code__bar">
             <span className="cl-conv-code__lang"><bdi>{language ?? ""}</bdi></span>
             <CopyButton text={hastText(code).replace(/\n$/, "")} label={S.copyCode} onCopy={onCopy} />
-          </div>
+          </div>}
           <pre className="cl-conv-code__pre">{language !== undefined && streaming !== true ? <Coloured code={hastText(code)} language={language}>{children as ReactNode}</Coloured> : (children as ReactNode)}</pre>
         </div>
       );
@@ -119,6 +124,13 @@ function components(text: string, { onOpenLink, onCopy, streaming, renderFence, 
       const drawn = renderFence({ language, code: body, closed, streaming: streaming === true, ...(onAction ? { onAction } : {}), ...(onOpenLink ? { onOpenLink } : {}), fallback: plain });
       return drawn === undefined ? plain : <>{drawn}</>;
     },
+    ...(onOpenFile === undefined ? {} : {
+      code: ({ node, className, children }) => {
+        // (A block's code ends with its last line's break; code in a line has none.)
+        const path = className === undefined ? wholePath(hastText(node as HastNode | undefined)) : undefined;
+        return path === undefined ? <code className={className}>{children}</code> : <code className="cl-conv-md__path" {...opensFile(path, onOpenFile)}>{children}</code>;
+      },
+    }),
     table: ({ children }) => (
       <div className="cl-conv-md__table">
         <table>{children}</table>
@@ -134,9 +146,12 @@ function Coloured({ code, language, children }: { code: string; language: string
   return drawn === undefined ? <>{children}</> : <code>{drawn}</code>;
 }
 
+/** A link's address as it is written (`Link` says what each may open); a picture's by the renderer's own rule. */
+const linksAsWritten = (url: string, key: string): string => (key === "href" ? url : defaultUrlTransform(url));
+
 function MarkdownTextImpl({ text, rehypePlugins, ...rest }: MarkdownProps) {
   return (
-    <Markdown remarkPlugins={[remarkGfm, replyMath]} rehypePlugins={rehypePlugins} components={components(text, rest)}>
+    <Markdown remarkPlugins={[remarkGfm, replyMath]} rehypePlugins={rehypePlugins} components={components(text, rest)} {...(rest.onOpenFile === undefined ? {} : { urlTransform: linksAsWritten })}>
       {text}
     </Markdown>
   );

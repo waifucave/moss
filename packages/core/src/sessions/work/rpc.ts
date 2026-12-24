@@ -23,6 +23,7 @@ import { couldCreatePr, createPr } from "./create-pr";
 import { switchBranch } from "./branches";
 import { AwayWork, keptOf } from "./away";
 import { WorkFeed, type WorkHost } from "./feed";
+import { OlderPlace } from "../../agents/older-place";
 import { GuestSessions, type KeptSession } from "./guests";
 import type { GhRunner } from "./github";
 import { PullRequests } from "./pulls";
@@ -109,6 +110,9 @@ export interface SessionWorkDeps {
 interface For { phone?: { device?: string; client: "ios" | "android" }; /** The person's other computer it came from. */ device?: string }
 
 const PULL_WORDS = "Pull requests aren't available here.";
+/** What changes something in the folder or opens something here. */
+const CHANGES: ReadonlySet<SessionWorkCall> = new Set(["session.switchBranch", "session.createPr", "session.goBack", "session.openPage"]);
+const readOnly = (self: string | undefined): ContractError => new ContractError("refused", `${self ?? "This environment"} is set to read only, so nothing is changed there from another environment.`);
 const RUNS = new Set(["starting", "prompting", "cancelling"]);
 
 /** The running ones first, as they began; then the ended, the latest first. */
@@ -124,6 +128,10 @@ const NOT_A_CALL = "not a call about a session's folder";
 /** That computer's MOSS doesn't answer this: it has no such door, its door doesn't know this call yet, or it looks for a session of its own and has none. */
 const olderThere = (err: unknown): boolean =>
   servesNo(err, DEVICES_METHODS.linkSessionWork.name) || (err instanceof ContractError && ((err.code === "not_found" && err.message.startsWith(NO_SESSION)) || (err.code === "invalid" && err.message === NOT_A_CALL)));
+
+/** An answer that goes over a link. */
+const capped = (call: SessionWorkCall, out: unknown): unknown =>
+  call === "session.diff" ? phoneDiff(out as SessionDiff, "Some changes are too large to show from another environment.", 8 * 1024 * 1024) : out;
 
 export interface SessionWorkService {
   handlers: Record<string, MethodHandler>;
@@ -178,15 +186,19 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     if (host === undefined || steps === undefined) return [];
     const cleared = host.tasksClearedAt(v.id);
     const servers = await host.tasks.servers(v.id);
-    const out: SessionTask[] = host.tasks.list(v.id).map((t) => ({
+    // An agent in the background is the row its call made, with what stops it.
+    const agents = new Map(host.tasks.list(v.id).flatMap((t) => (t.call === undefined ? [] : [[t.call.slice(0, 128), t] as const])));
+    const rows = new Set((v.subagents ?? []).map((s) => s.id));
+    const out: SessionTask[] = host.tasks.list(v.id).filter((t) => t.call === undefined || !rows.has(t.call.slice(0, 128))).map((t) => ({
       id: t.id.slice(0, 128), kind: t.kind, title: t.title.split("\n")[0]!.slice(0, 300) || "Background command", failed: 0, canStop: t.endedAt === undefined && t.stop !== undefined,
       state: t.endedAt === undefined ? "running" as const : t.failed === true ? "failed" as const : "done" as const,
-      startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), ...(t.kind === "command" ? { output: true } : {}),
+      startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), ...(t.connector === true ? { connector: true as const } : t.kind === "command" ? { output: true } : {}),
+      ...noteOf(t),
       ...(t.endedAt === undefined && servers.has(t.id) ? { server: { url: servers.get(t.id)!, computer: v.computer, ...(t.inside === true ? { inside: true } : {}) } } : {}),
     }));
     for (const s of v.subagents ?? []) {
       const of = await steps.of(v.id, s.id);
-      out.push({ id: s.id, kind: "agent", title: s.name || "Agent", state: s.state, startedAt: s.startedAt, ...(s.endedAt === undefined ? {} : { endedAt: s.endedAt }), failed: of.failed, canStop: false, ...(of.count > 0 ? { steps: true } : {}) });
+      out.push({ id: s.id, kind: "agent", title: s.name || "Agent", state: s.state, startedAt: s.startedAt, ...(s.endedAt === undefined ? {} : { endedAt: s.endedAt }), failed: of.failed, canStop: s.state === "running" && agents.get(s.id)?.endedAt === undefined && agents.get(s.id)?.stop !== undefined, ...(of.count > 0 ? { steps: true } : {}) });
     }
     for (const c of started(v.id)) {
       const ended = c.status === "failed" || c.failure !== undefined ? "failed" as const : "done" as const;
@@ -201,6 +213,12 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     return inOrder(out.filter((t) => t.state === "running" || (t.endedAt ?? 0) > cleared));
   }
 
+  /** What a running task says of itself. */
+  function noteOf(t: { endedAt?: number; note?: () => string | undefined }): { note?: string } {
+    const note = t.endedAt === undefined ? t.note?.() : undefined;
+    return note === undefined || note === "" ? {} : { note: note.slice(0, 300) };
+  }
+
   /** Stops one task of `v`'s; false when there is none such to stop. */
   async function stopOne(v: SessionView, task: string): Promise<boolean> {
     const host = deps.host!;
@@ -208,7 +226,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       await host.stop(task, "stopped by the user");
       return true;
     }
-    return host.tasks.stop(v.id, task);
+    return host.tasks.stop(v.id, host.tasks.list(v.id).find((t) => t.call?.slice(0, 128) === task && t.endedAt === undefined)?.id ?? task);
   }
 
   type Params = { id: string; [key: string]: unknown };
@@ -242,7 +260,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       const { repo, counts } = state;
       const prs = deps.feed!.prsOf(deps.view(v.id) ?? v, repo);
       // One that is open already is the branch's: another can't be made beside it.
-      const canCreatePr = deps.pulls !== undefined && !prs.some((p) => p.state === "open" || p.state === "draft") && await couldCreatePr(at.path, repo) && await deps.pulls.signedIn();
+      const canCreatePr = deps.pulls !== undefined && !prs.some((p) => p.linked !== true && (p.state === "open" || p.state === "draft")) && await couldCreatePr(at.path, repo) && await deps.pulls.signedIn();
       return {
         label: (repo.branch ?? "HEAD").slice(0, 256), base: counts.base, repository: repositoryName(repo),
         added: counts.added, removed: counts.removed, files: counts.files, uncommitted: counts.uncommitted, prs, canCreatePr,
@@ -336,7 +354,9 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       }
     },
     async "session.stopTask"(v, p: { task?: string }) {
-      if (deps.host === undefined || !codes(v)) throw new ContractError("refused", "There is nothing to stop.");
+      // A bot's commands are its own to stop; what a connector does for it is the person's to stop too.
+      const connector = p.task !== undefined && deps.host?.tasks.ofConnector(v.id, p.task) === true;
+      if (deps.host === undefined || (!codes(v) && !connector)) throw new ContractError("refused", "There is nothing to stop.");
       if (p.task !== undefined) {
         if (!await stopOne(v, p.task)) throw new ContractError("refused", "That task has ended, or can't be stopped on its own.");
         return { stopped: 1 };
@@ -385,7 +405,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       case "session.turnChanges": return here[call](v, p as never, who);
       case "session.stopTask": {
         const task = p["task"] as string | undefined;
-        if (task !== undefined) return started(v.id).some((c) => c.id === task) ? here[call](v, p as never, who) : ask();
+        if (task !== undefined) return started(v.id).some((c) => c.id === task) || deps.host?.tasks.ofConnector(v.id, task) === true ? here[call](v, p as never, who) : ask();
         const own = await here[call](v, p as never, who) as { stopped: number };
         return { stopped: own.stopped + (await ask() as { stopped: number }).stopped };
       }
@@ -407,6 +427,11 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       return unreachable(call, "It", undefined);
     }
     const v = viewOf(p.id);
+    // Carried here from another of the person's environments: answered here, as that one's own reads were always answered.
+    if (ctx.from !== undefined) {
+      const { device, phone } = ctx.from;
+      return capped(call, await here[call](v, p as never, phone === true ? { phone: { client: caller.kind === "user" && caller.client === "android" ? "android" : "ios", device: (caller.kind === "user" ? caller.device : undefined) ?? device }, device } : { device }));
+    }
     const who: For = caller.kind === "user" && (caller.client === "ios" || caller.client === "android") ? { phone: { client: caller.client, ...(caller.device === undefined ? {} : { device: caller.device }) } } : {};
     const self = deps.self?.();
     // A person's read of a session on another computer goes there; anything that came over the link already is answered here.
@@ -433,8 +458,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     async serve(id, call, params, who) {
       const parsed = specs[call].params.safeParse({ ...(params as Record<string, unknown>), id });
       if (!parsed.success) throw new ContractError("invalid", `${call}: bad params`);
-      const out = await here[call](viewOf(id), parsed.data as never, who);
-      return call === "session.diff" ? phoneDiff(out as SessionDiff, "Some changes are too large to show from another environment.", 8 * 1024 * 1024) : out;
+      return capped(call, await here[call](viewOf(id), parsed.data as never, who));
     },
   };
 }
@@ -496,7 +520,7 @@ export function mountSessionWork(o: {
     }
     if (v === undefined || (v.kind !== "coding" && v.kind !== "agent")) throw new ContractError("not_found", `${NO_SESSION} ${id} here`);
     if (!same(v.computer, o.self())) throw new ContractError("refused", `${id} runs on ${v.computer}, not ${o.self()}`);
-    if ((call === "session.switchBranch" || call === "session.createPr" || call === "session.goBack" || call === "session.openPage") && o.level() === "read-only") throw new ContractError("refused", `${o.self()} is set to read only, so nothing is changed there from another environment.`);
+    if (CHANGES.has(call) && o.level() === "read-only") throw readOnly(o.self());
     const result = await o.service.serve(id, call, params, phone === true ? { phone: { client: "ios", device: from }, device: from } : { device: from });
     const keeper = o.guests?.sessions.keeper(id);
     return { result, ...(keeper === undefined ? {} : { branches: [...keeper.branches] }) };
@@ -586,6 +610,9 @@ export function wireSessionWork(o: {
   github?: GhRunner;
   seen?: SeenChanges;
   more?: Partial<SessionWorkDeps>;
+  /** Asks the environment that keeps a session (`KeptThere.act`), the one way there: `link.session.work` is for one whose MOSS is older, and for an agent
+   *  that runs there for a session kept here. */
+  act?(computer: string, call: SessionWorkCall, params: Record<string, unknown>, phone: boolean): Promise<unknown>;
   link?: Pick<Parameters<typeof mountSessionWork>[0], "transport" | "registry" | "level" | "isStale" | "gatherMs"> & { checkRoot(root: string): Promise<void> };
   /** Tests shorten the waits. */
   waits?: { firstLookMs?: number; gapMs?: number; settleMs?: number };
@@ -602,8 +629,12 @@ export function wireSessionWork(o: {
     },
   });
   const kept = (v: SessionView): KeptSession | undefined =>
-    v.computer.toLowerCase() === o.self().toLowerCase() || o.host.runsElsewhere(v.id) ? undefined : keptOf(v, o.host.workBranches(v.id));
-  const elsewhere = o.link === undefined ? undefined : askComputer({ transport: o.link.transport, registry: o.link.registry, self: o.self, branches: (id, b) => o.host.setWorkBranches(id, b) });
+    v.computer.toLowerCase() === o.self().toLowerCase() || o.host.runsElsewhere(v.id) ? undefined : keptOf(v, o.host.workBranches(v.id), o.host.linkedPrs(v.id));
+  const older = o.link === undefined ? undefined : askComputer({ transport: o.link.transport, registry: o.link.registry, self: o.self, branches: (id, b) => o.host.setWorkBranches(id, b) });
+  const elsewhere: typeof older = older === undefined ? undefined : async (computer, id, call, params, phone, k) => {
+    if (k !== undefined || o.act === undefined) return older(computer, id, call, params, phone, k);
+    try { return await o.act(computer, call, { ...params, id }, phone); } catch (err) { if (err instanceof OlderPlace) return older(computer, id, call, params, phone); throw err; }
+  };
   const deps: SessionWorkDeps = {
     ...o.more, view: (id) => o.host.get(id) ?? guests.view(id), localFolder: o.localFolder, self: o.self, feed, host: o.host, kept,
     ...(o.seen === undefined ? {} : { seen: o.seen }), ...(o.github === undefined ? {} : { pulls, gh: o.github }), ...(elsewhere === undefined ? {} : { elsewhere }),
