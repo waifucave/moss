@@ -31,14 +31,14 @@ struct SessionBlocks: View {
     var body: some View { BlockColumn { ForEach(sessions, id: \.id) { SessionBlock(session: $0, open: open) } } }
 }
 
-/// Blocks one under the other, of one width on every device, the Mac's too; less only where the page has no room for it.
+/// Blocks one under the other, of one width: the Mac's in a wide window, on an iPhone as wide as a bubble of plain words gets.
 struct BlockColumn<Content: View>: View {
-    private static var width: CGFloat { 340 }
+    private var width: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? 280 : 340 }
     @ViewBuilder let content: Content
     @Environment(\.pageBounds) private var bounds
     var body: some View {
         VStack(spacing: ChatRhythm.sameSpeaker) { content }
-            .frame(width: bounds.isEmpty ? Self.width : min(Self.width, bounds.width - 2 * ComposerMetrics.chatSide))
+            .frame(width: bounds.isEmpty ? width : min(width, bounds.width - 2 * ComposerMetrics.chatSide))
     }
 }
 
