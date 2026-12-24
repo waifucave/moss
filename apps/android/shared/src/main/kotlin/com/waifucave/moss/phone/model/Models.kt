@@ -388,6 +388,8 @@ data class CardSay(
     val always: String? = null,
     /** The fields those sentences already say in full: kept behind "Show everything". */
     val said: Set<String> = emptySet(),
+    /** Who asks and what for, in one sentence; null from an older engine. */
+    val line: String? = null,
 )
 
 /**

@@ -6,7 +6,7 @@
     "id": "card_engine0000",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_8Pk2WTQLvz7K",
+    "session": "agent_9A2XY8n0Piza",
     "bot": "alpha",
     "ownedBy": [
      "alpha"
@@ -54,7 +54,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-PPvo5L/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-fjWSV3/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -166,7 +166,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-PPvo5L/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-fjWSV3/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -204,7 +204,7 @@
     "id": "card_engine0001",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_0xwWdZK4ouTI",
+    "session": "agent_ubJbkQF3RVJ5",
     "origin": "user",
     "issuedAt": 1000,
     "expiresAt": null,
@@ -429,7 +429,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.answerKey.rotate",
-     "params": "bbb79e9079e69056a96369f4d187b7be4d5cf4221e2fde1df44a51275692e46c"
+     "params": "70c0046d79dba3fd880be2d90c4f1c0c55ef5cdb8c9f74e0f1700aa1ed18dd73"
     },
     "fields": {
      "title": {
@@ -445,11 +445,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "34b9 e697 615e 57bf c836 30ba db89 3a92"
+        "value": "0d76 6711 3310 b12b 0f04 4c23 1f34 afe8"
        },
        {
         "label": "New key",
-        "value": "4b7e 36e7 ffdf 86fd f2b7 60c0 6561 8bd7"
+        "value": "6a5e 1508 d02e df57 20e3 88e5 0d9a f737"
        },
        {
         "label": "Kept in",
@@ -497,11 +497,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "34b9 e697 615e 57bf c836 30ba db89 3a92"
+        "value": "0d76 6711 3310 b12b 0f04 4c23 1f34 afe8"
        },
        {
         "label": "New key",
-        "value": "4b7e 36e7 ffdf 86fd f2b7 60c0 6561 8bd7"
+        "value": "6a5e 1508 d02e df57 20e3 88e5 0d9a f737"
        },
        {
         "label": "Kept in",
@@ -877,7 +877,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-SmAXfg"
+        "value": "/tmp/run/lane-c-escape-dKB6vl"
        }
       ]
      },
@@ -1005,7 +1005,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-SmAXfg"
+        "value": "/tmp/run/lane-c-escape-dKB6vl"
        }
       ]
      }
@@ -3152,7 +3152,7 @@
      },
      "paths": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-D1cRNy/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-Sj6zVE/x/y.txt"
      },
      "computer": {
       "type": "code",
@@ -3160,7 +3160,7 @@
      },
      "reason": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-D1cRNy/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-Sj6zVE/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     "options": [
@@ -3172,7 +3172,7 @@
      {
       "id": "folder",
       "kind": "approve",
-      "label": "Any file in …/accept-edits-elsewhere-D1cRNy/x"
+      "label": "Any file in …/accept-edits-elsewhere-Sj6zVE/x"
      },
      {
       "id": "deny",
@@ -3232,7 +3232,7 @@
      "label": "Why",
      "value": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-D1cRNy/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-Sj6zVE/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     {
@@ -3240,7 +3240,7 @@
      "label": "Files",
      "value": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-D1cRNy/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-Sj6zVE/x/y.txt"
      }
     }
    ]
@@ -4110,7 +4110,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-hq9b0z/scratch/alpha"
+        "value": "/tmp/run/moss-d-qGkNch/scratch/alpha"
        }
       ]
      },
@@ -4230,7 +4230,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-hq9b0z/scratch/alpha"
+        "value": "/tmp/run/moss-d-qGkNch/scratch/alpha"
        }
       ]
      }
@@ -5968,7 +5968,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-qL6UEe/luna"
+        "value": "/tmp/run/moss-b2-dev-Mhw3gV/luna"
        }
       ]
      },
@@ -6026,7 +6026,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-qL6UEe/luna"
+        "value": "/tmp/run/moss-b2-dev-Mhw3gV/luna"
        }
       ]
      }
@@ -6061,7 +6061,7 @@
      "detail": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-qh9tij/luna",
+       "/tmp/run/moss-b2-dev-y6aB5n/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -6110,7 +6110,7 @@
      "value": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-qh9tij/luna",
+       "/tmp/run/moss-b2-dev-y6aB5n/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -6576,7 +6576,7 @@
        },
        {
         "label": "Key",
-        "value": "ample agent opal copy",
+        "value": "stomp stole agile ashes",
         "name": true
        }
       ]
@@ -6642,7 +6642,7 @@
        },
        {
         "label": "Key",
-        "value": "ample agent opal copy",
+        "value": "stomp stole agile ashes",
         "name": true
        }
       ]
@@ -7285,9 +7285,9 @@
       "type": "text",
       "text": "macOS asks next. Choose Allow Full Access."
      },
-     "what": {
+     "detail": {
       "type": "text",
-      "text": "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS names MOSS Connect when it asks: a part of MOSS, for this alone."
+      "text": "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS names MOSS Connect when it asks: a part of MOSS, for this alone. This is on Beta."
      },
      "computer": {
       "type": "text",
@@ -7311,7 +7311,7 @@
      "labels": {
       "title": "Request",
       "reason": "Next",
-      "what": "What it does",
+      "detail": "What it does",
       "computer": "Environment"
      },
      "said": [
@@ -7337,14 +7337,6 @@
      }
     },
     {
-     "name": "what",
-     "label": "What it does",
-     "value": {
-      "type": "text",
-      "text": "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS names MOSS Connect when it asks: a part of MOSS, for this alone."
-     }
-    },
-    {
      "name": "computer",
      "label": "Environment",
      "value": {
@@ -7358,6 +7350,14 @@
      "value": {
       "type": "text",
       "text": "macOS asks next. Choose Allow Full Access."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "What it does",
+     "value": {
+      "type": "text",
+      "text": "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS names MOSS Connect when it asks: a part of MOSS, for this alone. This is on Beta."
      }
     }
    ]
@@ -7818,19 +7818,9 @@
       "type": "text",
       "text": "You sign in at Linear next."
      },
-     "what": {
+     "detail": {
       "type": "text",
       "text": "Finds, writes and updates your Linear issues, projects and comments."
-     },
-     "detail": {
-      "type": "rows",
-      "rows": [
-       {
-        "label": "Wanted by",
-        "value": "The session Fix the login",
-        "name": true
-       }
-      ]
      }
     },
     "options": [
@@ -7850,8 +7840,7 @@
      "labels": {
       "title": "Request",
       "reason": "Next",
-      "what": "What it does",
-      "detail": "Details"
+      "detail": "What it does"
      },
      "said": [
       "title"
@@ -7875,14 +7864,6 @@
      }
     },
     {
-     "name": "what",
-     "label": "What it does",
-     "value": {
-      "type": "text",
-      "text": "Finds, writes and updates your Linear issues, projects and comments."
-     }
-    },
-    {
      "name": "reason",
      "label": "Next",
      "value": {
@@ -7892,16 +7873,10 @@
     },
     {
      "name": "detail",
-     "label": "Details",
+     "label": "What it does",
      "value": {
-      "type": "rows",
-      "rows": [
-       {
-        "label": "Wanted by",
-        "value": "The session Fix the login",
-        "name": true
-       }
-      ]
+      "type": "text",
+      "text": "Finds, writes and updates your Linear issues, projects and comments."
      }
     }
    ]
@@ -7910,88 +7885,6 @@
    "site": "registry/ok-cards.ts",
    "card": {
     "id": "card_engine0066",
-    "kind": "plugin-ok",
-    "computer": null,
-    "origin": "user",
-    "issuedAt": 1000,
-    "expiresAt": null,
-    "access": "app",
-    "accessRow": "connector:linear",
-    "fields": {
-     "title": {
-      "type": "text",
-      "text": "Connect Linear?"
-     },
-     "reason": {
-      "type": "text",
-      "text": "You sign in at Linear next."
-     },
-     "what": {
-      "type": "text",
-      "text": "Finds, writes and updates your Linear issues, projects and comments."
-     }
-    },
-    "options": [
-     {
-      "id": "approve",
-      "kind": "approve",
-      "label": "Connect"
-     },
-     {
-      "id": "deny",
-      "kind": "deny",
-      "label": "Not now"
-     }
-    ],
-    "say": {
-     "ask": "Connect Linear?",
-     "labels": {
-      "title": "Request",
-      "reason": "Next",
-      "what": "What it does"
-     },
-     "said": [
-      "title"
-     ],
-     "title": "Connect Linear?",
-     "line": "This will connect Linear, so all your bots and sessions can use it.",
-     "acts": [
-      "reason"
-     ]
-    },
-    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
-   },
-   "drawn": [
-    {
-     "name": "title",
-     "label": "Request",
-     "value": {
-      "type": "text",
-      "text": "Connect Linear?"
-     }
-    },
-    {
-     "name": "what",
-     "label": "What it does",
-     "value": {
-      "type": "text",
-      "text": "Finds, writes and updates your Linear issues, projects and comments."
-     }
-    },
-    {
-     "name": "reason",
-     "label": "Next",
-     "value": {
-      "type": "text",
-      "text": "You sign in at Linear next."
-     }
-    }
-   ]
-  },
-  {
-   "site": "registry/ok-cards.ts",
-   "card": {
-    "id": "card_engine0067",
     "kind": "plugin-ok",
     "computer": null,
     "pluginId": "pack",
@@ -8088,7 +7981,7 @@
   {
    "site": "routines/engine.ts",
    "card": {
-    "id": "card_engine0068",
+    "id": "card_engine0067",
     "kind": "change",
     "computer": "Beta",
     "bot": "cook",
@@ -8211,7 +8104,7 @@
   {
    "site": "runtime-sdk/plugin-auth.ts",
    "card": {
-    "id": "card_engine0069",
+    "id": "card_engine0068",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -8306,7 +8199,7 @@
   {
    "site": "runtime-sdk/turn-loop/connector-tasks.ts",
    "card": {
-    "id": "card_engine0070",
+    "id": "card_engine0069",
     "kind": "elicitation",
     "computer": null,
     "session": "s_cook",
@@ -8424,7 +8317,7 @@
   {
    "site": "settings-list/bot-tools.ts",
    "card": {
-    "id": "card_engine0071",
+    "id": "card_engine0070",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -8562,7 +8455,7 @@
   {
    "site": "settings-list/bot-tools.ts",
    "card": {
-    "id": "card_engine0072",
+    "id": "card_engine0071",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -8657,7 +8550,7 @@
   {
    "site": "settings-list/secrets-tool.ts",
    "card": {
-    "id": "card_engine0073",
+    "id": "card_engine0072",
     "kind": "tool",
     "computer": "Beta",
     "session": "s_cook",
@@ -8752,7 +8645,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0074",
+    "id": "card_engine0073",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -8762,7 +8655,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.lost",
-     "params": "86c54b0b3a8dc8846dac7be078d256b4fcc17fe9db5d8f8a4f1b9d8f6b22b822"
+     "params": "caa1fca897cbc90d06be010acc60d4040ef9e4f5d18517c14fbb8c480b683b44"
     },
     "fields": {
      "title": {
@@ -8783,7 +8676,7 @@
        },
        {
         "label": "New key",
-        "value": "angel proof juror dude"
+        "value": "year ouch brook dusk"
        }
       ]
      }
@@ -8832,7 +8725,7 @@
        },
        {
         "label": "New key",
-        "value": "angel proof juror dude"
+        "value": "year ouch brook dusk"
        }
       ]
      }
@@ -8842,7 +8735,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0075",
+    "id": "card_engine0074",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -8868,7 +8761,7 @@
        },
        {
         "label": "New key",
-        "value": "cache heap pond early"
+        "value": "spoil debt steep femur"
        }
       ]
      }
@@ -8929,7 +8822,7 @@
        },
        {
         "label": "New key",
-        "value": "cache heap pond early"
+        "value": "spoil debt steep femur"
        }
       ]
      }
@@ -8939,7 +8832,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0076",
+    "id": "card_engine0075",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -8949,7 +8842,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.rotate",
-     "params": "cfb30395861a17200917b2a321931625d0615585b66b2c5b18f6bc86af1bce7e"
+     "params": "0c118fdc13bd5069f1eea659681325f96d7ccaf25c8304caf558cc6ddafeb0aa"
     },
     "fields": {
      "title": {
@@ -8965,11 +8858,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "c53f a7b3 38c0 ae30 14c7 c575 659f e958"
+        "value": "614f aaf3 72ac b45f ab46 9f5e d423 93ac"
        },
        {
         "label": "New key",
-        "value": "f520 0576 7c30 63d0 08f5 6519 cf32 f65c"
+        "value": "2df2 a011 7786 9e7e 4e8e e215 bb07 bdbf"
        },
        {
         "label": "Kept in",
@@ -9017,11 +8910,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "c53f a7b3 38c0 ae30 14c7 c575 659f e958"
+        "value": "614f aaf3 72ac b45f ab46 9f5e d423 93ac"
        },
        {
         "label": "New key",
-        "value": "f520 0576 7c30 63d0 08f5 6519 cf32 f65c"
+        "value": "2df2 a011 7786 9e7e 4e8e e215 bb07 bdbf"
        },
        {
         "label": "Kept in",

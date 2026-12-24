@@ -35,8 +35,7 @@ test("a connector of MOSS's own list an agent proposed: the small card, who want
   expect(fields).toEqual({
     title: { type: "text", text: "Connect Linear?" },
     reason: { type: "text", text: "You sign in at Linear next." },
-    what: { type: "text", text: "Finds, writes and updates your Linear issues, projects and comments." },
-    detail: { type: "rows", rows: [{ label: "Wanted by", value: "The session Fix the login", name: true }] },
+    detail: { type: "text", text: "Finds, writes and updates your Linear issues, projects and comments." },
   });
   // It is an address, no plugin with files: the card names none, so the apps show no inner name and offer no Review.
   expect(named).toBeUndefined();

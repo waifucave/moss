@@ -9,7 +9,7 @@ import type { CardWords } from "../approvals/card-words";
 import type { OkWords } from "./ok-words";
 import { verbs } from "../approvals/verbs";
 import type { MossApprovalRequest } from "../approvals/broker";
-import { WANTED_BY, wishNow, type Wish } from "../approvals/wanted-by";
+import { wishNow, type Wish } from "../approvals/wanted-by";
 import { describedAct, nameInLine } from "../approvals/title-name";
 
 /** The longest line a card's list holds (the protocol's sealed list item) and the most lines. */
@@ -51,18 +51,17 @@ export function cardLines(lines: readonly string[], max = CARD_LINE_MAX, most = 
 export function connectCard(o: { row: string; name: string; does: string; before: string; more: string }, wish: Wish | undefined, computer?: string): MossApprovalRequest {
   // The bot is named by the name the person gave it; anybody else is named here.
   const named = wish?.bot !== undefined, why = describedAct(wish?.why);
-  const rows = wish === undefined ? [] : [...(named ? [] : [{ label: WANTED_BY, value: wish.by, name: true as const }]), ...(wish.why === undefined || why !== undefined ? [] : [{ label: "What for", value: wish.why, name: true as const }])];
   return {
     kind: "plugin-ok", origin: "user", computers: computer === undefined ? [] : [computer], effect: "other", options: verbs("Connect", "Not now"),
     ...(wish?.session === undefined ? {} : { session: wish.session }), ...(wish?.bot === undefined ? {} : { bot: wish.bot }),
     access: { kind: "app", row: o.row, name: o.name, title: `Connect ${o.name}?` },
     words: {
-      title: `Connect ${o.name}?`, does: o.does, acts: ["reason"], labels: { reason: "Next", what: "What it does" },
+      title: `Connect ${o.name}?`, does: o.does, acts: ["reason"], labels: { reason: "Next", detail: "What it does" },
       ...(wish === undefined || named ? {} : { by: wish.by }), ...(why === undefined ? {} : { described: { text: wish!.why } }),
     },
     fields: {
-      title: { type: "text", text: `Connect ${o.name}?` }, reason: { type: "text", text: o.before }, what: { type: "text", text: o.more },
-      ...(computer === undefined ? {} : { computer: { type: "text" as const, text: computer } }), ...(rows.length === 0 ? {} : { detail: { type: "rows" as const, rows } }),
+      title: { type: "text", text: `Connect ${o.name}?` }, reason: { type: "text", text: o.before }, detail: { type: "text", text: `${o.more}${computer === undefined ? "" : ` This is on ${computer}.`}` },
+      ...(computer === undefined ? {} : { computer: { type: "text" as const, text: computer } })
     },
   };
 }

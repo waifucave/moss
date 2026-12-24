@@ -60,12 +60,12 @@ describe("connecting one of the person's own apps", () => {
       const c = partCard(p.plugin, "Studio", undefined);
       expect([c.access?.title, c.access?.row, c.options?.map((o) => o.label)]).toEqual([`Connect ${p.name}?`, `connector:${p.id}`, ["Connect", "Not now"]]);
       expect([c.words?.title, c.words?.does?.startsWith("let your bots "), c.words?.acts]).toEqual([`Connect ${p.name}?`, true, ["reason"]]);
-      expect([text(c.fields.reason)!.length < 60, text(c.fields.what)!.startsWith(p.about), text(c.fields.what)!.includes("MOSS Connect"), text(c.fields.computer)]).toEqual([true, true, true, "Studio"]);
+      expect([text(c.fields.reason)!.length < 60, text(c.fields.detail)!.startsWith(p.about), text(c.fields.detail)!.includes("MOSS Connect"), text(c.fields.detail)!.endsWith("This is on Studio.")]).toEqual([true, true, true, true]);
     }
     const c = partCard("moss/mac-calendar", "Studio", { by: "The bot Luna", why: "To find an evening when you are free.", session: "s_1", bot: "luna" });
-    expect([c.session, c.bot, text(c.fields.reason), c.words?.described, c.words?.by, c.fields.detail]).toEqual(["s_1", "luna", "macOS asks next. Choose Allow Full Access.", { text: "To find an evening when you are free." }, undefined, undefined]);
-    // Words that make no sentence after "Luna wants to" stand in the details.
-    expect(partCard("moss/mac-calendar", "Studio", { by: "The bot Luna", why: "Your calendar. I need it.", bot: "luna" }).fields.detail).toEqual({ type: "rows", rows: [{ label: "What for", value: "Your calendar. I need it.", name: true }] });
+    expect([c.session, c.bot, text(c.fields.reason), c.words?.described, c.words?.by]).toEqual(["s_1", "luna", "macOS asks next. Choose Allow Full Access.", { text: "To find an evening when you are free." }, undefined]);
+    // Words that make no sentence after "Luna wants to" aren't the card's.
+    expect(partCard("moss/mac-calendar", "Studio", { by: "The bot Luna", why: "Your calendar. I need it.", bot: "luna" }).words?.described).toBeUndefined();
     // Full Disk Access reaches further than the messages, and the card says so before the press.
     expect(text(partCard("moss/mac-message-history", "Studio", undefined).fields.reason)).toBe("This switch lets MOSS Connect read your whole disk.");
   });
