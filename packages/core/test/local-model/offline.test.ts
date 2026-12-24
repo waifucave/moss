@@ -91,6 +91,7 @@ describe("no internet: ask", () => {
     const c = computer();
     await c.say("luna", "one");
     await until(() => c.open().length === 1, "a card");
+    await flush(); // the turn that asked has ended
     c.open()[0]!.answer(false);
     await c.say("luna", "two");
     await c.say("wren", "three");

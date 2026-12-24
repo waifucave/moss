@@ -72,6 +72,7 @@ describe("waiting", () => {
     expect(host.get("b_moss")!.waiting).toEqual({ tasks: 1, children: 0 });
     host.taskEnded("b_moss", "bash_1");
     expect(host.get("b_moss")!.waiting).toBeUndefined();
+    await flush();
     expect(views.filter((v) => v.id === "b_moss").at(-1)!.waiting).toBeUndefined();
     // A session it doesn't know, or a task never started, changes nothing.
     host.taskStarted("s_nobody", "x");
