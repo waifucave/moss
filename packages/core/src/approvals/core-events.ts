@@ -16,10 +16,9 @@ export const cardAudience = (card: { ownedBy?: readonly string[] }) => (pluginId
   capabilities.includes("approvals") && (capabilities.includes("approvals.all") || (card.ownedBy ?? []).includes(topPluginIdOf(pluginId)));
 
 /** Tells again of a card another environment raised, when that one can't be reached any more, or can again: the same card with its `away`. */
-export function cardReachEvents(shown: { watchReached(fn: (card: Card) => void): Unsubscribe }, send: (event: CoreEventInput, opts?: CoreEventOptions) => unknown, now: () => number): Unsubscribe {
+export function cardReachEvents(shown: { watchReached(fn: (card: Card) => void): Unsubscribe } & Pick<ApprovalBroker, "answerableBy">, send: (event: CoreEventInput, opts?: CoreEventOptions) => unknown, now: () => number): Unsubscribe {
   return shown.watchReached((card) => {
-    // (This computer's own apps alone, as the card itself.)
-    send({ type: "card_requested", ts: now(), card }, { exceptDevice: () => true });
+    send({ type: "card_requested", ts: now(), card }, { exceptDevice: (device) => !shown.answerableBy(card.id, device) });
     send({ type: "card_pending", ts: now(), card: cardMetaOf(card) }, { forPlugin: cardAudience(card) });
   });
 }
