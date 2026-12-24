@@ -66,11 +66,13 @@ describe("who is at work", () => {
     expect(w.names()).toEqual([]);
   });
 
-  test("OpenSky's process gone, nobody is at work", () => {
+  test("OpenSky's process gone, those it worked for are at work no longer; another process's end changes nothing", () => {
     const w = world();
     w.work.acted(act());
     w.work.acted(there());
-    w.work.gone();
+    w.work.gone([]);
+    expect(w.names()).toEqual(["Alpha uses Notes", "Beta uses Notes"]);
+    w.work.gone(["s_alpha", "s_beta"]);
     expect([w.work.list(), w.told.at(-1)]).toEqual([[], []]);
   });
 

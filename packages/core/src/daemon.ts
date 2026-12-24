@@ -5861,7 +5861,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const connection = connectionSaid(said);
           if (connection !== undefined) ownBrowser.heard(connection, ask);
         },
-        gone: (sessions) => { browserChoice.gone(sessions); ownBrowser.gone(); atWork.gone(); },
+        gone: (sessions) => { browserChoice.gone(sessions); ownBrowser.gone(); atWork.gone(sessions); },
         over: ({ as, session }) => atWork.callOver(as.kind === "peer" && accessLink?.with(as.device) === true ? peerSession(as.device, session) : session),
         answer: async (question, { as, session, icon }) => {
           const blocked = BlockedQuestion.safeParse(question);

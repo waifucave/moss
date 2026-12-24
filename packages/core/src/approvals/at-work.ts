@@ -71,12 +71,9 @@ export class AtWorkList {
     this.#tell();
   }
 
-  /** OpenSky's process is gone, and what it did for everyone with it. */
-  gone(): void {
-    if (this.#rows.size === 0) return;
-    for (const row of this.#rows.values()) clearTimeout(row.timer);
-    this.#rows.clear();
-    this.#tell();
+  /** The process that worked for these conversations (by their own ids) is gone. */
+  gone(ids: readonly string[]): void {
+    for (const [session, row] of [...this.#rows]) if (ids.includes(row.view.session)) this.ended(session);
   }
 
   /** The other environment the turn of this conversation runs on, by the conversation's own id: where its Stop goes. */
