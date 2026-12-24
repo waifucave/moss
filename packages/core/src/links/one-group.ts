@@ -109,6 +109,8 @@ export class OneGroup {
       }).then(() => this.#makePair(peer)).catch((e: unknown) => this.#log(`a computer linked: ${errText(e)}`));
     };
     this.#offs.push(t.watch((v) => {
+      // A phone is on or off here: the others hear when it was seen (once an hour: `#tell`).
+      if (o.registry.get(v.peer)?.kind === "phone") void this.#serial(async () => this.tellAll()).catch(() => undefined);
       if (!v.up) up.delete(v.peer);
       else if (!up.has(v.peer)) linked(v.peer, v.features ?? []);
     }));
@@ -192,11 +194,12 @@ export class OneGroup {
       }
       const ofAccount = this.#ofAccount();
       if (old === now || is === undefined || was.kind !== "phone" || is.kind !== "phone" || was.os !== is.os || was.app !== is.app || ofAccount.has(old) || ofAccount.has(now)) throw new ContractError("refused", "these two aren't one phone");
-      const others = phoneKeys(r, old).filter((id) => id !== old && id !== now);
-      if (others.length + 1 > MAX_SAME || s.ins.length + others.length > MAX_STATEMENTS || s.outs.length >= MAX_STATEMENTS || (s.same?.length ?? 0) >= MAX_STATEMENTS) throw new ContractError("refused", "too many");
-      // What is one phone with a key goes out with it, in the stays it was said in (`readGroup`): so the others are each given a new stay here.
-      const phones = [{ device: now, gen: r.stays.get(now)! }];
-      for (const id of others) {
+      const keys = phoneKeys(r, old).filter((id) => id !== old);
+      if (keys.length + 1 > MAX_SAME || s.ins.length + keys.length > MAX_STATEMENTS || s.outs.length >= MAX_STATEMENTS || (s.same?.length ?? 0) >= MAX_STATEMENTS) throw new ContractError("refused", "too many");
+      // What is one phone with a key goes out with it, in the stays it was said in (`readGroup`): so each of those is given a new stay here,
+      // the new key too where it was said to be one with the old one already.
+      const phones = keys.includes(now) ? [] : [{ device: now, gen: r.stays.get(now)! }];
+      for (const id of keys) {
         const { phoneParent, ...record } = r.members.get(id)!;
         const gen = freshStay(), after = r.from.get(id)!.after;
         s.ins.push(signIn(this.#o.key, s.stay, phoneParent === undefined || phoneParent === old ? record : { ...record, phoneParent }, gen, 0, after));
@@ -626,7 +629,7 @@ export class OneGroup {
     const s = this.#state();
     if (s.parted) return;
     const seen = this.#seenNow(s);
-    // (When one was seen is told again by the hour.)
+    // (When one was seen is news once an hour.)
     const digest = JSON.stringify([digestOf(s), Object.entries(s.where).map(([id, w]) => [id, w.n]), Object.entries(seen).map(([id, x]) => [id, x.since, Math.floor((x.at ?? 0) / 3_600_000)]).sort()]);
     if (this.#told.get(peer) === digest) return;
     this.#told.set(peer, digest);
