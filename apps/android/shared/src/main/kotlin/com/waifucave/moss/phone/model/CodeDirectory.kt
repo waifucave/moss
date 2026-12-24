@@ -64,7 +64,7 @@ fun canvasGraph(sessions: List<SessionRow>, bots: List<Bot>, directory: CodeDire
         val details = directory.details[row.id]
         // Layout only. A durable member has no session parent and can have children of its own.
         val projectLead = row.codingProject?.id?.takeIf { it != row.id && it in leads }
-        val parent = projectLead ?: when (details?.starter) {
+        val parent = projectLead ?: if (row.placed) row.under?.let(sessionKeys::get) else when (details?.starter) {
             "bot" -> details.parent?.let { botBlock(it) }
             "session" -> details.parent?.let(sessionKeys::get)
             null -> row.parent?.let(sessionKeys::get) ?: row.bot?.takeIf { row.kind == "agent" }?.let { botBlock(it) }
