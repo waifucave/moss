@@ -62,9 +62,12 @@ for (let g = 0; g < 900; g++) {
     }
     all.same.push(signSame(keys[stranger], 0, [{ device: keys[phone].id, gen: 0 }, { device: keys[0].id, gen: 0 }]));
   }
-  // More than there is room for, now and then: a stranger's many, or one member's many renames.
-  if (g % 300 === 0) {
-    for (let k = 0; k < 1100; k++) all.ins.push(signIn(keys[g % 600 === 0 ? stranger : 0], 0, record(1), g % 600 === 0 ? k : 0, g % 600 === 0 ? 0 : k + 4));
+  // More than there is room for, now and then: a stranger's many, one member's many renames, or what a removed one signed of made-up stays.
+  if (g % 150 === 0) {
+    const kind = (g / 150) % 3;
+    const signer = kind === 0 ? stranger : kind;
+    if (kind === 2) all.outs.push(signOut(keys[0], 0, keys[2].id, 0, who.map((i) => keys[i].id), signedBy(2).map(statementId)));
+    for (let k = 0; k < 1100; k++) all.ins.push(kind === 1 ? signIn(keys[0], 0, record(1), 0, k + 4) : signIn(keys[signer], 0, record(kind === 2 ? 3 : 1), k));
   }
   const inTwo: Set[] = [{ ins: all.ins.slice(0, 1024), outs: all.outs, same: all.same }, { ins: all.ins.slice(1024), outs: [], same: [] }];
   const merged = (skip?: string): Set => {

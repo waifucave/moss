@@ -291,9 +291,8 @@ impl GroupSet {
         self.outs.retain(|s| speaks(&s.signed));
         self.same.retain(|s| speaks(&s.signed));
         if self.ins.len().max(self.outs.len()).max(self.same.len()) > MAX_STATEMENTS {
-            // What leads to each device stays with what counts: a removal goes on counting when the one that signed it is out itself.
-            let mut counts = read(self, me, own).counts;
-            let leads = leads_of(&steps_of(self, me, own), me);
+            let Reading { mut counts, outs, .. } = read(self, me, own);
+            let leads = self.leads(me, own, &counts, &outs);
             // A device renamed many times leaves room for what else counts: its signer's last word names it.
             type Of<'a> = (&'a str, i64, &'a str, i64, &'a [String]);
             fn of(s: &In) -> Of<'_> {
@@ -310,6 +309,31 @@ impl GroupSet {
             fit(&mut self.outs, &counts, &old);
             fit(&mut self.same, &counts, &old);
         }
+    }
+
+    /// What leads to the signer of a statement that counts, by id: it stays with it, so a removal goes on counting when the one that signed it is out
+    /// itself. Only those: what leads to anybody else is worth no more than its own signer's word.
+    fn leads(&self, me: &str, own: &[Own], counts: &HashSet<String>, outs: &HashSet<String>) -> HashSet<String> {
+        let steps = steps_of(self, me, own);
+        let mut leads = HashSet::new();
+        let mut to = |statements: &mut dyn Iterator<Item = &Signed>, ways: &HashMap<Node, (Option<&str>, Option<Node>)>| {
+            for s in statements {
+                let mut node = Some((s.by.as_str(), s.stay));
+                let mut been = HashSet::new();
+                while let Some(way) = node.filter(|n| been.insert(*n)).and_then(|n| ways.get(&n)) {
+                    leads.extend(way.0.map(str::to_string));
+                    node = way.1;
+                }
+            }
+        };
+        let all = self.ins.iter().map(|s| &s.signed).chain(self.outs.iter().map(|s| &s.signed)).chain(self.same.iter().map(|s| &s.signed));
+        to(&mut all.filter(|s| counts.contains(&s.id)), &ways_of(&steps, me, None));
+        // And to a remover without the one it removed, where there is such a way: it is asked first for it (`speak_for`).
+        let counted = || self.outs.iter().filter(|o| outs.contains(&o.signed.id));
+        for device in counted().map(|o| o.device.as_str()).collect::<HashSet<_>>() {
+            to(&mut counted().filter(|o| o.device == device).map(|o| &o.signed), &ways_of(&steps, me, Some(device)));
+        }
+        leads
     }
 
     /// The outs about a device, by id: what a pairing with it comes after.
@@ -360,8 +384,9 @@ pub struct Reading {
     pub self_out: bool,
     /// The devices that are out, by an out or with another key of the same phone.
     pub gone: HashSet<String>,
-    /// The statements that count, by id.
+    /// The statements that count, by id, and the outs among them.
     pub counts: HashSet<String>,
+    pub outs: HashSet<String>,
 }
 
 type Node<'a> = (&'a str, i64);
@@ -415,29 +440,25 @@ fn reach_of<'a>(steps: &[Step<'a>], me: &str, skip: Option<&str>) -> Stays<'a> {
     }
 }
 
-/// One in for each stay the ins lead to, the nearest to this device, and of those as near the first by its id: enough to lead there again.
-fn leads_of(steps: &[Step], me: &str) -> HashSet<String> {
-    let (mut r, mut leads) = (Stays::default(), HashSet::new());
+/// For each stay of a computer the ins lead to from this device (without what `skip` signed), the in that leads there and the stay its signer signed
+/// in: the nearest to this device, and of those as near the first by its id. A pairing of this phone's own is no in to keep.
+fn ways_of<'a>(steps: &[Step<'a>], me: &str, skip: Option<&str>) -> HashMap<Node<'a>, (Option<&'a str>, Option<Node<'a>>)> {
+    let mut ways: HashMap<Node, (Option<&str>, Option<Node>)> = HashMap::new();
     loop {
-        let mut near: HashMap<(Node, bool), &str> = HashMap::new();
+        let mut near: HashMap<Node, (Option<&str>, Option<Node>)> = HashMap::new();
         for s in steps {
             let node = (s.device, s.gen);
-            if r.cores.contains(&node) || !s.core && r.nodes.contains(&node) || s.signed.is_some_and(|by| !r.speaks(me, by)) {
+            let up = s.signed.filter(|by| by.by != me).map(|by| (by.by.as_str(), by.stay));
+            if !s.core || s.signed.is_some_and(|by| Some(by.by.as_str()) == skip) || ways.contains_key(&node) || up.is_some_and(|up| !ways.contains_key(&up)) {
                 continue;
             }
-            let id = s.signed.map_or("", |by| by.id.as_str());
-            near.entry((node, s.core)).and_modify(|had| *had = id.min(*had)).or_insert(id);
+            let way = (s.signed.map(|by| by.id.as_str()), up);
+            near.entry(node).and_modify(|had| if way.0 < had.0 { *had = way }).or_insert(way);
         }
         if near.is_empty() {
-            return leads;
+            return ways;
         }
-        for ((node, core), id) in near {
-            r.nodes.insert(node);
-            if core {
-                r.cores.insert(node);
-            }
-            leads.insert(id.to_string());
-        }
+        ways.extend(near);
     }
 }
 
@@ -623,5 +644,5 @@ fn read(set: &GroupSet, me: &str, own: &[Own]) -> Reading {
     let gone = out.iter().filter(|d| !from.contains_key(*d)).map(|d| d.to_string()).collect();
     let self_out = counted.iter().any(|o| o.device == me) && !lives().any(|s| s.device == me);
     let counts = lives().filter_map(|s| s.signed).chain(counted.iter().map(|o| &o.signed)).chain(same.iter().map(|s| &s.signed)).map(|s| s.id.clone()).collect();
-    Reading { members: from.into_iter().map(|(id, s)| (id.to_string(), s.map(|s| s.device.clone()))).collect(), self_out, gone, counts }
+    Reading { members: from.into_iter().map(|(id, s)| (id.to_string(), s.map(|s| s.device.clone()))).collect(), self_out, gone, counts, outs: counted.iter().map(|o| o.signed.id.clone()).collect() }
 }
