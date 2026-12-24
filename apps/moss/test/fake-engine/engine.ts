@@ -531,7 +531,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         if (o.notices === undefined) break;
         if (method === "notices.list") return { notices: o.notices };
         const which = o.notices.filter((n) => params.id === undefined || n.id === params.id);
-        event("notices", { type: "notice_changed", notices: which.map((n) => ({ ...n, seen: true })), ...(method === "notices.dismiss" ? { gone: true } : {}) });
+        event("app", { type: "notice_changed", notices: which.map((n) => ({ ...n, seen: true })), ...(method === "notices.dismiss" ? { gone: true } : {}) });
         return {};
       }
       case "picture.list":

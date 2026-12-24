@@ -7,7 +7,7 @@ export const SAMPLE_CARDS: SampleCard[] = [
 ];
 const said = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 export const cardPage = (c: SampleCard): string => `<!doctype html><meta charset="utf-8"><title>${said(c.title)}</title>
-<script>document.write('<link rel="stylesheet" href="/window.css?theme=' + (new URLSearchParams(parent.location.search).get("look") === "dark" ? "dark" : "light") + '">')</script>
+<script>document.write('<link rel="stylesheet" href="/window.css?theme=' + (parent.document.querySelector('link[href*="theme=dark"]') ? "dark" : "light") + '">')</script>
 <style>
 :root { color-scheme: normal !important; }
 html, body { margin: 0; min-height: 0; height: auto; overflow: hidden; background: transparent !important; }
