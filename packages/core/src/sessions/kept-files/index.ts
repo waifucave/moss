@@ -82,7 +82,7 @@ export class KeptFiles {
     if (mine !== undefined) return { here: this.#store.pathOf(mine), file: mine };
     if (this.#store.isGone(id)) return { gone: true };
     const seen = this.#seen.get(id);
-    if (seen !== undefined && this.o.now() - seen.at < 30_000 && this.o.up(seen.on)) return { on: seen.on, file: seen.file };
+    if (seen !== undefined && this.o.now() - seen.at < 5_000 && this.o.up(seen.on)) return { on: seen.on, file: seen.file };
     const main = this.o.main(), others = this.o.others().filter((c) => !same(c, this.o.self()));
     const first = others.filter((c) => same(c, main)), rest = others.filter((c) => !same(c, main));
     for (const some of [first, rest]) {
@@ -131,11 +131,9 @@ export class KeptFiles {
     throw new ContractError("gone" in now ? "not_found" : "computer_offline", "gone" in now ? `${f.name} was deleted from the library.` : `${f.name} can't be reached now. Try again in a moment.`);
   }
 
-  /** The person deletes files: on the main environment, and what waits here for it. */
+  /** The person deletes files. This runs on the main environment (the one door brings the press there), which remembers it: one that still waits
+   *  on another is let go when it is offered. While no main one is known it is remembered here, and told with the next offer. */
   async remove(ids: readonly string[]): Promise<void> {
-    await this.#store.ready;
-    const main = this.o.main();
-    if (main !== undefined && !this.isMain()) await this.#ask(main, "remove", { ids });
     await this.#store.remove(ids);
     for (const id of ids) this.#seen.delete(id);
   }
@@ -191,7 +189,6 @@ export class KeptFiles {
         const { after } = Page.parse(params), all = this.#store.list(), at = after === undefined ? 0 : all.findIndex((f) => f.id === after) + 1;
         return { files: all.slice(at, at + AT_ONCE), more: all.length > at + AT_ONCE, bytes: this.#store.bytes(), count: all.length } satisfies z.infer<typeof Listed>;
       }
-      case "remove": await this.#store.remove(Ids.parse(params).ids); return { ok: true };
       case "waiting": return this.#waitingHere();
       case "preview": {
         const k = this.#store.get(Read.shape.id.parse((params as { id?: unknown }).id)), preview = k === undefined ? undefined : await this.o.preview?.(this.#store.pathOf(k));

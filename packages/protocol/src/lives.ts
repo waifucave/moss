@@ -70,7 +70,7 @@ const LINES: Lines = [
   [{ of: "session", by: "library" }, "library.list library.place library.own"],
   // (While the main environment is away, what is known here answers, and says that it is.)
   [{ of: "library", elseHere: true }, "library.files library.space"],
-  [{ of: "library", elseHere: true, writes: true }, "library.remove"],
+  [{ of: "library", writes: true }, "library.remove"],
   [{ of: "session", key: "id", by: "move" }, "session.move session.moveStatus session.moveGo session.moveStop session.moveCopy session.sideChat session.branch"],
   [{ of: "session", key: "id", by: "library" }, "session.delete"],
   [{ of: "session", key: "id", by: "nothing" }, "session.folderOpen session.connectorSignIn"],

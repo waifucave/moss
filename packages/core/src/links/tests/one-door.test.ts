@@ -138,12 +138,16 @@ describe("the one door", () => {
     expect(((await press("session.search", { query: "oak", limit: 1 }, APP, here)) as { hits: unknown[] }).hits).toHaveLength(1);
   });
 
-  test("the library's calls run on the main environment, and here while it is away or its MOSS older", async () => {
+  test("the library's calls run on the main environment, and what is known here answers while it is away or its MOSS older; nothing is deleted then", async () => {
     const params = { ids: ["file_1"] }, calls = ["library.files", "library.space", "library.remove"];
     const main = setup(() => ({ ok: true }), true, { library: "Studio" });
     for (const m of calls) { expect(await main.press(m, params)).toEqual({ ok: true }); expect(main.went.pop()).toEqual(["Studio", { method: m, params }]); }
     for (const m of calls) expect(await setup().press(m, params)).toBe("here");
-    for (const err of [new ContractError("computer_offline", "away"), new OlderPlace("refused", "older")]) for (const m of calls) expect(await setup(() => { throw err; }, true, { library: "Studio" }).press(m, params)).toBe("here");
+    for (const err of [new ContractError("computer_offline", "Studio is away"), new OlderPlace("refused", "Studio is older")]) {
+      const press = setup(() => { throw err; }, true, { library: "Studio" }).press;
+      expect([await press("library.files", params), await press("library.space", {})]).toEqual(["here", "here"]);
+      await expect(press("library.remove", params)).rejects.toThrow("Studio is");
+    }
     await expect(setup(() => { throw new ContractError("refused", "read only there"); }, true, { library: "Studio" }).press("library.remove", params)).rejects.toThrow("read only there");
   });
 

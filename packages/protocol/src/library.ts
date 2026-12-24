@@ -17,10 +17,10 @@ export const LIBRARY_VIEW_MAX = 64 * 1024 * 1024;
 export const LIBRARY_PIECE = 3 * 1024 * 1024;
 
 /** What the person's environments ask each other about the files the library keeps (`link.library`): `offer` what lies here to the main
- *  one, `look` whether these are there, `read` a piece, `list` them all, `remove`, how much is `waiting` to go to the main one, `again`: the
+ *  one, `look` whether these are there, `read` a piece, `list` them all, how much is `waiting` to go to the main one, `again`: the
  *  main one is done fetching, so offer once more, and a picture's small `preview`. A new one is added at the end; an environment that doesn't know it says so. */
 export const LIBRARY_LINK = "link.library";
-export const LIBRARY_LINK_CALLS = ["offer", "look", "read", "list", "remove", "waiting", "again", "preview"] as const;
+export const LIBRARY_LINK_CALLS = ["offer", "look", "read", "list", "waiting", "again", "preview"] as const;
 export type LibraryLinkCall = (typeof LIBRARY_LINK_CALLS)[number];
 
 /** Whether a file of a message can be opened now: `ready`; `away`, only on `on`, which is off; `deleted` from the library by the person;

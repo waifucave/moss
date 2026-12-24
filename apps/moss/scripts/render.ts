@@ -304,6 +304,7 @@ delete env.MOSS_PROFILE;
 delete env.ELECTRON_RUN_AS_NODE;
 // A bot's files that lie on other environments: one to be got, one whose environment is off, one deleted from the library, one here.
 if (sentFiles) {
+  engine.feed.set({ subject: { kind: "bots", id: "maple" }, state: "idle", name: "Maple", since: Date.now() });
   engine.setTalk("maple", []);
   engine.say("maple", { type: "user_message", text: "Can you send me the plan and the samples?", clientName: "MOSS" });
   engine.say("maple", { type: "reply_files", caption: "The plan, the samples, and the first draft.", files: ["garden-plan.pdf", "soil-samples.xlsx", "first-draft.md", "beds.svg"].map((name, i) => ({ n: i + 1, name, kind: "file", state: "ok" })) });

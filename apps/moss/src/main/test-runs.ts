@@ -897,7 +897,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   }
   // A reply's files that lie on other environments (scripts/render.ts says which).
   if (only === "bot-files") return [{ name: only, go: { bot: "maple", panel: false, strip: false }, run: `(async () => {
-    for (let i = 0; i < 80 && document.querySelector(".reply-files__get") === null; i++) await new Promise((r) => setTimeout(r, 100));
+    for (let i = 0; i < 80 && (document.querySelector(".reply-files__get") === null || document.getElementById("moss-start") !== null); i++) await new Promise((r) => setTimeout(r, 100));
     if (document.querySelectorAll(".reply-files__chip").length !== 4 || document.querySelector(".reply-files__get") === null) throw new Error("Missing the files");
   })()` }];
   if (only === "openui-transcript") return [{

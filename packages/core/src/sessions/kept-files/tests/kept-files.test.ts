@@ -162,6 +162,18 @@ test("too large, or a disk that would be left too full: it isn't taken, and why 
   expect([g.contents("Laptop"), await text(studio, sent)]).toEqual([1, "stays"]);
 });
 
+test("a file that still waits on another environment: the main one finds it, counts it as waiting, and once deleted there it doesn't come", async () => {
+  const g = group(["Studio", "Laptop"]), laptop = g.engines.get("Laptop")!, studio = g.engines.get("Studio")!;
+  g.free.set("Studio", 0); // no room there yet
+  const sent = id(await laptop.take({ from: { path: g.file("w.txt", "waits") }, name: "w.txt", by: "session" }));
+  await until(() => laptop.noRoom === 1);
+  expect([await studio.where(sent), (await studio.waiting()).map((w) => [w.computer, w.files])]).toEqual([expect.objectContaining({ on: "Laptop" }), [["Laptop", 1]]]);
+  await studio.remove([sent]);
+  g.free.delete("Studio");
+  await until(() => g.contents("Laptop") === 0);
+  expect([await studio.where(sent), await laptop.where(sent), (await studio.list()).files, await studio.waiting()]).toEqual([{ gone: true }, { gone: true }, [], []]);
+});
+
 test("the same file sent again and again while it goes over: every sending opens, and it lies there once", async () => {
   const g = group(["Studio", "Laptop"]), laptop = g.engines.get("Laptop")!, studio = g.engines.get("Studio")!, path = g.file("again.txt", "the same");
   const sent: string[] = [];
