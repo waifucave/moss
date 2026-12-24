@@ -8,7 +8,7 @@
 import type { Caller } from "@waifucave/moss-protocol";
 import type { FencedRun, FencedSpawner, StdinPort, StdinWriter } from "../fence/spawn";
 import { CORE_BRAND } from "../runtime-sdk/brand";
-import { realpathSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import type { CommandEnd, CommandHandle, CommandStarter } from "./table";
 
 type SandboxEntry = typeof import("@waifucave/clover-agent-runtime/sandbox");
@@ -52,9 +52,7 @@ type StartReport = import("@waifucave/clover-agent-runtime/sandbox").RunCommandS
 
 /** Linux: why a command can't write in the very folder it runs in, or undefined. (Its sandbox leaves out a folder it couldn't look through for protected
  *  files, or that wasn't there as it was drawn.) */
-function readOnlyFolder(cwd: string, r: StartReport | undefined): string | undefined {
-  let real = cwd;
-  try { real = realpathSync.native(cwd); } catch { /* as named */ }
+function readOnlyFolder(cwd: string, real: string, r: StartReport | undefined): string | undefined {
   const here = (p: string): boolean => p === cwd || p === real;
   if (r?.notWritable?.some(here) === true) return "This folder is read-only to this command: its sandbox couldn't look through all of it for protected files.";
   if (r?.writeRootsLeftOut?.some((x) => here(x.path)) === true || r?.writeRootsReadOnly?.some((x) => here(x.path)) === true) return "This folder is read-only to this command.";
@@ -80,6 +78,7 @@ export function runtimeLocalStarter(d: RuntimeStarterDeps): LocalStarter {
       cwd: run.cwd, env: { ...d.env(run.session) }, settings, writableRoots: [...(settings.filesystem?.allowWrite ?? []), ...(d.writable?.(run.session) ?? [])], home: d.home,
       winterHome: d.mossHome, brand: CORE_BRAND,
     });
+    const real = await realpath(run.cwd).catch(() => run.cwd);
     return await new Promise<CommandHandle>((resolve, reject) => {
       let finish!: (end: CommandEnd) => void;
       const done = new Promise<CommandEnd>((r) => { finish = r; });
@@ -90,7 +89,7 @@ export function runtimeLocalStarter(d: RuntimeStarterDeps): LocalStarter {
         onStderr: (c) => ctx.onOutput(c, "stderr"),
         onSpawned: (info) => {
           spawned = true;
-          const why = readOnlyFolder(run.cwd, info.startReport);
+          const why = readOnlyFolder(run.cwd, real, info.startReport);
           resolve({
             ...(why === undefined ? {} : { readOnlyFolder: why }),
             input: async (data, eof) => {
