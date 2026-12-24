@@ -10,12 +10,21 @@ import { SessionProcesses } from "../../auth/moss-caller";
 import { MossRpcError, createMossServer, type MossConn } from "../../ipc/moss";
 import type { BridgeMossParts } from "../bridge/handlers";
 
-type Sock = { write(b: string | Uint8Array): number; end(): void; data: { buf: string; conn: MossConn | null; id: number; ready: Promise<unknown> } };
+type Sock = { write(b: string | Uint8Array): number; end(): void; data: { buf: string; conn: MossConn | null; id: number; ready: Promise<unknown>; /** What the socket didn't take at once, in order: the rest goes as it drains, as the daemon's own does. */ left: Uint8Array[] } };
 
 export interface TestMossEndpoint {
   readonly socketPath: string;
   close(): void;
 }
+
+function flush(s: Sock): void {
+  while (s.data.left.length > 0) {
+    const n = s.write(s.data.left[0]!);
+    if (n < s.data.left[0]!.length) { s.data.left[0] = s.data.left[0]!.subarray(Math.max(0, n)); return; }
+    s.data.left.shift();
+  }
+}
+const send = (s: Sock, b: string | Uint8Array): void => { s.data.left.push(typeof b === "string" ? new TextEncoder().encode(b) : b); if (s.data.left.length === 1) flush(s); };
 
 export function serveMoss(socketPath: string, parts: BridgeMossParts): TestMossEndpoint {
   mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 });
@@ -31,7 +40,7 @@ export function serveMoss(socketPath: string, parts: BridgeMossParts): TestMossE
   let seq = 0;
   const reply = (s: Sock, id: unknown, body: { result?: unknown; error?: unknown }) => {
     try {
-      s.write(`${JSON.stringify({ jsonrpc: "2.0", id, ...body })}\n`);
+      send(s, `${JSON.stringify({ jsonrpc: "2.0", id, ...body })}\n`);
     } catch {
       // Closed.
     }
@@ -48,7 +57,7 @@ export function serveMoss(socketPath: string, parts: BridgeMossParts): TestMossE
       let result: unknown;
       if (s.data.conn) result = await moss.handle(s.data.conn, msg.method, msg.params);
       else if (msg.method === "protocol.hello" && moss.isMossHello(msg.params)) {
-        const h = await moss.hello(s, s.data.id, msg.params, (b) => void s.write(b), () => s.end());
+        const h = await moss.hello(s, s.data.id, msg.params, (b) => send(s, b), () => s.end());
         s.data.conn = h.conn;
         result = h.result;
       } else throw new MossRpcError(-32010, "say protocol.hello first");
@@ -62,8 +71,9 @@ export function serveMoss(socketPath: string, parts: BridgeMossParts): TestMossE
     unix: socketPath,
     socket: {
       open: (s) => {
-        s.data = { buf: "", conn: null, id: ++seq, ready: Promise.resolve() };
+        s.data = { buf: "", conn: null, id: ++seq, ready: Promise.resolve(), left: [] };
       },
+      drain: (s) => flush(s as unknown as Sock),
       data: (s, chunk) => {
         const sock = s as unknown as Sock;
         sock.data.buf += new TextDecoder().decode(chunk);
