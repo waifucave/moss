@@ -81,10 +81,10 @@ index 18a5e75..6046681 100644
              painter: None,
              copied_format: None,
 diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
-index 498beb9..007c0c8 100644
+index 498beb9..2adc194 100644
 --- a/crates/ui-egui/src/app.rs
 +++ b/crates/ui-egui/src/app.rs
-@@ -229,6 +229,13 @@ impl WordApp {
+@@ -229,6 +229,15 @@ impl WordApp {
              .alt_code_pages(AltCodePages::new(ansi, oem))
              .set(ComponentSet::Productivity);
          env.motion = self.ui.animations.motion_drawn(self.software_drawing);
@@ -94,6 +94,8 @@ index 498beb9..007c0c8 100644
 +            if let Some(theme) = theme {
 +                env = env.library_theme(theme);
 +            }
++            // A menu's row under the pointer in grey, as in the other editors, not in the black of the one main button.
++            env.values.set(craft::ui::list::CommandHighlight::Hover);
 +        }
          env.sizes = std::sync::Arc::clone(&APP_SIZES);
          env

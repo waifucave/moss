@@ -36,6 +36,8 @@
     "surface.chrome": "#242424",
     "surface.control": "#2A2A2A",
     "surface.sunken": "#202020",
+    "surface.inverse": "#1F1F1F",
+    "text.on_inverse": "#F2F2F2",
     "line.border": "#2B2B2B",
     "line.divider": "#2B2B2B",
     "line.control_edge": "#373737",

@@ -76,6 +76,9 @@ const PINS: readonly (readonly [craft: string, moss: string, older?: string])[] 
   ["surface.chrome", "color.raised"],
   ["surface.control", "color.control"],
   ["surface.sunken", "color.canvas"],
+  // What the editor says for a moment lies on a card like any other, not on the opposite of the panel.
+  ["surface.inverse", "color.float"],
+  ["text.on_inverse", "color.text"],
   ["line.border", "color.hairline"],
   ["line.divider", "color.hairline"],
   ["line.control_edge", "color.hairline.raised"],

@@ -442,7 +442,7 @@ new file mode 100644
 index 0000000..85360e3
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,901 @@
+@@ -0,0 +1,923 @@
 +//! MOSS: Slides in the Quiet style (vendor/craft/README.md). The slide fills the panel; one bar of tools, a bubble
 +//! over what is selected, and the slides, the options, the notes and each of the ribbon's tabs as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -891,9 +891,10 @@ index 0000000..85360e3
 +        // A new presentation and opening one are the panel's own, in the name's menu.
 +        let panels = ["file.new", "app.openDialog"];
 +        for c in qat::common().into_iter().filter(|c| !panels.contains(&c.id.as_str()) && !first.iter().any(|f| f.id == c.id)) {
-+            let mut on = app.ui.qat.iter().any(|q| q.same(&c.id, &Value::Null));
-+            if ui.checkbox(&mut on, &c.label).changed() {
-+                let _ = qat::command(app, &json!({(if on { "add" } else { "remove" }): c.id}));
++            let on = app.ui.qat.iter().any(|q| q.same(&c.id, &Value::Null));
++            if ticked(ui, on, &c.label).clicked() {
++                let _ = qat::command(app, &json!({(if on { "remove" } else { "add" }): c.id}));
++                ui.close();
 +            }
 +        }
 +        ui.separator();
@@ -909,6 +910,27 @@ index 0000000..85360e3
 +        app.open_backstage(crate::backstage::Page::Info);
 +        ui.close();
 +    }
++}
++
++/// A row of a menu with a tick before it while it is on, the ticks and the names each under one another.
++fn ticked(ui: &mut Ui, on: bool, label: &str) -> egui::Response {
++    const ROOM: f32 = 22.0;
++    let font = egui::TextStyle::Button.resolve(ui.style());
++    let text = ui.painter().layout_no_wrap(label.to_string(), font, Color32::PLACEHOLDER);
++    let pad = ui.spacing().button_padding;
++    let size = vec2(text.size().x + ROOM + 2.0 * pad.x, ui.spacing().interact_size.y.max(text.size().y + 2.0 * pad.y));
++    let resp = ui.allocate_response(size, Sense::click());
++    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
++    let (r, look) = (resp.rect, *ui.style().interact(&resp));
++    if resp.hovered() || resp.has_focus() {
++        ui.painter().rect_filled(r, look.corner_radius, look.weak_bg_fill);
++    }
++    if on {
++        let at = Rect::from_center_size(pos2(r.min.x + pad.x + 7.0, r.center().y), vec2(14.0, 14.0));
++        icons::paint(ui.painter(), at, Icon::Check, look.text_color(), false);
++    }
++    ui.painter().galley(pos2(r.min.x + pad.x + ROOM, r.center().y - text.size().y / 2.0), text, look.text_color());
++    resp
 +}
 +
 +/// A tab of the ribbon as a card over the bar: its name, which opens the list of tabs, and its groups in a row.
