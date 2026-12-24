@@ -43,6 +43,7 @@ export const TARGETS: readonly Target[] = [
   { file: "local-ports-apparmor.yml" },
   { file: "services-dry-run.yml" },
   { file: "screen-joined.yml" },
+  { file: "local-model.yml" },
 ];
 
 export interface ManualRun { id: number; path: string; display_title: string; head_sha: string; status: string; conclusion: string | null; created_at: string }
