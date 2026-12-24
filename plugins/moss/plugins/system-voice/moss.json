@@ -24,7 +24,8 @@
         "listen": "listen",
         "price": "Free",
         "about": "Nothing you say leaves this Mac.",
-        "fallback": true
+        "fallback": true,
+        "ownVoice": true
       }
     ]
   }

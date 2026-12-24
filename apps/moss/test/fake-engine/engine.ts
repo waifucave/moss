@@ -747,7 +747,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "settings.choices":
         if (params.list === "plugin:moss/voice.listener") return { choices: listenerChoices(settings.here.find((e) => e.id === params.list)?.value, keyed) };
         if (params.list === "plugin:moss/voice.language") return { choices: [{ value: "", title: "This environment's", now: true }, { value: "de", title: "Deutsch" }, { value: "en", title: "English" }, { value: "fr", title: "Français" }] };
-        if (params.list === "plugin:moss/voice.provider") return { choices: [{ value: "system", title: "This Mac" }, { value: "fish-audio", title: "Fish Audio" }] };
+        if (params.list === "plugin:moss/voice.provider@juniper") return { choices: [{ value: "system", title: "This Mac" }, { value: "fish-audio", title: "Fish Audio" }] };
+        if (params.list === "plugin:moss/voice.model@juniper") return { choices: [{ value: "", title: "The provider's default" }, { value: "s3-pro-free", title: "S3 Pro Free", detail: "free", help: "68 languages, not Swahili." }] };
         return { choices: ((o.models ?? MODELS) as typeof MODELS).filter((m) => m.signedIn !== false).map((m) => ({ value: m.id, title: `${m.name} · ${m.providerName}` })) };
       case "settings.set": {
         const said = (entry: unknown): unknown => {
@@ -892,6 +893,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { plugins: [{ pluginId: "moss/voice", name: "MOSS Voice", settings: [
           { key: "provider", type: "string", title: "Voice provider", scope: "bot", required: false, choices: true, value: "fish-audio", set: true },
           { key: "voice", type: "enum", title: "Voice", scope: "bot", required: false, options: [{ value: "fish:river", title: "River (Fish Audio)" }, { value: "fish:sol", title: "Sol (Fish Audio)" }], value: "fish:river", set: true },
+          { key: "model", type: "string", title: "Voice model", scope: "bot", required: false, choices: true, value: "", set: false },
           { key: "silent", type: "boolean", title: "No voice for this bot", scope: "bot", required: false, value: false, set: false },
         ] }] };
       case "plugin.settings.set":

@@ -68,6 +68,8 @@ export interface MarkdownProps {
   renderFence?: FenceRenderer;
   /** The host's own pass over the parsed reply (MOSS cuts a bot's reply into its bubbles). Keep it stable. */
   rehypePlugins?: Options["rehypePlugins"];
+  /** Code without its bar: nothing to press. */
+  bare?: boolean;
   /** A press inside a block `renderFence` drew: the person's next message, as plain text. Only a real press calls it. */
   onAction?: (text: string) => void;
 }
@@ -83,7 +85,7 @@ function closedAt(text: string, node: { position?: { start?: { offset?: number }
   return CLOSING_FENCE.test(text.slice(start, end).trimEnd());
 }
 
-function components(text: string, { onOpenLink, onCopy, streaming, renderFence, onAction }: Omit<MarkdownProps, "text">): Components {
+function components(text: string, { onOpenLink, onCopy, streaming, renderFence, onAction, bare }: Omit<MarkdownProps, "text">): Components {
   return {
     span: ({ node, children }) => {
       const source = node?.properties["data-formula"];
@@ -104,10 +106,10 @@ function components(text: string, { onOpenLink, onCopy, streaming, renderFence, 
       const language = languageOf(code);
       const plain = (
         <div className="cl-conv-code" data-language={language}>
-          <div className="cl-conv-code__bar">
+          {bare !== true && <div className="cl-conv-code__bar">
             <span className="cl-conv-code__lang"><bdi>{language ?? ""}</bdi></span>
             <CopyButton text={hastText(code).replace(/\n$/, "")} label={S.copyCode} onCopy={onCopy} />
-          </div>
+          </div>}
           <pre className="cl-conv-code__pre">{language !== undefined && streaming !== true ? <Coloured code={hastText(code)} language={language}>{children as ReactNode}</Coloured> : (children as ReactNode)}</pre>
         </div>
       );

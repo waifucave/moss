@@ -119,7 +119,7 @@ function PullRequests({ prs }: { prs: NonNullable<SidebarSession["prs"]> }) {
 }
 
 /** The row's name, to write anew: Return or leaving it keeps it, Escape doesn't. */
-function NameField({ title, onDone }: { title: string; onDone: (title: string | undefined) => void }) {
+function NameField({ title, label, max = 200, onDone }: { title: string; /** What it is for, when not the name. */ label?: string; max?: number; onDone: (title: string | undefined) => void }) {
   const [name, setName] = useState(title);
   const field = useRef<HTMLInputElement>(null);
   const over = useRef(false);
@@ -131,7 +131,7 @@ function NameField({ title, onDone }: { title: string; onDone: (title: string | 
     onDone(keep && next !== "" && next !== title ? next : undefined);
   };
   return (
-    <input ref={field} className="cl-sidebar__name-field" type="text" maxLength={200} value={name} aria-label={S.renameLabel(title)} spellCheck={false}
+    <input ref={field} className="cl-sidebar__name-field" type="text" maxLength={max} value={name} aria-label={label ?? S.renameLabel(title)} spellCheck={false}
       onChange={(e) => setName(e.target.value)} onBlur={() => done(true)}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
@@ -160,12 +160,12 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
   const dots = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState(false);
   const closeMenu = useCallback(() => setMenu(false), []);
-  const [naming, setNaming] = useState(false);
+  const [naming, setNaming] = useState<false | "title" | "label">(false);
   // Once the name is written the keyboard is back on the row's dots, where it came from.
   const named = useRef(false);
   useLayoutEffect(() => {
     if (!naming && named.current) dots.current?.focus();
-    named.current = naming;
+    named.current = naming !== false;
   }, [naming]);
   // At the row's end stands one mark: what asks for the person, else that it can't be reached, else that it waits for them to stop using an app, else that it works or is new.
   const offline = session.offline === true && attention === undefined;
@@ -175,14 +175,14 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
   return (
     <li className="cl-sidebar__agent" data-status={session.status} data-own-window={own || undefined} data-depth={session.depth || undefined} data-attention={attention} data-waits={waitsFor !== undefined || undefined} data-menu={menu || undefined} {...(session.depth ? { style: { "--cl-steps": Math.min(session.depth, MAX_STEPS) } as CSSProperties } : {})}>
       {naming && (
-        <NameField title={session.title} onDone={(title) => {
+        <NameField key={naming} title={naming === "title" ? session.title : session.label ?? ""} {...(naming === "label" ? { label: S.labelName(session.title), max: 40 } : {})} onDone={(words) => {
           setNaming(false);
-          if (title !== undefined) does?.onOrganize?.(session.id, { title });
+          if (words !== undefined) does?.onOrganize?.(session.id, naming === "label" ? { label: words } : { title: words });
         }} />
       )}
       <button
         type="button"
-        hidden={naming}
+        hidden={naming !== false}
         className="cl-sidebar__row cl-sidebar__row--nested"
         aria-current={selected ? "page" : undefined}
         data-session={session.id}
@@ -244,7 +244,10 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
           {...(does.onBranchOff && session.branches ? { onBranchOff: () => does.onBranchOff!(session.id) } : {})}
           {...(does.onMove && session.moveTo?.length ? { moveTo: session.moveTo, onMove: (to: string) => does.onMove!(session.id, session.title, to) } : {})}
           {...(does.onOrganize ? {
-            ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming(true), onTranscript: (transcript: TranscriptView) => does.onOrganize!(session.id, { transcript }), ...(session.unread ? {} : { onUnread: () => does.onOrganize!(session.id, { unread: true }) }) }),
+            ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming("title"), labels: {
+              ...(session.label === undefined ? {} : { on: session.label }), all: [...new Set((props.projects ?? []).flatMap((p) => p.sessions.flatMap((x) => x.label ?? [])))].sort((a, b) => a.localeCompare(b)),
+              onPick: (label: string | null) => does.onOrganize!(session.id, { label }), onNew: () => setNaming("label"),
+            }, onTranscript: (transcript: TranscriptView) => does.onOrganize!(session.id, { transcript }), ...(session.unread ? {} : { onUnread: () => does.onOrganize!(session.id, { unread: true }) }) }),
             onArchive: () => does.onOrganize!(session.id, { archived: !session.archived }),
           } : {})}
           {...(does.onCopy ? { onCopyId: () => does.onCopy!(session.id), ...(session.branch ? { onCopyBranch: () => does.onCopy!(session.branch!) } : {}) } : {})}
@@ -287,7 +290,7 @@ function ProjectGroup({ project, folded, onFold, isFolded, onFoldRow, props }: {
           {project.elsewhere !== undefined && <span className="cl-sidebar__elsewhere" role="img" aria-label={S.onEnvironment(project.elsewhere)} title={S.onEnvironment(project.elsewhere)}><IconElsewhere /></span>}
           {folded ? <IconChevronRight /> : <IconChevronDown />}
         </button>
-        {props.onNewSession && project.lead === undefined && !["moss:pinned", ARCHIVED, CHATS].includes(project.id) && (
+        {props.onNewSession && project.lead === undefined && !project.id.startsWith("moss:") && project.id !== ARCHIVED && project.id !== CHATS && (
           <button type="button" className="cl-sidebar__icon-button" aria-label={S.newSessionIn(project.name)} title={S.newSessionIn(project.name)} onClick={() => props.onNewSession?.(project.id)}>
             <IconPlusSmall />
           </button>
@@ -405,7 +408,7 @@ export function Sidebar(props: SidebarProps) {
   const action = (key: string, icon: ReactNode, label: string, onClick: (() => void) | undefined) =>
     onClick ? (
       <li key={key}>
-        <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-current={props.route.kind === key && (key === "new" || key === "plugins") ? "page" : undefined} onClick={onClick}>
+        <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-current={(props.route.kind === key && (key === "new" || key === "plugins")) || (key === "outputs" && props.route.kind === "app" && props.route.appId === "library") ? "page" : undefined} onClick={onClick}>
           {icon}
           <Fade className="cl-sidebar__title">{label}</Fade>
         </button>

@@ -16,7 +16,7 @@ function refused(err: unknown): MossRpcError {
 export function mcpAppMethods(service: () => McpAppsService | undefined): Record<string, MossHandler> {
   const up = (): McpAppsService => {
     const s = service();
-    if (s === undefined) throw new MossRpcError(ERR.RETRY, "MCP Apps isn't running on this environment yet: try again in a moment");
+    if (s === undefined) throw new MossRpcError(ERR.RETRY, "MCP Apps isn't running on this environment yet: try again in a moment", { code: "not_yet" });
     return s;
   };
   return {
