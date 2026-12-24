@@ -4,6 +4,7 @@
 // the dev copy builds its own worktree's commit with the same steps. Impure: it runs compilers and `codesign`; the pure halves are
 // in dev-daemon-lib.ts.
 import { spawnSync } from "node:child_process";
+import { entitlementsPlist } from "./release/plugin-signing";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
@@ -240,8 +241,10 @@ export async function buildDevPlugins(c: Pick<DevBuildContext, "root" | "log" | 
   if (target === undefined) fail(`no release target builds for ${process.platform}-${process.arch}`);
   const fetched = await stageDevPluginFetches({
     sources: join(c.root, "plugins"), target, cacheDir, log: (l) => c.log(`plugins: ${l}`),
-    signHelper: (app, identifier) => {
-      const signed = run("codesign", devHelperSignArgs(app, c.identity().hash, identifier));
+    signHelper: (app, identifier, entitlements) => {
+      const keys = join(cacheDir, `${identifier}.entitlements`);
+      if (entitlements.length > 0) { mkdirSync(cacheDir, { recursive: true }); writeFileSync(keys, entitlementsPlist(entitlements)); }
+      const signed = run("codesign", devHelperSignArgs(app, c.identity().hash, identifier, entitlements.length > 0 ? keys : undefined));
       if (signed.status !== 0) fail(`codesign of ${app} failed: ${signed.stderr.trim()}`);
       const facts = signedFacts(run("codesign", ["-dv", app]).stderr);
       if (facts.teamId !== MOSS_TEAM_ID || facts.identifier !== identifier || !facts.runtime) {

@@ -97,7 +97,7 @@ export interface PopularPlugin {
   name: string;
   /** What it is for, one sentence. */
   about: string;
-  /** The host of its maker's address. */
+  /** Where it is: its maker's address, or that it is the person's own app on this Mac. */
   site: string;
   /** Its server's own picture, once it is connected; until then, and when it doesn't load, its first letter. */
   icon?: string;

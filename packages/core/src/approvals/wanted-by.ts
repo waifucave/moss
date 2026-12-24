@@ -5,7 +5,8 @@ import type { ApprovalRequest } from "../contracts/approval-broker";
 
 /** Who wanted it, by the name the person knows it by; why, in its own words; what is known of the thing wanted (a plugin's record keeps them:
  *  `PluginProvenance.wanted`). `asked`: the person told them to. */
-export interface Wish { by: string; why?: string; about?: string[]; asked?: true }
+export interface Wish { by: string; why?: string; about?: string[]; asked?: true;
+  /** The conversation it comes from, for a card that belongs there. */ session?: string; bot?: string }
 const wanted = new AsyncLocalStorage<Wish>();
 export const underWish = <T>(who: string | Wish | undefined, run: () => T): T => (who === undefined ? run() : wanted.run(typeof who === "string" ? { by: who } : who, run));
 /** A wish as a plugin's record keeps it. */

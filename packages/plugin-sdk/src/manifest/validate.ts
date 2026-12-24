@@ -2002,6 +2002,7 @@ export const HELPER_PLATFORM = "darwin-arm64";
 /** Each permission a helper may ask macOS for, as the OK card and System Settings name it. */
 export const HELPER_PERMISSION_NAMES: Readonly<Record<string, string>> = {
   accessibility: "Accessibility", "screen-recording": "Screen Recording", "input-monitoring": "Input Monitoring", microphone: "Microphone", camera: "Camera",
+  calendars: "Calendars", reminders: "Reminders", contacts: "Contacts", automation: "Automation", "full-disk-access": "Full Disk Access",
 };
 
 /** A manifest's `helper` (§5.2), checked. An owner's: its app's file name (`Name.app`) and the plugins it lets use it
@@ -2020,7 +2021,7 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
   const reach = () => {
     const ownHost = o.host !== undefined && o.host.process === "own";
     if (o.host !== undefined && !ownHost) f.warn("helper_host_shared", ["host"], "its host half runs in a process other plugins share, which isn't given the helper's socket: add `\"process\": \"own\"` to `host` if its host code talks to the helper");
-    if (!o.stdio && !ownHost) f.warn("helper_unreachable", ["helper"], "nothing of this plugin can reach the helper: only its `stdio` MCP servers and a host half in a process of its own (`\"process\": \"own\"`) are given its socket");
+    if (!o.stdio && !ownHost && !(Array.isArray(helper.clients) && helper.clients.length > 0)) f.warn("helper_unreachable", ["helper"], "nothing of this plugin can reach the helper: only its `stdio` MCP servers and a host half in a process of its own (`\"process\": \"own\"`) are given its socket");
   };
   // A user of another plugin's helper names that plugin alone.
   if (helper.of !== undefined) {
@@ -2032,6 +2033,10 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
     const of = helper.of;
     if (typeof of !== "string" || !isAnyPluginId(of) || of === o.id) {
       f.error("plugin", "helper_of_invalid", ["helper", "of"], `"${String(of)}" isn't another plugin's id: \`of\` names the plugin whose helper this one uses`);
+      return undefined;
+    }
+    if (helper.asks !== undefined && (o.parent !== BUNDLED_ROOT_PLUGIN || !o.bundled || typeof helper.asks !== "string" || !HELPER_ASKS_RE.test(helper.asks))) {
+      f.error("plugin", "helper_asks_own", ["helper", "asks"], "`asks` is for MOSS's own plugins: the word their helper has for what macOS is asked at the person's press on Connect");
       return undefined;
     }
     reach();
@@ -2092,6 +2097,9 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
   reach();
   return ok ? { app: name, ...(clients.length > 0 ? { clients } : {}) } : undefined;
 }
+
+/** What a plugin that uses another's helper needs macOS's yes for (`helper.asks`), in the helper's own words. */
+export const HELPER_ASKS_RE = /^[a-z][a-z-]{0,31}$/;
 
 /** A part's name (`helper.part`): the end of its entry's name in MOSS's own app. */
 export const HELPER_PART_RE = /^[a-z][a-z0-9_]{0,31}$/;

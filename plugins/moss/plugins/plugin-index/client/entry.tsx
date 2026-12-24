@@ -328,6 +328,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   // The connectors MOSS knows by itself, each with the plugin it is added as; and those connected here, whose sign-in the page offers once their
   // maker asks for it. A list this core doesn't have is no list, never an error.
   const [known, setKnown] = useState<CoreAnswers["plugin.connector.list"]["connectors"]>([]);
+  const [parts, setParts] = useState<NonNullable<CoreAnswers["plugin.connector.list"]["parts"]>>([]);
   const [connected, setConnected] = useKept<string[]>("plugins.connected", () => []);
   const [connecting, setConnecting] = useState<Record<string, "asking" | "sent">>({});
   const [connectFailed, setConnectFailed] = useState<Record<string, string>>({});
@@ -339,10 +340,11 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   useEffect(() => {
     if (!core) return;
     let live = true;
-    void Promise.all([core.call("plugin.list", {}), core.call("plugin.ui", {}).catch(() => ({ plugins: [] })), core.call("plugin.connector.list", {}).catch(() => ({ connectors: [] }))]).then(
+    void Promise.all([core.call("plugin.list", {}), core.call("plugin.ui", {}).catch(() => ({ plugins: [] })), core.call("plugin.connector.list", {}).catch((): CoreAnswers["plugin.connector.list"] => ({ connectors: [] }))]).then(
       ([r, ui, connectors]) => {
         if (!live) return;
         setKnown(connectors.connectors);
+        setParts(connectors.parts ?? []);
         setConnecting((all) => Object.fromEntries(Object.entries(all).filter(([, step]) => step === "asking")));
         const next: Record<string, string> = {};
         for (const v of ui.plugins) if (typeof (v as { icon?: unknown }).icon === "string") next[v.pluginId] = (v as { icon: string }).icon;
@@ -511,7 +513,10 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     );
   };
 
-  const popular = known.map((c): PopularPlugin => {
+  const failedAt = (id: string) => (connectFailed[id] !== undefined ? { failed: connectFailed[id]! } : {});
+  // The person's own apps on a Mac: calendar, mail and messages stand first, the rest after the makers' services.
+  const own = parts.map((p): PopularPlugin => ({ id: p.id, name: p.name, about: p.about, site: S.popularPart, limit: p.asks, plugin: p.plugin, ...(connecting[p.id] !== undefined ? { step: "asking" } : p.on ? { step: "added" } : {}), ...failedAt(p.id) }));
+  const services = known.map((c): PopularPlugin => {
     const plugin = c.plugin;
     const row = plugin === undefined ? undefined : installed?.find((p) => p.id === plugin);
     const at = row?.state;
@@ -519,11 +524,12 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     const step = connecting[c.id] !== undefined ? "asking" : plugin === undefined ? undefined : at === "found" ? "ok"
       : sign === undefined || sign === "signed-in" || at !== "running" ? "added" : sign === "refreshing" ? "signing-in" : "sign-in";
     return {
-      id: c.id, name: c.name, about: c.about, site: new URL(c.address).host,
+      id: c.id, name: c.name, about: c.about, site: `${S.popularKind} · ${new URL(c.address).host}`,
       ...(c.limit !== undefined ? { limit: c.limit } : {}), ...(plugin !== undefined ? { plugin } : {}), ...(typeof row?.icon === "object" ? { icon: row.icon.url } : {}), ...(step !== undefined ? { step } : {}),
-      ...(connectFailed[c.id] !== undefined ? { failed: connectFailed[c.id]! } : {}),
+      ...failedAt(c.id),
     };
   });
+  const popular = [...own.slice(0, 3), ...services, ...own.slice(3)];
   /** A press on one: what went wrong the last time goes, and what goes wrong now stands there. */
   const onKnown = (id: string, run: () => Promise<unknown>, after?: () => void) => {
     const say = (text?: string) => setConnectFailed(({ [id]: _, ...others }) => (text === undefined ? others : { ...others, [id]: S.failed(text) }));
@@ -531,10 +537,12 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     run().then(undefined, (err: unknown) => { after?.(); say(why(err)); }).then(() => setRevision((n) => n + 1));
   };
   const connect = (id: string) => {
-    const c = known.find((x) => x.id === id);
-    if (!core || c === undefined) return;
+    const c = known.find((x) => x.id === id), part = parts.find((x) => x.id === id);
+    if (!core || (c === undefined && part === undefined)) return;
     const step = (to?: "asking" | "sent") => setConnecting(({ [id]: _, ...others }) => (to === undefined ? others : { ...others, [id]: to }));
     step("asking");
+    if (part !== undefined) return onKnown(id, () => core.call("plugin.install", { source: { from: "part", id: part.plugin } }).then((r) => { if (r.card !== undefined) pressedCards.current.set(r.card, id); step("sent"); }), step);
+    if (c === undefined) return;
     onKnown(id, () => core.call("plugin.install", { source: { from: "wrap", kind: "mcp-url", value: c.address }, ...(c.access === "sign-in" ? { connect: true } : {}) }).then((r) => {
       if (r.card !== undefined) pressedCards.current.set(r.card, id);
       setConnected((all) => [...all.filter((x) => x !== r.id), r.id]);

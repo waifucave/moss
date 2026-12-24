@@ -263,7 +263,7 @@
           }
         },
         "permissions": {
-          "maxItems": 5,
+          "maxItems": 10,
           "type": "array",
           "items": {
             "$ref": "#/$defs/__schema24"
@@ -287,6 +287,11 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        },
+        "asks": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
         },
         "part": {
           "type": "string",
@@ -1233,7 +1238,12 @@
         "screen-recording",
         "input-monitoring",
         "microphone",
-        "camera"
+        "camera",
+        "calendars",
+        "reminders",
+        "contacts",
+        "automation",
+        "full-disk-access"
       ]
     },
     "__schema25": {

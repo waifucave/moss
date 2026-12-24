@@ -476,7 +476,8 @@ export const ContributionsSchema = z.object({
 // The manifest
 // -------------------------------------------------------------------------------------------------
 
-export const HELPER_PERMISSIONS = ["accessibility", "screen-recording", "input-monitoring", "microphone", "camera"] as const;
+export const HELPER_PERMISSIONS = ["accessibility", "screen-recording", "input-monitoring", "microphone", "camera",
+  "calendars", "reminders", "contacts", "automation", "full-disk-access"] as const;
 
 // -------------------------------------------------------------------------------------------------
 // downloads: archives the engine fetches for the plugin when it first asks
@@ -626,7 +627,8 @@ export const ManifestSchema = z.strictObject({
    *  SIGTERM. A top-level plugin's, or a child's of MOSS's own tree. `ipc` is `socket` (the default); `stdio`, and a
    *  `bin` for Linux or Windows, are refused at validation, saying what to use. `clients`: the other plugins its owner
    *  lets use it, by id. A plugin that uses another's helper names only `of`, the owner's id, and is given it while the
-   *  owner lists it. `identifier`: the app's bundle identifier, keyed like `bin`, which a release signs the app under
+   *  owner lists it; one of MOSS's own may add `asks`, the helper's word for the one thing it needs macOS's yes for: the
+   *  helper has macOS ask at the person's press on Connect, never by itself. `identifier`: the app's bundle identifier, keyed like `bin`, which a release signs the app under
    *  and checks against its Info.plist. MOSS's own plugins alone may name `part` instead of `bin`: a part built into
    *  MOSS's own app that holds the same permissions already, so the person grants them once; `before` is then where the
    *  plugin's own app was, in its folder, and an old copy still running from there is ended. */
@@ -637,6 +639,7 @@ export const ManifestSchema = z.strictObject({
     ipc: z.enum(["socket", "stdio"]).optional(),
     clients: z.array(utf16(200, 1)).max(16).optional(),
     of: utf16(200, 1).optional(),
+    asks: utf16(32, 1).optional(),
     part: utf16(32, 1).optional(),
     before: Path.optional(),
   }).optional(),

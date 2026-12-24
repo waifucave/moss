@@ -289,6 +289,7 @@ export interface CoreAnswers {
     }[];
   };
   "plugin.connector.list": {
+    parts?: { id: string; name: string; about: string; asks: string; plugin: string; on: boolean }[];
     connectors: {
       id: string;
       name: string;

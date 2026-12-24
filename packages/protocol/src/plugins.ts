@@ -83,6 +83,16 @@ export const KnownConnector = z.object({
 });
 export type KnownConnector = z.infer<typeof KnownConnector>;
 
+/** One of the person's own apps on this Mac that MOSS can reach (`plugin.connector.list`): a part of MOSS's own tree, off until the person connects it. */
+export const KnownPart = z.object({
+  id: utf16(64, 1), name: utf16(80, 1), about: utf16(200, 1),
+  /** What macOS will ask for at the press, one sentence for the person. */
+  asks: utf16(500, 1),
+  /** The part, as `plugin.install` takes it (`{ from: "part", id }`), and whether it is on. */
+  plugin: AnyPluginId, on: z.boolean(),
+});
+export type KnownPart = z.infer<typeof KnownPart>;
+
 /** Worked out from the manifest, never declared (§5.3). */
 export const PluginClass = z.enum(["data", "web", "code"]);
 export type PluginClass = z.infer<typeof PluginClass>;
@@ -170,6 +180,8 @@ export const InstallSource = z.discriminatedUnion("from", [
   /** A bare item that the core wraps into a plugin (§5.1): a pasted MCP config, an MCP URL, a skill folder, an agent
    *  file or a Claude Code plugin folder. */
   z.object({ from: z.literal("wrap"), kind: WrapKind, value: utf16(1_000_000, 1) }),
+  /** A part of MOSS's own tree that is off until the person connects it (`plugin.connector.list`'s `parts`): its card says what macOS will ask. */
+  z.object({ from: z.literal("part"), id: AnyPluginId }),
 ]);
 export type InstallSource = z.infer<typeof InstallSource>;
 
@@ -654,8 +666,8 @@ export const PLUGINS_METHODS = {
   }),
   pluginConnectorList: defineMethod({
     name: "plugin.connector.list", owner: "B", roles: ["app", "cli"],
-    params: Empty, result: z.object({ connectors: z.array(KnownConnector).max(200) }),
-    doc: "The connectors MOSS knows by itself, the makers' own MCP servers on the web, in the order they are shown. Reading it connects nothing: one is added with `plugin.install`, `{ from: \"wrap\", kind: \"mcp-url\", value: address }`.",
+    params: Empty, result: z.object({ connectors: z.array(KnownConnector).max(200), parts: z.array(KnownPart).max(32).optional() }),
+    doc: "The connectors MOSS knows by itself, the makers' own MCP servers on the web, in the order they are shown. Reading it connects nothing: one is added with `plugin.install`, `{ from: \"wrap\", kind: \"mcp-url\", value: address }`. `parts`: the person's own apps on this Mac, connected with `{ from: \"part\", id: plugin }`; none on another system.",
   }),
   pluginInstall: defineMethod({
     /** Whoever installs and from wherever (the app's plugin index, the CLI, a bot, a paste), the plugin lands `found`
@@ -673,7 +685,7 @@ export const PLUGINS_METHODS = {
     roleParams: { layer: z.object({ source: z.discriminatedUnion("from", [IndexSource, NpmSource]) }) },
     /** `more`: the other plugins one wrapped MCP config made (one per server), each with its own OK card. */
     result: z.object({
-      id: TopPluginId, state: PluginState, treeHash: TreeHash.optional(), card: CardId.optional(),
+      id: AnyPluginId, state: PluginState, treeHash: TreeHash.optional(), card: CardId.optional(),
       more: z.array(z.object({ id: TopPluginId, state: PluginState, treeHash: TreeHash.optional(), card: CardId.optional() })).max(31).optional(),
     }),
     doc: "Downloads or wraps a plugin into the plugins folder, where it is found: its OK is a sealed card, whoever installed it.",

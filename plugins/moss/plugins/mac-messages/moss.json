@@ -1,0 +1,33 @@
+{
+  "manifest": 1,
+  "name": "Messages",
+  "description": "Lets your bots send iMessages and texts through Messages on this Mac.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "platforms": [
+    "darwin-arm64"
+  ],
+  "enabledByDefault": false,
+  "helper": {
+    "of": "moss/mac-connect",
+    "asks": "messages"
+  },
+  "contributes": {
+    "mcpServers": {
+      "messages": {
+        "type": "stdio",
+        "command": "bun",
+        "args": [
+          "${plugin}/server.ts"
+        ],
+        "env": {
+          "MOSS_CONNECT_SOCKET": "${helperSocket}"
+        },
+        "tools": {
+          "*": "on-demand"
+        }
+      }
+    }
+  }
+}

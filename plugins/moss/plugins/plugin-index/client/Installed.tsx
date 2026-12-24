@@ -188,7 +188,7 @@ function Popular({ c, props }: { c: PopularPlugin; props: InstalledProps }) {
         <span className="cl-plugin-index__under">
           {c.step === "ok" ? <span className="cl-plugin-index__line" data-tone="attention" role="status">{S.stateWords.found}</span>
             : c.step === "signing-in" ? <span className="cl-plugin-index__line" role="status">{S.signInRuns}</span>
-            : <span className="cl-plugin-index__line">{`${S.popularKind} · ${c.site}`}</span>}
+            : <span className="cl-plugin-index__line">{c.site}</span>}
         </span>
       </span>
     </li>

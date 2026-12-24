@@ -33,6 +33,7 @@ export const S = {
   included: "Included",
   popular: "Popular plugins",
   popularKind: "Connector",
+  popularPart: "On this Mac",
   connect: "Connect",
   connectName: (name: string) => `Connect ${name}`,
   showAllPopular: "Show all popular plugins",

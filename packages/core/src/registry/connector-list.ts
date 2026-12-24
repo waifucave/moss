@@ -3,8 +3,8 @@
 // (`{ from: "wrap", kind: "mcp-url", value: address }`) at the person's press, runs after their OK, and reaches the maker's account once they signed in there.
 //
 // An address is never written from memory: `docs` is the maker's own page it was read on, `read` the day. Who changes one reads the page again.
-import type { KnownConnector } from "@waifucave/moss-protocol";
-import type { PluginRecord } from "../contracts/plugin-registry";
+import type { KnownConnector, KnownPart } from "@waifucave/moss-protocol";
+import { RUNNING_STATES, type PluginRecord } from "../contracts/plugin-registry";
 
 /** One entry, and why it isn't offered yet, if it isn't. */
 interface Entry extends Omit<KnownConnector, "plugin"> { heldBack?: string }
@@ -40,6 +40,44 @@ export const CONNECTORS: readonly Entry[] = [
   open("microsoft-learn", "Microsoft Learn", "https://learn.microsoft.com/api/mcp", "Searches Microsoft's documentation and its code samples.", "https://learn.microsoft.com/en-us/training/support/mcp"),
   open("context7", "Context7", "https://mcp.context7.com/mcp", "Looks up the current documentation of code libraries.", "https://context7.com/docs/resources/all-clients"),
 ];
+
+/** One of the person's own apps on a Mac (the owner, 2026-12-24): a part of MOSS's own tree that is off until the person connects it. macOS keeps the
+ *  door to each, and asks at that press alone. An account the person has in macOS (Google's, Outlook's, iCloud's) is in these apps already. */
+interface MacPart extends Omit<KnownPart, "on"> {
+  /** Words somebody would look for it by, beside its name. */
+  finds: string;
+  /** The person's own switch, where macOS has no question of its own. */
+  switch?: true;
+}
+const asks = (yes = "Allow") => `macOS asks next on this Mac: choose ${yes} for MOSS Connect.`;
+export const MAC_PARTS: readonly MacPart[] = [
+  { id: "apple-calendar", plugin: "moss/mac-calendar", name: "Apple Calendar", about: "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud.", asks: asks("Allow Full Access"), finds: "google calendar outlook exchange icloud appointments events schedule meeting" },
+  { id: "apple-mail", plugin: "moss/mac-mail", name: "Apple Mail", about: "Finds, reads and writes your mail, in every account Mail has: Gmail, Outlook, iCloud.", asks: asks(), finds: "gmail google email e-mail mail outlook hotmail icloud inbox" },
+  { id: "imessage", plugin: "moss/mac-messages", name: "iMessage", about: "Sends messages to people in your name, through Messages.", asks: asks(), finds: "messages sms text apple message send" },
+  { id: "imessage-history", plugin: "moss/mac-message-history", name: "iMessage history", about: "Reads the messages kept on your Mac, so a bot knows what somebody wrote you.", switch: true,
+    asks: "System Settings opens next on this Mac, at Full Disk Access: switch on MOSS Connect there. That switch reaches further than messages, to all your files; MOSS Connect reads the messages alone. MOSS notices by itself when it is on.",
+    finds: "messages sms text apple read chats conversation" },
+  { id: "apple-reminders", plugin: "moss/mac-reminders", name: "Apple Reminders", about: "Looks up, adds and finishes your reminders.", asks: asks("Allow Full Access"), finds: "tasks todo to-do list icloud" },
+  { id: "apple-contacts", plugin: "moss/mac-contacts", name: "Apple Contacts", about: "Looks up people's numbers and addresses, and adds new ones.", asks: asks(), finds: "address book people phone numbers google icloud" },
+  { id: "apple-notes", plugin: "moss/mac-notes", name: "Apple Notes", about: "Finds, reads and writes your notes.", asks: asks(), finds: "notes icloud" },
+];
+export const macPart = (plugin: string): MacPart | undefined => MAC_PARTS.find((p) => p.plugin === plugin);
+/** The parts this computer has: none where its system isn't macOS. */
+export function partList(plugins: readonly Pick<PluginRecord, "id" | "state" | "enabled">[], os: string = process.platform): (KnownPart & Pick<MacPart, "finds">)[] {
+  if (os !== "darwin") return [];
+  return MAC_PARTS.flatMap(({ switch: _, ...p }) => {
+    const r = plugins.find((x) => x.id === p.plugin);
+    return r === undefined || (r.state !== "off" && !RUNNING_STATES.has(r.state)) ? [] : [{ ...p, on: r.enabled }];
+  });
+}
+
+/** Services with no way in that MOSS could use: none of the maker's own for a person's account, or one only for the apps the maker names. What was read
+ *  of each stands in docs/connectors.md. They are used in the person's own browser instead. */
+const BY_BROWSER: readonly { name: string; words: readonly string[] }[] = [
+  { name: "WhatsApp", words: ["whatsapp"] }, { name: "Telegram", words: ["telegram"] }, { name: "Discord", words: ["discord"] }, { name: "Spotify", words: ["spotify"] },
+  { name: "Outlook", words: ["outlook", "hotmail"] }, { name: "Gmail", words: ["gmail"] }, { name: "Google", words: ["google"] }, { name: "Slack", words: ["slack"] }, { name: "iMessage", words: ["imessage"] },
+];
+export const byBrowser = (words: readonly string[]): string[] => BY_BROWSER.filter((b) => b.words.some((w) => words.includes(w))).map((b) => b.name);
 
 const same = (url: string): string | undefined => { try { return new URL(url).href.replace(/\/$/, ""); } catch { return undefined; } };
 

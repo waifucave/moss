@@ -7,6 +7,9 @@ import type { OkCardRaiser } from "./core";
 import { ContractError } from "../contracts/common";
 import type { CardWords } from "../approvals/card-words";
 import type { OkWords } from "./ok-words";
+import { verbs } from "../approvals/verbs";
+import type { MossApprovalRequest } from "../approvals/broker";
+import { wishNow, type Wish } from "../approvals/wanted-by";
 
 /** The longest line a card's list holds (the protocol's sealed list item) and the most lines. */
 export const CARD_LINE_MAX = 4000;
@@ -40,6 +43,18 @@ export function cardLines(lines: readonly string[], max = CARD_LINE_MAX, most = 
   }
   if (out.length > most) throw new ContractError("invalid", `its OK card would need ${out.length} lines, more than a card shows (${most}); nothing was installed`);
   return out;
+}
+
+/** The small card that connects something MOSS knows by itself: its picture, the question, one line, Connect and Not now. It stands in the
+ *  conversation that wanted it. */
+export function connectCard(o: { row: string; name: string; note: string }, wish: Wish | undefined, computer?: string): MossApprovalRequest {
+  const why = wish?.why === undefined ? "" : `${wish.by.replace(/^The bot /, "")}: “${wish.why.replace(/[“”"]/g, "'")}” `;
+  return {
+    kind: "plugin-ok", origin: "user", computers: computer === undefined ? [] : [computer], effect: "other", options: verbs("Connect", "Not now"),
+    ...(wish?.session === undefined ? {} : { session: wish.session }), ...(wish?.bot === undefined ? {} : { bot: wish.bot }),
+    access: { kind: "app", row: o.row, name: o.name, title: `Connect ${o.name}?` },
+    fields: { title: { type: "text", text: `Connect ${o.name}?` }, reason: { type: "text", text: `${why}${o.note}` }, ...(computer === undefined ? {} : { computer: { type: "text" as const, text: computer } }) },
+  };
 }
 
 export interface OkText {
@@ -79,6 +94,7 @@ export function brokerOkCards(broker: OkCardBroker, describe: (id: string) => Ok
       };
       // (Where it is from is a sentence of `what` whenever that isn't the person.)
       const words: CardWords | undefined = text.words === undefined ? undefined : { labels: { what: "What it is", detail: "In technical words" }, said: ["source", "detail"] };
+      const small = text.words?.small, wish = wishNow();
       return new Promise<string>((resolve, reject) => {
         let cardId: string | undefined;
         // This request's own card, by `onCard` (never matched by kind or plugin: two at once would share them).
@@ -88,10 +104,11 @@ export function brokerOkCards(broker: OkCardBroker, describe: (id: string) => Ok
           resolve(id);
         };
         // A connector alone is no plugin to the person: its card names none, so the apps show no inner name and offer no Review of its files.
-        broker.request({
-          kind: "plugin-ok", origin: "user", computers: [], effect: "other", ...(text.words?.service === true ? {} : { pluginId: req.id }), fields, ...(words === undefined ? {} : { words }),
+        const request: MossApprovalRequest = small !== undefined ? connectCard(small, wish) : {
+          kind: "plugin-ok", origin: "user", computers: [], effect: "other", ...(text.words?.service === true ? {} : { pluginId: req.id }), fields, ...(words === undefined ? {} : { words }), ...(text.words?.service === true ? { options: verbs("Connect", "Not now") } : {}),
           ...(req.children.length > 0 ? { children: req.children } : {}),
-        }, { onCard: shown, ...(opts?.signal !== undefined ? { signal: opts.signal } : {}) }).then((d) => {
+        };
+        broker.request(request, { onCard: shown, held: true, ...(opts?.signal !== undefined ? { signal: opts.signal } : {}) }).then((d) => {
           if (d.by !== "card") {
             // Withdrawn or cancelled: the plugin stays found. A request that never showed a card says so, rather
             // than leaving its caller waiting.

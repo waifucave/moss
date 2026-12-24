@@ -5,6 +5,7 @@
 // here until it is in the file, and once in the file it is held against both phones.
 //
 // To bring the file up to date: MOSS_UPDATE_CARDS=1 scripts/pinned-bun test test/approvals/card-drawing.test.ts (from packages/core).
+import { partCard } from "../../src/plugin-host/part-connect";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -120,6 +121,9 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   // A connector an agent proposed, as its install raises it.
   add("registry/ok-cards.ts", raised(await okCard("https://mcp.linear.app/mcp", { by: "The session Fix the login", why: "To read the issue you named" })));
   add("registry/ok-cards.ts", raised(await okCard("https://mcp.linear.app/mcp")));
+  // The person's own apps on a Mac, one a bot proposed.
+  add("plugin-host/part-connect.ts", raised(partCard("moss/mac-calendar", "Beta", { by: "The bot Cook", why: "To see when you are home.", session: "s_cook", bot: "cook" })));
+  add("plugin-host/part-connect.ts", raised(partCard("moss/mac-message-history", "Beta", undefined)));
   const old = mkdtempSync(join(tmpdir(), "cards-old-")), fresh = mkdtempSync(join(tmpdir(), "cards-new-"));
   mkdirSync(join(old, "bots"));
   markFresh(fresh, 1);
@@ -234,7 +238,7 @@ describe("the engine's cards, as every screen draws them", () => {
       expect(say.ask).not.toBe("");
       expect(Object.keys(say.labels).sort()).toEqual(Object.keys(card.fields).sort());
       // One line for "always": the saved rule's, or on a card about an app how far that answer reaches.
-      expect(say.always !== undefined).toBe((card as { access?: string }).access !== undefined || (card.options.some((o) => (o as { remember?: string }).remember === "always") && card.fields.rule !== undefined));
+      expect(say.always !== undefined).toBe(((card as { access?: string }).access !== undefined && (card as { kind?: string }).kind !== "plugin-ok") || (card.options.some((o) => (o as { remember?: string }).remember === "always") && card.fields.rule !== undefined));
       // No sentence speaks the machine's language.
       expect(`${say.ask} ${say.always ?? ""}`).not.toMatch(/\bkind\b|\btarget\b|agent-start:|builtin:|undefined|\[object/);
     }
