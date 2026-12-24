@@ -9,6 +9,7 @@ import { AGENT_TABS_MAX, AgentTerminals, PipeKeys, type AgentTab } from "../../c
 import { TerminalTabs } from "../../computers/terminal-tabs";
 import type { LocalStarter } from "../../exec-tools/local";
 import type { CommandEnd } from "../../exec-tools/table";
+import { terminalCall } from "../bridge/terminal";
 import { waitFor } from "./world";
 
 setDefaultTimeout(30_000);
@@ -40,15 +41,28 @@ function world() {
   return { book, views, t, cwd, text, has, open: (command: string, o: { outside?: boolean; tab?: string; session?: string } = {}) => t.open({ session: o.session ?? "s1", title: "A tab", command, cwd, folder: "home/Studio/shop", outside: o.outside ?? false, ...(o.tab === undefined ? {} : { tab: o.tab }) }) };
 }
 
-test("a folder its sandbox keeps read-only is said as it starts, and what the sandbox says at its end stands on the tab too", async () => {
+test("a folder its sandbox keeps read-only is said as it starts; what the sandbox says at its end goes to the agent alone, until the tab's next command", async () => {
   const book = new TerminalTabs();
-  let end!: (e: { code: number; why: "exited"; note: string }) => void;
+  let end!: (e: CommandEnd) => void;
+  const shown: string[] = [];
   const t = made = new AgentTerminals({ book, changed: () => {}, inside: () => async () => ({ input: async () => {}, stop: () => {}, done: new Promise((r) => { end = r; }), readOnlyFolder: "This folder is read-only to this command." }) });
+  t.onOutput((o) => shown.push(o.data));
   const id = await t.open({ session: "s1", title: "A tab", command: "make", cwd: "/w", outside: false });
   expect((await book.read("s1", id)).text).toBe("$ make\nThis folder is read-only to this command.");
   end({ code: 0, why: "exited", note: "one line\nanother" });
   await waitFor(() => (book.list("s1")[0]!.running ? undefined : true), "its end");
-  expect((await book.read("s1", id)).text).toBe("$ make\nThis folder is read-only to this command.\none line\nanother");
+  const read = await book.read("s1", id);
+  expect([read.text, read.note]).toEqual(["$ make\nThis folder is read-only to this command.", "one line\nanother"]);
+  expect(`${shown.join("")}${book.kept("s1", id)!.data}`).not.toContain("one line");
+  const said = await terminalCall(book, "s1", { do: "read", tab: id }, { mayRead: async () => ({ allowed: true }) });
+  expect(said.text).toBe('"A tab", ended with code 0\none line\nanother\n\n$ make\nThis folder is read-only to this command.');
+  await t.open({ session: "s1", title: "A tab", command: "make again", cwd: "/w", outside: false, tab: id });
+  expect((await book.read("s1", id)).note).toBeUndefined();
+  // One that couldn't run at all says why on the tab: there the person looks for it.
+  end({ code: null, why: "refused", note: "the command couldn't start" });
+  await waitFor(() => (book.list("s1")[0]!.running ? undefined : true), "its end");
+  const refused = await book.read("s1", id);
+  expect([refused.text.split("\n").at(-1), refused.note]).toEqual(["the command couldn't start", undefined]);
 });
 
 for (const outside of [false, true]) {

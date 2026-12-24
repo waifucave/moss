@@ -209,7 +209,7 @@ const wordsNow = (): string[] | undefined => {
 
 const decisions = new Map<string, Promise<unknown>>();
 let halted = false;
-let laptop: { stop(): Promise<void> } | undefined;
+let laptop: Awaited<ReturnType<typeof startLaptop>> | undefined;
 async function run(cmd: Record<string, unknown>): Promise<unknown> {
   switch (cmd.cmd) {
     case "begin": {
@@ -238,6 +238,10 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       // A second environment of the person's, paired with this one.
       laptop ??= await startLaptop({ port: CONTROL_PORT + 10, log, begin: () => ok("device.pair.begin", {}), confirm: async (pairingId: string) => run({ cmd: "confirm", pairingId, words: await run({ cmd: "words" }) }) });
       return true;
+    case "onLaptop":
+      // One of these commands (`run`) at that environment.
+      if (laptop === undefined) throw new Error("no Laptop yet");
+      return laptop.ask({ ...cmd, id: 1, cmd: cmd.run });
     case "waitDevice":
       await until("the phone in the device list", async () => (await ok<{ devices: { id: string }[] }>("device.list", {})).devices.some((d) => d.id === cmd.device), 20_000);
       return true;

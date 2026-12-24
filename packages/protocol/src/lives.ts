@@ -101,9 +101,11 @@ const LINES: Lines = [
   [{ of: "session", key: "id", first: "press", older: "put", writes: true }, "session.stageImage"],
   [{ of: "session", key: "id", first: "press", older: "put", writes: true, paired: "send a file" }, "session.stageFile"],
   [{ of: "session", key: "id", first: "press", older: "put", writes: true, paired: "send a picture" }, "session.stagePicture"],
-  [{ of: "session", key: "id", by: "files" }, "session.replyFile library.preview library.read"],
+  [{ of: "session", key: "id", by: "files" }, "session.replyFile library.preview"],
+  [{ of: "session", key: "id", by: "files", paired: "look at the library" }, "library.read"],
   // (The list of what was made is kept here, and so is the last one known of a session whose environment is away.)
-  [{ of: "session", by: "copy" }, "session.outputs library.list"],
+  [{ of: "session", by: "copy" }, "session.outputs"],
+  [{ of: "session", by: "copy", paired: "look at the library" }, "library.list"],
   // (Opened on this screen, and the person's own folder here.)
   [{ of: "here" }, "session.outputOpen session.replyFileOpen library.open library.place library.own"],
   // (While the main environment is away, what is known here answers, and says that it is.)

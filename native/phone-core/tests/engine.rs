@@ -134,9 +134,16 @@ fn phone(storage: Arc<MemStorage>) -> Arc<PhoneCore> {
 /// Pairs a fresh phone with the engine, the engine's person confirming `words` (the right ones when None) and
 /// approving (or denying) the card.
 async fn pair(engine: &mut Engine, core: &Arc<PhoneCore>, words: Option<Vec<String>>, approve: bool) -> (Result<moss_phone_core::PairedComputer, CoreError>, Vec<String>) {
+    pair_by(engine, core, words, approve, false).await
+}
+
+/// `again`: by the key the phone has with that environment.
+async fn pair_by(engine: &mut Engine, core: &Arc<PhoneCore>, words: Option<Vec<String>>, approve: bool, again: bool) -> (Result<moss_phone_core::PairedComputer, CoreError>, Vec<String>) {
     let begun = engine.ok(json!({ "cmd": "begin" })).await;
     let pairing_id = begun["pairingId"].as_str().unwrap().to_string();
-    let pairing = core.clone().begin_pairing(begun["qr"].as_str().unwrap().into(), PhoneApp::Moss).await.expect("the phone reached the words");
+    let (qr, phone) = (begun["qr"].as_str().unwrap().to_string(), core.clone());
+    let begun = if again { phone.pair_again(qr, PhoneApp::Moss).await } else { phone.begin_pairing(qr, PhoneApp::Moss).await };
+    let pairing = begun.expect("the phone reached the words");
     let shown: Vec<String> = serde_json::from_value(engine.ok(json!({ "cmd": "words", "pairingId": pairing_id })).await).unwrap();
     // Both show the same four words: the phone's are built from the same transcript as the engine's.
     assert_eq!(pairing.words(), shown);
@@ -643,6 +650,84 @@ async fn a_phone_paired_with_one_environment_has_them_all_and_a_removed_device_i
     studio.stop().await;
     laptop.stop().await;
     server.stop().await;
+}
+
+/// The environment's entry of a device: its id, and when it was added.
+async fn entry_of(engine: &mut Engine, id: &str) -> Option<(String, serde_json::Value)> {
+    let list = engine.ok(json!({ "cmd": "devices" })).await;
+    list["devices"].as_array().unwrap().iter().find(|d| d["id"] == json!(id)).map(|d| (id.to_string(), d["addedAt"].clone()))
+}
+
+/// Paired again with the key it has, while that one is still in: the same entry, on all of the person's environments, and a link by the new pairing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_paired_again_keeps_its_key_and_its_entry() {
+    if !enabled() {
+        return;
+    }
+    let named = |n: &str| ["--name".to_string(), n.to_string()];
+    let mut studio = Engine::start_with(&named("Studio")).await;
+    let mut laptop = Engine::start_with(&named("Laptop")).await;
+    pair_engines(&mut studio, &mut laptop).await;
+    let core = phone(Arc::new(MemStorage::default()));
+    let me = core.identity().device_id;
+    let first = pair(&mut studio, &core, None, true).await.0.expect("the first pairing");
+    laptop.ok(json!({ "cmd": "waitDevice", "device": me })).await;
+    let before = (entry_of(&mut studio, &me).await.expect("listed"), entry_of(&mut laptop, &me).await.expect("listed"));
+    assert!(before.0 .1.is_number(), "{before:?}");
+
+    // The person says no to the second pairing: the first one is whole.
+    assert!(pair_by(&mut studio, &core, None, false, true).await.0.is_err());
+    assert_eq!(core.paired_computers().unwrap().iter().map(|c| (c.id.clone(), c.pair_id.clone())).collect::<Vec<_>>(), [(first.id.clone(), first.pair_id.clone())]);
+
+    let again = pair_by(&mut studio, &core, None, true, true).await.0.expect("paired again");
+    assert_eq!((again.id.clone(), core.identity().device_id), (first.id.clone(), me.clone()));
+    assert_ne!(again.pair_id, first.pair_id, "the pairing's own secrets are new");
+    let conn = core.clone().connect(again.id, ConnectOptions { client_name: "paired again".into(), areas: vec!["devices".into()], call_timeout_ms: 30_000 }).await.unwrap();
+    until_event(&conn, "Studio", |e| matches!(e, ConnEvent::Up)).await;
+    conn.call("bot.list".into(), "{}".into()).await.expect("a call to Studio");
+    assert_eq!((entry_of(&mut studio, &me).await.unwrap(), entry_of(&mut laptop, &me).await.unwrap()), before);
+    conn.disconnect();
+
+    // Removed, that key is refused before any words, and the same code goes on waiting for a new one.
+    studio.ok(json!({ "cmd": "revoke", "device": me })).await;
+    let begun = studio.ok(json!({ "cmd": "begin" })).await;
+    let e = core.clone().pair_again(begun["qr"].as_str().unwrap().into(), PhoneApp::Moss).await.expect_err("a removed key");
+    assert!(matches!(e, CoreError::Refused { .. }), "{e:?}");
+    let new = phone(Arc::new(MemStorage::default()));
+    let pairing = new.clone().begin_pairing(begun["qr"].as_str().unwrap().into(), PhoneApp::Moss).await.expect("a new key, by the same code");
+    let words = studio.ok(json!({ "cmd": "words", "pairingId": begun["pairingId"] })).await;
+    let side = tokio::spawn(async move { pairing.confirm().await });
+    studio.ok(json!({ "cmd": "confirm", "pairingId": begun["pairingId"], "words": words, "approve": true })).await;
+    side.await.unwrap().expect("paired with the new key");
+}
+
+/// Paired anew while it still has its old key, as an app does whose link didn't come up: the person sees the phone once, on all of their environments.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_paired_anew_with_its_old_key_there_is_one_entry_everywhere() {
+    if !enabled() {
+        return;
+    }
+    let named = |n: &str| ["--name".to_string(), n.to_string()];
+    let mut studio = Engine::start_with(&named("Studio")).await;
+    let mut laptop = Engine::start_with(&named("Laptop")).await;
+    pair_engines(&mut studio, &mut laptop).await;
+    let (old, new) = (phone(Arc::new(MemStorage::default())), phone(Arc::new(MemStorage::default())));
+    let (before, now) = (old.identity().device_id, new.identity().device_id);
+    pair(&mut studio, &old, None, true).await.0.expect("the first pairing");
+    laptop.ok(json!({ "cmd": "waitDevice", "device": before })).await;
+
+    let studio_id = pair(&mut studio, &new, None, true).await.0.expect("paired anew").id;
+    new.keep_replaced(studio_id.clone(), old.replaced_by(studio_id.clone(), now.clone()).unwrap()).unwrap();
+    let conn = new.clone().connect(studio_id, ConnectOptions { client_name: "paired anew".into(), areas: vec!["devices".into()], call_timeout_ms: 30_000 }).await.unwrap();
+    until_event(&conn, "Studio", |e| matches!(e, ConnEvent::Up)).await;
+    conn.say_replaced().await.expect("said");
+    for e in [&mut studio, &mut laptop] {
+        e.ok(json!({ "cmd": "waitDevice", "device": now })).await;
+        e.ok(json!({ "cmd": "waitNoDevice", "device": before })).await;
+    }
+    // Said once; the new key goes on.
+    conn.say_replaced().await.expect("nothing left to say");
+    conn.call("bot.list".into(), "{}".into()).await.expect("a call to Studio");
 }
 
 /// A phone whose app knows nothing of the group, as the ones people have: it asks for no other environment, and all it had goes on.

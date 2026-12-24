@@ -222,6 +222,15 @@ final class ViewModelTests: XCTestCase {
         XCTAssertNil(m.note(for: card))
     }
 
+    /// A card that is no bot's and no session's names the environment that asks, and nothing where there is only one.
+    func testACardOfNobodyStandsUnderItsEnvironmentWhereThereIsMoreThanOne() async {
+        let card = SampleData.proposalCards[0]
+        let one = CardsModel(client: fake(.proposal), app: .code, now: { SampleData.now }), more = CardsModel(client: fake(.multiHost), app: .code, now: { SampleData.now })
+        await one.load(); await more.load()
+        XCTAssertNil(one.place(of: card))
+        XCTAssertEqual(more.place(of: card), "Studio")
+    }
+
     func testExpiredAndAnsweredElsewhereCards() async {
         let c = FakeEngineClient(scenario: .cardStates)
         let m = CardsModel(client: c, app: .moss, now: { SampleData.now })

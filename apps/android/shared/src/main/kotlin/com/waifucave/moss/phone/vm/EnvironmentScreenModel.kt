@@ -5,20 +5,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.PairedComputer
+import com.waifucave.moss.phone.model.ScreenRefused
 import kotlinx.coroutines.CancellationException
 
 /**
- * The person asks for an environment's screen where the environments are listed, not in Settings: this phone switches to that environment
- * when it is paired with it, and its screen opens by itself; one it isn't paired with leads to pairing, never nowhere. A screen always
- * comes from the environment itself, not through another one. `switched`: this phone is on another host now, and the app shows that one.
+ * The person asks for an environment's screen where the environments are listed, not in Settings. It comes through the environment this phone is
+ * connected to, which stays as it is; only where that can't show it (an older MOSS) does the phone switch to that environment, when it is paired with
+ * it. One that is neither known nor paired leads to pairing, never nowhere. `switched`: this phone is on another host now, and the app shows that one.
  */
 class EnvironmentScreenModel(name: String?, private val client: EngineClient, private val switched: (PairedComputer) -> Unit) {
     sealed class Step {
         data object Opening : Step()
         /** Several environments and none was named. */
         data class Choosing(val names: List<String>) : Step()
-        data object Displays : Step()
+        /** [on]: another environment than the one this phone is connected to. */
+        data class Displays(val on: String? = null) : Step()
         data object Unpaired : Step()
+        /** It can't be shown from here: the sentence that says why. */
+        data class Refused(val words: String) : Step()
         data object Failed : Step()
     }
 
@@ -53,18 +57,28 @@ class EnvironmentScreenModel(name: String?, private val client: EngineClient, pr
         step = Step.Opening
         val hosts = client.hosts().filter { it.name == name }
         val host = hosts.firstOrNull { it.isActive } ?: hosts.firstOrNull()
+        val one = name
+        if (host?.isActive != true && one != null && known(one)) {
+            try { client.computerDisplays(one); step = Step.Displays(one); return }
+            catch (e: CancellationException) { throw e }
+            catch (e: ScreenRefused) { if (host == null) { step = if (e.words.isEmpty()) Step.Failed else Step.Refused(e.words); return } }
+            catch (_: Exception) { if (host == null) { step = Step.Failed; return } }
+        }
         if (host == null) { step = Step.Unpaired; return }
         if (!host.isActive) {
             val next = try { client.selectHost(host.id) } catch (e: CancellationException) { throw e } catch (_: Exception) { step = Step.Failed; return }
-            step = Step.Displays
+            step = Step.Displays()
             switched(next)
-        } else step = Step.Displays
+        } else step = Step.Displays()
     }
+
+    private suspend fun known(name: String): Boolean =
+        try { client.codeDirectory().environments.any { it.name == name } } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
 
     /** Paired from here: that environment is the one in use, and its screen opens. */
     fun paired(next: PairedComputer) {
         name = next.name
-        step = Step.Displays
+        step = Step.Displays()
         switched(next)
     }
 

@@ -4,7 +4,7 @@
 //   (a scoped name's `/` is `__`). Never `-g`, never the person's own `node_modules`, never touching their installs. It
 //   holds `node_modules/<each package>` at the lock's own paths, and `.moss-adapter.json`, what MOSS placed.
 // * The fetch is the registry's own tarballs, over the same pinned https fetch the plugin installer uses (public
-//   addresses only, redirects checked, size and time limits), and NOTHING is unpacked until its SHA-512 matches the
+//   addresses only, redirects checked, size and time limits; a registry that is briefly unwell is asked again), and NOTHING is unpacked until its SHA-512 matches the
 //   integrity the declaration or its lock names. A mismatch, a short or failed download, a disk that won't take it:
 //   nothing is kept, and the error says plainly which.
 // * It is made whole in a staging folder beside its final one and renamed into place, so a copy is either complete or
@@ -76,7 +76,7 @@ export class AdapterStore {
 
   constructor(o: AdapterStoreOptions) {
     this.#o = o;
-    this.#download = o.download ?? httpsFetch(DOWNLOAD_LIMITS);
+    this.#download = o.download ?? httpsFetch(DOWNLOAD_LIMITS, undefined, { log: (line) => o.log?.(`agents: ${this.#registry.replace(/^https:\/\//, "")}: ${line}`) });
     this.#registry = o.registry ?? NPM_REGISTRY;
   }
 

@@ -390,7 +390,7 @@ fun MossApp(
                                         holder.SaveableStateProvider(tab.name) {
                                             when (tab) {
                                                 PhoneTab.Routines -> BotRoutines(currentBot, client, open) { tab = PhoneTab.Chat }
-                                                PhoneTab.Files -> BotFiles(model, open)
+                                                PhoneTab.Files -> BotFiles(model, client, open)
                                                 else -> ConversationScreen(model, cards, onBack = open, preset = launch.composer, hosted = true,
                                                     startsAtTop = launch.scrollTop, scrollTo = dest.target ?: launch.scrollTo, scrollBy = launch.scrollBy,
                                                     privateClient = client,

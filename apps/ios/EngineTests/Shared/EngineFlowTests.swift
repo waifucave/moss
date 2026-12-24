@@ -2,6 +2,7 @@ import Foundation
 import MossEngineClient
 import MossEngineCore
 import MossPhoneKit
+import OSLog
 import Security
 import SwiftUI
 import UIKit
@@ -55,6 +56,27 @@ class EngineFlowTests: XCTestCase {
         }
         XCTFail("timed out: \(what)")
         throw Harness.Failure(description: "timed out: \(what)")
+    }
+
+    /// Waits for the link, and says how long it took and how it stood meanwhile. One that isn't up in time says so with the link's own lines: a slow
+    /// one is still at a step then, a dead one stands where it was.
+    private func linkUp(_ what: String, _ client: any EngineClient, seconds: Double = 30) async throws {
+        let begun = Date()
+        var stood: [String] = [], last: LinkReach?
+        func after() -> String { String(format: "%.1f s", Date().timeIntervalSince(begun)) }
+        while Date().timeIntervalSince(begun) < seconds {
+            if await client.connectionState() == .connected { print("IW \(what): after \(after()) (\(stood.joined(separator: ", ")))"); return }
+            let now = await client.linkReach()
+            if now != last { stood.append("\(now) at \(after())"); last = now }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        let words = "\(what): not after \(after()) (\(stood.joined(separator: ", ")))"
+        if let store = try? OSLogStore(scope: .currentProcessIdentifier),
+           let lines = try? store.getEntries(at: store.position(date: begun.addingTimeInterval(-5)), matching: NSPredicate(format: "category == %@", "link")) {
+            for case let line as OSLogEntryLog in lines.prefix(80) { print("IW link \(String(format: "%+.1f s", line.date.timeIntervalSince(begun))): \(line.composedMessage)") }
+        }
+        XCTFail(words)
+        throw Harness.Failure(description: words)
     }
 
     /// Draw only the isolated harness conversation. Never capture the pairing or keychain screens.
@@ -134,6 +156,21 @@ class EngineFlowTests: XCTestCase {
         let there = try await client.startSession(StartRequest(backend: "moss-code", computer: "Laptop", root: "", chat: true))
         try await eventually("a chat begun on Laptop", seconds: 60) { await row(there)?.computer == "Laptop" }
 
+        // A page of that chat's, on Laptop: watched here through Studio, which this phone is connected to; Studio's own list doesn't have it.
+        let far = (try await harness.run("onLaptop", ["run": "openTab", "session": there]) as! [String: Any])["id"] as! String
+        try await eventually("Laptop's page in its list") { (try? await client.watchableTabs(on: "Laptop"))?.contains { $0.id == far } == true }
+        let own = try await client.watchableTabs(on: nil)
+        XCTAssertFalse(own.contains { $0.id == far })
+        let watch = try await client.watchTab(id: far, on: "Laptop")
+        _ = try await harness.run("onLaptop", ["run": "feedTab", "tab": far, "from": 1, "count": 2])
+        var seen: [Int64] = []
+        while seen.count < 2, let piece = await watch.nextPiece() { if case .frame(_, let ts, _) = piece { seen.append(ts); watch.ack(timestamp: ts) } }
+        XCTAssertEqual(seen, [1000, 2000])
+        watch.stop()
+        try await eventually("Laptop told its app to stop the encoder") { ((try? await harness.run("onLaptop", ["run": "tabStreams", "tab": far])) as? [String])?.last == "off" }
+        do { _ = try await client.computerDisplays(on: "Nowhere"); XCTFail("there is no such environment") } catch is ScreenRefused {}
+        print("IW another environment: its page watched through the one this phone is connected to")
+
         _ = try await client.move(session: version, .begin(to: "Laptop", asks: false))
         try await eventually("ready to move", seconds: 90) { (try? await client.moveStand(session: version))?.state == .ready }
         _ = try await client.move(session: version, .go(take: []))
@@ -176,7 +213,7 @@ class EngineFlowTests: XCTestCase {
         let computer = try await confirmed
         XCTAssertEqual(computer.name, "Studio")
         XCTAssertGreaterThan(try items.count(), 0, "the core's keys are in the Keychain")
-        try await eventually("the link up") { await client.connectionState() == .connected }
+        try await linkUp("the link up", client)
 
         // Separate private Keychain services model the two app sandboxes. Only the enrollment service is shared.
         let other: MossPhoneKit.PhoneApp = app == .moss ? .code : .moss
@@ -474,6 +511,19 @@ class EngineFlowTests: XCTestCase {
             let again = await conversation.fetchReplyFile(card, in: sent)
             XCTAssertEqual(again, got)
             print("IW a sent file came back from the library: it lies on \(kept?.on ?? "no named one")")
+            // Every file of the person's in one list: found by its name, opened from there, deleted once for every device.
+            var found: MossPhoneKit.LibraryItem?
+            try await eventually("the library lists it") { found = (try? await client.library("notes", cursor: nil))?.items.first { $0.kept.contains(id) }; return found != nil }
+            let listed = try XCTUnwrap(found)
+            XCTAssertEqual([listed.name, listed.on], ["notes.txt", "Studio"])
+            let space = try await client.librarySpace()
+            XCTAssertGreaterThan(space.bytes, 0)
+            let piece = try await client.filePiece(.library(id: listed.id), offset: 7)
+            XCTAssertEqual(piece, FilePiece(size: 12, bytes: Data("file\n".utf8), next: nil))
+            try await client.removeFromLibrary(listed.kept)
+            let gone = try await client.keptFiles([id]).first
+            XCTAssertEqual(gone?.state, .deleted)
+            print("IW library: listed by name, a piece of it read, deleted")
         } else {
             do { _ = try await client.stageFile(session: "none", name: "x", data: Data([1])); XCTFail("a file where none is offered") } catch is NotAvailableYet {}
         }
@@ -556,7 +606,7 @@ class EngineFlowTests: XCTestCase {
         // The engine restarts on the same home: the phone dials back, and the conversation keeps working.
         let before = conversation.messages.count
         _ = try await harness.run("restart")
-        try await eventually("the link up again", seconds: 90) { await client.connectionState() == .connected }
+        try await linkUp("the link up again", client, seconds: 90)
         conversation.draft = "After the restart"
         var again = false
         try await eventually("a send after the restart", seconds: 60) {
@@ -581,7 +631,7 @@ class EngineFlowTests: XCTestCase {
         async let c2 = client.confirmPairing(p2)
         _ = try await harness.run("confirm", ["pairingId": again2["pairingId"] as! String, "words": w2 ?? []])
         _ = try await c2
-        try await eventually("the link up for the new device") { await client.connectionState() == .connected }
+        try await linkUp("the link up for the new device", client)
         let newPhones = Set(try await harness.run("phones") as? [String] ?? []).subtracting(phonesBefore)
         XCTAssertEqual(newPhones.count, 1, "the second pairing is a new device")
         _ = try await harness.run("revoke", ["device": newPhones.first ?? ""])

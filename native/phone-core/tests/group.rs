@@ -237,3 +237,39 @@ fn one_key_of_the_phone_says_to_one_environment_that_another_is_the_same_phone()
     assert!(second.same_phone(studio.id(), b.device_id).is_err(), "not of itself");
     assert!(second.same_phone("Studio".into(), a.device_id).is_err());
 }
+
+#[test]
+fn the_key_a_phone_had_says_to_one_environment_which_new_key_takes_its_place() {
+    let core = || PhoneCore::new(Arc::new(Store::default()), CoreConfig { device_name: "Phone".into(), holder: AnswerKeyHolder::Keychain, os: PhoneOs::Ios, relay: RelayChoice::Default, bind_addr: None }).unwrap();
+    let (old, new, studio, laptop) = (core(), core(), Device::new(1, "Studio", "desktop"), Device::new(2, "Laptop", "desktop"));
+    let (a, b) = (old.identity(), new.identity());
+    let said = old.replaced_by(studio.id(), b.device_id.clone()).unwrap();
+    let raw = |t: &str| moss_phone_core::bytes::from_b64(t).unwrap();
+    let covers = |bytes: Vec<u8>| verify_ed25519(&raw(&a.public_key), &bytes, &raw(&said.sig));
+    assert_eq!(said.public_key, a.public_key);
+    assert!(covers(group::replaces_phone_bytes(&studio.id(), &b.device_id, &a.device_id)));
+    // For no other environment, no other new key, not the other way round, and not as another statement of the phone's.
+    assert!(!covers(group::replaces_phone_bytes(&laptop.id(), &b.device_id, &a.device_id)));
+    assert!(!covers(group::replaces_phone_bytes(&studio.id(), &laptop.id(), &a.device_id)));
+    assert!(!covers(group::replaces_phone_bytes(&studio.id(), &a.device_id, &b.device_id)));
+    assert!(!covers(same_phone_bytes(&studio.id(), &b.device_id, &a.device_id)));
+    assert!(old.replaced_by(studio.id(), a.device_id).is_err(), "not by itself");
+    assert!(old.replaced_by("Studio".into(), b.device_id).is_err());
+}
+
+#[test]
+fn what_the_old_key_said_is_kept_until_the_environment_has_it_and_goes_with_the_environment() {
+    let storage: Arc<dyn SecretStorage> = Arc::new(Store::default());
+    let said = |n: &str| group::SamePhone { public_key: n.into(), sig: format!("{n} signed") };
+    group::keep_replaced(&storage, "studio", said("one")).unwrap();
+    group::keep_replaced(&storage, "studio", said("one")).unwrap();
+    group::keep_replaced(&storage, "studio", said("two")).unwrap();
+    group::keep_replaced(&storage, "laptop", said("three")).unwrap();
+    assert_eq!(group::replaced(&storage, "studio").unwrap(), [said("one"), said("two")]);
+    group::drop_replaced(&storage, "studio", Some(&said("one"))).unwrap();
+    assert_eq!(group::replaced(&storage, "studio").unwrap(), [said("two")]);
+    group::drop_replaced(&storage, "studio", None).unwrap();
+    assert!(group::replaced(&storage, "studio").unwrap().is_empty());
+    group::drop_replaced(&storage, "laptop", Some(&said("three"))).unwrap();
+    assert!(storage.load(group::REPLACES.into()).unwrap().is_none(), "nothing stays when nothing waits");
+}

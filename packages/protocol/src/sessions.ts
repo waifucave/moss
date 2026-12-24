@@ -21,7 +21,7 @@ import { TabView } from "./browser";
 import { TALK_EVENTS, TALK_METHODS } from "./talks";
 import { MESSAGE_CHANGED_SHAPE, MESSAGE_GONE_SHAPE, MESSAGE_REACTION_SHAPE, MESSAGES_METHODS, MessageId } from "./messages";
 import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
-import { PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
+import { KEPT_FILE_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
 // -------------------------------------------------------------------------------------------------
 // Bots
@@ -1373,19 +1373,19 @@ export const SESSIONS_METHODS = {
       /** In place of `n`: a file of the person's own message, by the id its entry carries. */
       file: KeptFileId.optional(),
       /** From where the last chunk ended; left out or 0 for the first. */
-      offset: z.number().int().nonnegative().max(64 * 1024 * 1024).optional(),
+      offset: z.number().int().nonnegative().max(KEPT_FILE_MAX).optional(),
     }).refine((p) => (p.n === undefined) !== (p.file === undefined), "either n or file"),
     result: z.object({
       name: utf16(255, 1),
       /** The file's size in bytes. */
-      size: z.number().int().min(0).max(64 * 1024 * 1024),
+      size: z.number().int().min(0).max(KEPT_FILE_MAX),
       /** This chunk's bytes, at most `STAGE_FILE_CHUNK_BYTES` of them; empty once done. */
       dataBase64: z.string().max(STAGE_FILE_CHUNK_B64_MAX_LENGTH),
       /** Where the next chunk starts; equal to `size` once done. */
-      offset: z.number().int().nonnegative().max(64 * 1024 * 1024),
+      offset: z.number().int().nonnegative().max(KEPT_FILE_MAX),
       done: z.boolean(),
     }),
-    doc: "A paired phone fetches a file a reply showed it (`files` on its `assistant_message`, or a `reply_files` event from `send_file`), or one the person's own message carried (`file`), in chunks of at most `STAGE_FILE_CHUNK_BYTES`: only a file such an entry lists, in a conversation this phone may read, and only while that entry stands `ok` or `unchecked` and the file is at most `REPLY_FILE_SEND_MAX` bytes (a `too_large` entry is refused). The engine checks the file against the person's read rules and its guarded files again when it is fetched. Only a phone paired with an answer key, only a file on this computer.",
+    doc: "A paired phone fetches a file a reply showed it (`files` on its `assistant_message`, or a `reply_files` event from `send_file`), or one the person's own message carried (`file`), in chunks of at most `STAGE_FILE_CHUNK_BYTES`: only a file such an entry lists, in a conversation this phone may read, and only while that entry stands `ok` or `unchecked` and the file is at most `REPLY_FILE_SEND_MAX` bytes (a `too_large` entry is refused); one the library keeps is fetched whatever its size (`KEPT_FILE_MAX` at most). The engine checks the file against the person's read rules and its guarded files again when it is fetched. Only a phone paired with an answer key, only a file on this computer.",
   }),
   sessionReplyFileOpen: defineMethod({
     name: "session.replyFileOpen", owner: "D", roles: ["app"], userOnly: true,

@@ -80,6 +80,15 @@ impl std::fmt::Debug for PhoneCore {
 }
 
 impl PhoneCore {
+    async fn pairing(self: Arc<Self>, qr: String, app: PhoneApp, again: bool) -> Result<Arc<Pairing>, CoreError> {
+        runtime::spawn(async move {
+            let ep = self.endpoint().await?;
+            let open = pairing::OpenPairing::new(self.endpoints.open_pairings.clone());
+            pairing::begin(&ep, self.ident(), self.storage.clone(), &qr, app, self.endpoints.relays(), open, again).await.map(Arc::new)
+        })
+        .await
+    }
+
     fn ident(&self) -> Arc<identity::Identity> {
         self.identity.read().unwrap().clone()
     }
@@ -126,6 +135,7 @@ impl PhoneCore {
         }
         computers::forget(&self.storage, &id)?;
         group::forgotten(&self.storage, &id)?;
+        group::drop_replaced(&self.storage, &id, None)?;
         if !computers::list(&self.storage)?.is_empty() {
             return Ok(());
         }
@@ -146,15 +156,31 @@ impl PhoneCore {
         Ok(SamePhone { public_key: bytes::b64(&me.device.public()), sig: bytes::b64(&me.device.sign(&belong::same_phone_bytes(&computer_id, &first, &me.id))) })
     }
 
+    /// This phone was paired anew with the environment `computer_id`, by the key with the device id `new`: said by this one, the key it had there, while
+    /// it is still held. `keep_replaced` of the new key's core keeps it, and `Connection::say_replaced` hands it over.
+    pub fn replaced_by(&self, computer_id: String, new: String) -> Result<SamePhone, CoreError> {
+        let me = self.ident();
+        if !belong::is_id(&computer_id) || !belong::is_id(&new) || new == me.id {
+            return Err(CoreError::invalid("not another device's id"));
+        }
+        Ok(SamePhone { public_key: bytes::b64(&me.device.public()), sig: bytes::b64(&me.device.sign(&group::replaces_phone_bytes(&computer_id, &new, &me.id))) })
+    }
+
+    /// Kept for the environment `computer_id` until it has taken it.
+    pub fn keep_replaced(&self, computer_id: String, said: SamePhone) -> Result<(), CoreError> {
+        group::keep_replaced(&self.storage, &computer_id, said)
+    }
+
     /// Starts pairing with the computer whose QR was scanned, for one of the two phone apps. Returns once both sides
     /// show the four words.
     pub async fn begin_pairing(self: Arc<Self>, qr: String, app: PhoneApp) -> Result<Arc<Pairing>, CoreError> {
-        runtime::spawn(async move {
-            let ep = self.endpoint().await?;
-            let open = pairing::OpenPairing::new(self.endpoints.open_pairings.clone());
-            pairing::begin(&ep, self.ident(), self.storage.clone(), &qr, app, self.endpoints.relays(), open).await.map(Arc::new)
-        })
-        .await
+        self.pairing(qr, app, false).await
+    }
+
+    /// Pairs again with an environment this core is paired with, by the key it has there: the phone stays the device it is, and only the pairing's own
+    /// secrets are made anew, once both confirmed. Refused when that key is out (or by an older MOSS, which takes no key twice): a new key pairs then.
+    pub async fn pair_again(self: Arc<Self>, qr: String, app: PhoneApp) -> Result<Arc<Pairing>, CoreError> {
+        self.pairing(qr, app, true).await
     }
 
     /// The computer a pairing code names, when this core is paired with it already: the code then says only where it is now,
