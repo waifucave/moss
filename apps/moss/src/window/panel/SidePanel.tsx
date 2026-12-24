@@ -221,7 +221,7 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
   );
 }
 
-export function BotHome({ bot, title = "Home" }: { bot: string; /** Its name while the folder itself is shown. */ title?: string }) {
+export function BotHome({ bot, title = "Home", onFile }: { bot: string; /** Its name while the folder itself is shown. */ title?: string; /** Takes a file that is pressed; without it the file shows here. */ onFile?: (path: string) => void }) {
   const [path, setPath] = useState("");
   const [revision, setRevision] = useState(0);
   const [view, setView] = useState<BotHomeView>();
@@ -245,7 +245,7 @@ export function BotHome({ bot, title = "Home" }: { bot: string; /** Its name whi
       : "text" in view ? <pre className="ma2-memory__text">{view.text}</pre>
       : !view.entries.length ? <p className="muted">This folder is empty.</p>
       : view.entries.map(({ name, folder }) =>
-        <button key={name} type="button" data-home-entry={name} onClick={() => setPath(path ? path + "/" + name : name)}>
+        <button key={name} type="button" data-home-entry={name} onClick={() => { const to = path ? path + "/" + name : name; if (folder || onFile === undefined) setPath(to); else onFile(to); }}>
           {folder ? <IconFolder /> : documentIcon(name)}<bdi>{name}</bdi>
         </button>)}
   </section>;

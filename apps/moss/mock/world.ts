@@ -152,7 +152,11 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine): MossBridge {
     createBot: (name, model, face, effort, instructions) => engine.createBot(name, model, face, effort, instructions),
     markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
     routines: (bot) => engine.routines(bot), routineInstructions: (bot, id) => engine.routineInstructions(bot, id), runRoutine: (id) => engine.runRoutine(id), editRoutine: (bot, id, patch) => engine.editRoutine(bot, id, patch),
-    botHome: (bot, path) => engine.botHome(bot, path), memory: (bot) => engine.memory(bot), memoryFile: (bot, path) => engine.memoryFile(bot, path),
+    botHome: async (bot, path) => {
+      if (path === "Packing list.md") return { text: "# Packing list\n\n- Tickets\n- Rain jacket\n- Charger\n- The book for the train\n\nThe house has towels.\n" };
+      const home = await engine.botHome(bot, path);
+      return path === "" && "entries" in home ? { entries: [...home.entries, { name: "Packing list.md", folder: false }] } : home;
+    }, memory: (bot) => engine.memory(bot), memoryFile: (bot, path) => engine.memoryFile(bot, path),
     pictures: (bot) => engine.pictures(bot), openPicture: (id) => engine.openPicture(id), closePicture: (id) => engine.closePicture(id), onPictureFrame: none,
     cardFrame: async () => undefined, onCardHeight: none, onCardSaid: none, talk: () => {}, pictureInput: () => {},
     plugins: () => engine.plugins(), setAvailability: (server, tool, to) => engine.setAvailability(server, tool, to), setPermission: (server, tool, to) => engine.setPermission(server, tool, to), addPlugin: async () => ({ ok: false, why: "The mockup adds no plugins." }),

@@ -16,6 +16,7 @@ import { MossIcon, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { EnvironmentScreen, HostSlot } from "./panel/EnvironmentScreen";
 import type { PanelTabs } from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { SidePanel } from "./panel/SidePanel";
+import { FilePage, FileTabs, homeFile, sentFile, useFileTabs } from "./FileTabs";
 import { FilePreview, SideButton, SideStrip, type SideEntry } from "./SideStrip";
 import { Bell } from "./Bell";
 import { PluginsPage } from "./plugins/PluginsPage";
@@ -25,7 +26,7 @@ import { BotPanel } from "./bots/BotPanel";
 import { SetupGuide, SignedOutLine, type SetupStep } from "./setup/SetupGuide";
 import { faceMotion } from "./faces/Face";
 import { useEdges } from "./edges";
-import { messageBox, useWindowKeys } from "./keys";
+import { MAC, messageBox, useWindowKeys } from "./keys";
 import type { Attachment, MossView, ShowWhat } from "../shared/view";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
 
@@ -53,8 +54,10 @@ export function App() {
   const [panel, setPanel] = useState(false);
   /** The strip on the right, and what it shows. */
   const [side, setSide] = useState<{ open: boolean; at?: SideEntry; file?: Attachment; wide?: boolean }>({ open: false });
-  const previewFile = useCallback((file: Attachment) => setSide({ open: true, at: "files", file }), []);
-  /** Which of the bot's pages is in front; another bot opens at its chat. */
+  /** A Mac has room in its bar: a file opens as a tab there. Elsewhere it shows in the strip. */
+  const tabs = useFileTabs();
+  // A bot or a page that is chosen comes to the front, before the files.
+  useEffect(() => { tabs.show(undefined); }, [page, tabs.show]);
   /** Another environment's screen, the side panel's Screen tab: one for the window, whichever bot is open. `computer`: the one asked for in Settings,
    *  `asked`: how often one was. */
   const [environment, setEnvironment] = useState<{ open: boolean; front: boolean; asked: number; computer?: string }>({ open: false, front: false, asked: 0 });
@@ -243,16 +246,21 @@ export function App() {
   const keysHeld = useWindowKeys({
     away: busy, bots: listView.bots.map((b) => b.id), bot: botId,
     onBot: (id) => setPage({ bot: id }), onNew: () => { setSide({ open: false }); ask("new"); }, onFind: () => { setSide({ open: false }); ask("find"); }, onSettings: () => openPage({ page: "settings" }),
+    onCloseTab: tabs.front !== undefined ? () => tabs.close(tabs.front!.key) : undefined,
+    onNextTab: tabs.files.length === 0 ? undefined : (by) => { const all = [undefined, ...tabs.files.map((f) => f.key)]; tabs.show(all[(all.indexOf(tabs.front?.key) + by + all.length) % all.length]); },
     onClose: side.wide === true ? () => setSide((s) => ({ ...s, wide: false })) : side.open ? () => setSide({ open: false }) : undefined,
   });
+  const openFile = useCallback((file: Attachment) => { if (MAC && botId !== undefined) tabs.open(sentFile(botId, file)); else setSide({ open: true, at: "files", file }); }, [botId, tabs.open]);
+  const front = tabs.front;
   // A bot that is opened is ready to be written to, unless the person is writing somewhere else.
   useEffect(() => {
-    if (busy || botId === undefined || document.activeElement?.matches("input, textarea, select, iframe") === true) return;
+    if (busy || botId === undefined || front !== undefined || document.activeElement?.matches("input, textarea, select, iframe") === true) return;
     messageBox()?.focus({ preventScroll: true });
-  }, [botId, page, busy]);
+  }, [botId, page, busy, front]);
   const onListening = useCallback((on: boolean) => {
     setListeningBot((cur) => (on ? botId : cur === botId ? undefined : cur));
   }, [botId]);
+  const corner = <><Bell notices={shownView.notices} waiting={shownView.cards.length} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>;
   if (typeof __MOSS_TEST_BUILD__ === "string" && menuScene) {
     return <MenuPreview key={menuScene} scene={menuScene} />;
   }
@@ -260,19 +268,21 @@ export function App() {
     <div inert={waiting && !settings} onMouseDown={(e) => {
       // A press with the mouse on the strips, the bar or the bottom row does its work and leaves the keyboard where it was (the message
       // box): a button that kept it wore the keyboard's ring once the window was left and came back.
-      if (e.target instanceof Element && e.target.closest(".rail-button, .round-button, .row") !== null) e.preventDefault();
+      if (e.target instanceof Element && e.target.closest(".rail-button, .round-button, .top-tab, .row") !== null) e.preventDefault();
     }} data-keys={keysHeld ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} data-side-full={side.open && side.wide === true ? "" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
       <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onFound={(id, message) => { setSeek({ bot: id, message }); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
+      <FileTabs tabs={tabs} bot={bot} waits={front !== undefined && inConversation.length > 0} />
       <div className="middle">
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
         {bot && !dialogOpen && view.secretPrompts?.filter(p => p.bot === bot.id).map(p => <SecretEntry key={p.request} prompt={p} />)}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
-        {shown !== undefined && "page" in shown && shown.page === "plugins" ? <PluginsPage strip={strip} />
+        {front !== undefined ? <FilePage key={front.key} open={front} {...(bot !== undefined ? { corner } : {})} strip={strip} /> : null}
+        {shown !== undefined && "page" in shown && shown.page === "plugins" ? front !== undefined ? null : <PluginsPage strip={strip} />
           : bot !== undefined ? <>
-            <FilePreview.Provider value={previewFile}><Conversation onCustomize={() => setLook(bot.id)} corner={<><Bell notices={shownView.notices} waiting={shownView.cards.length} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>}
+            <FilePreview.Provider value={openFile}><Conversation onCustomize={() => setLook(bot.id)} away={front !== undefined} corner={corner}
             pairing={pairing}
             {...(seek?.bot === bot.id ? { seek } : {})} onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
             () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} cards={inConversation} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilePreview.Provider>
@@ -312,7 +322,7 @@ export function App() {
           <HostSlot host={environmentHost.current} />
         </aside>
       ) : bot !== undefined && panel ? <SidePanel key={bot.id} environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }} bot={bot} kept={panelTabs.current} files={replyFiles?.bot === bot.id ? replyFiles.files : undefined} blocked={shownView.cards.length > 0} cardsKey={view.cards.map((c) => c.id).join(",")} readAgain={panelCloses + (view.routinesRev ?? 0)} onClose={() => setPanel(false)} onSettings={() => setBotPanel(bot.id)} /> : null}
-      {bot !== undefined ? <SideStrip open={side.open} files={replyFiles?.bot === bot.id ? replyFiles.files : []} {...(side.file !== undefined ? { file: side.file } : {})} wide={side.wide === true} onFile={(file) => setSide((s) => ({ ...s, file }))} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onSettings={() => setBotPanel(bot.id)}
+      {bot !== undefined ? <SideStrip open={side.open} files={replyFiles?.bot === bot.id ? replyFiles.files : []} {...(side.file !== undefined ? { file: side.file } : {})} wide={side.wide === true} onFile={(file) => { if (file !== undefined && MAC) openFile(file); else setSide((s) => ({ ...s, file })); }} {...(MAC ? { onHomeFile: (path: string) => tabs.open(homeFile(bot.id, path)) } : {})} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onSettings={() => setBotPanel(bot.id)}
         environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }}
         onAt={(at) => { setSide((s) => ({ open: true, ...(at !== undefined ? { at, wide: s.wide } : {}) })); setEnvironment((e) => at === "environment" ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }} /> : null}
       {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step

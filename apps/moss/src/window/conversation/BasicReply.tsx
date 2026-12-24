@@ -7,6 +7,7 @@ import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/
 import { deltaX, fitZoom, parseBasicReply, project, type Photo, type Place } from "../../shared/basic-reply";
 import type { Message } from "../../shared/view";
 import { bridge } from "../bridge";
+import { FilePreview } from "../SideStrip";
 import { SessionBlock } from "./SessionBlock";
 
 function Places({ places }: { places: Place[] }) {
@@ -78,6 +79,7 @@ function Photos({ photos, message, bot }: { photos: Photo[]; message: Message; b
   const file = message.files?.find(f => f.n === photo.file && f.kind === "image");
   const title = photo.title ?? file?.name ?? "Photo";
   const strip = useRef<HTMLDivElement>(null);
+  const preview = useContext(FilePreview);
   /** The strip moves to a photo the buttons chose: what passes on the way isn't chosen. */
   const going = useRef(false);
   const go = (n: number) => {
@@ -107,6 +109,7 @@ function Photos({ photos, message, bot }: { photos: Photo[]; message: Message; b
         return <button className="basic-photos__open" type="button" key={n} aria-label={n === i ? `Open ${label}` : `Show ${label}`} onClick={async e => {
           if (!e.nativeEvent.isTrusted) return;
           if (n !== i) { go(n); return; }
+          if (image !== undefined && preview !== undefined) { preview({ ...image, ...(message.seq !== undefined ? { seq: message.seq } : {}) }); return; }
           if (image?.seq === undefined) return;
           const result = await bridge().openReplyFile?.(bot, image.seq, item.file, "open").catch(() => undefined);
           if (!result?.ok) setMissing(true);

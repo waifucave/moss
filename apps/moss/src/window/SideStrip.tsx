@@ -30,6 +30,8 @@ export function SideStrip(now: {
   /** What the bot sent in its replies, and the one that is looked at. */
   files: readonly Attachment[]; file?: Attachment; wide: boolean; cardsKey?: string;
   onAt: (to: SideEntry | undefined) => void; onFile: (file: Attachment | undefined) => void; onWide: (wide: boolean) => void; onSettings: () => void;
+  /** Opens a file of the bot's own folder elsewhere than in the strip. */
+  onHomeFile?: (path: string) => void;
 }) {
   // While it slides away it stays as it was: its rows, or the page it showed.
   const was = useRef(now);
@@ -58,7 +60,7 @@ export function SideStrip(now: {
             </button>
           </header>
           {file !== undefined ? <FileView key={`${file.seq}-${file.n}`} bot={bot.id} file={file} />
-            : shown.id === "files" ? <FileList bot={bot} files={props.files} onFile={props.onFile} />
+            : shown.id === "files" ? <FileList bot={bot} files={props.files} onFile={props.onFile} {...(props.onHomeFile !== undefined ? { onHomeFile: props.onHomeFile } : {})} />
             : shown.id === "agents" ? <Agents key={bot.id} bot={bot} />
             : shown.id === "routines" ? <Routines front bot={bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} />
             : panel(shown.id === "environment" ? ENVIRONMENT_SCREEN : shown.id)}
@@ -79,16 +81,16 @@ export function SideStrip(now: {
 const None = ({ children, more }: { children: ReactNode; more: string }) => <p className="side__none"><strong>{children}</strong>{more}</p>;
 const kindOf = (name: string): string => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "file").toUpperCase();
 
-function FileList({ bot, files, onFile }: { bot: BotRow; files: readonly Attachment[]; onFile: (file: Attachment) => void }) {
+function FileList({ bot, files, onFile, onHomeFile }: { bot: BotRow; files: readonly Attachment[]; onFile: (file: Attachment) => void; onHomeFile?: (path: string) => void }) {
   return <div className="side__files">{files.length > 0 ? <h3>Sent to you</h3> : null}<ul className="side__list">{[...files].reverse().map((f) => (
     <li key={`${f.seq}-${f.n}`}><button type="button" onClick={() => onFile(f)}>
       <span className="found__icon">{f.preview !== undefined ? <img src={f.preview} alt="" /> : <MossIcon name="file" size={20} />}</span>
       <span className="side__words">{f.name}<small>{kindOf(f.name)}</small></span>
-    </button></li>))}</ul><BotHome key={bot.id} bot={bot.id} title={`${bot.name}'s folder`} /></div>;
+    </button></li>))}</ul><BotHome key={bot.id} bot={bot.id} title={`${bot.name}'s folder`} {...(onHomeFile !== undefined ? { onFile: onHomeFile } : {})} /></div>;
 }
 
 /** A file as far as it can be shown here: the picture the engine made of it. The whole of it opens in its own app. */
-function FileView({ bot, file }: { bot: string; file: Attachment }) {
+export function FileView({ bot, file }: { bot: string; file: Attachment }) {
   const [failed, setFailed] = useState(false);
   const act = (action: "open" | "reveal"): void => {
     if (file.seq === undefined || file.n === undefined) return;

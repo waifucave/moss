@@ -82,6 +82,22 @@ The map (224 high on the Mac, 236 on the iPad and the iPhone) with a message's c
 
 Side by side, 12 apart, each in its own shape at one height (252 on the Mac, 214 on the iPad and the iPhone) with a message's corner and the rim, and no ground beside it. One wider than 88 % of the strip, or narrower than 140, is cut to that. The strip is at most 540 wide.
 
+## Files in the Mac's top bar (the owner's word, 2026-12-24)
+
+A file that is pressed (in a reply, a photo, the right sidebar's Files, the bot's folder) opens as a tab in the top bar and fills the page. The first tab is the chat's, with the open bot's small face and name; the row is there only while a file is open. The files are the window's: they stay while bots are switched, and a bot that is chosen brings its chat to the front. A file that is open already comes to the front instead of opening twice.
+
+| | |
+|---|---|
+| A tab | 28 high, corner 8, as the bar's signs; 4 apart; from 84 in the window to the bell; 96 to 240 wide, then the row scrolls |
+| Its words | the kind's icon (16), the name (13), a small cross on the one in front and under the pointer |
+| Colours | grey words; in front the grey of the chosen page and the text's colour; under the pointer the hover grey |
+| The page | a picture or the document's first page up to 760 wide, "Open" and "Show in folder" under it; a text file as text |
+| Closing | the cross, the middle button, Command W; the tab before it comes to the front |
+| Keys | Control Tab and Control Shift Tab go through the tabs |
+| Waiting | the chat's tab wears an orange dot while a card waits in the chat behind a file |
+
+Windows and Linux have no such bar yet: there a file still shows in the right sidebar.
+
 ## No row of pages on the Mac (the owner's word, 2026-12-24)
 
 The row at the foot (Chat, Routines, Files) is the iPad's and the iPhone's alone. The desktop window has none: the message box stands 16 over the page's foot, and routines and files are in the right sidebar. Its Files shows what the bot sent ("Sent to you") and under it the bot's own folder ("Luna's folder"), which the row's page used to show.
