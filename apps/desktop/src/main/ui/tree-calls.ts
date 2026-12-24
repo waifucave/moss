@@ -176,6 +176,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // stopped or cleared (`sessions.work`). A file marked as seen is only the person's place: a reader of the session may.
   "session.switchBranch": press(SESSIONS_WORK),
   "session.createPr": press(SESSIONS_WORK),
+  "session.unlinkPr": press(SESSIONS_WORK),
   // "Sign in" on a connector of the session: the engine starts it and has main open the page; the part never sees the address.
   "session.connectorSignIn": press(SESSIONS_WORK),
   "session.stopTask": press(SESSIONS_WORK),

@@ -50,9 +50,12 @@ export const SESSION: SessionViewProps = {
       { id: "pr155", title: "F-M1: the conversation parts", repo: "moss", number: 155, state: "open", checks: "failed", counts: { total: 124, done: 107, failed: 9 }, added: 14_005, removed: 1_106 },
       { id: "pr156", title: "The panel's tabs keep their order after a restart", repo: "moss", number: 156, state: "open", checks: "running", counts: { total: 124, done: 98, failed: 0 }, added: 39, removed: 6 },
       { id: "pr152", title: "C0: rename to MOSS", repo: "moss", number: 152, state: "merged", added: 812, removed: 790 },
+      { id: "pr13", title: "A name with a space opens", repo: "website", number: 13, state: "open", checks: "running", counts: { total: 5, done: 0, failed: 0 }, added: 39, removed: 6, linkedBy: "MOSS" },
+      { id: "pr7", title: "The guide says how to pair a phone", repo: "website", number: 7, state: "merged", linkedBy: "MOSS" },
     ],
     onOpenPr: noop,
     onCopyPr: noop,
+    onUnlinkPr: noop,
   },
 };
 

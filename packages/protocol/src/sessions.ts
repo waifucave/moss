@@ -147,6 +147,8 @@ export const SessionPullRequest = z.object({
   /** The lines it adds and removes. */
   added: z.number().int().nonnegative().optional(),
   removed: z.number().int().nonnegative().optional(),
+  /** Not from the session's own branch: its agent made it with a command of its own. `session.unlinkPr` takes the link away. */
+  linked: z.literal(true).optional(),
 });
 export type SessionPullRequest = z.infer<typeof SessionPullRequest>;
 /** How many of a session's pull requests its view carries, the newest first. */
@@ -892,6 +894,12 @@ export const SESSIONS_METHODS = {
     params: z.object({ id: SessionId, /** A web page's address: http or https. */ url: utf16(8192, 1), /** The session's tab that goes there; left out, a new one. */ tab: utf16(128, 1).optional() }),
     result: z.object({ tab: TabView }),
     doc: "The person opens an address in a coding session's browser, on the computer that runs it: in a new tab of the session's, or in the one named. Only http and https. The session is told, so its agent reads the page again; the person sees it as a live picture.",
+  }),
+  sessionUnlinkPr: defineMethod({
+    name: "session.unlinkPr", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, url: utf16(500, 1) }), result: Ok,
+    doc: "Takes a pull request the session's agent made elsewhere (`linked`) out of the session's own. The pull request itself is left as it is.",
   }),
   sessionStopTask: defineMethod({
     name: "session.stopTask", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,

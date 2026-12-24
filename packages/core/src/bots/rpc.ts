@@ -767,6 +767,13 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       await deps.setAgentFolder(id, folder, on);
       return { ok: true as const };
     })])),
+    [M.sessionUnlinkPr.name]: acts(M.sessionUnlinkPr, "id", async ({ id, url }, ctx) => {
+      requireUser(ctx, "take a pull request off a session");
+      const had = view(id).kind === "coding" ? host.linkedPrs(id) : [];
+      if (!had.includes(url)) throw new ContractError("not_found", "That pull request isn't linked to this session.");
+      host.setLinkedPrs(id, had.filter((u) => u !== url));
+      return { ok: true as const };
+    }),
     [M.sessionSetStyle.name]: acts(M.sessionSetStyle, "id", async ({ id, style }, ctx) => {
       requireUser(ctx, "change a session's answer style");
       if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session has an answer style");
