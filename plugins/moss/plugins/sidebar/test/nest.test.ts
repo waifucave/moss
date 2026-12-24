@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { standsUnder } from "../../../../../packages/protocol/src/session-graph";
-import { cameFrom, nested, parentsIn, placesFor, topOf, underLabels } from "../client/nest";
+import { nested, parentsIn, placesFor, topOf, underLabels } from "../client/nest";
 import type { SidebarSession } from "../client/types";
 
 const s = (id: string, more: Partial<SessionView> = {}): SessionView => ({ id, kind: "coding", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, root: "home/Studio/moss", ...more });
@@ -9,10 +8,9 @@ const row = (id: string): SidebarSession => ({ id, title: id, status: "idle" });
 const drawn = (rows: readonly SidebarSession[]) => rows.map((r) => `${"  ".repeat(r.depth ?? 0)}${r.heading ? "# " : ""}${r.title}`);
 
 describe("which session stands under which", () => {
-  test("where the person put it comes before where it came from; put at the top, or under one that is gone, it stands there; as the protocol has it", () => {
+  test("where the person put it comes before where it came from; put at the top, or under one that is gone, it stands there", () => {
     const list = [s("lead"), s("other"), s("moved", { parent: "lead", under: "other" }), s("top", { parent: "lead", under: null }), s("lost", { parent: "lead", under: "gone" }), s("child", { parent: "lead" })];
     expect([...parentsIn(list)]).toEqual([["moved", "other"], ["child", "lead"]]);
-    for (const one of [...list, s("b", { branchOf: "lead" }), s("st", { startedBy: { kind: "session", session: "lead" } }), s("u", { startedBy: { kind: "user" } })]) expect(cameFrom(one)).toBe(standsUnder(one as never) as string);
   });
 
   test("it can stand under any other coding session but those below it, the last used first", () => {

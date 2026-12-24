@@ -491,6 +491,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
   /** The lines of the calls' edits, as this world's changes have them. */
   const keptOf = (calls: readonly string[]) => Object.values(transcripts).flatMap((t) => t.items).flatMap((i) => (i.kind === "tool" ? [i.call] : []))
     .flatMap((c) => (calls.includes(c.callId) ? (c.edits ?? []).flatMap((e) => { const f = options.changes?.find((x) => x.path === e.path); return f === undefined ? [] : [{ call: c.callId, path: e.path, ...(f.hunks === undefined ? {} : { hunks: f.hunks }) }]; }) : []));
+  const sessionWatches = new Set<(s: SessionView) => void>();
   const core: CoreClient = {
     call(method, params) {
       if (method === "session.organize") {
@@ -500,6 +501,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
         if (at < 0) return fail("no session", method);
         sessions[at] = { ...sessions[at]!, ...edit, ...(edit.transcript === "standard" ? { transcript: undefined } : {}) } as (typeof sessions)[number];
         for (const { pluginId } of BUNDLED) emitLayerMessage({ type: "api-event", pluginId, method: "core.event", params: { type: "session_changed", session: sessions[at] } });
+        for (const fn of sessionWatches) fn(sessions[at]!);
         return later({ ok: true }, method) as never;
       }
       const handler = (method === "account.status" && options.accountName !== undefined
@@ -574,7 +576,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
             sessions: {
               list: () => later(sessions.filter((s) => s.kind === "coding" || s.kind === "agent")),
               get: (id: string) => (sessions.find((s) => s.id === id && (s.kind === "coding" || s.kind === "agent")) ? later(sessions.find((s) => s.id === id)!) : fail("no session")),
-              watch: () => () => undefined,
+              watch: (fn: (s: SessionView) => void) => { sessionWatches.add(fn); return () => sessionWatches.delete(fn); },
               history: (id: string) => later({ events: events(id), hasMore: false }),
               follow: (id: string, fn: (e: CoreEvent) => void) => { follows.set(id, fn); return () => undefined; },
             },

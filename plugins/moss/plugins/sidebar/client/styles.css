@@ -260,6 +260,8 @@
 
 /* Looking for sessions started outside MOSS: after the folders, quiet. */
 .cl-sidebar__find {
+  /* Brought into view it stands clear of the list's soft lower end. */
+  scroll-margin-bottom: 48px;
   color: var(--moss-color-text-muted);
 }
 
@@ -732,6 +734,16 @@
   flex: none;
   width: max-content;
   min-width: 180px;
+}
+
+/* A list of sessions: where one is and when it was used stands whole, and a long title gives way. */
+.cl-sidebar__menu .cl-menu:has(> .cl-menu__find) .cl-menu__value {
+  flex: none;
+  max-width: 62%;
+}
+
+.cl-sidebar__menu .cl-menu:not([data-second]):has(> .cl-menu__find) .cl-menu__end {
+  display: none;
 }
 
 /* A name written anew takes the row's place. */

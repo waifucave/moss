@@ -4,7 +4,7 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import type { SidebarSession } from "./types";
 
 /** The session it stands under: where the person put it (null: at the top level), else the one it came from, which it goes on from or whose agent
- *  started it. The protocol's `standsUnder`, which this bundle doesn't carry (test/nest.test.ts holds the two equal). */
+ *  started it. The protocol's `standsUnder`, which this bundle doesn't carry (apps/desktop/test/session-standing.test.ts holds the two equal). */
 export const cameFrom = (s: SessionView): string | undefined =>
   s.under !== undefined ? s.under ?? undefined : s.branchOf ?? s.parent ?? (s.startedBy?.kind === "session" ? s.startedBy.session : undefined);
 
