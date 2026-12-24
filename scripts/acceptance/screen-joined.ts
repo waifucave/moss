@@ -22,8 +22,8 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { cpus, tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { TEST_KEYCHAIN_PASSWORD } from "../../packages/core/src/auth/login-keychain";
 import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-files";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
@@ -236,6 +236,15 @@ function pictureRows(name: string, seen: Seen, seconds: number): { fps: number; 
   row(`${name}_unreadable`, seen.pictures.filter((p) => p.stamp === null).length);
   return { fps, read: stamps.size, decoder };
 }
+/** What each program on this Mac has used of the processor so far, in seconds, by its process. */
+function used(): Map<string, { name: string; seconds: number }> {
+  const all = spawnSync("ps", ["-axo", "pid=,time=,comm="], { encoding: "utf8" }).stdout.split("\n").flatMap((l) => { const m = /^\s*(\d+)\s+(?:(\d+):)?(\d+):([\d.]+)\s+(.*)$/.exec(l); return m === null ? [] : [m]; });
+  return new Map(all.map((m) => [m[1]!, { name: basename(m[5]!), seconds: Number(m[2] ?? 0) * 3600 + Number(m[3]) * 60 + Number(m[4]) }]));
+}
+/** Who used it since `before`, the most first: a slow picture on a busy runner is told from one of ours. */
+const busiest = (before: ReturnType<typeof used>, names: Record<string, string>): string => [...used()]
+  .map(([pid, p]) => ({ name: names[pid] ?? p.name, seconds: p.seconds - (before.get(pid)?.seconds ?? 0) })).filter((p) => p.seconds >= 0.05)
+  .sort((a, b) => b.seconds - a.seconds).slice(0, 10).map((p) => `${p.name} ${p.seconds.toFixed(1)}`).join(", ");
 const numbersOf = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-screen-numbers]")?.innerText.replace(/\\n+/g, " | ") ?? "(none)"`));
 
 const noticeText = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-screen-notice]")?.innerText ?? "(no line)"`));
@@ -727,9 +736,11 @@ async function main(): Promise<void> {
     await until("the first picture", 30_000, () => docWith("[data-screen-view][data-phase=live]"));
     await sleep(500);
     await take(page);
+    const before = used();
     await sleep(6_000);
     const seen = await take(page), watchedSizes = seen.sizes;
     const watched = pictureRows("watch", seen, 6);
+    row("watch_processor_seconds_of_6", `${busiest(before, { [String(alpha.proc.pid)]: "Alpha", [String(beta.proc.pid)]: "Beta" })} (${cpus().length} cores)`);
     row("watch_panel_says", await numbersOf(page));
     if (RELAY) check("watch_is_the_smaller_video", Object.keys(watchedSizes).every((s) => Number(s.split("x")[0]) <= 1280) && /Through a relay/.test(await numbersOf(page)), await noticeOf(page));
     check("watch_shows_video", watched.fps >= (RELAY ? 2 : 5), `${watched.fps} a second; the window's decoder had each picture for ${watched.decoder} ms`);
