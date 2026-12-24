@@ -253,6 +253,27 @@ describe("the library", () => {
     expect([document.querySelector('[data-reader="whole"]'), document.querySelector(".cl-library__text")!.textContent]).toEqual([null, "# The plan\nall of it"]);
   });
 
+  test("the file picked stays in view when the list beside it grows narrower, and so does the one just put away", async () => {
+    mount();
+    await ready();
+    const page = document.querySelector<HTMLElement>(".cl-page")!, real = Element.prototype.getBoundingClientRect;
+    // The page shows 800; the files stand 260 apart in one column, from 100 on.
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const n = [...document.querySelectorAll(".cl-library__cell")].indexOf(this);
+      const top = n < 0 ? 0 : 100 + 260 * n - page.scrollTop, height = n < 0 ? 800 : 226;
+      return { top, bottom: top + height, height, left: 0, right: 100, width: 100, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    };
+    try {
+      await press(/^film\.mp4/);
+      expect(page.scrollTop).toBe(100 + 520 + 226 - 800 + 16);
+      page.scrollTop = 500;
+      await press("Close");
+      expect(page.scrollTop).toBe(500);
+      await press(/^plan\.md/);
+      expect(page.scrollTop).toBe(500 - 400 - 16);
+    } finally { Element.prototype.getBoundingClientRect = real; }
+  });
+
   test("times and sizes in few words", () => {
     const now = Date.UTC(2026, 11, 23, 14, 0), ago = (ms: number) => when(now - ms, now);
     expect([ago(5_000), ago(300_000), ago(7_200_000), ago(3 * 86_400_000), ago(40 * 86_400_000)]).toEqual(["just now", "5 min ago", "2 h ago", "3 d ago", "Nov 13"]);

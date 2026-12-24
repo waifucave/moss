@@ -1,12 +1,12 @@
 // The Office plugin's components: the three panels (Documents, Sheets, Slides), each one editor parameterised by its
 // app, and the Files panel's preview of an office file, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useEntry, useHoldAwake, useTabTitle, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { useEntry, useHoldAwake, useRestartFrame, useTabTitle, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { aboutSize, appById, appForFile, appForMediaType, baseName, creditOf, type AppId, type OfficeApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, findBundled, type Bundled, type EditorLike } from "./editor";
 import { EditPlace, type EditProps } from "../../../vendor/craft/edit";
-import { FileView, onlyLooks, type ViewProps } from "../../../vendor/craft/view";
+import { FileView, onlyLooks, shortWhy, type ViewProps } from "../../../vendor/craft/view";
 import { appearanceOf, editorTheme, type Appearance } from "./craft-theme";
 import { QuietBar } from "./quiet-bar";
 
@@ -215,6 +215,7 @@ export function OfficePreview({ props }: { props: { path: string; mediaType?: st
 
 /** A file only looked at (`file.view`): the app's editor with the file's bytes, no channel to the host half and no way to save. */
 export function OfficeView({ app, props, editor }: { app: OfficeApp; props: ViewProps; editor?: EditorLike }) {
+  const restart = useRestartFrame();
   const api = usePluginApi();
   const tokens = useTokens();
   const pluginId = useEntry()?.pluginId ?? "office";
@@ -241,11 +242,17 @@ export function OfficeView({ app, props, editor }: { app: OfficeApp; props: View
 
   const started = view.fetched === "ready" && view.editor !== "idle";
   const failed = view.editor === "failed" || file.says.failed === true;
+  const why = view.editor === "failed" ? `${app.title} couldn't start${view.editorError === undefined ? "." : `: ${shortWhy(view.editorError)}`}` : file.says.why;
   const shows = started && !failed && file.says.shown === props.id;
   return (
     <div className="office" data-office-view={app.id} data-office-state={started ? view.editor : `download-${view.fetched}`} data-shown={shows ? "" : undefined}>
       {started ? null : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
-      {failed ? <p className="office__line office__line--error" role="alert">{props.name} couldn't be shown here. Open it instead.</p> : started && !shows ? <p className="office__line" role="status">Opening {props.name}…</p> : null}
+      {failed ? (
+        <div className="office__unshown" role="alert" data-view-failed="">
+          <p className="office__line">{props.name} couldn't be shown here.{why === undefined ? "" : ` ${why}`}</p>
+          <button type="button" className="office__primary" onClick={() => (view.editor === "failed" ? restart() : file.again())}>Try again</button>
+        </div>
+      ) : started && !shows ? <p className="office__line" role="status">Opening {props.name}…</p> : null}
       {shows && file.says.dropped === true ? <p className="office__line" role="status">Changes aren't kept here. Open the file to change it.</p> : null}
       <div ref={stage} className="office__stage" data-shown={started && !failed ? "true" : "false"} />
     </div>

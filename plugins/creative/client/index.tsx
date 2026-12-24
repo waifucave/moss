@@ -6,7 +6,7 @@ import { aboutSize, appById, appForMediaType, baseName, creditOf, type AppId, ty
 import { findBundled } from "../../../vendor/craft/bundle";
 import { appearanceOf, editorTheme } from "../../../vendor/craft/host-theme";
 import { EditPlace, type EditProps } from "../../../vendor/craft/edit";
-import { FileView, onlyLooks, type ViewProps } from "../../../vendor/craft/view";
+import { FileView, onlyLooks, shortWhy, type ViewProps } from "../../../vendor/craft/view";
 import { CreativeToolbar, LibraryToolbar } from "./toolbar";
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, type EditorLike } from "./editor";
@@ -317,11 +317,17 @@ export function CreativeView({ app, props, editor }: { app: CreativeApp; props: 
 
   const started = view.fetched === "ready" && view.editor !== "idle";
   const failed = view.editor === "failed" || file.says.failed === true;
+  const why = view.editor === "failed" ? `${app.title} couldn't start${view.editorError === undefined ? "." : `: ${shortWhy(view.editorError)}`}` : file.says.why;
   const shows = started && !failed && file.says.shown === props.id;
   return (
     <div className="creative" data-creative-view={app.id} data-creative-state={started ? view.editor : `download-${view.fetched}`} data-shown={shows ? "" : undefined}>
       {started ? null : <DownloadCard app={app} view={view} ctl={ctl} />}
-      {failed ? <p className="creative__line creative__line--error" role="alert">{props.name} couldn't be shown here. Open it instead.</p> : started && !shows ? <p className="creative__line" role="status">Opening {props.name}…</p> : null}
+      {failed ? (
+        <div className="creative__unshown" role="alert" data-view-failed="">
+          <p className="creative__line">{props.name} couldn't be shown here.{why === undefined ? "" : ` ${why}`}</p>
+          <button type="button" className="creative__primary" onClick={() => (view.editor === "failed" ? restart() : file.again())}>Try again</button>
+        </div>
+      ) : started && !shows ? <p className="creative__line" role="status">Opening {props.name}…</p> : null}
       {shows && file.says.dropped === true ? <p className="creative__line" role="status">Changes aren't kept here. Open the file to change it.</p> : null}
       <div ref={stage} className="creative__stage" data-shown={started && !failed ? "true" : "false"} />
     </div>

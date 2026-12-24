@@ -21,10 +21,13 @@ export interface ViewEditor {
   onChange(fn: () => void): () => void;
 }
 
-export interface ViewSays { shown?: string; failed?: true; /** What the person did in the editor was dropped. */ dropped?: true }
+export interface ViewSays { shown?: string; failed?: true; /** Why, in the editor's part's own words. */ why?: string; /** What the person did in the editor was dropped. */ dropped?: true }
 
 /** How soon after a press or a key a change is the person's; an editor that calls a document changed by itself is left alone. */
 const PERSONS_MS = 3_000;
+
+/** An editor answers only while its page shows. */
+const outOfSight = (): boolean => globalThis.document?.hidden === true;
 
 export class FileView {
   says: ViewSays = {};
@@ -52,13 +55,20 @@ export class FileView {
     globalThis.document?.addEventListener("visibilitychange", this.#seen);
   }
 
-  /** An editor answers only while its page shows. */
   readonly #seen = () => void this.#show();
 
   end(): void {
     this.#ended = true;
     this.#off();
     globalThis.document?.removeEventListener("visibilitychange", this.#seen);
+  }
+
+  /** The person asks for the file once more. */
+  again(): void {
+    if (this.says.failed !== true) return;
+    this.says = {};
+    this.tell();
+    void this.#show();
   }
 
   touched(): void { this.#touched = this.now(); }
@@ -93,20 +103,29 @@ export class FileView {
 
   async #show(): Promise<void> {
     const want = this.#want, bytes = this.#bytes;
-    if (this.#busy || this.#ended || globalThis.document?.hidden === true || want === undefined || bytes === undefined || this.#shown === want.id || this.says.failed === true || this.editor.status !== "ready") return;
+    if (this.#busy || this.#ended || outOfSight() || want === undefined || bytes === undefined || this.#shown === want.id || this.says.failed === true || this.editor.status !== "ready") return;
     this.#busy = true;
     // The editor gets a copy: the file is opened from these again.
-    const r = await this.editor.open(want.name, bytes.slice(), true).catch(() => ({ opened: false as const, reason: "" }));
+    const r = await this.editor.open(want.name, bytes.slice(), true).catch((e: unknown) => ({ opened: false as const, reason: e instanceof Error ? e.message : String(e) }));
     this.#busy = false;
     if (this.#ended) return;
     if (!r.opened && "restarting" in r && r.restarting === true) return this.editor.restart?.(0);
+    // Its page went out of sight meanwhile, where no editor answers: once it is seen again.
+    if (!r.opened && outOfSight()) return;
     if (this.#want === want) {
+      if (!r.opened) console.warn(`[view] ${want.name} wasn't shown: ${r.reason}`);
       if (r.opened) this.#shown = want.id;
-      this.says = r.opened ? { ...this.says, shown: want.id } : { failed: true };
+      this.says = r.opened ? { ...this.says, shown: want.id } : { failed: true, ...(r.reason === "" ? {} : { why: shortWhy(r.reason) }) };
       this.tell();
     }
     void this.#show();
   }
+}
+
+/** A reason without the parts that are for a log: what stands in brackets, and what follows the first sentence. */
+export function shortWhy(reason: string): string {
+  const s = reason.split(/ \(|; |\. /)[0]!.trim().replace(/\.$/, "");
+  return s === "" ? "" : `${s[0]!.toUpperCase()}${s.slice(1)}.`;
 }
 
 const LOOKS = new Set(["PageUp", "PageDown", "Home", "End", "Escape"]);

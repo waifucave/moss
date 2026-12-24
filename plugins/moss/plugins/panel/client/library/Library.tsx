@@ -3,7 +3,7 @@
 import { Answer, Answers } from "@waifucave/moss-plugin-sdk/answers";
 import { MakeMark, MakeTiles, Page, PageKinds, PageLooks, PageMenu, PageRow, PageSearch } from "@waifucave/moss-plugin-sdk/page";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { L, sizeOf, when } from "./strings";
 import type { LibraryFilter, LibraryFrom, LibraryItem, LibraryKind, LibraryPreview, LibraryProps, LibraryShown, LibrarySort } from "./types";
 
@@ -129,8 +129,26 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
   );
 }
 
+/** Keeps a file in the page's view: by the page's own scrolling alone, never that of what is around it. */
+function keepInView(card: Element | null | undefined): void {
+  const page = card?.closest(".cl-page");
+  if (card == null || page == null) return;
+  const c = card.getBoundingClientRect(), p = page.getBoundingClientRect();
+  if (c.top < p.top) page.scrollTop -= p.top - c.top + AROUND;
+  else if (c.bottom > p.bottom) page.scrollTop += Math.min(c.bottom - p.bottom + AROUND, c.top - p.top);
+}
+const AROUND = 16;
+
 export function Library(props: LibraryProps) {
   const { items, selected, news = [] } = props;
+  const files = useRef<HTMLUListElement>(null);
+  // A file picked or put away changes how wide the list is, and with it where every file stands: that one stays in view.
+  const picked = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const id = selected?.id ?? picked.current;
+    picked.current = selected?.id;
+    if (id !== undefined) keepInView([...(files.current?.querySelectorAll<HTMLElement>("[data-item]") ?? [])].find((e) => e.dataset.item === id)?.parentElement);
+  }, [selected?.id]);
   const field = useRef<HTMLInputElement>(null);
   const [end, nearEnd] = [useRef<HTMLDivElement>(null), props.onMore];
   // The next ones come as the end of the list comes near; the button is for whoever gets there by the keyboard.
@@ -167,7 +185,7 @@ export function Library(props: LibraryProps) {
         {items.length === 0 ? (
           <p className="cl-library__empty" role="status">{props.loading ? L.loading : props.query.trim() !== "" || props.filter !== "all" || props.from !== "all" ? L.noMatch : L.none}</p>
         ) : (
-          <ul className="cl-library__files" data-look={props.look} aria-label={L.files}>
+          <ul ref={files} className="cl-library__files" data-look={props.look} aria-label={L.files}>
             {items.map((i) => <File key={i.id} item={i} look={props.look} on={selected?.id === i.id} props={props} />)}
           </ul>
         )}

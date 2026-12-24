@@ -1,7 +1,7 @@
 // A file only looked at (`file.view`): the editor gets its bytes piece by piece and nothing it does goes anywhere.
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { fakeApi, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, fakeApi, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { useState } from "react";
 import type { ViewPiece } from "../../../vendor/craft/view";
 import type { EditorLike, EditorStatus, OpenResult } from "../client/editor";
@@ -13,6 +13,7 @@ const FILES: Record<string, Uint8Array> = { a: new Uint8Array([1, 2, 3, 4, 5, 6,
 
 class Fake {
   status: EditorStatus = "idle";
+  error?: string;
   dirty = false;
   opened: [string, number[], boolean][] = [];
   answer: OpenResult = { opened: true };
@@ -85,11 +86,24 @@ describe("a file only looked at", () => {
     expect(screen.getByRole("status").textContent).toBe("Changes aren't kept here. Open the file to change it.");
   });
 
-  test("a file the editor doesn't take says so; an editor that isn't here yet is got by a press", async () => {
+  test("an editor that couldn't start says why, and a press starts its frame again", async () => {
     const w = mount();
-    w.editor.answer = { opened: false, reason: "no" };
+    w.editor.start = async () => { w.editor.status = "failed"; w.editor.error = "no graphics (webgl2)"; w.editor.tell(); };
     await ready();
-    expect([screen.getByRole("alert").textContent, shown()]).toEqual(["a.docx couldn't be shown here. Open it instead.", false]);
+    expect(screen.getByRole("alert").querySelector("p")!.textContent).toBe("a.docx couldn't be shown here. Documents couldn't start: No graphics.");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(bridgeCalls("reload")).toHaveLength(1);
+  });
+
+  test("a file the editor doesn't take says why, and is tried again by a press; an editor that isn't here yet is got by a press", async () => {
+    const w = mount();
+    w.editor.answer = { opened: false, reason: "Documents didn't show a.docx within 18 s (before: nothing read); the open document is unchanged" };
+    await ready();
+    expect([screen.getByRole("alert").querySelector("p")!.textContent, shown()]).toEqual(["a.docx couldn't be shown here. Documents didn't show a.docx within 18 s.", false]);
+    // Once more, and it is there.
+    w.editor.answer = { opened: true };
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); await settle(); });
+    expect([w.editor.opened.length, screen.queryByRole("alert"), shown()]).toEqual([2, null, true]);
     cleanup();
     const none = mount("wordcraft", "absent");
     await ready();

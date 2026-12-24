@@ -1,6 +1,6 @@
 // A file only looked at (`file.view`): PDF takes presses, a drawing none; an editor that must restart to drop a change is restarted.
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { fakeApi, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { useState } from "react";
 import type { ViewPiece } from "../../../vendor/craft/view";
@@ -62,4 +62,15 @@ test("an editor that can't drop a change starts again; one that calls the file c
   const no = await mount("figcraft");
   await act(async () => { no.dirty = true; no.tell(); await settle(); });
   expect(no.opened).toEqual(["plan.pdf"]);
+});
+
+test("a file the editor doesn't take says why, and is tried again by a press", async () => {
+  const e = await mount("pdfcraft");
+  e.answer = { opened: false, reason: "PDF didn't show plan.pdf (nothing read)" };
+  await act(async () => { fireEvent.pointerDown(e.canvas); e.dirty = true; e.tell(); await settle(); });
+  const failed = () => document.querySelector("[data-view-failed]");
+  expect(failed()!.querySelector("p")!.textContent).toBe("plan.pdf couldn't be shown here. PDF didn't show plan.pdf.");
+  e.answer = { opened: true };
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); await settle(); });
+  expect([failed(), e.opened.length]).toEqual([null, 3]);
 });
