@@ -10,7 +10,7 @@ const temps: string[] = [];
 afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
 
 /** A real PNG of one colour. */
-function png(side: number): Uint8Array {
+function png(side: number): Uint8Array<ArrayBuffer> {
   const chunk = (type: string, data: Uint8Array) => {
     const body = Buffer.concat([Buffer.from(type), data]);
     const len = Buffer.alloc(4), crc = Buffer.alloc(4);
