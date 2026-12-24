@@ -38,7 +38,7 @@ test("no thread answers: the turn ends with its sentence after one wait, and the
   await send("Are you there?");
   await waitFor(() => ends().length === 2 || undefined, "the second turn's end");
   const read = String(w.report("prompt")[0]!["text"]);
-  expect([read.includes("User: Fix the tests."), read.endsWith("Are you there?"), read.match(/Are you there/g)!.length]).toEqual([true, true, 1]);
+  expect([read.includes("nobody has read it yet:\n\nFix the tests.\n\nAnd now:"), read.endsWith("Are you there?"), read.match(/Are you there/g)!.length]).toEqual([true, true, 1]);
   await send("And now?");
   await waitFor(() => ends().length === 3 || undefined, "the third turn's end");
   expect(String(w.report("prompt")[1]!["text"])).not.toContain("Fix the tests.");

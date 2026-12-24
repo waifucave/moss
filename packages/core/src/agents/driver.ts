@@ -427,7 +427,9 @@ export class AgentDriver implements SessionDriver {
     } catch (err) {
       this.#origin = undefined;
       this.#signal = undefined;
-      return this.#fail(err);
+      const end = await this.#fail(err);
+      // (A start the person said no to isn't one that failed.)
+      return isContractError(err, "refused") ? end : { ...end, unread: true };
     }
     if (this.#opts.beforeTurn) {
       try {
