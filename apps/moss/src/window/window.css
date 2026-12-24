@@ -451,7 +451,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .reply-files__chip { font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .reply-files__chip[data-gone] { opacity: .55; cursor: default; }
 .reply-files__word { display: block; padding-top: 4px; color: var(--muted); font-size: 12px; text-align: start; }
-.reply-files__get { margin-inline-start: 4px; color: var(--muted); }
+.reply-files__get { margin-inline-start: auto; color: var(--muted); }
 .reply-files__backdrop { position: fixed; inset: 0; z-index: 40; }
 .reply-files__menu { position: fixed; z-index: 41; padding: 4px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
 .reply-files__menu button { display: block; width: 100%; padding: 6px 12px; border: 0; border-radius: 7px; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
