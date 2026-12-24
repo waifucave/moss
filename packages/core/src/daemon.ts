@@ -5207,7 +5207,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // other (a test's) runs programs and judges folders against an empty stand-in, never the developer's.
       ...(opts.parts?.userHome !== undefined ? { userHome: opts.parts.userHome } : isDefaultMossHome(home, profile) ? { userHome: homedir() } : {}),
       // A component's `plugins.install`: the user's install door, once the registry's methods hand it out (below).
-      handlers: [notify.apiHandlers(), pluginsInstallApi(() => componentInstall),
+      handlers: [notify.apiHandlers(), talkApi(() => talks), pluginsInstallApi(() => componentInstall),
         // A plugin's `model.complete`: one call under the serving session's provider credentials, on that
         // session's provider's light model (the titles job's choice for its model) unless the plugin names a tag.
         modelApi({

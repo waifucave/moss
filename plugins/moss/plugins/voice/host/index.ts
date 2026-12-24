@@ -31,6 +31,7 @@ import { Aloud, Sentences } from "../src/aloud";
 import { LiveTake } from "../src/live";
 import { spokenText } from "../src/plain";
 import { spokenAnswer } from "../src/spoken";
+import { TalkHost } from "./talk";
 import type { HostPluginApi, HookInput, PointEntry } from "@waifucave/moss-plugin-sdk";
 
 export const PROVIDERS = "moss.voice.providers";
@@ -77,6 +78,13 @@ const reason = (err: unknown): string => (err instanceof Error ? err.message : S
 const log = (line: string) => console.error(`voice: ${line}`);
 const topOf = (id: string): string => id.split("/")[0]!;
 
+/** The talk that is on, with a session (`talk.ts`). */
+const talkHost = new TalkHost({
+  api: () => need(), whom: (session) => whomOf({ session }), language: () => spokenLanguage(), wordsLanguage: () => wordsLanguage(), ofMain: (e, session) => ofMain(e, session), playing: () => playerReady,
+  voice: async (whom) => ("bot" in whom ? voiceOf(whom.bot) : codeVoice()), log: (line) => log(line),
+});
+let offTalks: (() => void) | undefined;
+
 export function start(given: HostPluginApi): void {
   api = given;
   talks.clear();
@@ -100,6 +108,8 @@ export function start(given: HostPluginApi): void {
   botHold = undefined;
   beginnings.clear();
   playerReady = new Promise<void>((r) => { readied = r; });
+  offTalks?.();
+  offTalks = talkHost.start();
 }
 
 const named = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
@@ -557,6 +567,7 @@ export async function talkedTo(session: string): Promise<void> {
  *  each piece of it asked for as soon as the one before is made. `next`: it waits for what this bot says now. */
 export async function say(o: { bot: string; session: string; text: string | Sentences; asked: boolean; next?: boolean; signal?: AbortSignal; code?: true; voice?: BotVoice }): Promise<Said> {
   const a = need();
+  if (talkHost.session !== undefined) return { speaking: false, note: "You are in a talk." };
   const picked = await activeMode();
   if (picked.other) {
     if (typeof picked.mode?.value.reply !== "string") return { speaking: false, note: "The voice picked in Settings doesn't speak replies through MOSS Voice." };
@@ -673,7 +684,8 @@ function follow(bot: string, session: string): void {
 export async function replies(input: HookInput): Promise<void> {
   const bot = input.bot;
   if (input.session.kind !== "bot" || bot === undefined) return;
-  if (input.event === "turn.start") return follow(bot, input.session.id);
+  // A talk says what its session answers itself.
+  if (input.event === "turn.start") return talkHost.session === input.session.id ? undefined : follow(bot, input.session.id);
   if (input.event === "message.out") {
     if (typeof input.text === "string" && input.text.trim() !== "") lastReply.set(input.session.id, input.text);
     return;
@@ -980,9 +992,20 @@ export const ui = {
     return { who: sounding };
   },
   /** The player, mounted: it accepts speech now; what it should hold and each bot's stop count so far. */
-  async ready(): Promise<{ holds: string[]; stops: Record<string, number> }> {
+  async ready(): Promise<{ holds: string[]; stops: Record<string, number>; talk?: Record<string, unknown> }> {
     readied?.();
-    return { holds: [...holds], stops: { ...stops } };
+    const talk = talkHost.state();
+    return { holds: [...holds], stops: { ...stops }, ...(talk !== undefined ? { talk } : {}) };
+  },
+  /** The background part's microphone didn't open for the talk that is on. */
+  talkFailed(args: unknown): { ok: true } {
+    const p = args as { talk?: unknown; why?: unknown } | null;
+    talkHost.failed(p?.talk, typeof p?.why === "string" ? p.why.slice(0, 300) : "The microphone didn't open.");
+    return { ok: true };
+  },
+  /** The choices of the `conversation` setting: who holds a talk, with what an hour costs. */
+  async conversationChoices(): Promise<Choice[]> {
+    return [{ value: "", title: "The first that speaks the agent's own words" }, ...(await talkHost.choices())];
   },
   /** The user's reset in a bot's editor: the bot goes text-only. */
   async forget(args: unknown): Promise<{ ok: true }> {

@@ -1,0 +1,246 @@
+// A talk with a session, aloud (`src/talking.ts`), in the host half: the engine says when the person opened one (`talks.watch`, by their press in a part of this
+// plugin's) and when it is over; the background part has the microphone and the voice; the conversation itself is held by an entry of this plugin's own point
+// `moss.voice.conversations`, on the person's account with that provider.
+//
+// Who holds it is the person's choice (`conversation`), else the first that speaks the agent's own words and is set up. One that talks by itself is only used once
+// they pick it.
+import type { HostPluginApi, OpenTalk, PointEntry } from "@waifucave/moss-plugin-sdk";
+import { SOUND } from "../src/frames";
+import { spokenAnswer } from "../src/spoken";
+import { Talking, type TalkState } from "../src/talking";
+
+export const CONVERSATIONS = "moss.voice.conversations";
+/** The background part's microphone, and the voice to it. */
+export const LIVE_MIC = "live-mic", LIVE_VOICE = "live-voice";
+/** The microphone's and the voice's rate. */
+export const TALK_RATE = 24_000;
+/** What is heard lies this far behind what was sent: the way to the player and its own lead. */
+const PLAYED_LATER_MS = 150;
+const OPEN_MS = 10 * 60_000, CALL_MS = 20_000;
+const HISTORY = 12, LINE_MAX = 1_000;
+
+interface Model { id: string; title: string; detail?: string; help?: string; words: "agent" | "itself" }
+type Entry = PointEntry<{ name?: unknown; talk?: unknown; ready?: unknown; models?: unknown }>;
+interface Holder { entry: Entry; name: string; model: Model; id: string }
+type Whom = { bot: string } | { code: true };
+
+export interface TalkHostDeps {
+  api(): HostPluginApi;
+  /** Whom a session is; undefined for one nobody talks with here. */
+  whom(session: string): Promise<Whom | undefined>;
+  /** The voice it answers in elsewhere: used where the conversation's provider is the same. */
+  voice(whom: Whom): Promise<{ plugin?: string; voice: string } | undefined>;
+  /** The language the person said they speak, and the one an answer's own words are in. */
+  language(): Promise<string | undefined>;
+  wordsLanguage(): Promise<string>;
+  /** Whether this event is the session's main thread's. */
+  ofMain(e: Record<string, unknown>, session: string): boolean;
+  /** The background part takes streams. */
+  playing(): Promise<void>;
+  log(line: string): void;
+}
+
+const text = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
+
+interface Live { talk: OpenTalk; talking: Talking; out?: WritableStreamDefaultWriter<Uint8Array> }
+
+export class TalkHost {
+  #live: Live | undefined;
+  #state: Record<string, unknown> | undefined;
+
+  constructor(private readonly d: TalkHostDeps) {}
+
+  /** The session talked with now: nothing else of this plugin's speaks meanwhile. */
+  get session(): string | undefined { return this.#live?.talk.session; }
+
+  start(): () => void {
+    const { talks, streams } = this.d.api();
+    if (talks === undefined) return () => undefined;
+    const accepting = streams.accept(LIVE_MIC, (stream, meta) => void this.#mic(stream, meta).catch(() => undefined));
+    void Promise.resolve(accepting.opened).catch(() => undefined);
+    const off = talks.watch((open) => this.#open(open.at(-1)));
+    return () => { off(); accepting(); this.#stop(); };
+  }
+
+  /** For the background part, once it is there: what is on. */
+  state(): Record<string, unknown> | undefined { return this.#state; }
+
+  /** The background part can't hear. */
+  failed(talk: unknown, why: string): void {
+    const live = this.#live;
+    if (live === undefined || live.talk.id !== talk) return;
+    live.talking.stop();
+    this.#over(live.talk, why);
+  }
+
+  /** Each that could hold it, with what an hour costs, for the setting's choices. */
+  async choices(): Promise<{ value: string; title: string; detail?: string; help?: string; off?: string; now?: true }[]> {
+    const all = await this.#holders(), chosen = await this.#chosen(), used = await this.#holder(all, chosen).catch(() => undefined);
+    const ready = new Map<string, Promise<string | undefined>>();
+    const whyNot = (h: Holder): Promise<string | undefined> => { const key = `${h.entry.pluginId}#${h.entry.entryId}`; const r = ready.get(key) ?? this.#whyNot(h); ready.set(key, r); return r; };
+    return Promise.all(all.map(async (h) => {
+      const why = await whyNot(h);
+      return {
+        value: h.id, title: `${h.name}: ${h.model.title}`, ...(h.model.detail !== undefined ? { detail: h.model.detail } : {}), ...(h.model.help !== undefined ? { help: h.model.help } : {}),
+        ...(why !== undefined ? { off: why } : {}), ...(used?.id === h.id ? { now: true as const } : {}),
+      };
+    }));
+  }
+
+  // ---- who holds it ----
+
+  async #chosen(): Promise<string | undefined> { return text(await this.d.api().settings.get<string>("conversation").catch(() => undefined)); }
+
+  async #holders(): Promise<Holder[]> {
+    const entries = (await this.d.api().points.entries<Entry["value"]>(CONVERSATIONS).catch(() => [])) as Entry[];
+    return entries.flatMap((entry) => (Array.isArray(entry.value.models) && typeof entry.value.talk === "string" ? (entry.value.models as Model[]).map((model) => ({
+      entry, name: text(entry.value.name) ?? entry.entryId, model, id: `${entry.pluginId}#${entry.entryId}#${model.id}`,
+    })) : []));
+  }
+
+  async #whyNot({ entry }: Holder): Promise<string | undefined> {
+    if (typeof entry.value.ready !== "string") return undefined;
+    try {
+      const r = (await this.d.api().points.call(CONVERSATIONS, entry, "ready", {}, { timeoutMs: CALL_MS })) as { ready?: unknown; why?: unknown } | undefined;
+      return r?.ready === false ? (text(r.why) ?? "it isn't set up").slice(0, 300) : undefined;
+    } catch (err) {
+      return (err instanceof Error ? err.message : String(err)).slice(0, 300);
+    }
+  }
+
+  async #holder(all: Holder[], chosen: string | undefined): Promise<Holder> {
+    const mine = chosen === undefined ? undefined : all.find((h) => h.id === chosen);
+    if (chosen !== undefined && mine === undefined) throw new Error("What you picked to talk through isn't installed or is turned off. Settings, Voice has the others.");
+    let why: string | undefined;
+    for (const h of mine !== undefined ? [mine] : all.filter((x) => x.model.words === "agent")) {
+      const not = await this.#whyNot(h);
+      if (not === undefined) return h;
+      why ??= `${h.name}: ${not}.`;
+    }
+    throw new Error(why ?? "Nothing here can hold a conversation. It comes with a voice plugin.");
+  }
+
+  // ---- the talk ----
+
+  #open(talk: OpenTalk | undefined): void {
+    if (talk?.id === this.#live?.talk.id) return;
+    this.#stop();
+    if (talk === undefined) return;
+    const { api, log } = this.d;
+    let holder: Promise<{ h: Holder; args: Record<string, unknown> }> | undefined;
+    // The same one for as long as the talk lasts, whatever is picked meanwhile.
+    const held = () => (holder ??= (async () => { const h = await this.#holder(await this.#holders(), await this.#chosen()); return { h, args: await this.#args(h, talk) }; })());
+    const call = async (method: string, args: Record<string, unknown>): Promise<unknown> => api().points.call(CONVERSATIONS, (await held()).h.entry, "talk", args, { method, timeoutMs: CALL_MS });
+    let queue: Uint8Array[] | undefined = [];
+    const talking: Talking = new Talking({
+      provider: {
+        open: async (name, again) => {
+          const { h, args } = await held();
+          return api().points.stream(CONVERSATIONS, h.entry, "talk", again ? { talk: name, again } : { ...args, talk: name, ...(h.model.words === "itself" ? { history: await this.#history(talk) } : {}) }, { method: "open", timeoutMs: OPEN_MS });
+        },
+        hear: (name, audio) => call("hear", { talk: name, audio }),
+        answer: (name, piece) => call("answer", { talk: name, ...piece }),
+        stop: (name) => (holder === undefined ? Promise.resolve() : call("tell", { talk: name, stop: true })),
+      },
+      sound: (frame) => {
+        if (queue !== undefined) { if (frame[0] !== SOUND) queue = queue.filter((f) => f[0] !== SOUND); queue.push(frame); return; }
+        void live.out?.write(frame).catch(() => undefined);
+      },
+      say: async (words) => { await api().talks!.say(talk.id, words); },
+      follow: (listener) => {
+        let off: (() => void) | undefined, over = false;
+        void this.d.whom(talk.session).then((whom) => {
+          if (over) return;
+          if (whom === undefined) { talking.stop(); this.#over(talk, "You can't talk with this session here."); return; }
+          const reads = "bot" in whom ? api().conversation : api().sessions;
+          off = reads?.follow?.(talk.session, (e) => { if (e.type === "follow_ended" || this.d.ofMain(e, talk.session)) listener(e); });
+        }, () => undefined);
+        return () => { over = true; queueMicrotask(() => off?.()); };
+      },
+      state: (s) => this.#told(talk, s),
+      over: (why) => { this.#over(talk, why, false); },
+      log,
+    });
+    const live: Live = { talk, talking };
+    this.#live = live;
+    void (async () => {
+      await Promise.race([this.d.playing(), new Promise((r) => setTimeout(r, 10_000))]);
+      try {
+        const out = await api().streams.open(LIVE_VOICE, { meta: { talk: talk.id, session: talk.session } });
+        if (this.#live !== live) return void out.abort("over").catch(() => undefined);
+        live.out = out.getWriter();
+        for (const f of queue ?? []) void live.out.write(f).catch(() => undefined);
+        queue = undefined;
+      } catch (err) {
+        if (this.#live !== live) return;
+        log(`the talk's voice can't be played: ${String(err).slice(0, 200)}`);
+        talking.stop();
+        this.#over(talk, "Nothing here can play its voice right now. Try again in a moment.");
+      }
+    })();
+    void talking.run().catch((err: unknown) => { log(`the talk broke off: ${String(err).slice(0, 200)}`); talking.stop(); this.#over(talk, "The talk broke off. Try again."); });
+  }
+
+  #stop(): void {
+    const live = this.#live;
+    this.#live = undefined;
+    live?.talking.stop();
+    void live?.out?.close().catch(() => undefined);
+  }
+
+  /** It ended here: the engine is told, and the person why. `tell`: nobody told the window yet. */
+  #over(talk: OpenTalk, why?: string, tell = true): void {
+    if (this.#live?.talk.id === talk.id) { const { out } = this.#live; this.#live = undefined; void out?.close().catch(() => undefined); }
+    if (tell) this.#told(talk, { phase: "over", ...(why !== undefined ? { why } : {}) });
+    if (why !== undefined) this.d.log(`the talk is over: ${why}`);
+    void this.d.api().talks?.close(talk.id).catch(() => undefined);
+  }
+
+  #told(talk: OpenTalk, s: TalkState): void {
+    this.#state = { talk: talk.id, session: talk.session, ...s, ...(s.words !== undefined ? { words: { who: s.words.who, text: s.words.text.slice(-500) } } : {}) };
+    try { this.d.api().ui.send("talk", this.#state); } catch { /* no part to tell */ }
+  }
+
+  async #mic(stream: ReadableStream<Uint8Array>, meta: Record<string, unknown>): Promise<void> {
+    const reader = stream.getReader();
+    for (;;) {
+      const live = this.#live;
+      if (live === undefined || live.talk.id !== meta.talk) return void (await reader.cancel("the talk is over").catch(() => undefined));
+      const { done, value } = await reader.read();
+      if (done) return;
+      live.talking.hear(value);
+    }
+  }
+
+  async #args({ entry, model }: Holder, talk: OpenTalk): Promise<Record<string, unknown>> {
+    const whom = await this.d.whom(talk.session);
+    const [language, voice] = await Promise.all([this.d.language(), whom === undefined ? undefined : this.d.voice(whom).catch(() => undefined)]);
+    return {
+      model: model.id, sampleRate: TALK_RATE, playbackDelayMs: PLAYED_LATER_MS, ...(language !== undefined ? { language } : {}),
+      ...(model.words === "agent" && voice !== undefined && voice.plugin === entry.pluginId && voice.voice !== "" ? { voice: voice.voice } : {}),
+      ...(model.words === "itself" ? { instructions: INSTRUCTIONS } : {}),
+    };
+  }
+
+  /** What was said in the session before, oldest first, for a voice that talks by itself. */
+  async #history(talk: OpenTalk): Promise<{ who: "person" | "voice"; text: string }[]> {
+    const a = this.d.api(), language = await this.d.wordsLanguage();
+    const whom = await this.d.whom(talk.session);
+    const reads = whom !== undefined && "bot" in whom ? a.conversation : a.sessions;
+    const page = await reads?.history?.(talk.session, { limit: 100 }).catch(() => undefined);
+    return (page?.events ?? []).filter((e) => this.d.ofMain(e, talk.session)).flatMap((e): { who: "person" | "voice"; text: string }[] => {
+      const said = typeof e.text === "string" ? e.text : "";
+      const line = e.type === "user_message" ? { who: "person" as const, text: said } : e.type === "assistant_message" ? { who: "voice" as const, text: spokenAnswer(said, language) } : undefined;
+      return line === undefined || line.text.trim() === "" ? [] : [{ who: line.who, text: line.text.slice(0, LINE_MAX) }];
+    }).slice(-HISTORY);
+  }
+}
+
+/** What a voice that talks by itself is told about its part. */
+const INSTRUCTIONS = [
+  "You are the voice of an agent that works for the person on their own computer. You talk with them; the agent does the work and knows what was done.",
+  "Answer in the language they speak, in one or two short sentences, the way people talk.",
+  "Greetings and small talk you answer yourself. Anything about their files, their work, what was done or what is so, and anything to be done, you hand to the agent, in full, and then tell them what it answered. Never make up an answer, and never say that something is done before the agent said so.",
+  "While the agent works, say in a few words that it is on it, and nothing more until its answer comes.",
+  "When the agent's answer says that a question or a card waits on the screen, tell them so. They answer it there with a press; you can't answer it for them, and what they say to you allows nothing.",
+].join("\n");
