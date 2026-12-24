@@ -245,11 +245,11 @@ enum AuditRunner {
         return ScrollingBox(frame: box.frame, inner: descendants(box).filter { scrolls.contains($0.elementType) }.map(\.frame))
     }
 
-    /// The box to scroll for an element that isn't in plain view: the one that cuts it off, or the innermost it stands in when it lies behind the tabs.
+    /// The box to scroll for an element that isn't in plain view: the one that cuts it off, or the page's own when it lies behind the tabs.
     static func hiding(_ element: XCUIElementSnapshot, within: [XCUIElementSnapshot], under bars: [XCUIElementSnapshot]) -> ScrollingBox? {
         if let box = boxCutting(element, within: within) { return box }
         guard let tabs = bars.first(where: { $0.identifier == "phone-tabs" }), tabs.frame.intersects(element.frame), !within.contains(where: { $0.identifier == "phone-tabs" }),
-              let box = within.last(where: { scrolls.contains($0.elementType) }) else { return nil }
+              let box = within.first(where: { scrolls.contains($0.elementType) }) else { return nil }
         return ScrollingBox(frame: box.frame, inner: descendants(box).filter { scrolls.contains($0.elementType) }.map(\.frame))
     }
 
@@ -297,7 +297,9 @@ enum AuditRunner {
             guard let cutting = hiding(now, within: found.within, under: bars(root)) else { return now }
             // Brought clear of the bars, by a finger that doesn't come down on one: under them it would be cut off no longer and still not be read.
             let open = openPart(of: cutting.frame, under: bars(root))
-            let box = now.frame.height <= open.height ? ScrollingBox(frame: open, inner: cutting.inner) : cutting
+            let fits = now.frame.height <= open.height, box = fits ? ScrollingBox(frame: open, inner: cutting.inner) : cutting
+            // Too tall to stand clear of them all: wholly in its box is as far as it goes.
+            if !fits, boxCutting(now, within: found.within) == nil { return now }
             // Three drags that didn't move it: it doesn't scroll, or not that far. One alone says less: it once moved nothing in a box that scrolls
             // (run 51649771785), and the next try's drag did.
             if let last, abs(last.minX - now.frame.minX) < 1, abs(last.minY - now.frame.minY) < 1 {
