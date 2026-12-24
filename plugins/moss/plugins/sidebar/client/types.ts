@@ -72,6 +72,10 @@ export interface SidebarSession {
   title: string;
   /** The git branch it works on. */
   branch?: string;
+  /** It works in a git worktree of its own, beside its project's folder. */
+  tree?: true;
+  /** Another row beside it has the same title. */
+  twin?: true;
   /** Its last turn ended and the person hasn't had it open since. */
   unread?: boolean;
   /** Files it has changed on that branch, and their lines added and removed. */

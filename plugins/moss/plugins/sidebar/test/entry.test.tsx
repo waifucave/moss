@@ -84,6 +84,15 @@ describe("a row's branch and pull requests", () => {
     expect(screen.getByLabelText("1 pull request, draft").textContent).toBe("");
   });
 
+  test("sessions in worktrees stand under their project, each with the branch's sign, and with its name where two rows share a title", async () => {
+    const at = (id: string, name: string, title: string) => ({ ...s(id, { kind: "coding", root: `home/Studio/MOSS/worktrees/moss/${name}`, title }), branch: `moss/${name}`, worktree: true });
+    await mount(undefined, { list: async () => [SESSIONS.find((x) => x.id === "code-1")!, at("t1", "soft-comet", "The limiter"), at("t2", "quiet-reef", "The limiter"), at("t3", "warm-dune", "The menu")] });
+    expect([...document.querySelectorAll(".cl-sidebar__project-name")].map((e) => e.textContent)).toEqual(["moss"]);
+    const marks = [...document.querySelectorAll<HTMLElement>(".cl-sidebar__tree")];
+    expect(marks.map((e) => [e.closest<HTMLElement>("[data-session]")!.dataset.session, e.getAttribute("aria-label"), e.textContent])).toEqual([
+      ["t1", "In a worktree of its own, on moss/soft-comet", "soft-comet"], ["t2", "In a worktree of its own, on moss/quiet-reef", "quiet-reef"], ["t3", "In a worktree of its own, on moss/warm-dune", ""]]);
+  });
+
   test("a session whose folder has no git shows neither", async () => {
     await mount();
     expect(document.querySelector(".cl-sidebar__branch")).toBeNull();
