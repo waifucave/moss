@@ -1003,19 +1003,24 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 @media (prefers-color-scheme: dark) { :root { --tab-rim: color-mix(in srgb, #FFF 16%, var(--list-bg)); } }
 @media (prefers-contrast: more) { :root { --tab-rim: var(--muted); } }
 .middle:has(> .top-tabs) { overflow: visible; }
-.top-tabs { position: absolute; bottom: calc(100% - 1px); left: var(--page-radius); right: 72px; z-index: 4; display: flex; gap: 4px; height: 42px; box-sizing: border-box; padding: 1px var(--foot) 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-app-region: no-drag; }
+.top-tabs { position: absolute; bottom: calc(100% - 1px); left: var(--page-radius); right: 72px; z-index: 4; display: flex; gap: 4px; height: 42px; box-sizing: border-box; padding: 1px var(--foot) 0; scroll-padding-inline: var(--foot); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-app-region: no-drag; animation: top-tabs-edges linear both; animation-timeline: scroll(self inline); }
+/* The row fades where more of it is; the tab in front is always scrolled clear of that. */
+@property --more-before { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --more-after { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.top-tabs { mask-image: linear-gradient(90deg, transparent, #000 var(--more-before), #000 calc(100% - var(--more-after)), transparent); }
+@keyframes top-tabs-edges { 0% { --more-before: 0px; --more-after: 20px; } 1% { --more-before: 20px; --more-after: 20px; } 99% { --more-before: 20px; --more-after: 20px; } 100% { --more-before: 20px; --more-after: 0px; } }
 /* With the right sidebar open the page begins at the window's edge, under the window's dots, and ends before the bell. */
 .window[data-side] .top-tabs { left: 70px; right: var(--page-radius); }
-.top-tab { position: relative; isolation: isolate; flex: 0 1 240px; display: flex; align-items: center; box-sizing: border-box; height: 40px; min-width: 112px; padding-bottom: 4px; /* on the bell's line */ color: var(--muted); }
+.top-tab { position: relative; isolation: isolate; flex: none; display: flex; align-items: center; box-sizing: border-box; height: 40px; max-width: 280px; padding-bottom: 4px; /* on the bell's line */ color: var(--muted); }
 .top-tab[data-front] { z-index: 1; color: var(--text); }
 .top-tab[data-front]::before, .top-tab[data-front]::after { content: ""; position: absolute; z-index: -1; inset: -1px calc(-1 * var(--foot)) -1px; pointer-events: none; }
 .top-tab[data-front]::before { background: var(--tab-rim); clip-path: var(--tab-rim-outline); }
 .top-tab[data-front]::after { background: var(--bg); clip-path: var(--tab-outline); }
 .top-tab:not([data-front])::before { content: ""; position: absolute; z-index: -1; inset: 0 0 4px; border-radius: 18px; corner-shape: superellipse(1.65); background: var(--hover); opacity: 0; transition: opacity 0.14s; }
 .top-tab:not([data-front]):hover::before { opacity: 1; }
-.top-tab__show { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-size: var(--moss-font-size-body, 15px); text-align: start; }
+.top-tab__show { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-size: var(--moss-font-size-body, 15px); text-align: start; }
 .top-tab__show > svg { flex: none; }
-.top-tab__name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
+.top-tab__name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 .top-tab__close { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin-right: 4px; padding: 0; border: 0; border-radius: 12.2px; background: none; color: inherit; }
 /* Stronger than the bar's own highlight: it stands on the page's ground, or on a tab that is lit already. */
 .top-tab__close:hover { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }

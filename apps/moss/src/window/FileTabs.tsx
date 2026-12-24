@@ -42,16 +42,19 @@ export function useFileTabs(): Tabs {
   return { files, front: files.find((f) => f.key === at), open, show, close };
 }
 
+/** The name without its ending: the icon says the kind, and the whole name shows under the pointer. */
+const shortName = (name: string): string => name.replace(/(?<=.)\.[a-z0-9]{1,8}$/i, "");
+
 export function FileTabs({ tabs }: { tabs: Tabs }) {
   const row = useRef<HTMLDivElement>(null), front = tabs.front?.key;
-  useEffect(() => { row.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [front, tabs.files.length]);
+  useEffect(() => { row.current?.querySelector(".top-tab[data-front]")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [front, tabs.files.length]);
   if (tabs.files.length === 0) return null;
   return (
     <div className="top-tabs" role="tablist" aria-label="Open files" ref={row} style={SHAPE}>
       {tabs.files.map(({ key, name }) => (
         <div key={key} className="top-tab" data-front={key === front || undefined} title={name} onAuxClick={(e) => { if (e.button === 1) tabs.close(key); }}>
           {/* A press on the one in front goes back to the chat. */}
-          <button type="button" role="tab" className="top-tab__show" aria-selected={key === front} onClick={() => tabs.show(key === front ? undefined : key)}>{documentIcon(name, 20)}<span className="top-tab__name">{name}</span></button>
+          <button type="button" role="tab" className="top-tab__show" aria-selected={key === front} onClick={() => tabs.show(key === front ? undefined : key)}>{documentIcon(name, 20)}<span className="top-tab__name">{shortName(name)}</span></button>
           <button type="button" className="top-tab__close" aria-label={`Close ${name}`} title="Close" onClick={() => tabs.close(key)}><MossIcon name="close" size={20} /></button>
         </div>))}
     </div>
