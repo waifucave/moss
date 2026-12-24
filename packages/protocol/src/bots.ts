@@ -28,7 +28,7 @@
 //   (`plugin-bot.ts`), `bot.setUserLayer` and `BotView`'s `theme` and `layout` (§6.1, G8).
 import { z } from "zod";
 import { utf16 } from "./strings";
-import { AnyPluginId, BotId, ChangeResult, Ok, SessionId, Text, Timestamp } from "./common";
+import { AnyPluginId, BotId, ChangeResult, DeletionResult, Ok, SessionId, Text, Timestamp } from "./common";
 import { PluginSettingView } from "./plugins";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
@@ -259,7 +259,7 @@ export const BOTS_METHODS = {
     name: "bot.delete", owner: "BT", roles: ["app", "cli"], userOnly: true, change: "sensitive",
     chat: { action: "bot.delete" },
     params: z.object({ id: BotId, confirm: z.literal(true).optional() }),
-    result: ChangeResult,
+    result: DeletionResult,
     doc: "Deletes a bot for good, listed or archived: its record, instructions, conversation and side threads, memory, scratch files, agents' transcripts, routines, the user's changes to it, its plugin settings' values and the rules saved for it. Archive (`bot.remove`) keeps it instead.",
   }),
   botArchived: defineMethod({

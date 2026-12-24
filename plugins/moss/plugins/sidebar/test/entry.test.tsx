@@ -347,10 +347,11 @@ describe("the sidebar entry", () => {
     const { core } = await mount(undefined, { list: async () => [row, s("old-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Put away", archived: true })] });
     fireEvent.contextMenu(document.querySelector(`[data-session="${row.id}"]`)!);
     await act(() => settle());
-    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Mark as unread", "Rename", "Label", "Transcript", "Permission mode", "More", "Archive", "Delete"]);
+    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Mark as unread", "Rename", "Label", "Save as a file", "Transcript", "Permission mode", "More", "Archive", "Delete"]);
     // A row with more to it has a menu of its own.
     fireEvent.click(screen.getByRole("menuitem", { name: "More" }));
     expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Copy session ID", "Copy branch name"]);
+    expect(screen.getByRole("menuitemcheckbox", { name: "Keep awake" }).getAttribute("aria-checked")).toBe("false");
     fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
     fireEvent.keyDown(document.activeElement!, { key: "p" });
     await openMenu(row.id);
@@ -368,6 +369,23 @@ describe("the sidebar entry", () => {
     expect(asked(core)).toEqual([
       ["session.organize", { id: row.id, edit: { pinned: true } }], ["session.organize", { id: row.id, edit: { archived: true } }], ["session.organize", { id: row.id, edit: { title: "Better name" } }],
     ]);
+  });
+
+  test("a coding session is saved as a file from its menu, and kept awake by a switch under More; one in the archive has no such switch, a bot's task neither", async () => {
+    const at = { kind: "coding" as const, root: "home/Studio/projects/moss" };
+    const { core } = await mount(undefined, { list: async () => [s("on", { ...at, title: "On", awake: true }), s("off", { ...at, title: "Off" }), SESSIONS[0]!] });
+    await openMenu("off");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save as a file" }));
+    for (const id of ["off", "on"]) {
+      await openMenu(id);
+      fireEvent.click(screen.getByRole("menuitem", { name: "More" }));
+      fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Keep awake" }));
+      // The switch leaves the menu open.
+      while (document.querySelector("[role=menu]")) fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    }
+    const of = (...methods: string[]) => core.calls.filter((c) => methods.includes(c.method)).map((c) => [c.method, c.params]);
+    expect(of("session.export", "session.keepAwake")).toEqual([["session.export", { id: "off" }], ["session.keepAwake", { id: "off", on: true }], ["session.keepAwake", { id: "on", on: false }]]);
+    expect(await openMenu("agent-1")).not.toContain("Save as a file");
   });
 
   test("Branch off stands in the menu of a session whose agent can go on from an answer, and in no other", async () => {
@@ -423,7 +441,7 @@ describe("the sidebar entry", () => {
     expect(menuTop({ top: 610, bottom: 644 }, 365, { top: 0, bottom: 420 })).toBe(47);
     // As high as that window lets it be (it scrolls inside then): under the bar, whose buttons stay free, down to the foot.
     expect(menuTop(row, 420 - 53, { top: 0, bottom: 420 })).toBe(45);
-    expect(readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8")).toContain("max-height: min(420px, var(--cl-menu-room, 100vh - 53px));");
+    expect(readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8")).toContain("max-height: min(480px, var(--cl-menu-room, 100vh - 53px));");
   });
 
   test("a session whose turn ended has a dot until it is open; the menu marks one as unread and opens its folder in a program", async () => {
@@ -451,7 +469,7 @@ describe("the sidebar entry", () => {
     expect(screen.queryByText("Put away")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Archived/ }));
     expect(screen.getByText("Put away")).toBeTruthy();
-    expect(await openMenu("old-1")).toEqual(["Open in", "More", "Put back", "Delete"]);
+    expect(await openMenu("old-1")).toEqual(["Open in", "Save as a file", "More", "Put back", "Delete"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Put back" }));
     expect(asked(core)).toEqual([["session.organize", { id: "old-1", edit: { archived: false } }]]);
   });

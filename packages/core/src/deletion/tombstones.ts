@@ -80,6 +80,12 @@ function write(home: string, file: TombstoneFile): void {
   cache.delete(tombstonePath(home));
 }
 
+/** What the person deleted here, by id. None while the record can't be read. */
+export function deletedHere(home: string): { sessions: string[]; bots: string[] } {
+  const f = read(home);
+  return f.damaged === true ? { sessions: [], bots: [] } : { sessions: Object.keys(f.sessions), bots: Object.keys(f.bots) };
+}
+
 export function isDeletedBot(home: string, bot: string): boolean {
   const f = read(home);
   return f.damaged === true || Object.hasOwn(f.bots, bot);

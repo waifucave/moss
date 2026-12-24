@@ -10766,6 +10766,14 @@
               "applied": {
                 "type": "boolean",
                 "const": true
+              },
+              "later": {
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 256
+                }
               }
             },
             "required": [

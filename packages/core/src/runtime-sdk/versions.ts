@@ -9,7 +9,10 @@ declare const __MOSS_TEST_BUILD__: boolean | string | undefined;
  *  when there is nothing to compact, and a live spoken conversation (`openConversation`, the list `CONVERSATION_MODELS`), which nothing here uses yet. */
 /** Bumped to 0.0.137 (2026-12-23; 0.0.136 was not taken here): the model is told what an MCP server the engine connects to says about using it, as that server's own words
  *  (`mcpServerInstructions: false` leaves it out; a plugin's server runs in MOSS, which tells its text itself), and Google's Gemini Live 1 as a conversation. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.137";
+/** Bumped to 0.0.139 (2026-12-24): a session whose writer was stopped opens again whoever has its process number now, a runtime that ends before
+ *  its first word says why (`CLIConnectionError.reason`), and a deleted session leaves nothing behind. With 0.0.138: a live spoken conversation
+ *  as the handlers a plugin exports, and more voices. */
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.139";
 /** The first agent runtime whose Linux sandbox CAN run a session's commands in one network namespace the host holds (`launcher.networkNamespace: "joined"`,
  *  0.0.104). The real-sandbox rows that drive the feature need only this: they build the session's namespace themselves, so they run on the pin. */
 export const NETWORK_NAMESPACE_RUNTIME_MIN = "0.0.104";

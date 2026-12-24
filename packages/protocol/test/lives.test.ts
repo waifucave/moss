@@ -34,7 +34,7 @@ describe("where a call's thing lives", () => {
         "end": 1,
         "files": 6,
         "library": 9,
-        "live": 19,
+        "live": 20,
         "main": 2,
         "message": 2,
         "move": 7,

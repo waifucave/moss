@@ -31,6 +31,7 @@ test("acting needs a press: every other DevTools method, navigate, open for ever
     for (const r of both("browser.open", { owner }, [{ owner }])) expect(r.kind).toBe("act");
   }
   for (const r of both("browser.close", { id: "t" }, ["t"])) expect(r.kind).toBe("act");
+  for (const r of [...both("browser.point", { id: "shown" }, ["shown"], { showing: () => true }), ...both("browser.point", { id: "shown", of: 2 }, ["shown", 2], { showing: () => true })]) expect(r.kind).toBe("act");
   for (const r of both("browser.screenshot", { id: "other" }, ["other"], { showing: (tab) => tab === "shown" })) expect(r.kind).toBe("act");
   for (const r of both("browser.screenshot", { id: "shown" }, ["shown"])) expect(r.kind).toBe("act"); // nobody says it is shown
   for (const r of both("browser.someFutureCall", {}, [])) expect(r.kind).toBe("act");

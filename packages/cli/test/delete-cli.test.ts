@@ -30,6 +30,10 @@ describe("moss account|session|bot delete", () => {
     const s = env();
     expect(await runDelete(["session", "delete", "c_abc"], s.e)).toBe(0);
     expect(s.sent).toEqual([{ method: "session.delete", params: { id: "c_abc", confirm: true } }]);
+    // An environment that ran one of its agents and is off: it isn't said to be gone from there.
+    const off = env({ answer: { applied: true, later: ["Laptop"] } });
+    expect(await runDelete(["session", "delete", "c_abc"], off.e)).toBe(0);
+    expect(off.lines.join("\n")).toContain("What its agents kept on Laptop is still there: MOSS deletes it once Laptop can be reached.");
     const b = env();
     expect(await runDelete(["bot", "delete", "nova"], b.e)).toBe(0);
     expect(b.sent).toEqual([{ method: "bot.delete", params: { id: "nova", confirm: true } }]);
@@ -86,6 +90,7 @@ test("the v1 CLI hello and engine deletion handlers accept all three confirmed r
       } }),
       ...sessionDeletionMethods({ home, openCard, host: {
         get: id => ({ id, kind: "coding" } as SessionView),
+        goesWith: id => [{ id, kind: "coding" }] as never,
         remove: async id => { removed.push(id); return [{ id, kind: "coding" }]; },
       } }),
     }),

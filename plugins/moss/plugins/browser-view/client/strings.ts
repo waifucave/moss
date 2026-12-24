@@ -18,6 +18,20 @@ export const S = {
     size: (width: number, height: number) => `${width} × ${height}`,
     sizeHint: "The page's size in CSS pixels",
   },
+  /** Pointing at a part of the page: what is chosen goes into the message box. */
+  point: {
+    label: "Point at a part of the page",
+    stop: "Stop pointing",
+    /** While the person chooses: the line under the bar, and the picture's own name. */
+    choose: "Choose a part of the page, or drag over an area. It goes into your message.",
+    area: "Marked area",
+    kinds: {
+      link: "Link", button: "Button", field: "Field", menu: "Menu", picture: "Picture", video: "Video", heading: "Heading", text: "Text", label: "Label", item: "Item", list: "List", table: "Table", row: "Row", cell: "Cell",
+      navigation: "Navigation", form: "Form", header: "Header", footer: "Footer", section: "Section", tab: "Tab", dialog: "Dialog", checkbox: "Checkbox", switch: "Switch", part: "Part",
+    },
+    /** The file with the page's words, beside the picture. */
+    file: "What the page says.txt",
+  },
   stopAnnotating: "Stop marking up",
   view: (title: string) => `Page: ${title}`,
   placeholderTitle: "The live page shows here",
@@ -89,6 +103,8 @@ export const S = {
     show: "Couldn't show the page here.",
     giveBack: "Couldn't give the tab back.",
     device: "Couldn't set the device preview.",
+    point: "This page can't be pointed at now.",
+    pointed: "It didn't get into your message. Open the session's conversation and choose it again.",
   },
   /** The browser view's plugin has no browser to drive (the plugin API has no `browser`). */
   unavailable: "The browser isn't available here.",
