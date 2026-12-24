@@ -10,7 +10,7 @@ Every card, from a bot in MOSS or an agent in MOSS Code, goes through one place 
 ## Where it goes
 
 - **In the conversation**, when a MOSS or MOSS Code window is in front and showing the bot or session that asked.
-- **In a strip at the top of the window**, when that window is in front but showing something else. In MOSS, the bot's row in the list also says *Needs you*.
+- **In a strip at the top of the window**, when that window is in front but showing something else. In MOSS, the bot's face in the strip of bots also gets an orange dot.
 - **In the window that asked for it**, for a card that belongs to no bot or session: a plugin's OK from a Plugins page, or an update.
 - **On the island**, a small bar at the top of your screen, when neither app is in front: you are working in another app. A MOSS window that is open but not in front, on a second screen say, doesn't move a card off the island.
 - **On your [phone](/docs/phones/)**, open a waiting card and scroll to the end before answering. An environment without a screen, such as a server, can send its cards there.
