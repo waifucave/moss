@@ -19,18 +19,22 @@ const LEAVES = [
 
   ".cl-code-direction", // An arrow drawing on its own, turned round in a right-to-left reply.
   ".cl-conv__jump", // A button with only an arrow and text, never a frame.
+  ".cl-conv__jump-words", // Its words.
+  ".cl-conv-new__wave", // A drawn line beside the word "New".
   ".cl-conv-icon", ".cl-conv-chevron", ".cl-conv-thinking__label",
   ".cl-conv-working__text", ".cl-conv-copy__label", "::after",
   ".cl-conv-dots__dot", // One of the three running dots: a round fill, holding nothing.
   ".cl-conv-edits__title", // That box's words ("Edited 10 files"), giving way to its counts and its button.
   ".cl-conv-edits__head", // The start of a long file's name in the box of changed files, fading where its end begins.
   ".cl-conv-call__file", // A file's name in a step's row, fading at its end.
-  ".cl-conv-folded__title", // A folded message's one line of words, fading at its end.
+  ".cl-conv-folded__name", // Whose folded message it is, fading at its end.
 ];
 
 /** Out-of-flow elements inside the view: the turn strip and its preview, a copy button's label over its button,
  *  and the screen-reader line (1 by 1 pixels). */
-const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce", ".cl-conv-marked"];
+const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce", ".cl-conv-marked",
+  // A folded row's own press, under its words and inside the row.
+  ".cl-conv-folded__toggle"];
 
 describe("the conversation stylesheet", () => {
   test("visual answers use the transcript surface and align tables to the prose", () => {
@@ -155,7 +159,9 @@ describe("the conversation stylesheet", () => {
   test("small buttons under a message have no colour at rest but stay in reach of the keyboard: never taken out of the page", () => {
     const rest = parseCss(look).filter((r) => /:not\(:hover, :focus-within\)/.test(r.prelude) && /cl-conv-copy|cl-conv-action\b/.test(r.prelude));
     expect(rest.length).toBeGreaterThan(0);
-    for (const r of rest) for (const d of r.declarations) if (!/__icon/.test(r.prelude)) expect(d.property).toBe("color");
+    // A pinned answer's pin, the one that shows at rest, only changes its place in the row.
+    const pin = (prelude: string) => /\.cl-conv-action\[data-pin\]\[aria-pressed="true"\]$/.test(prelude.trim());
+    for (const r of rest) for (const d of r.declarations) if (!/__icon/.test(r.prelude)) expect(d.property).toBe(pin(r.prelude) ? "order" : "color");
   });
 
   test("animations stop for reduced motion", () => {

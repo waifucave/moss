@@ -13,7 +13,7 @@
   },
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "node --max-old-space-size=8192 ../../node_modules/typescript/bin/tsc --noEmit -p ."
   },
   "dependencies": {
     "@waifucave/moss-protocol": "workspace:*",

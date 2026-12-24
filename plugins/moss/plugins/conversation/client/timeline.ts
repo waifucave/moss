@@ -131,6 +131,26 @@ export function streamingText(items: readonly ConversationItem[]): string | unde
   return undefined;
 }
 
+/** How many letters the turn that began at `since` has written so far: its answers and its thinking. */
+export function writtenSince(items: readonly ConversationItem[], since: number): number {
+  let n = 0;
+  for (let i = items.length - 1; i >= 0 && items[i]!.at >= since; i--) {
+    const item = items[i]!;
+    if (item.kind === "bot" || item.kind === "thinking") n += item.text?.length ?? 0;
+  }
+  return n;
+}
+
+/** A turn's count of tokens between two that its agent tells. */
+export interface TokenCount { turn: number; told: number; /** The letters written when it was told. */ at: number; shown: number }
+
+/** The count goes on from the last one told by what has been written since, four letters to a token, and never back when the next one comes. */
+export function countOn(was: TokenCount | undefined, turn: number, told: number, written: number): TokenCount {
+  const mine = was?.turn === turn ? was : undefined;
+  const at = mine?.told === told ? mine.at : written;
+  return { turn, told, at, shown: Math.max(mine?.shown ?? 0, told + Math.floor(Math.max(0, written - at) / 4)) };
+}
+
 /** Whether two values hold the same data: plain objects, arrays and primitives, compared all the way down. */
 export function sameData(a: unknown, b: unknown): boolean {
   if (a === b) return true;

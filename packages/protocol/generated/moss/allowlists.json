@@ -219,6 +219,8 @@
       "session.organize",
       "session.outputOpen",
       "session.outputs",
+      "session.pin",
+      "session.pins",
       "session.pointLook",
       "session.points",
       "session.programs",
