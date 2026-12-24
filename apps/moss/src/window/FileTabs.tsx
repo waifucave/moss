@@ -7,7 +7,7 @@ import { bridge } from "./bridge";
 import { FileView } from "./SideStrip";
 import type { Attachment, BotHomeView } from "../shared/view";
 
-const ROUND = 12, FLARE = 10, HIGH = 40;
+const ROUND = 12, FLARE = 14, HIGH = 40;
 /** The outline of the tab in front, its foot running out into the page's edge; every curve is Apple's continuous one (corners.ts). `rim`: one
  *  pixel round it. Measured in a box that is `FOOT` wider than the tab on each side and one pixel lower than the page's edge. */
 const FOOT = Math.ceil(1.528665 * FLARE);
