@@ -146,11 +146,13 @@ export class KeptThere {
   send(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> { return this.o.send(computer, id, input, message); }
 
   /** A picture kept beside the session there; its place there. */
-  async picture(computer: string, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): Promise<string> { return (await this.ask(computer, "picture.put", p) as { path: string }).path; }
+  async picture(computer: string, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): Promise<string> {
+    return (await this.carry(computer, SESSIONS_METHODS.sessionStageImage.name, p, () => this.ask(computer, "picture.put", p), "session") as { path: string }).path;
+  }
 
   /** A file that lies here, taken to the session there; its place there. */
   file(computer: string, id: string, file: { path: string; name: string }): Promise<string> {
-    return putThere((p: PutFile) => this.ask(computer, "file.put", p) as Promise<{ upload: string; path?: string }>, id, file);
+    return putThere((p: PutFile) => this.carry(computer, SESSIONS_METHODS.sessionPutFile.name, p, () => this.ask(computer, "file.put", p), "session") as Promise<{ upload: string; path?: string }>, id, file);
   }
 
   /** What `computer` says of a file the session's conversation names. */
@@ -160,7 +162,7 @@ export class KeptThere {
   made(computer: string, q: Record<string, unknown>): Promise<unknown> { return this.ask(computer, "session.made", q); }
 
   /** A session `computer` keeps, deleted there; the person was asked here (deletion/session-rpc.ts). */
-  async delete(computer: string, id: string): Promise<void> { await this.ask(computer, "session.delete", { id }); }
+  async delete(computer: string, id: string): Promise<void> { await this.carry(computer, SESSIONS_METHODS.sessionDelete.name, { id }, () => this.ask(computer, "session.delete", { id }), "session"); }
 }
 
 /** What another environment tells of a list it is asked for: that it changed, as the event a window here reads it again by. */
