@@ -2348,11 +2348,9 @@ button.cl-tab--start[data-selected] {
   padding: 0 12px;
 }
 
+/* A long name fades before its ending, as a tab's does. */
 .cl-recent-files__name {
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .cl-recent-files__when {

@@ -5,6 +5,7 @@ import { when } from "./find";
 import { documentIcon } from "./icons";
 import { Preview, usePreviews } from "./preview";
 import { S } from "./strings";
+import { Name } from "./TabPill";
 
 const SHOWN = 3;
 /** The engine still asks another environment: how long until the list is asked for again. A seam for the tests. */
@@ -41,7 +42,7 @@ export function RecentFiles({ ask, onFile, onAll }: { ask: (method: string, para
         {files.map((f) => (
           <button key={f.id} type="button" className="cl-recent-files__card" title={f.name} onClick={() => onFile(f.id)}>
             <Preview className="cl-recent-files__picture" of={previews.of(f.id)} icon={documentIcon(f.name)} />
-            <span className="cl-recent-files__foot"><span className="cl-recent-files__name">{f.name}</span><span className="cl-recent-files__when">{when(f.at, now)}</span></span>
+            <span className="cl-recent-files__foot"><Name className="cl-tab__title cl-recent-files__name" title={f.name} others={[]} /><span className="cl-recent-files__when">{when(f.at, now)}</span></span>
           </button>
         ))}
       </div>
