@@ -143,7 +143,7 @@ import { cardMethods } from "./approvals/card-methods";
 import { ProgramKeyTable } from "./surfaces/program-keys";
 import { cardPressGate, routeBrokerCards } from "./surfaces/routing";
 import { programKeyMethods } from "./surfaces/rpc";
-import { lateAgentMethods } from "./agents/rpc";
+import { lateAgentMethods, recentFolders, startedThere } from "./agents/rpc";
 import { AcpAgentBackend } from "./agents/backend";
 import { agentSessionListing } from "./agents/model-list";
 import { selectableOptions } from "./agents/session-options";
@@ -319,7 +319,7 @@ import { defaultPlace, ReleaseService, releaseHandlers } from "./update/release-
 import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
-import { APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
+import { AGENTS_METHODS, APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
 import { SecretPrompts } from "./settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
@@ -4709,10 +4709,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     finishProject: (id) => { const p = daemonParts?.projects; return p === undefined ? Promise.reject(new ContractError("refused", "MOSS isn't ready for projects yet. Try again in a moment.")) : p.finish(id); },
     session: (id) => daemonParts?.bots?.host.get(id),
   });
+  /** The person's start, made by the engine for a session of theirs whose agent asked: on whichever environment it names, through the one door. */
+  const startFor = (params: Record<string, unknown>, more: Pick<MethodContext, "by" | "named">): Promise<{ session: string }> => {
+    const caller = { kind: "user", client: "app" } as const, name = AGENTS_METHODS.agentStart.name;
+    return oneDoor.through(name, params, caller, () => agentCalls[name]!(params, { caller, ...more }), more) as Promise<{ session: string }>;
+  };
   // The sessions agents propose: started as the person's own, on the environment that keeps the session they were proposed in.
   const proposals = new SessionProposals({
     host: () => daemonParts?.bots?.host,
-    start: ({ title, ...params }, task) => agentCalls["agent.start"]!({ ...params, prompt: task }, { caller: { kind: "user", client: "app" }, named: title === undefined ? {} : { title } }) as Promise<{ session: string }>,
+    start: ({ title, ...params }, task) => startFor({ ...params, prompt: task }, { named: title === undefined ? {} : { title } }),
   });
   Object.assign(mossLaneHandlers, laneMethodHandlers(proposalMethods(proposals, (device) => mayStartSessions(ownDevices?.get(device)))));
   Object.assign(mossLaneHandlers, laneMethodHandlers(projectMethods(() => daemonParts?.projects)));
@@ -4724,7 +4729,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     acting: () => computerUse?.anyActing() ?? false,
   }), laneMethodHandlers(agentCalls));
   const mossTokens = new MossTokens({ ...(pairSide ? { appToken: pairSide.appToken } : {}), verifyCli: (t) => authority.verify("harness", t) });
-  const oneDoor = new OneDoor({ there: () => daemonParts?.there, routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
+  const oneDoor = new OneDoor({ done: startedThere({ startOptions, there: () => daemonParts?.there }), along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }) }, there: () => daemonParts?.there, routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
     routines: { read: () => readJsonFile(join(mossHome, "devices", "routines-there.json")), write: (lists) => writeJsonFile(join(mossHome, "devices", "routines-there.json"), lists) }, log: (line) => console.error(line), phoneMay: (device) => mayStartSessions(ownDevices?.get(device)) });
   mossServer = createMossServer({
     handlers: mossLaneHandlers, door: (method, params, caller, here) => oneDoor.through(method, params, caller, here),
@@ -7233,7 +7238,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             if (!([...SESSIONS_CALLS, ...ROUTINES_CALLS] as string[]).includes(method) || run === undefined) throw new Error("This environment isn't ready yet. Try again in a moment.");
             return oneDoor.through(method, params, caller, () => run(params, { caller }));
           },
-          sessionStart: ({ title, ...params }, by) => agentCalls["agent.start"]!(params, { caller: { kind: "user", client: "app" }, by, named: title === undefined ? {} : { title } }) as Promise<{ session: string }>,
+          sessionStart: ({ title, ...params }, by) => startFor(params, { by, named: title === undefined ? {} : { title } }),
           proposals: () => proposals,
           // Its `Settings`: the default bot's own tools for them, with its cards; the levels, the secrets and `SettingsAction` stay the person's.
           settings: (session, turn) => { const deps = agentSettings(session, turn); return deps === undefined ? [] : settingsTools(deps); },

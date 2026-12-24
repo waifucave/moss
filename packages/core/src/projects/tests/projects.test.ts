@@ -9,7 +9,7 @@ import type { ProjectView, SessionView } from "@waifucave/moss-protocol";
 import { HandOver } from "../../agents/hand-over";
 import { MoveHalves } from "../../agents/move-halves";
 import { AnyPlace, StartPlaces } from "../../agents/places";
-import { agentMethods } from "../../agents/rpc";
+import { agentMethods, startedThere } from "../../agents/rpc";
 import { SentFiles } from "../../agents/sent-files";
 import { doored } from "../../links/tests/doored";
 import { closePair, LAPTOP, make, STUDIO } from "../../agents/tests/pair";
@@ -67,7 +67,7 @@ function world(o: { suggest?: (words: string) => Promise<string> } = {}) {
       }),
       ...projectMethods(() => projects),
     };
-    const door = doored(methods, () => there, undefined, undefined, (id) => projects.at(id));
+    const door = doored(methods, () => there, undefined, undefined, (id) => projects.at(id), { done: startedThere({ there: () => there }) });
     const call = (method: string, params: unknown = {}) => door[method]!(params, { caller: { kind: "user", client: "app" } } as never) as Promise<any>;
     return { w, host, projects, call };
   };

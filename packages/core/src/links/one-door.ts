@@ -10,17 +10,20 @@
 // Which calls those are is said once, in the protocol (`LIVES`, packages/protocol/src/lives.ts): a new call needs a line there, and
 // nothing here; a new list, how two answers of it are joined.
 // Only the person's own call is carried: a plugin's, a bot's or a paired computer's runs here, under its own rules.
-import { AGENTS_METHODS, carried, MOSS_METHODS, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
+import { AGENTS_METHODS, carried, LIVES, MOSS_METHODS, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { OlderPlace } from "../agents/older-place";
 import { ContractError } from "../contracts/common";
-import { toMethodError } from "../rpc/handler";
+import { toMethodError, type MethodContext } from "../rpc/handler";
 import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-door";
 import { offersFromThere } from "../sessions/composer-offers";
 import type { KeptAct, KeptThere } from "../sessions/kept-there";
 
 const M = SESSIONS_METHODS, A = AGENTS_METHODS;
 type User = Extract<Caller, { kind: "user" }>;
+/** What the engine says of a start it makes for an agent (`MethodContext`). */
+type With = Pick<MethodContext, "by" | "named">;
 type There = Pick<KeptThere, "acts" | "act" | "settled" | "others" | "linked">;
 
 export interface OneDoorOptions {
@@ -31,6 +34,10 @@ export interface OneDoorOptions {
   routineHere?(id: string): boolean;
   /** The other environment a project's main agent is on (projects/service.ts). */
   projectAt?(id: string): string | undefined;
+  /** What this environment says with a call that goes to another. */
+  along?: Readonly<Record<string, () => Record<string, unknown>>>;
+  /** What is left to do here once a call was done on `computer`. */
+  done?: Readonly<Record<string, (d: { computer: string; params: Record<string, unknown>; answer: unknown; caller: User } & With) => Promise<void> | void>>;
   /** Where the routines each environment last listed are kept, so they are shown while it is off (spec §8.5). */
   routines?: { read(): unknown; write(lists: LastLists): void };
   /** How long an environment is waited for in a list. */
@@ -97,7 +104,10 @@ export class OneDoor {
   }
 
   /** `here` runs the call's own handler on this environment. */
-  async through(method: string, params: unknown, caller: Caller, here: () => Promise<unknown> | unknown): Promise<unknown> {
+  async through(method: string, params: unknown, caller: Caller, here: () => Promise<unknown> | unknown, more: With = {}): Promise<unknown> {
+    // What only a paired phone may do is asked before anything else, wherever the thing is.
+    const { paired } = LIVES.get(method) ?? {};
+    if (paired !== undefined && caller.kind === "user") { try { requirePairedPhone(caller, this.o.phoneMay, paired); } catch (err) { throw toMethodError(err); } }
     const lives = caller.kind === "user" ? carried(method) : undefined, there = this.o.there();
     if (caller.kind !== "user" || lives === undefined || there === undefined) return here();
     if (lives.all === true) return this.#all(there, method, params, caller, here);
@@ -105,17 +115,18 @@ export class OneDoor {
     const keeper = typeof id !== "string" ? undefined : lives.of === "environment" ? there.others().find((c) => c.toLowerCase() === id.toLowerCase())
       : lives.of === "routine" ? await this.#routineAt(there, id) : lives.of === "project" ? await this.#projectAt(there, id) : await this.#sessionAt(there, id);
     if (keeper === undefined) return here();
+    let shown: unknown;
     try {
-      // A phone is told what it may do by its own pages; that environment holds it to the same.
-      if (lives.paired !== undefined) requirePairedPhone(caller, this.o.phoneMay, lives.paired);
-      const answer = await there.act(keeper, asked(method, params, caller), lives.of);
-      return SHOWN[method]?.(answer, caller, this.o.phoneMay) ?? answer;
+      const answer = await there.act(keeper, asked(method, this.o.along?.[method] === undefined ? params : { ...(params as object), ...this.o.along[method]!() }, caller, more), lives.of);
+      shown = SHOWN[method]?.(answer, caller, this.o.phoneMay) ?? answer;
     } catch (err) {
       // Away or older: what is known here. A refusal is that environment's answer, and stands.
       const older = err instanceof OlderPlace;
       if ((lives.elseHere === true && (older || !(err instanceof ContractError && err.code === "refused"))) || (lives.older !== undefined && older)) return here();
       throw toMethodError(err);
     }
+    try { await this.o.done?.[method]?.({ computer: keeper, params: (params ?? {}) as Record<string, unknown>, answer: shown, caller, ...more }); } catch (err) { throw toMethodError(err); }
+    return shown;
   }
 
   async #sessionAt(there: There, id: string): Promise<string | undefined> {
@@ -176,10 +187,11 @@ export class OneDoor {
 
 const PHONES = ["ios", "android", "web"] as const;
 /** The call as it goes there: a phone's says which phone, for that environment's own record of it. */
-export const asked = (method: string, params: unknown, caller: User): KeptAct => {
+export const asked = (method: string, params: unknown, caller: User, { by, named }: With = {}): KeptAct => {
   const client = PHONES.find((c) => c === caller.client);
   return {
     method, params: (params ?? {}) as Record<string, unknown>, ...(isPhoneCaller(caller) ? { phone: true as const } : {}),
     ...(isPhoneCaller(caller) && client !== undefined && caller.device !== undefined ? { by: { device: caller.device, client } } : {}),
+    ...(LIVES.get(method)?.once === true ? { once: randomBytes(12).toString("hex") } : {}), ...(by === undefined ? {} : { startedBy: by }), ...(named === undefined ? {} : { named }),
   };
 };

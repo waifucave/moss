@@ -2806,7 +2806,8 @@
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -3358,7 +3359,8 @@
       "roles": [
         "app",
         "cli",
-        "layer"
+        "layer",
+        "remote"
       ],
       "capability": "conversation.*",
       "params": {
@@ -3840,7 +3842,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -3908,7 +3911,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -4024,7 +4028,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -4525,7 +4530,8 @@
       "roles": [
         "app",
         "cli",
-        "layer"
+        "layer",
+        "remote"
       ],
       "capability": "conversation.*",
       "params": {
@@ -4613,7 +4619,8 @@
       "owner": "L",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -5266,7 +5273,8 @@
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -5957,7 +5965,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -6003,7 +6012,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -6049,7 +6059,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -6095,7 +6106,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -6140,7 +6152,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -6612,7 +6625,8 @@
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -7250,7 +7264,8 @@
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -7298,7 +7313,8 @@
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {

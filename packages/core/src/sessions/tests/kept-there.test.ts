@@ -44,18 +44,19 @@ test("each thing goes by its own call; an environment that is away is said in a 
 
 test("a phone's call carried here is the phone's own where this environment knows it, refused where it isn't one of the person's devices, or isn't named", async () => {
   const phone = "phone00000000000000a", laptop = "laptop0000000000000a", callers: unknown[] = [];
-  const records: Record<string, { kind: string; revokedAt?: number }> = { [phone]: { kind: "phone" }, gone0000000000000000: { kind: "phone", revokedAt: 5 }, tower000000000000000: { kind: "desktop" } };
+  const records: Record<string, { kind: string; revokedAt?: number; publicKey?: string; answerKey?: { publicKey: string } }> = { [phone]: { kind: "phone", publicKey: "k", answerKey: { publicKey: "a" } }, keyless00000000000000: { kind: "phone", publicKey: "k" }, gone0000000000000000: { kind: "phone", revokedAt: 5 }, tower000000000000000: { kind: "desktop" } };
   const here = { get: () => ({ kind: "coding" }), keptHere: () => true } as never;
   const act = (method: string, by?: object) => actHere({
     host: here, method: () => async (_p, ctx) => { callers.push([ctx.caller, ctx.from]); return { ok: true }; }, self: () => ({ name: "Studio", level: "ask" }), record: (id) => records[id] as never,
   }, { method, params: { id: "c_here0000", session: "c_here0000", model: "m" }, phone: true, ...(by === undefined ? {} : { by }) }, laptop);
   expect(await act("session.setModel", { device: phone, client: "android" })).toEqual({ ok: true });
   expect(callers.pop()).toEqual([{ kind: "user", client: "android", device: phone }, { device: laptop, phone: true }]);
-  // (A mode is the phone's to choose as its own composer offers it here: the handler's rule, not a second one.)
+  // What asks for a paired phone (`Lives.paired`) asks this environment's own record of it.
   expect(await act("session.setConfig", { device: phone, client: "ios" })).toEqual({ ok: true });
+  expect(await why(act("session.setConfig", { device: "keyless00000000000000", client: "ios" }))).toBe("this phone isn't paired with an answer key any more, so it can't change a session's mode here");
   for (const by of [{ device: "gone0000000000000000", client: "ios" }, { device: "tower000000000000000", client: "ios" }, { device: "nobody00000000000000", client: "ios" }, undefined]) expect(await why(act("session.setModel", by))).toBe("Studio doesn't have this phone among your devices, so it takes nothing from it.");
   // What a phone can't press at all it can't press through another environment, known or not.
-  expect(await why(act("session.resend", { device: phone, client: "ios" }))).toBe("This is done on a computer.");
+  expect(await why(act("terminal.join", { device: phone, client: "ios" }))).toBe("It shows no terminal.");
   expect(callers).toHaveLength(1);
 });
 

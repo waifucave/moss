@@ -10,11 +10,11 @@ import type { z } from "zod";
 import type { AgentBackend } from "../contracts/agent-backend";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { ContractError } from "../contracts/common";
-import { MethodError, toMethodError } from "../rpc/handler";
-import { asked as handedOn } from "../links/one-door";
+import { MethodError, toMethodError, type MethodContext } from "../rpc/handler";
+import { asked as handedOn, type OneDoorOptions } from "../links/one-door";
 import { isPhoneCaller, requirePairedPhone } from "../rpc/phone-door";
 import { canOrchestrate } from "./projects";
-import type { AgentManager, AgentRequest, StartedFor } from "./manager";
+import type { AgentManager, AgentRequest } from "./manager";
 import { MOSS_CODE_ID } from "./moss-code/backend";
 import { agentTaskText, type AgentDefinitionView } from "./tools";
 import type { BackendLook } from "./backend-look";
@@ -24,6 +24,7 @@ import { besideCall, besideOf, type Beside, type Besides } from "./beside";
 import { moveCall, type SessionMoves } from "./moves";
 import type { StartThere } from "./hand-over";
 import type { KeptThere } from "../sessions/kept-there";
+import { awayError } from "../links/away";
 
 export interface AgentMethodsOptions {
   manager: AgentManager;
@@ -69,9 +70,8 @@ export interface AgentMethodsOptions {
   phoneMayStart?: (device: string) => boolean;
 }
 
-/** `by`: the engine makes the person's start for a session whose agent asked for it (`Sessions`). `named`: an agent chose what it starts with and its
- *  name, so it isn't what the person started last. Neither is ever on a call that came over a connection. */
-export type AgentMethod = (params: unknown, ctx: { caller: Caller; by?: StartedFor; named?: { title?: string } }) => Promise<unknown>;
+/** `from`: another of the person's environments carried it here. `by`, `named`: what the engine starts for an agent (`MethodContext`). */
+export type AgentMethod = (params: unknown, ctx: Pick<MethodContext, "caller" | "from" | "by" | "named">) => Promise<unknown>;
 
 /** How long a phone's `agent.backends` and `agent.options` answers are reused: each looks at programs on this computer (a
  *  version line, a model list command), and a phone's sheet may ask on every open. */
@@ -162,11 +162,14 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     return at;
   };
   const elsewhere = (computer: string | undefined): computer is string => computer !== undefined && o.place?.()?.elsewhere(computer) === true;
-  /** One question about a place, for the person at one of their computers. */
-  const asked = <S extends MethodSpec>(spec: S, call: AgentPlaceCall, more: () => Record<string, unknown> = () => ({})): AgentMethod => async (raw, ctx) => {
+  // What begins with a start is done where it is to be: the one door takes the call there (links/one-door.ts), and that environment's handler here
+  // answers it whole. What asks another environment step by step below (`elsewhere`) is only for one whose MOSS is older (`OTHER_WAYS.start`).
+  /** One question about a place, for the person. */
+  const asked = <S extends MethodSpec>(spec: S, call: AgentPlaceCall, more: (p: Record<string, unknown>) => Record<string, unknown> = () => ({})): AgentMethod => async (raw, ctx) => {
     const { computer, ...rest } = parse(spec, raw) as { computer: string };
-    if (ctx.caller.kind !== "user" || isPhoneCaller(ctx.caller)) throw new ContractError("refused", "only the person sets up a session, at one of their computers");
-    return place().ask(computer, call, { ...rest, ...more() });
+    if (ctx.caller.kind !== "user") throw new ContractError("refused", "only the person sets up a session");
+    requirePairedPhone(ctx.caller, o.phoneMayStart, "set up a session");
+    return place().ask(computer, call, { ...rest, ...more(rest) });
   };
   const moves = (ctx: { caller: Caller }): SessionMoves => {
     if (ctx.caller.kind !== "user") throw new ContractError("refused", "only the person moves a session");
@@ -231,19 +234,16 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     const def = p.definition === undefined ? undefined : o.definition?.(p.definition, p.backend);
     if (p.definition !== undefined && def === undefined) throw new ContractError("not_found", `no agent definition ${p.definition.slice(0, 120)} reaches a code session on ${p.backend.slice(0, 64)} (Glossary lists them as <plugin>:<id>)`);
     if (p.worktree !== undefined && p.projectName !== undefined) throw new ContractError("refused", "A project works in its folder itself, not in a worktree.", { about: "worktree" });
-    if (p.worktree !== undefined && fromPhone) throw new ContractError("refused", "Start a session in a worktree from MOSS Code.", { about: "worktree" });
+    if (p.worktree !== undefined && ctx.from !== undefined) place().makes();
     const brief = p.prompt ?? "";
     // The definition's instructions, then the user's words; with none of the user's, its instructions are the task.
     const prompt = def === undefined ? brief : brief === "" ? def.prompt : agentTaskText(def, brief);
     const { by } = ctx, named = ctx.named?.title;
     // The person's last start (never a bot's or a spawn's: only this method, only the user), kept by the engine for the
     // start page of any client. A first message is not kept; the model and effort are what the person chose.
-    // (Not a phone's: the desktop's start page remembers what the person chose at their computer.)
-    const remember = (): void => {
-      try {
-        if (!fromPhone && ctx.named === undefined) o.startOptions?.remember({ backend: p.backend, computer: p.computer, root, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }) }, (o.now ?? Date.now)());
-      } catch { /* the start went ahead; the memory is a convenience */ }
-    };
+    // (Not a phone's: the desktop's start page remembers what the person chose at their computer. One made at another environment is remembered
+    // there, `startedThere`.)
+    const remember = (): void => { if (ctx.from === undefined) remembered(o, p, ctx); };
     // The worktree is made where the folder is, before the session, and goes again if the session doesn't start.
     const tree = p.worktree === undefined ? undefined : await place().ask<Worktree>(p.computer, "worktree.make", { root, ...(p.worktree.base === undefined ? {} : { base: p.worktree.base }) });
     const started = o.startThere?.(), there = o.there?.();
@@ -285,7 +285,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     return { session: r.sessionId };
   };
   const methods: Record<string, AgentMethod> = {
-    [A.agentFolders.name]: asked(A.agentFolders, "agent.folders", () => ({ recent: o.startOptions?.recent().roots.map((r) => r.root) ?? [] })),
+    [A.agentFolders.name]: asked(A.agentFolders, "agent.folders", (p) => ({ recent: p["recent"] ?? recentFolders(o) })),
     [A.agentRepositories.name]: asked(A.agentRepositories, "agent.repositories"),
     [A.agentClone.name]: asked(A.agentClone, "agent.clone"),
     [A.agentCloneStatus.name]: asked(A.agentCloneStatus, "agent.cloneStatus"),
@@ -388,6 +388,33 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     };
   }
   return methods;
+}
+
+/** The person's last start, for the start page of any client. */
+function remembered(o: Pick<AgentMethodsOptions, "startOptions" | "now">, p: { backend: string; computer: string; root?: string | undefined; model?: string | undefined; effort?: string | undefined }, ctx: Pick<MethodContext, "caller" | "named">): void {
+  if (p.root === undefined || ctx.named !== undefined || isPhoneCaller(ctx.caller)) return;
+  try {
+    o.startOptions?.remember({ backend: p.backend, computer: p.computer, root: p.root, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }) }, (o.now ?? Date.now)());
+  } catch { /* the start went ahead; the memory is a convenience */ }
+}
+
+/** The folders the person started in last, as they were at this environment: said with a question about another one's (`OneDoorOptions.along`). */
+export const recentFolders = (o: Pick<AgentMethodsOptions, "startOptions">): string[] => o.startOptions?.recent().roots.map((r) => r.root) ?? [];
+
+/** What is left to do here once another environment started a session of the person's (`OneDoorOptions.done`): the start page remembers it, and the
+ *  session is here to open. */
+export function startedThere(o: Pick<AgentMethodsOptions, "startOptions" | "now" | "there">): NonNullable<OneDoorOptions["done"]> {
+  const done = (spec: typeof AGENTS_METHODS.agentStart | typeof AGENTS_METHODS.projectCreate, idOf: (answer: unknown) => string): NonNullable<OneDoorOptions["done"]>[string] => async ({ computer, params, answer, caller, named }) => {
+    remembered(o, parse(spec, params) as Parameters<typeof remembered>[1], { caller, ...(named === undefined ? {} : { named }) });
+    const there = o.there?.();
+    try { await there?.open(computer, idOf(answer)); } catch {
+      throw awayError(computer, { out: (c) => there?.out(c) === true, there: "what you started is there", then: "It is in your list when it is back.", about: "environment" });
+    }
+  };
+  return {
+    [AGENTS_METHODS.agentStart.name]: done(AGENTS_METHODS.agentStart, (a) => (a as { session: string }).session),
+    [AGENTS_METHODS.projectCreate.name]: done(AGENTS_METHODS.projectCreate, (a) => (a as { project: string }).project),
+  };
 }
 
 /** What `agentMethods` needs of the agents the daemon runs (`createAgents`'s). */

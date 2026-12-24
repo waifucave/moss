@@ -18,7 +18,8 @@ import { SessionMoves } from "../moves";
 import { Besides } from "../beside";
 import { OlderPlace } from "../older-place";
 import { AnyPlace, StartPlaces } from "../places";
-import { agentMethods, lateAgentMethods } from "../rpc";
+import { agentMethods, lateAgentMethods, startedThere } from "../rpc";
+import type { MethodHandler } from "../../rpc/handler";
 import { Handed, HandOver } from "../hand-over";
 import { markMoving, readAgentRecord } from "../records";
 import { SentFiles } from "../sent-files";
@@ -65,6 +66,8 @@ type Break = (call: AgentPlaceCall, computer: string, params: Record<string, unk
 /** Studio keeps the session and runs it; Laptop is where it goes. Each has its own moves, and the sessions' real sync runs between them. */
 /** A paired phone, by an id as a device has one. */
 const PHONE = "phonepaired00000000";
+/** What an environment's own registry has of it: a phone with an answer key. */
+const PHONES_RECORD = { kind: "phone", publicKey: "key", answerKey: { publicKey: "answers", held: "none" } } as const;
 
 function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldOptions, "noPictures" | "extraOption" | "quirks" | "extraBackends" | "backendId" | "ownIds" | "sessionCalls" | "sessionStart" | "panel" | "pluginTools" | "forward"> = {}) {
   /** What is said to a session the other one runs. */
@@ -80,7 +83,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
   git(root, "commit", "-q", "-m", "first");
   put(root, { "a.txt": "changed\n", "new.txt": "new\n", ".env": "KEY=dummy", "node_modules/x.js": "x" });
   put(p.a.userHome, { "Downloads/chair.obj": "the chair", "Downloads/wood.png": "wood", "Downloads/other.txt": "other" });
-  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; /** The other one isn't one of the person's environments any more. */ out?: boolean; unsent?: boolean; noChats?: boolean; /** Sessions of an agent that keeps its memory in its own program. */ stuck?: Set<string>; refused?: string; noLists?: boolean; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][]; cards: string[]; lostDelete?: boolean; older: string[]; answer?: (yes: boolean) => void } = { older: [], log: [], asked: [], opened: [], cards: [] };
+  const box: { broken?: Break | undefined; lost?: ((call: string) => boolean) | undefined; /** The other one's MOSS doesn't start by the one door yet, only step by step (`OTHER_WAYS.start`). */ stepByStep?: boolean; /** The other one isn't one of the person's environments any more. */ out?: boolean; unsent?: boolean; noChats?: boolean; /** Sessions of an agent that keeps its memory in its own program. */ stuck?: Set<string>; refused?: string; noLists?: boolean; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][]; cards: string[]; lostDelete?: boolean; older: string[]; answer?: (yes: boolean) => void } = { older: [], log: [], asked: [], opened: [], cards: [] };
   const doors = new Map<string, (id: string, device: string, message: { text: string; clientMessageId: string; images?: { n: number; path: string }[]; files?: { n: number; path: string }[] }) => Promise<{ seq: number }>>();
   const memory = new Map<World, { projects: string; temp: string }>();
   const side = (w: World, self: string, peer: string) => {
@@ -107,11 +110,14 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const there: KeptThere = new KeptThere({
       others: () => [named(peer).computer], up: (c) => isUp(c), out: () => box.out === true,
       host, send: (c, id, input, message) => sendThere(c, id, input.device, message), settled: (id) => moves.settled(id), opened: (id) => moves.opened(id), fetch: (_c, id) => sync.fetch(peer, id),
-      ask: (c, call, params) => {
+      ask: async (c, call, params) => {
+        if (call === "session.act" && box.stepByStep === true && String(params["method"]).startsWith("agent.")) throw new OlderPlace("refused", `${c}'s MOSS is older, so this can't be done on it from here. Update MOSS there.`);
         if (call === "session.file") box.asked.push(`${c} ${params["preview"] === true ? "preview" : params["offset"] === undefined ? "look" : "read"}`);
         if (call === "session.act") box.broken?.(call, c, params);
         if (call === "session.delete" && box.lostDelete === true) throw new ContractError("computer_offline", `${c} can't be reached now.`);
-        return place.ask(c, call, params);
+        const r = await place.ask(c, call, params);
+        if (call === "session.act" && box.lost?.(String(params["method"])) === true) throw new ContractError("computer_offline", `${c} can't be reached now.`);
+        return r;
       },
     });
     const isUp = (c: string) => transport.links().some((l) => l.peer === peer && l.up) && named(peer).computer === c;
@@ -153,7 +159,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
       view: (id) => host.get(id), heldHere: (v) => host.keptHere(v.id), botModel: () => undefined, commands: () => [], filesOpen: true, phoneMay: () => true,
       models: async () => ({ models: [{ id: `${w.computer}/model`, name: `${w.computer}'s model`, efforts: [], signedIn: true }] as never, default: `${w.computer}/model` }),
     }));
-    const proposals = new SessionProposals({ host: () => host, start: ({ title, ...rest }, task) => starts["agent.start"]!({ ...rest, prompt: task }, { caller: { kind: "user", client: "app" }, named: title === undefined ? {} : { title } }) as Promise<{ session: string }> });
+    const proposals = new SessionProposals({ host: () => host, start: ({ title, ...rest }, task) => begins["agent.start"]!({ ...rest, prompt: task }, { caller: { kind: "user", client: "app" }, named: title === undefined ? {} : { title } }) as Promise<{ session: string }> });
     Object.assign(methods, proposalMethods(proposals, () => true));
     /** This computer's read rules: nothing in `Diary`. */
     const refusal = async (_id: string, real: string) => (real.includes("Diary") ? "that file is one the person's read rules keep this session from reading" : undefined);
@@ -170,7 +176,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const halves = new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => dirs, over });
     const place: AnyPlace = new AnyPlace({
-      kept: { cards: () => ({ ok: true }), changed: () => ({ ok: true }), act: (raw) => actHere({ host, method: (name) => (name === "models.list" ? models : methods[name]), moves: () => moves, besides: () => besides, self: () => ({ name: w.computer, level: w.level }), record: (id) => (id === PHONE ? { kind: "phone" } : undefined) }, raw, peer), told: (from, raw) => told.hear(from, raw), offered: (from, raw) => lists.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, own: own.dir, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
+      kept: { cards: () => ({ ok: true }), changed: () => ({ ok: true }), act: (raw) => actHere({ host, method: (name) => (name === "models.list" ? models : methods[name]), moves: () => moves, besides: () => besides, self: () => ({ name: w.computer, level: w.level }), record: (id) => (id === PHONE ? PHONES_RECORD : undefined) }, raw, peer), told: (from, raw) => told.hear(from, raw), offered: (from, raw) => lists.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, own: own.dir, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
       self: () => w.computer, picture: (x) => stagePictureHere({ home: w.mossHome, host }, x), files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: halves,
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r) => w.manager.startRoot(r) }),
@@ -214,10 +220,13 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     });
     // (As the daemon answers for its own: what this computer's app would be told.)
     place.answersFor({ backends: () => starts["agent.backends"]!({}, { caller: { kind: "user", client: "app" } } as never), options: async (backend: string) => ({ backend, known: false, models: [] }) } as never);
-    const call = (method: string, params: unknown) => starts[method]!(params, { caller: { kind: "user", client: "app" } }) as Promise<any>;
+    // (The other environment's app has none of it: what is started there from here runs on these same handlers.)
+    for (const name of ["agent.start", "agent.backends", "agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop"]) methods[name] = starts[name]! as MethodHandler;
+    const begins = doored(starts as Record<string, MethodHandler>, () => there, (device) => device === "paired" || device === PHONE, undefined, undefined, { done: startedThere({ there: () => there }) }) as typeof starts;
+    const call = (method: string, params: unknown) => begins[method]!(params, { caller: { kind: "user", client: "app" } }) as Promise<any>;
     const offs = [place.mount(), transport.watch((v) => { if (v.up) { moves.up(named(peer).computer); there.up(named(peer).computer); void lists.up(named(peer).computer).then(() => told.up(named(peer).computer)); } }), () => lists.close(), () => told.close(), () => moves.close(), () => sync.close(), () => place.close()];
     closers.push(() => { for (const off of offs) off(); });
-    return { host, get moves() { return moves; }, forget, place, syncOf, call, proposals, starts, methods, press, questions, stopSync: () => sync.close() };
+    return { host, get moves() { return moves; }, forget, place, syncOf, call, proposals, starts: begins, methods, press, questions, stopSync: () => sync.close() };
   };
   const a = side(p.a, STUDIO, LAPTOP);
   const b = side(p.b, LAPTOP, STUDIO);
@@ -914,6 +923,7 @@ describe("a session on another environment", () => {
       [{}, "the person declined it", "Sessions was refused: the person declined it."], [{ folder: "home/Laptop/project1" }, "Laptop's MOSS is older", undefined],
     ] as const) {
       const { w, shelf } = starting([starts({ task: "Go.", ...input })]);
+      w.box.stepByStep = true;
       w.box.broken = (c) => { if (c === "session.begin") throw new OlderPlace("refused", "Laptop's MOSS is older"); };
       if (no !== undefined) shelf.no = no;
       mkdirSync(join(w.p.a.userHome, ".notes"), { recursive: true });
@@ -942,7 +952,7 @@ describe("a session on another environment", () => {
   });
 
   /** A call from the phone linked to Studio. */
-  const phone = (w: W, method: string, params: object, device = "paired") => w.starts[method]!(params, { caller: { kind: "user", client: "ios", device } } as never) as Promise<any>;
+  const phone = (w: W, method: string, params: object, device = PHONE) => w.starts[method]!(params, { caller: { kind: "user", client: "ios", device } } as never) as Promise<any>;
   /** The sessions on both. */
   const begun = (w: W) => [w.host, w.there.host].map((h) => h.list().filter((v) => v.kind === "coding").length);
 
@@ -966,20 +976,26 @@ describe("a session on another environment", () => {
     expect(JSON.stringify(there)).not.toContain("version");
   });
 
-  test("what a phone may not start at home it may not start there: no worktree, and none for a phone that isn't paired any more", async () => {
+  test("a phone looks at Laptop's folders and starts in a worktree there; one that isn't paired any more does nothing", async () => {
     const w = world();
-    await expect(phone(w, "agent.start", { ...LAPTOPS, worktree: {} })).rejects.toThrow("Start a session in a worktree from MOSS Code.");
-    for (const [method, params] of [["agent.start", LAPTOPS], ["agent.backends", { computer: "Laptop" }]] as const) await expect(phone(w, method, params, "removed")).rejects.toThrow("this phone isn't paired with an answer key any more");
-    expect(begun(w)).toEqual([0, 0]);
+    git(w.p.b.project, "init", "-q", "-b", "main"); put(w.p.b.project, { "a.txt": "one\n" }); git(w.p.b.project, "add", "."); git(w.p.b.project, "commit", "-q", "-m", "first");
+    expect((await phone(w, "agent.folders", { computer: "Laptop" })).folders.map((f: { root: string }) => f.root)).toContain("home/Laptop/project1");
+    const { session: id } = await phone(w, "agent.start", { ...LAPTOPS, worktree: {} });
+    expect(w.there.host.get(id)!.root).toMatch(/^home\/Laptop\/MOSS\/worktrees\/project1\//);
+    oneKeeper(w, id, "Laptop");
+    for (const [method, params] of [["agent.start", LAPTOPS], ["agent.backends", { computer: "Laptop" }], ["agent.folders", { computer: "Laptop" }]] as const) await expect(phone(w, method, params, "removed")).rejects.toThrow();
+    expect(begun(w)).toEqual([1, 1]);
   });
 
   test("from a phone, Laptop away or its MOSS older: said so, and nothing is started on either", async () => {
     const w = world();
+    w.box.stepByStep = true;
     w.box.broken = (c) => { if (c === "session.begin") throw new OlderPlace("refused", "Laptop's MOSS is older"); };
     await expect(phone(w, "agent.start", { ...LAPTOPS, prompt: "Begin" })).rejects.toThrow("Laptop's MOSS is older, so a session can't be started on it from here. Update MOSS there.");
     delete w.box.broken;
+    delete w.box.stepByStep;
     await cut(w);
-    await expect(phone(w, "agent.start", { ...LAPTOPS, prompt: "Begin" })).rejects.toMatchObject({ code: "computer_offline", detail: { about: "environment" } });
+    await expect(phone(w, "agent.start", { ...LAPTOPS, prompt: "Begin" })).rejects.toMatchObject({ message: "Laptop can't be reached now. Try again when it is back.", data: { code: "computer_offline", about: "environment" } });
     expect(begun(w)).toEqual([0, 0]);
   });
 
@@ -994,22 +1010,25 @@ describe("a session on another environment", () => {
     }
     expect(existsSync(join(w.p.a.userHome, ".moss-chats"))).toBe(false);
     // An older MOSS there would look for a folder that isn't named.
+    w.box.stepByStep = true;
     w.box.broken = (c) => { if (c === "session.begin") throw new ContractError("invalid", "root"); };
     await expect(w.call("agent.start", CHAT)).rejects.toThrow("Laptop's MOSS is older, so a chat can't be started on it from here. Update MOSS there.");
   });
 
-  test("the answer to a start is lost: asked again, it is one session, in its worktree", async () => {
-    const w = world();
+  for (const way of ["by the one door", "step by step, its MOSS older"] as const) test(`the answer to a start is lost, ${way}: asked again, it is one session, in its worktree`, async () => {
+    const w = world(), call = way === "by the one door" ? "agent.start" : "session.begin";
+    if (call === "session.begin") w.box.stepByStep = true;
     git(w.p.b.project, "init", "-q", "-b", "main"); put(w.p.b.project, { "a.txt": "one\n" }); git(w.p.b.project, "add", "."); git(w.p.b.project, "commit", "-q", "-m", "first");
     let lost = 1;
-    w.box.lost = (c) => c === "session.begin" && lost-- > 0;
+    w.box.lost = (c) => c === call && lost-- > 0;
     const { session: id } = await w.call("agent.start", { ...LAPTOPS, worktree: {} });
     const coding = () => w.there.host.list().filter((v) => v.kind === "coding").map((v) => v.id);
     expect(coding()).toEqual([id]);
     oneKeeper(w, id, "Laptop");
     // Never heard at all: the worktree stays, the session may be in it.
-    w.box.lost = (c) => c === "session.begin";
-    await expect(w.call("agent.start", { ...LAPTOPS, worktree: {} })).rejects.toMatchObject({ message: "Laptop can't be reached now.", detail: { about: "environment" } });
+    w.box.lost = (c) => c === call;
+    const no = toMethodError(await w.call("agent.start", { ...LAPTOPS, worktree: {} }).then(() => "started", (err: unknown) => err));
+    expect([no.message, no.data?.["about"]]).toEqual([expect.stringMatching(/^Laptop can't be reached now\./), "environment"]);
     const trees = () => readdirSync(join(w.p.b.userHome, "MOSS", "worktrees", "project1")).length;
     expect([coding().length, trees()]).toEqual([2, 2]);
     // Refused: nothing is left.
@@ -1018,8 +1037,9 @@ describe("a session on another environment", () => {
     expect([coding().length, trees()]).toEqual([2, 2]);
   });
 
-  test("the first message doesn't get there: said so, and the session is there without it", async () => {
+  test("an older Laptop, step by step: it is Laptop's all the same; the first message doesn't get there: said so, and the session is there without it", async () => {
     const w = world();
+    w.box.stepByStep = true;
     w.box.unsent = true;
     await expect(w.call("agent.start", { ...LAPTOPS, prompt: "Begin" })).rejects.toThrow("Your message didn't reach Laptop. The session is there, without your message.");
     const id = w.there.host.list().find((v) => v.kind === "coding")!.id;
@@ -1035,6 +1055,7 @@ describe("a session on another environment", () => {
   test("an older Laptop: the session is kept on Studio, as before", async () => {
     const w = world();
     await expect(w.place.ask("Laptop", "session.unheard-of" as never, {})).rejects.toThrow("Laptop's MOSS is older");
+    w.box.stepByStep = true;
     w.box.broken = (c) => { if (c === "session.begin" || c === "move.begin") throw new OlderPlace("refused", "Laptop's MOSS is older"); };
     const { session: id } = await w.call("agent.start", { ...LAPTOPS, prompt: "Begin" });
     await idle(w, id, 1);

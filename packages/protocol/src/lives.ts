@@ -18,7 +18,7 @@ export const OTHER_WAYS = {
   work: "The folder and the tasks of a session, link.session.work: only to a MOSS that is older, and for an agent that runs there for a session kept here (step 8).",
   files: "A picture or a file taken to the session first, picture.put and file.put, or read from there, session.file. Step 2.",
   library: "The library's own index of what sessions made, session.made. Step 2.",
-  start: "What a start needs from an environment and the start itself, link.agent.place. Step 3.",
+  start: "What a start needs from an environment and the start itself, step by step, link.agent.place: only to a MOSS that is older.",
   move: "A session's move and what is made beside it, between two engines. Step 3.",
   cards: "Cards of the other environments (approvals/cards-there.ts). Step 6.",
   settings: "The settings list, settings.* over the link, and an environment's level. Step 7.",
@@ -38,6 +38,8 @@ export interface Lives {
   older?: OtherWay;
   /** Changes or starts something there: not from another environment while that one is set to read only. */
   writes?: true;
+  /** It makes something each time: it goes with an id of its own, so asked once more after a lost answer it is done once. */
+  once?: true;
   /** A list: every environment that can be asked now is asked, and their answers are one list (`links/one-door.ts` joins them). */
   all?: true;
   /** What a phone must be paired with an answer key for, in words: held to before the call goes anywhere. */
@@ -49,10 +51,12 @@ export interface Lives {
 type Lines = readonly (readonly [Lives, string])[];
 const LINES: Lines = [
   // ---- a coding session: done where it is kept, through the one door ----
-  [{ of: "session", key: "id" }, "session.interrupt session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.sendWaiting session.addFolder session.removeFolder session.changeFolder session.unlinkPr session.setStyle session.setCompactAt session.keepAwake session.setPlugin"],
+  [{ of: "session", key: "id" }, "session.interrupt session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.sendWaiting session.unlinkPr session.setStyle session.setCompactAt session.keepAwake session.setPlugin"],
   [{ of: "session", key: "id", paired: "change a session's mode" }, "session.setConfig"],
+  [{ of: "session", key: "id", paired: "change a session's folders" }, "session.addFolder session.removeFolder session.changeFolder"],
   [{ of: "session", key: "id", paired: "start a session", writes: true }, "session.answerProposal"],
-  [{ of: "session", key: "session" }, "session.resend terminal.join"],
+  [{ of: "session", key: "session", paired: "send a message again" }, "session.resend"],
+  [{ of: "session", key: "session" }, "terminal.join"],
   [{ of: "session", key: "session", elseHere: true }, "models.list"],
   [{ of: "session", key: "id", elseHere: true }, "session.composerOffers session.connectors session.context"],
   [{ of: "session", key: "id", by: "copy" }, "session.get session.attach session.detach session.history session.openQuestions session.nextMessages"],
@@ -66,7 +70,9 @@ const LINES: Lines = [
   // (A read of one that is away answers from here with why.)
   [{ of: "session", key: "id", older: "work", elseHere: true }, "session.diff session.turnChanges session.changes session.branches session.points session.tasks session.taskSteps session.taskOutput session.servers"],
   [{ of: "session", key: "id", older: "work" }, "session.diffLines session.markSeen session.pointLook session.stopTask session.clearTasks"],
-  [{ of: "session", key: "id", older: "work", writes: true }, "session.switchBranch session.goBack session.createPr session.openPage"],
+  [{ of: "session", key: "id", older: "work", writes: true }, "session.switchBranch session.createPr"],
+  [{ of: "session", key: "id", older: "work", writes: true, paired: "go back in a session" }, "session.goBack"],
+  [{ of: "session", key: "id", older: "work", writes: true, paired: "open a page in a session" }, "session.openPage"],
   [{ of: "session", key: "id", by: "files" }, "session.stageImage session.stageFile session.stagePicture session.putFile session.replyFile session.replyFileOpen"],
   [{ of: "session", key: "id", by: "library" }, "session.outputs session.outputOpen library.preview library.read library.open"],
   [{ of: "session", by: "library" }, "library.list library.place library.own"],
@@ -76,21 +82,23 @@ const LINES: Lines = [
   [{ of: "session", all: true }, "session.search"],
   [{ of: "session", key: "id", by: "tree" }, "session.files"],
   // ---- starting one ----
-  [{ of: "environment", key: "computer", by: "start" }, "agent.start agent.backends agent.options agent.folders agent.repositories agent.clone agent.cloneStatus agent.cloneStop"],
+  [{ of: "environment", key: "computer", older: "start" }, "agent.backends agent.options agent.folders agent.repositories agent.cloneStatus agent.cloneStop"],
+  [{ of: "environment", key: "computer", older: "start", writes: true, paired: "clone a repository" }, "agent.clone"],
+  [{ of: "environment", key: "computer", older: "start", paired: "start a session", once: true }, "agent.start"],
   [{ of: "here" }, "session.programs archive.list archive.history agent.definitions agent.recent agent.listOutside agent.adoptOutside codeAgent.open codeAgent.send session.post"],
   // ---- projects and routines ----
   // (One is where its main agent is. What is said about it is a record on every environment, and its sessions are listed on each.)
   [{ of: "project", key: "id", elseHere: true }, "projects.get"],
-  [{ of: "project", key: "id" }, "projects.tell"],
+  [{ of: "project", key: "id", paired: "write to a project" }, "projects.tell"],
   [{ of: "project", key: "session", paired: "finish a project" }, "agent.finishProject"],
-  [{ of: "session", key: "session" }, "projects.moveSession"],
+  [{ of: "session", key: "session", paired: "move a session to a project" }, "projects.moveSession"],
   [{ of: "project", by: "copy" }, "projects.list"],
   [{ of: "session", key: "session", by: "copy" }, "projects.openSession"],
-  [{ of: "project", key: "id", by: "told" }, "projects.edit"],
-  [{ of: "environment", key: "computer", by: "start" }, "projects.create"],
+  [{ of: "project", key: "id", by: "told", paired: "change a project" }, "projects.edit"],
+  [{ of: "environment", key: "computer", older: "start", paired: "start a project", once: true }, "projects.create"],
   // (A coding routine is named with the environment its folder is on.)
   [{ of: "environment", key: "computer" }, "coderoutines.get"],
-  [{ of: "environment", key: "computer", writes: true }, "coderoutines.create coderoutines.edit coderoutines.delete coderoutines.runNow coderoutines.stop"],
+  [{ of: "environment", key: "computer", writes: true, paired: "change a routine" }, "coderoutines.create coderoutines.edit coderoutines.delete coderoutines.runNow coderoutines.stop"],
   [{ of: "routine", all: true }, "coderoutines.list"],
   [{ of: "session", key: "session", by: "copy" }, "coderoutines.openRun"],
   // (A bot's routine: it runs on the environment whose folder holds its file.)

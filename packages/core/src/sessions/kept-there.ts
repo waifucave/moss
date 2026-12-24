@@ -8,7 +8,7 @@
 // * **Told**: the keeper's settings reach the others as they change and when a link comes up. Name, pin and archive are changed on
 //   whichever computer the person is at, reachable or not, and go both ways: each with its time, the last change wins.
 import { z } from "zod";
-import { carried, DeviceId, MOSS_METHODS, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
+import { carried, DeviceId, LEVELS, MOSS_METHODS, phoneLacks, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
 import { awayError, awayWords, type OutOf } from "../links/away";
 import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
 import { MethodError, type MethodHandler } from "../rpc/handler";
@@ -18,14 +18,20 @@ import { Meta as HandedMetaShape } from "../agents/hand-over";
 import { NOT_CARRIED, OlderPlace } from "../agents/older-place";
 import { putThere, type PutFile } from "../agents/sent-files";
 import type { StageImageMediaType } from "../agent/stage-image";
-import type { DeviceRecord } from "../contracts/device-registry";
+import { mayStartSessions, type DeviceRecord } from "../contracts/device-registry";
+import { requirePairedPhone } from "../rpc/phone-door";
 import type { UserInput } from "../contracts/session-host";
 import type { FileAsk } from "./named-files";
 import { isMoveCall, moveCall, type SessionMoves } from "../agents/moves";
 
 /** One act for the keeper. `phone`: it came from the person's phone (`by`: which one), which may do there what it may do at the environment it is
  *  linked to, judged by the keeper's own record of that phone. */
-export const KeptAct = z.object({ method: z.string().max(64), params: z.record(z.string(), z.unknown()), phone: z.literal(true).optional(), by: z.object({ device: DeviceId, client: z.enum(["ios", "android", "web"]) }).optional() });
+export const KeptAct = z.object({ method: z.string().max(64), params: z.record(z.string(), z.unknown()), phone: z.literal(true).optional(), by: z.object({ device: DeviceId, client: z.enum(["ios", "android", "web"]) }).optional(),
+  /** This act's own id (`Lives.once`): asked again under it, it is the one done already. */
+  once: z.string().regex(/^[0-9a-f]{24}$/).optional(),
+  /** What the engine starts for a session whose agent asked (`MethodContext.by`, `.named`). */
+  startedBy: z.object({ session: SessionId, atMost: z.enum(LEVELS) }).optional(), named: z.object({ title: z.string().max(400).optional() }).optional(),
+});
 export type KeptAct = z.infer<typeof KeptAct>;
 
 /** A session that has just begun there is listed here a moment later. */
@@ -125,7 +131,10 @@ export class KeptThere {
 
   /** The act done on `computer`, or a sentence saying it can't be reached. */
   act(computer: string, act: KeptAct, thing = "session"): Promise<unknown> {
-    return this.ask(computer, "session.act", act).catch((err: unknown) => { throw err instanceof ContractError && err.code === "computer_offline" ? awayError(computer, { out: this.o.out, ...(thing === "environment" ? {} : { there: `this ${thing} is there` }) }) : err; });
+    const lost = (err: unknown): boolean => err instanceof ContractError && err.code === "computer_offline";
+    // An answer that was lost is asked for once more: it may be done.
+    return this.ask(computer, "session.act", act).catch((err: unknown) => { if (act.once !== undefined && lost(err)) return this.ask(computer, "session.act", act); throw err; })
+      .catch((err: unknown) => { throw lost(err) ? awayError(computer, { out: this.o.out, ...(thing === "environment" ? { about: thing } : { there: `this ${thing} is there` }) }) : err; });
   }
 
   /** The person's message to a session `computer` runs. */
@@ -153,9 +162,28 @@ export class KeptThere {
 export const ListChanged = z.object({ type: z.enum(["routines_changed", "code_routines_changed", "projects_changed"]), bot: z.string().max(128).optional() });
 export type ListChanged = z.infer<typeof ListChanged>;
 
+/** What was done here once under an act's own id, and its answer, for one that asks again. */
+class DoneOnce {
+  readonly #done = new Map<string, Promise<unknown>>();
+  run(id: string | undefined, act: () => Promise<unknown>): Promise<unknown> {
+    if (id === undefined) return act();
+    const had = this.#done.get(id);
+    if (had !== undefined) return had;
+    const doing = act();
+    this.#done.set(id, doing);
+    doing.catch(() => {});
+    while (this.#done.size > 200) this.#done.delete(this.#done.keys().next().value!);
+    return doing;
+  }
+}
+
+const DONE = new WeakMap<object, DoneOnce>();
+/** One of it for each environment's sessions. */
+const doneOnce = (host: object): DoneOnce => { let d = DONE.get(host); if (d === undefined) DONE.set(host, d = new DoneOnce()); return d; };
+
 /** The keeper's side: the act on this computer's own method. */
-export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
-  const { method, params, phone, by } = KeptAct.parse(raw);
+export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "publicKey" | "answerKey" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
+  const { method, params, phone, by, once, startedBy, named } = KeptAct.parse(raw);
   const self = o.self?.();
   // A phone is judged here as if it were linked here: as itself, by every handler's own rule for it. Every phone of the person's is known on every
   // environment (links/one-group.ts): nothing is taken from one that isn't, or that isn't named.
@@ -184,16 +212,20 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   if (lives.writes === true && self?.level === "read-only") throw new ContractError("refused", `${self.name} is set to read only, so nothing is changed there from another environment.`);
   if (typeof id === "string" && (o.host.get(id)?.kind !== "coding" || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
   // What a phone can't press at the environment it is paired with, it can't press through it either.
-  if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", "This is done on a computer.");
+  if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", phoneLacks(method) ?? "This is done on a computer.");
+  if (lives.paired !== undefined) requirePairedPhone(as, (id) => mayStartSessions(o.record?.(id)), lives.paired);
   const run = o.method(method);
   // (Still starting: as one that can't be reached yet.)
   if (run === undefined) throw new ContractError("computer_offline", "This environment isn't ready yet. Try again in a moment.");
   try {
-    return await run(params, { caller: as, ...(device === undefined ? {} : { from: { device, ...(phone === true ? { phone: true as const } : {}) } }) });
+    return await doneOnce(o.host).run(once, async () => run(params, {
+      caller: as, ...(device === undefined ? {} : { from: { device, ...(phone === true ? { phone: true as const } : {}) } }),
+      ...(startedBy === undefined ? {} : { by: startedBy }), ...(named === undefined ? {} : { named }),
+    }));
   } catch (err) {
     if (!(err instanceof MethodError)) throw err;
-    const code = err.data?.["code"];
-    throw new ContractError((CONTRACT_ERROR_CODES as readonly unknown[]).includes(code) ? (code as ContractErrorCode) : "refused", err.message);
+    const code = err.data?.["code"], about = err.data?.["about"];
+    throw new ContractError((CONTRACT_ERROR_CODES as readonly unknown[]).includes(code) ? (code as ContractErrorCode) : "refused", err.message, typeof about === "string" ? { about } : undefined);
   }
 }
 

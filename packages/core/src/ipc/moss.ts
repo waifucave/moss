@@ -37,6 +37,7 @@ import { resolveMossProfile } from "../profile";
 import type { DaemonPair, PairStopReason } from "../platform/pair/policy";
 import type { DaemonPlatform } from "../platform/transport";
 import { peerImageFull } from "../platform/image-identity";
+import type { MethodContext } from "../rpc/handler";
 import { deviceOfConn, sendCoreEvent, type CoreEventInput, type CoreEventOptions } from "./core-events";
 
 /** A thrown JSON-RPC error; the server's pump reads `code`, `message` and `data` off it. */
@@ -84,7 +85,9 @@ export interface MossConn {
   /** Send the client a notification (`event` for a session's events, `core.event`). */
   notify(method: string, params: unknown): void;
   /** No connection of this computer's: the person's call another of their environments carried here (`MethodContext.from`). */
-  readonly from?: { device: string; phone?: true };
+  readonly from?: MethodContext["from"];
+  readonly by?: MethodContext["by"];
+  readonly named?: MethodContext["named"];
   /** The sessions this connection follows live (`session.attach`), each with its unsubscribe; ended at close. */
   readonly follows: Map<string, () => void>;
   /** K-M3b: bound to a coding session (`codeAgent.open`): it is sent `codeAgent.line` and nothing else, no session
@@ -104,15 +107,20 @@ export type LaneMethodHandler = (params: unknown, ctx: {
   /** What the connection's client said it can do (`MossHelloParams.features`). */
   features?: readonly string[];
   /** The person made it on another of their environments (`MethodContext.from`). */
-  from?: { device: string; phone?: true };
+  from?: MethodContext["from"];
+  by?: MethodContext["by"];
+  named?: MethodContext["named"];
   stream?: { send(event: { type: string; seq: number; sessionId: string; ts: number; [key: string]: unknown }): void; follows: Map<string, () => void> };
 }) => Promise<unknown>;
+
+/** What a call from another environment brought beside its params. */
+const carriedWith = (c: Pick<MethodContext, "from" | "by" | "named">) => ({ ...(c.from === undefined ? {} : { from: c.from }), ...(c.by === undefined ? {} : { by: c.by }), ...(c.named === undefined ? {} : { named: c.named }) });
 
 /** Mounts lane handlers on MOSS connections: each runs as the connection's caller, and a session's events go
  *  to it as the inherited `event` notification. Their errors (`MethodError`: code, message, data) pass as they are. */
 export function laneMethodHandlers(handlers: Readonly<Record<string, LaneMethodHandler>>): Record<string, MossHandler> {
   return Object.fromEntries(Object.entries(handlers).map(([name, h]) => [name, (conn: MossConn, params: unknown) =>
-    h(params, { caller: conn.caller, features: conn.features, ...(conn.from === undefined ? {} : { from: conn.from }), stream: { send: (event) => conn.notify("event", event), follows: conn.follows } })]));
+    h(params, { caller: conn.caller, features: conn.features, ...carriedWith(conn), stream: { send: (event) => conn.notify("event", event), follows: conn.follows } })]));
 }
 
 /** The same methods for the person's call that came from another of their environments (sessions/kept-there.ts): the handler this server runs for
@@ -120,7 +128,7 @@ export function laneMethodHandlers(handlers: Readonly<Record<string, LaneMethodH
 export function personMethods(handlers: Readonly<Record<string, MossHandler>>): (method: string) => LaneMethodHandler | undefined {
   return (method) => {
     const h = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
-    return h === undefined ? undefined : async (params, ctx) => h({ connId: -1, role: "app", caller: ctx.caller, features: [], clientName: "another environment", notify: () => {}, follows: new Map(), ...(ctx.from === undefined ? {} : { from: ctx.from }) } as unknown as MossConn, params);
+    return h === undefined ? undefined : async (params, ctx) => h({ connId: -1, role: "app", caller: ctx.caller, features: [], clientName: "another environment", notify: () => {}, follows: new Map(), ...carriedWith(ctx) } as unknown as MossConn, params);
   };
 }
 

@@ -299,12 +299,12 @@ describe("on another environment", () => {
     expect(existsSync(join(p.b.userHome, "MOSS"))).toBe(false);
   });
 
-  test("only the person at one of their computers sets a session up: not a phone's call, a session's or an unpaired computer's", async () => {
+  test("only the person sets a session up: not a session's call, an unpaired phone's or an unpaired computer's", async () => {
     const { p, studio } = two();
     void studio;
     const methods = agentMethods({ manager: p.a.manager, backends: () => [p.a.backend], computer: "Studio", localDevice: () => STUDIO, place: () => studio.place });
     for (const caller of [{ kind: "session", sessionId: "s", sessionKind: "coding" }, { kind: "user", client: "ios", device: "d" }]) {
-      for (const [m, x] of [["agent.folders", {}], ["agent.clone", { repo: "acme/app" }]] as const) await expect(methods[m]!({ computer: "Studio", ...x }, { caller: caller as never })).rejects.toThrow("only the person");
+      for (const [m, x] of [["agent.folders", {}], ["agent.clone", { repo: "acme/app" }]] as const) await expect(methods[m]!({ computer: "Studio", ...x }, { caller: caller as never })).rejects.toThrow(caller.kind === "session" ? "only the person" : "this phone isn't paired");
     }
     const link = await p.net.endpoint("dev-stranger").connect(LAPTOP);
     await expect(link.request("link.agent.place", { computer: "Studio", call: "agent.folders", params: {} })).rejects.toThrow();

@@ -380,6 +380,9 @@ export class AnyPlace {
     }
   }
 
+  /** Something is about to be made here for another of the person's environments. */
+  makes(): void { if (this.o.link?.level() === "read-only") throw refuse("environment", `${this.o.self()} is set to read only, so nothing is made there from another environment.`); }
+
   close(): void {
     this.o.here.close();
     void this.o.files.close();
@@ -394,7 +397,7 @@ export class AnyPlace {
       const p = PLACE.params.safeParse(raw);
       if (!p.success) throw new ContractError("invalid", NOT_ASKED);
       peerComputer(link.registry, from, p.data.computer, raw, link.isStale);
-      if (CHANGES.has(p.data.call) && link.level() === "read-only") throw refuse("environment", `${this.o.self()} is set to read only, so nothing is made there from another environment.`);
+      if (CHANGES.has(p.data.call)) this.makes();
       return { result: await this.#answer(p.data.call, p.data.params, p.data.computer) };
     });
   }

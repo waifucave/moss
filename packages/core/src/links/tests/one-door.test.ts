@@ -99,7 +99,7 @@ describe("the one door", () => {
     for (const [method, lives] of LIVES) {
       if (carried(method)?.key === undefined || lives.of !== "environment") continue;
       expect(await press(method, { [lives.key!]: "laptop", id: "r1" })).toEqual({ ok: true });
-      expect(went.pop()).toEqual(["Laptop", { method, params: { [lives.key!]: "laptop", id: "r1" } }]);
+      expect(went.pop()).toEqual(["Laptop", { method, params: { [lives.key!]: "laptop", id: "r1" }, ...(lives.once === true ? { once: expect.stringMatching(/^[0-9a-f]{24}$/) } : {}) }]);
       for (const name of ["Studio", "Nobody"]) expect(await press(method, { [lives.key!]: name })).toBe("here");
     }
     expect(went).toEqual([]);
@@ -127,7 +127,27 @@ describe("the one door", () => {
     expect(w.went.at(-1)).toEqual(["Laptop", { method: "routine.runNow", params: { id: "r_far" }, phone: true, by: { device: "phone", client: "ios" } }]);
     const not = setup(answer, false, { others: ["Laptop"] });
     for (const m of ["routine.runNow", "routine.get", "routine.edit"]) await expect(not.press(m, { bot: "alpha", id: "r_far" }, PHONE)).rejects.toBeInstanceOf(MethodError);
-    expect(not.went.map((x) => (x as [string, { method: string }])[1].method)).toEqual(["routine.list"]);
+    // (Asked before anything goes anywhere, and for one that is here as well.)
+    expect(not.went).toEqual([]);
+    await expect(not.press("session.setConfig", { id: "agent_here" }, PHONE)).rejects.toThrow("this phone isn't paired with an answer key any more, so it can't change a session's mode here");
+  });
+
+  test("a start goes there with what this environment knows and who it is for, once under an id of its own; done, what is left here is done, and a refusal leaves nothing", async () => {
+    const went: Record<string, unknown>[] = [], left: unknown[] = [];
+    let no: Error | undefined;
+    const door = new OneDoor({
+      phoneMay: () => true, along: { "agent.folders": () => ({ recent: ["home/Laptop/shop"] }) }, done: { "agent.start": ({ computer, answer, named }) => { left.push([computer, answer, named]); } },
+      there: () => ({ others: () => ["Laptop"], linked: () => true, settled: async () => {}, acts: () => undefined, act: async (_c: string, call: Record<string, unknown>) => { went.push(call); if (no !== undefined) throw no; return { session: "agent_new" }; } }) as never,
+    });
+    await door.through("agent.folders", { computer: "Laptop" }, APP, () => "here");
+    expect(went.pop()).toEqual({ method: "agent.folders", params: { computer: "Laptop", recent: ["home/Laptop/shop"] } });
+    const by = { session: "agent_asks", atMost: "ask" } as const, named = { title: "Tests" };
+    expect(await door.through("agent.start", { computer: "Laptop" }, APP, () => "here", { by, named })).toEqual({ session: "agent_new" });
+    expect(went.pop()).toEqual({ method: "agent.start", params: { computer: "Laptop" }, once: expect.stringMatching(/^[0-9a-f]{24}$/), startedBy: by, named });
+    expect(left).toEqual([["Laptop", { session: "agent_new" }, named]]);
+    no = new ContractError("refused", "no such agent", { about: "agent" });
+    await expect(door.through("agent.start", { computer: "Laptop" }, APP, () => "here")).rejects.toMatchObject({ message: "no such agent", data: { about: "agent" } });
+    expect(left).toHaveLength(1);
   });
 
   test("search by what was said: every environment's hits, newest first, each session once, and who couldn't be asked", async () => {
