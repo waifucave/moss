@@ -3333,11 +3333,17 @@ jobs:
   # whose change runs the `computers` unit, as the Linux packaged job does (about 36 minutes here and 26-33 in the packaged form,
   # two Windows jobs beside the run's longer ones; in `gate`), and alone with `--only computers-windows`.
   computers-windows:
-    name: computers unit · windows
+    name: computers unit · windows · ${{ matrix.part }}
     needs: changes
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && (github.event.inputs.only == 'computers-windows' || ((github.event_name == 'push' || github.event_name == 'merge_group' || github.event.inputs.only == 'all') && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')))
     runs-on: windows-latest
     timeout-minutes: 120
+    # The unit's rows on two runners (scripts/acceptance/computers-parts.ts says which rows a part has, and its test that this list is that one): each
+    # pairs its own two engines, and its table is held to its own rows. One runner took 43 to 57 minutes over them all.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [a, b]
     defaults:
       run:
         shell: bash
@@ -3346,6 +3352,7 @@ jobs:
       MOSS_ACCEPT_TICK_MIN: "10"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
+      MOSS_ACCEPT_COMPUTERS_PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -3471,7 +3478,7 @@ jobs:
         continue-on-error: true
         if: ${{ !cancelled() }}
         with:
-          name: computers-windows
+          name: computers-windows-${{ matrix.part }}
           path: ${{ runner.temp }}/computers-windows
           retention-days: 7
           if-no-files-found: warn
@@ -3482,7 +3489,7 @@ jobs:
         if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
         shell: bash
         env:
-          ARTIFACT: computers-windows
+          ARTIFACT: computers-windows-${{ matrix.part }}
         run: |
           echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
           { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"

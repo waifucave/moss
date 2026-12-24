@@ -7,7 +7,7 @@
 //  - a pool command can't make `.aws`, `.ssh` or `.kube` itself, at the default level, at accept edits and at fully
 //    automatic.
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1. Lines start `[nph]`; it prints only the dummy's absence.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Caller, Level } from "@waifucave/moss-protocol";
@@ -17,8 +17,11 @@ import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
+import { partRows } from "./win-parts";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
+/** This run's part of the rows (win-parts.ts says which). */
+const test = partRows("no-placeholders");
 const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
 const moss = join(home, ".moss-nph");
 const BOT = "nph";
