@@ -4,10 +4,16 @@ name: local-model
 # stages them (scripts/local-model.ts), then scripts/ci/local-model-e2e.ts: a fresh home with nothing set up, messages sent as an app sends
 # them. On Linux then scripts/ci/no-internet-e2e.ts: a provider the person has set up, on a network that goes away and comes back.
 #
+# Runs all day on the tip of lane-int/moss (nightly-lane-int.yml: it reaches the model through the engine, the sessions and the agent SDK, so a change far
+# from the paths below can turn it red), on main when a change to those paths lands there, by hand, and for a lane: the lane's own run (ci.yml's `changes`
+# job, scripts/ci/lane-runs.ts COVERED) dispatches it when the LANE's diff touches the paths. A push to a lane's branch doesn't start it: that also
+# started four machines each time a branch took in the tip.
+#
 # Publishes nothing and pushes nothing. No model or engine goes into an artifact or a cache of this repository's.
 on:
   push:
-    branches: ["lane/**"]
+    branches: ["main"]
+    # What it tests: also what the lane's own run goes by.
     paths:
       - ".github/workflows/local-model.yml"
       - "scripts/local-model.ts"

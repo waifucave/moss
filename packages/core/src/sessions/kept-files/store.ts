@@ -254,6 +254,9 @@ export class KeptStore {
   }
 
   async #load(): Promise<void> {
+    // There from the start: a new folder in the home changes what every bot's commands may write, so the first file a person sent began each bot's
+    // runtime anew, and the bot read its whole conversation again before it answered.
+    await mkdir(this.#dir, { recursive: true, mode: 0o700 }).catch(() => {});
     const file = join(this.#dir, "kept.jsonl"), text = await readFile(file, "utf8").catch(() => "");
     if (text === "") return;
     const copying = new Map<string, Copying>();
