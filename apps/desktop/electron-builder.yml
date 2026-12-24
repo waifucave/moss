@@ -191,8 +191,11 @@ deb:
   desktop:
     entry:
       Name: MOSS Code
-      Actions: Quit;
+      Actions: New;Quit;
     desktopActions:
+      New:
+        Name: New session
+        Exec: /opt/moss-code/moss-code --new-session
       Quit:
         Name: Quit MOSS Code
         Exec: /opt/moss-code/moss-code --quit
@@ -236,8 +239,11 @@ rpm:
   desktop:
     entry:
       Name: MOSS Code
-      Actions: Quit;
+      Actions: New;Quit;
     desktopActions:
+      New:
+        Name: New session
+        Exec: /opt/moss-code/moss-code --new-session
       Quit:
         Name: Quit MOSS Code
         Exec: /opt/moss-code/moss-code --quit

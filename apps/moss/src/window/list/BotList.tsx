@@ -11,6 +11,7 @@ import { Finder } from "./Finder";
 import { NewBot } from "./NewBot";
 import { Person } from "./Person";
 import { Rows } from "./Rows";
+import { needsYou } from "../../shared/needs-you";
 import type { BotRow, MossView } from "../../shared/view";
 
 export type Page = { bot: string } | { page: "plugins" | "settings" };
@@ -18,16 +19,9 @@ export type Page = { bot: string } | { page: "plugins" | "settings" };
 /** How long the pointer rests on a face before its card opens; from one face to the next it follows at once. */
 export const REST_MS = 350;
 
-/** The bots that wait for the person: one that asks something, one with a card open, one that needs a private entry. */
-export function needsYou(view: Pick<MossView, "bots" | "cards" | "secretPrompts">): ReadonlySet<string> {
-  return new Set([
-    ...view.bots.filter((b) => b.mood === "asking").map((b) => b.id),
-    ...view.cards.flatMap((c) => (c.bot === undefined || c.own === true ? [] : [c.bot])),
-    ...(view.secretPrompts ?? []).map((p) => p.bot),
-  ]);
-}
+export { needsYou };
 
-export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) => void; /** A bot's own settings (its panel), from its menu. */ onBotSettings?: (bot: string) => void }) {
+export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) => void; /** A bot's own settings (its panel), from its menu. */ onBotSettings?: (bot: string) => void; /** Counts the asks for a new bot from outside the window (the menu on MOSS's icon). */ newAsked?: number }) {
   const { view } = props, bots = view.bots;
   /** A bot's menu: a secondary click on its face, or Shift+F10 / the menu key on it. Its first item is the bot's settings. */
   const [menu, setMenu] = useState<{ bot: string; x: number; y: number } | undefined>(undefined);
@@ -39,6 +33,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
   const closed = useRef(-REST_MS);
   const waiting = useMemo(() => needsYou(view), [view.bots, view.cards, view.secretPrompts]);
   const selected = "bot" in props.page ? props.page.bot : undefined;
+  useEffect(() => { if ((props.newAsked ?? 0) > 0) { setMenu(undefined); setOpen("new"); } }, [props.newAsked]);
   const hush = (): void => { clearTimeout(rest.current); setTip(undefined); };
   useEffect(() => () => clearTimeout(rest.current), []);
   const look = (bot: string, by: "pointer" | "keyboard", y: number): void => {

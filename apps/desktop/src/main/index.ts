@@ -100,6 +100,8 @@ import { electronRemoteViewport } from "./browser/remote-viewport";
 import { TabFrameSender, tabStreamData } from "./browser/frame-sender";
 import { NDJSON_MAX_LINE_BYTES, SURFACE_MOUNTS, type HostState, type MountList, type SessionView } from "@waifucave/moss-protocol";
 import { WaitingSessions } from "./waiting";
+import { CODE_ICON_FLAGS, IconMenu, type IconAsk } from "@waifucave/moss-app-release/icon-menu";
+import { IconSessions } from "./icon-sessions";
 // lane HS: end
 import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs } from "./prefs";
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
@@ -418,7 +420,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", (_event, argv) => {
     const second = parseLaunchArgs(argv);
     if (second.quit) void requestQuit("launcher");
-    else if (!headless) void openMainWindow();
+    else if (!headless) { if (second.ask !== undefined) openAsked(second.ask); else void openMainWindow(); }
   });
   app.on("window-all-closed", () => {
     // Closing a window only closes it: the app stays in the menu bar. The preview has no menu-bar icon: closing its window ends it
@@ -1427,7 +1429,9 @@ async function ready(): Promise<void> {
     }
   }
   // A start by the user opens the window; a start by the daemon or at login doesn't. A headless run opens it hidden.
-  if (start.by === "user" || headless) void openMainWindow();
+  if (start.by === "user" && args.ask !== undefined && !headless) openAsked(args.ask);
+  else if (start.by === "user" || headless) void openMainWindow();
+  if (process.platform === "darwin") tellIconMenu();
   startClock.at("first dial");
   await pair.start();
   if (args.smoke) await smoke();
@@ -1459,6 +1463,22 @@ function tellBell(): void {
   if (program !== "code") return;
   for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
   tellNotices();
+}
+/** The menu on MOSS Code's icon: the Mac's Dock menu (the icon is there while a window is), Windows' tasks. Its lines only open a session or
+ *  the page a new one is begun on. The host has no icon. */
+const iconSessions = new IconSessions();
+const iconMenu = new IconMenu({
+  platform: process.platform, createWords: "New session", flags: CODE_ICON_FLAGS, ...(app.isPackaged ? { program: process.execPath } : {}),
+  setDock: (items) => app.dock?.setMenu(Menu.buildFromTemplate(items)),
+  setTasks: (tasks) => { app.setUserTasks(tasks); },
+  go: (ask) => openAsked(ask),
+  log: (line) => log(line),
+});
+function tellIconMenu(): void {
+  if (program === "code" && !quiet) iconMenu.show(iconSessions.rows(waiting.rows()));
+}
+function openAsked(ask: IconAsk): void {
+  void openFromAnywhere("create" in ask ? { newSession: true } : { session: ask.open }).catch((err: unknown) => log(`icon menu: it didn't open: ${why(err)}`));
 }
 function rememberSession(row: { id?: string; title?: string; backend?: string }): void {
   const name = row.title?.trim() || row.backend;
@@ -2093,6 +2113,8 @@ function makePair(): Pair {
           if (pair.client !== client) return;
           for (const row of sessions) if (!sessionNames.has(row.id)) rememberSession(row);
           if (waiting.list(sessions)) tellBell();
+          iconSessions.list(sessions);
+          tellIconMenu();
         }).catch(() => undefined);
       // The session windows kept from the last run open again (once; a list that can't be read yet is tried on the next connection).
       void restoreSessionWindows(client);
@@ -2309,12 +2331,16 @@ function makePair(): Pair {
       if (row) {
         rememberSession(row);
         if (waiting.hear(row)) tellBell();
+        iconSessions.hear(row);
+        tellIconMenu();
       }
     }
     if (type === "session_removed") {
       const id = (params as { id?: unknown }).id;
       if (typeof id === "string") {
         if (waiting.gone(id)) tellBell();
+        iconSessions.gone(id);
+        tellIconMenu();
         floatNow?.sessionRemoved(id);
       }
     }

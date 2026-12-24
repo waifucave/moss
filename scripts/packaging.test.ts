@@ -434,7 +434,8 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
 
   test("the deb's and the rpm's launcher entry carries Quit, which runs the app with --quit (no tray on stock GNOME)", () => {
     for (const format of ["deb", "rpm"]) {
-      expect(builder[format].desktop.entry.Actions, format).toBe("Quit;");
+      expect(builder[format].desktop.entry.Actions, format).toBe("New;Quit;");
+      expect(builder[format].desktop.desktopActions.New, format).toEqual({ Name: "New session", Exec: `/opt/moss-code/${builder.linux.executableName} --new-session` });
       expect(builder[format].desktop.desktopActions.Quit, format).toEqual({ Name: "Quit MOSS Code", Exec: `/opt/moss-code/${builder.linux.executableName} --quit` });
     }
   });
@@ -668,7 +669,8 @@ describe("MOSS's Linux packages (apps/moss/electron-builder.yml and packaging/li
   test("they run the same scripts and profile as MOSS Code's, with the same dependencies, and their own launcher entry with Quit", () => {
     for (const format of ["deb", "rpm"] as const) {
       for (const k of ["afterInstall", "afterRemove", "appArmorProfile", "depends"] as const) expect(mossBuilder[format][k], `${format} ${k}`).toEqual(builder[format][k]);
-      expect(mossBuilder[format].desktop.entry).toEqual({ Name: "MOSS", Actions: "Quit;" });
+      expect(mossBuilder[format].desktop.entry).toEqual({ Name: "MOSS", Actions: "New;Quit;" });
+      expect(mossBuilder[format].desktop.desktopActions.New).toEqual({ Name: "New bot", Exec: "/opt/moss/moss-app --new-bot" });
       expect(mossBuilder[format].desktop.desktopActions.Quit).toEqual({ Name: "Quit MOSS", Exec: "/opt/moss/moss-app --quit" });
     }
     expect(mossBuilder.deb.recommends).toEqual(builder.deb.recommends);

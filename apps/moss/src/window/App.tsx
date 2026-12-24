@@ -92,6 +92,8 @@ export function App() {
   }, [waiting, settings, view.connection.kind]);
   useEffect(() => () => startup.current?.stop(), []);
   const [botPanel, setBotPanel] = useState<string | undefined>(undefined);
+  /** Counts the asks for a new bot from the menu on MOSS's icon. */
+  const [newAsked, setNewAsked] = useState(0);
   /** The test build's renders only: the bot panel's tab a scene opens it at (`botTab`), and a count of the scenes' opens, so each
    *  scene's open draws the panel afresh, on its face unless the scene names a tab (as a person's open always starts there). */
   const [botTab, setBotTab] = useState<string | undefined>(undefined);
@@ -140,7 +142,8 @@ export function App() {
   useEffect(() => {
     const show = (w: ShowWhat) => {
       setBotPanel(undefined);
-      if ("page" in w) setSettings(w.section ? { section: w.section } : {});
+      if ("page" in w && w.page === "new-bot") { setSettings(undefined); setNewAsked((n) => n + 1); }
+      else if ("page" in w) setSettings(w.section ? { section: w.section } : {});
       else {
         setSettings(undefined);
         setPage({ bot: w.bot });
@@ -242,7 +245,7 @@ export function App() {
   return (
     <div inert={waiting && !settings} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
-      <BotList view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
+      <BotList view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} newAsked={newAsked} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}

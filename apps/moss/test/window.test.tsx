@@ -182,6 +182,15 @@ describe("MOSS's window", () => {
     r2.unmount();
   });
 
+  test("New bot in the menu on MOSS's icon opens the panel a bot is made in, with Settings put away; nothing is made by it", async () => {
+    const r = await draw(view(), { bot: "kite", hasMore: false, messages: [] });
+    await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
+    await act(async () => { for (const fn of showTo) fn({ page: "new-bot" }); await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector("[data-make-bot]")).not.toBeNull();
+    expect(r.container.querySelector("[data-page=settings]")).toBeNull();
+    r.unmount();
+  });
+
   test("the app menu's Settings item: the window shows the settings page", async () => {
     const r = await draw(view(), { bot: "kite", hasMore: false, messages: [] });
     await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });

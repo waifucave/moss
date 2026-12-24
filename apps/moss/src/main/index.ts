@@ -42,6 +42,8 @@ import { startAccountSignIn } from "./account-sign-in";
 import { PickedAttachments, STORE_FILES_MAX } from "./attachments";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
+import { IconMenu, MOSS_ICON_FLAGS, type IconAsk } from "@waifucave/moss-app-release/icon-menu";
+import { botIconRows } from "./icon-rows";
 import type { BotEdit, ShowWhat } from "../shared/view";
 import { devAppIcon, engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
 import { answerWindowSettings } from "./window-settings";
@@ -402,12 +404,24 @@ async function offerReleaseChoice(n: ReleaseNotice | undefined): Promise<void> {
 let pendingShow: ShowWhat | undefined;
 /** The app menu's and Ctrl+,'s Settings: the window shows the settings page (a window already open is told; a new one reads it at load). */
 function showSettings(section?: "menu-bar"): void {
-  const page: ShowWhat = { page: "settings", ...(section ? { section } : {}) };
-  const open = mainWindow !== undefined && !mainWindow.isDestroyed();
-  if (!open) pendingShow = page;
-  if (!headless) void openWindow();
-  if (open) { if (!headless) { mainWindow!.show(); mainWindow!.focus(); } mainWindow!.webContents.send("moss:show", page); }
+  showInWindow({ page: "settings", ...(section ? { section } : {}) });
 }
+function showInWindow(what: ShowWhat): void {
+  const open = mainWindow !== undefined && !mainWindow.isDestroyed();
+  if (!open) pendingShow = what;
+  if (!headless) void openWindow();
+  if (open) { if (!headless) { mainWindow!.show(); mainWindow!.focus(); } mainWindow!.webContents.send("moss:show", what); }
+}
+/** The menu on MOSS's icon: the Mac's Dock menu, Windows' tasks. Its lines only open a bot, or the panel a new one is made in. */
+const iconMenu = new IconMenu({
+  platform: process.platform, createWords: "New bot", flags: MOSS_ICON_FLAGS, ...(app.isPackaged ? { program: process.execPath } : {}),
+  setDock: (items) => app.dock?.setMenu(Menu.buildFromTemplate(items)),
+  setTasks: (tasks) => { app.setUserTasks(tasks); },
+  go: (ask) => showInWindow(askedPlace(ask)),
+  log,
+});
+/** A bot that isn't there (any more) leaves the window at the one it shows. */
+const askedPlace = (ask: IconAsk): ShowWhat => ("create" in ask ? { page: "new-bot" } : { bot: ask.open });
 // Only the app handles the pairing code or the sign-in link. Neither is a tool result.
 connection.handle("app.setupStep", async (params) => {
   const p = params as { bot: string; provider?: string; index?: number };
@@ -1433,6 +1447,8 @@ function wireBridge(): void {
 
   engine.onView((v) => {
     menuPanel?.update(v);
+    const rows = headless ? undefined : botIconRows(v);
+    if (rows !== undefined) iconMenu.show(rows);
     menuPanel?.window?.webContents.send("moss:view", v);
     const w = mainWindow;
     if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:view", { ...v, localEnvironment, firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current });
@@ -1686,7 +1702,7 @@ if (!app.requestSingleInstanceLock()) {
   // A second launch with `--quit` (the Linux launcher's "Quit MOSS", a second run on Windows) quits this one; any other opens the window.
   app.on("second-instance", (_event, argv) => {
     if (parseLaunchArgs(argv).quit) app.quit();
-    else if (!headless) void openWindow();
+    else if (!headless) { const ask = parseLaunchArgs(argv).ask; if (ask !== undefined) showInWindow(askedPlace(ask)); else void openWindow(); }
   });
   // Closing the window only closes it; on macOS the app stays until quit, elsewhere it leaves. Neither stops any work.
   app.on("window-all-closed", () => {
@@ -1778,6 +1794,9 @@ if (!app.requestSingleInstanceLock()) {
     }
     wireSealed();
     // The window loads while the engine is placed and dialled (the start's seconds were these three one after another).
+    if (args.ask !== undefined) pendingShow = askedPlace(args.ask);
+    // The Mac forgets the Dock's menu with each quit; Windows keeps its tasks until the bots are read.
+    if (!headless && process.platform === "darwin") iconMenu.show([]);
     const opened = openWindow().then((w) => { startClock.at("window loaded"); return w; });
     // Where this copy is, under the home, before the first dial (a packaged run or a test build; a source run records nothing).
     if (app.isPackaged || (typeof __MOSS_TEST_BUILD__ === "string")) writeOwnRecord(home, { bundlePath: ownBundle(), release, carriesEngine: carriesEngine(), carriesHost: ownHost() }, log);
