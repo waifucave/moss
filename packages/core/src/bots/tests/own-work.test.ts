@@ -313,6 +313,30 @@ describe("a bot's looks", () => {
     await w.b.shutdown();
   }, 60_000);
 
+  test("after 30 days a look goes from the page, and the session of one that found nothing with it; one that did something stays", async () => {
+    const w = await world();
+    const id = await w.begun();
+    const looked: string[] = [];
+    for (const [tool, text] of [["Read", "NOTHING"], ["Write", "NOTHING"], ["Read", "Tidy the notes."]] as const) {
+      await w.wait(5 * MIN); await w.tells(id, "hello"); await w.answers(id, "hi");
+      const s = await w.look(id), session = w.sides(id).at(-1)!.id;
+      looked.push(session);
+      s.emit({ type: "tool_call", threadId: session, callId: "c1", name: tool, argsJson: "{}" });
+      s.end({ text });
+      await w.settle();
+      if (text !== "NOTHING") await w.answers(id, "Tidied.");
+    }
+    await w.looks(id);
+    await w.wait(28 * 24 * HOUR);
+    expect(w.sides(id).map((s) => s.id).filter((s) => looked.includes(s))).toEqual(looked);
+    await w.wait(5 * MIN); await w.tells(id, "hello"); await w.answers(id, "hi");
+    await w.wait(4 * 24 * HOUR);
+    expect(w.sides(id).map((s) => s.id).filter((s) => looked.includes(s))).toEqual(looked.slice(1));
+    expect((await w.looks(id)).looks.some((l) => l.found === "Tidy the notes.")).toBe(false);
+    expect(w.said(id)).toContain("Tidied.");
+    await w.b.shutdown();
+  }, 120_000);
+
   test("a look runs on the light model of its bot's family, what it finds on the bot's own", async () => {
     const w = await world();
     const { id } = await w.make("Nova", { model: BIG });

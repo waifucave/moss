@@ -218,6 +218,7 @@ const LOOK_WORDS: Record<BotLookRow["outcome"], string> = { running: "Looking no
 /** Whether it starts things by itself, and its last looks with what came of them. */
 function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said: string) => Promise<boolean> }) {
   const { rec, edit } = props;
+  const [all, setAll] = useState(false);
   const [seen, setSeen] = useState<{ looks: BotLookRow[]; next?: number } | "waiting" | undefined>(undefined);
   useEffect(() => {
     let live = true;
@@ -245,7 +246,7 @@ function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said: string
         {seen === undefined ? <Pending /> : seen === "waiting" ? <Waiting what="last looks" />
           : seen.looks.length === 0 ? <p className="muted small" data-looks-empty>{rec.name} hasn't looked for anything yet.</p> : (
             <ul className="ma2-memory" data-looks>
-              {seen.looks.slice(0, 10).map((l) => (
+              {(all ? seen.looks : seen.looks.slice(0, 10)).map((l) => (
                 <li key={l.at} className="ma2-look" data-look={l.outcome}>
                   <span className="muted small">{shortTime(l.at)}</span>
                   <span>{l.found ?? LOOK_WORDS[l.outcome]}{l.found !== undefined && LOOK_WORDS[l.outcome] !== "" ? <span className="muted"> · {LOOK_WORDS[l.outcome]}</span> : null}</span>
@@ -254,6 +255,7 @@ function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said: string
               ))}
             </ul>
           )}
+        {seen !== undefined && seen !== "waiting" && !all && seen.looks.length > 10 ? <button type="button" className="text-button" data-all-looks onClick={() => setAll(true)}>Show all {seen.looks.length}</button> : null}
       </section>
     </>
   );

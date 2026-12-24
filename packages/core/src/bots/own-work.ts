@@ -40,7 +40,8 @@ const UNANSWERED = 3, GIVE_UP = 7;
 const AFTER_AWAY_MS = { least: 20 * MIN, more: 40 * MIN } as const;
 /** So long another bot waits at most for what came of a look. */
 const DOING_MS = HOUR;
-const LOOKS_KEPT = 30, OWED_EVERY_MS = 15_000, AGAIN_MS = 10 * MIN, TRIES = 3;
+/** A look stands on the bot's page this long; the session of one that found nothing goes with its line (the owner's coordinator, 2026-12-24). */
+const LOOKS_KEPT_MS = 30 * DAY, LOOKS_MOST = 300, OWED_EVERY_MS = 15_000, AGAIN_MS = 10 * MIN, TRIES = 3;
 /** The hours looks fall in while too little was written to tell the person's own. */
 const USUAL_HOURS = [8, 22] as const;
 /** How new a bot is that begins as its conversation opens: an old one that was never written to doesn't start talking after an update. */
@@ -92,7 +93,19 @@ export interface OwnWorkDeps {
   lightOf?(model: string): { model: string; effort?: string } | undefined;
   /** The windows of the plan a model runs on; none for one paid by key. */
   planOf?(model: string): Promise<PlanWindowNow[]>;
+  /** Deletes MOSS's own record of a look that found nothing. */
+  clear?(session: string): Promise<void>;
   warn?(line: string): void;
+}
+
+/** Tools that only look something up. The session of a look that used another stays, whatever it found. */
+const LOOKING: ReadonlySet<string> = new Set(["Read", "Grep", "Glob", "WebFetch", "WebSearch", "ToolSearch", "ListAgents", "SearchConversation", "SettingsSearch"]);
+
+/** One look as it is kept here. */
+interface KeptLook extends BotLook {
+  /** Its side thread, and whether that one stays whatever became of the look. */
+  session?: string;
+  stays?: true;
 }
 
 interface Kept {
@@ -101,7 +114,7 @@ interface Kept {
   begun?: true;
   /** It is to begin once a model can be reached; the tries that failed so far. */
   owed?: number;
-  looks: BotLook[];
+  looks: KeptLook[];
 }
 interface State { bots: Record<string, Kept>; /** The plan windows the person was told of, by plan and window, until they are new. */ told: Record<string, number> }
 
@@ -168,7 +181,7 @@ export class OwnWork {
   /** The bot's last looks, the newest first. */
   view(id: string): { looks: BotLook[]; next?: number } {
     const kept = this.#state.bots[id];
-    return { looks: [...(kept?.looks ?? [])].reverse(), ...(kept?.next === undefined || !ownWorkOn(this.#record(id)) ? {} : { next: kept.next }) };
+    return { looks: (kept?.looks ?? []).map(({ session: _s, stays: _t, ...l }) => l).reverse(), ...(kept?.next === undefined || !ownWorkOn(this.#record(id)) ? {} : { next: kept.next }) };
   }
 
   // ---- the beginning ----
@@ -293,11 +306,25 @@ export class OwnWork {
     return this.#of(id).looks.filter((l) => l.said !== undefined && l.at > last).length;
   }
 
+  /** What is older than a month goes: the lines, and with them the sessions of looks that found nothing and did nothing. */
+  async #clearOld(id: string): Promise<void> {
+    const kept = this.#of(id), before = this.#d.clock.now() - LOOKS_KEPT_MS, stay: KeptLook[] = [];
+    const old = kept.looks.filter((l, i) => l.at < before || i < kept.looks.length - LOOKS_MOST);
+    if (old.length === 0) return;
+    for (const l of old) {
+      if (l.outcome !== "nothing" || l.stays === true || l.session === undefined || this.#d.clear === undefined) continue;
+      try { await this.#d.clear(l.session); } catch (err) { stay.push(l); this.#warn(`${id}'s look of ${timeOf(l.at)} wasn't cleared: ${err instanceof Error ? err.message : String(err)}`); }
+    }
+    kept.looks = kept.looks.filter((l) => !old.includes(l) || stay.includes(l));
+    this.#save();
+  }
+
   /** One look, when it may be now. */
   async look(id: string): Promise<void> {
     const main = this.#main(id), kept = this.#of(id);
     delete kept.next;
     if (main === undefined || !ownWorkOn(this.#record(id)) || !this.#d.mayRun()) return;
+    await this.#clearOld(id);
     const { host, clock, bots } = this.#d, now = clock.now();
     const recent = host.history(main, { afterSeq: Math.max(-1, host.length(main) - 2_000) });
     const wrote = recent.findLast(isPerson);
@@ -316,9 +343,8 @@ export class OwnWork {
     let may = false;
     try { may = await this.#d.canReach(id) && !(await this.#planNearlyUsed(id, model)); } finally { if (!may) this.#busy = undefined; }
     if (!may) return;
-    const it: BotLook = { at: now, outcome: "running" };
+    const it: KeptLook = { at: now, outcome: "running" };
     kept.looks.push(it);
-    kept.looks = kept.looks.slice(-LOOKS_KEPT);
     this.#save();
     try {
       const found = await this.#run(id, it, model, recent);
@@ -334,16 +360,21 @@ export class OwnWork {
   }
 
   /** The look itself, on the light model: what it found to do, or nothing. */
-  async #run(id: string, it: BotLook, model: string, recent: readonly SessionRecord[]): Promise<{ text: string; session: string } | undefined> {
+  async #run(id: string, it: KeptLook, model: string, recent: readonly SessionRecord[]): Promise<{ text: string; session: string } | undefined> {
     const { host, clock, bots } = this.#d, light = this.#d.lightOf?.(model);
     let stopped = false, off: (() => void) | undefined, timer: unknown;
     const done = await bots.runSideThread(id, {
       routine: OWN_LOOK, name: "Looks for something to do", text: lookText({ now: clock.now(), recent, looks: this.#of(id).looks.slice(0, -1) }), quiet: true,
       ...(light === undefined ? {} : { model: light.model, ...(light.effort === undefined ? {} : { effort: light.effort }) }),
       onSession: (session) => {
+        it.session = session;
         const stop = (): void => { if (stopped) return; stopped = true; void host.stop(session, "the look reached its limit").catch(() => {}); };
         let calls = 0;
-        off = host.subscribe(session, (r) => { if (r.type === "driver" && r.event.type === "tool_call" && ++calls > LOOK_LIMIT.calls) stop(); });
+        off = host.subscribe(session, (r) => { 
+          if (r.type !== "driver" || r.event.type !== "tool_call") return;
+          if (!LOOKING.has(String(r.event["name"]))) it.stays = true;
+          if (++calls > LOOK_LIMIT.calls) stop();
+        });
         timer = clock.setTimeout(stop, LOOK_LIMIT.ms);
       },
     }).finally(() => { off?.(); if (timer !== undefined) clock.clearTimeout(timer as Parameters<Clock["clearTimeout"]>[0]); });

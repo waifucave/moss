@@ -58,7 +58,7 @@ import { DEFAULT_BOT_ID } from "./default-bot";
 import { registerBotOwnership } from "../runtime-sdk/turn-loop/only-backends";
 import { TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
-import { deleteKeptHere, letGoOfCopies, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
+import { deleteKeptHere, deleteSession, letGoOfCopies, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
 import type { HeldSteps } from "../platform/rename-retry";
 import { clearLeftBehind, finishSessionDeletions } from "../deletion/session-files";
@@ -549,6 +549,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         runSideThread: (id, run) => bots.runSideThread(id, run),
         waitsForPerson: (id) => { const s = bots.mainSession(id), needs = host.get(s)?.needsYou; return host.openQuestions(s).length > 0 || (needs !== undefined && needs.cards + needs.questions > 0); },
       },
+      clear: async (session) => { if (deletion === undefined) throw new ContractError("refused", "this environment isn't ready yet"); await deleteSession(deletion, session); },
       mayRun: () => gate.runsBots() && !gate.paused,
       canReach: async (id) => {
         const { model } = bots.effective(id), offer = o.modelOffer?.(model);

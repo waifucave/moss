@@ -1277,7 +1277,7 @@
       }
     },
     "bot.looks": {
-      "doc": "A bot's last looks for something to do by itself, the newest first, and when it looks next. The environment that runs the bots has them.",
+      "doc": "A bot's looks for something to do by itself over the last 30 days, the newest first, and when it looks next. The environment that runs the bots has them.",
       "owner": "BT",
       "direction": "to-daemon",
       "roles": [
@@ -1306,7 +1306,7 @@
         "type": "object",
         "properties": {
           "looks": {
-            "maxItems": 50,
+            "maxItems": 300,
             "type": "array",
             "items": {
               "type": "object",

@@ -294,8 +294,8 @@ export const BOTS_METHODS = {
     name: "bot.looks", owner: "BT", roles: ["app", "cli", "remote"], userOnly: true, chat: "reads",
     /** `id`: the bot's conversation. */
     params: z.object({ id: SessionId }),
-    result: z.object({ looks: z.array(BotLook).max(50), /** When it looks next. */ next: Timestamp.optional() }),
-    doc: "A bot's last looks for something to do by itself, the newest first, and when it looks next. The environment that runs the bots has them.",
+    result: z.object({ looks: z.array(BotLook).max(300), /** When it looks next. */ next: Timestamp.optional() }),
+    doc: "A bot's looks for something to do by itself over the last 30 days, the newest first, and when it looks next. The environment that runs the bots has them.",
   }),
   botInstructionsGet: defineMethod({
     /** The person's own client only (`userOnly`): what they edit in MOSS's window, so an edit never writes over text they
