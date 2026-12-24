@@ -176,6 +176,28 @@ export async function lookAt(named: readonly Named[], o: LookOptions, signal?: A
   return all.filter((x) => !all.some((f) => f !== x && f.kind === "folder" && (f.ticked || !x.ticked) && under(x.path, f.path, o.os)));
 }
 
+/** From this size on, a thing of the agent's scratch folder that nobody named is shown before a move, not taken in silence. */
+export const LARGE_BYTES = 25 * 1024 * 1024;
+
+/** The large things among `files` (what lies in the scratch folders `tops`) that no name reaches, as high up as they are whole: a folder with a
+ *  named file in it is looked into. The largest first, none ticked. */
+export function largeUnnamed(files: readonly { path: string; size: number }[], tops: readonly string[], named: readonly string[]): MoveItem[] {
+  const holds = (dir: string, path: string) => path === dir || path.startsWith(dir + sep);
+  const out: MoveItem[] = [];
+  const look = (dir: string, inside: readonly { path: string; size: number }[]): void => {
+    const by = new Map<string, { path: string; size: number }[]>();
+    for (const f of inside) { const child = join(dir, f.path.slice(dir.length + 1).split(sep)[0]!); const had = by.get(child); if (had === undefined) by.set(child, [f]); else had.push(f); }
+    for (const [path, its] of by) {
+      const size = its.reduce((n, f) => n + f.size, 0);
+      if (size < LARGE_BYTES || named.some((n) => holds(n, path))) continue;
+      if (named.some((n) => holds(path, n))) { look(path, its); continue; }
+      out.push({ path, name: basename(path), kind: its.length === 1 && its[0]!.path === path ? "file" : "folder", size, by: "read", where: "", ticked: false });
+    }
+  };
+  for (const top of tops) look(top, files.filter((f) => holds(top, f.path)));
+  return out.sort((a, b) => b.size - a.size).slice(0, 100);
+}
+
 const whereOf = (path: string, home: string): string => { const dir = relative(home, join(path, "..")); return (dir.startsWith("..") || isAbsolute(dir) ? join(path, "..") : dir).split(sep).join("/").slice(-500); };
 
 /** What of a folder goes along, in bytes; undefined for one with more files than are looked at. */

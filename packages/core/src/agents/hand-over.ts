@@ -23,8 +23,9 @@ export const Meta = z.object({
 });
 export const Handed = z.object({ from: z.string().min(1).max(200), view: SessionView, meta: Meta, record: HandedRecord });
 export type Handed = z.infer<typeof Handed>;
-/** `later`: said with the person's next message, not in a turn of its own (a chat's agent has nothing to look at first). */
-export const Heard = z.object({ label: utf16(200, 1), text: utf16(60_000, 1), later: z.literal(true).optional() });
+/** `later`: said with the next message, not in a turn of its own (a chat's agent has nothing to look at first). `rests`: it had ended, and
+ *  stays so until that message. */
+export const Heard = z.object({ label: utf16(200, 1), text: utf16(60_000, 1), later: z.literal(true).optional(), rests: z.literal(true).optional() });
 
 /** What a start on another computer names (`AgentRequest`'s, for the person's own coding session). `start`: this start's own id; asked
  *  again under it (the answer was lost), it is the same session. */
@@ -129,7 +130,7 @@ export class HandOver {
     const words = this.o.host.handed(id)?.heard;
     if (words === undefined || !this.o.host.keptHere(id)) return;
     try {
-      if (words.later === true) { this.o.manager.firstWords(id, words.text); this.o.manager.reopen(id); }
+      if (words.later === true) { this.o.manager.firstWords(id, words.text); if (words.rests !== true) this.o.manager.reopen(id); }
       else await this.o.host.deliver(id, { from: "notice", label: words.label, text: words.text });
       this.o.host.heard(id);
     } catch (err) {

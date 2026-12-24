@@ -69,6 +69,8 @@ export interface FakeAcpConfig {
   /** A third selectable config option the agent reports (not MOSS's: no category), the first value current; a set is
    *  reported as `{type:"config", option:<its id>, value}`. */
   extraOption?: { id: string; name: string; values: string[] };
+  /** Its sessions' ids are no other agent's, as a real one's are (two agents in one folder, whose memories lie side by side). */
+  ownIds?: true;
   /** A `mode` config option with these values (Cursor's `agent`, `plan`, `ask`), the first one current. */
   modes?: string[];
   /** ACP's session modes (`modes` at `session/new`, `session/set_mode`, `current_mode_update`), the first current. */
@@ -243,7 +245,7 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
     }
     case "session/new": {
       if (cfg.signedIn === false) throw new RpcError(q.auth.requiredError.code ?? -32603, "Authentication required. Run 'cursor-agent login' first.");
-      sessionId = `fake-session-${++sessionSeq}`;
+      sessionId = `fake-session-${cfg.ownIds === true ? `${process.pid}-` : ""}${++sessionSeq}`;
       report({ type: "session", how: "new", sessionId, meta: params["_meta"] ?? null, servers: names(params["mcpServers"]), cwd: params["cwd"] ?? null, ...(params["additionalDirectories"] === undefined ? {} : { folders: params["additionalDirectories"] }) });
       startMcpServers(params["mcpServers"]);
       if (cfg.commands !== undefined) setTimeout(() => peer.notify("session/update", { sessionId, update: { sessionUpdate: "available_commands_update", availableCommands: cfg.commands } }), 0);

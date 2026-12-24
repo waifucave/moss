@@ -2100,6 +2100,24 @@ test("a session of a project can be taken out of it from the bar", async () => {
   expect(document.body.textContent).toContain("Laptop can't be reached now.");
 });
 
+test("a project's menu moves it to an environment that can be reached, from the one it runs on alone", async () => {
+  const at = (name: string, more: object = {}) => ({ name, device: name.toLowerCase(), state: "online", level: "automatic", link: "up", ...more });
+  const all = [at("Studio", { link: "self" }), at("Laptop"), at("Attic", { state: "offline" }), at("Phone", { kind: "phone" })];
+  const { core, api } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE })], undefined, {}, {
+    "projects.list": () => ({ projects: [projectView()] }), "session.move": () => ({ ok: true }), "session.moveStatus": () => ({ state: "packing", computer: "Laptop", asking: false }),
+  });
+  Object.assign(api, { computers: { list: async () => all, watch: () => () => undefined } });
+  fireEvent.click(screen.getByRole("button", { name: "More for Storefront" }));
+  await act(() => settle(20));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Move to" }));
+  expect(screen.queryByRole("menuitem", { name: "Attic" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Phone" })).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Laptop" }));
+  await act(() => settle(20));
+  expect(core.calls.filter((c) => c.method === "session.move").map((c) => c.params)).toEqual([{ id: "store", computer: "Laptop", ask: false }]);
+  expect(screen.getByRole("dialog", { name: "Move Storefront to Laptop" })).toBeDefined();
+});
+
 test("finishing a project asks first, once, and keeps every session", async () => {
   const { core } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE })], undefined, {}, {
     "agent.finishProject": () => ({ ok: true }), "projects.list": () => ({ projects: [projectView()] }),

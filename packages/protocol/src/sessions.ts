@@ -178,8 +178,9 @@ export const MoveThing = z.object({
   /** Its path on the environment it lies on: what `session.moveGo` names it by. */
   id: utf16(4_096, 1), name: utf16(255, 1), kind: z.enum(["file", "folder"]), size: z.number().int().nonnegative(),
   /** Who named it: its agent, the person who attached it, or the record (a file it wrote or read; `guess`: a path only written in
-   *  a message or a command); `ignored`: git leaves it out of the folder's changes. */
-  by: z.enum(["agent", "attached", "wrote", "read", "guess", "ignored"]),
+   *  a message or a command); `ignored`: git leaves it out of the folder's changes;
+   *  `scratch`: a large thing in its agent's scratch folder that nobody named (smaller ones go along without a line). */
+  by: z.enum(["agent", "attached", "wrote", "read", "guess", "ignored", "scratch"]),
   why: utf16(200).optional(),
   /** The folder it lies in, as a person says it (`Downloads/chair`). */
   where: utf16(500).optional(),
@@ -198,6 +199,16 @@ export const MoveState = z.discriminatedUnion("state", [
     /** Bytes: the folder's, and the room there is there. */
     size: z.number().int().nonnegative(), free: z.number().int().nonnegative(),
     things: z.array(MoveThing).max(1_000),
+    /** A project, which goes whole: how many sessions go with the main one, those that stay (`elsewhere`: they run on another environment;
+     *  `program`: that agent, `agent`, keeps its memory in its own program; `folder`: theirs isn't there any more), and its further folders, which stay. */
+    project: z.object({
+      sessions: z.number().int().nonnegative(),
+      stays: z.array(z.object({ session: SessionId, title: utf16(400).optional(), environment: ComputerName, why: z.enum(["elsewhere", "program", "folder"]), agent: utf16(200).optional() })).max(1_000),
+      folders: z.array(TreePath).max(20),
+      /** Some of its sessions are there already, in a copy of these folders (by name) that this one may have changed since: what goes now comes
+       *  into a copy of its own. */
+      apart: z.array(utf16(255, 1)).max(20).optional(),
+    }).optional(),
   }),
   z.object({ state: z.literal("moving"), computer: ComputerName, step: z.enum(["reading", "copying", "placing"]), percent: z.number().int().min(0).max(100).optional() }),
   /** Everything went there, and then it couldn't be reached: whether it has the session is known when it is back. Until then the

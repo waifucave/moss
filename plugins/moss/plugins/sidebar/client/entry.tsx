@@ -330,10 +330,10 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(level !== undefined ? { level: (s.chat !== undefined ? CHAT_LEVEL_WORDS : LEVEL_WORDS)[level]?.short ?? level } : {}), ...(s.computer === here && s.root !== undefined ? { here: true } : {}),
       ...(s.chat !== undefined ? { chat: true as const, ...(here !== undefined && s.computer !== here ? { elsewhere: s.computer } : {}) } : {}),
       ...(s.pinned ? { pinned: true } : {}), ...(s.label !== undefined ? { label: s.label } : {}), ...(s.archived ? { archived: true, ...(s.archivedWhy ? { why: s.archivedWhy } : {}) } : {}), ...(s.unread ? { unread: true } : {}),
-      // What the engine never moves has no such row (a bot's task, a project's session, one that works on another environment); the rest it says itself.
-      ...(s.kind === "coding" && s.bot === undefined && s.project === undefined && s.sideOf === undefined && !s.archived && s.computer === here && reachable.length > 0 ? { moveTo: reachable } : {}),
+      // What the engine never moves has no such row (a bot's task, a project's session without its project, one that works on another environment); the rest it says itself.
+      ...(s.kind === "coding" && s.bot === undefined && (s.project === undefined || s.project.id === s.id) && s.sideOf === undefined && !s.archived && s.computer === here && reachable.length > 0 ? { moveTo: reachable } : {}),
       // A chat another environment runs is brought here.
-      ...(s.chat !== undefined && s.sideOf === undefined && !s.archived && here !== undefined && s.computer !== here && s.computer !== undefined && !offlineComputers.has(s.computer) ? { moveTo: [here] } : {}),
+      ...(s.chat !== undefined && s.project === undefined && s.sideOf === undefined && !s.archived && here !== undefined && s.computer !== here && s.computer !== undefined && !offlineComputers.has(s.computer) ? { moveTo: [here] } : {}),
       ...(s.kind === "coding" && s.bot === undefined && s.parent === undefined && s.project === undefined ? { joins: true as const } : {}),
       ...(s.kind === "coding" && !s.archived && s.backend !== undefined && branching.has(s.backend) ? { branches: true as const } : {}),
       ...(s.kind === "coding" ? { exports: true as const, ...(s.archived ? {} : { awake: s.awake === true }) } : {}),
@@ -395,6 +395,8 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     const row = rowOf({ ...base, id, title: about?.name ?? base.project!.name, ...(needs.cards + needs.questions > 0 ? { needsYou: needs } : { needsYou: undefined }) } as SessionView);
     if (row.mood === "idle" && members.some((s) => s.status === "prompting" || s.status === "starting")) row.mood = "working";
     delete row.backend;
+    // (Its main conversation not listed here: nothing here can move it.)
+    if (lead === undefined) delete row.moveTo;
     const pinned = about?.pinned ?? lead?.pinned === true;
     place({ ...row, mark: about ?? {}, of: members.map((s) => s.id), ...(chat !== undefined ? { asksIn: chat.id } : {}), ...(pinned ? { pinned: true } : {}) }, pinned);
   }
@@ -456,7 +458,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     onCopy: (text: string) => void globalThis.navigator?.clipboard?.writeText(text).catch(() => undefined),
     ...(core ? { onOrganize: (id: string, edit: object) => ask("session.organize", { id, edit }), onDelete: (id: string) => ask("session.delete", { id }), onFolder: (id: string, program?: string) => ask("session.folderOpen", { id, ...(program === undefined ? {} : { program }) }),
       programs: () => (core.call as (m: string, p: unknown) => Promise<{ programs: { id: string; name: string }[] }>)("session.programs", {}).then((r) => r.programs) } : {}),
-    ...(core ? { onMove: (id: string, title: string, to: string) => move.open(id, title, to, sessions.some((s) => s.id === id && s.chat !== undefined)), onExport: (id: string) => ask("session.export", { id }), onAwake: (id: string, on: boolean) => ask("session.keepAwake", { id, on }) } : {}),
+    ...(core ? { onMove: (id: string, title: string, to: string) => { const s = sessions.find((x) => x.id === id); move.open(id, title, to, s?.project !== undefined ? "project" : s?.chat !== undefined); }, onExport: (id: string) => ask("session.export", { id }), onAwake: (id: string, on: boolean) => ask("session.keepAwake", { id, on }) } : {}),
     ...(core && (known ?? []).length > 0 ? {
       projects: (known ?? []).filter((p) => p.finishedAt === undefined).map((p) => ({ id: p.id, name: p.name })),
       onProject: (session: string, project: string) => {

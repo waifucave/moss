@@ -5,6 +5,7 @@ export const S = {
   untitled: "Untitled session",
   // A project's line over its sessions.
   editProject: "Edit project",
+  moveProject: "Move to",
   finishProject: "Finish project",
   finishProjectWhat: "The main agent stops. Every session stays and goes on by itself.",
   projectNotDone: "That didn't work. Try again.",

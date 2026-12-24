@@ -308,6 +308,26 @@ describe("user and bot messages", () => {
     expect(code.container.querySelector(".cl-conv-code__lang bdi")).not.toBeNull();
   });
 
+  test("in a coding session a link to a file and code that is one whole path open it, as they are written; an address never does, nor a command or a pattern", () => {
+    const onOpenLink = mock((_url: string) => undefined), onOpenFile = mock((_path: string) => undefined);
+    const text = "[shell](/Users/me/shop/src/shell.ts:12) [notes](docs/my%20notes.md) [plan](<docs/the plan.md>) [disk](file:///Users/me/a.txt) [win](C:/shop/a.txt) [line](shell.ts:12) "
+      + "[bad](javascript:alert(1)) [proto](//evil.example/x) [web](https://moss.dev/a) `/Users/me/shop/out` `~/shop/a b.txt` `/api/users` `~/bin/run --all` `/Users/me/*.ts` `npm test`\n\n```\n/Users/me/shop/out\n```";
+    const { container } = renderView({ items: [bot(at(0, 1, 0), text)], onOpenLink, onOpenFile });
+    const files = [...container.querySelectorAll<HTMLElement>("[data-file]")];
+    for (const f of files) fireEvent.click(f);
+    expect(onOpenFile.mock.calls.map((c) => c[0])).toEqual(["/Users/me/shop/src/shell.ts:12", "docs/my%20notes.md", "docs/the%20plan.md", "file:///Users/me/a.txt", "C:/shop/a.txt", "shell.ts:12", "/Users/me/shop/out", "~/shop/a b.txt"]);
+    expect(files.map((f) => f.title)).toEqual(onOpenFile.mock.calls.map((c) => c[0]));
+    fireEvent.keyDown(files[0]!, { key: "Enter" });
+    expect(onOpenFile).toHaveBeenLastCalledWith("/Users/me/shop/src/shell.ts:12");
+    for (const name of ["bad", "proto"]) expect(linkNamed(container, name).hasAttribute("data-blocked")).toBe(true);
+    expect(onOpenLink).not.toHaveBeenCalled();
+    fireEvent.click(linkNamed(container, "web"));
+    expect(onOpenLink).toHaveBeenCalledWith("https://moss.dev/a");
+    // Where nothing opens files (a bot's conversation), they are plain text.
+    const plain = renderView({ items: [bot(at(0, 2, 0), "[there](/Users/me/a.ts) `/Users/me/shop/out`")] });
+    expect([plain.container.querySelector("[data-file]"), linkNamed(plain.container, "there").hasAttribute("data-blocked")]).toEqual([null, true]);
+  });
+
   test("one link rule: only absolute http, https and mailto reach the host; footnotes stay inside", () => {
     const onOpenLink = mock((_url: string) => undefined);
     const { container } = renderView({

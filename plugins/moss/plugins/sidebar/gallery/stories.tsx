@@ -74,18 +74,23 @@ const LABELLED = [
 const MOVE_THINGS = [
   { id: "a", name: "garden-photos", kind: "folder" as const, size: 412_000_000, by: "agent" as const, why: "The pictures the page shows", where: "Pictures/garden-photos", ticked: true },
   { id: "b", name: "planting.csv", kind: "file" as const, size: 48_200, by: "attached" as const, where: "Downloads/planting.csv", ticked: true },
+  { id: "s", name: "season-tour.mov", kind: "file" as const, size: 1_860_000_000, by: "scratch" as const, ticked: false },
   { id: "c", name: "notes.md", kind: "file" as const, size: 3_100, by: "read" as const, where: "Documents/notes.md", ticked: false },
   { id: "d", name: "node_modules", kind: "folder" as const, size: 310_000_000, by: "ignored" as const, ticked: false },
 ];
 const MOVE_STANDS: [string, string, MoveStand | null][] = [
   ["start", "Before anything is asked", null],
   ["ready", "The list to choose from", { state: "ready", computer: "Studio", agent: "answered", note: "The page reads its pictures from that folder.", place: "home/Studio/projects/garden", worktree: true, size: 1_240_000_000, free: 382_000_000_000, things: MOVE_THINGS }],
-  ["chat", "A session with no folder", { state: "ready", computer: "Studio", agent: "unasked", size: 2_400_000, free: 382_000_000_000, things: MOVE_THINGS.slice(1, 3) }],
+  ["chat", "A session with no folder", { state: "ready", computer: "Studio", agent: "unasked", size: 2_400_000, free: 382_000_000_000, things: MOVE_THINGS.filter((t) => t.id === "b" || t.id === "c") }],
   ["whole-chat", "A chat, with folders added to it", { state: "ready", computer: "Studio", agent: "unasked", place: "home/Studio/chats/1", worktree: false, size: 2_400_000, free: 382_000_000_000, things: [] }],
+  ["project", "A project, with two of its sessions staying", { state: "ready", computer: "Studio", agent: "unasked", place: "home/Studio/MOSS/garden", worktree: false, size: 1_240_000_000, free: 382_000_000_000, things: MOVE_THINGS.slice(1, 4),
+    project: { sessions: 3, stays: [{ session: "s1", title: "Check the planting dates", environment: "Laptop", why: "program", agent: "Codex" }, { session: "s2", title: "Photos for the front page", environment: "Workshop", why: "elsewhere" }], folders: ["home/Laptop/Pictures/garden"] } }],
+  ["project-apart", "The rest of a project, into a folder of its own", { state: "ready", computer: "Studio", agent: "unasked", place: "home/Studio/MOSS/garden-2", worktree: false, size: 1_240_000_000, free: 382_000_000_000, things: [], project: { sessions: 1, stays: [], folders: [], apart: ["garden"] } }],
+  ["project-half", "A project that broke off halfway", { state: "failed", computer: "Studio", why: "Studio can't be reached now. 2 of its sessions are on Studio now, the rest is still on Laptop. Move it again to take the rest." }],
   ["moving", "On its way", { state: "moving", computer: "Studio", step: "copying", percent: 62 }],
   ["waiting", "The other environment can't be reached", { state: "waiting", computer: "Studio" }],
   ["done", "It is there", { state: "done", computer: "Studio", root: "home/Studio/projects/garden" }],
-  ["failed", "It wasn't moved", { state: "failed", computer: "Studio", why: "Files in its folder changed while they were copied. The session wasn't moved; it goes on on Laptop." }],
+  ["failed", "It wasn't moved", { state: "failed", computer: "Studio", why: "Files in its folder changed while they were copied. The session wasn't moved; it is still on Laptop." }],
 ];
 
 export const stories: Story[] = [
@@ -93,8 +98,8 @@ export const stories: Story[] = [
     id: `sidebar/move-${id}`,
     title: `Moving a session: ${title}`,
     width: 720,
-    height: 480,
-    render: () => <div className="story-move"><MovePage title="Garden calendar" to="Studio" stand={stand} {...(id === "whole-chat" ? { chat: { stays: ["home/Laptop/Recipes", "home/Laptop/Documents/Letters"] } } : {})} onPrepare={noop} onGo={noop} onStop={noop} onCopy={noop} onOpen={noop} onClose={noop} /></div>,
+    height: id === "project" ? 640 : id === "ready" ? 560 : 480,
+    render: () => <div className="story-move"><MovePage title="Garden calendar" to="Studio" stand={stand} {...(id.startsWith("project") ? { project: true } : {})} {...(id === "whole-chat" ? { chat: { stays: ["home/Laptop/Recipes", "home/Laptop/Documents/Letters"] } } : {})} onPrepare={noop} onGo={noop} onStop={noop} onCopy={noop} onOpen={noop} onClose={noop} /></div>,
   })),
   {
     id: "sidebar/move-here",
