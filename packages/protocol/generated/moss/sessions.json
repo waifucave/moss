@@ -184,6 +184,23 @@
                 "off": {
                   "type": "boolean",
                   "const": true
+                },
+                "kept": {
+                  "type": "object",
+                  "properties": {
+                    "file": {
+                      "type": "string",
+                      "pattern": "^file_[0-9a-f]{32}$"
+                    },
+                    "attached": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "file"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -480,6 +497,210 @@
         },
         "required": [
           "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "library.files": {
+      "doc": "Whether files of a conversation can be opened now, by the id their entries carry: asked when their cards are shown. The bytes are read with `session.replyFile`.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "capability": "conversation.*",
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ids": {
+            "minItems": 1,
+            "maxItems": 40,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^file_[0-9a-f]{32}$"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "files": {
+            "maxItems": 40,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^file_[0-9a-f]{32}$"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "ready",
+                    "away",
+                    "deleted",
+                    "none"
+                  ]
+                },
+                "on": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "state"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "library.space": {
+      "doc": "How much space the library's kept files take, and what is still being copied to the main environment.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "bytes": {
+            "type": "number",
+            "minimum": 0
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "away": {
+            "type": "boolean",
+            "const": true
+          },
+          "waiting": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "computer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "files": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "bytes": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "computer",
+                "files",
+                "bytes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "noRoom": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "on",
+          "bytes",
+          "files",
+          "waiting"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "library.remove": {
+      "doc": "Deletes files the library keeps, on every environment: a message that carried one says it was deleted. The original, where it still lies, isn't touched.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "files": {
+            "minItems": 1,
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^file_[0-9a-f]{32}$"
+            }
+          }
+        },
+        "required": [
+          "files"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
         ],
         "additionalProperties": false
       }
@@ -849,9 +1070,13 @@
                 ]
               },
               "lan": {
-                "type": [
-                  "boolean",
-                  "null"
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               }
             }
@@ -5954,6 +6179,10 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 4096
+                    },
+                    "file": {
+                      "type": "string",
+                      "pattern": "^file_[0-9a-f]{32}$"
                     }
                   },
                   "required": [
@@ -5978,6 +6207,10 @@
                       "minLength": 1,
                       "maxLength": 4096,
                       "pattern": "^(home|bots|disk)(\\/|$)"
+                    },
+                    "file": {
+                      "type": "string",
+                      "pattern": "^file_[0-9a-f]{32}$"
                     }
                   },
                   "required": [
@@ -12990,6 +13223,10 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 87384
+                },
+                "file": {
+                  "type": "string",
+                  "pattern": "^file_[0-9a-f]{32}$"
                 }
               },
               "required": [

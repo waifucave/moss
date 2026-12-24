@@ -1,0 +1,292 @@
+// The library's kept files over the person's environments: they live on the main one, and any may be asked for by its id.
+//
+// * One rule moves them: an environment that isn't the main one offers what it holds to the main one, which fetches what it lacks and checks
+//   it; only then does the first let go. So a file sent while the main one was off gets there when it is back, and when another environment
+//   becomes the main one, everything follows. Two that both take themselves for the main one keep what they have until they agree.
+// * A file is looked for here, then on the main environment, then on the others that can be reached. Which one that is, nobody needs to know.
+// * A deletion travels the same way and always wins.
+// * An environment whose MOSS doesn't know this is passed over: its files are shown from their path, as before.
+import { open } from "node:fs/promises";
+import { z } from "zod";
+import { KeptFileId, LIBRARY_LINK, type LibraryLinkCall } from "@waifucave/moss-protocol";
+import { ContractError } from "../../contracts/common";
+import { Kept, KeptStore, type NotKept, type Taking } from "./store";
+
+export { KEPT_FILE_MAX, KEPT_LEAVES_FREE, type Kept } from "./store";
+
+const PIECE = 3 * 1024 * 1024;
+const AT_ONCE = 200;
+const Ids = z.object({ ids: z.array(KeptFileId).max(AT_ONCE) });
+const Offer = z.object({ files: z.array(Kept).max(AT_ONCE), gone: z.array(z.object({ id: KeptFileId, at: z.number() })).max(2_000) });
+const Offered = z.object({ main: z.boolean(), kept: z.array(z.string()).default([]), gone: z.array(z.string()).default([]), full: z.array(z.string()).default([]) });
+const Look = z.object({ files: z.array(Kept).max(AT_ONCE), gone: z.array(z.string()).max(AT_ONCE) });
+const Read = z.object({ id: KeptFileId, offset: z.number().int().nonnegative(), max: z.number().int().min(1).max(PIECE), session: z.string().max(256).optional() });
+const Piece = z.object({ bytes: z.instanceof(Uint8Array) });
+const Page = z.object({ after: z.string().max(100).optional() });
+const Listed = z.object({ files: z.array(Kept).max(AT_ONCE), more: z.boolean(), bytes: z.number(), count: z.number() });
+const Waiting = z.object({ files: z.number().int().nonnegative(), bytes: z.number().nonnegative() });
+
+/** Where a file is: here; on another environment; deleted by the person; on one that can't be reached; or nowhere that is known. */
+export type Where = { here: string; file: Kept } | { on: string; file: Kept } | { gone: true } | { away: string } | { none: true };
+
+export interface KeptFilesDeps {
+  home: string;
+  self(): string;
+  now(): number;
+  /** The main environment's name; undefined while none is known. */
+  main(): string | undefined;
+  /** The person's other environments, and whether one can be reached now. */
+  others(): string[];
+  up(computer: string): boolean;
+  ask(computer: string, call: LibraryLinkCall, params: Record<string, unknown>): Promise<unknown>;
+  free?(): Promise<number>;
+  log?(line: string): void;
+  /** Tests shorten the waits. */
+  waits?: { soonMs?: number; laterMs?: number; lookMs?: number };
+}
+
+const same = (a: string | undefined, b: string | undefined): boolean => a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase();
+
+export class KeptFiles {
+  readonly #store: KeptStore;
+  readonly #listeners = new Set<() => void>();
+  readonly #seen = new Map<string, { on: string; file: Kept; at: number }>();
+  /** What is being fetched, by environment: one file at a time from each. */
+  readonly #fetching = new Map<string, Map<string, Kept>>();
+  /** What the main environment had no room for. */
+  #full = 0;
+  #handing: Promise<void> | undefined;
+  #again = false;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #closed = false;
+
+  constructor(private readonly o: KeptFilesDeps) {
+    this.#store = new KeptStore({ home: o.home, self: o.self, now: o.now, ...(o.free === undefined ? {} : { free: o.free }), ...(o.log === undefined ? {} : { log: o.log }), changed: (more) => { for (const f of this.#listeners) f(); if (more) this.handOn(); } });
+    void this.#store.ready.then(() => this.handOn());
+  }
+
+  isMain(): boolean { return same(this.o.main(), this.o.self()); }
+  watch(fn: () => void): () => void { this.#listeners.add(fn); return () => { this.#listeners.delete(fn); }; }
+
+  /** Keeps a file as it is now; the message goes out with its id, wherever the main environment is. */
+  take(t: Taking, waitMs?: number): Promise<{ id: string } | { why: NotKept }> { return this.#store.take(t, waitMs); }
+
+  async where(id: string, source?: string): Promise<Where> {
+    const mine = await this.#store.find(id);
+    if (mine !== undefined) return { here: this.#store.pathOf(mine), file: mine };
+    if (this.#store.isGone(id)) return { gone: true };
+    const seen = this.#seen.get(id);
+    if (seen !== undefined && this.o.now() - seen.at < 30_000 && this.o.up(seen.on)) return { on: seen.on, file: seen.file };
+    const main = this.o.main(), others = this.o.others().filter((c) => !same(c, this.o.self()));
+    const first = others.filter((c) => same(c, main)), rest = others.filter((c) => !same(c, main));
+    for (const some of [first, rest]) {
+      const said = await Promise.all(some.filter((c) => this.o.up(c)).map(async (on) => ({ on, look: await this.#look(on, id) })));
+      if (said.some((s) => s.look?.gone.includes(id))) return { gone: true };
+      const at = said.find((s) => s.look?.files.some((f) => f.id === id));
+      if (at !== undefined) { const file = at.look!.files.find((f) => f.id === id)!; this.#seen.set(id, { on: at.on, file, at: this.o.now() }); return { on: at.on, file }; }
+    }
+    // The one that has it is one that can't be asked: the main one, else the one it was sent from.
+    const away = first.find((c) => !this.o.up(c)) ?? rest.find((c) => same(c, source) && !this.o.up(c)) ?? rest.find((c) => !this.o.up(c));
+    return away === undefined ? { none: true } : { away };
+  }
+
+  async #look(computer: string, id: string): Promise<z.infer<typeof Look> | undefined> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), this.o.waits?.lookMs ?? 8_000); });
+    const asked = this.o.ask(computer, "look", { ids: [id] }).then((r) => Look.parse(r)).catch(() => undefined);
+    return Promise.race([asked, late]).finally(() => clearTimeout(timer));
+  }
+
+  /** A piece of a file that was found. `session`: the one it is fetched for. */
+  async piece(w: Extract<Where, { file: Kept }>, offset: number, max: number, session?: string, again = true): Promise<Uint8Array> {
+    if ("here" in w && this.#store.get(w.file.id) !== undefined) return this.#store.read(w.file, offset, max);
+    if ("here" in w) return this.#moved(w.file, offset, max, session);
+    try { return Piece.parse(await this.o.ask(w.on, "read", { id: w.file.id, offset, max: Math.min(max, PIECE), ...(session === undefined ? {} : { session }) })).bytes; }
+    catch (err) {
+      this.#seen.delete(w.file.id);
+      if (again && err instanceof ContractError && err.code === "not_found") return this.#moved(w.file, offset, max, session);
+      if (offline(err)) throw new ContractError("computer_offline", `${w.file.name} is on ${w.on}, which can't be reached now. Try again when it is back.`);
+      throw err;
+    }
+  }
+
+  /** It was handed on while it was read: the rest comes from where it is now. */
+  async #moved(f: Kept, offset: number, max: number, session?: string): Promise<Uint8Array> {
+    const now = await this.where(f.id, f.from);
+    if ("file" in now) return this.piece(now, offset, max, session, false);
+    throw new ContractError("gone" in now ? "not_found" : "computer_offline", "gone" in now ? `${f.name} was deleted from the library.` : `${f.name} can't be reached now. Try again in a moment.`);
+  }
+
+  /** The person deletes files: on the main environment, and what waits here for it. */
+  async remove(ids: readonly string[]): Promise<void> {
+    await this.#store.ready;
+    const main = this.o.main();
+    if (main !== undefined && !this.isMain()) await this.#ask(main, "remove", { ids });
+    await this.#store.remove(ids);
+    for (const id of ids) this.#seen.delete(id);
+  }
+
+  /** What the library holds: the main environment's word, with what still waits here. */
+  async list(): Promise<{ files: Kept[]; bytes: number; on: string; away?: true }> {
+    await this.#store.ready;
+    const mine = this.#store.list(), main = this.o.main() ?? this.o.self();
+    if (same(main, this.o.self())) return { files: mine, bytes: this.#store.bytes(), on: main };
+    const files = new Map(mine.map((f) => [f.id, f]));
+    try {
+      let after: string | undefined, bytes = 0;
+      for (;;) {
+        const got = Listed.parse(await this.#ask(main, "list", after === undefined ? {} : { after }));
+        for (const f of got.files) files.set(f.id, f);
+        bytes = got.bytes;
+        after = got.files.at(-1)?.id;
+        if (!got.more || after === undefined) return { files: [...files.values()], bytes, on: main };
+      }
+    } catch { return { files: [...files.values()], bytes: this.#store.bytes(), on: main, away: true }; }
+  }
+
+  /** The files that lie only on an environment that isn't the main one, by environment: those that can be asked. */
+  async waiting(): Promise<{ computer: string; files: number; bytes: number }[]> {
+    const main = this.o.main();
+    const asked = await Promise.all([this.o.self(), ...this.o.others()].filter((c) => !same(c, main)).map(async (computer) => {
+      if (same(computer, this.o.self())) return { computer, ...this.#waitingHere() };
+      if (!this.o.up(computer)) return undefined;
+      return this.o.ask(computer, "waiting", {}).then((r) => ({ computer, ...Waiting.parse(r) })).catch(() => undefined);
+    }));
+    return asked.filter((w) => w !== undefined).filter((w) => w.files > 0);
+  }
+  #waitingHere(): z.infer<typeof Waiting> { return this.isMain() ? { files: 0, bytes: 0 } : { files: this.#store.list().length + this.#store.copying(), bytes: this.#store.bytes() }; }
+  /** The main environment has no room for this many of the files that wait here. */
+  get noRoom(): number { return this.#full; }
+
+  /** Another of the person's environments asks (`link.library`). */
+  async answer(from: string, call: LibraryLinkCall, params: unknown): Promise<unknown> {
+    await this.#store.ready;
+    switch (call) {
+      case "offer": return this.#offered(from, Offer.parse(params));
+      case "look": {
+        const { ids } = Ids.parse(params), files: Kept[] = [];
+        for (const id of ids) { const k = await this.#store.find(id); if (k !== undefined) files.push(k); }
+        return { files, gone: ids.filter((id) => this.#store.isGone(id)) } satisfies z.infer<typeof Look>;
+      }
+      case "read": {
+        const q = Read.parse(params), k = this.#store.get(q.id);
+        if (k === undefined) throw new ContractError("not_found", "That file isn't kept here.");
+        return { bytes: new Uint8Array(await this.#store.read(k, q.offset, q.max)) };
+      }
+      case "list": {
+        const { after } = Page.parse(params), all = this.#store.list(), at = after === undefined ? 0 : all.findIndex((f) => f.id === after) + 1;
+        return { files: all.slice(at, at + AT_ONCE), more: all.length > at + AT_ONCE, bytes: this.#store.bytes(), count: all.length } satisfies z.infer<typeof Listed>;
+      }
+      case "remove": await this.#store.remove(Ids.parse(params).ids); return { ok: true };
+      case "waiting": return this.#waitingHere();
+      case "again": this.handOn(); return { ok: true };
+    }
+  }
+
+  /** Offers what lies here to the main environment, when this isn't it: now, and again after what comes meanwhile. */
+  handOn(): void {
+    if (this.#closed) return;
+    if (this.#handing !== undefined) { this.#again = true; return; }
+    if (this.#timer !== undefined) { clearTimeout(this.#timer); this.#timer = undefined; }
+    this.#handing = this.#hand().catch((err: unknown) => { this.o.log?.(`library files: not handed on: ${err instanceof Error ? err.message : String(err)}`); return this.o.waits?.laterMs ?? 60_000; }).then((wait) => {
+      this.#handing = undefined;
+      if (this.#again) { this.#again = false; this.handOn(); return; }
+      if (wait === undefined || this.#closed) return;
+      this.#timer = setTimeout(() => { this.#timer = undefined; this.handOn(); }, wait);
+      (this.#timer as { unref?(): void }).unref?.();
+    });
+  }
+
+  /** How long until the next offer; undefined: nothing waits, or whatever it waits for is told (a link, another main environment). */
+  async #hand(): Promise<number | undefined> {
+    await this.#store.ready;
+    const main = this.o.main();
+    if (main === undefined || this.isMain() || !this.o.up(main)) return undefined;
+    let coming = false;
+    this.#full = 0;
+    const all = this.#store.list(), gone = this.#store.gone();
+    if (all.length === 0 && gone.length === 0) return undefined;
+    for (let i = 0; i === 0 || i < all.length; i += AT_ONCE) {
+      const files = all.slice(i, i + AT_ONCE), told = i === 0 ? gone.slice(0, 2_000) : [];
+      let raw: unknown;
+      try { raw = await this.o.ask(main, "offer", { files, gone: told }); }
+      catch (err) { if (older(err)) return undefined; throw err; }
+      const r = Offered.parse(raw);
+      if (!r.main) return this.o.waits?.laterMs ?? 60_000;
+      const has = files.filter((f) => r.kept.includes(f.id)).map((f) => f.id);
+      await this.#store.handedOn([...has, ...told.map((g) => g.id), ...files.filter((f) => r.gone.includes(f.id)).map((f) => f.id)]);
+      this.#full += r.full.length;
+      if (files.length > has.length + r.gone.length + r.full.length) coming = true;
+    }
+    // What the main one fetches now it says (`again`); the time is for a word that got lost.
+    return coming ? this.o.waits?.soonMs ?? 30_000 : this.#full > 0 || gone.length > 2_000 ? this.o.waits?.laterMs ?? 60_000 : undefined;
+  }
+
+  async #offered(from: string, o: z.infer<typeof Offer>): Promise<z.input<typeof Offered>> {
+    if (!this.isMain()) return { main: false };
+    for (const g of o.gone) await this.#store.remove([g.id], g.at);
+    const kept: string[] = [], gone: string[] = [], full: string[] = [];
+    for (const f of o.files) {
+      if (this.#store.isGone(f.id)) gone.push(f.id);
+      else if (this.#store.get(f.id)?.sha === f.sha || await this.#store.add(f)) kept.push(f.id);
+      else if (!(await this.#store.room(f.size))) full.push(f.id);
+      else this.#fetch(from, f);
+    }
+    return { main: true, kept, gone, full };
+  }
+
+  #fetch(from: string, f: Kept): void {
+    const queue = this.#fetching.get(from);
+    if (queue !== undefined) { queue.set(f.id, f); return; }
+    const mine = new Map([[f.id, f]]);
+    this.#fetching.set(from, mine);
+    void (async () => {
+      try {
+        while (mine.size > 0 && !this.#closed) {
+          const next = [...mine.values()][0]!;
+          if (!(await this.#store.add(next))) await this.#bring(from, next);
+          mine.delete(next.id);
+        }
+      } catch (err) { this.o.log?.(`library files: ${from}'s aren't here yet: ${err instanceof Error ? err.message : String(err)}`); }
+      finally { this.#fetching.delete(from); }
+      if (!this.#closed) await this.o.ask(from, "again", {}).catch(() => {});
+    })();
+  }
+
+  /** One content from another environment; what came of it before a break isn't asked for twice. */
+  async #bring(from: string, f: Kept): Promise<void> {
+    const part = await this.#store.part(f.sha);
+    let at = part.has > f.size ? 0 : part.has;
+    const h = await open(part.path, at === 0 ? "w" : "r+", 0o600);
+    try {
+      while (at < f.size && !this.#closed) {
+        const { bytes } = Piece.parse(await this.o.ask(from, "read", { id: f.id, offset: at, max: PIECE }));
+        if (bytes.length === 0) throw new ContractError("failed", "a file ended early");
+        await h.write(bytes, 0, bytes.length, at);
+        at += bytes.length;
+      }
+    } finally { await h.close(); }
+    if (at >= f.size && !(await this.#store.receive(f, part.path))) this.o.log?.("library files: one that came wasn't what was sent; it is asked for again");
+  }
+
+  async #ask(computer: string, call: LibraryLinkCall, params: Record<string, unknown>): Promise<unknown> {
+    if (!this.o.up(computer)) throw new ContractError("computer_offline", `The library is on ${computer}, which can't be reached now. Try again when it is back.`);
+    try { return await this.o.ask(computer, call, params); }
+    catch (err) {
+      if (offline(err)) throw new ContractError("computer_offline", `The library is on ${computer}, which can't be reached now. Try again when it is back.`);
+      if (older(err)) throw new ContractError("refused", `${computer}'s MOSS is older and keeps no files yet. Update MOSS there.`);
+      throw err;
+    }
+  }
+
+  async close(): Promise<void> {
+    this.#closed = true;
+    if (this.#timer !== undefined) clearTimeout(this.#timer);
+    await this.#handing?.catch(() => {});
+    await this.#store.close();
+  }
+}
+
+const offline = (err: unknown): boolean => err instanceof ContractError && ["offline", "timeout", "closed", "computer_offline"].includes(err.code);
+/** A MOSS that doesn't know the library's files. */
+const older = (err: unknown): boolean => err instanceof ContractError && err.code === "not_found" && err.message.includes(`serves no \`${LIBRARY_LINK}\``);

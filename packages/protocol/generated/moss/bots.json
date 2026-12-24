@@ -681,9 +681,13 @@
                 ]
               },
               "visualAnswers": {
-                "type": [
-                  "boolean",
-                  "null"
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "greeting": {

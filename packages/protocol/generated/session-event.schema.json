@@ -699,6 +699,10 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096
+              },
+              "file": {
+                "type": "string",
+                "pattern": "^file_[0-9a-f]{32}$"
               }
             },
             "required": [
@@ -724,6 +728,10 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 4096
+              },
+              "file": {
+                "type": "string",
+                "pattern": "^file_[0-9a-f]{32}$"
               }
             },
             "required": [
@@ -879,6 +887,10 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 87384
+              },
+              "file": {
+                "type": "string",
+                "pattern": "^file_[0-9a-f]{32}$"
               }
             },
             "required": [

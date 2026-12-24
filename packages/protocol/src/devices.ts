@@ -26,6 +26,7 @@ export const AccountDeletionStep = z.enum(["hooks", "push", "handshake", "sign-i
 export type AccountDeletionStep = z.infer<typeof AccountDeletionStep>;
 import { SignedCardAnswer } from "./approvals";
 import { NOT_A_SETTING } from "./chat-reach";
+import { LIBRARY_LINK, LIBRARY_LINK_CALLS } from "./library";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { CommandApprovalNote, SESSION_WORK_CALLS, SESSION_WORK_BRANCHES_MAX, SessionWork, UserMessageInput } from "./sessions";
 
@@ -510,6 +511,14 @@ export const DEVICES_METHODS = {
     params: z.object({ computer: ComputerName, call: z.enum(AGENT_PLACE_CALLS), params: z.record(z.string(), z.unknown()) }),
     result: z.object({ result: z.unknown() }),
     doc: "Answers a question about where a session could start, or makes its clone or worktree, for the person on another of their computers.",
+  }),
+  linkLibrary: defineMethod({
+    /** The files the library keeps, between the person's environments. Taken only from a paired computer running moss-core whose tree name
+     *  is `computer`. */
+    name: LIBRARY_LINK, owner: "H", roles: ["peer"],
+    params: z.object({ computer: ComputerName, call: z.enum(LIBRARY_LINK_CALLS), params: z.record(z.string(), z.unknown()) }),
+    result: z.object({ result: z.unknown() }),
+    doc: "Hands the library's kept files on to the main environment, and answers what another environment asks about one.",
   }),
   linkSessionWork: defineMethod({
     /** A coding session's folder is on the computer that runs it: the person's read or press on another of their computers

@@ -10,7 +10,7 @@ import { z } from "zod";
 import { LIBRARY_METHODS } from "./library";
 import { utf16 } from "./strings";
 import {
-  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeviceId, Empty, Level, Ok, SessionId, SessionKind, Text,
+  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeviceId, Empty, KeptFileId, Level, Ok, SessionId, SessionKind, Text,
   Timestamp, TreePath,
 } from "./common";
 import { canonicalJson } from "./approvals";
@@ -338,8 +338,9 @@ export type SessionView = z.infer<typeof SessionView>;
 export const UserMessageInput = z.object({
   text: utf16(1_000_000),
   /** Images the client staged, by the path the daemon gave it. */
-  images: z.array(z.object({ n: z.number().int().positive(), path: utf16(4096, 1) })).max(32).optional(),
-  files: z.array(z.object({ n: z.number().int().positive(), path: TreePath })).max(64).optional(),
+  images: z.array(z.object({ n: z.number().int().positive(), path: utf16(4096, 1), file: KeptFileId.optional() })).max(32).optional(),
+  /** `file`: the library's copy, which the engine that takes the message adds; what a client says there doesn't count. */
+  files: z.array(z.object({ n: z.number().int().positive(), path: TreePath, file: KeptFileId.optional() })).max(64).optional(),
   /** To a coding session: it waits for the running turn's end, even where the agent would take it now (`session.offers`' `joins`). */
   wait: z.literal(true).optional(),
   /** The client's id for this message, so a resend is not a second message. */

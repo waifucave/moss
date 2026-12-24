@@ -1,0 +1,183 @@
+// The library's kept files over several environments, each with a home of its own on this disk; the link between them is a call.
+import { afterEach, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { LibraryLinkCall } from "@waifucave/moss-protocol";
+import { ContractError } from "../../../contracts/common";
+import { KEPT_FILE_MAX, KEPT_LEAVES_FREE, KeptFiles, type Where } from "../index";
+
+const roots: string[] = [];
+const open: KeptFiles[] = [];
+afterEach(async () => { for (const k of open.splice(0)) await k.close(); for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
+
+function group(names: string[]) {
+  const root = mkdtempSync(join(tmpdir(), "moss-kept-"));
+  roots.push(root);
+  const g = {
+    root, main: names[0]! as string | undefined, off: new Set<string>(), older: new Set<string>(), free: new Map<string, number>(), asked: [] as string[],
+    /** Stops a read after so many pieces. */ cut: undefined as number | undefined,
+    engines: new Map<string, KeptFiles>(),
+    home: (name: string) => join(root, name, "moss"),
+    start(name: string): KeptFiles {
+      mkdirSync(g.home(name), { recursive: true });
+      const k: KeptFiles = new KeptFiles({
+        home: g.home(name), self: () => name, now: () => Date.now(), main: () => g.main, others: () => names.filter((n) => n !== name), up: (c) => !g.off.has(c) && !g.off.has(name),
+        free: async () => g.free.get(name) ?? 100 * KEPT_LEAVES_FREE, waits: { soonMs: 40, laterMs: 40, lookMs: 500 },
+        ask: async (computer: string, call: LibraryLinkCall, params) => {
+          if (g.off.has(computer) || g.off.has(name)) throw new ContractError("offline", "no link");
+          if (g.older.has(computer)) throw new ContractError("not_found", "the peer serves no `link.library`");
+          g.asked.push(`${name}>${computer} ${call}`);
+          if (call === "read" && g.cut !== undefined && g.cut-- <= 0) { g.cut = undefined; throw new ContractError("offline", "the link dropped"); }
+          return g.engines.get(computer)!.answer(name, call, structuredClone(params));
+        },
+      });
+      g.engines.set(name, k);
+      open.push(k);
+      return k;
+    },
+    async stop(name: string) { await g.engines.get(name)!.close(); },
+    file(name: string, text: string | Uint8Array) { const p = join(root, name); writeFileSync(p, text); return p; },
+    contents: (name: string) => { const at = join(g.home(name), "library", "files"); return existsSync(at) ? readdirSync(at, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length : 0; },
+  };
+  for (const n of names) g.start(n);
+  return g;
+}
+const until = async (what: () => boolean | Promise<boolean>) => { for (const end = Date.now() + 5_000; !(await what()); await Bun.sleep(10)) if (Date.now() > end) throw new Error("it never came"); };
+const id = (r: { id: string } | { why: string }): string => { if ("why" in r) throw new Error(r.why); return r.id; };
+const text = async (k: KeptFiles, at: string) => { const w = await k.where(at); if (!("file" in w)) return w; const out: Uint8Array[] = []; for (let n = 0; n < w.file.size; ) { const p = await k.piece(w, n, 1 << 20); out.push(p); n += p.length; } return Buffer.concat(out).toString(); };
+const kind = (w: Where) => Object.keys(w)[0];
+
+test("it opens with its source off: what is sent on Laptop lies on Studio, and Desktop reads it there", async () => {
+  const g = group(["Studio", "Laptop", "Desktop"]);
+  const sent = id(await g.engines.get("Laptop")!.take({ path: g.file("plan.txt", "the plan"), name: "plan.txt", by: "session", session: "s1" }));
+  await until(() => g.contents("Studio") === 1 && g.contents("Laptop") === 0);
+  g.off.add("Laptop");
+  expect(await text(g.engines.get("Desktop")!, sent)).toBe("the plan");
+  expect((await g.engines.get("Studio")!.list()).files.map((f) => [f.id, f.name, f.from, f.session])).toEqual([[sent, "plan.txt", "Laptop", "s1"]]);
+});
+
+test("a sent file is what it was when it was sent", async () => {
+  const g = group(["Studio"]);
+  const path = g.file("notes.txt", "first"), k = g.engines.get("Studio")!;
+  const one = id(await k.take({ path, name: "notes.txt", by: "session" }));
+  writeFileSync(path, "changed since");
+  rmSync(path);
+  expect(await text(k, one)).toBe("first");
+});
+
+test("the second copy takes no space, and goes only with the last that has it", async () => {
+  const g = group(["Studio", "Laptop"]);
+  const studio = g.engines.get("Studio")!, laptop = g.engines.get("Laptop")!, path = g.file("a.bin", Buffer.alloc(200_000, 7));
+  const first = id(await studio.take({ path, name: "a.bin", by: "session" }));
+  const second = id(await laptop.take({ path, name: "again.bin", by: "person" }));
+  await until(async () => (await studio.list()).files.length === 2);
+  expect([g.contents("Studio"), (await studio.list()).bytes]).toEqual([1, 200_000]);
+  expect(g.asked.filter((a) => a.endsWith(" read"))).toEqual([]);
+  await studio.remove([first]);
+  expect([await text(studio, first), (await text(studio, second) as string).length, g.contents("Studio")]).toEqual([{ gone: true }, 200_000, 1]);
+  await studio.remove([second]);
+  expect([g.contents("Studio"), (await studio.list()).bytes]).toEqual([0, 0]);
+});
+
+test("the main environment is off when it is sent: it opens from where it lies, and goes to the library when that one is back, also after a restart", async () => {
+  const g = group(["Studio", "Laptop", "Desktop"]);
+  g.off.add("Studio");
+  const sent = id(await g.engines.get("Laptop")!.take({ path: g.file("b.txt", "waits"), name: "b.txt", by: "session" }));
+  expect([await text(g.engines.get("Laptop")!, sent), await text(g.engines.get("Desktop")!, sent)]).toEqual(["waits", "waits"]);
+  expect(await g.engines.get("Laptop")!.waiting()).toEqual([{ computer: "Laptop", files: 1, bytes: 5 }]);
+  await g.stop("Laptop");
+  const again = g.start("Laptop");
+  g.off.delete("Studio");
+  again.handOn(); // (the link that comes up says so)
+  await until(() => g.contents("Studio") === 1 && g.contents("Laptop") === 0);
+  g.off.add("Laptop");
+  expect(await text(g.engines.get("Desktop")!, sent)).toBe("waits");
+});
+
+test("while neither can be reached it is said where it is, at once", async () => {
+  const g = group(["Studio", "Laptop", "Desktop"]);
+  g.off.add("Studio");
+  const sent = id(await g.engines.get("Laptop")!.take({ path: g.file("c.txt", "c"), name: "c.txt", by: "session" }));
+  g.off.add("Laptop");
+  expect(await g.engines.get("Desktop")!.where(sent, "Laptop")).toEqual({ away: "Studio" });
+  g.off.delete("Studio");
+  expect(await g.engines.get("Desktop")!.where(sent, "Laptop")).toEqual({ away: "Laptop" });
+  g.off.delete("Laptop");
+  expect(kind(await g.engines.get("Desktop")!.where("file_" + "0".repeat(32)))).toBe("none");
+});
+
+test("another environment becomes the main one: the files stay reachable and in the end lie there, deletions too", async () => {
+  const g = group(["Studio", "Laptop", "Desktop"]);
+  const studio = g.engines.get("Studio")!, desktop = g.engines.get("Desktop")!;
+  const ids: string[] = [];
+  for (const n of [1, 2, 3]) ids.push(id(await studio.take({ path: g.file(`${n}.txt`, `file ${n}`), name: `${n}.txt`, by: "session" })));
+  await studio.remove([ids[2]!]);
+  g.main = "Laptop";
+  expect(await text(desktop, ids[0]!)).toBe("file 1");
+  expect((await desktop.waiting()).map((w) => [w.computer, w.files])).toEqual([["Studio", 2]]);
+  studio.handOn(); // (the change of the main one says so)
+  await until(() => g.contents("Laptop") === 2 && g.contents("Studio") === 0);
+  g.off.add("Studio");
+  expect([await text(desktop, ids[0]!), await text(desktop, ids[1]!), await text(desktop, ids[2]!)]).toEqual(["file 1", "file 2", { gone: true }]);
+  expect((await desktop.list()).on).toBe("Laptop");
+});
+
+test("two that both take themselves for the main one keep what they have", async () => {
+  const g = group(["Studio", "Laptop"]);
+  const laptop = g.engines.get("Laptop")!;
+  g.main = undefined;
+  const sent = id(await laptop.take({ path: g.file("d.txt", "d"), name: "d.txt", by: "session" }));
+  expect(await laptop.answer("Studio", "offer", { files: [], gone: [] })).toEqual({ main: false });
+  expect([kind(await laptop.where(sent)), g.contents("Laptop")]).toEqual(["here", 1]);
+});
+
+test("a break in the middle: the rest is fetched, not the whole again", async () => {
+  const g = group(["Studio", "Laptop"]);
+  const big = Buffer.alloc(8 * 1024 * 1024, "moss");
+  g.cut = 2;
+  const sent = id(await g.engines.get("Laptop")!.take({ path: g.file("big.bin", big), name: "big.bin", by: "session" }));
+  await until(() => g.contents("Studio") === 1 && g.contents("Laptop") === 0);
+  expect(g.asked.filter((a) => a === "Laptop>Studio offer").length).toBeGreaterThan(1);
+  expect(g.asked.filter((a) => a === "Studio>Laptop read")).toHaveLength(4); // three pieces, and the one that broke
+  expect((await text(g.engines.get("Studio")!, sent) as string) === big.toString()).toBe(true);
+});
+
+test("too large, or a disk that would be left too full: it isn't taken, and why is said", async () => {
+  const g = group(["Studio", "Laptop"]);
+  const studio = g.engines.get("Studio")!, path = g.file("e.txt", "e");
+  g.free.set("Studio", KEPT_LEAVES_FREE);
+  expect(await studio.take({ path, name: "e.txt", by: "session" })).toEqual({ why: "full" });
+  g.free.set("Studio", KEPT_LEAVES_FREE + 1);
+  expect("id" in await studio.take({ path, name: "e.txt", by: "session" })).toBe(true);
+  const sparse = g.file("large.bin", "");
+  (await import("node:fs")).truncateSync(sparse, KEPT_FILE_MAX + 1);
+  expect(await studio.take({ path: sparse, name: "large.bin", by: "session" })).toEqual({ why: "large" });
+  expect(await studio.take({ path: g.root, name: "a folder", by: "session" })).toEqual({ why: "missing" });
+  // The main one's disk is full: the copy stays where it is, and opens there.
+  g.free.set("Studio", 0);
+  const laptop = g.engines.get("Laptop")!, sent = id(await laptop.take({ path: g.file("f.txt", "stays"), name: "f.txt", by: "session" }));
+  await until(() => laptop.noRoom === 1);
+  expect([g.contents("Laptop"), await text(studio, sent)]).toEqual([1, "stays"]);
+});
+
+test("beside an older MOSS everything stays as it was: nothing is lost, nothing fails", async () => {
+  const g = group(["Studio", "Laptop"]);
+  g.older.add("Studio");
+  const laptop = g.engines.get("Laptop")!, sent = id(await laptop.take({ path: g.file("g.txt", "g"), name: "g.txt", by: "session" }));
+  await Bun.sleep(60);
+  expect([await text(laptop, sent), g.contents("Laptop")]).toEqual(["g", 1]);
+  expect(await laptop.where("file_" + "1".repeat(32))).toEqual({ none: true });
+  expect(await laptop.list()).toMatchObject({ on: "Studio", away: true });
+});
+
+test("a copy the engine's end cut off is made again, while the original is what it was", async () => {
+  const g = group(["Studio"]);
+  await g.stop("Studio");
+  const path = g.file("h.txt", "whole"), st = statSync(path), changed = g.file("i.txt", "now other");
+  const line = (n: string, of: string, mtimeMs: number) => JSON.stringify({ copying: { id: `file_${n.repeat(32)}`, name: "h.txt", size: 5, at: 1, by: "session", from: "Studio", of: { path: of, mtimeMs } } });
+  mkdirSync(join(g.home("Studio"), "library"), { recursive: true });
+  writeFileSync(join(g.home("Studio"), "library", "kept.jsonl"), `${line("a", path, st.mtimeMs)}\n${line("b", changed, 1)}\n{"copying":{"id":"fi`);
+  const k = g.start("Studio");
+  expect([await text(k, `file_${"a".repeat(32)}`), await k.where(`file_${"b".repeat(32)}`)]).toEqual(["whole", { none: true }]);
+});
