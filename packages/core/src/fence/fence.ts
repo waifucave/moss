@@ -12,6 +12,7 @@
 // is default-deny for every tool runner, with only the caller's own `outputs/<session>`, `scratch/<bot>`,
 // `routines/<bot>`, `bots/<x>` (read) and `memory` (read and write), and a plugin's own `plugin-data/<id>` letting
 // it back in. The sandbox profiles (macOS, Linux) apply the same order through `policy`.
+import { machineName } from "../platform/machine-name";
 import { lstatSync, readdirSync, type BigIntStats } from "node:fs";
 import { join, posix, win32 } from "node:path";
 import { isAnyPluginId, type Caller, type Os } from "@waifucave/moss-protocol";
@@ -706,7 +707,7 @@ export function isWindowsDiskForm(p: string): boolean {
 function thisComputersNames(): Set<string> {
   const os = require("node:os") as typeof import("node:os");
   const names = new Set(["localhost", ".", "::1", "0:0:0:0:0:0:0:1", "[::1]"]);
-  const host = os.hostname().toLowerCase();
+  const host = machineName().toLowerCase();
   names.add(host);
   names.add(host.split(".")[0]!);
   const cn = process.env.COMPUTERNAME?.toLowerCase();

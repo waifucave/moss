@@ -1644,7 +1644,22 @@ export function winFencedSpawner(o: {
   // Start with the process token’s account profile, falling back to USERPROFILE. The launcher can still correct it.
   let profileRoot: string | null = deps.profileDir ?? (process.platform === "win32" ? process.env.USERPROFILE ?? null : null);
   const insideProfile = (p: string): boolean => profileRoot === null || insideFolded(p, profileRoot);
-  const profileExcludes = (): string[] => blocking("win fence: profile excludes look", () => uniq([...profileExcludeCandidates(fence), ...(homeReadDenies.get(grantKey) ?? [])]).filter((p) => (deps.pathExists ?? existsSync)(p)).filter(insideProfile).slice(0, 400));
+  const excludeCandidates = (): string[] => uniq([...profileExcludeCandidates(fence), ...(homeReadDenies.get(grantKey) ?? [])]);
+  const profileExcludes = (): string[] => blocking("win fence: profile excludes look", () => excludeCandidates().filter((p) => (deps.pathExists ?? existsSync)(p)).filter(insideProfile).slice(0, 400));
+  /** The same for a running command's look, every few seconds: whether each is there is asked off the event loop, and whether a place that is there lies in
+   *  the profile is asked of Windows once per place (`foldedSpelling`: a long name, for which Windows can take seconds). */
+  const insideOnce = new Map<string, boolean>();
+  const profileExcludesLater = async (): Promise<string[]> => {
+    const all = excludeCandidates();
+    const there = await Promise.all(all.map((p) => (deps.pathExists !== undefined ? deps.pathExists(p) : statAsync(p).then(() => true, () => false))));
+    return all.filter((p, i) => {
+      if (!there[i]) return false;
+      const key = `${profileRoot ?? ""}\u0000${p}`;
+      let inside = insideOnce.get(key);
+      if (inside === undefined) insideOnce.set(key, (inside = insideProfile(p)));
+      return inside;
+    }).slice(0, 400);
+  };
   const runProfileGrant = async (ex: readonly string[]): Promise<{ code: number; stdout: string; stderr: string }> => {
     const ask = (list: readonly string[]) => deps.exec([deps.launcher, "profile", "grant", "--quiet", "--json", ...list.filter(insideProfile).flatMap((p) => ["--exclude", p])], { timeoutMs: 1_800_000 });
     const r = await ask(ex);
@@ -2960,10 +2975,12 @@ export function winFencedSpawner(o: {
                 // standing still). So the disk is waited for off the event loop; the look after it is the same as ever.
                 await during("win fence: the disk answers", () => (deps.diskAnswers ?? diskAnswers)([fence.home, fence.mossHome, r.cwd]));
                 if (done || watchOver) return;
+                const excluded = await during("win fence: profile excludes look", profileExcludesLater);
+                if (done || watchOver) return;
                 const granted = grantedExcludes.get(grantKey);
                 const step = blocking("win fence: running command's fence look", () => lateFenceStep({
                   freshReads: watchedReadDenies(plan.denyRead).filter((x) => !had.has(fold(x)) && !running!.lateStamped.has(fold(x))),
-                  excludesGrew: granted !== undefined && profileExcludes().some((x) => !granted.some((e) => fold(e) === fold(x))),
+                  excludesGrew: granted !== undefined && excluded.some((x) => !granted.some((e) => fold(e) === fold(x))),
                   sid: memberSid,
                 }));
                 if (step.kind === "end") return end();

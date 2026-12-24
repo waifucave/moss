@@ -6,7 +6,7 @@ import { noteSpawned } from "../auth/moss-caller";
 import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import { writeHostBundles } from "./bundles";
-import { mossSharedRoots, ensurePluginRunFiles, guardedPluginEnv, verifyPluginBun, pluginHostBunFlags, pluginRunFileChecks, type PluginRunFiles } from "../registry/plugin-run";
+import { mossSharedRoots, ensurePluginRunFiles, lockPluginRunFolder, guardedPluginEnv, verifyPluginBun, pluginHostBunFlags, pluginRunFileChecks, type PluginRunFiles } from "../registry/plugin-run";
 import { checkRunFiles, runCheckArgs, type RunFileCheck } from "./run-file";
 import { randomBytes } from "node:crypto";
 import { WINDOWS_PIPE_PREFIX } from "../platform/transport";
@@ -26,6 +26,7 @@ export const HOST_PROCESS_ENTRY = fileURLToPath(new URL("./process-main.ts", imp
  *  unpinned while every worker it starts gets the plugin guard, pinned to its own plugin's folder (`mossPluginRoot`),
  *  and the worker bundle beside the guard. No environment variable makes a process a host (#322's review, B1). */
 export async function hostProcessLaunch(o: { runDir: string; computer: string; base: Readonly<Record<string, string | undefined>>; shared?: readonly string[]; mossHome: string; onOutput?: (line: string) => void }): Promise<HostProcessLaunch> {
+  await lockPluginRunFolder(o.runDir);
   // The plugin Bun's whole-file check is this launch's own `verifyPluginBun` below, waited for before the host starts.
   const files = blocking("plugin host: its run files made", () => ensurePluginRunFiles(o.runDir, { mossHome: o.mossHome, verifyAtLaunch: true }));
   const bundles = await writeHostBundles(dirname(files.guard));
