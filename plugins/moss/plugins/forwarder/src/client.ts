@@ -447,7 +447,9 @@ export class ForwarderClient {
       } catch {
         return this.abandon(socket, "keep-alive failed");
       }
-      this.pongTimer = this.clock.setTimeout(() => this.abandon(socket, "no keep-alive answer"), this.pongTimeoutMs);
+      // One wait at a time, from the oldest keep-alive not answered yet: any answer ends it. (A second one started beside it would take
+      // its place here, and the first, no longer known, would drop a socket that has answered since.)
+      this.pongTimer ??= this.clock.setTimeout(() => this.abandon(socket, "no keep-alive answer"), this.pongTimeoutMs);
       this.schedulePing(socket);
     }, this.pingIntervalMs);
   }

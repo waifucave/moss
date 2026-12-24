@@ -11,7 +11,8 @@
 import { isIPv4, isIPv6 } from "node:net";
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { readJsonFile, writeJsonFile } from "../devices/json-file";
+import { readJsonFile } from "../devices/json-file";
+import { queueFileWrite } from "../file-writes";
 import type { DialTarget } from "./wire";
 
 /** Addresses kept for one device (newest first) and devices kept in all. */
@@ -109,11 +110,7 @@ export class KnownAddresses {
   #save(): void {
     const devices: Record<string, string[]> = {};
     for (const [id, list] of this.#byDevice) devices[id] = list;
-    try {
-      writeJsonFile(this.#file, { version: 1, devices } satisfies FileShape);
-    } catch (e) {
-      this.#log?.(`[links] the paired environments' addresses couldn't be kept for the next start: ${e instanceof Error ? e.message : String(e)}`);
-    }
+    void queueFileWrite(this.#file, `${JSON.stringify({ version: 1, devices } satisfies FileShape, null, 2)}\n`, { mode: 0o600, dirMode: 0o700, what: "the paired environments' addresses", ...(this.#log === undefined ? {} : { log: this.#log }) });
   }
 }
 
