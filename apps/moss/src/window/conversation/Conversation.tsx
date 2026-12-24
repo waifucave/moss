@@ -201,7 +201,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
         const old = now.find((x) => x.id === m.id);
         if (old === undefined) return [...now, (m.from === "bot" || m.from === "user") && m.stood !== true ? { ...m, live: true, ...(sent ? { sent } : {}) } : m];
         // (Corrected, reacted to and taken back as well: the row stays the one it is.)
-        const stands = (x: Message): string => JSON.stringify([x.delivery, x.text, x.replyCaption, x.edited, x.takenBack, x.reaction, x.ownReaction]);
+        const stands = (x: Message): string => JSON.stringify([x.delivery, x.text, x.replyCaption, x.edited, x.takenBack, x.reaction, x.ownReactions, x.replyTo, x.replied]);
         return m.from === "question" || stands(old) !== stands(m) ? now.map((x) => x.id === m.id ? { ...m, ...(x.key !== undefined ? { key: x.key } : {}), ...(x.live !== undefined ? { live: x.live } : {}) } : x) : now;
       });
     };

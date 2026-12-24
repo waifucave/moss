@@ -41,6 +41,8 @@ export interface PersonMessages {
 export interface MessageToolsDeps {
   messages: PersonMessages;
   session: string;
+  /** Which message one answers: the one named, else the person's when they wrote it in a thread of replies. */
+  answers(given: string | undefined): string | undefined;
   /** What the plugins' `message.out` hooks make of the text. */
   out(text: string): Promise<string>;
   /** Shows files at this place of the conversation: how many went, and a line for each that didn't or that the library couldn't take. */
@@ -55,6 +57,10 @@ export interface MessageToolsDeps {
 
 const fields = (input: unknown): Record<string, unknown> => (typeof input === "object" && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>) : {});
 const said = (v: unknown): string | undefined => (typeof v === "string" && v.trim() !== "" ? v.trim() : undefined);
+/** Beside the thread the person writes in: a message of the conversation itself. */
+const BESIDE = "chat";
+/** The message a `reply_to` names; undefined for one beside the thread, and for what names none. */
+export const replyIdOf = (given: string): string | undefined => idIn(given);
 const idIn = (v: unknown): string | undefined => { const id = said(v)?.replace(/^\[?(?:message\s+)?/i, "").replace(/\]$/, ""); return id !== undefined && MessageId.safeParse(id).success ? id : undefined; };
 const ID_HELP = "Ids look like m412-k3f9z: they stand beside each message of the person's, in what this tool answered, and in SearchConversation.";
 const whole = (v: unknown, least: number, most: number, otherwise: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(most, Math.max(least, Math.floor(v))) : otherwise);
@@ -75,7 +81,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
     const { messages: wrote, reactions } = messages.meanwhile(session);
     return [
       ...(wrote.length === 0 ? [] : ["The person wrote meanwhile (it reaches you as your next message too, so answer it once):", ...wrote.map((m) => messageLine(m, { most: 2_000 }))]),
-      ...reactions.map((r) => `${reactionWords({ ...r, quoted: messages.message(session, r.message)?.text ?? "" })}.`),
+      ...reactions.map((r) => `${reactionWords({ ...r, quoted: r.words ?? "" })}.`),
     ];
   };
   /** The files blocks a bot wrote in its text all the same: it knows them from before. */
@@ -90,10 +96,10 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
     inputSchema: {
       type: "object",
       properties: {
+        reply_to: { type: "string", description: `The id of an earlier message this one answers, yours or theirs. Only when it isn't plain what you are answering. When the person wrote to you in a thread of replies, what you send goes into that thread by itself; "${BESIDE}" puts it in the conversation beside it.` },
         text: { type: "string", description: "The message, as they read it. May be left out when you send files alone." },
         files: { type: "array", items: { type: "string" }, maxItems: 4 * REPLY_FILE_SEND_TOOL_MAX, description: "Full paths of files or pictures to send with it, on the environment you work on." },
         files_title: { type: "string", description: "One short line over the files." },
-        reply_to: { type: "string", description: "The id of an earlier message this one answers, yours or theirs. Only when it isn't plain what you are answering." },
         ends_turn: { type: "boolean", description: "true when this is the last thing you do now: your turn ends with it. Leave it out when you go on working or call anything after it." },
       },
       additionalProperties: false,
@@ -105,13 +111,13 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       if (!Array.isArray(listed) || !listed.every((f) => typeof f === "string")) return wrong("Not sent: files is a list of paths.");
       const files = [...new Set([...(listed as string[]), ...given.files].map((f) => f.trim()).filter((f) => f !== ""))];
       const title = said(i["files_title"])?.slice(0, 500) ?? given.title;
-      const asked = said(i["reply_to"]), replyTo = idIn(i["reply_to"]);
+      const asked = said(i["reply_to"]), replyTo = d.answers(asked);
       const text = given.text.trim() === "" ? "" : await d.out(given.text).catch(() => given.text);
       if (text.trim() === "" && files.length === 0) return wrong("Not sent: a message needs text or files.");
       const before = messages.latest(session);
       await d.ready();
       const lines: string[] = [];
-      let id: string | undefined, noSuch = asked !== undefined && replyTo === undefined;
+      let id: string | undefined, noSuch = asked !== undefined && asked.toLowerCase() !== BESIDE && replyTo === undefined;
       if (text.trim() !== "") {
         const r = await messages.say(session, { text, ...(replyTo === undefined ? {} : { replyTo }) });
         if ("why" in r) return wrong(`Not sent: ${r.why}.`);

@@ -136,7 +136,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
   /** A caller other than the user's own app and devices gets cards without their sealed parts. */
   const sealed = (ctx: MethodContext) => !readsSealed(ctx.caller);
   /** The messages of a bot's conversation go out as they stand now. */
-  const standing = (id: string) => { const stands = host.standing(id); return stands === undefined ? {} : { stands }; };
+  const standing = (id: string) => { const stands = host.standing(id); return stands === undefined ? {} : { stands, answered: (message: string) => host.message(id, message) }; };
   /** Which of the person's environments keeps a session, and what they do with it there (sessions/kept-there.ts). */
   const there = deps.there ?? new KeptThere({ host, send: (computer, id, input, message) => bots.sendUserToSession(computer, id, input, message) });
   type UserCaller = Extract<Caller, { kind: "user" }>;
@@ -514,7 +514,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         if (v.kind !== "bot" || !transientFor(ctx.caller, "turn_step")) return () => { offRecords(); offTransient(); };
         const offFollows = host.follows(id);
         const soFar = host.replySoFar(id);
-        if (soFar !== "") stream!.send({ type: "reply_bubble", text: soFar, first: true, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
+        if (soFar !== "") stream!.send({ type: "reply_bubble", text: soFar, first: true, ...(host.replyingTo(id) === undefined ? {} : { replyTo: host.replyingTo(id) }), seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
         const steps = new TurnSteps({
           session: id,
           now: () => deps.clock.now(),
@@ -572,11 +572,11 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     },
 
     // The person's reaction to a message of a bot's conversation, on the environment that runs the bots (the one door brings it there).
-    [M.sessionReact.name]: handler(M.sessionReact, async ({ id, message, emoji }, ctx) => {
+    [M.sessionReact.name]: handler(M.sessionReact, async ({ id, message, emoji, piece, words }, ctx) => {
       const caller = requireUser(ctx, "react to a message");
       refuseWhileUpdating(deps.updateGate);
       reachable(id);
-      return host.react(id, { message, emoji, by: "person", device: caller.device ?? deps.localDevice });
+      return host.react(id, { message, emoji, by: "person", ...(piece === undefined ? {} : { piece }), ...(words === undefined ? {} : { words }), device: caller.device ?? deps.localDevice });
     }),
 
     [M.sessionThread.name]: handler(M.sessionThread, async ({ id, message }, ctx) => {

@@ -69,8 +69,16 @@ export function messageOf(r: SessionRecord): BotMessage | undefined {
 }
 
 interface Marks { text?: string; edited?: number; takenBack?: true; reactions: MessageReactions; files?: string[] }
-/** A reaction of the person's the bot hasn't been told of. `latest`: to what was the bot's newest message then. */
-export interface Untold { message: string; emoji: string | null; at: number; latest: boolean }
+/** A reaction of the person's the bot hasn't been told of, on the piece that says `words`. `latest`: to what was the bot's newest message then. */
+export interface Untold { message: string; piece?: string; words?: string; emoji: string | null; at: number; latest: boolean }
+/** What a piece of a message is known by here; the first bubble by the message alone. */
+const pieceKey = (message: string, piece: unknown): string => (typeof piece === "string" && piece !== "0" ? `${message}/${piece}` : message);
+/** The message's reactions on its words, or those on the files sent with it. */
+export function reactionsOn(r: MessageReactions, what: "words" | "files"): MessageReactions {
+  const { pieces: all = {}, ...whole } = r;
+  const pieces = Object.fromEntries(Object.entries(all).filter(([p]) => p.startsWith("f") === (what === "files")));
+  return { ...(what === "words" ? whole : {}), ...(Object.keys(pieces).length === 0 ? {} : { pieces }) };
+}
 
 export class MessageLedger {
   /** The log is read up to here. */
@@ -90,6 +98,8 @@ export class MessageLedger {
   readonly #told = new Map<string, string>();
   #latest: { id: string; seq: number } | undefined;
 
+  /** The person's reaction to a piece of a message now. */
+  on(message: string, piece: string): string | undefined { return this.#marks.get(message)?.reactions.pieces?.[piece]; }
   /** The bot's newest message to the person that still stands. */
   get latest(): string | undefined { return this.#latest?.id; }
   /** The person's reactions the bot hasn't been told of, the oldest first. */
@@ -108,8 +118,8 @@ export class MessageLedger {
     }
     if (r.type === "input") {
       const { input } = r;
-      if (input.from === "reaction") this.#know(input.message, input.emoji);
-      else if (input.from === "user") for (const x of input.reactions ?? []) this.#know(x.message, x.emoji);
+      if (input.from === "reaction") this.#know(pieceKey(input.message, input.piece), input.emoji);
+      else if (input.from === "user") for (const x of input.reactions ?? []) this.#know(pieceKey(x.message, x.piece), x.emoji);
       return;
     }
     if (r.type !== "driver") return;
@@ -119,17 +129,22 @@ export class MessageLedger {
     if (e.type === MESSAGE_CHANGED_EVENT && typeof e["text"] === "string") Object.assign(this.#of(message), { text: e["text"], edited: r.ts });
     else if (e.type === MESSAGE_TAKEN_BACK_EVENT) {
       this.#of(message).takenBack = true;
-      this.#untold.delete(message);
+      for (const [key, x] of this.#untold) if (x.message === message) this.#untold.delete(key);
       if (this.#latest?.id === message) this.#latest = undefined;
     } else if (e.type === MESSAGE_REACTION_EVENT) {
       const by: Party = e["by"] === "bot" ? "bot" : "person", emoji = typeof e["emoji"] === "string" ? e["emoji"] : null;
-      const { reactions } = this.#of(message);
-      if (emoji === null) delete reactions[by]; else reactions[by] = emoji;
+      const { reactions } = this.#of(message), piece = by === "person" && typeof e["piece"] === "string" ? e["piece"] : "0", key = pieceKey(message, piece);
+      if (piece === "0") { if (emoji === null) delete reactions[by]; else reactions[by] = emoji; }
+      if (by === "person") {
+        const pieces = { ...reactions.pieces, [piece]: emoji };
+        const left = Object.fromEntries(Object.entries(pieces).filter((x): x is [string, string] => x[1] !== null));
+        if (Object.keys(left).length === 0) delete reactions.pieces; else reactions.pieces = left;
+      }
       if (by === "bot" || late) return;
       this.personAt = Math.max(this.personAt, r.ts);
       // Back to what the bot knows of already: nothing to tell.
-      if ((this.#told.get(message) ?? null) === emoji) this.#untold.delete(message);
-      else this.#untold.set(message, { message, emoji, at: r.ts, latest: this.#latest?.id === message });
+      if ((this.#told.get(key) ?? null) === emoji) this.#untold.delete(key);
+      else this.#untold.set(key, { message, ...(piece === "0" ? {} : { piece }), ...(typeof e["words"] === "string" ? { words: e["words"] } : {}), emoji, at: r.ts, latest: this.#latest?.id === message });
     }
   }
 

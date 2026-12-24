@@ -18,7 +18,7 @@ export function personLine(input: Omit<UserInput, "id"> & { id?: string | undefi
   const r = input.replyTo;
   return [
     ...(input.id === undefined ? [] : [`[Message ${input.id}, ${timeOf(input.sentAt)}.]`]),
-    ...(r === undefined ? [] : [`[It answers ${r.by === "bot" ? "your" : "their own"} message ${r.message}, ${timeOf(r.at)}: ${wordsIn(r, 1_000)}]`]),
+    ...(r === undefined ? [] : [`[It answers ${r.by === "bot" ? "your" : "their own"} message ${r.message}, ${timeOf(r.at)}: ${wordsIn(r, 1_000)} ${input.id === undefined ? "" : " They wrote it in a thread of replies: what you send now goes there by itself."}]`]),
     ...(input.reactions ?? []).map((x) => `[${reactionWords(x)}]`),
   ].join("\n");
 }

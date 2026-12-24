@@ -20,13 +20,25 @@ export const MESSAGE_EMOJI_MAX = 32;
 const EMOJI = /^(?:\p{RGI_Emoji}|\p{Extended_Pictographic}\uFE0F?)$/v;
 export const MessageEmoji = z.string().min(1).max(MESSAGE_EMOJI_MAX).refine((e) => EMOJI.test(e), "one emoji");
 
-/** Who reacted with what: one each, as in Messages; another one takes its place. */
-export const MessageReactions = z.object({ person: MessageEmoji.optional(), bot: MessageEmoji.optional() });
+/** One piece of a message as it is drawn, which the person can hold and react to by itself: the nth bubble of its words from "0" (the clients cut a message
+ *  into the same bubbles, plugins/moss/plugins/conversation/bubble-cases.json, and a block of links, sessions or a map counts as one), or a file sent with it
+ *  by its `n`, "f1". */
+export const MessagePiece = z.string().regex(/^(?:0|[1-9]\d{0,2}|f[1-9]\d?)$/);
+export type MessagePiece = z.infer<typeof MessagePiece>;
+
+/** Who reacted with what. The bot: one for the message. The person: one for each piece of it (`pieces`), and `person` is the one on the first bubble again,
+ *  for a client that knows no pieces; another one takes its place. A message's words carry those on its words, its files (`reply_files`) those on the files. */
+export const MessageReactions = z.object({ person: MessageEmoji.optional(), bot: MessageEmoji.optional(), pieces: z.record(MessagePiece, MessageEmoji).optional() });
 export type MessageReactions = z.infer<typeof MessageReactions>;
 
 /** The message this one answers, and the first message of that thread of replies: a reply to a reply stays in it, so all with the same `thread` (and
  *  the message it names) are one thread. */
-export const MessageReply = z.object({ message: MessageId, thread: MessageId });
+export const MessageReply = z.object({
+  message: MessageId, thread: MessageId,
+  /** Whose message it answers and how that one begins (its files' names when it has no words), as it stands now, so a client that hasn't loaded it can say
+   *  which one it is. `takenBack`: nothing of it is left. */
+  said: z.object({ by: z.enum(["person", "bot"]), text: utf16(300), files: z.array(utf16(260)).max(20).optional(), takenBack: z.literal(true).optional() }).optional(),
+});
 export type MessageReply = z.infer<typeof MessageReply>;
 
 /** What `user_message`, `assistant_message` and `reply_files` gain in a bot's conversation. A page of the conversation carries them as they stand now. */
@@ -45,7 +57,7 @@ export type MessageStamp = z.infer<typeof MessageStamp>;
 
 const SEQ = z.number().int().nonnegative();
 /** The shapes of the two events (sessions.ts gives them the envelope). `of`: the seq its message is shown under. */
-export const MESSAGE_REACTION_SHAPE = { message: MessageId, of: SEQ, by: z.enum(["person", "bot"]), /** `null`: taken back. */ emoji: MessageEmoji.nullable() };
+export const MESSAGE_REACTION_SHAPE = { message: MessageId, of: SEQ, by: z.enum(["person", "bot"]), /** Which piece of it (the person's own); left out: the first bubble, or the message. */ piece: MessagePiece.optional(), /** `null`: taken back. */ emoji: MessageEmoji.nullable() };
 export const MESSAGE_CHANGED_SHAPE = { message: MessageId, of: SEQ, /** The words of one, or the line over the files of one that is only files (`caption`). */ text: utf16(1_000_000, 1) };
 /** What a page has in the place of a message a bot took back: that there was one, and nothing of it. */
 export const MESSAGE_GONE_SHAPE = { message: MessageId, by: z.enum(["person", "bot"]) };
@@ -56,9 +68,12 @@ export const THREAD_MESSAGES_MAX = 200;
 export const MESSAGES_METHODS = {
   sessionReact: defineMethod({
     name: "session.react", owner: "D", roles: ["app", "cli", "remote", "web"], userOnly: true, chat: NOT_A_SETTING.talk,
-    params: z.object({ id: SessionId, message: MessageId, /** `null` takes the reaction back. */ emoji: MessageEmoji.nullable() }),
+    params: z.object({
+      id: SessionId, message: MessageId, /** `null` takes the reaction back. */ emoji: MessageEmoji.nullable(),
+      /** Which piece of it; left out: the first bubble. */ piece: MessagePiece.optional(), /** What that piece says, as it is drawn, so the bot is told what they mean. */ words: utf16(300).optional(),
+    }),
     result: z.object({ seq: SEQ }),
-    doc: "The person reacts to a message of a bot's conversation, or takes the reaction back. A reaction to the bot's latest message reaches the bot by itself after a few seconds, unless it was changed or taken back by then; one to an older message goes with the person's next message. It is the person's word in the chat like a short message, never an answer to a card.",
+    doc: "The person reacts to a message of a bot's conversation, or to one piece of it, or takes the reaction back. A reaction to the bot's latest message reaches the bot by itself after a few seconds, unless it was changed or taken back by then; one to an older message goes with the person's next message. It is the person's word in the chat like a short message, never an answer to a card.",
   }),
   sessionThread: defineMethod({
     name: "session.thread", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.read",

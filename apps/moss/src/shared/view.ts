@@ -288,11 +288,14 @@ export interface Message {
   stood?: true;
   /** In a bot's conversation: the engine's id of it (`MessageId`), which a reply to it and a reaction name. */
   message?: string;
-  /** The message it answers, when it is a reply to one (its `id`); the bot's reaction to it and the person's own; whether its sender corrected it (its words are
+  /** The message it answers, when it is a reply to one (its `id`), and how that one begins (`replied`, for when it isn't loaded here); the first message of that thread
+   *  (its `id`); the bot's reaction to it and the person's own, each on its piece (`MessagePiece`: the nth of `replyPieces` from "0", a file by its `n` as "f1"); whether its sender corrected it (its words are
    *  the corrected ones), or took it back: then nothing of it is here but its place. The same id again is the same message, changed. */
   replyTo?: string;
+  replied?: { from: "user" | "bot"; text: string; files?: string[]; takenBack?: true };
+  thread?: string;
   reaction?: string;
-  ownReaction?: string;
+  ownReactions?: Record<string, string>;
   edited?: true;
   takenBack?: true;
   /** It leaves the conversation without a trace: the files sent with a message that was taken back. Only ever heard live. */
@@ -518,7 +521,12 @@ export interface MossBridge {
   /** Sends the person's words to a bot, with the pictures and the files they picked (`pickAttachments`' and `dropAttachments`'
    *  ids, by kind); main takes it only right after their own key press or click. The engine's refusal of a file (too many,
    *  too big, a folder) comes back as its own plain sentence in `why`. */
-  send(bot: string, text: string, images?: readonly string[], files?: readonly string[]): Promise<{ ok: true } | { ok: false; why: string }>;
+  send(bot: string, text: string, images?: readonly string[], files?: readonly string[], /** The message this answers (its `id`). */ replyTo?: string): Promise<{ ok: true } | { ok: false; why: string }>;
+  /** The person reacts to one piece of a message, or takes that back (`null`), by their own press. `message`: its `id`; `words`: what the piece says, for the bot.
+   *  The message comes again with it (`onMessage`). Absent on an older main process. */
+  reactTo?(bot: string, message: string, piece: string, emoji: string | null, words?: string): Promise<{ ok: true } | { ok: false; why: string }>;
+  /** The whole thread of replies a message is in, oldest first, also what isn't loaded; `more`: some between its first message and these were left out. */
+  replyThread?(bot: string, message: string): Promise<{ messages: Message[]; more: boolean } | undefined>;
   /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 10 MB is a picture (at most
    *  4), anything else a file (at most 10); their names and the ids `send` takes. Never their bytes or paths in the window. */
   pickAttachments(): Promise<Attached[]>;
@@ -704,6 +712,8 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   onMessage: "none",
   onConversationReset: "none",
   send: "none",
+  reactTo: "none",
+  replyThread: "none",
   pickAttachments: "none",
   dropAttachments: "none",
   releaseAttachments: "none",

@@ -32,7 +32,7 @@ test("a reply, a reaction, one taken back and the thread, from the other environ
   api.answer("at-eight-please", { call: "MessagePerson", input: { text: "Booked for eight.", ends_turn: true } });
   await far.app.request("session.send", { id: bot, message: { text: "at-eight-please", clientMessageId: crypto.randomUUID(), replyTo: ask } });
   await until("the answer there", async () => (await events(far, bot)).some((e) => e.text === "Booked for eight."));
-  expect((await events(far, bot)).find((e) => e.text === "at-eight-please")!.replyTo).toEqual({ message: ask, thread: ask });
+  expect((await events(far, bot)).find((e) => e.text === "at-eight-please")!.replyTo).toEqual({ message: ask, thread: ask, said: { by: "bot", text: "Shall I book it?" } });
   expect(api.asked.find((a) => a.text.includes("at-eight-please") && a.body.tools !== undefined)!.text).toContain(`It answers your message ${ask}`);
-  expect((await far.app.request("session.thread", { id: bot, message: ask })).events.map((e: { text: string }) => e.text)).toEqual(["Shall I book it?", "at-eight-please"]);
+  expect((await far.app.request("session.thread", { id: bot, message: ask })).events.map((e: { text: string }) => e.text)).toEqual(["Shall I book it?", "at-eight-please", "Booked for eight."]);
 }, 90_000);

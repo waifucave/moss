@@ -81,7 +81,7 @@ import { withBackgroundStart } from "../../plugin-host/background";
 import { formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME } from "./input";
 import { besideMessage, BOT_TURN_LINE } from "../../bots/basic-replies";
 import { cutOffLine, INTO_YOUR_THREAD, NEW_WAY, ONLY_SENT, personLine, reactionInput } from "../../bots/messages/lines";
-import { MESSAGE_TOOL, messageTools, TALKING_NAMES, TALKING_TOOLS, type PersonMessages } from "../../bots/messages/tools";
+import { MESSAGE_TOOL, messageTools, replyIdOf, TALKING_NAMES, TALKING_TOOLS, type PersonMessages } from "../../bots/messages/tools";
 import { inOwnThread, ROUTINE_REPORT_OWN } from "../../bots/messages/ways";
 import { WordsOfCall } from "../../bots/messages/writing";
 import { botPageCalls, type PageCallDoors } from "./page-calls";
@@ -2633,6 +2633,7 @@ export class BotSessionDriver implements SessionDriver {
     const messages = this.#d.messages!, session = this.#ctx.sessionId;
     return messageTools({
       messages, session,
+      answers: (given) => this.#answers(given),
       out: (text) => this.#hooks.messageOut(this.#hookSession, text),
       ready: () => this.#recordChain.catch(() => {}),
       files: async (paths, { title, ...sent }) => {
@@ -2664,9 +2665,19 @@ export class BotSessionDriver implements SessionDriver {
       // A provider that gives a call in one piece: the message comes whole, and the host lets its bubbles go at a person's pace (`say`).
       if (begun !== true && reads.whole) { this.#draft = undefined; return; }
       const shown = words === "" ? "" : this.#writing.next(words);
-      if (shown !== "" && !t.interrupted) t.ctl.record({ type: "assistant_delta", threadId: "main", delta: shown });
+      const to = this.#answers(reads.replyTo);
+      if (shown !== "" && !t.interrupted) t.ctl.record({ type: "assistant_delta", threadId: "main", delta: shown, ...(to === undefined ? {} : { replyTo: to }) });
     }
   }
+
+  /** The person's message the bot was given last, when they wrote it as a reply: what the bot then sends stays in that thread. */
+  #thread: string | undefined;
+  #heardOf(input: TurnInput, begins: boolean): void {
+    if (input.from === "user") this.#thread = input.replyTo === undefined ? undefined : input.id;
+    else if (begins) this.#thread = undefined;
+  }
+  /** Which message one that the bot writes answers: the one it names, else the person's in their thread. */
+  #answers(given: string | undefined): string | undefined { return given === undefined || given.trim() === "" ? this.#thread : replyIdOf(given); }
 
   /** What was shown of a message that isn't sent after all goes. */
   #dropDraft(): void {
@@ -3182,7 +3193,9 @@ export class BotSessionDriver implements SessionDriver {
     // turn, its runtime turns and the gaps between and after them: a fold that comes while no runtime turn runs is never
     // lost to an empty channel; it waits for the next runtime turn, or goes back to the host's line when none comes.
     const firstIn = this.#messageIn(this.#inputText(input), ctl.signal);
+    this.#heardOf(input, true);
     const offFold = ctl.onFold((folded) => {
+      this.#heardOf(folded, false);
       try { this.#d.observe?.input?.(this.#ctx, folded); } catch { /* an observer never fails the turn */ }
       const index = ++book.given;
       this.#messageIn(this.#inputText(folded), ctl.signal, (text) => this.#foldIn(book, { text: this.#beside(folded, text), index }), () => book.closed);

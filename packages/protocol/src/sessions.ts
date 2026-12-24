@@ -19,7 +19,7 @@ import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { TabView } from "./browser";
 import { TALK_EVENTS, TALK_METHODS } from "./talks";
-import { MESSAGE_CHANGED_SHAPE, MESSAGE_GONE_SHAPE, MESSAGE_REACTION_SHAPE, MESSAGES_METHODS, MessageId } from "./messages";
+import { MESSAGE_CHANGED_SHAPE, MESSAGE_GONE_SHAPE, MESSAGE_REACTION_SHAPE, MESSAGES_METHODS, MessageId, MessageReply } from "./messages";
 import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
 import { KEPT_FILE_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
@@ -1827,7 +1827,7 @@ export const TurnStepEvent = sessionEvent("turn_step", { text: utf16(80, 1).null
  *  the answer's own Markdown and follows what came before it; with `first` it begins the answer (again, with all there is, to a
  *  client that starts to follow in the middle). Live only, sent as `turn_step` is; the answer itself (`assistant_message`)
  *  begins with the same words and takes its place. A client that hears none shows the answer when it is complete. */
-export const ReplyBubbleEvent = sessionEvent("reply_bubble", { text: utf16(1_000_000, 1), first: z.boolean() });
+export const ReplyBubbleEvent = sessionEvent("reply_bubble", { text: utf16(1_000_000, 1), first: z.boolean(), /** With `first`: the message being written answers this one, in this thread. */ replyTo: MessageReply.optional() });
 /** On a message the person said aloud in a talk (`talk.open`): a machine wrote it down, so a word may be misheard. `cut`: with it they talked over the answer
  *  before. `heard` is how much of that answer had sounded and `unheard` what hadn't, as far as the voice can tell; neither: it can't.
  *  `through`: a voice model talks with the person and hands work over: `asks` is what it wants done, in its own words, and `said` what it said to them just before. */

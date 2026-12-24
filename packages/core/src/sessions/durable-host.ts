@@ -73,6 +73,7 @@ import {
   clampSentAt, pluginIdToSegment, SessionChat, SessionView as SessionViewSchema, STOPPED_BEFORE_RUN_WHY, TRANSIENT_EVENT_TYPES,
   FILE_EDIT_PATH_MAX, FILE_EDITS_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH,
   type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type SessionWork, type TurnOrigin, SESSION_LABEL_MAX,
+  type MessageReply,
 } from "@waifucave/moss-protocol";
 import type { TitleSource } from "../contracts/session-titles";
 import type { ApprovalBroker } from "../contracts/approval-broker";
@@ -87,6 +88,7 @@ import {
   type SessionRecordBody, type SessionSpec, type TurnControl, type TurnEnd, type TurnInput, type UserInput,
   type Compacted,
 } from "../contracts/session-host";
+import { saidOf } from "./wire";
 import { blocking } from "../loop-watch";
 import { readJson, writeJsonAtomic } from "./atomic-file";
 import { type FlushError, MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
@@ -582,6 +584,8 @@ interface Hosted {
   reacted?: ReturnType<Clock["setTimeout"]>;
   /** The same of a bot that runs on another computer, as that one says it; none once its answer or its turn's end is here. */
   mirrored?: string;
+  /** The message that the answer being written (here, or `mirrored`) is a reply to. */
+  answering?: MessageReply;
   /** Inputs waiting for a turn of their own, in the order they will run. */
   queue: QueueItem[];
   /** Notes and posted routine results that arrived while no turn ran: folded into the next turn as it starts. */
@@ -2317,6 +2321,9 @@ export class DurableSessionHost implements SessionHost {
     return s === undefined ? "" : (this.#runsLive(s) ? undefined : s.mirrored) ?? s.reply?.shown ?? "";
   }
 
+  /** Which message that answer is a reply to, when it is one. */
+  replyingTo(id: string): MessageReply | undefined { return this.#sessions.get(id)?.answering; }
+
   /** Every live event of a bot's own conversation that runs here, for the person's other computers (`sync/live-turns.ts`). */
   tapLive(fn: (e: { id: string; event: { type: string; [key: string]: unknown } }) => void): Unsubscribe { return this.#liveEvents.add(fn); }
 
@@ -2328,6 +2335,7 @@ export class DurableSessionHost implements SessionHost {
       // A bubble whose beginning isn't here can't be shown as an answer.
       if (!event.first && s.mirrored === undefined) return;
       s.mirrored = event.first ? event.text : `${s.mirrored}${event.text}`;
+      if (event.first) { if (event.replyTo === undefined) delete s.answering; else s.answering = event.replyTo; }
     }
     this.#out(s, () => s.transient.emit(structuredClone({ ...event, threadId: "main" })));
   }
@@ -4445,10 +4453,12 @@ export class DurableSessionHost implements SessionHost {
       } else if (event.type === "assistant_delta" && typeof event.delta === "string") {
         const first = s.reply.shown === "";
         const text = s.reply.push(event.delta);
+        if (first) this.#answering(s, event["replyTo"]);
         running.times?.wrote(event.delta.length);
         if (text !== undefined) running.times?.bubble(s.followers);
-        this.#emitLive(s, structuredClone(event));
-        if (text !== undefined) this.#emitLive(s, { type: "reply_bubble", text, first });
+        const { replyTo: _to, ...delta } = event;
+        this.#emitLive(s, structuredClone(delta));
+        if (text !== undefined) this.#emitLive(s, { type: "reply_bubble", text, first, ...(first && s.answering !== undefined ? { replyTo: s.answering } : {}) });
         return;
       }
     }
@@ -4597,7 +4607,7 @@ export class DurableSessionHost implements SessionHost {
   meanwhile(id: string): { messages: BotMessage[]; reactions: Untold[] } {
     const s = this.#botTalk(id), log = this.#logOf(s);
     const waiting = s.queue.flatMap((q) => (q.input.from === "user" ? log.read(orderOf(q), orderOf(q) + 1) : []));
-    return { messages: waiting.flatMap((r) => { const m = messageOf(r); return m === undefined ? [] : [m]; }), reactions: this.#ledger(s).untold() };
+    return { messages: waiting.flatMap((r) => { const m = messageOf(r); return m === undefined ? [] : [m]; }), reactions: this.#ledger(s).untold().map((x) => ({ ...x, words: this.#quoted(s, x) })) };
   }
 
   #replyTo(s: Hosted, message: string): { message: string; thread: string; to: BotMessage } | undefined {
@@ -4610,7 +4620,7 @@ export class DurableSessionHost implements SessionHost {
     if (s.meta.kind !== "bot") return input;
     const reply = answers === undefined ? undefined : this.#replyTo(s, answers);
     if (answers !== undefined && reply === undefined) this.#warn(`session ${s.meta.id}: a message answers one that isn't in the conversation; it goes on as a message of its own`);
-    const reactions = this.#ledger(s).untold().slice(-20).map((x) => ({ message: x.message, emoji: x.emoji, quoted: this.#beginningOf(s, x.message) }));
+    const reactions = this.#ledger(s).untold().slice(-20).map((x) => ({ message: x.message, ...(x.piece === undefined ? {} : { piece: x.piece }), emoji: x.emoji, quoted: this.#quoted(s, x) }));
     this.#unreact(s);
     return {
       ...input,
@@ -4618,9 +4628,11 @@ export class DurableSessionHost implements SessionHost {
       ...(reactions.length === 0 ? {} : { reactions }),
     };
   }
-  #beginningOf(s: Hosted, message: string): string {
-    const m = this.#messageAt(s, message);
-    return (m === undefined ? "" : m.text.trim() === "" ? m.files.join(", ") : m.text).slice(0, REACTED_MAX).toWellFormed();
+  /** What a reaction is on, in a few words: the piece as the person saw it, else how the message begins. */
+  #quoted(s: Hosted, x: Untold): string {
+    if (x.words !== undefined) return x.words;
+    const m = this.#messageAt(s, x.message), n = x.piece?.startsWith("f") === true ? Number(x.piece.slice(1)) - 1 : undefined;
+    return (m === undefined ? "" : n !== undefined ? m.files[n] ?? m.files.join(", ") : m.text.trim() === "" ? m.files.join(", ") : m.text).slice(0, REACTED_MAX).toWellFormed();
   }
 
   /** A bot's message to the person, sent with its tool: in the conversation at once and durable, after the pictures its words show were looked at. A long one
@@ -4633,6 +4645,7 @@ export class DurableSessionHost implements SessionHost {
     const deps = hasLocalFileTargets(m.text) ? this.#replyFiles?.(s.meta) : undefined;
     const files = deps === undefined ? undefined : await replyFilesOf(m.text, deps).catch(() => undefined);
     if (s.replyPending !== undefined) await s.replyPending;
+    if (s.reply?.shown === "") this.#answering(s, reply?.message);
     if (s.reply !== undefined && s.reply.shown === "" && s.followers > 0) await this.#bubbles(s, running, m.text);
     const late = over();
     if (late !== undefined) return late;
@@ -4644,6 +4657,12 @@ export class DurableSessionHost implements SessionHost {
     } }, true);
     if (!(await this.settled(id))) return { why: "it couldn't be saved on this environment" };
     return { message: messageOf(record)!, ...(m.replyTo !== undefined && reply === undefined ? { noSuch: true as const } : {}) };
+  }
+
+  /** Which message the one being written answers, by its id: said with its first bubble, so a client puts it into that thread from the start. */
+  #answering(s: Hosted, message: unknown): void {
+    const to = typeof message === "string" ? this.#replyTo(s, message) : undefined;
+    if (to === undefined) delete s.answering; else s.answering = { message: to.message, thread: to.thread, ...saidOf(to.to) };
   }
 
   /** A message that came whole, let go bubble by bubble; the last one is there with the message itself. */
@@ -4661,7 +4680,7 @@ export class DurableSessionHost implements SessionHost {
       if (!first) await wait(piece.length);
       if (gone()) return;
       running.times?.bubble(s.followers);
-      this.#emitLive(s, { type: "reply_bubble", text: piece, first });
+      this.#emitLive(s, { type: "reply_bubble", text: piece, first, ...(first && s.answering !== undefined ? { replyTo: s.answering } : {}) });
       shown += piece.length;
     }
     if (shown > 0) await wait(text.length - shown);
@@ -4692,15 +4711,19 @@ export class DurableSessionHost implements SessionHost {
 
   /** A reaction to a message, or one taken back (`emoji: null`). The person's to the bot's latest message reaches it by itself once it has stood a moment;
    *  one to an older message goes with the person's next message, unless the bot is at work: then it hears of it as of anything they send meanwhile. */
-  async react(id: string, r: { message: string; emoji: string | null; by: Party; device?: string }): Promise<{ seq: number }> {
+  async react(id: string, r: { message: string; emoji: string | null; by: Party; device?: string; piece?: string; words?: string }): Promise<{ seq: number }> {
     const s = this.#live(id);
     if (s.meta.kind !== "bot") throw new ContractError("refused", "Only messages of a bot's conversation have reactions.");
     if (s.asleep) throw new ContractError("bot_asleep", "can't reach the environment running this bot");
     if (!this.#runHere(s)) throw new ContractError("not_main", `this environment doesn't run ${s.meta.bot ?? id}'s conversation now`);
     const said = this.#messageAt(s, r.message);
     if (said === undefined || said.takenBack === true) throw new ContractError("not_found", "That message isn't in this conversation any more.");
-    if ((said.reactions[r.by] ?? null) === r.emoji) return { seq: this.#logOf(s).length - 1 };
-    const { seq } = this.#record(s, { type: "driver", event: { type: MESSAGE_REACTION_EVENT, threadId: "main", message: r.message, of: said.seq, by: r.by, emoji: r.emoji } }, true);
+    const piece = r.by === "person" ? r.piece ?? "0" : "0", ledger = this.#ledger(s);
+    // A reaction to a file stands with the files, which have a place of their own under the words.
+    const at = piece.startsWith("f") && said.by === "bot" && this.#logOf(s).read(said.seq, said.seq + 1).every((x) => x.type !== "driver" || x.event.type !== "reply_files") ? this.#filesOf(s, said.seq)[0] : said.seq;
+    if (at === undefined) throw new ContractError("not_found", "That message has no files of its own.");
+    if ((r.by === "person" ? ledger.on(said.id, piece) : said.reactions.bot) === (r.emoji ?? undefined)) return { seq: this.#logOf(s).length - 1 };
+    const { seq } = this.#record(s, { type: "driver", event: { type: MESSAGE_REACTION_EVENT, threadId: "main", message: said.id, of: at, by: r.by, ...(piece === "0" ? {} : { piece }), ...(r.words === undefined || r.words.trim() === "" ? {} : { words: r.words.slice(0, REACTED_MAX).toWellFormed() }), emoji: r.emoji } }, true);
     if (r.by === "person") this.#settleReactions(s, r.device);
     await this.#held(s);
     return { seq };
@@ -4717,7 +4740,7 @@ export class DurableSessionHost implements SessionHost {
       for (const x of this.#ledger(s).untold()) {
         // Idle, only what is on its latest message starts a turn, and never one that was only taken back.
         if (s.running === undefined && (!x.latest || x.emoji === null)) continue;
-        try { this.#accept(s, { from: "reaction", message: x.message, emoji: x.emoji, quoted: this.#beginningOf(s, x.message), at: x.at, device: device ?? "" }); }
+        try { this.#accept(s, { from: "reaction", message: x.message, ...(x.piece === undefined ? {} : { piece: x.piece }), emoji: x.emoji, quoted: this.#quoted(s, x), at: x.at, device: device ?? "" }); }
         catch (err) { this.#warn(`session ${s.meta.id}: a reaction wasn't given to the bot: ${errorText(err)}`); }
       }
     }, REACTION_SETTLES_MS);

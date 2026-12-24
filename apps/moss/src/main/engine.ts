@@ -10,7 +10,7 @@
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
-import { AccessIcons, pairJoinNotice } from "@waifucave/moss-protocol";
+import { AccessIcons, MessageId, MessageReactions, MessageReply, pairJoinNotice } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
   type ActivityState, type ActivityView, type AgentBackendView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView, type SessionView,
@@ -94,15 +94,27 @@ export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<stri
 /** What became of a message of a bot's conversation, as its event has it (the protocol's `MessageStamp`): its id, what it answers, its reactions, whether it was corrected. */
 function talkOf(e: Record<string, unknown>): Partial<Message> {
   if (typeof e.message !== "string") return {};
-  const to = (e.replyTo as { message?: unknown } | undefined)?.message, at = typeof to === "string" ? /^m(\d{1,15})-/.exec(to)?.[1] : undefined;
   return {
-    message: e.message, ...(at !== undefined ? { replyTo: `${String(e.sessionId ?? "s")}:${at}` } : {}), ...reactionsOf(e.reactions), ...(typeof e.edited === "number" ? { edited: true as const } : {}),
+    message: e.message, ...replyOf(e), ...reactionsOf(e.reactions), ...(typeof e.edited === "number" ? { edited: true as const } : {}),
   };
 }
 
-function reactionsOf(v: unknown): Pick<Message, "reaction" | "ownReaction"> {
-  const { bot, person } = (v ?? {}) as { bot?: unknown; person?: unknown };
-  return { ...(typeof bot === "string" ? { reaction: bot } : {}), ...(typeof person === "string" ? { ownReaction: person } : {}) };
+/** Which message one answers, by the id it has in the window, and how that one begins. */
+function replyOf(e: Record<string, unknown>): Pick<Message, "replyTo" | "replied" | "thread"> {
+  const to = MessageReply.safeParse(e.replyTo);
+  if (!to.success) return {};
+  const { message, thread, said } = to.data, here = (id: string): string => `${String(e.sessionId ?? "s")}:${/^m(\d+)-/.exec(id)![1]!}`;
+  return {
+    replyTo: here(message), thread: here(thread),
+    ...(said === undefined ? {} : { replied: { from: said.by === "bot" ? "bot" as const : "user" as const, text: said.text, ...(said.files !== undefined ? { files: said.files } : {}), ...(said.takenBack === true ? { takenBack: true as const } : {}) } }),
+  };
+}
+
+function reactionsOf(v: unknown): Pick<Message, "reaction" | "ownReactions"> {
+  const r = MessageReactions.safeParse(v ?? {});
+  if (!r.success) return {};
+  const { bot, person, pieces = person === undefined ? {} : { "0": person } } = r.data;
+  return { ...(bot !== undefined ? { reaction: bot } : {}), ...(Object.keys(pieces).length > 0 ? { ownReactions: pieces } : {}) };
 }
 
 /** A reply's file entries (`files` on its `assistant_message`, or a `reply_files` event) as attachments: a
@@ -285,8 +297,9 @@ export class DeliveryLog {
       const filesOnly = m.text === "" && m.files !== undefined;
       next = { ...m, ...(filesOnly ? { replyCaption: e.text } : { text: e.text }), edited: true };
     } else {
-      const which = e.by === "bot" ? "reaction" : "ownReaction", { [which]: _before, ...rest } = m;
-      next = { ...rest, ...(typeof e.emoji === "string" ? { [which]: e.emoji } : {}) };
+      const { reaction, ownReactions = {}, ...rest } = m, piece = typeof e.piece === "string" ? e.piece : "0", { [piece]: _before, ...others } = ownReactions;
+      const own = e.by === "bot" ? ownReactions : { ...others, ...(typeof e.emoji === "string" ? { [piece]: e.emoji } : {}) }, bots = e.by !== "bot" ? reaction : typeof e.emoji === "string" ? e.emoji : undefined;
+      next = { ...rest, ...(bots !== undefined ? { reaction: bots } : {}), ...(Object.keys(own).length > 0 ? { ownReactions: own } : {}) };
     }
     this.keep(next);
     return [next];
@@ -306,6 +319,9 @@ export class DeliveryLog {
     this.keep(next);
     return next;
   }
+
+  /** The engine's id of the message shown at `seq`. */
+  idAt(seq: number): string | undefined { return this.shown.get(seq)?.message; }
 
   private keep(m: Message): void {
     this.shown.delete(m.seq!);
@@ -1277,6 +1293,7 @@ export class MossEngine {
       const m: Message = was === undefined
         ? { id: `${String(e.sessionId)}:coming:${typeof e.seq === "number" ? e.seq : 0}`, from: "bot", at: typeof e.ts === "number" ? e.ts : 0, text: e.text, coming: true, ...(stood ? { stood } : {}) }
         : { ...was, text: e.first === true ? e.text : was.text + e.text };
+      if (e.first === true) { delete m.replyTo; delete m.replied; delete m.thread; Object.assign(m, replyOf(e)); }
       this.coming.set(bot, m);
       for (const l of this.messageListeners) l(bot, m);
       return;
@@ -1343,7 +1360,7 @@ export class MossEngine {
     const log = this.deliveryOf(r.session);
     // What later events said about messages (a turn took them, they were dropped) is read first, whichever page it is on.
     for (const e of r.events) log.change(e);
-    const messages = r.events.flatMap((e) => { const m = e.type === "question_asked" ? this.questions.messageOf(e) : messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }, this.ownerName(bot)); return m === undefined ? [] : [e.type === "question_asked" ? m : log.apply(m)]; }).filter((m) => m.gone !== true);
+    const messages = this.messagesOf(bot, r.events, log);
     const rebase = this.rebaseOf(r.session);
     if (before === undefined) rebase.clear();
     for (const m of messages) rebase.read(m);
@@ -1363,12 +1380,49 @@ export class MossEngine {
     return { bot, messages, hasMore: r.hasMore, ...(first !== undefined ? { before: first.seq as number } : {}) };
   }
 
-  async send(bot: string, text: string, clientMessageId: string, images: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string }[] = [], files: readonly { path: string }[] = []): Promise<{ ok: true } | { ok: false; why: string }> {
+  /** The messages of some of a conversation's events, as they stand now. */
+  private messagesOf(bot: string, events: readonly Record<string, unknown>[], log: DeliveryLog): Message[] {
+    const nameOf = (id: string): string | undefined => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); };
+    return events.flatMap((e) => {
+      if (e.type === "question_asked") return this.questions.messageOf(e) ?? [];
+      const m = messageOf(e, (x) => this.questions.bubbleOf(x), nameOf, this.ownerName(bot));
+      return m === undefined ? [] : [log.apply(m)];
+    }).filter((m) => m.gone !== true);
+  }
+
+  /** The engine's id of a message the window names by its own (`<session>:<seq>`). */
+  private messageIdOf(id: string): string | undefined {
+    if (MessageId.safeParse(id).success) return id;
+    const at = id.lastIndexOf(":"), log = this.deliveries.get(id.slice(0, at));
+    return log?.idAt(Number(id.slice(at + 1)));
+  }
+
+  async reactTo(bot: string, message: string, piece: string, emoji: string | null, words?: string): Promise<{ ok: true } | { ok: false; why: string }> {
+    const session = this.records.get(bot)?.mainSession, id = this.messageIdOf(message);
+    if (this.client === undefined) return { ok: false, why: "MOSS isn't connected to its engine." };
+    if (session === undefined || id === undefined) return { ok: false, why: "That message isn't here any more." };
+    try {
+      await this.client.request("session.react", { id: session, message: id, piece, emoji, ...(words !== undefined && words !== "" ? { words: words.slice(0, 300).toWellFormed() } : {}) }, 10_000);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, why: notServed(err) ? "Reactions aren't served by this engine yet." : "The engine didn't take the reaction." };
+    }
+  }
+
+  async replyThread(bot: string, message: string): Promise<{ messages: Message[]; more: boolean } | undefined> {
+    const session = this.records.get(bot)?.mainSession, id = this.messageIdOf(message);
+    if (this.client === undefined || session === undefined || id === undefined) return undefined;
+    const r = await this.client.request<{ events: Record<string, unknown>[]; more: boolean }>("session.thread", { id: session, message: id }, 10_000).catch(() => undefined);
+    return r === undefined ? undefined : { messages: this.messagesOf(bot, r.events, this.deliveryOf(session)), more: r.more };
+  }
+
+  async send(bot: string, text: string, clientMessageId: string, images: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string }[] = [], files: readonly { path: string }[] = [], replyTo?: string): Promise<{ ok: true } | { ok: false; why: string }> {
     const client = this.client;
     if (client === undefined) { this.log("send: refused by the engine connection (MOSS isn't connected to its engine)"); return { ok: false, why: "MOSS isn't connected to its engine." }; }
     const started = Date.now();
     try {
-      await client.request("user.send", { to: { bot }, text, clientMessageId, ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}) }, 30_000);
+      const answers = replyTo === undefined ? undefined : this.messageIdOf(replyTo);
+      await client.request("user.send", { to: { bot }, text, clientMessageId, ...(answers !== undefined ? { replyTo: answers } : {}), ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}) }, 30_000);
       return { ok: true };
     } catch (err) {
       // One line: how it failed and after how long, never the error's own words (an engine's error can quote the call).

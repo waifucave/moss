@@ -3,7 +3,7 @@
   "owner": "D (with A)",
   "methods": {
     "session.react": {
-      "doc": "The person reacts to a message of a bot's conversation, or takes the reaction back. A reaction to the bot's latest message reaches the bot by itself after a few seconds, unless it was changed or taken back by then; one to an older message goes with the person's next message. It is the person's word in the chat like a short message, never an answer to a card.",
+      "doc": "The person reacts to a message of a bot's conversation, or to one piece of it, or takes the reaction back. A reaction to the bot's latest message reaches the bot by itself after a few seconds, unless it was changed or taken back by then; one to an older message goes with the person's next message. It is the person's word in the chat like a short message, never an answer to a card.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -38,6 +38,14 @@
                 "type": "null"
               }
             ]
+          },
+          "piece": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9]\\d{0,2}|f[1-9]\\d?)$"
+          },
+          "words": {
+            "type": "string",
+            "maxLength": 300
           }
         },
         "required": [
@@ -14560,6 +14568,10 @@
               "bot"
             ]
           },
+          "piece": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9]\\d{0,2}|f[1-9]\\d?)$"
+          },
           "emoji": {
             "anyOf": [
               {
@@ -14840,6 +14852,55 @@
           },
           "first": {
             "type": "boolean"
+          },
+          "replyTo": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string",
+                "pattern": "^m\\d{1,15}-[0-9a-z]{5}$"
+              },
+              "thread": {
+                "type": "string",
+                "pattern": "^m\\d{1,15}-[0-9a-z]{5}$"
+              },
+              "said": {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "type": "string",
+                    "enum": [
+                      "person",
+                      "bot"
+                    ]
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "files": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 260
+                    }
+                  },
+                  "takenBack": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "by",
+                  "text"
+                ]
+              }
+            },
+            "required": [
+              "message",
+              "thread"
+            ]
           }
         },
         "required": [

@@ -1,14 +1,17 @@
 // A message followed while the bot writes it: its words are read out of the tool call as the model writes the call (`input_json_delta`), so the person sees each
-// bubble when it is whole and not all of them at the end. Only the top-level `text` of the call's JSON; whatever else stands in it is passed over.
+// bubble when it is whole and not all of them at the end. Only the top-level `text` of the call's JSON, and the message it answers (`reply_to`, asked for
+// before the text); whatever else stands in it is passed over.
 export class WordsOfCall {
   #raw = "";
   #at = 0;
   #depth = 0;
   /** Inside a string: a key's, the text's, or any other one. */
-  #in: "key" | "text" | "other" | undefined;
+  #in: "key" | "text" | "reply" | "other" | undefined;
   #key = "";
   #afterColon = false;
 
+  /** The message it says it answers. */
+  replyTo: string | undefined;
   /** The message's text is written to its end. */
   whole = false;
 
@@ -19,7 +22,7 @@ export class WordsOfCall {
     for (; this.#at < this.#raw.length; this.#at++) {
       const c = this.#raw[this.#at]!;
       if (this.#in === undefined) {
-        if (c === "\"") { this.#in = this.#depth !== 1 ? "other" : !this.#afterColon ? "key" : this.#key === "text" ? "text" : "other"; if (this.#in === "key") this.#key = ""; }
+        if (c === "\"") { this.#in = this.#depth !== 1 ? "other" : !this.#afterColon ? "key" : this.#key === "text" ? "text" : this.#key === "reply_to" ? "reply" : "other"; if (this.#in === "key") this.#key = ""; }
         else if (c === "{" || c === "[") this.#depth++;
         else if (c === "}" || c === "]") this.#depth--;
         else if (this.#depth === 1 && c === ":") this.#afterColon = true;
@@ -35,7 +38,7 @@ export class WordsOfCall {
         said = m[1] === undefined ? ESCAPES[m[2]!] ?? m[2]! : String.fromCharCode(Number.parseInt(m[1], 16));
         this.#at += m[0].length - 1;
       }
-      if (this.#in === "text") out += said; else if (this.#in === "key") this.#key += said;
+      if (this.#in === "text") out += said; else if (this.#in === "key") this.#key += said; else if (this.#in === "reply") this.replyTo = (this.replyTo ?? "") + said;
     }
     // Read to here: only what waits is kept.
     this.#raw = this.#raw.slice(this.#at);

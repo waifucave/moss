@@ -96,9 +96,9 @@ describe("the sessions area's methods", () => {
     await flush();
     expect(driver.turns.at(-1)!.input).toMatchObject({ text: "at what time?", replyTo: { message, thread: message, by: "bot", text: "Monday is the dentist." } });
     const reply = (await page()).find((e) => e.type === "user_message" && e["text"] === "at what time?")!;
-    expect(reply["replyTo"]).toEqual({ message, thread: message });
+    expect(reply["replyTo"]).toEqual({ message, thread: message, said: { by: "bot", text: "Monday is the dentist." } });
     for (const caller of [theUser, thePhone, theCli]) await call(M.sessionReact, { id: "b_alpha", message, emoji: "\u{1F44D}" }, caller);
-    expect((await page()).find((e) => e["message"] === message && e.type === "assistant_message")!["reactions"]).toEqual({ person: "\u{1F44D}" });
+    expect((await page()).find((e) => e["message"] === message && e.type === "assistant_message")!["reactions"]).toEqual({ person: "\u{1F44D}", pieces: { "0": "\u{1F44D}" } });
     await call(M.sessionReact, { id: "b_alpha", message, emoji: null }, thePhone);
     expect((await page()).find((e) => e["message"] === message && e.type === "assistant_message")!["reactions"]).toBeUndefined();
     expect((await page()).filter((e) => e.type === "message_reaction").map((e) => e["emoji"])).toEqual(["\u{1F44D}", null]);

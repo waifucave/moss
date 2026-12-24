@@ -223,12 +223,55 @@ describe("replies", () => {
     t.model.ends();
     await t.turnOver(2);
     const nine = t.page().find((e) => e["text"] === "At nine.")!;
-    expect(nine["replyTo"]).toEqual({ message: own, thread: dentist });
+    expect(nine["replyTo"]).toMatchObject({ message: own, thread: dentist });
     for (const from of [dentist, own, String(nine["message"])]) {
       const found = t.side.host.threadOf(LUNA, from)!;
       expect(found.thread).toBe(dentist);
       expect(found.seqs).toEqual([dentist, own, String(nine["message"])].map((m) => t.side.host.message(LUNA, m)!.seq));
     }
+    await t.close();
+  });
+
+  test("what the bot sends to a person who writes in a thread goes into it, from its first bubble on", async () => {
+    const t = await talk({ follow: true });
+    await exchange(t, "plan my week", "Monday is for the dentist.");
+    const dentist = idOf(t, "Monday is for the dentist.");
+    await t.tell("at what time?", dentist);
+    await until("the bot to have it", () => t.model.seen.length === 2);
+    const own = idOf(t, "at what time?"), there = { message: own, thread: dentist, said: { by: "person", text: "at what time?" } };
+    const text = "At nine.\n\nShall I remind you?\n\nIt is on Main Street.";
+    const call = t.model.begins("MessagePerson", JSON.stringify({ text }));
+    await until("the first bubble", () => t.live.some((e) => e.type === "reply_bubble"));
+    expect(t.live.filter((e) => e.type === "reply_bubble").map((e) => e["replyTo"])).toEqual([there, undefined]);
+    expect(t.live.filter((e) => e.type === "assistant_delta").some((e) => e["replyTo"] !== undefined)).toBe(false);
+    await t.model.call("MessagePerson", { text }, call);
+    // What has nothing to do with it goes beside it.
+    await t.model.call("MessagePerson", { text: "Your parcel is here.", reply_to: "chat" });
+    t.model.ends();
+    await t.turnOver(2);
+    expect(t.page().find((e) => e["text"] === text)!["replyTo"]).toEqual(there);
+    expect(t.page().find((e) => e["text"] === "Your parcel is here.")!["replyTo"]).toBeUndefined();
+    // The next message is in the chat again, and so is what answers it.
+    await exchange(t, "and Tuesday?", "Free.");
+    expect(t.page().find((e) => e["text"] === "Free.")!["replyTo"]).toBeUndefined();
+    await t.close();
+  });
+
+  test("a reply says how the message it answers begins, as that one stands now", async () => {
+    const t = await talk();
+    await exchange(t, "the train?", "It leaves at 9:14.");
+    const train = idOf(t, "It leaves at 9:14.");
+    await exchange(t, "thanks", "Sure.");
+    await t.tell("which platform?", train);
+    await until("the bot to have it", () => t.model.seen.length === 3);
+    const answered = () => t.page().find((e) => e["text"] === "which platform?")!["replyTo"];
+    expect(answered()).toEqual({ message: train, thread: train, said: { by: "bot", text: "It leaves at 9:14." } });
+    await t.model.call("EditMessage", { message: train, text: "It leaves at 9:40." });
+    expect(answered()).toMatchObject({ said: { text: "It leaves at 9:40." } });
+    await t.model.call("EditMessage", { message: train, take_back: true });
+    expect(answered()).toEqual({ message: train, thread: train, said: { by: "bot", text: "", takenBack: true } });
+    t.model.ends();
+    await t.turnOver(3);
     await t.close();
   });
 
@@ -266,7 +309,7 @@ describe("reactions, corrections and taking back", () => {
     await t.model.call("MessagePerson", { text: "Booked." });
     t.model.ends();
     await t.turnOver(2);
-    expect(t.page().find((e) => e["message"] === ask)!["reactions"]).toEqual({ person: like });
+    expect(t.page().find((e) => e["message"] === ask)!["reactions"]).toEqual({ person: like, pieces: { "0": like } });
     // The turn it began shows no input of its own: the reaction was there already.
     const at = t.page().findIndex((e) => e.type === "message_reaction");
     expect(t.page().slice(at).map((e) => e.type)).toEqual(["message_reaction", "turn_started", "assistant_message", "turn_completed"]);
@@ -306,6 +349,37 @@ describe("reactions, corrections and taking back", () => {
     expect(t.model.seen[1]).toContain(`They reacted ${heart} to message ${first}`);
     await exchange(t, "so?", "So.");
     expect(t.model.seen[2]).not.toContain("They reacted");
+    await t.close();
+  });
+
+  test("each bubble and each file has a reaction of its own, and the bot is told which one was meant", async () => {
+    const t = await talk();
+    await t.tell("what should I cook?");
+    await until("the bot to have it", () => t.model.seen.length === 1);
+    await t.model.call("MessagePerson", { text: "Soup.\n\nOr a salad." });
+    const id = idOf(t, "Soup.\n\nOr a salad.");
+    await t.side.host.recordReplyFiles(LUNA, [{ n: 1, name: "soup.pdf", kind: "file", state: "ok", written: "/x/soup.pdf" }], undefined, { of: id });
+    t.model.ends();
+    await t.turnOver(1);
+    const on = (emoji: string | null, piece: string, words?: string) => t.side.host.react(LUNA, { message: id, emoji, by: "person", device: "d_1", piece, ...(words === undefined ? {} : { words }) });
+    await on(heart, "1", "Or a salad.");
+    await on(like, "f1");
+    const files = t.page().find((e) => e.type === "reply_files")!;
+    expect(t.page().find((e) => e.type === "assistant_message")!["reactions"]).toEqual({ pieces: { "1": heart } });
+    expect(files).toMatchObject({ message: id, reactions: { pieces: { f1: like } } });
+    // Each says the place it stands in: the words', and the files'.
+    expect(t.page().filter((e) => e.type === "message_reaction").map((e) => [e["piece"], e["of"], e["words"]])).toEqual([["1", t.side.host.message(LUNA, id)!.seq, undefined], ["f1", files.seq, undefined]]);
+    await settle(t);
+    await until("the bot to have it", () => t.model.seen.length >= 2);
+    t.model.ends();
+    await until("both to be told", () => t.model.seen.join("\n").includes(`They reacted ${like}`));
+    expect(t.model.seen.join("\n")).toContain(`They reacted ${heart} to message ${id}: "Or a salad."`);
+    expect(t.model.seen.join("\n")).toContain(`They reacted ${like} to message ${id}: "soup.pdf"`);
+    t.model.ends();
+    // One goes, the other stays.
+    await on(null, "1");
+    expect(t.page().find((e) => e.type === "assistant_message")!["reactions"]).toBeUndefined();
+    expect(t.page().find((e) => e.type === "reply_files")!["reactions"]).toEqual({ pieces: { f1: like } });
     await t.close();
   });
 

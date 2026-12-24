@@ -125,7 +125,7 @@ export async function talk(o: { home?: string; clock?: FakeClock; model?: Model;
   const ended = () => s.host.history(LUNA).filter((r) => r.type === "turn_ended").length;
   return {
     home, clock, model, side: s, live, ended, close: () => s.close(),
-    page: () => { const stands = s.host.standing(LUNA)!; return conversationPage(s.host, LUNA, { limit: 200 }, { kind: "bot", sealed: true, stands }, 200).events; },
+    page: () => { const stands = s.host.standing(LUNA)!; return conversationPage(s.host, LUNA, { limit: 200 }, { kind: "bot", sealed: true, stands, answered: (m) => s.host.message(LUNA, m) }, 200).events; },
     tell: (text, answers) => s.host.sendUser(LUNA, { text, device: "d_1", sentAt: clock.now(), clientMessageId: crypto.randomUUID(), ...(answers === undefined ? {} : { answers }) }),
     turnOver: (n) => until(`turn ${n} to end`, () => ended() >= n),
   };
