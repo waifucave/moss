@@ -1214,8 +1214,10 @@ const PROJECT: { id: string; title: string; notes: string; subject: string[]; co
   { id: "routines-edit", title: "A routine changed", notes: "The same; it stays on its environment.", subject: [".cv-routine__when"], config: routinesPage("edit") },
   { id: "projects-edit", title: "A project changed", notes: "The same, with the icons and colours open. The main folder and agent stay as they were.", subject: [".cv-project__looks"], config: projectsPage("edit") },
 ];
+/** Drawn alone (`?story=screen/readme`, `readme.mjs`), and in none of the gallery's lists or parts. */
+export const readmeStory: Story = { id: "screen/readme", title: "The README's picture (1280 × 800)", notes: "A session with its sidebar, an answer with a chart, and the changes beside it: assets/readme/ holds it, light and dark.", width: 1280, height: 800, desktop: true, subject: [".cl-sidebar", ".cl-diff"], render: () => <Screen config={README_SCREEN} /> };
+
 export const screenStories: Story[] = [
-  { id: "screen/readme", title: "The README's picture (1280 × 800)", notes: "A session with its sidebar, an answer with a chart, and the changes beside it: assets/readme/ holds it, light and dark.", width: 1280, height: 800, desktop: true, subject: [".cl-sidebar", ".cl-diff"], render: () => <Screen config={README_SCREEN} /> },
   ...PROJECT.map((x) => ({ id: `screen/${x.id}`, title: x.title, notes: x.notes, width: 1440, height: 900, desktop: true, subject: x.subject, render: () => <Screen config={x.config} /> })),
   ...TAB_TITLES.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: [".cl-window__panel .cl-panel-tabs [role=tab]", '.cl-window__panel [data-doc-area="Sheets"]'], render: () => <Screen config={s.config} /> })),
   ...POLISH.flatMap((s) =>
