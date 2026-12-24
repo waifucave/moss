@@ -6,10 +6,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { useFill } from "@waifucave/moss-plugin-sdk/ui";
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { forgetUnsent } from "../client/unsent";
 import { ComposerEntry, type ComposerEntryProps, type HandedPart, MAX_FILE_BYTES, writtenPath, lastAnswer } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); forgetUnsent(); });
 
 const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effort: "medium", userLayer: [], state: "idle", computer: "Studio", mainSession: "s_alpha" };
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
@@ -80,7 +81,9 @@ async function mount(s: SessionView = session({}), opts: { onComputers?: (l: () 
 
 /** The window loads anew: what the parts here hold stands ready in the document that leaves, beside this one. */
 function loadsAnew(): () => void {
-  const held = new Map((globalThis as { __mossCarried?: Map<string, () => unknown> }).__mossCarried);
+  const held = new Map([...((globalThis as { __mossCarried?: Map<string, () => unknown> }).__mossCarried ?? [])].map(([name, give]) => { const is = give(); return [name, () => is] as const; }));
+  // The new document begins with none of the old one's memory.
+  forgetUnsent();
   const real = Object.getOwnPropertyDescriptor(window, "parent");
   Object.defineProperty(window, "parent", { configurable: true, value: { length: 1, 0: { __mossLeaving: "the old one", __mossCarried: held } } });
   return () => { if (real !== undefined) Object.defineProperty(window, "parent", real); else delete (window as { parent?: unknown }).parent; };
@@ -1019,18 +1022,39 @@ describe("the composer entry", () => {
       expect(rows()).toHaveLength(3);
     });
 
-    test("a card opened as the window goes to another session, before that one's number is read, has its parts too", async () => {
-      const { all, did } = contextCore({ tokens: 650_500, fill: FILL });
-      const read = all!["session.context"]!;
+    test("going to another session leaves nothing of the last one's on the card: its number and sizes come with its own read", async () => {
+      const { all } = contextCore({ tokens: 650_500, fill: FILL });
+      const [read, offers] = [all!["session.context"]!, all!["session.offers"]!];
       let answer!: () => void;
       const busy = new Promise<void>((done) => { answer = done; });
-      const { goTo } = await mount(CODING, { commands: [], calls: { ...all, "session.context": async (p: { id: string; parts?: true }) => { if (p.id === "code-1") return { reported: false }; await busy; return read(p as never); } } });
+      const small = { limit: 200_000, room: 16_000 };
+      const { goTo, core } = await mount(CODING, { commands: [], calls: {
+        ...all,
+        "session.context": async (p: { id: string }) => { if (p.id === "code-1") return read(p as never); await busy; return { used: 0.2, tokens: 43_300, window: 200_000, place: small, measured: true, at: Date.now() }; },
+        "session.offers": async (p: { id: string }) => { if (p.id === "code-1") return offers(p as never); await busy; return { joins: true, compacts: true, commands: [], waiting: [], compactAt: { size: null, auto: small, sizes: [{ limit: 80_000, room: 16_000 }] } }; },
+      } });
+      expect(screen.getByRole("button", { name: "Context: 93% used" })).toBeTruthy();
       await tick(() => goTo("code-2"));
-      // What stands there is still the last session's: nothing said yet.
-      fireEvent.click(screen.getByRole("button", { name: "Context" }));
+      expect(document.querySelector(".cl-composer__meter")).toBeNull();
       await tick(answer);
-      expect(did.at(-1)!.params).toEqual({ id: "code-2", parts: true });
-      expect(rows()[0]![0]).toBe("Messages569.9K81.4%");
+      fireEvent.click(screen.getByRole("button", { name: "Context: 22% used" }));
+      expect(card().querySelector(".cl-composer__context-line")!.textContent).toBe("22% used43.3K / 200K");
+      fireEvent.click(screen.getByRole("button", { name: "Auto-compact at Auto" }));
+      expect(screen.getAllByRole("menuitemradio").map((r) => r.textContent)).toEqual(["Auto", "80K"]);
+      expect(core.calls.filter((c) => c.method === "session.context").at(-1)!.params).toEqual({ id: "code-2", parts: true });
+    });
+
+    test("a conversation being made short is that session's: the next one's card has its own Compact session", async () => {
+      const { all, did } = contextCore({ tokens: 650_500, fill: FILL, compact: () => new Promise(() => undefined) });
+      const { goTo } = await mount(CODING, { commands: [], calls: all });
+      fireEvent.click(screen.getByRole("button", { name: "Context: 93% used" }));
+      await tick(() => { fireEvent.click(within(card()).getByRole("button", { name: "Compact session" })); });
+      expect(card().querySelector(".cl-composer__context-foot")!.textContent).toBe("Compacting\u2026Compact session");
+      await tick(() => goTo("code-2"));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Context: 93% used" }));
+      await tick(() => { fireEvent.click(within(card()).getByRole("button", { name: "Compact session" })); });
+      expect(did.filter((d) => d.method === "compact").map((d) => d.params)).toEqual([{ id: "code-1" }, { id: "code-2" }]);
     });
 
     test("before a session's first answer the size can be chosen, and no number is made up", async () => {
@@ -1204,7 +1228,12 @@ describe("the composer entry", () => {
         fireEvent.click(screen.getByRole("button", { name: "Remove one.png" }));
         await act(() => settle());
         expect([made.length, back]).toEqual([2, [made[0]!]]);
+        // The box goes (another page): the picture stays with its session, for when the person is back.
         cleanup();
+        expect(back).toEqual([made[0]!]);
+        await mount();
+        expect(document.querySelector<HTMLImageElement>(".cl-composer__attachment img")!.getAttribute("src")).toBe(made[1]!);
+        fireEvent.click(screen.getByRole("button", { name: "Remove two.png" }));
         expect(back).toEqual(made);
       } finally { URL.createObjectURL = real.make; URL.revokeObjectURL = real.give; }
     });

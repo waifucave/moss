@@ -10,7 +10,7 @@ import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
 import { _clearRepoRootCacheForTests, repoRootFor } from "../../src/agent/memory-dir";
 import { liveMounts } from "../../src/fence/live-mounts";
 import { codeSessionProjectKeys } from "../../src/runtime-sdk/mode-options";
-import { ProjectKeysRefusal, forgetProjectKeys, keptProjectKeys, projectKeysForStart, projectKeysOffLoop, setProjectKeysWorkerEntryForTests, tempProjectKeyFor } from "../../src/runtime-sdk/project-keys";
+import { ProjectKeysRefusal, forgetProjectKeys, keptProjectKeys, projectKeysForStart, projectKeysOffLoop, projectRootsOffLoop, setProjectKeysWorkerEntryForTests, tempProjectKeyFor } from "../../src/runtime-sdk/project-keys";
 import { askGitTop } from "../../src/runtime-sdk/git-top";
 import { _clearGitRootCacheForTests, gitRootFor, projectScopeRootFor } from "../../src/runtime-sdk/run-home-input";
 
@@ -228,6 +228,45 @@ describe("a slow or failing thread", () => {
     expect(keys).toEqual(direct(cwd));
     expect(errors.some((l) => l.includes("a build fault"))).toBe(false);
   }, 30_000);
+
+  for (const [how, silent] of [["loads and never answers", "self.postMessage({ ready: true });"], ["never loads", ""]] as const) {
+    test(`a thread that ${how}: a fresh one is asked beside it, for a start and for a coding agent's folder, and the log says so`, async () => {
+      const root = temp();
+      const r = repo(join(root, "r"));
+      const mark = join(root, "asked");
+      const entry = fixture(root, `
+        import { existsSync, writeFileSync } from "node:fs";
+        if (existsSync(${JSON.stringify(mark)})) await import(${JSON.stringify(REAL_WORKER)});
+        else { writeFileSync(${JSON.stringify(mark)}, ""); (self as any).onmessage = () => {}; ${silent} }
+      `);
+      const wanted = direct(r);
+      setProjectKeysWorkerEntryForTests(entry, 400);
+      const lines: string[] = [];
+      expect(await projectKeysForStart(r, { log: (l) => lines.push(l) })).toEqual(wanted);
+      expect(lines.filter((l) => l.includes("asking a fresh one beside it")).length).toBe(1);
+
+      rmSync(mark);
+      _clearRepoRootCacheForTests();
+      _clearGitRootCacheForTests();
+      await projectRootsOffLoop(r);
+      expect(await gitRunIn(root, () => { repoRootFor(r); gitRootFor(r); })).toBe(false);
+    }, 20_000);
+  }
+
+  test("a slow thread is still heard after a fresh one was asked beside it", async () => {
+    const root = temp();
+    const keys = { transcriptProjectKey: "a", memoryProjectKey: "b", tempProjectKey: "c", mossMemoryRoot: "d", gitTop: null };
+    const mark = join(root, "asked");
+    const entry = fixture(root, `
+      import { existsSync, writeFileSync } from "node:fs";
+      const first = !existsSync(${JSON.stringify(mark)});
+      writeFileSync(${JSON.stringify(mark)}, "");
+      (self as any).onmessage = () => { if (first) setTimeout(() => self.postMessage({ ok: true, keys: ${JSON.stringify(keys)} }), 1_500); };
+      self.postMessage({ ready: true });
+    `);
+    setProjectKeysWorkerEntryForTests(entry, 300);
+    expect(await projectKeysForStart(root, { log: () => {} })).toEqual(keys);
+  }, 20_000);
 
   test("a thread that dies twice: one plain refusal, nothing kept under any key, and the next start works", async () => {
     const root = temp();

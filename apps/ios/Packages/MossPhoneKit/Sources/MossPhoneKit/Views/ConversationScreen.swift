@@ -67,9 +67,12 @@ public struct ConversationScreen: View {
     private var writing: Bool { drawn.writing }
     /// Tells one newest message from the next, a bubble it gained included.
     private var newest: String { drawn.messages.last.map { "\($0.id) \($0.cameAt ?? 0) \($0.text.utf16.count)" } ?? "" }
-    private var followsEnd: Bool {
-        atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)) && waitingCards.isEmpty
-    }
+    /// They are at the end, and stay there when the space over the message field gets smaller.
+    private var staysAtEnd: Bool { atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)) }
+    /// What comes in is gone along with too: not while a card waits, whose buttons would move under a finger.
+    private var followsEnd: Bool { staysAtEnd && waitingCards.isEmpty }
+    /// How much of the conversation is in sight, and how much there is.
+    private struct Space: Equatable { var sight: CGFloat, content: CGFloat }
 
     public init(model: ConversationModel, cards: CardsModel) { self.model = model; self.cards = cards }
 
@@ -132,7 +135,7 @@ public struct ConversationScreen: View {
     private var freshLook: FreshLook {
         FreshLook(count: drawn.messages.count, first: drawn.messages.first?.id, last: drawn.messages.last?.id, earlier: model.hasEarlier, running: model.isRunning,
                   here: scene == .active && (scrollTarget == nil || atTarget || leftInitialPosition) && model.loaded && cards.loaded && !composerCovering && watching == nil && linked == nil && openFile == nil,
-                  atEnd: atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)))
+                  atEnd: staysAtEnd)
     }
 
     private var botMood: BotFaceView.Mood {
@@ -319,6 +322,12 @@ public struct ConversationScreen: View {
                     if end { unseenAnswer = false }
                 }
             }
+            // While a card waits, what changes size keeps its top (an opened card). The keyboard and a field that grows are no such change: they
+            // take of the space over them, and the card's answers would be behind them. The end goes along, in the keyboard's own movement.
+            .onScrollGeometryChange(for: Space.self) { .init(sight: $0.containerSize.height - $0.contentInsets.bottom, content: $0.contentSize.height) } action: { was, now in
+                guard now.sight < was.sight - 0.5, abs(now.content - was.content) < 0.5, staysAtEnd, !followsEnd, !userScrolling, hold.look == nil else { return }
+                withAnimation(.interpolatingSpring(mass: 3, stiffness: 1_000, damping: 500)) { proxy.scrollTo("end", anchor: .bottom) }
+            }
             // Let the scroll view resize in the keyboard transaction. Expanding cards keep their top.
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .initialOffset)
             .defaultScrollAnchor(followsEnd ? .bottom : .top, for: .sizeChanges)
@@ -380,7 +389,7 @@ public struct ConversationScreen: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
                 // The keyboard can finish resizing after the scroll view applies its size-change anchor.
-                if followsEnd && !userScrolling { proxy.scrollTo("end", anchor: .bottom) }
+                if staysAtEnd, !userScrolling, hold.look == nil { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: privateRequests) { old, new in
                 if followsEnd, new.count > old.count { proxy.scrollTo("end", anchor: .bottom) }
