@@ -111,13 +111,20 @@ export function TabPill({ row, title, others, selected, icon, lead, mark, compac
   // mark), and a pointer on the close mark itself never starts one: the copy would cover the mark under the pointer.
   const pressed = useRef(false);
   const onClosePart = (t: EventTarget | null) => t instanceof Element && t.closest(".cl-tab__close") !== null;
+  // Where the pointer was last. A mark that was not drawn yet when the pointer came is not what that pointer's events name, so a copy about
+  // to show asks the place itself.
+  const at = useRef({ x: 0, y: 0 });
+  const onClosePlace = () => {
+    const r = pill.current?.querySelector(".cl-tab__close")?.getBoundingClientRect();
+    return r !== undefined && r.width > 0 && at.current.x >= r.left && at.current.x <= r.right && at.current.y >= r.top && at.current.y <= r.bottom;
+  };
   const show = (e?: { target: EventTarget | null }) => {
     stop();
     if (!(cut || compact) || pressed.current || onClosePart(e?.target ?? null)) return;
     timer.current = setTimeout(() => {
       const el = pill.current;
       const host = (el?.closest(".cl-window") as HTMLElement | null) ?? null;
-      if (el === null || host === null) return;
+      if (el === null || host === null || onClosePlace()) return;
       const r = el.getBoundingClientRect();
       const h = host.getBoundingClientRect();
       setFloat({ host, left: r.left - h.left, top: r.top - h.top, width: r.width, height: r.height });
@@ -162,8 +169,8 @@ export function TabPill({ row, title, others, selected, icon, lead, mark, compac
       {...(panel ? { "data-active": selected || undefined } : { "data-selected": selected || undefined })}
       data-compact={compact || undefined}
       data-floating={float !== null || undefined}
-      onPointerEnter={(e) => show(e)}
-      onPointerMove={(e) => { if (onClosePart(e.target)) stop(); }}
+      onPointerEnter={(e) => { at.current = { x: e.clientX, y: e.clientY }; show(e); }}
+      onPointerMove={(e) => { at.current = { x: e.clientX, y: e.clientY }; if (onClosePart(e.target)) stop(); }}
       onPointerDown={() => { pressed.current = true; stop(); }}
       onPointerLeave={(e) => hide(e.relatedTarget)}
       // A middle press closes the tab, in either row (its press-and-drag scroll mode is not wanted on a tab).

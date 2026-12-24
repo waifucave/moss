@@ -38,6 +38,20 @@ describe("a tab's floating copy and its close mark", () => {
     expect(closed).toBe(1);
   });
 
+  test("a pointer that comes to rest where the mark will be, before it is drawn, starts no copy either", async () => {
+    const pill = mount();
+    pill.querySelector(".cl-tab__close")!.getBoundingClientRect = () => new DOMRect(60, 4, 20, 20);
+    const main = pill.querySelector(".cl-tab__main")!;
+    fireEvent.pointerOver(main, { clientX: 70, clientY: 14 });
+    fireEvent.pointerMove(main, { clientX: 70, clientY: 14 });
+    await wait(TAB_FLOAT_DELAY_MS + 50);
+    expect(floating()).toBe(false);
+    fireEvent.pointerOut(main, { relatedTarget: document.body });
+    fireEvent.pointerOver(main, { clientX: 20, clientY: 14 });
+    await wait(TAB_FLOAT_DELAY_MS + 50);
+    expect(floating()).toBe(true);
+  });
+
   test("after a press the tab does not float until the pointer has left it, then floats again", async () => {
     let selected = 0;
     const pill = mount(() => {}, () => selected++);
