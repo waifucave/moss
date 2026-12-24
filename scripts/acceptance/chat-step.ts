@@ -55,7 +55,7 @@ export async function chatStep(ctx: ExampleCtx): Promise<string> {
     });
     done.push("a chat started with the switch wrote a file with a command, in its own folder and with no card");
 
-    const rest = (id: string) => until("the chat at rest", 60_000, async () => ((await chats()).find((s) => s.id === id)?.status === "running" ? undefined : true));
+    const rest = (id: string) => until("the chat at rest", 60_000, async () => ((await chats()).find((s) => s.id === id)?.status === "idle" ? true : undefined));
     await rest(one);
     await rpc.request("session.send", { id: first, message: { text: FIRST, clientMessageId: crypto.randomUUID() } });
     await shows(`ACCEPTANCE-REPLY-OK ${FIRST}`);
