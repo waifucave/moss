@@ -2,6 +2,7 @@
 // No credentials, account names, pairing values or live provider URLs in these pictures.
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { OverWaitsLine } from "@waifucave/moss-plugin-sdk/ui";
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { faceMotion } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { shardMotion } from "@waifucave/moss-plugin-sdk/ui/shards";
@@ -42,13 +43,13 @@ const setup: SetupRow = step === "claude" ? { ready: true, dismissed: false, pro
   default: { model: model.id, source: "chosen", effort: "medium" },
 };
 async function preview() {
-  if (!code && step === "settings") {
+  if (!code && (step === "settings" || step === "waits")) {
     window.moss = {
       settings: async () => ({ account: "waiting", signIns: [], computers: [], devices: [] }),
       menuPreferences: async () => ({ enabled: true }),
       appearance: async () => ({ theme }),
     } as unknown as MossBridge;
-    createRoot(host).render(<SettingsPage bots={[]} section="appearance" />);
+    createRoot(host).render(<SettingsPage bots={[]} section="appearance" waits={step === "waits" ? <OverWaitsLine who="Juniper" more={0} go={noop} /> : undefined} />);
     return;
   }
   if (!code) {
@@ -97,7 +98,7 @@ async function preview() {
 }
 
 void preview().then(() => {
-  const selector = step === "bell" ? "[data-waiting-open]" : step === "settings" ? "[data-section=menu-bar]" : step === "join" ? "input[type=password]" :
+  const selector = step === "bell" ? "[data-waiting-open]" : step === "waits" ? "[data-over-waits]" : step === "settings" ? "[data-section=menu-bar]" : step === "join" ? "input[type=password]" :
     step === "shard" ? "[aria-label='Shard creator']" : step === "face" ? "button[data-material=glow]" :
     stage === "model" ? "[data-setup-model-picker]" : step === "key" ? "input[type=password]" :
     step === "more" ? "[data-more-providers]" : isolated || step === "providers" ? "[data-setup-provider],[data-moss-provider]" : "h1";

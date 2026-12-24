@@ -378,21 +378,43 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const [renaming, setRenaming] = useState<string | undefined>(undefined);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [passing, setPassing] = useState(false);
   const env = door?.environments.find((e) => e.computer === opened && !e.self);
   if (env !== undefined && door !== undefined) return <EnvironmentPage env={env} door={door} app={app} onBack={() => setOpened(undefined)} />;
   const rename = (d: SettingsDevice, name: string): void => {
     setRenaming(undefined);
     void door?.renameDevice(d.id, name).then((note) => setNotes((n) => ({ ...n, [d.id]: note ?? "" })), () => setNotes((n) => ({ ...n, [d.id]: S.choiceFailed(S.rename) })));
   };
+  // What a row offers: the main environment hands that role on, from any of them; this one leaves; any other device is removed.
+  const others = values.devices.filter((x) => x.kind === "computer" && !x.main && !x.removedHere);
+  // Two phones of one name are told apart by when each was paired.
+  const twin = (d: SettingsDevice): boolean => d.kind === "phone" && values.devices.some((x) => x !== d && x.kind === "phone" && !x.removedHere && x.name === d.name);
+  const devices = [...values.devices].sort((a, b) => Number(a.removedHere === true) - Number(b.removedHere === true));
   return (
     <>
       <Subhead title={S.devices} help={S.devicesDetail} />
       {values.botsRun && <p className="cl-settings__note" role="status">{values.botsRun}</p>}
-      {values.devices.map((d) => {
+      {devices.map((d) => {
+        if (d.removedHere) {
+          return (
+            <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], S.removedHere].join(" · ")}>
+              {props.onAddBack && <button type="button" className="cl-settings__button" aria-label={S.addBackFor(d.name)} onClick={() => props.onAddBack?.(d.id)}>{S.addBack}</button>}
+            </Row>
+          );
+        }
         const other = door?.environments.find((e) => e.computer === d.name && !e.self);
         return (
-          <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], ...(d.apps ?? []).map((a) => a === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words)), notes[d.id] ?? ""].filter(Boolean).join(" · ")}>
-            {renaming === d.id ? <RenameField name={d.name} onKeep={(name) => rename(d, name)} onCancel={() => setRenaming(undefined)} /> : (
+          <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={d.main && passing ? S.transferMainTo : [S.kind[d.kind], ...(d.apps ?? []).map((a) => a === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", twin(d) && d.since !== undefined ? S.pairedOn(new Date(d.since).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })) : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words)), notes[d.id] ?? ""].filter(Boolean).join(" · ")}>
+            {renaming === d.id ? <RenameField name={d.name} onKeep={(name) => rename(d, name)} onCancel={() => setRenaming(undefined)} /> : d.main && passing ? (
+              <span className="cl-settings__control" role="group" aria-label={S.transferMainTo} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setPassing(false); } }}>
+                {others.map((x, i) => (
+                  <button key={x.id} type="button" className="cl-settings__button" autoFocus={i === 0} disabled={!x.online && !x.here} aria-label={S.makeMain(x.name)} onClick={() => { setPassing(false); props.onMakeMain?.(x.id); }}>
+                    {x.name}
+                  </button>
+                ))}
+                <button type="button" className="cl-settings__button" onClick={() => setPassing(false)}>{S.cancel}</button>
+              </span>
+            ) : (
               <>
                 {other !== undefined && environmentEntries(other, app).length > 0 && (
                   <button type="button" className="cl-settings__button" aria-label={S.environmentSettingsFor(d.name)} onClick={() => setOpened(d.name)}>
@@ -404,12 +426,17 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
                     {S.rename}
                   </button>
                 )}
-                {d.kind === "computer" && !d.main && props.onMakeMain && (
-                  <button type="button" className="cl-settings__button" aria-label={S.makeMain(d.name)} onClick={() => props.onMakeMain?.(d.id)}>
-                    {S.makeMainLabel}
+                {d.main && others.length > 0 && props.onMakeMain && (
+                  <button type="button" className="cl-settings__button" onClick={() => setPassing(true)}>
+                    {S.transferMain}
                   </button>
                 )}
-                {!d.here && props.onRemoveDevice && (
+                {d.here && !(d.main && others.length > 0) && values.devices.some((x) => !x.here && !x.removedHere) && props.onLeave && (
+                  <button type="button" className="cl-settings__button" aria-label={S.leaveLabel} onClick={() => props.onLeave?.()}>
+                    {S.leave}
+                  </button>
+                )}
+                {!d.here && !d.main && props.onRemoveDevice && (
                   <button type="button" className="cl-settings__button" aria-label={S.remove(d.name)} onClick={() => props.onRemoveDevice?.(d.id)}>
                     {S.removeLabel}
                   </button>

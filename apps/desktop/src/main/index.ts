@@ -124,7 +124,7 @@ import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFr
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
-import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowsHasAcrylic } from "./window";
+import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowButtons, windowColours, windowsHasAcrylic } from "./window";
 
 // First of all, before any window or daemon connection: a debugging switch on the signed app would drive its renderer
 // around the daemon's check of who connects (debug-guard.ts).
@@ -522,18 +522,22 @@ async function ready(): Promise<void> {
   });
   // A TERM, INT or HUP (a logout on Linux, a kill, a terminal) is no person at a card: the app leaves at once, asks nothing and doesn't tell the engine to quit.
   // On Linux at a logout its helpers end with it (`leaveAtSignal`).
+  const systemEndsApp = (): void => {
+    signalled = true;
+    shuttingDown = true;
+    gpuGuard.leaves();
+    // The host's engine hears that it leaves on purpose; the words go out with this call, and nobody waits for the answer.
+    if (program === "host") { sayLeaving(hostDeps(), "quit-everything"); hostLock?.release(); }
+    log("quit (signal): the system ends the app (the engine is not told to quit)");
+    leaveApp();
+  };
+  gpuGuard.beforeSystemEnd(systemEndsApp);
   for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
     process.on(sig, () => {
       // A second one while the first is still being handled ends the app at once, as a TERM would have.
       if (signalled) { app.exit(0); return; }
-      signalled = true;
-      shuttingDown = true;
-      gpuGuard.leaves();
       const helpers = app.getAppMetrics().filter((m) => m.type !== "Browser").map((m) => m.pid);
-      // The host's engine hears that it leaves on purpose; the words go out with this call, and nobody waits for the answer.
-      if (program === "host") { sayLeaving(hostDeps(), "quit-everything"); hostLock?.release(); }
-      log("quit (signal): the system ends the app (the engine is not told to quit)");
-      leaveApp();
+      systemEndsApp();
       leaveAtSignal({ platform: process.platform, helpers, exit: () => app.exit(0) });
     });
   }
@@ -3024,6 +3028,9 @@ function syncAppearance(): void {
   nativeMark("before syncAppearance");
   const raw = process.platform === "darwin" || process.platform === "win32" ? systemPreferences.getAccentColor() : "";
   runtime?.setAppearance(nativeTheme.shouldUseDarkColors ? "dark" : "light", raw === "" ? undefined : systemAccentFromOs(raw));
+  // The window's own buttons keep the colour they were given: a window that was open when the look changed is told the new one.
+  const buttons = windowButtons({ platform: process.platform, acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()), wayland: session_ === "wayland", ...windowColours(nativeTheme.shouldUseDarkColors) });
+  if (buttons !== undefined) for (const win of appWindows()) win.setTitleBarOverlay(buttons);
   nativeMark("after syncAppearance");
 }
 
@@ -3130,8 +3137,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()),
     title: previewBanner !== undefined ? `${identity.productName} · ${previewBanner}` : devCopyTitle(identity.productName, devCopy),
     dark,
-    solid: dark ? "#262626" : "#ECECEC",
-    symbol: dark ? "#F2F2F2" : "#1F1F1F",
+    ...windowColours(dark),
     wayland: session_ === "wayland",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
   });
@@ -3278,8 +3284,7 @@ async function openSessionWindow(session: string, bounds: Rect | undefined, focu
     acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()),
     title: sessionWindowTitle(undefined, identity.productName),
     dark,
-    solid: dark ? "#262626" : "#ECECEC",
-    symbol: dark ? "#F2F2F2" : "#1F1F1F",
+    ...windowColours(dark),
     wayland: session_ === "wayland",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
   });

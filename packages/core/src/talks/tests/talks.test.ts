@@ -15,11 +15,11 @@ const session = (id: string, more: Partial<SessionView> = {}): SessionView => ({
 function world(o: { on?: boolean; maxMs?: number; awayMs?: number } = {}) {
   const sessions = new Map<string, SessionView>([["s1", session("s1")], ["chat", session("chat", { chat: {} } as never)], ["b1", session("b1", { kind: "bot", bot: "alpha" })], ["far", session("far", { computer: "Laptop" })], ["t1", session("t1", { kind: "side-thread" })]]);
   const w = {
-    on: o.on ?? true, botsHere: ["alpha"], up: new Set(["Laptop"]), ended: [] as (string | undefined)[], may: new Set([VOICE]), now: 1_000, sessions,
+    on: o.on ?? true, botsHere: ["alpha"], up: new Set(["Laptop"]), out: false, ended: [] as (string | undefined)[], may: new Set([VOICE]), now: 1_000, sessions,
     sent: [] as { session: string; text: string; spoken: SpokenWords; device?: string }[], told: [] as string[][],
   };
   const talks = new Talks({
-    on: () => w.on, computer: () => "Studio", session: (id) => sessions.get(id), place: (v) => placeOf(v, { here: "Studio", runsElsewhere: (s) => sessions.get(s)?.computer !== "Studio", botsRunHere: () => w.botsHere, botRunsOn: () => (w.botsHere.length > 0 ? "Studio" : "Laptop") }), reachable: (c) => w.up.has(c), mayTalk: (p) => w.may.has(p), now: () => w.now,
+    on: () => w.on, computer: () => "Studio", session: (id) => sessions.get(id), place: (v) => placeOf(v, { here: "Studio", runsElsewhere: (s) => sessions.get(s)?.computer !== "Studio", botsRunHere: () => w.botsHere, botRunsOn: () => (w.botsHere.length > 0 ? "Studio" : "Laptop") }), reachable: (c) => w.up.has(c), out: () => w.out, mayTalk: (p) => w.may.has(p), now: () => w.now,
     send: async (s, { clientMessageId, ...input }) => { expect(clientMessageId).toStartWith("spoken-"); w.sent.push({ session: s, ...input }); return { seq: w.sent.length }; },
     ...(o.maxMs !== undefined ? { maxMs: o.maxMs } : {}), ...(o.awayMs !== undefined ? { awayMs: o.awayMs } : {}),
   });
@@ -55,6 +55,8 @@ describe("a talk", () => {
     const w = world();
     w.up.clear();
     expect(() => w.open("far")).toThrow("Laptop can't be reached now, and this session is there. Try again when it is back.");
+    w.out = true;
+    expect(() => w.open("far")).toThrow("Laptop isn't one of your environments any more, and this session is there.");
     expect(() => w.open("t1")).toThrow("You can talk with a bot, a chat or a coding session.");
     expect(() => w.open("nobody")).toThrow("no session nobody");
     expect(() => w.open("nobody", { environment: "Laptop" })).toThrow("That session isn't listed here yet.");

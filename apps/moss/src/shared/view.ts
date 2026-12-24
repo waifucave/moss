@@ -383,7 +383,9 @@ export interface SettingsView {
   signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; /** The secret it fills, when the plugin has several sign-ins. */ secret?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
   /** The approval level of each computer (this one first). */
   computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true; screenUnavailable?: "Offline" | "No display" }[] | "waiting";
-  devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; here?: boolean; main?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
+  devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; here?: boolean; main?: boolean; online?: boolean; lastSeen?: number; since?: number }[] | "waiting";
+  /** Devices this environment alone had removed: the person's others have them, and one can be added back. */
+  removedHere?: { id: string; name: string; kind: string }[];
 }
 
 /** A choice as the one settings list describes it: its title, choices and help, and the one in force. */

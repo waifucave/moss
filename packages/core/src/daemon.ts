@@ -4388,7 +4388,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const side = daemonParts?.bots, here = daemonParts?.node?.registry.self().name ?? "";
       return side === undefined ? here : placeOf(view, { here, runsElsewhere: (s) => side.host.runsElsewhere(s), botsRunHere: () => side.bots.botsRunHere(), botRunsOn: (bot) => side.bots.computerFor(bot) });
     },
-    reachable: (computer) => daemonParts?.there?.linked(computer) === true,
+    reachable: (computer) => daemonParts?.there?.linked(computer) === true, out: (computer) => daemonParts?.there?.out(computer) === true,
     mayTalk: (id) => grantsInForce(pluginHost?.registry.get(id)).includes("user.send"),
     // Where the session runs, as a typed message of the person's gets there (`session.send`).
     send: async (id, said) => {
@@ -6983,59 +6983,76 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     stopPresence = () => { offPresence(); offTalks(); };
     if (opts.cloudJoin !== undefined) startCloudJoin(links, opts.cloudJoin.dir);
     // The sign-ins: to the same computers, one of them renewing each (lead L12, sync/refresher.ts); never fatal.
-    try {
-      const main = links.main;
-      signInSync = await startSignInSync({
-        home: dirs.home, self: links.key.id, key: links.key, transport: links.transport, registry: links.registry, now: () => links.clock.now(),
-        stores: { named: secrets, contract: contractSecrets, mcp: oauthStoreForThisDaemon },
-        holdsLease: () => main?.lease.holds() ?? false,
-        watchLease: (fn) => main?.coordinator.watch(() => fn()) ?? (() => {}),
-        main: () => main?.choice.current() ?? null,
-        grants: { [CREDENTIAL_MATERIAL_NAMES.codexOauth]: codexGrant },
-        isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
-        // The MCP sign-ins held from before (the stores can't list them): the user's and the plugins' http/sse servers.
-        more: () => signInMcpIds(),
-        scanEveryMs: 5 * 60_000,
-        log: (line) => console.error(line),
-      });
-      if (pluginRenewHere !== undefined) signInSync.router.setPluginGrant(pluginRenewHere);
-      signInGate.settle(signInSync);
-      // Hand over and quit (the lease's hand-over, the app's quit and a laptop's sleep): the sign-ins this computer
-      // renews go first, to a computer that is on.
-      if (main !== undefined) {
-        const plain = main.coordinator.handOver.bind(main.coordinator);
-        main.coordinator.handOver = async () => {
-          await signInSync?.router.handOver().catch((err: unknown) => console.error(`[signins] handing over: ${err instanceof Error ? err.name : "error"}`));
-          return plain();
-        };
+    const main = links.main;
+    const startSignIns = async (): Promise<void> => {
+      try {
+        signInSync = await startSignInSync({
+          home: dirs.home, self: links.key.id, key: links.key, transport: links.transport, registry: links.registry, now: () => links.clock.now(),
+          stores: { named: secrets, contract: contractSecrets, mcp: oauthStoreForThisDaemon },
+          holdsLease: () => main?.lease.holds() ?? false,
+          watchLease: (fn) => main?.coordinator.watch(() => fn()) ?? (() => {}),
+          main: () => main?.choice.current() ?? null,
+          grants: { [CREDENTIAL_MATERIAL_NAMES.codexOauth]: codexGrant },
+          isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
+          // The MCP sign-ins held from before (the stores can't list them): the user's and the plugins' http/sse servers.
+          more: () => signInMcpIds(),
+          scanEveryMs: 5 * 60_000,
+          log: (line) => console.error(line),
+        });
+        if (pluginRenewHere !== undefined) signInSync.router.setPluginGrant(pluginRenewHere);
+        signInGate.settle(signInSync);
+      } catch (err) {
+        console.error(`[signins sync] not started (${err instanceof Error ? err.name : "error"})`);
+        signInGate.settle(undefined);
       }
-      // A computer the person revokes HERE: this one takes the sign-ins it renewed and renews each at once.
-      links.onRevokedHere((device) => {
-        void signInSync?.router.claimFrom(device).catch((err: unknown) => console.error(`[signins] claiming: ${err instanceof Error ? err.name : "error"}`));
-      });
-    } catch (err) {
-      console.error(`[signins sync] not started (${err instanceof Error ? err.name : "error"})`);
-      signInGate.settle(undefined);
+    };
+    await startSignIns();
+    // Hand over and quit (the lease's hand-over, the app's quit and a laptop's sleep): the sign-ins this computer
+    // renews go first, to a computer that is on.
+    if (main !== undefined) {
+      const plain = main.coordinator.handOver.bind(main.coordinator);
+      main.coordinator.handOver = async () => {
+        await signInSync?.router.handOver().catch((err: unknown) => console.error(`[signins] handing over: ${err instanceof Error ? err.name : "error"}`));
+        return plain();
+      };
     }
+    // A computer the person revokes HERE: this one takes the sign-ins it renewed and renews each at once.
+    links.onRevokedHere((device) => {
+      void signInSync?.router.claimFrom(device).catch((err: unknown) => console.error(`[signins] claiming: ${err instanceof Error ? err.name : "error"}`));
+    });
     // The keys: only to this computer's paired computers, over the live links; never fatal to the rest.
-    try {
-      const signIns = signInSync;
-      keySync = await startKeySync(links, {
-        // Its first full look runs in the background: the plugins and the bot side don't wait on it.
-        home: dirs.home, contract: contractSecrets, named: secrets, notices: engineNotices, firstScanInBackground: true,
-        ...(signIns !== undefined
-          ? { signIns: signIns.stream, renewsOn: { renewsOn: (item) => signIns.renewsOn(item), watch: (fn) => signIns.watch(fn) }, moreSignIns: () => signInMcpIds().map((id) => id.slice("named:".length)), moreHeld: () => signIns.heldItems(), signInsRevoked: (peer) => signIns.revokedBy(peer), signInsLeft: signIns.left }
-          // Without the sign-in sync, the recorded roles: another computer's sign-ins wait for it.
-          : { renewsOn: { renewsOn: (item) => signInGate.renewsOn(item, (d) => links.registry.get(d)?.computer ?? links.registry.get(d)?.name ?? d), watch: () => () => {} } }),
-        isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
-        pluginName: (id) => { const n = partsRegistry?.registry.get(id)?.name; return typeof n === "string" ? n : undefined; },
-        mcpName: (account) => signInMcpServers().get(`named:${account}`),
-        log: (line) => console.error(line),
-      });
-      keyOrigins.changed();
-    } catch (err) {
-      console.error(`[keys sync] not started (${err instanceof Error ? err.name : "error"})`);
-    }
+    const startKeys = async (): Promise<void> => {
+      try {
+        const signIns = signInSync;
+        keySync = await startKeySync(links, {
+          // Its first full look runs in the background: the plugins and the bot side don't wait on it.
+          home: dirs.home, contract: contractSecrets, named: secrets, notices: engineNotices, firstScanInBackground: true,
+          ...(signIns !== undefined
+            ? { signIns: signIns.stream, renewsOn: { renewsOn: (item) => signIns.renewsOn(item), watch: (fn) => signIns.watch(fn) }, moreSignIns: () => signInMcpIds().map((id) => id.slice("named:".length)), moreHeld: () => signIns.heldItems(), signInsRevoked: (peer) => signIns.revokedBy(peer), signInsLeft: signIns.left }
+            // Without the sign-in sync, the recorded roles: another computer's sign-ins wait for it.
+            : { renewsOn: { renewsOn: (item) => signInGate.renewsOn(item, (d) => links.registry.get(d)?.computer ?? links.registry.get(d)?.name ?? d), watch: () => () => {} } }),
+          isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
+          pluginName: (id) => { const n = partsRegistry?.registry.get(id)?.name; return typeof n === "string" ? n : undefined; },
+          mcpName: (account) => signInMcpServers().get(`named:${account}`),
+          log: (line) => console.error(line),
+        });
+        keyOrigins.changed();
+      } catch (err) {
+        console.error(`[keys sync] not started (${err instanceof Error ? err.name : "error"})`);
+      }
+    };
+    await startKeys();
+    // This computer left the person's devices or was removed, which ended both for good; paired again, they start anew.
+    links.onBack(() => void (async () => {
+      if (partsStopping || daemonLinks?.links !== links) return;
+      keySync?.close();
+      signInSync?.close();
+      await startSignIns();
+      await startKeys();
+      if (!partsStopping) return;
+      keySync?.close();
+      signInSync?.close();
+    })());
     maybeStartSettingsSync();
     if (partsStopping) return void (await closeStarted());
     const pluginRegistry = await pluginsStarted;

@@ -155,9 +155,6 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
               {...(single ? {} : { onClose: () => onClose(t.id) })}
               outer={{
                 "data-tab": t.id,
-                // A middle press closes the tab (its press-and-drag scroll mode is not wanted on a tab).
-                onMouseDown: (e) => { if (e.button === 1) e.preventDefault(); },
-                onAuxClick: (e) => { if (e.button === 1 && !single) { e.preventDefault(); onClose(t.id); } },
                 // A shift-click opens the session in a window of its own (ahead of the tab's own click, which would select it).
                 onClickCapture: (e) => {
                   if (!e.shiftKey || onOpenWindow === undefined || single) return;
@@ -188,11 +185,7 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
         })}
         {page !== undefined && <TabPill row="session" title={page} others={titles} selected lead={pageMark(pageRoute)} closeLabel={S.close(page)} onSelect={() => undefined}
           {...(onClosePage !== undefined && !single ? { onClose: onClosePage } : {})}
-          outer={{
-            "data-page": "",
-            onMouseDown: (e) => { if (e.button === 1) e.preventDefault(); },
-            onAuxClick: (e) => { if (e.button === 1 && !single && onClosePage !== undefined) { e.preventDefault(); onClosePage(); } },
-          }} />}
+          outer={{ "data-page": "" }} />}
       </div>
     </div>
   );

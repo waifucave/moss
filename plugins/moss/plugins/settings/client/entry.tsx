@@ -288,7 +288,14 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   // and its id, and the window closes Settings while the card waits).
   const [pairing, setPairing] = useState<SettingsPairing | undefined>(undefined);
   const pairingRef = useRef<{ id: string; finishSetup?: () => void } | undefined>(undefined);
-  const refreshDevices = (): void => void api.devices?.list().then((d) => setDevices(d), () => undefined);
+  const [removedHere, setRemovedHere] = useState<Awaited<ReturnType<NonNullable<typeof api.devices>["list"]>>>([]);
+  // The ones this environment alone had removed come with the engine's own answer to this page (`devices.manage`), not with every part's list.
+  const readRemoved = (): void => void (core?.call as undefined | ((m: string, p: unknown) => Promise<{ removedHere?: typeof removedHere }>))?.("device.list", {}).then((r) => setRemovedHere(r.removedHere ?? []), () => undefined);
+  const refreshDevices = (): void => {
+    void api.devices?.list().then((d) => setDevices(d), () => undefined);
+    readRemoved();
+  };
+  useEffect(() => { if (section === "devices") readRemoved(); }, [section === "devices", core]);
   useEffect(() => {
     if (core === undefined) return;
     const offs = [
@@ -495,7 +502,8 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       { id: "automatic", label: "Fully automatic" },
     ],
     ...(botsRun ? { botsRun } : {}),
-    devices: devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}), ...(d.keys !== undefined && d.keys.length > 0 ? { keys: d.keys.map((k) => ({ program: k.program, words: k.words.join(" ") })) } : {}) })),
+    devices: [...devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}), since: d.addedAt, ...(d.keys !== undefined && d.keys.length > 0 ? { keys: d.keys.map((k) => ({ program: k.program, words: k.words.join(" ") })) } : {}) })),
+      ...removedHere.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), removedHere: true }))],
   };
 
   const onChange = (path: string, value: unknown) => {
@@ -603,6 +611,12 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
             // restarts with its peer off, this is how the person takes the bots back).
             onMakeMain: (id: string) => {
               void pairCall("main.set", { device: id }).then(() => refreshDevices(), () => setFailure(S.choiceFailed(S.section.devices)));
+            },
+            onLeave: () => {
+              void pairCall("device.leave", {}).then(() => undefined, () => setFailure(S.choiceFailed(S.section.devices)));
+            },
+            onAddBack: (id: string) => {
+              void pairCall("device.addBack", { id }).then(() => undefined, () => setFailure(S.choiceFailed(S.section.devices)));
             },
             onRequestLevel: (computer: string, level: string) => {
               setFailure(undefined);

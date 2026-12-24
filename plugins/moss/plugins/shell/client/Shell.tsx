@@ -28,7 +28,7 @@ import { SiteIcon } from "./SiteIcon";
 import { useTabTitles } from "./tab-titles";
 import type { ActivityView, ComputerView, EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 type ActivityState = ActivityView["state"];
-import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens, type ProjectToldAll } from "@waifucave/moss-plugin-sdk/ui";
+import { DEFAULT_SHARD, OverStateContext, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens, type ProjectToldAll } from "@waifucave/moss-plugin-sdk/ui";
 import { personColour } from "./person-colour";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -53,6 +53,7 @@ import { useCloseGuard } from "./close-guard";
 import { Bell } from "./Bell";
 import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { FoundKind } from "./find";
+import { type Look, waitsUnder, sameRoute } from "./looks";
 import { IconApp, IconArchive, IconGear, IconNewSession, IconPlugin, IconSidebar } from "./icons";
 import * as Way from "./places";
 import { RecentFiles } from "./RecentFiles";
@@ -334,6 +335,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [keptUnder !== null && under === undefined]);
 
   const dialog = route?.route === "settings" ? route : undefined;
+  // What the person left open to look at a request that waited under it (`looks.ts`), the last one last. A page of the window's stays drawn, hidden,
+  // under the number of its place; Settings stays in the dialog's own.
+  const [looks, setLooks] = useState<readonly Look[]>([]);
+  const [place, setPlace] = useState(0);
+  const lastPlace = useRef(0);
+  const look = looks.at(-1);
+  const keptDialog = looks.find((l) => l.route.route === "settings")?.route;
   const shown = dialog ? under : route;
   const session = shown?.route === "agent" ? sessions?.find((s) => s.id === shown.params.session) : undefined;
   const kind: SessionKind | undefined = shown?.route === "agent" ? (session?.kind ?? "agent") : undefined;
@@ -366,7 +374,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const agentSession = agent ? sessions?.find((s) => s.id === agent) : undefined;
 
   const [wish, setWish] = useState<{ of: string; what: "level" | "branch"; n: number } | undefined>(undefined);
-  const navigate = (asked: ShellRoute) => {
+  /** `looking`: the session whose request the person goes to from a window over this one, which is kept for them. */
+  const navigate = (asked: ShellRoute, looking?: string) => {
     if (keptRouteOf(asked) === undefined) return;
     // What a session's menu wants done once the session is on show (`wish`) is no part of the route that is kept.
     const { wish: wished, ...params } = asked.params ?? {};
@@ -377,7 +386,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (chat?.sideOf !== undefined) {
       const home: ShellRoute = { route: "agent", params: { session: chat.sideOf } };
       setTabStates((p) => ({ ...p, [tabKey(home)]: T.openChat(tabsOf(p[tabKey(home)]), chat.id) }));
-      navigate(home);
+      navigate(home, looking);
       return;
     }
     const toSession = next.route === "agent" ? next.params.session : undefined;
@@ -399,21 +408,35 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (key !== "" && tabKey(target) !== key) {
       const heldId = viewIds.find((id) => guard.holds(elOfView(id)));
       if (heldId !== undefined) {
-        guard.request(titleOfView(heldId), elOfView(heldId), () => go(next), { leave: true });
+        guard.request(titleOfView(heldId), elOfView(heldId), () => go(next, looking), { leave: true });
         return;
       }
       // A page that edits a file of its own (the library's).
       const page = shown !== undefined && shown?.route !== "agent" ? document.querySelector(".cl-window__main") : null;
       if (guard.holds(page)) {
-        guard.request(shown!.params.title ?? S.untitled, page, () => go(next), { leave: true });
+        guard.request(shown!.params.title ?? S.untitled, page, () => go(next, looking), { leave: true });
         return;
       }
     }
-    go(next);
+    go(next, looking);
   };
-  const go = (next: ShellRoute) => {
+  const go = (next: ShellRoute, looking?: string) => {
+    if (looking !== undefined && route !== undefined) {
+      setLooks((l) => [...l, { session: looking, route, under: keptUnder, place }]);
+      if (route.route !== "agent" && route.route !== "settings") setPlace(++lastPlace.current);
+    } else if (look !== undefined && sameRoute(next, look.route)) {
+      // Asked for again: it comes back as it was left, Settings over what shows now.
+      comeBack(next.route === "settings" ? route ?? null : look.under, Object.keys(next.params).length > 0 ? next : look.route);
+      return;
+    }
     if (next.route === "settings" && route?.route !== "settings") setUnder(route ?? null);
     setRoute(next);
+  };
+  const comeBack = (over: ShellRoute | null = look!.under, to: ShellRoute = look!.route) => {
+    setLooks((l) => l.slice(0, -1));
+    setPlace(look!.place);
+    setUnder(over);
+    setRoute(to);
   };
   // The sidebar's close button on a session's tab. Only the tab shown has panels to drop: it goes to the start page, asking
   // first when one of its panels holds unsaved work (then the answer comes later, so this says "not now"). Another tab has
@@ -509,6 +532,21 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // the area over it, since a hidden card cannot be answered. The split comes back while it waits and the panel fills the area again
   // once it is answered (the choice is kept in the tab's panel state). A person's own change card is drawn by Settings or the window's
   // strip, not in the conversation, so it never brings the split back.
+  // What waits in a conversation while a window lies over this one: a line over that window says so, and its press leads there.
+  const waits = useMemo(() => waitsUnder(sessions ?? [], cards, ownChange), [sessions, cards]);
+  const lookedAt = look === undefined ? undefined : sessions?.find((x) => x.id === look.session)?.sideOf ?? look.session;
+  const answered = look !== undefined && sessions !== undefined && !waits.some((w) => w.ids.includes(look.session));
+  useEffect(() => {
+    if (look === undefined || dialog !== undefined) return;
+    if (shownId === lookedAt) { if (answered && searching === undefined && !guard.asking) comeBack(); return; }
+    // The person went on to somewhere else: what they left holding nothing typed is let go; the rest comes back when they open it again.
+    if (look.route.route === "agent" || (look.route.route === "settings" && document.querySelector(".cl-window__dialog [data-unsaved]") === null)) setLooks((l) => l.slice(0, -1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [look, answered, shownId, lookedAt, dialog === undefined, searching === undefined, guard.asking]);
+  const waitsGo = useRef<() => void>(() => undefined);
+  waitsGo.current = () => { const first = waits[0]; if (first !== undefined) navigate({ route: "agent", params: { session: first.ids[0]! } }, first.ids[0]!); };
+  const first = waits[0]?.title, more = waits.length - 1, aside = looks.length;
+  const overState = useMemo(() => ({ aside, ...(first === undefined ? {} : { waits: { who: first, more, go: () => waitsGo.current() } }) }), [aside, first, more]);
   const conversationCard = cards.some((c) => !ownChange(c) && (c.session === undefined || c.session === tabSession));
 
   const appButtons = useSpotEntries("sidebar.app").entries;
@@ -1073,7 +1111,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const projects = sessions?.flatMap((s) => !s.archived && s.project?.id === s.id ? [s.project] : []) ?? [];
   const ownNew = <NewSession key="new" projects={projects} initialChoice={props.firstChoice} onStarted={(id) => { props.clearFirstChoice?.(); navigate({ route: "agent", params: { session: id } }); }} />;
   const ownPage = <>{ownNew}<div className="cl-waiting-place" ref={setBelow} /></>;
-  const main = !shown ? (
+  const mainOf = (shown: ShellRoute | undefined, kept = false) => !shown ? (
     <NothingHere key="loading" title={S.loading} />
   ) : shown.route === "start" ? (
     // A plugin's entry keyed `start` is the start page, given the route's params (the session a tab's corner asks it to
@@ -1098,16 +1136,20 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     <>
     <Spot
       key="new" name="main" spotKey="new"
-      props={{ route: "new", params: shown.params, navigate, belowRef: setBelow, ...(personName !== undefined ? { personName } : {}), ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
+      props={{ route: "new", params: shown.params, navigate, ...(kept ? {} : { belowRef: setBelow }), ...(personName !== undefined ? { personName } : {}), ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
       fallback={ownPage} stopped={ownPage}
     />
-    {below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
-    {below !== null && onSide === "chat" && hasLibrary && core !== undefined && createPortal(
+    {!kept && below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
+    {!kept && below !== null && onSide === "chat" && hasLibrary && core !== undefined && createPortal(
       <RecentFiles ask={core.call as (m: string, p: unknown) => Promise<unknown>} onFile={(item) => navigate({ route: "library", params: { item, title: S.library } })} onAll={() => navigate({ route: "library", params: { title: S.library } })} />, below)}
     </>
   ) : (
     <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
+  // Each in a box of its own, so that a page left for a look keeps all it holds.
+  const main = [...looks.filter((l) => l.place !== place), undefined].map((l) => (
+    <div key={l?.place ?? place} className="cl-window__page-box" hidden={l !== undefined}>{mainOf(l === undefined ? shown : l.route, l !== undefined)}</div>
+  ));
 
   const tokens = useTokens();
   const shape = shapeOf(undefined);
@@ -1260,6 +1302,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [props.panelEscape, panelFull]);
 
   return (
+    <OverStateContext.Provider value={overState}>
     <ShardProvider value={design} paused={dialog !== undefined || searching !== undefined}>
     <Window
       translucent={props.translucent}
@@ -1313,7 +1356,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       side={side}
       panelFull={panelFull}
       panel={kind && model.shown ? <PanelHost kind={kind} views={views} front={model.front} row={row} options={optionsPage} onFindPlugin={(k) => navigate({ route: "plugins", params: { spot: "panel", key: k } })} /> : undefined}
-      dialog={dialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: dialog.params, navigate, close: closeDialog }} /> : undefined}
+      dialog={dialog ?? keptDialog ? <Spot name="main" spotKey="settings" props={{ route: "settings", params: (dialog ?? keptDialog)!.params, navigate, close: closeDialog }} /> : undefined}
+      dialogAside={dialog === undefined}
       cardPending={cardPending}
       onCloseDialog={closeDialog}
       status={status}
@@ -1333,5 +1377,6 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       </div>
     )}
     </ShardProvider>
+    </OverStateContext.Provider>
   );
 }

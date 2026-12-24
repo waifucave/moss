@@ -57,6 +57,12 @@ describe("the conversation stylesheet", () => {
     expect(has(".cl-conv-ui__button:disabled", "cursor", "default")).toBe(true);
   });
 
+  test("a code block is as wide as its longest line and at most as wide as the words, and scrolls a longer one inside", () => {
+    const props = (selector: string) => Object.fromEntries(parseCss(css).filter((r) => r.prelude === selector).flatMap((r) => r.declarations.map((d) => [d.property, d.value])));
+    expect(props(".cl-conv-code")).toMatchObject({ width: "fit-content", "max-width": "100%", "box-sizing": "border-box" });
+    expect(props(".cl-conv-code__pre")["overflow-x"]).toBe("auto");
+  });
+
   test("a measured overflow beside the tool chevron keeps its mask without an animation", () => {
     const sentence = parseCss(css).find(r => r.prelude.trim() === ".cl-conv-tools__sentence[data-overflowing]");
     expect(sentence?.declarations.find(d => d.property === "mask-image")?.value).toContain("linear-gradient(to right");

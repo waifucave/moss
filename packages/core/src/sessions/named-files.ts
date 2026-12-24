@@ -11,6 +11,7 @@ import { chmod, lstat, mkdir, open, readdir, realpath, rename, rm, stat, statfs,
 import { join } from "node:path";
 import { z } from "zod";
 import { cleanFileName, receivedRootOf, refusedKind } from "../bots/staged-files";
+import { awayError } from "../links/away";
 import { ContractError } from "../contracts/common";
 import { listedFile, osOpen, treeToLocal, type ReplyFileDoorDeps } from "./reply-file-door";
 import { outdirPath } from "./outdir";
@@ -46,6 +47,8 @@ export interface NamedFilesDeps extends ReplyFileDoorDeps {
   session(id: string): { computer: string; root?: string; moved?: readonly Moved[] } | undefined;
   /** Asks `computer` about the same name in its copy of the session. */
   ask(computer: string, q: FileAsk): Promise<unknown>;
+  /** Whether it was one of the person's environments and isn't any more. */
+  out?(computer: string): boolean;
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -229,7 +232,7 @@ async function find(deps: NamedFilesDeps, id: string, name: Named): Promise<(Fou
       away = p.computer;
     }
   }
-  if (away !== undefined) throw new ContractError("computer_offline", `${at.name} is on ${away}, which can't be reached now. Try again when it is back.`);
+  if (away !== undefined) throw awayError(away, { out: deps.out, there: `${at.name} is there` });
   return undefined;
 }
 
@@ -296,7 +299,7 @@ export async function fetchFile(deps: NamedFilesDeps, id: string, name: Named, f
 const computerOf = async (dir: string): Promise<string> => { const h = await open(join(dir, ".from"), "r").catch(() => undefined); if (h === undefined) return ""; try { return (await h.readFile("utf8")).trim(); } finally { await h.close(); } };
 
 /** The session host's side of it, for both who asks and who answers. */
-export function namedFilesDeps(door: ReplyFileDoorDeps & Pick<NamedFilesDeps, "own">, host: { get(id: string): { kind: string; computer: string; root?: string } | undefined; movedOf(id: string): readonly Moved[] | undefined }, ask?: NamedFilesDeps["ask"]): NamedFilesDeps {
+export function namedFilesDeps(door: ReplyFileDoorDeps & Pick<NamedFilesDeps, "own" | "out">, host: { get(id: string): { kind: string; computer: string; root?: string } | undefined; movedOf(id: string): readonly Moved[] | undefined }, ask?: NamedFilesDeps["ask"]): NamedFilesDeps {
   return {
     ...door,
     session: (id) => { const v = host.get(id), moved = host.movedOf(id); return v?.kind !== "coding" ? undefined : { computer: v.computer, ...(v.root === undefined ? {} : { root: v.root }), ...(moved === undefined ? {} : { moved }) }; },

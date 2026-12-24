@@ -5,6 +5,7 @@
 // Goodbye." and crashes the app: a crash report for a plain logout. An ordinary exit takes longer than that. So the main thread stands still for a moment, which
 // keeps Chromium from starting anything more, and looks at the helpers: when one ended with the signal, the app ends itself on the spot (nothing is left to close: the
 // windows' processes and their storage are gone too). When none did (a plain `kill` of the app alone) it leaves the ordinary way.
+// On a busy machine Chromium can be through its tries before the signal's turn comes on the main thread: gpu-guard.ts sees that at the first try.
 //
 // Pure but for its defaults, so it runs under a test with no Electron.
 import { readFileSync } from "node:fs";
@@ -41,17 +42,24 @@ export interface SignalLeave {
   still?(ms: number): void;
 }
 
+/** Whether one of `pids` has ended or ends within `HELPERS_LOOK_MS`, the thread standing still between two looks. */
+export function endsSoon(pids: () => readonly number[], ended = (pid: number): boolean => endedByProc(pid), still = standStill): boolean {
+  for (let waited = 0; waited <= HELPERS_LOOK_MS; waited += STEP_MS) {
+    if (pids().some(ended)) return true;
+    still(STEP_MS);
+  }
+  return false;
+}
+
+function standStill(ms: number): void { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
+
+/** Ends this process on the spot: a SIGKILL to itself, which leaves no crash report. */
+export function endOnTheSpot(): void { process.kill(process.pid, "SIGKILL"); }
+
 /** Leaves after a signal; answers how. The caller has told whoever is to hear of it. */
 export function leaveAtSignal(o: SignalLeave): "with its helpers" | "alone" {
-  const ended = o.ended ?? ((pid: number) => endedByProc(pid));
-  const still = o.still ?? ((ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); });
   const children = o.children ?? (() => childrenByProc());
-  if (o.platform === "linux") {
-    for (let waited = 0; waited <= HELPERS_LOOK_MS; waited += STEP_MS) {
-      if ([...o.helpers, ...children()].some(ended)) { (o.end ?? (() => { process.kill(process.pid, "SIGKILL"); }))(); return "with its helpers"; }
-      still(STEP_MS);
-    }
-  }
+  if (o.platform === "linux" && endsSoon(() => [...o.helpers, ...children()], o.ended, o.still)) { (o.end ?? endOnTheSpot)(); return "with its helpers"; }
   o.exit();
   return "alone";
 }

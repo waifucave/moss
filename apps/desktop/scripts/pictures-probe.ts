@@ -246,6 +246,8 @@ const LOOK_ANSWER = [
   "  redirect(res, \"/login\", { status: 302 });",
   "}",
   "```", "",
+  "How long the pages take now:", "",
+  "| Page | Before | Now |", "| --- | --- | --- |", "| Orders | 2.4 s | 0.6 s |", "| Cart | 0.9 s | 0.5 s |", "| Checkout | 1.1 s | 1.0 s |", "",
   "**Still open:** the old menu bar on three screens of the mobile app, and the texts for the empty cart. Neither holds up the release.",
 ].join("\n");
 
@@ -1035,6 +1037,21 @@ export async function run(ctx: Ctx): Promise<void> {
       await shoot(cdp, "08", "look-from-agent-open", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
       await run("document.querySelector('.cl-conv-folded__row').click()");
     }
+    // What goes on from it in sessions of their own, nested under it in the sidebar.
+    const branch = async (from: string, title: string): Promise<string> => {
+      const made2 = (await rpc.request<{ id: string }>("session.branch", { id: from, place: "folder" }, 60_000)).id;
+      await rpc.request("session.organize", { id: made2, edit: { title } });
+      made.push({ id: made2, what: "a session nested under it (web-app)" });
+      return made2;
+    };
+    try {
+      const texts = await branch(id, "Texts for the empty cart");
+      await branch(texts, "The same in German");
+      await branch(id, "Menu bar on three screens");
+      await openSession(id);
+      await sleep(1_500);
+      await shoot(cdp, "08", "look-nested", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+    } catch (e) { say(`08: no nested sessions: ${why(e)}`); }
     // A step that runs: at the end, then read further up (the round button), the panel open, and the narrow window.
     await send(id, LOOK_NEXT);
     await until("the step that runs", 60_000, () => docWith(cdp, ".cl-conv-tools[data-status=running]")).catch(() => say("08: no running step was seen"));
@@ -1273,6 +1290,7 @@ export async function run(ctx: Ctx): Promise<void> {
     await until("the question card, pending, in the conversation", 120_000, () => docWith(cdp, ".cl-conv-question[data-state=pending]"));
     await sleep(1_500);
     await shoot(cdp, "05", "question-card");
+    await shoot(cdp, "08", "look-question", undefined, 1512, 949, 2000 / 1512);
   });
 
   // The permission card as the look references have it (a command with the agent's own words for it), its menu and its note, and the same card on the

@@ -93,7 +93,7 @@ export interface TabPillProps {
   onClose?: () => void;
   tabIndex?: number;
   onKeyDown?: (e: KeyboardEvent<HTMLButtonElement>) => void;
-  /** The pill's own attributes: its key in the row (`data-tab`, `data-panel-tab`), drag and middle-press handlers. */
+  /** The pill's own attributes: its key in the row (`data-tab`, `data-panel-tab`) and its drag handlers. */
   outer?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, string | undefined>;
 }
 
@@ -111,13 +111,20 @@ export function TabPill({ row, title, others, selected, icon, lead, mark, compac
   // mark), and a pointer on the close mark itself never starts one: the copy would cover the mark under the pointer.
   const pressed = useRef(false);
   const onClosePart = (t: EventTarget | null) => t instanceof Element && t.closest(".cl-tab__close") !== null;
+  // Where the pointer was last. A mark that was not drawn yet when the pointer came is not what that pointer's events name, so a copy about
+  // to show asks the place itself.
+  const at = useRef({ x: 0, y: 0 });
+  const onClosePlace = () => {
+    const r = pill.current?.querySelector(".cl-tab__close")?.getBoundingClientRect();
+    return r !== undefined && r.width > 0 && at.current.x >= r.left && at.current.x <= r.right && at.current.y >= r.top && at.current.y <= r.bottom;
+  };
   const show = (e?: { target: EventTarget | null }) => {
     stop();
     if (!(cut || compact) || pressed.current || onClosePart(e?.target ?? null)) return;
     timer.current = setTimeout(() => {
       const el = pill.current;
       const host = (el?.closest(".cl-window") as HTMLElement | null) ?? null;
-      if (el === null || host === null) return;
+      if (el === null || host === null || onClosePlace()) return;
       const r = el.getBoundingClientRect();
       const h = host.getBoundingClientRect();
       setFloat({ host, left: r.left - h.left, top: r.top - h.top, width: r.width, height: r.height });
@@ -162,10 +169,13 @@ export function TabPill({ row, title, others, selected, icon, lead, mark, compac
       {...(panel ? { "data-active": selected || undefined } : { "data-selected": selected || undefined })}
       data-compact={compact || undefined}
       data-floating={float !== null || undefined}
-      onPointerEnter={(e) => show(e)}
-      onPointerMove={(e) => { if (onClosePart(e.target)) stop(); }}
+      onPointerEnter={(e) => { at.current = { x: e.clientX, y: e.clientY }; show(e); }}
+      onPointerMove={(e) => { at.current = { x: e.clientX, y: e.clientY }; if (onClosePart(e.target)) stop(); }}
       onPointerDown={() => { pressed.current = true; stop(); }}
       onPointerLeave={(e) => hide(e.relatedTarget)}
+      // A middle press closes the tab, in either row (its press-and-drag scroll mode is not wanted on a tab).
+      onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
+      onAuxClick={(e) => { if (e.button === 1 && onClose !== undefined) { e.preventDefault(); setFloat(null); onClose(); } }}
     >
       <button type="button" role="tab" className={cls("cl-tab__main", "cl-panel-tabs__select")} aria-selected={selected} aria-label={compact || lead === undefined ? title : undefined} tabIndex={tabIndex} title={title} onClick={onSelect} onKeyDown={onKeyDown}>
         {lead}

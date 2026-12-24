@@ -238,7 +238,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
     const signedAccount = account?.account;
     Object.assign(input.handlers, laneMethodHandlers(devicesMethods({
       registry: links.registry, pairing: links.pairing, transport: links.transport, clock: links.clock, openCard,
-      revoke: links.revokeOptions(), ...(links.main ? { main: links.main } : {}), ...(signedAccount ? { account: signedAccount } : {}),
+      revoke: links.revokeOptions(), ...(links.main ? { main: links.main } : {}), ...(links.oneGroup ? { oneGroup: links.oneGroup } : {}), whereIs: links.whereIs, ...(signedAccount ? { account: signedAccount } : {}),
       ...(input.answerKeyRotation ? { answerKeyRotation: input.answerKeyRotation } : {}),
       ...(input.answerKeyServed ? { answerKey: false as const } : {}),
       ...(input.personAt ? { personAt: input.personAt } : {}),

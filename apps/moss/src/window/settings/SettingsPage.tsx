@@ -64,6 +64,8 @@ export interface SettingsPageProps {
   onClose?: () => void;
   /** A card waits in the window: Settings steps aside (kept as it is) so the card is in front, and is back once it is answered. */
   aside?: boolean;
+  /** The line that says a bot waits for the person under it. */
+  waits?: ReactNode;
   onSetupGuide?: () => void;
   onWatchScreen?: (computer: string) => void;
   pairing?: PairingRow | undefined;
@@ -79,12 +81,13 @@ export function SettingsPage(props: SettingsPageProps) {
   const close = props.onClose ?? (() => undefined);
   if (props.bot !== undefined) {
     const b = props.bots.find((x) => x.id === props.bot);
-    return b === undefined ? null : <BotPanel bot={b} onClose={close} rev={props.settingsRev ?? 0} {...(props.aside !== undefined ? { aside: props.aside } : {})} />;
+    return b === undefined ? null : <BotPanel bot={b} onClose={close} rev={props.settingsRev ?? 0} {...(props.aside !== undefined ? { aside: props.aside } : {})} waits={props.waits} />;
   }
   return (
     <div className="settings-layer" hidden={props.aside === true} data-page="settings" data-settings-layer onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       {props.strip}
       <Settings {...props} onClose={close} />
+      {props.waits}
     </div>
   );
 }
@@ -192,10 +195,10 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const values: SettingsValues = {
     ...EMPTY_VALUES,
     levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level, ...(c.screenUnavailable ? { screenUnavailable: c.screenUnavailable } : {}) })),
-    devices: s === undefined || s.devices === "waiting" ? [] : s.devices.map((d) => ({
+    devices: s === undefined || s.devices === "waiting" ? [] : [...s.devices.map((d) => ({
       id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : d.kind === "browser" ? "web" as const : "computer" as const, ...(d.apps ? { apps: d.apps } : {}), ...(d.here ? { here: true } : {}), ...(d.main ? { main: true } : {}),
-      ...(d.online ? { online: true } : {}), ...(d.lastSeen !== undefined ? { lastSeen: d.lastSeen } : {}),
-    })),
+      ...(d.online ? { online: true } : {}), ...(d.lastSeen !== undefined ? { lastSeen: d.lastSeen } : {}), ...(d.since !== undefined ? { since: d.since } : {}),
+    })), ...(s.removedHere ?? []).map((d) => ({ id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : "computer" as const, removedHere: true }))],
     plugins: listed.plugins,
     ...(props.botsRun ? { botsRun: props.botsRun.state === "paused" ? `Bots paused. Can't reach ${props.botsRun.name ?? "the other environment"}` : `Bots running on ${props.botsRun.name ?? "another environment"}` } : {}),
     appearance: { ...EMPTY_VALUES.appearance, theme: theme ?? "system", appIcon: appIcon as SettingsValues["appearance"]["appIcon"] },
@@ -224,6 +227,8 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
         onSetAvailability: (server, tool, availability) => act("tool.setAvailability", { server, ...(tool !== undefined ? { tool } : {}), availability }, listed.reload, "The tool wasn't changed. Try again."),
         onTakeBackRule: (server, tool, bot) => act("tool.takeBackRule", { server, tool, bot }, listed.reload, "The rule wasn't taken back. Try again."),
         onMakeMain: (device) => act("main.set", { device }, load, "The main environment wasn't changed. Try again."),
+        onLeave: () => act("device.leave", {}, load, "Nothing was changed. Try again."),
+        onAddBack: (id) => act("device.addBack", { id }, load, "The device wasn't added. Try again."),
         ...(listed.oneAtATime !== undefined ? { oneAtATime: listed.oneAtATime, onPickActive: (point, entry) => act("point.active.set", { point, entry }, listed.reload, "The choice wasn't kept. Try again.") } : {}),
       } satisfies Partial<Parameters<typeof SettingsModal>[0]> : {})}
       onRemoveDevice={(id) => { setFailure(undefined); void bridge().removeDevice(id).then((ok) => { if (!ok) setFailure("The engine didn't take it."); }); }}

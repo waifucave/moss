@@ -15,6 +15,8 @@
 //   --upgrade-from <dir> an UPGRADE: start on the home, user home and keychain file a --keep-state run left, in place,
 //                       and run the upgrade steps instead (the app first, then the daemon; the old key, conversation,
 //                       plugin, fence, bundled tools and setting). scripts/acceptance/upgrade.ts runs the pair.
+//   --tree <dir>        with --keep-state: the product to run is that checkout's (an older version, as it was): its engine, its
+//                       acceptance daemon seam, its bundled plugins and its apps. This checkout holds only the harness.
 //   --skip-web-turns    don't run the WebSearch/WebFetch turns (a tree whose daemon has no fake web seam)
 //   --no-press          answer every card over RPC, none by a real press (an older build that can't draw a card's
 //                       fallback offscreen; the upgrade's first half on such a build)
@@ -152,7 +154,7 @@ import { MCP_APPS_CALL_STEP, MCP_APPS_VIEW_STEP, mcpAppsCallStep, mcpAppsViewSte
 import { MOSS_ENV, MOSS_STEPS, mossListsArchived, mossShowsOldConversation, mossUnit, seedLongConversation, type MossUnitCtx } from "./moss-step";
 import { botMoveUpgradeCheck } from "./bot-move-upgrade-step";
 import { ROUTINE_NAME, ROUTINE_SCHEDULE, routineTag, scheduledRunWrong, SCHEDULED_ROUTINE_STEP, type RunSeen } from "./routine-schedule-step";
-import { KEEP_ONLY_NOTE, KEEP_MEMORY_STEP, KEEP_PAIR_STEP, KEEP_ROUTINE_STEP, KEEP_STEPS, KEPT_ROUTINE_NAME, KEPT_ROUTINE_PERIOD_MS, KEPT_ROUTINE_SCHEDULE, MEMORY_NOTE_FILE, PEER_FILE, PEER_NAME, SELF_NAME, UPGRADE_MEMORY_STEP, UPGRADE_PAIR_STEP, UPGRADE_ROUTINE_STEP, keptPairGate, keptRoutineTag, keptRoutineWrong, linkSeamProblem, memoryNote, pairingCards, type ListedRoutine } from "./upgrade-kept-step";
+import { CHAT_NO_SEAM, KEEP_CHAT_STEP, KEEP_ONLY_NOTE, KEEP_OPENSKY_STEP, KEEP_MEMORY_STEP, KEEP_PAIR_STEP, KEEP_ROUTINE_STEP, KEEP_STEPS, KEPT_ROUTINE_NAME, KEPT_ROUTINE_PERIOD_MS, KEPT_ROUTINE_SCHEDULE, MEMORY_NOTE_FILE, PEER_FILE, PEER_NAME, SELF_NAME, UPGRADE_CHAT_STEP, UPGRADE_OPENSKY_STEP, UPGRADE_MEMORY_STEP, UPGRADE_PAIR_STEP, UPGRADE_ROUTINE_STEP, keptPairGate, keptRoutineTag, keptRoutineWrong, linkSeamProblem, openSkyListed, memoryNote, pairingCards, type ListedRoutine } from "./upgrade-kept-step";
 import { TAB_FLASH_STEP, launchSamples, tabFlashStep, TAB_FLASH_SLEEP_MS } from "./tab-flash-step";
 import { HTTP_MCP_MARK, httpMcpFixture } from "./http-mcp-fixture";
 import { API_AREAS_STEP, apiProbePairs, apiProbeWrong } from "./api-areas-step";
@@ -217,7 +219,11 @@ import { OUTSIDE_FOLDER, OUTSIDE_TOOL, outsideWrong, writeOutside, type ProbeAns
 import { TIME_SCALE, scaled } from "./time-scale";
 import { islandAnswerAccepted, pressTurnedDownAsEarly, waitSealedReady } from "./sealed-press";
 
-const REPO = resolve(import.meta.dir, "..", "..");
+/** The checkout this harness is in. */
+const HARNESS_REPO = resolve(import.meta.dir, "..", "..");
+/** The checkout whose product runs: this one, or the older one the upgrade pair's old half names (`--tree`). Every program, app and
+ *  bundled plugin the run starts or builds is REPO's. What a module here imports is this harness's own. */
+const REPO = process.argv.includes("--tree") ? resolve(process.argv[process.argv.indexOf("--tree") + 1] ?? "") : HARNESS_REPO;
 const DESKTOP = join(REPO, "apps", "desktop");
 /** MOSS, the bots app (the `moss` unit, moss-step.ts). */
 const MOSS_APP = join(REPO, "apps", "moss");
@@ -225,7 +231,7 @@ const MOSS_APP = join(REPO, "apps", "moss");
 // ── arguments ────────────────────────────────────────────────────────────────────────────────────────────────────
 const argv = process.argv.slice(2);
 // One acceptance or try run on this machine at a time (scripts/heavy --exclusive): queued behind another, then run.
-await holdMachine(REPO, import.meta.path, argv);
+await holdMachine(HARNESS_REPO, import.meta.path, argv);
 const flag = (name: string): string | undefined => {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : undefined;
@@ -352,6 +358,12 @@ if (!Number.isInteger(stageHistory) || stageHistory < 0 || stageHistory > 200) {
 if (stageHistory > 0 && !stageOnly) { console.error("acceptance: --stage-history goes with --only-stage"); process.exit(2); }
 for (const f of ["--keep-state", "--upgrade-from"]) {
   if (argv.includes(f) && (flag(f) === undefined || flag(f)!.startsWith("--"))) { console.error(`acceptance: ${f} takes a dir`); process.exit(2); }
+}
+if (argv.includes("--tree")) {
+  const problem = flag("--tree") === undefined || flag("--tree")!.startsWith("--") ? "--tree takes a checkout"
+    : keepState === undefined || appBundle !== undefined ? "--tree goes with --keep-state, from source (the upgrade pair's old half)"
+    : !existsSync(join(REPO, "scripts", "acceptance", "daemon.ts")) ? `--tree: ${REPO} has no scripts/acceptance/daemon.ts` : undefined;
+  if (problem !== undefined) { console.error(`acceptance: ${problem}`); process.exit(2); }
 }
 if (keepState !== undefined && upgrade) { console.error("acceptance: --keep-state and --upgrade-from are two runs, not one (scripts/acceptance/upgrade.ts runs the pair)"); process.exit(2); }
 if (upgrade && (coldOnly || coldHome !== undefined)) { console.error("acceptance: --upgrade-from runs its own cold start; it takes no --cold-start or --cold-home"); process.exit(2); }
@@ -610,7 +622,7 @@ const googleKey = `AIza-acceptance-dummy-${randomBytes(12).toString("hex")}`;
 const clients: MossClient[] = [];
 let keychainsBefore = "";
 /** What a --keep-state run leaves in state.json besides the keychain service and the key. */
-const keptFacts: Pick<KeptState, "session" | "pluginId" | "needsYou" | "needsYouMissing" | "always" | "alwaysMissing" | "memory" | "routine" | "peer" | "memoryMissing" | "routineMissing" | "peerMissing"> = {};
+const keptFacts: Pick<KeptState, "session" | "pluginId" | "needsYou" | "needsYouMissing" | "always" | "alwaysMissing" | "memory" | "routine" | "peer" | "chat" | "opensky" | "memoryMissing" | "routineMissing" | "peerMissing" | "chatMissing" | "openskyMissing"> = {};
 /** What the old half didn't assert in a step that passed (the card's look and size). */
 const oldNotAsserted = new Set<string>();
 let keychainMade = false;
@@ -1203,7 +1215,14 @@ async function buildBundledPlugins(): Promise<void> {
         const list = join(sources, id, "moss.placed.json");
         const placed = existsSync(list) ? (JSON.parse(readFileSync(list, "utf8")).placed ?? []) : [];
         const filled = placed.filter((f) => existsSync(join(sources, id, ...f.split("/"))));
-        if (filled.length > 0) stagedFolders[id] = filled.map((folder) => ({ folder, kind: "fetch" }));
+        // A helper app a bundled plugin brings inside itself (OpenSky's, in the versions before it became a part of MOSS Screen), once built.
+        const inside = existsSync(join(sources, id, "plugins")) ? readdirSync(join(sources, id, "plugins")).map((k) => "plugins/" + k) : [];
+        const apps = inside.filter((k) => existsSync(join(sources, id, k, "moss.json"))).flatMap((k) => {
+          const app = JSON.parse(readFileSync(join(sources, id, k, "moss.json"), "utf8")).helper?.bin?.[process.platform + "-" + process.arch];
+          return typeof app === "string" && existsSync(join(sources, id, k, app)) ? [k + "/" + app] : [];
+        });
+        const made = [...filled.map((folder) => ({ folder, kind: "fetch" })), ...apps.map((folder) => ({ folder, kind: "build" }))];
+        if (made.length > 0) stagedFolders[id] = made;
         continue;
       }
       if (!${JSON.stringify(shardUnits === undefined || shardUnits.includes("editor"))}) continue;
@@ -1211,7 +1230,7 @@ async function buildBundledPlugins(): Promise<void> {
     }
     const built = await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(home)}, staged: stagedFolders });
     console.log("built " + built.built.join(","));
-  `], { cwd: REPO, env: baseEnv(), encoding: "utf8", timeout: 600_000 });
+  `], { cwd: REPO, env: { ...baseEnv(), ...USAGE_INERT_ENV }, encoding: "utf8", timeout: 600_000 });
   writeFileSync(join(logs, "bundled-build.log"), `${r.stdout ?? ""}${r.stderr ?? ""}`);
   if (r.status !== 0) throw new Error(`building the dev bundled plugins failed (logs/bundled-build.log): ${(r.stderr ?? "").trim().split("\n").filter((l) => /error|refus|isn't|symlink|staged/i.test(l) && !/^\s*(at |\d+ \|)/.test(l)).slice(0, 4).join(" | ").slice(0, 700)}`);
 }
@@ -1950,6 +1969,16 @@ async function approve(c: MossClient, card: Card, o: { always?: boolean; log?: s
   });
   if (!r.accepted) fail(`card.answer refused the approval of the ${card.kind} card: ${r.reason ?? "no reason"}`);
   return always !== undefined ? "always" : "once";
+}
+/** `approve` as a person gives it to a card MOSS shows in its own open window only (adding a device, `own` in core's surfaces/routing.ts):
+ *  this connection reports its main window open and in front while the card is answered, as the app does, and closed after. */
+async function approveInWindow(c: MossClient, card: Card): Promise<void> {
+  await c.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
+  try {
+    await approve(c, card);
+  } finally {
+    await c.request("presence.report", { windows: [] });
+  }
 }
 /** Answers a card no, as the app's sealed frame does (`approve`'s way, with the deny option). */
 async function deny(c: MossClient, card: Card, log?: string): Promise<void> {
@@ -4992,13 +5021,8 @@ async function computersRun(): Promise<void> {
         const cl = c, who = "Alpha";
         const card = await until(`${who}'s add card with the four words`, 60_000, async () => (await cards(cl)).find((k) => JSON.stringify(k).includes(wa.join(" "))));
         if (card.change !== "device-add") fail(`${who}'s pairing card has the wrong subject`);
-        // Pairing is confirmed in the host app's visible window. Report it for the duration of the comparison.
-        await cl.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
-        try {
-          await approve(cl, card);
-        } finally {
-          await cl.request("presence.report", { windows: [] });
-        }
+        // Pairing is confirmed in the host app's visible window.
+        await approveInWindow(cl, card);
       }
       const listed = async (cl: MossClient) => (await cl.request<{ devices: { name: string }[] }>("device.list", {})).devices.map((d) => d.name).sort().join(",");
       await until("both engines listing Alpha and Beta", 60_000, async () => ((await listed(c)) === "Alpha,Beta" && (await listed(betaApp)) === "Alpha,Beta" ? true : undefined));
@@ -9985,6 +10009,15 @@ async function botCall(c: MossClient, session: string, tool: string, input: Reco
 /** A bot's memory folder on disk (packages/core/src/bots/paths.ts: `<home>/bots/<bot>/memory`, `/` written `--`). */
 const memoryDirOf = (bot: string): string => join(home, "bots", bot.replace(/\//g, "--"), "memory");
 
+/** The tools an engine's OpenSky server listed, read from that engine's own log: waits for the listing. */
+async function openSkyTools(e: { proc: ChildProcess; log: string }): Promise<string[]> {
+  if (process.platform !== "darwin") block("not run: OpenSky's own server for a person's apps is the Mac's");
+  return until("OpenSky's server listing its tools", 60_000, () => {
+    if (!alive(e.proc)) fail(`the engine exited before OpenSky's server listed: ${lastLines(e.log)}`);
+    return openSkyListed(readLog(e.log));
+  }, 500).catch((err: unknown) => fail(`${why(err)}; the engine's log says: ${readLog(e.log).split("\n").filter((l) => l.includes("moss/opensky")).slice(-2).join(" | ").slice(0, 400) || "nothing of it"}`));
+}
+
 /** The old half's rows (KEEP_STEPS): in a --keep-state run, the default bot writes a note into its memory, the engine pairs
  *  with a second engine (the old build's own, on a home under the state dir) and the bot reads a file of the other's through
  *  the link, and MOSS's Routine tool makes a routine on a schedule; what each left goes into state.json. Any other run
@@ -9997,7 +10030,7 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
   if (botSession === undefined || !turnsWork) {
     const said = "no bot turn reaches the fake provider (step 3)";
     for (const s of here) put(s, "BLOCKED", said);
-    keptFacts.memoryMissing = keptFacts.routineMissing = keptFacts.peerMissing = `the old half: ${said}`;
+    keptFacts.memoryMissing = keptFacts.routineMissing = keptFacts.peerMissing = keptFacts.chatMissing = keptFacts.openskyMissing = `the old half: ${said}`;
     return;
   }
   // No app runs after the idle row: cards are answered over RPC as the app's sealed frame answers them (`approve`).
@@ -10040,6 +10073,31 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
     } catch (err) {
       keptFacts.memoryMissing = `the old half's memory row: ${statusOf(err)}: ${why(err)}`.slice(0, 400);
       put(KEEP_MEMORY_STEP, statusOf(err), why(err));
+    }
+
+    // A chat of the person's own (MOSS Code's, no bot), with one reply.
+    try {
+      const seam = join(REPO, "packages", "protocol", "src", "agents.ts");
+      if (!existsSync(seam) || !readFileSync(seam, "utf8").includes("chat: z.literal(true)")) block(CHAT_NO_SEAM);
+      const tag = `ACCEPTANCE-TAG-CHAT${randomBytes(4).toString("hex").toUpperCase()}`;
+      const id = (await c!.request<{ session: string }>("agent.start", { backend: "moss-code", computer: await selfComputer(c!), chat: true, model: KEYED_MODEL }, 60_000)).session;
+      const { events } = await turn(c!, id, `${tag} say hello in a chat`, 150_000);
+      if (!JSON.stringify(events).includes(`ACCEPTANCE-REPLY-OK ${tag}`)) fail(`the chat ${id} has no reply of its own: stop ${stopOf(events)}${errorsOf(events).length ? `: ${errorsOf(events)[0]}` : ""}`);
+      keptFacts.chat = { id, tag };
+      put(KEEP_CHAT_STEP, "PASS", `the chat ${id} answered its first message`);
+    } catch (err) {
+      keptFacts.chatMissing = `the old half's chat row: ${statusOf(err)}: ${why(err)}`.slice(0, 400);
+      put(KEEP_CHAT_STEP, statusOf(err), why(err));
+    }
+
+    // Computer use, on this engine: OpenSky's server has listed its tools.
+    try {
+      const tools = await openSkyTools(lastDaemon!);
+      keptFacts.opensky = tools;
+      put(KEEP_OPENSKY_STEP, "PASS", `${tools.length} tool(s): ${tools.join(", ")}`);
+    } catch (err) {
+      keptFacts.openskyMissing = `the old half's computer use row: ${statusOf(err)}: ${why(err)}`.slice(0, 400);
+      put(KEEP_OPENSKY_STEP, statusOf(err), why(err));
     }
 
     // A pairing with a second engine, the old build's own, through the product's own path (computersRun's way): this
@@ -10091,7 +10149,7 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
       if (chose.applied !== true) {
         if (chose.card === undefined) fail(`main.set on this computer's terminal didn't apply: ${JSON.stringify(chose).slice(0, 200)}`);
         const card = await until("main.set's card", 60_000, async () => (await cards(c!)).find((k) => k.id === chose.card));
-        await approve(c!, card);
+        await approveInWindow(c!, card);
       }
       const begun = await c!.request<{ pairingId: string; qr: string }>("device.pair.begin", {});
       const joining = await peerApp.request<{ words?: string[] }>("device.pair.join", { code: begun.qr });
@@ -10106,7 +10164,7 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
       const approvals = joining.words === undefined ? [[c!, SELF_NAME], [peerApp, PEER_NAME]] as const : [[c!, SELF_NAME]] as const;
       for (const [cl, who] of approvals) {
         const card = await until(`${who}'s add card with the four words`, 60_000, async () => (await cards(cl)).find((k) => JSON.stringify(k).includes(wa.join(" "))));
-        await approve(cl, card);
+        await approveInWindow(cl, card);
       }
       // This engine's own name is the one its first start gave it (the chain's engines ran with no link, and a name, once
       // given, is kept): both engines list the same two computers, the peer one of them.
@@ -10145,7 +10203,7 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
       if (r === undefined || r.isError || !r.text.includes(text.trim())) fail(`the bot wasn't given the peer's file through the link (${r?.text.slice(0, 300) ?? "no result"})`);
       if (before.self !== undefined) await ta.t.request("computer.setLevel", { name: selfName, level: before.self });
       if (before.peer !== undefined) await tb.t.request("computer.setLevel", { name: PEER_NAME, level: before.peer });
-      keptFacts.peer = { user: peer.user, home: peer.home, daemon: peer.daemon, cwd: peer.cwd, alphaPort, betaPort, file: PEER_FILE, text, self: selfName };
+      keptFacts.peer = { user: peer.user, home: peer.home, daemon: peer.daemon, cwd: peer.cwd, alphaPort, betaPort, file: PEER_FILE, text, self: selfName, link: bin };
       put(KEEP_PAIR_STEP, "PASS", `${selfName} chosen main on its terminal first; main after pairing: ${mainSeen.self} here, ${mainSeen.peer} on ${PEER_NAME}; paired with ${PEER_NAME} (this build's own engine, its home under the state dir) as a person does (the QR, the join, matching words and the required approval); both list ${both}; both at fully automatic for the Read, then back to ${before.self ?? "their"} and ${before.peer ?? "their"}; the bot read home/${PEER_NAME}/${PEER_FILE} through the link`);
     } catch (err) {
       keptFacts.peerMissing = `the old half's pairing row: ${statusOf(err)}: ${why(err)}`.slice(0, 400);
@@ -10216,6 +10274,40 @@ async function upgradeKeptRows(c: MossClient): Promise<void> {
   } catch (err) {
     const peerNote = k.peer === undefined ? "" : upgradePeer !== undefined && alive(upgradePeer.proc) ? ` (the paired ${PEER_NAME} up and linked since step 1)` : ` (the paired ${PEER_NAME} not up: ${upgradePeerWhy ?? "its engine ended"})`;
     record(stepNo(UPGRADE_MEMORY_STEP), statusOf(err), `${why(err)}${peerNote}`);
+  }
+
+  // The chat: listed, with its old turn, and it goes on.
+  try {
+    if (k.chat === undefined) {
+      const missing = k.chatMissing ?? "the old half left no chat (it never reached that row, or its harness is from before the row)";
+      // A version from before chats has none a person could lose: said in the row, as the others of its kind.
+      if (!missing.includes(CHAT_NO_SEAM)) block(missing);
+      record(stepNo(UPGRADE_CHAT_STEP), "PASS", CHAT_NO_SEAM);
+    } else {
+      const { id, tag } = k.chat;
+      const listed = (await c.request<{ sessions: { id: string; chat?: unknown }[] }>("session.list", {})).sessions.find((s) => s.id === id);
+      if (listed === undefined) fail(`session.list doesn't list the chat ${id}`);
+      if (listed!.chat === undefined) fail(`session.list lists ${id}, but not as a chat`);
+      if (!JSON.stringify(await history(c, id)).includes(`ACCEPTANCE-REPLY-OK ${tag}`)) fail(`the chat ${id} is listed, but its history holds no reply of the old run`);
+      await c.request("session.attach", { id }).catch(() => undefined);
+      const next = `ACCEPTANCE-TAG-CHAT${randomBytes(4).toString("hex").toUpperCase()}`;
+      const { events } = await turn(c, id, `${next} say hello after the upgrade`, 150_000);
+      if (!JSON.stringify(events).includes(`ACCEPTANCE-REPLY-OK ${next}`)) fail(`the chat ${id} didn't answer a new message: stop ${stopOf(events)}${errorsOf(events).length ? `: ${errorsOf(events)[0]}` : ""}`);
+      record(stepNo(UPGRADE_CHAT_STEP), "PASS", `the chat ${id} is listed as a chat, holds the old run's reply and answered a new message`);
+    }
+  } catch (err) {
+    record(stepNo(UPGRADE_CHAT_STEP), statusOf(err), why(err));
+  }
+
+  // Computer use: OpenSky's server lists its tools on this build too.
+  try {
+    if (k.opensky === undefined) block(k.openskyMissing ?? "the old half never saw OpenSky's tools (it never reached that row, or its harness is from before the row)");
+    if (upgradeDaemon === undefined) fail("this build's engine isn't up");
+    const now = await openSkyTools(upgradeDaemon!);
+    const gone = k.opensky!.filter((t) => !now.includes(t)), added = now.filter((t) => !k.opensky!.includes(t));
+    record(stepNo(UPGRADE_OPENSKY_STEP), "PASS", `${now.length} tool(s), ${k.opensky!.length} on the old build${gone.length > 0 ? `; no more: ${gone.join(", ")}` : ""}${added.length > 0 ? `; new: ${added.join(", ")}` : ""}`);
+  } catch (err) {
+    record(stepNo(UPGRADE_OPENSKY_STEP), statusOf(err), why(err));
   }
 
   // The pairing: the peer stays on the old build (the person's other computer, not updated yet), started again on its home.
@@ -10314,8 +10406,9 @@ async function upgradeStartPeer(): Promise<void> {
   if ("why" in link) { upgradePeerWhy = link.why; return; }
   // A try (scripts/try/run.sh) removes the old tree before the new half: then the old build's engine can't start again.
   if (!existsSync(p.daemon)) { upgradePeerWhy = `not run: the old build's engine (${p.daemon}) is gone before the new half`; return; }
+  if (p.link !== undefined && !existsSync(p.link)) { upgradePeerWhy = `the old build's link program (${p.link}) is gone before the new half`; return; }
   try {
-    upgradePeer = await startPeer({ ...p, port: p.betaPort }, link.bin);
+    upgradePeer = await startPeer({ ...p, port: p.betaPort }, p.link ?? link.bin);
     await nodeUp(PEER_NAME, upgradePeer);
   } catch (err) {
     upgradePeerWhy = `the peer on the old build didn't start again: ${why(err)}`;
@@ -10420,6 +10513,7 @@ async function uiPhase(app: { exe: string; args: string[] }, daemonUp: boolean, 
       uiSettings: () => { try { return JSON.parse(readFileSync(join(home, "settings", "ui.json"), "utf8")) as { appearance?: string }; } catch { return {}; } },
       setAppearance: (scheme: "dark" | "light" | "system") => writeFileSync(appearanceFile, scheme),
       pressKey,
+      setMainFront: (front: boolean) => writeFileSync(join(root, "main-front"), front ? "front" : "back"),
       mainWindow: (what: "close" | "open" | `move ${number} ${number}`) => writeFileSync(join(root, "main-window"), `${what} ${++windowSeam}`),
       daemonLog: () => readLog(join(logs, `daemon-${daemonRun}.log`)),
       ...(pressable ? {

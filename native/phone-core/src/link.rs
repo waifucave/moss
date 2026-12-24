@@ -1811,6 +1811,32 @@ impl Connection {
     pub async fn notices_dismiss(&self, id: Option<String>) -> Result<u32, CoreError> {
         typed!(self, |i| crate::engine::notices_dismiss(&*i, id))
     }
+    /// The person's environments, asked of this one (`device.environments`) and proven by their signed statements (`group.rs`): the ones that belong are
+    /// in `paired_computers` from then on, the ones that are out are not. Ask again when `device_changed` or `device_removed` comes. When this
+    /// environment, or this phone, turns out to be out, the link ends as removed.
+    pub async fn read_environments(&self) -> Result<crate::group::GroupChange, CoreError> {
+        typed!(self, |i| async move {
+            let answer = i.call("device.environments", json!({})).await?;
+            let (storage, me, asked) = (i.storage.clone(), i.identity.id.clone(), i.computer.clone());
+            let change = tokio::task::spawn_blocking(move || crate::group::take_in(&storage, &me, &asked, &answer)).await.map_err(|_| CoreError::storage("the environments could not be read"))??;
+            if change.self_out || change.gone.contains(&i.computer.id) {
+                i.emit(ConnEvent::Revoked);
+                i.close();
+            }
+            Ok(change)
+        })
+    }
+    /// Tells this environment that another of the phone's keys is this phone too (`device.samePhone`), so its person sees one phone and removes it whole.
+    /// False: it doesn't know that key yet; say it again when `device_changed` comes.
+    pub async fn say_same_phone(&self, other: crate::group::SamePhone) -> Result<bool, CoreError> {
+        typed!(self, |i| async move {
+            match i.call("device.samePhone", json!({ "publicKey": other.public_key, "sig": other.sig })).await {
+                Ok(_) => Ok(true),
+                Err(CoreError::Rpc { code: -32004, .. }) => Ok(false),
+                Err(e) => Err(e),
+            }
+        })
+    }
     /// The features the paired environment named in `protocol.hello` (for example `"settings.list"`).
     pub fn features(&self) -> Vec<String> {
         self.inner

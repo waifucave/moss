@@ -2,9 +2,9 @@
 // The upgrade pair in one command: an earlier build makes a home and a keychain (a full acceptance run with
 // --keep-state), then this build starts on them (--upgrade-from), as the owner's install of a new try over the last one.
 //
-//   scripts/pinned-bun scripts/acceptance/upgrade.ts [--from <commit>]       source: tree <commit> (default: the newest
-//                                                                            try-* tag) built in a temp worktree, then
-//                                                                            this checkout. A tree from before the
+//   scripts/pinned-bun scripts/acceptance/upgrade.ts --from <commit>         source: tree <commit> built in a temp worktree,
+//                                                                            then this checkout. The build a person has:
+//                                                                            ci.yml's acceptance-upgrade names it. A tree from before the
 //                                                                            rename (3a3e247e3, the last one) runs its
 //                                                                            own harness and leaves the old install's
 //                                                                            home; this checkout's run then takes the
@@ -16,15 +16,16 @@
 //   --verbose           each run's progress
 //   --keep              leave the state dir (and the old tree's worktree) for a look; the paths are printed
 //
-// The old tree runs with THIS checkout's harness (scripts/acceptance, all but daemon.ts, which is the old core's own
-// seam), so it can keep its state; a tree whose daemon has no fake web seam runs with --skip-web-turns, so nothing
-// reaches the real web. Both tables are printed; the exit code is the upgrade run's.
+// This checkout's harness drives the old tree from here (run.ts --tree): the old tree is the version as it was, its engine, its
+// acceptance daemon seam, its bundled plugins and its apps, and nothing of this checkout is put into it. A tree whose daemon has no
+// fake web seam runs with --skip-web-turns, so nothing reaches the real web. Its engines run on its own link program when
+// MOSS_ACCEPTANCE_OLD_LINK_BIN names it (else on MOSS_ACCEPTANCE_LINK_BIN, this build's).
+// Both tables are printed; the exit code is the upgrade run's.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { holdMachine } from "./exclusive";
-import { copyHarness } from "./harness-copy";
 import { oldHalfMissed } from "./state";
 import { nameLeftovers, reap } from "./reaper";
 
@@ -54,14 +55,20 @@ const git = (args: string[], cwd = REPO): string => {
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${(r.stderr ?? "").trim().slice(0, 300)}`);
   return (r.stdout ?? "").trim();
 };
-/** The newest try tag, by its date: the build the owner has installed. */
-function lastTry(): string {
-  const tag = git(["for-each-ref", "--sort=-creatordate", "--count=1", "--format=%(refname:short)", "refs/tags/try-*"]);
-  if (tag === "") throw new Error("no try-* tag: pass --from <commit>");
-  return tag;
-}
-
 const pinnedBun = join(REPO, "scripts", "pinned-bun");
+/** OpenSky as the release puts it into the app: a checkout has its runtime only once its own script fetched it (the pinned archive), and
+ *  a version that brings OpenSky's helper app inside the plugin has that only once its own script built it: without it the engine
+ *  doesn't take the plugin at all. Nothing starts the helper here (its first call would). */
+function stageOpenSky(root: string): void {
+  const plugin = join(root, "plugins", "moss", "plugins", "opensky");
+  if (process.platform !== "darwin") return;
+  for (const [script, makes] of [["fetch-runtime.ts", "runtime"], ["build-helper.ts", "helper"]] as const) {
+    if (!existsSync(join(plugin, "scripts", script)) || existsSync(join(plugin, makes))) continue;
+    console.error(`upgrade: OpenSky's ${makes} into ${root}`);
+    const r = spawnSync(pinnedBun, [join(plugin, "scripts", script)], { cwd: root, stdio: ["ignore", "ignore", "pipe"], encoding: "utf8", timeout: 300_000 });
+    if (r.status !== 0) throw new Error(`OpenSky's ${makes} wasn't made in ${root}: ${(r.stderr ?? "").trim().split("\n").slice(-3).join(" | ").slice(0, 400)}`);
+  }
+}
 /** One acceptance run; its table (stdout) comes back, its progress goes to stderr. */
 function run(label: string, script: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env): { code: number; table: string } {
   console.error(`upgrade: ${label}: ${[script, ...args].join(" ")}`);
@@ -101,7 +108,8 @@ try {
     fromLabel = fromApp!;
     oldArgs.unshift("--app", fromApp!);
   } else {
-    const from = flag("--from") ?? lastTry();
+    const from = flag("--from");
+    if (from === undefined) throw new Error("pass --from <commit>: the old build (ci.yml's acceptance-upgrade names the one a person has)");
     const commit = git(["rev-parse", "--short=9", `${from}^{commit}`]);
     fromLabel = `${from}${from.startsWith(commit) ? "" : ` (${commit})`}`;
     // The old tree, as it was: a detached worktree, its own dependencies.
@@ -118,18 +126,13 @@ try {
       console.error("upgrade: the old tree is from before the rename: its own harness makes the old install's home");
       oldEnv = { ...process.env, CLOVER_HEAVY_EXCLUSIVE: process.env.MOSS_HEAVY_EXCLUSIVE ?? "" };
       ownHarness = false;
+      oldScript = join(into, "run.ts");
+      oldCwd = tree;
     } else {
-      // This checkout's harness over the old tree's, but the old core's own daemon seam: the scripts/acceptance folder and
-      // every other file under scripts/ that run.ts reaches through its imports, beside the old tree's own scripts/, which
-      // its builds read and the copy never writes (harness-copy.ts).
-      const copy = copyHarness(REPO, tree);
-      if (copy.outside.length > 0) console.error(`upgrade: the harness brings ${copy.outside.length} file(s) from outside scripts/acceptance, the old tree's scripts/ left as it is: ${copy.outside.join(", ")}`);
-      const notCarried = copy.missing.filter((e) => e.to.startsWith("scripts/"));
-      if (notCarried.length > 0) throw new Error(`the harness copy doesn't carry ${notCarried.map((e) => `${e.to} (imported by ${e.from})`).join(", ")}`);
-      for (const e of copy.missing) {
-        console.error(`upgrade: note: the old tree has no ${e.to}, which ${e.from} imports${e.dynamic ? " when it is used" : ""}: the old half fails there if it loads it`);
-      }
-      for (const u of copy.closure.unresolved) console.error(`upgrade: note: ${u.from} imports ${u.spec}, which resolves to no file in this checkout`);
+      oldArgs.push("--tree", tree);
+      const oldLink = process.env.MOSS_ACCEPTANCE_OLD_LINK_BIN ?? "";
+      if (oldLink !== "") oldEnv = { ...process.env, MOSS_ACCEPTANCE_LINK_BIN: oldLink };
+      stageOpenSky(tree);
       if (!readFileSync(join(into, "daemon.ts"), "utf8").includes("pluginFetch")) {
         console.error("upgrade: the old tree's daemon has no fake web seam: its run skips the web turns");
         oldArgs.push("--skip-web-turns");
@@ -140,8 +143,7 @@ try {
         oldArgs.push("--no-press");
       }
     }
-    oldScript = join(into, "run.ts");
-    oldCwd = tree;
+    stageOpenSky(REPO);
   }
   if (keepLogs !== undefined) oldArgs.push("--keep-logs", join(keepLogs, "old"));
   const oldRows = join(state, "old-rows.json");
