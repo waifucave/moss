@@ -253,10 +253,12 @@ describe("the Plugins page: what is installed", () => {
   test("the person's own apps on a Mac stand first and connect with one press; what needs setting up opens its page, with its steps", async () => {
     const part = (id: string, over: object = {}) => ({ id, name: id, about: "Looks it up.", asks: "macOS asks next.", plugin: `moss/${id}`, on: false, ...over });
     const { core } = await mount({}, "found", {
-      "plugin.connector.list": () => ({ ...connectorsOf(1), parts: [part("calendar"), part("mail", { on: true }), part("google", { setUp: true })] }) as never,
+      "plugin.connector.list": () => ({ ...connectorsOf(1), parts: [part("calendar"), part("mail", { on: true, picture: "aWNvbg==" }), part("google", { setUp: true })] }) as never,
       "plugin.install": () => ({ id: "moss/calendar", state: "off", card: "card_9" }) as never,
     });
     expect(names("Popular plugins")).toEqual(["calendar", "mail", "google", "site 0"]);
+    // A picture where there is one, else the first letter.
+    expect([known("mail").querySelector("img")?.getAttribute("src"), known("calendar").querySelector("img")]).toEqual(["data:image/png;base64,aWNvbg==", null]);
     expect([known("calendar").textContent?.includes("On this Mac"), within(known("mail")).getByRole("button", { name: "Open mail" }) !== null]).toEqual([true, true]);
     await act(async () => { fireEvent.click(within(known("calendar")).getByRole("button", { name: "Connect calendar" })); await settle(); });
     expect(core.calls.find((c) => c.method === "plugin.install")?.params).toEqual({ source: { from: "part", id: "moss/calendar" } });

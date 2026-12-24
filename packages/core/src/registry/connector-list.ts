@@ -4,9 +4,12 @@
 //
 // An address is never written from memory: `docs` is the maker's own page it was read on, `read` the day. Who changes one reads the page again.
 import type { KnownConnector, KnownPart } from "@waifucave/moss-protocol";
+import { CONNECTOR_PICTURES } from "./connector-pictures";
 import { RUNNING_STATES, type PluginRecord } from "../contracts/plugin-registry";
 
 /** One entry, and why it isn't offered yet, if it isn't. */
+const pictured = (id: string): { picture?: string } => (Object.hasOwn(CONNECTOR_PICTURES, id) ? { picture: CONNECTOR_PICTURES[id]! } : {});
+
 interface Entry extends Omit<KnownConnector, "plugin"> { heldBack?: string }
 
 const signIn = (id: string, name: string, address: string, about: string, docs: string, more: Pick<Entry, "limit" | "heldBack"> = {}): Entry => ({ id, name, address, about, access: "sign-in", docs, read: "2026-12-23", ...more });
@@ -92,7 +95,7 @@ const SET_UP: readonly Omit<KnownPart, "on">[] = [
 ];
 /** Those, whatever the system. */
 export const setUpList = (plugins: readonly Pick<PluginRecord, "id" | "state" | "enabled">[]): KnownPart[] =>
-  SET_UP.flatMap((p) => { const r = plugins.find((x) => x.id === p.plugin); return r === undefined ? [] : [{ ...p, on: r.enabled }]; });
+  SET_UP.flatMap((p) => { const r = plugins.find((x) => x.id === p.plugin); return r === undefined ? [] : [{ ...p, on: r.enabled, ...pictured(p.id) }]; });
 
 /** The parts this computer has: none where its system isn't macOS. */
 export function partList(plugins: readonly Pick<PluginRecord, "id" | "state" | "enabled">[], os: string = process.platform): (KnownPart & Pick<MacPart, "finds">)[] {
@@ -134,6 +137,6 @@ export function connectorList(plugins: readonly Pick<PluginRecord, "id" | "manif
   const added = addedBy(plugins);
   return CONNECTORS.flatMap(({ heldBack, ...c }) => {
     const plugin = added.get(same(c.address)!);
-    return heldBack !== undefined ? [] : [{ ...c, ...(plugin !== undefined ? { plugin } : {}) }];
+    return heldBack !== undefined ? [] : [{ ...c, ...pictured(c.id), ...(plugin !== undefined ? { plugin } : {}) }];
   });
 }
