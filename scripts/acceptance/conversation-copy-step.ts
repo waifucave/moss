@@ -138,12 +138,12 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     said.push("the copy installed behind an OK card that says it reads your conversations and sends as you, and runs after the press");
 
     // The card had the keyboard for its press; since then nobody has pressed the box.
-    const again = await until("the selection in the box after the first window that loaded anew", 30_000, async () => {
+    const anew = await until("the selection in the box after the first window that loaded anew", 30_000, async () => {
       const b = await inBox();
       return b?.focused === true && b.at.join() === `${FROM},${TO}` ? b : undefined;
     }, async () => JSON.stringify(await inBox()));
-    if (again.files.join() !== FILES) fail(`the box has the files ${JSON.stringify(again.files)} after the window loaded anew, not the one attached`);
-    if (again.value !== HALF) fail(`the box holds ${JSON.stringify(again.value)} after the window loaded anew, not what was typed`);
+    if (anew.files.join() !== FILES) fail(`the box has the files ${JSON.stringify(anew.files)} after the window loaded anew, not the one attached`);
+    if (anew.value !== HALF) fail(`the box holds ${JSON.stringify(anew.value)} after the window loaded anew, not what was typed`);
     // Now the person types on, something about every 90 ms, to whatever has the window's keyboard, while the bundled one is switched off: digits, now and then a
     // face, and a letter put together from an accent and its key.
     const page = cdp.mainPage()!;
