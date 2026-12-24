@@ -170,7 +170,7 @@ describe("attach_environment", () => {
       const r = await session(driver).tool("attach_environment", { environment_id: "Beta", folder: "proj" });
       expect(r.isError).toBe(false);
       expect(r.fields).toEqual({ environment_id: idOf(beta), status: "attached", workspace_roots: ["home/Beta/proj"], persists_across_turns: true });
-      expect(r.text).toContain("until attach_environment is called again");
+      expect(r.text).toEndWith("starting in home/Beta/proj. The files of Alpha, where this session runs, are home/Alpha/….");
     } finally {
       await driver.stop();
     }
