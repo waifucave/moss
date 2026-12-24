@@ -3285,7 +3285,7 @@ export class AgentManager {
             const level = this.#routineLevelOf(e);
             return source.judge?.(this.#facts(e), {
               computer: e.computer, origin: e.driver.currentOrigin() ?? "agent", ...(level === undefined ? {} : { level }), ...(signal ? { signal } : {}), session: this.#facts(e),
-            }, { ...call, callId: c.callId });
+            }, { ...call, callId: c.callId, as: c.tool });
           };
           // As the session's own Read of that place: the same check, the same rules.
           const mayRead = async (at: string) => (await judged({ served: "Read", input: { file_path: at } })) ?? { allowed: true as const };
