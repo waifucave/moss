@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "media",
   "name": "Media",
-  "description": "Two panels beside a session: Video, an open-source video editor for .fcproj projects, and Motion, an open-source motion graphics editor for .ecproj projects, each MOSS's own build, downloaded when you first ask for it. Projects open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open project with the media tools. Video loads a project's media only from beside the project, and neither panel ever writes a media file. Motion renders GIF and WebM through MOSS's files, and a Motion project that records footage is saved only as a copy.",
+  "description": "Video and Motion panels beside a session: open-source editors for .fcproj video and .ecproj motion graphics projects, downloaded when you first ask for them. Open projects from the Files panel or with Open…; bots can read and edit the open project. Video finds a project's media only beside the project, and your media files are never changed.",
   "version": "1.0.0",
   "engines": {
     "moss": "^1.0.0"

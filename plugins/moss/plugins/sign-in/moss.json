@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Sign-in for video sites",
-  "description": "After a video site refused WebFetch without the person's sign-in: reads that one site's cookies from the person's browser, outside MOSS's sandbox as the person, for WebFetch's one retry; or opens the site's sign-in page in their browser. It has no tools: only WebFetch asks it, through a private point.",
+  "description": "When a video site wants you signed in, this reads that one site's cookies from your browser, or opens its sign-in page there. Your bots can't use it themselves.",
   "engines": {
     "moss": "^1.0.0"
   },
