@@ -143,7 +143,7 @@ import { cardMethods } from "./approvals/card-methods";
 import { ProgramKeyTable } from "./surfaces/program-keys";
 import { cardPressGate, routeBrokerCards } from "./surfaces/routing";
 import { programKeyMethods } from "./surfaces/rpc";
-import { lateAgentMethods, recentFolders, startedThere } from "./agents/rpc";
+import { lateAgentMethods, movedThere, recentFolders, startedThere } from "./agents/rpc";
 import { AcpAgentBackend } from "./agents/backend";
 import { agentSessionListing } from "./agents/model-list";
 import { selectableOptions } from "./agents/session-options";
@@ -4687,6 +4687,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     core: { [MOSS_CODE_ID]: { color: MOSS_CODE_COLOR, icon: MOSS_CODE_ICON, iconDark: MOSS_CODE_ICON_DARK } },
     log: (line) => console.error(`[agents] ${line}`),
   });
+  /** What a session's move needs on both sides of the door. */
+  const moving = {
+    movedBy: new Map<string, string>(), moves: () => daemonParts?.moves,
+    followed: (made: unknown, computer: string) => { const f = daemonParts?.followed; if (f === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment."); return f(made, computer); },
+  };
   const agentCalls = lateAgentMethods(() => daemonParts?.agents, {
     // A user's call made on this computer (the app or the terminal here) is this computer's device.
     localDevice: () => liveDeviceId,
@@ -4701,13 +4706,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return registry === undefined ? undefined : agentDefinitionOf(registry, name, (pluginId, entryScope) => partsServe(registry, pluginId, { kind: "coding", backend }, entryScope));
     },
     place: () => daemonParts?.place,
-    moves: () => daemonParts?.moves,
     besides: () => daemonParts?.besides,
-    followed: (made, computer) => { const f = daemonParts?.followed; if (f === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment."); return f(made, computer); },
     there: () => daemonParts?.there,
     startThere: () => daemonParts?.startThere,
     finishProject: (id) => { const p = daemonParts?.projects; return p === undefined ? Promise.reject(new ContractError("refused", "MOSS isn't ready for projects yet. Try again in a moment.")) : p.finish(id); },
     session: (id) => daemonParts?.bots?.host.get(id),
+    ...moving,
   });
   /** The person's start, made by the engine for a session of theirs whose agent asked: on whichever environment it names, through the one door. */
   const startFor = (params: Record<string, unknown>, more: Pick<MethodContext, "by" | "named">): Promise<{ session: string }> => {
@@ -4729,7 +4733,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     acting: () => computerUse?.anyActing() ?? false,
   }), laneMethodHandlers(agentCalls));
   const mossTokens = new MossTokens({ ...(pairSide ? { appToken: pairSide.appToken } : {}), verifyCli: (t) => authority.verify("harness", t) });
-  const oneDoor = new OneDoor({ done: startedThere({ startOptions, there: () => daemonParts?.there }), along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }) }, there: () => daemonParts?.there, environment: (word) => ownDevices?.get(word)?.computer, routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
+  const movesThere = movedThere(moving);
+  const oneDoor = new OneDoor({ done: { ...startedThere({ startOptions, there: () => daemonParts?.there }), ...movesThere.done }, where: movesThere.where, listed: (id) => daemonParts?.bots?.host.get(id) !== undefined, along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }) }, there: () => daemonParts?.there, environment: (word) => (word === ownDevices?.self().id ? undefined : ownDevices?.get(word)?.computer), routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
     routines: { read: () => readJsonFile(join(mossHome, "devices", "routines-there.json")), write: (lists) => writeJsonFile(join(mossHome, "devices", "routines-there.json"), lists) }, log: (line) => console.error(line), phoneMay: (device) => mayStartSessions(ownDevices?.get(device)) });
   mossServer = createMossServer({
     handlers: mossLaneHandlers, door: (method, params, caller, here) => oneDoor.through(method, params, caller, here),

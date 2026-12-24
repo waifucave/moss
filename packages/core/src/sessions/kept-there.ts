@@ -13,7 +13,6 @@ import { awayError, awayWords, type OutOf } from "../links/away";
 import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
 import { MethodError, type MethodHandler } from "../rpc/handler";
 import type { DurableSessionHost, HandedMeta, ToldSession } from "./durable-host";
-import { besideCall, isBesideCall, type Besides } from "../agents/beside";
 import { Meta as HandedMetaShape } from "../agents/hand-over";
 import { NOT_CARRIED, OlderPlace } from "../agents/older-place";
 import { putThere, type PutFile } from "../agents/sent-files";
@@ -22,7 +21,6 @@ import { mayStartSessions, type DeviceRecord } from "../contracts/device-registr
 import { requirePairedPhone } from "../rpc/phone-door";
 import type { UserInput } from "../contracts/session-host";
 import type { FileAsk } from "./named-files";
-import { isMoveCall, moveCall, type SessionMoves } from "../agents/moves";
 
 /** One act for the keeper. `phone`: it came from the person's phone (`by`: which one), which may do there what it may do at the environment it is
  *  linked to, judged by the keeper's own record of that phone. */
@@ -188,7 +186,7 @@ const DONE = new WeakMap<object, DoneOnce>();
 const doneOnce = (host: object): DoneOnce => { let d = DONE.get(host); if (d === undefined) DONE.set(host, d = new DoneOnce()); return d; };
 
 /** The keeper's side: the act on this computer's own method. */
-export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "publicKey" | "answerKey" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
+export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "publicKey" | "answerKey" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
   const { method, params, phone, by, once, startedBy, named } = KeptAct.parse(raw);
   const self = o.self?.();
   // A phone is judged here as if it were linked here: as itself, by every handler's own rule for it. Every phone of the person's is known on every
@@ -199,24 +197,11 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
     if (by === undefined || known?.kind !== "phone" || known.revokedAt !== undefined) throw new ContractError("refused", `${self?.name ?? "That environment"} doesn't have this phone among your devices, so it takes nothing from it.`);
     as = { kind: "user", client: by.client, device: by.device };
   }
-  // Its move, on from here: asked about to its end, when another computer keeps it.
-  if (isMoveCall(method)) {
-    const moves = o.moves?.();
-    if (moves === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
-    return moveCall(moves, method, params);
-  }
-  // (A phone branches in one way only: a chat's message written anew.)
-  if (phone === true && method === SESSIONS_METHODS.sessionBranch.name && typeof params["instead"] !== "number") throw new ContractError("refused", "A new session from an answer is made at one of your computers.");
-  if (isBesideCall(method)) {
-    const besides = o.besides?.();
-    if (besides === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
-    return besideCall(besides, method, params);
-  }
   // (A project is its main session.)
   const lives = carried(method), one = lives !== undefined && lives.all === undefined && (lives.of === "session" || lives.of === "project"), id = one ? params[lives.key] : undefined;
   if (lives === undefined || (one && typeof id !== "string")) throw new ContractError("invalid", NOT_CARRIED);
   if (lives.writes === true && self?.level === "read-only") throw new ContractError("refused", `${self.name} is set to read only, so nothing is changed there from another environment.`);
-  if (typeof id === "string" && (o.host.get(id)?.kind !== "coding" || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
+  if (typeof id === "string" && lives.left !== true && (o.host.get(id)?.kind !== "coding" || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
   // What a phone can't press at the environment it is paired with, it can't press through it either.
   if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", phoneLacks(method) ?? "This is done on a computer.");
   if (lives.paired !== undefined) requirePairedPhone(as, (id) => mayStartSessions(o.record?.(id)), lives.paired);

@@ -139,7 +139,6 @@ const CALLS = {
   [M.sessionMoveStop.name]: { params: M.sessionMoveStop.params, run: (m: SessionMoves, p: { id: string }) => { m.stop(p.id); return { ok: true }; } },
   [M.sessionMoveCopy.name]: { params: M.sessionMoveCopy.params, run: async (m: SessionMoves, p: { id: string }) => ({ id: await m.copy(p.id) }) },
 } as unknown as Record<string, { params: z.ZodType; run(m: SessionMoves, p: unknown): unknown }>;
-export const isMoveCall = (method: string): boolean => Object.hasOwn(CALLS, method);
 /** One of the person's calls about a move, on the moves of the computer that keeps the session. */
 export async function moveCall(moves: SessionMoves, method: string, raw: unknown): Promise<unknown> {
   const call = CALLS[method]!;
