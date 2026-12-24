@@ -165,6 +165,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String
     /// A file a reply listed (`session.replyFile`): the full bytes, fetched in chunks by the core.
     func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data
+    /// Whether files of a conversation can be opened now (`library.files`).
+    func libraryFiles(_ ids: [String]) async throws -> [KeptFile]
 
     func activities(kind: String) async throws -> [PhoneActivity]
     func routines(bot: String) async throws -> [PhoneRoutine]
@@ -299,6 +301,7 @@ public protocol CoreLink: AnyObject, Sendable {
 }
 
 public extension ConnectionLink {
+    func libraryFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
     func reach() -> LinkReach { state() == .up ? .up : .trying }
     func tryAgain() { networkChanged() }
     func inFront(_ front: Bool) {}

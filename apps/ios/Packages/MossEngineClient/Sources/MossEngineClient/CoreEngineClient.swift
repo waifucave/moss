@@ -1566,6 +1566,8 @@ public actor CoreEngineClient: EngineClient {
         try await notOfferedMapped("session.replyFile") { try await link().replyFile(session: session, seq: UInt64(clamping: seq), n: UInt32(clamping: n)) }
     }
 
+    public func keptFiles(_ ids: [String]) async throws -> [KeptFile] { try await link().libraryFiles(ids) }
+
     public func newBotOptions() async throws -> NewBotOptions { try await link().models(session: nil) }
     public func createBot(name: String, model: String?, instructions: String?) async throws -> Bot {
         let c = try await link()

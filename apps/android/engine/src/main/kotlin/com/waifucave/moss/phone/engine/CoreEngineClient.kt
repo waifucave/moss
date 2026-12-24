@@ -1375,6 +1375,10 @@ class CoreEngineClient(
         }
     }
 
+    override suspend fun keptFiles(ids: List<String>): List<KeptFile> = io {
+        c().libraryFiles(ids).map { f -> KeptFile(f.id, KeptFile.State.entries.firstOrNull { it.name == f.state } ?: KeptFile.State.none, f.on) }
+    }
+
     override suspend fun newBotOptions(): NewBotOptions = io { Typed.newBot(c().models(null)) }
 
     override suspend fun createBot(name: String, model: String?, instructions: String?): Bot = io {

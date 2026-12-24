@@ -225,7 +225,7 @@ enum Records {
     }
     /// One file a reply showed, as the phone draws it: no path ever crosses.
     static func replyFile(_ f: MossPhoneCore.ReplyFile) -> MossPhoneKit.ChatReplyFile {
-        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview)
+        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview, file: f.file)
     }
     static func notice(_ n: MossPhoneCore.Notice) -> MossPhoneKit.EngineNotice {
         MossPhoneKit.EngineNotice(id: n.id, text: n.text, names: n.names, more: n.more.map { Int(clamping: $0) }, first: n.first, at: n.at, count: Int(clamping: n.count), seen: n.seen)
@@ -419,6 +419,9 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     }
     func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data {
         try await mapped { try await c.replyFile(session: session, seq: seq, n: n) }
+    }
+    func libraryFiles(_ ids: [String]) async throws -> [MossPhoneKit.KeptFile] {
+        try await mapped { try await c.libraryFiles(ids: ids).map { MossPhoneKit.KeptFile(id: $0.id, state: .init(rawValue: $0.state) ?? .none, on: $0.on) } }
     }
 
     private struct ActivityChange: Decodable { let type: String; let activity: PhoneActivity }

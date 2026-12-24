@@ -14,6 +14,8 @@ public actor FakeEngineClient: EngineClient {
         case privateEntry
         case codeLayout
         case replyFiles
+        /// Files the library keeps: one that can be opened, one on an environment that is off, one deleted from the library.
+        case keptFiles
         case paleRail
         case seenSpacing
         case headerFade
@@ -258,6 +260,10 @@ public actor FakeEngineClient: EngineClient {
                 ChatMessage(id: "s_alpha#2", role: .bot, text: "", at: SampleData.now - 1000,
                             files: [ChatReplyFile(n: 0, name: "Sketch.png", picture: true, state: "too_large")])
             ]
+        case .keptFiles:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.keptConversation
         case .codeLayout:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1152,6 +1158,14 @@ public actor FakeEngineClient: EngineClient {
         let path = "staged/\(session)/\(name)"
         stagedFiles.append(path)
         return StagedFile(path: path, name: name, size: Int64(data.count))
+    }
+    /// What the library says of the sample's files, by their ids; a test changes it.
+    public var keptStates: [String: KeptFile] = Dictionary(uniqueKeysWithValues: SampleData.keptFiles.map { ($0.id, $0) })
+    public func setKept(_ file: KeptFile) { keptStates[file.id] = file }
+    public private(set) var keptAsked: [[String]] = []
+    public func keptFiles(_ ids: [String]) async throws -> [KeptFile] {
+        keptAsked.append(ids)
+        return ids.map { keptStates[$0] ?? KeptFile(id: $0, state: .none) }
     }
     /// Bytes a test stages for `replyFile`, keyed `"session#seq#n"`.
     public var replyFileBytes: [String: Data] = [:]

@@ -114,6 +114,8 @@ class FakeEngineClient(
         thinking,
         /** Paired with two separate hosts (Studio active, Workstation inactive): never merged. */
         multiHost,
+        /** Files the library keeps: one that can be opened, one on an environment that is off, one deleted from the library. */
+        keptFiles,
         /** Paired with an older MOSS that does not offer `settings.list`. */
         olderSettings,
     }
@@ -342,6 +344,10 @@ class FakeEngineClient(
                 val i = cardList.indexOfFirst { it.id == "card_0a1b2c3d" }
                 if (i >= 0) cardList[i] = cardList[i].copy(expiresAt = SampleData.now - 60_000)
                 answeredElsewhereIDs = setOf("card_55aa66bb")
+            }
+            Scenario.keptFiles -> {
+                cardList = mutableListOf()
+                conversations["s_alpha"] = KeptFileSamples.conversation.toMutableList()
             }
             Scenario.multiHost, Scenario.olderSettings -> {}
         }
@@ -1031,6 +1037,11 @@ class FakeEngineClient(
         stagedFiles.add(path)
         return StagedFile(path, name, data.size.toLong())
     }
+    /** What the library says of the sample's files, by their ids; a test changes it. */
+    val keptStates = KeptFileSamples.files.associateBy { it.id }.toMutableMap()
+    override suspend fun keptFiles(ids: List<String>): List<com.waifucave.moss.phone.model.KeptFile> =
+        ids.map { keptStates[it] ?: com.waifucave.moss.phone.model.KeptFile(it, com.waifucave.moss.phone.model.KeptFile.State.none) }
+
     /** Bytes a test stages for `replyFile`, keyed `"session#seq#n"`. */
     val replyFileBytes = mutableMapOf<String, ByteArray>()
     val replyFileRequests = mutableListOf<Triple<String, Long, Int>>()

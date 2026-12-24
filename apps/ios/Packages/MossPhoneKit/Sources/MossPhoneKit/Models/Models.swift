@@ -142,8 +142,10 @@ public struct ChatReplyFile: Hashable, Sendable {
     public var state: String
     public var size: Int64?
     public var preview: String?
-    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil) {
-        self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
+    /// Its id in the library, when the library keeps it (`KeptFile`).
+    public var file: String?
+    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil, file: String? = nil) {
+        self.file = file; self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
     }
 }
 
