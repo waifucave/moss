@@ -31,7 +31,22 @@ export class CardHold {
   #take(card: HTMLElement | undefined): void {
     if (card === this.#held) return;
     this.#held = card;
-    if (card !== undefined) this.#top = card.getBoundingClientRect().top;
+    if (card === undefined) return;
+    this.#top = card.getBoundingClientRect().top;
+    this.#stopSlides(card);
+  }
+
+  /** A card reached while it slides to its place (MOSS's bubbles make room softly) stops where it is drawn: what slides stands at its place at
+   *  once, and the view goes the rest of the way back. */
+  #stopSlides(card: HTMLElement): void {
+    const el = this.view();
+    if (el === null || typeof el.getAnimations !== "function") return;
+    for (const a of el.getAnimations({ subtree: true })) {
+      const slides = a.effect instanceof KeyframeEffect && a.effect.getKeyframes().some((k) => k["translate"] !== undefined && k["translate"] !== "none");
+      if (slides && a.effect!.getComputedTiming().endTime !== Infinity) a.finish();
+    }
+    const by = card.getBoundingClientRect().top - this.#top;
+    if (by !== 0) { el.scrollTop += by; this.#top = card.getBoundingClientRect().top; }
   }
 
   #look = (): void => {

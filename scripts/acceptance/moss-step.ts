@@ -1842,7 +1842,7 @@ async function questionRow(s: UnitState): Promise<string> {
     return true;
   })()`);
   let rest = await skipAt();
-  await s.x.until("the pointer on a Skip that stands still", 20_000, async () => { const now = await skipAt(); if (now === null) return undefined; if (rest !== null && Math.abs(rest.y - now.y) < 1) { await pointer(now.x, now.y); return true; } rest = now; return undefined; }, 400);
+  await s.x.until("the pointer on Skip (still sliding, perhaps: it stops there)", 20_000, async () => { const now = await skipAt(); if (now === null) return undefined; if (rest !== null && Math.abs(rest.y - now.y) < 1) { await pointer(now.x, now.y); return true; } rest = now; return undefined; }, 400);
   await sleep(300);
   const held = await skipAt() ?? s.x.fail("the second question has no Skip");
   const v = tag("UNDER");

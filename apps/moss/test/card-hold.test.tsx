@@ -17,6 +17,8 @@ const { LEFT_MS } = await import("../../../plugins/moss/plugins/conversation/cli
 const { createElement: h } = await import("react");
 
 const TALL = 200, SIGHT = 500;
+/** How far from its place everything is drawn, on its way there. */
+let slide = 0;
 const text = (n: number, from: "user" | "bot" = "bot"): Message => ({ id: `m${n}`, from, text: `message ${n}`, at: 1_000_000 + n * 600_000 });
 const asks = (state: "pending" | "answered" = "pending"): Message => ({
   id: "s:q1", from: "question", text: "", at: 1_000_000 + 9 * 600_000,
@@ -50,7 +52,7 @@ async function open(messages: Message[], cards: MossView["cards"] = []) {
   const was = HTMLElement.prototype.getBoundingClientRect;
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
     const i = parts().findIndex((p) => p.contains(this));
-    return i < 0 ? was.call(this) : new DOMRect(0, i * TALL - el.scrollTop, 600, TALL);
+    return i < 0 ? was.call(this) : new DOMRect(0, i * TALL - el.scrollTop + slide, 600, TALL);
   };
   const scroll = (to: number) => act(async () => { el.scrollTop = to; el.dispatchEvent(new Event("scroll")); });
   await scroll(el.scrollHeight);
@@ -110,5 +112,22 @@ test("a permission card is held the same way, also when another one comes in und
   fireEvent.pointerLeave(s.el);
   await s.beat(LEFT_MS + 50);
   expect([s.place(first), s.end()]).toEqual([100, true]);
+  s.done();
+});
+
+test("a card reached while it still slides to its place stops where it is drawn, and stays there", async () => {
+  class Slide { getKeyframes() { return [{ translate: "0px 64px" }, { translate: "0px 0px" }]; } getComputedTiming() { return { endTime: 400 }; } }
+  g["KeyframeEffect"] = Slide;
+  const s = await open(before);
+  slide = 64;
+  Object.defineProperty(s.el, "getAnimations", { configurable: true, value: () => (slide === 0 ? [] : [{ effect: new Slide(), finish: () => { slide = 0; } }]) });
+  expect(s.place(QUESTION)).toBe(364);
+  fireEvent.pointerOver(s.el.querySelector(QUESTION)!);
+  expect([slide, s.place(QUESTION)]).toEqual([0, 364]);
+  await s.come(text(10));
+  expect(s.place(QUESTION)).toBe(364);
+  fireEvent.pointerLeave(s.el);
+  await s.beat(LEFT_MS + 50);
+  expect(s.end()).toBe(true);
   s.done();
 });
