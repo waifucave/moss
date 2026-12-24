@@ -201,7 +201,12 @@ async function checkLayers(page, id) {
           // From the last line of its words (their last child that takes room) to the buttons: 24 px, as measured in the look reference (the card's 8 px gap and the button row's 16 px).
           const last = [...body.children].reverse().find((k) => k.getBoundingClientRect().height > 0);
           const gap = last ? row.getBoundingClientRect().top - last.getBoundingClientRect().bottom : 24;
-          if (Math.abs(gap - 24) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its last line and its buttons (24 in the look reference)`);
+          // With the person's note between them: 16 px over the note and 12 under it (styles.css `.cl-conv-approval__note`).
+          const note = unit.querySelector(".cl-conv-approval__note")?.getBoundingClientRect();
+          if (note !== undefined && last) {
+            const over = note.top - last.getBoundingClientRect().bottom, under = row.getBoundingClientRect().top - note.bottom;
+            if (Math.abs(over - 16) > 2 || Math.abs(under - 12) > 2) failures.push(`a card's note has ${over.toFixed(1)} px over it and ${under.toFixed(1)} under it (16 and 12)`);
+          } else if (Math.abs(gap - 24) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its last line and its buttons (24 in the look reference)`);
           if (body.hasAttribute("data-more")) failures.push("a card whose words fit has a mark (data-more)");
           const bs = getComputedStyle(body);
           if (/^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderTopColor) || /^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderBottomColor)) failures.push(`a card whose words fit shows a hairline on its words' box (${bs.borderTopColor}, ${bs.borderBottomColor})`);
