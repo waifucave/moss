@@ -104,4 +104,39 @@ final class AuditRulesTests: XCTestCase {
         let text = option(768, 500), found = try XCTUnwrap(AuditRunner.find(text, in: question(text)))
         XCTAssertNil(AuditRunner.pull(text.frame, into: try XCTUnwrap(AuditRunner.boxCutting(found.element, within: found.within))))
     }
+
+    /// A list with a message field and the tabs over its end: the finger comes down above both, and the row is brought above both.
+    func testARowBehindTheTabsIsBroughtClearOfTheBars() throws {
+        let row = Node(.staticText, "tools", CGRect(x: 60, y: 829, width: 113, height: 63))
+        let root = Node(.other, "", CGRect(x: 0, y: 0, width: 402, height: 874), [
+            Node(.scrollView, "", CGRect(x: 0, y: 0, width: 402, height: 874), [row]),
+            Node(.navigationBar, "", CGRect(x: 0, y: 62, width: 402, height: 54)),
+            Node(.other, "", id: "chrome-composer", CGRect(x: 24, y: 747, width: 354, height: 46)),
+            Node(.other, "", id: "phone-tabs", CGRect(x: 84, y: 805, width: 234, height: 44)),
+        ])
+        let found = try XCTUnwrap(AuditRunner.find(row, in: root)), box = try XCTUnwrap(AuditRunner.boxCutting(found.element, within: found.within))
+        let open = AuditRunner.openPart(of: box.frame, under: AuditRunner.bars(root))
+        XCTAssertEqual(open, CGRect(x: 0, y: 116, width: 402, height: 747 - 38 - 116))
+        let way = try XCTUnwrap(AuditRunner.pull(row.frame, into: .init(frame: open, inner: box.inner)))
+        XCTAssertTrue(open.contains(way.from))
+        XCTAssertLessThanOrEqual(row.frame.maxY + way.by.dy, open.maxY)
+    }
+
+    /// The options of a question scroll in the box that stands where the message field does: that bar takes nothing of it.
+    func testABoxInsideTheBarIsOpenWhole() {
+        let box = CGRect(x: 28, y: 300, width: 346, height: 483)
+        XCTAssertEqual(AuditRunner.openPart(of: box, under: [Node(.other, "", id: "chrome-composer", CGRect(x: 12, y: 284, width: 378, height: 515))]), box)
+    }
+
+    /// What a card over the page says is nothing that lies behind the page's message field.
+    func testACardOverTheMessageFieldIsNotUnderIt() {
+        let words = Node(.staticText, "Switch environment", CGRect(x: 27, y: 747, width: 347, height: 46))
+        func screen(_ id: String) -> [any XCUIElementSnapshot] {
+            AuditRunner.descendants(Node(.other, "", CGRect(x: 0, y: 0, width: 402, height: 874), [
+                Node(.other, "", id: "chrome-composer", CGRect(x: 24, y: 747, width: 354, height: 46)), Node(.other, "", id: id, CGRect(x: 8, y: 620, width: 386, height: 246), [words]),
+            ]))
+        }
+        XCTAssertNil(AuditRunner.underChrome(words, in: screen("start-card")))
+        XCTAssertEqual(AuditRunner.underChrome(words, in: screen("list")), "composer")
+    }
 }
