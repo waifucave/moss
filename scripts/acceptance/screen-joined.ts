@@ -29,6 +29,7 @@ import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-fi
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { MOSS_PROTOCOL_VERSION } from "../../packages/protocol/src/index";
 import { Cdp } from "./cdp";
+import { sayProfile, type Profile } from "./profile";
 import { hello, type MossClient } from "./client";
 import { startFakeAnthropic } from "./fake-anthropic";
 import { MossWindow } from "./moss-step";
@@ -197,13 +198,13 @@ const watchCanvas = (points: number): string => `(() => {
   const P = CanvasRenderingContext2D.prototype, real = P.drawImage;
   const small = new OffscreenCanvas(42, 1).getContext("2d", { willReadFrequently: true });
   const smallDraw = OffscreenCanvasRenderingContext2D.prototype.drawImage;
-  const w = window.__joined = { pictures: [], presses: [], last: undefined, sizes: {} };
+  const w = window.__joined = { pictures: [], presses: [], last: undefined, sizes: {}, unread: false };
   const D = window.VideoDecoder?.prototype, decode = D?.decode, handed = new Map();
   if (D) D.decode = function (chunk) { handed.set(chunk.timestamp, performance.now()); return decode.call(this, chunk); };
   const crc8 = (v) => { let c = 0; for (let s = 24; s >= 0; s -= 8) { c ^= (v >>> s) & 255; for (let i = 0; i < 8; i++) c = (c & 128) ? ((c << 1) ^ 7) & 255 : (c << 1) & 255; } return c; };
   P.drawImage = function (img, ...a) {
     const r = real.call(this, img, ...a);
-    if (this.canvas.classList.contains("cl-screen__canvas")) {
+    if (this.canvas.classList.contains("cl-screen__canvas") && !w.unread) {
       const now = Date.now(), given = handed.get(img.timestamp), decoder = given === undefined ? null : performance.now() - given, width = img.displayWidth ?? img.width, height = img.displayHeight ?? img.height, k = width / ${points};
       for (const ts of handed.keys()) if (ts <= img.timestamp) handed.delete(ts);
       w.sizes[width + "x" + height] = (w.sizes[width + "x" + height] ?? 0) + 1;
@@ -310,10 +311,16 @@ async function sound(page: string, engines: Engine[]): Promise<void> {
   head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(samples.byteLength, 40);
   writeFileSync(file, Buffer.concat([head, Buffer.from(samples.buffer)]));
   row("sound_button", String(await cdp.evaluate(page, `document.querySelector("[data-screen-sound]")?.getAttribute("data-screen-sound") ?? "none"`)));
+  // Twice: with this script's own reading of each picture, whose answers nobody looks at meanwhile, and without it.
+  for (const unread of RELAY ? [true, false] : [false, true]) {
+  row("sound_with_the_pictures", unread ? "not read" : "read");
+  await cdp.evaluate(page, `window.__joined.unread = ${unread}; Object.assign(window.__heard, { pieces: 0, peak: 0, seconds: 0, signs: 0, swings: 0, holes: 0, first: undefined, came: [], played: [], out: [], stood: [] }); true`);
+  await cdp.send("Profiler.enable", {}, page); await cdp.send("Profiler.start", {}, page);
   const roots = { [String(process.pid)]: "this script", ...Object.fromEntries(children.map((c) => [String(c.proc.pid), c.name])) }, before = used(roots), at = Date.now();
   const played = spawnSync("/usr/bin/afplay", [file], { encoding: "utf8", timeout: 15_000 });
   await sleep(1_000);
   const heard = (await cdp.evaluate(page, "window.__heard")) as { pieces: number; peak: number; seconds: number; signs: number; swings: number; holes: number; first?: number; came: [number, number, number | null][]; played: number[]; out: [number, number][]; stood: [number, number][] };
+  sayProfile(`panel while the tone played, pictures ${unread ? "not read" : "read"}`, ((await cdp.send("Profiler.stop", {}, page)) as { profile: Profile }).profile, [25, 45]);
   soundWay(heard, at);
   row("sound_plugins_started", startedSince(engines, at));
   row("sound_processor_seconds", `${busiest(before, roots)} (${cpus().length} cores)`);
@@ -321,6 +328,8 @@ async function sound(page: string, engines: Engine[]): Promise<void> {
   if (played.status !== 0) { row("sound_not_judged", `this runner plays nothing: ${played.stderr.trim().slice(0, 200)}`); return; }
   const pitch = heard.seconds > 0 ? heard.swings / heard.seconds : 0;
   check("a_tone_there_is_heard_here", heard.seconds > 3 && Math.abs(pitch - 440) < 15, `${heard.seconds.toFixed(2)} s at ${pitch.toFixed(0)} Hz`);
+  }
+  await cdp.evaluate(page, "window.__joined.unread = false; true");
   await press("Mute", "[data-screen-sound=on]");
 }
 
