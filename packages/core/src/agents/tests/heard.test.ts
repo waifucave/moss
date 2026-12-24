@@ -176,7 +176,7 @@ describe("whether the agent has spoken on a saved session, by the session's reco
     expect(heardInLog([], "a")).toBe(false);
   });
   test("the place an empty one took is found; one begun with the person told, one copied, or one it is on from the first isn't", () => {
-    const gone = rec({ type: "agent_notice", text: MEMORY_GONE }), other = (r: SessionRecord) => ({ ...r, copiedFrom: "Laptop" }) as SessionRecord;
+    const gone = rec({ type: "agent_notice", text: MEMORY_GONE }), other = (r: SessionRecord) => ({ ...r, copiedFrom: "Laptop" }) as unknown as SessionRecord;
     expect(placeTaken([up("a"), said, up("b"), said], "b")).toBe("a");
     expect(placeTaken([up("a"), said, up("b"), said, up("c")], "c")).toBe("a");
     expect(placeTaken([up("a"), said, up("b"), said, up("a"), said], "a")).toBeUndefined();
