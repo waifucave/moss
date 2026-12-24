@@ -408,7 +408,7 @@ jobs:
       - name: Draw it, and the README as GitHub shows it on this branch
         working-directory: plugins/moss/plugins/shell
         env:
-          MOSS_README_PAGE: https://github.com/${{ github.repository }}/blob/${{ github.sha }}/README.md
+          MOSS_README_PAGE: https://github.com/${{ github.repository }}/tree/${{ github.sha }}
         run: |
           bun gallery/build.ts "$RUNNER_TEMP/site"
           node node_modules/playwright/cli.js install chromium

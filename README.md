@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-on-dark.svg">
-    <img alt="MOSS" src="assets/brand/lockup-on-light.svg" width="250">
+    <img alt="MOSS" src="assets/brand/lockup-on-light.svg" width="200">
   </picture>
 </p>
 
@@ -18,7 +18,21 @@
 
 You decide [how much a bot may do](services/site/content/docs/approvals.md) before it has to ask you.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/card-dark.webp">
+    <img alt="A card in the conversation asks: Allow Juniper to use Calendar? Its button says Always allow, and More options stands beside it." src="assets/readme/card-light.webp" width="380">
+  </picture>
+</p>
+
 ## What you can do in MOSS Code
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/code-dark.webp">
+    <img alt="MOSS Code on a Mac. On the left, sessions by project, some of them on another computer. In the middle, an agent has made a slow page faster and shows the times in a chart. On the right, the lines it changed." src="assets/readme/code-light.webp" width="100%">
+  </picture>
+</p>
 
 - **Run a coding agent in a folder.** Use [MOSS's own agent](services/site/content/docs/moss-code.md#the-agents-it-runs), or Claude Code, Codex, OpenCode and others that you have installed.
 - **Just chat.** A [chat](services/site/content/docs/moss-code.md#chats) needs no folder. A [side chat](services/site/content/docs/moss-code.md#side-chats) lets you ask something while the session's agent works on.
@@ -35,6 +49,21 @@ You decide [how much a bot may do](services/site/content/docs/approvals.md) befo
 You can also do much of this from a terminal with [the `moss` command](services/site/content/docs/cli.md).
 
 ## Your devices
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/phone-bot-dark.webp">
+    <img alt="MOSS on an iPhone: a bot named Juniper compares three trains in a table and sends back the trip plan as a file." src="assets/readme/phone-bot-light.webp" width="32%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/phone-session-dark.webp">
+    <img alt="MOSS Code on an iPhone: the same session as on the Mac, with its chart." src="assets/readme/phone-session-light.webp" width="32%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/phone-library-dark.webp">
+    <img alt="The library on an iPhone: documents, pictures and a video from bots and sessions, kept on two computers." src="assets/readme/phone-library-light.webp" width="32%">
+  </picture>
+</p>
 
 Each computer that runs MOSS is one of your *environments*. Your environments and phones are one group: [pair a new device](services/site/content/docs/pairing.md) with any of them, compare four words, and it belongs to all. You need no account. A device you remove is out everywhere.
 

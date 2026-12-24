@@ -35,7 +35,10 @@ if (process.env.MOSS_README_PAGE) {
     // Pictures are read as they come near the window: go down the page once.
     for (let y = 0; y < await page.evaluate(() => document.body.scrollHeight); y += 600) { await page.evaluate((to) => scrollTo(0, to), y); await page.waitForTimeout(200); }
     await page.waitForFunction(() => [...document.querySelectorAll("article.markdown-body img")].every((i) => i.complete && i.naturalWidth > 0), undefined, { timeout: 30_000 }).catch(() => problems.push(`${theme} ${size}: a picture of the README did not load`));
-    await body.screenshot({ path: join(out, `page-${size}-${theme}.png`) });
+    // GitHub's bars follow the window: they would lie over the long picture.
+    await page.evaluate(() => { for (const e of document.querySelectorAll("*")) if (["sticky", "fixed"].includes(getComputedStyle(e).position)) e.style.visibility = "hidden"; scrollTo(0, 0); });
+    const at = await body.boundingBox(), edge = Math.min(24, at.x);
+    await page.screenshot({ path: join(out, `page-${size}-${theme}.png`), fullPage: true, clip: { x: at.x - edge, y: at.y - 24, width: at.width + 2 * edge, height: at.height + 48 } });
     await page.close();
   }
 }
