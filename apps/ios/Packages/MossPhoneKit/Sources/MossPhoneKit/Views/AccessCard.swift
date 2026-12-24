@@ -155,10 +155,10 @@ struct AccessCard: View {
                         .accessibilityValue(more ? "Shown" : "Hidden")
                     }
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                    ForEach(shown) { answer($0, filled: $0.kind == .approve) }
+                    ForEach(shown) { answer($0) }
                 }
                 if more, about.does != nil { small }
-                if more { VStack(spacing: 8) { ForEach(rest) { answer($0, filled: false, wide: true) } } }
+                if more { VStack(spacing: 8) { ForEach(rest) { answer($0, wide: true) } } }
             }
         }
         .task(id: moved) {
@@ -181,15 +181,15 @@ struct AccessCard: View {
         }
     }
 
-    private func answer(_ option: CardOption, filled: Bool, wide: Bool = false) -> some View {
-        let quiet = option.kind == .deny
+    private func answer(_ option: CardOption, wide: Bool = false) -> some View {
+        let quiet = option.kind == .deny, approves = option.kind == .approve, waits = busy || moved || !ready(option)
         return Button { onAnswer(option) } label: {
             Text(Sealed.visible(option.label)).frame(maxWidth: wide || typeSize.isAccessibilitySize ? .infinity : nil)
-                .foregroundStyle(filled ? CardPalette.reply(accent, .ink) : quiet ? Theme.subtle : Color.primary)
+                .foregroundStyle(waits || quiet ? Theme.subtle : approves ? CardPalette.reply(accent, .ink) : Color.primary)
         }
-        .modifier(CardButtonLook(filled: filled))
+        .modifier(CardButtonLook(filled: approves))
         .tint(quiet ? Theme.subtle : CardPalette.reply(accent))
-        .disabled(busy || moved || !ready(option))
+        .disabled(waits)
         .accessibilityHint(quiet ? "Refuses this request" : "Approves this request")
     }
 }

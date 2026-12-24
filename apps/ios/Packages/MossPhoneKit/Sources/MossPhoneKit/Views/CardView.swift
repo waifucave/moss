@@ -190,21 +190,18 @@ public struct CardView: View {
         } else {
             (options.count > 2 || card.always != nil || typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
                 ForEach(options) { option in
-                    // With two plain approvals the first ("Just this change") is the one filled button; the other approval is
-                    // outlined in the accent and the refusal is quiet: no two buttons look alike, and the narrow answer leads.
-                    // This mirrors `isSecondaryApprove` in packages/protocol/src/card-order.ts; a change there does not reach the phone by itself.
-                    let plain = options.filter { $0.kind == .approve && !$0.rememberAlways }
-                    let primary = plain.count > 1 && option.id == plain.first?.id
-                    let quiet = option.kind == .deny
+                    // Every approval is filled in the bot's colour (the owner's word, 2026-12-24); the refusal alone is quiet.
+                    let quiet = option.kind == .deny, approves = option.kind == .approve
+                    let waits = busy || !ready(option) || (!quiet && unopened > 0)
                     VStack(alignment: .leading, spacing: 4) {
                         Button { onAnswer(option) } label: {
                             Text(Sealed.visible(option.label)).frame(maxWidth: .infinity)
-                                .foregroundStyle(primary ? CardPalette.reply(accent, .ink) : quiet ? Theme.subtle : Color.primary)
+                                .foregroundStyle(waits || quiet ? Theme.subtle : approves ? CardPalette.reply(accent, .ink) : Color.primary)
                         }
-                        .modifier(CardButtonLook(filled: primary))
+                        .modifier(CardButtonLook(filled: approves))
                         .tint(quiet ? Theme.subtle : CardPalette.reply(accent))
                         .controlSize(.regular)
-                        .disabled(busy || !ready(option) || (!quiet && unopened > 0))
+                        .disabled(waits)
                         .accessibilityLabel(option.rememberAlways ? "\(option.label), and remember" : option.label)
                         .accessibilityHint(option.kind == .approve ? "Approves this request" : quiet ? "Refuses this request" : "Answers this request")
                     }
@@ -454,7 +451,7 @@ public struct CardsScreen: View {
     }
 }
 
-/// The look of one card button: filled for the one primary approval of a card that has two plain approvals, outlined otherwise.
+/// The look of one card button: filled for an approval, the system's grey one for a refusal.
 struct CardButtonLook: ViewModifier {
     let filled: Bool
     @ViewBuilder func body(content: Content) -> some View {

@@ -32,7 +32,6 @@ The owner, 2026-12-24: "ok we are done with moss bot apps for now. can you get b
 
 **Open, for the owner** (with what this session would do)
 
-- The bright orange answers ("Just this file", "Always allow" on an app's card): dark like the others.
 - A bot's own settings on the Mac: the same cards as Settings.
 - "Codex wasn't started: …" in the chat: hidden too, the bot says it.
 - The iPad and the iPhone show nothing of a sent message's pictures and files, and need words to send them: show them, and send without words, as the Mac.
@@ -268,7 +267,7 @@ Its ground is the sidebar's colour on all devices (`--list-bg`, `Theme.drawer`; 
 |---|---|
 | A press | opens the line in place: the whole title, then the details and the answers (a notice: where, when, Dismiss); the arrow turns. One is open at a time |
 | A line | Mac: 48 high, face 28, corner 18 continuous, 4 apart. iPad and iPhone: 56, face 30, a message's corner, 6 apart. The card's ground and the rim |
-| Answers | round-ended, 36 high: approvals in the bot's colour, pale; the refusal grey |
+| Answers | round-ended, 36 high: approvals filled in the bot's colour; the refusal grey |
 | Where | iPad: a sheet; iPhone: a sheet; Mac: under the bell, 400 wide, its corner 26 |
 
 On the Mac another bot's request no longer stands as a strip over the conversation: it is behind the bell, and its bot wears the orange dot.
@@ -362,6 +361,8 @@ The words of every card (the owner: "the title line is something short, the next
 | no internet | Use the local model? | There's no internet. LFM3-VL 2B answers until it's back. |
 
 To build: `approvals/card-words.ts` and each card's own maker (70 in `test/approvals/engine-cards.json`). What a command, a file change or a tool call is for comes from the bot itself (its call's own description): the card has to show that it is the bot's word, and the command, the file or the address stands under it as it is, whatever the sentence says; with no description the engine's own sentence ("Alpha wants to run this command on Studio.").
+
+Every answer that approves (Allow, Always allow, Just this file, Send, Delete, Turn on) is filled in the bot's bright colour, one like the other (the owner: "make all the allow/always allow buttons the bright bot color", 2026-12-24): the face's own colour in that theme (`--bot-*`, `CardPalette.reply`), the words in black, or white where that reads better. The refusal stays grey. While a card can't be answered yet its approvals are grey, with grey words. To build: the engine's sealed page, and `isSecondaryApprove` in `packages/protocol/src/card-order.ts`, which makes one of two approvals the quieter one.
 
 Every pill on a permission card (the answers, Details) is Apple's continuous one: the system's own on the iPhone and the iPad (measured), the outline of a one-line message on the Mac (`outline` in `conversation/corners.ts`). To build: the engine's sealed page needs that outline too.
 
