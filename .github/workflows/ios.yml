@@ -493,7 +493,7 @@ jobs:
     name: pictures · after (Xcode 27, iOS 27)
     if: github.event_name == 'workflow_dispatch' && inputs.pictures
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
