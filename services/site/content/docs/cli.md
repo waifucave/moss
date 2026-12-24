@@ -5,7 +5,7 @@ description: Sign in, choose a model, manage devices and plugins, and check MOSS
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
-`moss` is the engine's own command line. With MOSS Code installed through Homebrew, or either app from a `.deb` or `.rpm`, it is a command in your terminal. Otherwise it is the engine inside the app: on macOS, `/Applications/MOSS.app/Contents/Resources/daemon/moss-core`.
+`moss` is the engine's own command line. To have it as a command in your terminal, turn on **Settings**, **Account**, **Use moss in the terminal**, then open a new terminal window. A `.deb` or a `.rpm` of either app brings the command along, and so does MOSS Code through Homebrew. Without it, use the engine inside the app: on macOS, `/Applications/MOSS.app/Contents/Resources/daemon/moss-core`.
 
 Type `moss` alone to talk with your bots in the terminal. It is the same conversation as in MOSS: choose a bot or just start typing, and answer its questions there. When a bot needs your OK, you see what it asks for and answer in MOSS or on your phone. Ctrl+C stops the answer; press it twice to leave.
 

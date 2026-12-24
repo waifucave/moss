@@ -573,6 +573,7 @@ export class GroupKeeper {
     await this.#o.store.set(groupKeyRef(id), key.seed(), { synced: false });
     this.#o.registry.setGroup({ id, joinedAt: this.#o.clock.now(), ownKey: mine, members: {}, recoveredFrom: old.id, pendingCreate: create });
     try {
+      await this.#o.registry.kept();
       await hs.createGroup(create);
       const { pendingCreate: _c, ...rest } = this.#o.registry.group()!;
       this.#o.registry.setGroup(rest);
@@ -769,6 +770,7 @@ export class GroupKeeper {
       const create = { group: g.id, key: g.ownKey, t, sig: toBase64Url(key.sign(groupStatement(g.id, g.ownKey, t))) };
       this.#o.registry.setGroup({ ...g, pendingCreate: create });
       try {
+        await this.#o.registry.kept();
         await hs.createGroup(create);
         const { pendingCreate: _c, ...rest } = this.#o.registry.group()!;
         this.#o.registry.setGroup(rest);
@@ -787,6 +789,7 @@ export class GroupKeeper {
         const from = g2.pendingJoin.from;
         const join = { key: g2.ownKey, t, sig: toBase64Url(key.sign(joinStatement(g2.id, g2.ownKey, t, from))), by: admit.by, bysig: admit.sig, ...(from ? { from } : {}) };
         this.#o.registry.setGroup({ ...g2, pendingJoin: join });
+        await this.#o.registry.kept();
         await hs.joinGroup(g2.id, join);
         const { pendingJoin: _j, ...rest } = this.#o.registry.group()!;
         this.#o.registry.setGroup(rest);

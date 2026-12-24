@@ -87,7 +87,12 @@ export class OneGroup {
     this.#offs.push(t.handle(ONE_GROUP_LINK.tell, async (raw, from) => {
       this.#mustBeComputer(from);
       // Answered as soon as it is written down: what follows may cut this very link (the sender leaves).
-      if (this.#keep(raw, true, from)) void this.#serial(() => this.#act(from)).catch((e: unknown) => this.#log(`after ${from}'s word: ${errText(e)}`));
+      const news = this.#keep(raw, true, from);
+      const act = (): void => { if (news) void this.#serial(() => this.#act(from)).catch((e: unknown) => this.#log(`after ${from}'s word: ${errText(e)}`)); };
+      // A device it takes out is out here at once; its answer goes once the drive holds its word. One that says it leaves itself is answered first.
+      const leaves = news && this.isOut(from);
+      if (!leaves) act();
+      try { await this.#o.registry.kept(); } finally { if (leaves) act(); }
       return { ok: true };
     }));
     this.#offs.push(t.handle(ONE_GROUP_LINK.pairMake, (raw, from) => this.#pairAsked(raw, from)));
@@ -280,6 +285,9 @@ export class OneGroup {
   /** The person confirmed a pairing with `device` (its record is in the registry, `opens` was called): this computer signs for it. */
   paired(device: string): Promise<void> {
     return this.#serial(async () => {
+      // This device left, or that one was removed, while the pairing was still being written down: there is nothing to sign, and whom it left stays noted.
+      const d = this.#o.registry.get(device);
+      if (d === undefined || d.revokedAt !== undefined) return;
       const s = this.#state();
       s.cut = s.cut.filter((x) => x !== device);
       if (s.parted) {
@@ -352,6 +360,8 @@ export class OneGroup {
     feature: LINK_FEATURE_ONE_GROUP,
     told: (peer: string): boolean => this.#o.registry.toldAtDoor(peer),
     atDoor: async (peer: string, shows: unknown): Promise<unknown> => {
+      // (It is turned away already; why, it hears as the others do.)
+      await this.#o.registry.kept().catch(() => undefined);
       const parted = this.#state().parted;
       if (parted) return { ins: [], outs: parted.outs };
       // What it shows is read like any member's, but for what it signed itself: a removed device's own word counts for
@@ -546,6 +556,8 @@ export class OneGroup {
       await this.#alone("removed", r.outs.filter((o) => o.device === me));
       return;
     }
+    // One step here, whatever the drive takes (a pairing may come meanwhile): what it still has to hold is waited for at the end.
+    const kept: Promise<void>[] = [];
     // Out first, so a device that takes a name another one had finds it free.
     const out: string[] = [];
     for (const d of reg.list()) {
@@ -557,7 +569,7 @@ export class OneGroup {
       cut.cut = [...new Set([...cut.cut, ...out])];
       for (const id of out) delete cut.opened[id];
       this.#save(cut);
-      for (const id of out) if (reg.get(id)?.revokedAt === undefined) await reg.revokeAlone(id, "removed from your devices");
+      for (const id of out) if (reg.get(id)?.revokedAt === undefined) kept.push(reg.revokeAlone(id, "removed from your devices"));
       this.#o.onOut?.(out);
       this.#log(`${out.length} device(s) removed from the group were removed here`);
     }
@@ -574,7 +586,7 @@ export class OneGroup {
           back.cut = back.cut.filter((x) => x !== m.id);
           this.#save(back);
         }
-      } else if (!had.runsCore && had.name !== m.name) await reg.rename(m.id, m.name).catch(() => undefined);
+      } else if (!had.runsCore && had.name !== m.name) kept.push(reg.rename(m.id, m.name).catch(() => undefined));
     }
     reg.setPhoneRows(r.phones);
     if (added > 0) this.#log(`${added} device(s) of the group were added here`);
@@ -582,6 +594,7 @@ export class OneGroup {
       this.tellAll();
       this.#changed.emit();
     }
+    await Promise.all(kept);
   }
 
   /** This device is out: it keeps no other device of the group, and tells a member that dials in and hasn't heard. */
@@ -594,11 +607,13 @@ export class OneGroup {
     this.#save({ ins: [], outs: [], stay: s.stay, mine: unique([...outsAboutMe(s, this.#o.key.id), ...outs]), opened: {}, cut: [], aware: [], where: {}, parted: { outs, from: [...new Set([...s.cut, ...(s.parted?.from ?? []), ...gone.map((d) => d.id)])] } });
     this.#told.clear();
     this.#refusedAt.clear();
-    await reg.partFrom(gone.map((d) => d.id));
+    const kept = reg.partFrom(gone.map((d) => d.id));
+    kept.catch(() => undefined); // (waited for below)
     reg.setPhoneRows([]);
     this.#log(how === "left" ? "this computer left the person's devices" : "this computer was removed from the person's devices");
     await this.#o.onAlone?.(how, computers);
     this.#changed.emit();
+    await kept;
   }
 
   /** A device's new name here (a phone's): signed again with it, when the group knows it by another. */
@@ -633,7 +648,8 @@ export class OneGroup {
     const digest = JSON.stringify([digestOf(s), Object.entries(s.where).map(([id, w]) => [id, w.n]), Object.entries(seen).map(([id, x]) => [id, x.since, Math.floor((x.at ?? 0) / 3_600_000)]).sort()]);
     if (this.#told.get(peer) === digest) return;
     this.#told.set(peer, digest);
-    void this.#o.transport.connect(peer)
+    // Once the drive holds it; what it refuses is said all the same (signed as it is, it is true, and the others then have it for this one).
+    void this.#o.registry.kept().catch(() => undefined).then(() => this.#o.transport.connect(peer))
       .then((l) => l.request(ONE_GROUP_LINK.tell, { ins: s.ins, outs: s.outs, same: s.same ?? [], where: s.where, seen }))
       .catch((e: unknown) => {
         if (this.#told.get(peer) === digest) this.#told.delete(peer);
@@ -667,6 +683,7 @@ export class OneGroup {
       await this.#o.store.set(pairSecretRef(pairId), toBase64(secret), { synced: false });
       if (!this.#isComputer(peer) || reg.pairWith(peer)) return;
       reg.addPair({ pairId, peer, ownKey: mine, peerKey: keys[1], registration: { t, keys, sigs } });
+      await reg.kept();
       await link.request(ONE_GROUP_LINK.pairMade, { pair: pairId, sig: sigs[0], t });
       await this.#register(pairId);
     } finally {
@@ -694,6 +711,7 @@ export class OneGroup {
     await this.#o.store.set(pairSecretRef(pairId), toBase64(new Uint8Array(secret)), { synced: false });
     if (reg.pairWith(from)) throw new ContractError("conflict", "these two have a pair already");
     reg.addPair({ pairId, peer: from, ownKey: mine, peerKey: keys[0] });
+    await reg.kept();
     return { key: mine, sig: toBase64Url(own.sign(pairStatement(pairId, keys, p.t))) };
   }
 
@@ -711,6 +729,7 @@ export class OneGroup {
     if (!stored) throw new ContractError("not_found", "the pair's key is gone");
     const own = toBase64Url(ed25519FromSecret(stored.value).sign(pairStatement(pr.pairId, keys, p.t)));
     reg.setPairRegistration(pr.pairId, { t: p.t, keys, sigs: [p.sig as string, own] });
+    await reg.kept();
     void this.#register(pr.pairId).catch(() => undefined);
     return { ok: true };
   }
