@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 
 /// Files the library keeps, as a bot's conversation shows them.
@@ -16,3 +17,4 @@ extension SampleData {
         ]),
     ]
 }
+#endif
