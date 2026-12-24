@@ -3,11 +3,13 @@
 import { Answer, AnswerChoice, AnswerSplit, useAnswerKey } from "@waifucave/moss-plugin-sdk/answers";
 import { CardApprove, CardDeny, useCardAnswer } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type ReactElement } from "react";
+import { noteOn, writeNote } from "../card-notes";
 import { S } from "../strings";
 import type { ApprovalItem, ApprovalOption } from "../types";
 
-export function CardAnswers({ item, first, folded, lead, more, onMore }: {
+export function CardAnswers({ item, session, first, folded, lead, more, onMore }: {
   item: ApprovalItem;
+  session: string;
   /** The first of the conversation's waiting cards: the one the key answers. */
   first: boolean;
   /** Folded to its question, its subject and its plain answers. */
@@ -22,8 +24,10 @@ export function CardAnswers({ item, first, folded, lead, more, onMore }: {
   const always = options.find((o) => o.kind === "approve" && o.remember === "always");
   const denies = options.filter((o) => o.kind === "deny");
   const answer = useCardAnswer(item.cardId);
-  const [noting, setNoting] = useState(false);
-  const [note, setNote] = useState("");
+  // What they had written is there again when the card is drawn anew (they looked at another session meanwhile): it still goes with their answer.
+  const [note, setNote] = useState(() => noteOn(item.cardId));
+  const [noting, setNoting] = useState(note !== "");
+  const [kept, setKept] = useState(true);
   const box = useRef<HTMLDivElement>(null);
   const noteField = useRef<HTMLTextAreaElement>(null);
   const keyed = first && answer.press !== undefined;
@@ -31,7 +35,12 @@ export function CardAnswers({ item, first, folded, lead, more, onMore }: {
   useAnswerKey(box, keyed, () => void answer.press?.().catch(() => false), ".cl-conv-approval");
   useEffect(() => { if (noting) noteField.current?.focus(); }, [noting]);
 
-  const write = (text: string) => { setNote(text); void answer.note?.(text).catch(() => undefined); };
+  const write = (text: string) => {
+    setNote(text);
+    writeNote(session, item, text);
+    // Whether the app has these words, said under them when it hasn't: an answer would go without them.
+    void answer.note?.(text).then((has) => has !== false, () => false).then((has) => setKept(has || text.trim() === ""));
+  };
   // The menu lies over what is under the card where that is only the window's own (the message box); where another card stands there, it opens in the
   // card itself: nothing ever lies over a card's sealed words or buttons.
   const clear = () => (box.current?.closest(".cl-conv__stack > *")?.nextElementSibling ?? null) === null;
@@ -44,6 +53,7 @@ export function CardAnswers({ item, first, folded, lead, more, onMore }: {
         <textarea ref={noteField} className="cl-conv-approval__note" rows={1} maxLength={4_000} value={note} placeholder={S.approvalNoteHint} aria-label={S.approvalNote} onChange={(e) => write(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); write(""); setNoting(false); } }} />
       )}
+      {noting && !folded && !kept && <p className="cl-conv-approval__note-lost" role="alert">{S.approvalNoteNotKept}</p>}
       <div ref={box} className="cl-conv-approval__buttons" data-answer-key={keyed || undefined}>
         {lead}
         <span className="cl-conv-approval__answers">

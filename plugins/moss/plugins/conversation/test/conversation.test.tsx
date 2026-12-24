@@ -956,6 +956,25 @@ describe("approvals", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add note" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Note for the agent" }), { target: { value: "Use the test branch" } });
     expect(bridgeCalls("cardNote").map((c) => c.args)).toEqual([[APPROVAL_PENDING_CARD, "Use the test branch"]]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Note for the agent" }), { target: { value: "" } });
+  });
+
+  test("a note the app didn't take says so under it at once, and no more once it has it", async () => {
+    let takes: () => boolean = () => true;
+    renderView({ items: APPROVAL_PENDING }, mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, pending: [APPROVAL_PENDING_CARD] }, { cardNote: () => takes() }));
+    await act(() => settle(6));
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+    const write = async (value: string) => { fireEvent.change(screen.getByRole("textbox", { name: "Note for the agent" }), { target: { value } }); await act(() => settle(4)); };
+    for (const no of [() => false, () => { throw new Error("not a card this part shows"); }]) {
+      takes = no;
+      await write("Use the test branch");
+      expect(screen.getByRole("alert").textContent).toBe("This note can't go with your answer. Write it in the message box instead.");
+      takes = () => true;
+      await write("Use the test branch, please");
+      expect(screen.queryByRole("alert")).toBeNull();
+    }
+    await write("");
   });
 
   test("a command that isn't in sight as a whole always brings \"Show everything\" beside the answers, also when only the words over it push it out", async () => {
