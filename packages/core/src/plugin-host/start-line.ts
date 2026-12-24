@@ -5,7 +5,8 @@
 // Only a start nobody asked for waits. A call to a plugin (a press, a tool, a page of it) starts it at once in the plugin host, whatever
 // stands here, and a turn that needs the tools brings the rest of their listings forward (`ask`). Everything in line starts: with nothing else
 // running the first always goes, and one that takes long lets the next go after `HOLD_MS`. While something a person opened is starting (`first`)
-// no other start begins, so what they wait for has the processors.
+// no other start begins, so what they wait for has the processors. While a live screen is watched here (`live`) one begins only when the processors have
+// time to spare, and otherwise every `LIVE_EVERY_MS`: pictures and sound that wait are lost, a list of tools isn't.
 //
 // The order: what the window shows comes first (`expect`: the panels that stand open, then those in a list the person has opened), then the
 // rank, and among those alike the ones the person opened last; the first few of these (`OPENED_FIRST`) go before every plugin that is only there for
@@ -25,6 +26,8 @@ export const HOLD_MS = 6_000;
 export const BUSY = 0.75;
 /** How long the processors are watched before another starts beside one that runs: long enough to see what the last one took. */
 export const WATCH_MS = 300;
+/** While a live screen is watched and the processors stay busy, one start goes after this long all the same. */
+export const LIVE_EVERY_MS = 10_000;
 /** The most at once: half the processors, never more than four. */
 export const roomOf = (processors: number): number => Math.max(1, Math.min(4, Math.floor(processors / 2)));
 
@@ -63,6 +66,10 @@ export class StartLine {
   /** The processors' times when the last one started, and when that was. */
   #since: { at: number; busy: number; whole: number } | undefined;
   #look: (() => void) | undefined;
+  #live = false;
+  #liveSince: number | undefined;
+  /** The processors' times when they were last looked at for a watched screen. */
+  #seen: { at: number; busy: number; whole: number } | undefined;
 
   constructor(o: StartLineOptions = {}) {
     this.#room = roomOf(o.processors ?? cpus().length);
@@ -127,6 +134,15 @@ export class StartLine {
     }
   }
 
+  /** Whether a live screen is watched here now: this computer's own by somebody, or another's in a window of this one. */
+  live(on: boolean): void {
+    if (this.#live === on) return;
+    this.#live = on;
+    this.#seen = undefined;
+    this.#liveSince = on ? this.#now() : undefined;
+    this.#next();
+  }
+
   /** Somebody needs these now: each that `which` names starts at once, whatever runs. */
   ask(which: (id: string) => boolean = () => true): void {
     for (const w of this.#waiting.filter((x) => which(x.id))) this.#begin(w);
@@ -136,6 +152,8 @@ export class StartLine {
     this.#waiting.splice(this.#waiting.indexOf(w), 1);
     this.#running++;
     this.#since = { at: this.#now(), ...this.#read() };
+    // (A watched screen's next look counts from after this start, not from the calm before it.)
+    this.#seen = undefined;
     w.go();
   }
 
@@ -146,10 +164,21 @@ export class StartLine {
   /** Whether another may start beside those that run: nobody waits for a start of their own, there is a place, and since the last start the processors had time to spare. */
   #hasRoom(): boolean {
     if (this.#pressed > 0) return false;
+    if (this.#live) return this.#running === 0 && this.#spare();
     if (this.#running === 0) return true;
     if (this.#running >= this.#room || this.#since === undefined || this.#now() - this.#since.at < WATCH_MS) return false;
     const t = this.#read(), whole = t.whole - this.#since.whole;
     return whole > 0 && (t.busy - this.#since.busy) / whole < BUSY;
+  }
+
+  /** For a watched screen: whether the processors had time to spare since the last look, or the last start is long ago. */
+  #spare(): boolean {
+    const now = this.#now(), t = this.#read(), last = this.#seen;
+    if (last !== undefined && now - last.at < WATCH_MS) return false;
+    this.#seen = { at: now, ...t };
+    if (last !== undefined && t.whole > last.whole && (t.busy - last.busy) / (t.whole - last.whole) < BUSY) return true;
+    // (From the last start, or from when the watching began.)
+    return now - Math.max(this.#liveSince ?? 0, this.#since?.at ?? 0) >= LIVE_EVERY_MS;
   }
 
   #next(): void {

@@ -136,6 +136,8 @@ export interface ScreenHostOptions {
   tuning?: Partial<ScreenTuning>;
   helperTimeouts?: Partial<HelperTimeouts>;
   /** A session ended on its own (not by its viewer, not because its device went): told to that device. */
+  /** How many watch this computer's live screen changed (stills, a small preview, don't count). */
+  watched?(count: number): void;
   emit?(device: string, event: { type: "screen_ended"; stream: string; display: number; reason: ScreenEndReason; message?: string }): void;
   log?(line: string): void;
 }
@@ -764,6 +766,7 @@ export class ScreenHost {
     }
     cap.viewers.add(viewer);
     this.viewers.set(id, viewer);
+    this.tellWatched();
     if (!fresh) {
       // Joining a running capture: its config first (a restart has none yet: it comes with the new stream), then a keyframe of its own.
       if (cap.config !== undefined) this.send(viewer, cap.config, peekFrame(cap.config)!);
@@ -1407,10 +1410,15 @@ export class ScreenHost {
     v.offData();
     v.offEnd();
     this.viewers.delete(v.id);
+    this.tellWatched();
     const cap = this.capture;
     if (v.control !== undefined) this.detachControl(v, v.control, true);
     this.clearUnacked(cap, v);
     cap?.viewers.delete(v);
+  }
+
+  private tellWatched(): void {
+    this.opts.watched?.([...this.viewers.values()].filter((v) => v.mode === "video").length);
   }
 
   private afterRemove(v: Viewer): void {
