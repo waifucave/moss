@@ -113,6 +113,9 @@ export const CORE_TOOL_RULES: ReadonlyMap<string, "read" | "contained"> = new Ma
   ["list_environments", "read"], ["attach_environment", "read"], ["transfer_files", "contained"],
   // A file this conversation was given, brought into the session's own folder (sessions/get-file-tool.ts).
   ["get_file", "contained"],
+  // A routine the bot makes (routines/tool.ts) runs at the level of the environment it is on, never above it before the person's yes on a card, and
+  // what it does is judged when it runs.
+  ["Routine", "contained"],
   // The bridge group's own: more input for a command exec_command already started and judged (the harness group, agents/bridge/group.ts).
   ["write_stdin", "contained"],
 ]);

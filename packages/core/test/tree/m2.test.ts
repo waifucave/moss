@@ -71,6 +71,28 @@ describe("approvals follow the files (R1)", () => {
     expect(readFileSync(join(laptop.home, "x.txt"), "utf8")).toBe("x");
   });
 
+  test("a copy or a move is put to the reviewer there once, though it is asked about before it goes; the same copy later is put to it again", async () => {
+    const reviewed: string[] = [];
+    let verdict: "safe" | "risky" = "safe";
+    const { studio, laptop, phone } = await two({ reviewer: async (c) => { reviewed.push(`${c.computer} ${c.method}`); return verdict; } });
+    writeFileSync(join(studio.home, "plan.txt"), "beans");
+    await studio.node.tree.copy("home/Studio/plan.txt", "home/Laptop1/plan.txt", { as: BOT, here: JUDGED });
+    expect(readFileSync(join(laptop.home, "plan.txt"), "utf8")).toBe("beans");
+    expect([reviewed.splice(0), phone.shown]).toEqual([["Laptop1 tree.transfer"], []]);
+    // Another file, and the first one again after it was removed there: each a question of its own.
+    writeFileSync(join(studio.home, "list.txt"), "peas");
+    await studio.node.tree.copy("home/Studio/list.txt", "home/Laptop1/list.txt", { as: BOT, here: JUDGED });
+    rmSync(join(laptop.home, "plan.txt"));
+    await studio.node.tree.copy("home/Studio/plan.txt", "home/Laptop1/plan.txt", { as: BOT, here: JUDGED });
+    expect(reviewed.splice(0)).toEqual(["Laptop1 tree.transfer", "Laptop1 tree.transfer"]);
+    // What the reviewer finds risky is the person's to answer: one card, and the reviewer isn't asked again.
+    verdict = "risky";
+    writeFileSync(join(studio.home, "third.txt"), "corn");
+    await studio.node.tree.copy("home/Studio/third.txt", "home/Laptop1/third.txt", { as: BOT, here: JUDGED });
+    expect(readFileSync(join(laptop.home, "third.txt"), "utf8")).toBe("corn");
+    expect([reviewed, phone.shown.map((n) => n.method)]).toEqual([["Laptop1 tree.transfer"], ["tree.transfer"]]);
+  });
+
   test("a delete at ask-risky always asks; the reviewer isn't asked", async () => {
     const reviewed: string[] = [];
     const { studio, laptop, phone } = await two({ reviewer: async (c) => { reviewed.push(c.method); return "safe"; } });
