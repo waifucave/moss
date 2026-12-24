@@ -98,6 +98,7 @@ import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, ses
 import { ExchangeDepths } from "./exchange-depth";
 import { EngineSessionGraph, derivedStarter } from "./session-graph";
 import { SessionIcons, sessionIconsPath } from "./session-icons";
+import { projectsPath, ProjectStore } from "../projects/store";
 import { SessionTasks, type TaskInfo } from "./work/tasks";
 import { EngineSessionTitles, titleText, type TitleStore, type Titler } from "./session-titles";
 import { isNotDeliveredOff, wireDeliveryId } from "../links/outbox";
@@ -373,6 +374,8 @@ export interface DurableSessionHostOptions {
   log?: (message: string) => void;
   /** The person's session icons (the daemon makes one store and shares it with the settings sync); a host made without one keeps its own, in `<home>/settings/session-icons.json`. */
   icons?: SessionIcons;
+  /** What the person says about their projects (the daemon's one store, which its sync shares); a host made without one keeps its own, in `<home>/settings/projects.json`. */
+  projects?: ProjectStore;
   /** Titles a code session after a turn of it ends (§9.5 "Titles"): the titler, on a model tag, and the light model of a
    *  session's model's family. Without it no session is titled by the engine. */
   titles?: { titler: Titler; lightModelFor: (model: string | undefined) => string };
@@ -1094,6 +1097,9 @@ export class DurableSessionHost implements SessionHost {
   /** The icons the person chose (`session.setIcon`): every view carries its session's, whatever the session's own log holds
    *  (only the computer running a session writes its log; any device may pick an icon, so it lives beside the settings). */
   readonly icons: SessionIcons;
+  /** The person's projects (`projects/store.ts`): a project's name and pin on every view are its record's, whichever environment wrote them last. */
+  readonly projects: ProjectStore;
+  readonly #offProjects: Unsubscribe;
   /** How the sessions hang together (§9.5): who started each, what each waits on, its agent's subagents, the links. */
   readonly graph: EngineSessionGraph;
   /** What runs beside each session's conversation: its background commands and its agent's own agents. */
@@ -1139,6 +1145,8 @@ export class DurableSessionHost implements SessionHost {
       const s = this.#sessions.get(id);
       if (s !== undefined) this.#emitView(s);
     });
+    this.projects = opts.projects ?? new ProjectStore(projectsPath(this.#home));
+    this.#offProjects = this.projects.watch((id) => { for (const s of this.#sessions.values()) if (s.meta.project?.id === id) this.#emitView(s); });
     this.titles = opts.titles === undefined ? undefined : new EngineSessionTitles({ ...opts.titles, store: this.#titleStore(), warn: this.#warn });
     this.#restore();
     this.#offApprovals = opts.approvals?.watch?.(() => this.#recountCards());
@@ -1843,13 +1851,27 @@ export class DurableSessionHost implements SessionHost {
     await this.stop(id, "stopped");
     if (this.#sessions.get(id) !== lead || !isEnded(lead.view.status)) throw new ContractError("conflict", "The main agent is still running.");
     const { project: _project, ...meta } = lead.meta;
+    const about = this.projects.get(id);
+    if (about !== undefined) Object.assign(meta, { title: about.name, titleBy: "user", pinned: about.pinned === true });
     writeJsonAtomic(sessionMetaPath(this.#home, meta.bot, id), meta);
     lead.meta = meta;
-    delete lead.view.project;
+    lead.view = viewOfMeta(meta, lead.view.status, lead.view.updatedAt, lead.view.failure);
     delete lead.projectReports;
     this.#emitView(lead);
     for (const s of this.#sessions.values()) if (s.meta.project?.id === id) this.#detachMember(s);
+    this.#aboutProject(() => this.projects.edit(id, { finishedAt: this.#clock.now() }, this.#clock.now()));
   }
+
+  /** A change of what is said about a project that follows from what the person did to a session. That stands whatever state the
+   *  projects' file is in: one that can't be read is left as it is, and said once. */
+  #aboutProject(change: () => unknown): void {
+    try { change(); } catch (err) {
+      if (this.#projectsTold) return;
+      this.#projectsTold = true;
+      this.#warn(`sessions: the projects' file (settings/projects.json) can't be read or written (${(err as { code?: string }).code ?? (err instanceof Error ? err.name : "error")}); what was done to a session holds, the file is left as it is`);
+    }
+  }
+  #projectsTold = false;
 
   #detachMember(s: Hosted): void {
     const lead = s.meta.project?.id;
@@ -2001,6 +2023,8 @@ export class DurableSessionHost implements SessionHost {
       delete s.driver;
       this.#approvals?.cancelSession(sid);
       this.forget(sid);
+      // A project goes with its main session; a copy deleted here is only this environment's.
+      if (!s.copy) this.#aboutProject(() => this.projects.put(sid, undefined));
       rmSync(sessionLogPath(this.#home, s.meta.bot, sid), { force: true });
       rmSync(sessionMetaPath(this.#home, s.meta.bot, sid), { force: true });
       out.push({ id: sid, ...(s.meta.bot === undefined ? {} : { bot: s.meta.bot }), kind: s.meta.kind });
@@ -2019,6 +2043,7 @@ export class DurableSessionHost implements SessionHost {
   async close(): Promise<void> {
     this.#offApprovals?.();
     this.#offIcons();
+    this.#offProjects();
     this.#closed = true;
     for (const s of this.#sessions.values()) this.#stopOwedRetry(s);
     // The record of links waiting for its write is written now: nothing kept is lost across a clean stop.
@@ -2107,7 +2132,7 @@ export class DurableSessionHost implements SessionHost {
     if ("unread" in edit) return this.setOwn(id, { unread: edit.unread });
     const next = { ...s.meta };
     if ("title" in edit) {
-      const title = titleText(edit.title, 200);
+      const title = titleText(edit.title, s.meta.project?.id === id ? 120 : 200);
       if (!title) throw new ContractError("refused", "Enter a title");
       next.title = title;
       next.titleBy = "user";
@@ -2129,6 +2154,9 @@ export class DurableSessionHost implements SessionHost {
     writeJsonAtomic(sessionMetaPath(this.#home, next.bot, id), next);
     s.meta = next;
     s.view = viewOfMeta(next, s.view.status, s.view.updatedAt, s.view.failure);
+    // A project is called and pinned as its main session is.
+    const said = "title" in edit ? { name: next.title! } : "pinned" in edit ? { pinned: edit.pinned } : undefined;
+    if (next.project?.id === id && said !== undefined) this.#aboutProject(() => this.projects.edit(id, said, this.#clock.now()));
     this.#emitView(s);
     // Its side chats go into the archive and come back with it.
     if ("archived" in edit) for (const side of this.sideChats(id)) if ((side.archived ?? false) !== edit.archived) this.organize(side.id, edit);
@@ -2568,6 +2596,8 @@ export class DurableSessionHost implements SessionHost {
       };
       for (const k of ["backend", "model", "effort", "root", "routine", "definition", "shellMode", "attachedComputer"] as const) if (view[k] !== undefined) meta[k] = view[k];
       if (view.kind === "coding" && view.level !== undefined) meta.level = view.level;
+      // A run of a routine there stands under its routine here too.
+      if (view.kind === "coding" && view.startedBy?.kind === "routine") meta.startedBy = { ...view.startedBy };
       if (view.kind === "coding" && view.chat !== undefined) meta.chat = view.chat;
       // Another computer's title is words it sent: one plain line, or none, as every title here.
       const title = view.title === undefined ? "" : titleText(view.title, 200);
@@ -4158,6 +4188,13 @@ export class DurableSessionHost implements SessionHost {
     const graph = this.graph.has(s.meta.id) ? this.graph.fields(s.meta.id) : {};
     // The icon is the store's, never what a copied view carried: the one place every list, get and `session_changed` is built.
     const { icon: _copied, turnTokens: _then, ...view } = structuredClone(s.view);
+    // So are a project's name and its main session's pin; a finished one's sessions stand alone, their copies here too.
+    const about = view.project === undefined ? undefined : this.projects.get(view.project.id);
+    if (about?.finishedAt !== undefined) delete view.project;
+    else if (about !== undefined) {
+      view.project = { id: view.project!.id, name: about.name };
+      if (view.project.id === s.meta.id) Object.assign(view, { title: about.name, pinned: about.pinned === true });
+    }
     const icon = this.icons.get(s.meta.id);
     const waits = s.meta.kind === "coding" ? s.queue.filter((q) => q.input.from === "user").length : 0;
     return { ...view, ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: { cards: s.cards, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...graph, ...(icon === undefined ? {} : { icon }) };

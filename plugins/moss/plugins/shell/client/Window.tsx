@@ -126,6 +126,11 @@ export interface WindowProps {
   onTitleMenu?: () => void;
   /** The strip of open sessions (`SessionTabs`): it takes the title's place at the bar's start, and a page's own line follows it. */
   tabs?: ReactNode;
+  /** Right after the tabs, and before the panel toggles: what belongs to the session shown (a project's menu; its tools). */
+  afterTabs?: ReactNode;
+  barTools?: ReactNode;
+  /** The conversation is the wide side of the split, the panel the narrow one. */
+  wideConversation?: boolean;
   /** The panel toggles, at the title bar's end. */
   toggles?: ReactNode;
   /** The `main` spot: the bot tab (conversation and composer), a settings page, or an app. */
@@ -257,7 +262,7 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
 
 const STANDARD_SHAPE: ChromeShape = { bar: "standard", panel: "column", vars: {} };
 
-export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShowSidebar, places, search, sidebarNotice = false, notices = false, bell, person, title, onTitleMenu, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
+export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShowSidebar, places, search, sidebarNotice = false, notices = false, bell, person, title, onTitleMenu, afterTabs, barTools, wideConversation = false, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
   // The colours stay as the last skin left them while the paint fades out, so text never jumps ahead of its ground.
   const [shown, setShown] = useState(skin);
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
@@ -364,6 +369,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShow
   const stockBar = (
     <>
           {tabs}
+          {afterTabs}
           {pageBar !== undefined ? (
             <div className="cl-window__page-bar">{pageBar}</div>
           ) : tabs !== undefined || placed.has("title") ? null : onTitleMenu ? (
@@ -379,6 +385,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShow
           <span className="cl-window__note" role="status">
             {cardPending && held ? S.dialogHeld : ""}
           </span>
+          {barTools}
           {toggles ? (
             <div className="cl-window__toggles" role="toolbar" aria-label={S.panelToggles}>
               {toggles}
@@ -391,7 +398,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShow
 
   return (
     <ChromeContext.Provider value={api}>
-    <div className="cl-window" data-panel={panel ? "open" : undefined} data-panel-full={full || undefined} data-side={side ? "open" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-plain-bar={plainBar || undefined} data-skin={groupsOf(skin)}
+    <div className="cl-window" data-panel={panel ? "open" : undefined} data-panel-full={full || undefined} data-side={side ? "open" : undefined} data-split={wideConversation ? "conversation" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-plain-bar={plainBar || undefined} data-skin={groupsOf(skin)}
       data-bar-mode={shape.bar} data-collapsed={sidebarHidden || chrome?.sidebarCollapsed || undefined} data-sidebar={sidebarHidden ? "hidden" : undefined} data-notices={notices || undefined} data-reveal={reveal || undefined} data-places={places !== undefined || undefined} data-panel-mode={resize.mode} data-panel-over={resize.mode !== "column" || undefined} data-panel-sized={resize.width !== undefined || undefined} data-resizing={resize.resizing || sideResize.resizing || undefined} data-sidebar-sized={sidebarKept !== undefined || undefined}
       ref={rootBox} style={{ ...conversationChrome(), ...person, ...vars, ...chromeVars } as CSSProperties}>
       {sidebarHidden ? (
