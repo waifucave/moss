@@ -14,6 +14,7 @@ import { startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
 import "../../../../../packages/plugin-sdk/src/ui/start/start.css";
 import { useEffect, useRef, useState } from "react";
 import type { ConversationItem, FileEdit, ToolCall } from "../../conversation/client/types";
+import { CURRENT_MODELS } from "../../composer/gallery/current-models";
 import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, LONG_CARD, QUESTION_SINGLE, THIRD_CARD, WAITING_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
 import creativeManifest from "../../../../creative/moss.json";
@@ -266,6 +267,9 @@ interface ScreenConfig {
   pressChoice?: string;
   /** Words typed into the search window. */
   find?: string;
+  /** What the page itself presses once the screen has drawn, one after the other: a selector, or `=` and the words of a menu's row. For menus
+   *  in menus and what lies two presses deep; the holder counts them as `data-opened`. */
+  opens?: readonly string[];
   /** After the screen has drawn, the tab strip is scrolled to its middle (the picture-taker can't scroll it itself). */
   scrollTabs?: "middle";
   /** The panel's edge (its drag handle) has the keyboard focus when the picture is taken (shoot.mjs focuses it just before the shot; one focus at a
@@ -355,8 +359,29 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
     }, 200);
     return () => clearInterval(timer);
   }, [config.find]);
+  const opens = config.opens;
+  useEffect(() => {
+    if (opens === undefined) return;
+    let next = 0, timer: ReturnType<typeof setTimeout> | undefined;
+    // One look at a time, and the next only after it: a page with many of these stays as quick as without.
+    const look = (left: number): void => {
+      timer = setTimeout(() => {
+        const what = opens[next]!;
+        const found = what.startsWith("=")
+          ? [...holder.current?.getElementsByClassName("cl-menu__label") ?? []].find((e) => e.textContent === what.slice(1))
+          : holder.current?.querySelector(what);
+        if (!found) { if (left > 0) look(left - 1); return; }
+        // The row's or the pill's own button: a press on its words is a press on it.
+        (found.closest<HTMLElement>("button") ?? (found as HTMLElement)).click();
+        holder.current!.dataset.opened = String(++next);
+        if (next < opens.length) look(40);
+      }, 250);
+    };
+    look(40);
+    return () => clearTimeout(timer);
+  }, [opens]);
   return (
-    <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.focusEdge ? { "data-focus-edge": "" } : {})} {...(config.act !== undefined ? { "data-act": JSON.stringify(config.act) } : {})}>
+    <div ref={holder} style={{ display: "contents" }} {...(opens !== undefined ? { "data-opens": opens.length } : {})} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.focusEdge ? { "data-focus-edge": "" } : {})} {...(config.act !== undefined ? { "data-act": JSON.stringify(config.act) } : {})}>
       <TestLayer runtime={runtime}>
         <Spot name="app.root" props={{ translucent: true, start: config.start, ...(config.windowSession !== undefined ? { session: config.windowSession } : {}), ...(config.elsewhere !== undefined ? { elsewhere: config.elsewhere } : {}), ...(config.bell !== undefined ? { waiting: config.bell.map((w) => ({ id: w.id, open: w.id, title: w.title, since: Date.now() - w.minutes * 60_000, ...(w.side ? { side: true } : {}) })) } : {}), ...(config.floating !== undefined ? { floating: config.floating, onWindow: () => {} } : {}) }} />
       </TestLayer>
@@ -401,6 +426,9 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "settings-plugins": ".cl-settings", "settings-keys": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-device-away": ".cl-settings__card", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
   "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
   archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
+  whole: [".cl-sidebar", ".cl-window__panel .cl-panel-tabs"], "whole-model": ".cl-menu", "whole-session": ".cl-menu",
+  "menu-effort": ".cl-menu[data-second]", "menu-models": ".cl-menu[data-second]", "menu-add-level": ".cl-menu[data-second]", "menu-add-plugins": ".cl-menu[data-second]", "menu-folder": ".cl-menu", "menu-branch": ".cl-menu",
+  "menu-session-move": ".cl-menu[data-second]", "menu-session-more": ".cl-menu[data-second]", "task-open": ".cl-tasks__inside", "task-transcript": ".cl-tasks-one",
   "main-unreachable": ".cl-sidebar", "send-refused": ".cl-composer", "choice-refused": ".cl-conv__viewport", addons: ".story-addon-status",
   "own-panels-900": ".cl-panel-toggles--own", "own-panels-1024": ".cl-panel-toggles--own", "own-panels-1440": ".cl-panel-toggles--own", "own-panels-other-900": ".cl-panel-toggles--own",
   "own-panels-menu-1440": ".cl-panel-toggles--own", "own-panels-corner-office-1024": ".cl-panel-toggles--own", "own-panels-corner-creative-1024": ".cl-panel-toggles--own",
@@ -505,6 +533,7 @@ const showing = (transcript: "short" | "all" | undefined): ScreenConfig => ({
   world: { transcripts: { "session-view": { items: [...EDIT_ITEMS.slice(0, 5), bot(at(0, 15, 32), "Both boxes changed. Now I look at them, empty and with two lines."), ...EDIT_ITEMS.slice(5), ...MANY_EDIT_ITEMS] } }, extraSessions: [{ id: "session-view", kind: "coding", computer: "Studio", backend: "Codex", title: "The start page's box", status: "idle", startedAt: NOW - 60_000, updatedAt: NOW - 30_000, root: "home/Studio/projects/moss", branch: "main", model: "openai/gpt-6", ...(transcript === undefined ? {} : { transcript }) }] },
 });
 
+const project = { id: "store", name: "Storefront" };
 /** At the reference shots' window size: two laid out like them, and the card under the bar. */
 /** Three levels: what an agent started, and what goes on from it. */
 const NESTED = ([
@@ -515,6 +544,30 @@ const NESTED = ([
   ["session-light", { title: "Lighting and shadows for the characters", parent: "session-meadow", root: "home/Studio/projects/meadow", unread: true as const }],
   ["session-sound", { title: "Wind in the grass", root: "home/Studio/projects/meadow" }],
 ] as const).map(([id, more]) => ({ id, kind: "coding" as const, computer: "Studio", backend: "Codex", status: "idle" as const, startedAt: NOW - 60_000, updatedAt: NOW - 30_000, model: "openai/gpt-6", effort: "medium", ...more }));
+
+/** A working day in one window: sessions under sessions, a project, a label, pull requests, every kind of mark, three open tabs and a panel of three. */
+const BUSY_SESSIONS = [
+  ...NESTED,
+  { id: "store", project, title: "Storefront", kind: "coding" as const, backend: "Codex", computer: "Studio", root: "home/Studio/code/store", startedAt: NOW - 60_000, updatedAt: NOW, status: "idle" as const },
+  { id: "store-checkout", project, title: "Checkout form", kind: "coding" as const, backend: "Claude Code", computer: "Studio", root: "home/Studio/code/store", startedAt: NOW - 50_000, updatedAt: NOW, status: "prompting" as const, startedBy: { kind: "session" as const, session: "store" } },
+  { id: "session-pinned", title: "Release notes for the panels", pinned: true, kind: "coding" as const, backend: "Codex", computer: "Studio", root: "home/Studio/projects/moss", startedAt: NOW - 60_000, updatedAt: NOW - 30_000, status: "idle" as const },
+];
+/** The models a person signed in to two makers has: more than the menu's first list. */
+const TODAY = [{ id: "openai/gpt-6", label: "GPT-6", detail: "OpenAI", signedIn: true }, ...CURRENT_MODELS].map(({ detail, ...m }) => ({ ...m, provider: detail, efforts: ["low", "medium", "high", "xhigh", "max"] }));
+const busy = (more: Partial<ScreenConfig> = {}, panels: string[] = ["diff", "browser", "files"]): ScreenConfig => ({
+  start: { route: CODE_TAB, tabs: ["session-panels", "session-hub", "session-docs"], panels },
+  world: { transcripts: { "session-panels": { items: LONG_ITEMS, running: true } }, extraSessions: BUSY_SESSIONS, beside: { branches: "answer", sideChats: true }, models: TODAY },
+  bell: [{ id: "session-hub", title: "Hub migrations", minutes: 24 }],
+  ...more,
+});
+const MODEL_PILL = ".cl-composer [data-model]", ADD = '.cl-composer button[aria-label="Add"]', DOTS = '[data-session-menu="session-panels"]';
+/** The whole window at three widths, the last the smallest the app takes; and what opens over its panel. */
+const WHOLE: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
+  { id: "whole", title: "A working day in one window", notes: "Sessions under sessions, a project, a pinned one, the bell, three open tabs, a panel of three, and the agent at work.", config: busy() },
+  { id: "whole-model", title: "The model's menu in a full window", notes: "It opens over the conversation and the panel beside it, whole.", config: busy({ opens: [MODEL_PILL] }) },
+  { id: "whole-session", title: "A session's menu in a full window", notes: "From the row's three dots, over the conversation.", config: busy({ opens: [DOTS] }) },
+];
+const WHOLE_SIZES = [...SIZES, { tag: "640", width: 640, height: 420 }] as const;
 
 const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "owner-session", title: "Like the first reference shot: a session with its column", notes: "1512 × 950, the reference shots' window. The code side, a long session scrolled to its end under the title bar, and the session column.", config: code(["session"], LONG_ITEMS) },
@@ -547,6 +600,16 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "side-chat-answer", title: "What stands under an answer", notes: "1512 × 950. The pointer rests on the answer: copy, go on from here in a new session, read aloud, ask in a side chat, the time.", config: beside({}, { act: { kind: "hover", target: ".cl-conv-bot:has(.cl-conv-bot__actions) .cl-conv-bot__actions" } }) },
   { id: "side-chat-options", title: "The panel's list with the side chat", notes: "1512 × 950. The tab types with their keys, the side chat among them.", config: beside({ panels: [], options: true }) },
   { id: "branch-place", title: "Going on from an answer in a new session", notes: "1512 × 950. Where the new session works: in the same folder, or in a worktree of its own from the last commit.", config: beside({}, { act: { kind: "press", target: '[data-beside="branch"]' } }) },
+  { id: "menu-effort", title: "The model's menu, its effort open", notes: "1512 × 950. The second menu stands beside the first: what a higher effort costs, then the levels.", config: busy({ opens: [MODEL_PILL, "=Effort"] }, []) },
+  { id: "menu-models", title: "The model's menu, its other models open", notes: "1512 × 950. The older ones and the other providers'.", config: busy({ opens: [MODEL_PILL, "=More models"] }, []) },
+  { id: "menu-add-level", title: "The + menu, its permissions open", notes: "1512 × 950. The five levels, what each does under its name.", config: busy({ opens: [ADD, "=Permissions"] }, []) },
+  { id: "menu-add-plugins", title: "The + menu, its plugins open", notes: "1512 × 950. A field to search them, a switch on each, and the way to their page.", config: busy({ opens: [ADD, "=Plugins"] }, []) },
+  { id: "menu-folder", title: "The folder's menu under the box", notes: "1512 × 950.", config: busy({ opens: ['.cl-composer [data-place="folder"]'] }, []) },
+  { id: "menu-branch", title: "The branch's menu under the box", notes: "1512 × 950.", config: busy({ opens: ['.cl-composer [data-place="branch"]'] }, []) },
+  { id: "menu-session-move", title: "A session's menu, Move open", notes: "1512 × 950. The environments it can go on in.", config: busy({ opens: [DOTS, "=Move"] }, []) },
+  { id: "menu-session-more", title: "A session's menu, More open", notes: "1512 × 950.", config: busy({ opens: [DOTS, "=More"] }, []) },
+  { id: "task-open", title: "A background task opened", notes: "1512 × 950. Its steps, the failed ones first, and the way to its transcript.", config: busy({ opens: [".cl-tasks__toggle"] }, ["tasks"]) },
+  { id: "task-transcript", title: "A background agent's transcript in the panel", notes: "1512 × 950.", config: busy({ opens: [".cl-tasks__toggle", ".cl-tasks__link"] }, ["tasks"]) },
   {
     id: "card-under-bar",
     title: "A waiting card, the transcript read back to its start",
@@ -830,7 +893,6 @@ const TAB_TITLES: { id: string; title: string; notes: string; width: number; hei
   },
 }));
 
-const project = { id: "store", name: "Storefront" };
 // The search window (lane ctl-code-search): over the coding session, with sessions here and on an environment that is off, words said in two of
 // them, settings, and actions.
 const FOUND_ANSWERS: NonNullable<WorldOptions["answers"]> = {
@@ -945,6 +1007,7 @@ export const screenStories: Story[] = [
     })),
   ),
   ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
+  ...WHOLE.flatMap((s) => WHOLE_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),
   ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: s.id.startsWith("own-panels") ? subjectOf(s.id) : s.id.startsWith("panel-options") ? ".cl-window__panel [data-panel-options] [data-panel-option]" : s.id.startsWith("files-long") ? ".cl-window__panel .cl-files-title" : ".cl-window__panel .cl-panel-tabs [role=tab]", render: () => <Screen config={s.config} /> })),
   ...NEW_SESSION.map((s) => ({ id: `screen/${s.id}-1440`, title: s.title, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
   ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),
