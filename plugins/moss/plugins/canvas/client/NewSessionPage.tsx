@@ -5,8 +5,9 @@
 // The start runs inside the key press or click that sends (`agent.start` is the person's press). What a choice was refused for shows in one
 // line under the row, and the words stay in the box.
 import { CHAT_LEVEL_WORDS, ChoiceMenu, effortName, modelSections, type MenuItem, type MenuModel, type MenuSection } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { useCarried } from "@waifucave/moss-plugin-sdk/carried";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
-import { AgentMark, MossIcon, SessionShard, useCarried, useDrawing, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
+import { AgentMark, MossIcon, SessionShard, useDrawing, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react";
 import { byPerson } from "./Block";
 import { MOSS_CODE } from "./look";
@@ -107,7 +108,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [repositories, setRepositories] = useState<{ signedIn: boolean; repositories: readonly Repository[] } | undefined>();
   const [cloning, setCloning] = useState<{ id: string; repo: string; environment: string; step?: string; percent?: number } | undefined>();
   // There again when the window loads anew, each picture drawn from its own bytes.
-  const broughtFiles = useCarried<Omit<Attached, "preview">[]>("new.files", () => (attached.length === 0 ? undefined : attached.map(({ preview: _, ...a }) => a)));
+  const broughtFiles = useCarried<Omit<Attached, "preview">[]>("canvas.new.files", () => (attached.length === 0 ? undefined : attached.map(({ preview: _, ...a }) => a)));
   const [attached, setAttached] = useState<readonly Attached[]>(() => (broughtFiles ?? []).map((a) => ({ ...a, ...(a.mediaType !== undefined ? { preview: URL.createObjectURL(new Blob([a.data as Uint8Array<ArrayBuffer>], { type: a.mediaType })) } : {}) })));
   usePreviewUrls(attached.map((a) => a.preview));
   const [refusal, setRefusal] = useState<{ about?: Refusal["about"]; why: string } | undefined>();

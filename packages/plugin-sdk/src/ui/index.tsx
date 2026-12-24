@@ -6,7 +6,7 @@
 // the layer's root; E-M2 the themes' sheets, strings (`useT`) and layouts. Sealed cards (`<Card>`, `useApprovals`,
 // E-M3), MCP Apps (`<AppView>`, E-M3) and the plugin API in layers (`usePluginApi`, with lane B's host side) are
 // placeholders that draw nothing and never fail, so components written against the declarations already run.
-import { carriedTo, carry, follow, leave } from "./hand-over";
+import { follow, leave } from "./hand-over";
 import { EVENT_AREAS } from "./event-areas";
 import { BackendNamesReader } from "./backend-names";
 import {
@@ -184,10 +184,10 @@ function trackFocus(): void {
     if (e.target instanceof Element && e.target !== document.body) lastFocused = e.target;
   });
   window.addEventListener("focus", () => {
-    typing?.arrived();
+    typing?.arrived(true);
     queueMicrotask(restoreFocus);
   });
-  typing = follow(KEPT_DOC, (el) => { lastFocused = el; });
+  typing = follow((el) => { lastFocused = el; });
 }
 let typing: ReturnType<typeof follow> | undefined;
 function restoreFocus(): void {
@@ -1996,17 +1996,6 @@ export function useBackendNames(): (backend: string | undefined) => string | und
     if (reader !== undefined) queueMicrotask(() => reader.ask());
     return names.get(backend) ?? backend;
   }, [names, reader]);
-}
-
-/** What this part holds in memory only (files a person attached), for the document that replaces this one when the window loads again: `read` gives it, data
- *  only (bytes too), and the part that begins there gets it back, once, as it was then. Undefined in every other case. `useKept` is for the rest. */
-export function useCarried<T>(key: string, read: () => T | undefined): T | undefined {
-  const name = `${useContext(PartContext)?.entry.pluginId ?? "moss"}:${key}`;
-  const [came] = useState(() => carriedTo<T>(name));
-  const latest = useRef(read);
-  latest.current = read;
-  useEffect(() => carry(name, () => latest.current()), [name]);
-  return came;
 }
 
 /** What a kept value's unmount leaves for a document that replaces this one (see `useKept`): the note's name prefix, this document's id, how long a note counts. */

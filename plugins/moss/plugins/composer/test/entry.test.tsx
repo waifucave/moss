@@ -74,7 +74,7 @@ async function mount(s: SessionView = session({}), opts: { onComputers?: (l: () 
 function loadsAnew(): () => void {
   const held = new Map((globalThis as { __mossCarried?: Map<string, () => unknown> }).__mossCarried);
   const real = Object.getOwnPropertyDescriptor(window, "parent");
-  Object.defineProperty(window, "parent", { configurable: true, value: { length: 1, 0: { __mossLeaving: true, __mossCarried: held } } });
+  Object.defineProperty(window, "parent", { configurable: true, value: { length: 1, 0: { __mossLeaving: "the old one", __mossCarried: held } } });
   return () => { if (real !== undefined) Object.defineProperty(window, "parent", real); else delete (window as { parent?: unknown }).parent; };
 }
 

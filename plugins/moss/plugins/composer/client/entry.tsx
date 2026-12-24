@@ -27,8 +27,9 @@
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { CHAT_LEVEL_WORDS, effortName, LEVEL_WORDS, modelName, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { MoveHere, useMoveSession } from "@waifucave/moss-plugin-sdk/move";
+import { useCarried } from "@waifucave/moss-plugin-sdk/carried";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
-import { Spot, useApprovals, useCarried, useComposerHost, useDrawing, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useFill, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useApprovals, useComposerHost, useDrawing, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useFill, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Composer } from "./Composer";
@@ -341,7 +342,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // own press), shown as chips by the composer, and sent with the words. Outside a coding session anything that is not a
   // PNG, JPEG or WebP picture is refused with a line; what is over the size or count bounds always is.
   // They are there again when the window loads anew.
-  const came = useCarried<CarriedFile[]>(`files:${props.session}`, () => held.current.flatMap(({ bytes: _, previewUrl: __, data, ...f }) => (data === undefined ? [] : [{ ...f, data }])));
+  const came = useCarried<CarriedFile[]>(`composer.files:${props.session}`, () => held.current.flatMap(({ bytes: _, previewUrl: __, data, ...f }) => (data === undefined ? [] : [{ ...f, data }])));
   const [heldFiles, setHeldFiles] = useState<HeldFile[]>(() => (came ?? []).map((f) => ({ ...f, bytes: Promise.resolve(f.data), ...(f.mediaType !== undefined ? { previewUrl: URL.createObjectURL(new Blob([f.data as Uint8Array<ArrayBuffer>], { type: f.mediaType })) } : {}) })));
   const held = useRef<HeldFile[]>(heldFiles);
   useEffect(() => { for (const f of heldFiles) if (f.data === undefined) void f.bytes.then((b) => { f.data = b; }, () => undefined); }, [heldFiles]);

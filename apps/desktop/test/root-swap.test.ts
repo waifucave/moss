@@ -68,6 +68,7 @@ test("the old document stays until the new one has drawn, a second load takes th
   const other = document.querySelector<HTMLIFrameElement>("#moss-stage iframe[data-moss-pending]")!;
   let taken = false;
   other.focus = () => { taken = true; };
+  Object.defineProperty(other, "contentWindow", { configurable: true, value: { postMessage: (m: unknown) => said.push(m) } });
   tell({ type: "child-drawn", child: "m-1" });
-  expect([frames(), taken, document.activeElement === card]).toEqual([["sixth"], false, true]);
+  expect([frames(), taken, document.activeElement === card, said.at(-1)]).toEqual([["sixth"], false, true, "moss:here"]);
 });

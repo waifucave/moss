@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { CLIENT_BARE_IMPORTS, capabilityOkText } from "../../packages/plugin-sdk/src/index";
 import { fail, layerDocs, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
-import { watchWindow } from "./window-watch";
+import { TYPED_ON, watchWindow } from "./window-watch";
 
 export const CONVERSATION_COPY_STEP = "a folder-installed copy of the conversation, under another id and behind its OK card (reads your conversations, sends as you), takes the bundled one's place in MOSS's tab: it draws her turn, shows Try again on a failed turn, a click the page makes itself sends nothing, and one real click sends the user's message again through the app's door by its user.send, never its id";
 
@@ -116,19 +116,22 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     });
     await cdp.click(box.session, box.c.x, box.c.y);
     await cdp.send("Input.insertText", { text: HALF }, box.session);
-    // Some of it selected, in the middle: it is selected again in each window that loads anew. (A number: the watch leaves digits out.)
+    // Some of it selected, in the middle: it is selected again in each window that loads anew. (A number: the watch leaves digits out.) A file is attached too.
     const FROM = HALF.indexOf("42"), TO = FROM + "42".length;
     await cdp.evaluate(box.session, `document.activeElement.setSelectionRange(${FROM}, ${TO})`);
-    const inBox = async (): Promise<{ value: string; at: [number, number]; focused: boolean } | undefined> => {
+    await cdp.evaluate(box.session, `(() => { const files = new DataTransfer(); files.items.add(new File(["notes"], "acceptance-notes.txt", { type: "text/plain" })); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: files, bubbles: true, cancelable: true })); return true; })()`);
+    const inBox = async (): Promise<{ value: string; at: [number, number]; focused: boolean; files: string[] } | undefined> => {
       for (const d of await treeDocs(cdp)) {
-        const got = await cdp.evaluate(d.session, "(() => { const b = document.querySelector('.cl-composer textarea'); return b === null ? '' : JSON.stringify({ value: b.value, at: [b.selectionStart, b.selectionEnd], focused: document.activeElement === b }); })()").catch(() => "");
-        if (typeof got === "string" && got !== "") return JSON.parse(got) as { value: string; at: [number, number]; focused: boolean };
+        const got = await cdp.evaluate(d.session, "(() => { const b = document.querySelector('.cl-composer textarea'); return b === null ? '' : JSON.stringify({ value: b.value, at: [b.selectionStart, b.selectionEnd], focused: document.activeElement === b, files: [...document.querySelectorAll('.cl-composer__attachment')].map((e) => e.getAttribute('title')) }); })()").catch(() => "");
+        if (typeof got === "string" && got !== "") return JSON.parse(got) as { value: string; at: [number, number]; focused: boolean; files: string[] };
       }
       return undefined;
     };
+    const FILES = "acceptance-notes.txt";
+    await until("the file attached to the message box", 10_000, async () => ((await inBox())?.files.join() === FILES ? true : undefined), async () => JSON.stringify(await inBox()));
     await sleep(1_500);
     watch = await watchWindow(cdp);
-    if (watch.first.box !== HALF.replace(/[0-9]+/g, "")) fail(`the box holds ${JSON.stringify(watch.first.box)}, not what was typed`);
+    if (watch.first.box !== HALF.replace(TYPED_ON, "")) fail(`the box holds ${JSON.stringify(watch.first.box)}, not what was typed`);
     await ctx.pressCard("the conversation copy's OK card", (c) => c.id === card.id);
     await until("the conversation copy running", 60_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id: COPY_ID }).catch(() => undefined))?.plugin.state === "running" ? true : undefined),
       async () => JSON.stringify(await rpc.request("plugin.get", { id: COPY_ID }).catch(() => null)).slice(0, 300));
@@ -139,18 +142,32 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
       const b = await inBox();
       return b?.focused === true && b.at.join() === `${FROM},${TO}` ? b : undefined;
     }, async () => JSON.stringify(await inBox()));
+    if (again.files.join() !== FILES) fail(`the box has the files ${JSON.stringify(again.files)} after the window loaded anew, not the one attached`);
     if (again.value !== HALF) fail(`the box holds ${JSON.stringify(again.value)} after the window loaded anew, not what was typed`);
-    // Now the person types on, a digit about every 90 ms, to whatever has the window's keyboard, while the bundled one is switched off.
+    // Now the person types on, something about every 90 ms, to whatever has the window's keyboard, while the bundled one is switched off: digits, now and then a
+    // face, and a letter put together from an accent and its key.
     const page = cdp.mainPage()!;
-    let digits = "";
+    let typedOn = "";
     let types = true;
     const typing = (async () => {
       for (let n = 0; types; n++) {
         const key = String(n % 10);
         await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key, code: `Digit${key}`, text: key, unmodifiedText: key, windowsVirtualKeyCode: 48 + (n % 10) }, page);
         await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: `Digit${key}`, windowsVirtualKeyCode: 48 + (n % 10) }, page);
-        digits += key;
+        typedOn += key;
         await sleep(80);
+        if (n % 5 === 4) {
+          await cdp.send("Input.insertText", { text: "🙂" }, page);
+          typedOn += "🙂";
+          await sleep(80);
+        }
+        if (n % 10 === 9) {
+          await cdp.send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 }, page);
+          await sleep(120);
+          await cdp.send("Input.insertText", { text: "é" }, page);
+          typedOn += "é";
+          await sleep(80);
+        }
       }
     })();
     typing.catch(() => undefined);
@@ -166,16 +183,18 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     const watched = await watch.stop();
     if (watched.changes.length > 0) fail(`while the window loaded anew the person saw it change (${watched.looks} looks at ${watched.documents} document(s); at first ${JSON.stringify(watch.first)}): ${watched.changes.join(" | ")}`);
     if (watched.documents < 2) fail(`the window never loaded anew while it was watched (${watched.looks} looks)`);
-    // The first digit took the selection's place; the rest came behind it.
-    const wanted = `${HALF.slice(0, FROM)}${digits}${HALF.slice(TO)}`;
+    // The first of it took the selection's place; the rest came behind it.
+    const wanted = `${HALF.slice(0, FROM)}${typedOn}${HALF.slice(TO)}`;
     const typed = await inBox();
-    if (typed?.value !== wanted) fail(`of ${digits.length} digits typed while the window loaded anew the box has ${JSON.stringify(typed?.value)}, not ${JSON.stringify(wanted)}`);
-    if (!typed.focused || typed.at.some((n) => n !== FROM + digits.length)) fail(`the cursor isn't behind the last digit: ${JSON.stringify(typed)}`);
-    said.push(`the number selected in the box was selected again in the new window, and ${digits.length} digits typed over it while the next one loaded are all there, in their order, with the cursor behind the last`);
+    if (typed?.value !== wanted) fail(`of ${typedOn.length} characters typed while the window loaded anew the box has ${JSON.stringify(typed?.value)}, not ${JSON.stringify(wanted)}`);
+    if (!/🙂/u.test(typedOn) || !/é/u.test(typedOn)) fail(`too little was typed to have a face and a composed letter in it: ${typedOn}`);
+    if (typed.files.join() !== FILES) fail(`the box has the files ${JSON.stringify(typed.files)} after the second window that loaded anew, not the one attached`);
+    if (!typed.focused || typed.at.some((n) => n !== FROM + typedOn.length)) fail(`the cursor isn't behind the last of it: ${JSON.stringify(typed)}`);
+    said.push(`the number selected in the box was selected again in the new window, and ${typedOn.length} characters typed over it while the next one loaded (digits, faces, composed letters) are all there, in their order, with the cursor behind the last; the file attached stayed through both`);
     said.push(`the window loaded anew under half a typed sentence, and in ${watched.looks} looks the person saw the same sidebar, bar, conversation and message box`);
     // The box is left empty for the rows after.
     for (const d of await treeDocs(cdp)) {
-      if ((await cdp.evaluate(d.session, "(() => { const b = document.querySelector('.cl-composer textarea'); b?.focus(); b?.select(); return b !== null; })()").catch(() => false)) !== true) continue;
+      if ((await cdp.evaluate(d.session, "(() => { const b = document.querySelector('.cl-composer textarea'); document.querySelector('.cl-composer [aria-label=\"Remove acceptance-notes.txt\"]')?.click(); b?.focus(); b?.select(); return b !== null; })()").catch(() => false)) !== true) continue;
       for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, d.session);
     }
     await toSessionTab(ctx, session);

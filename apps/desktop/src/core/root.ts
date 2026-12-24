@@ -210,7 +210,7 @@ function reloadIn(item: { mount: string; url: string; ref: string; name?: string
     if (old.some((f) => f === document.activeElement) || document.activeElement === document.body) {
       frame.focus();
       frame.contentWindow?.postMessage("moss:keyboard", "*");
-    }
+    } else frame.contentWindow?.postMessage("moss:here", "*");
     if (stage.querySelector("iframe[data-moss-pending]") === null) stage.style.cursor = "";
     for (const f of old) f.remove();
   };
