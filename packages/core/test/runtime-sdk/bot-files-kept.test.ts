@@ -34,8 +34,8 @@ test("a file the person sends to a bot and one the bot made open on the other en
 
   const report = join(folder, "report.txt");
   writeFileSync(report, "they will grow");
-  // (A bot has no `send_file`: it names the file in its message, `bots/file-forms.ts`.)
-  api.answer("show-me-the-report", { say: `Here it is.\n\n\`\`\`moss-bot\n${JSON.stringify({ type: "files", items: [report] })}\n\`\`\`\n` });
+  // (A bot has no `send_file`: its file goes with its message.)
+  api.answer("show-me-the-report", { call: "MessagePerson", input: { text: "Here it is.", files: [report], ends_turn: true } });
   await say(studio, bot.mainSession, "show-me-the-report");
   await turns(2);
   const shown = (await events()).flatMap((e) => e.files ?? []).find((f) => f.name === "report.txt");
