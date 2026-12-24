@@ -314,9 +314,11 @@ async function botCardRows(both: Engine[]): Promise<void> {
     const cards = async (e: Engine): Promise<(Card & { bot?: string })[]> => (await e.app.request<{ cards: (Card & { bot?: string })[] }>("card.list")).cards.filter((c) => c.bot === bot.id);
     const card = await until("the bot's card where it runs", 90_000, async () => (await cards(main))[0]);
     check("a_bots_card_is_on_the_other_environment_too", await until("the card there", 30_000, async () => (await cards(other)).some((c) => c.id === card.id)).then(() => true, () => false));
+    const ran = async (): Promise<boolean> => J(await main.app.request("session.history", { id: bot.mainSession, limit: 50 })).includes("ACCEPTANCE-DONE");
+    const before = await ran();
+    check("the_bot_waits_for_the_answer", !before, before ? J((await main.app.request<{ events: { type: string; text?: string }[] }>("session.history", { id: bot.mainSession, limit: 50 })).events.map((x) => [x.type, (x.text ?? "").slice(0, 200)])).slice(0, 2500) : "");
     check("pressed_in_its_window_there", await w.pressApprove(card.id).then((said) => said === "accepted", (e) => { row("moss_press", why(e)); return false; }));
     check("the_bots_card_is_closed_on_both", await until("no card of the bot left", 30_000, async () => (await cards(main)).concat(await cards(other)).every((c) => c.id !== card.id)).then(() => true, () => false));
-    const ran = async (): Promise<boolean> => J(await main.app.request("session.history", { id: bot.mainSession, limit: 50 })).includes("ACCEPTANCE-DONE");
     check("and_the_bot_went_on_where_it_runs", await until("the bot's turn done", 60_000, ran).then(() => true, () => false));
   } catch (e) {
     row("moss_window", (await window.documents().then((d) => d.map((x) => `${x.url.slice(0, 50)}: ${x.text.replace(/\s+/g, " ").slice(0, 500)}`).join("\n"), () => "(unread)")).slice(0, 3000));
