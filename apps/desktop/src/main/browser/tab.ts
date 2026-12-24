@@ -6,7 +6,7 @@
 //   host window (`host-window.ts`), moved into the app's window to be shown, so a screen reader reads it.
 // Either kind lives in its owner's partition, sandboxed, with no Node and no preload, its dialogs answered at once
 // (`disableDialogs`: a dialog would otherwise bring an offscreen tab's window on screen on macOS, S7 §7.6).
-import { BrowserWindow, WebContentsView, type BaseWindow, type ContextMenuParams, type NativeImage, type Rectangle, type WebContents, type WebPreferences } from "electron";
+import { BrowserWindow, nativeImage, WebContentsView, type BaseWindow, type ContextMenuParams, type NativeImage, type Rectangle, type WebContents, type WebPreferences } from "electron";
 import { TabDebugger } from "./cdp";
 import { AGENT_VIEWPORT, MAX_VIEWPORT_PIXELS, isBrowserUrlAllowed, partitionFor, type AppTabEvent, type Screenshot, type ScreenshotFormat, type TabOwner, type TabPlace, type TabView, type Viewport } from "./contract";
 import { FrameStore } from "./frames";
@@ -472,9 +472,15 @@ export class HostTab extends BrowserTab {
   }
 
   protected async picture(): Promise<{ image: NativeImage; contentAgeMs: number } | undefined> {
+    // Asked of the page itself, which draws a frame for it. The system's own copy of the view (`capturePage`) is of what stands on its surface, and
+    // a view that has just moved or changed its size has nothing there until its page next draws: a still page may not for long.
     try {
-      const image = await withTimeout(this.contents.capturePage(undefined, { stayHidden: true }), STALL_MS);
-      return image.isEmpty() ? undefined : { image, contentAgeMs: 0 };
+      const { data } = (await withTimeout(this.debugger.internal("Page.captureScreenshot", { format: "png" }), STALL_MS)) as { data: string };
+      const image = nativeImage.createFromBuffer(Buffer.from(data, "base64"));
+      if (image.isEmpty()) return undefined;
+      // In the view's own points, whatever scale its display is at.
+      const { width, height } = this.webView.getBounds(), size = image.getSize();
+      return { image: size.width === width && size.height === height ? image : image.resize({ width, height, quality: "best" }), contentAgeMs: 0 };
     } catch {
       return undefined;
     }
