@@ -269,7 +269,7 @@ describe("the sidebar entry", () => {
       expect(moves(core)).toEqual([["session.move", { id: "store", computer: "Laptop", ask: false }]]);
       for (const words of ["The project goes to Laptop with its 2 sessions. Its folder will lie there in MOSS/store.", "The project's other folder, shop, stays too.", "The folders here stay as they are."]) expect(page.textContent).toContain(words);
       expect(within(within(page).getByRole("list", { name: "Stay where they are, and in the project" })).getAllByRole("listitem").map((l) => l.title)).toEqual([
-        "Check the prices · Codex keeps its memory in its own program", "Photos · Runs on Attic", "Its folder isn't there any more"]);
+        "Check the prices · A session of Codex", "Photos · Runs on Attic", "Its folder isn't there any more"]);
       fireEvent.click(within(page).getByRole("button", { name: "Move to Laptop" }));
       await act(() => settle());
       expect(screen.getByRole("button", { name: "Open the project" })).toBeTruthy();

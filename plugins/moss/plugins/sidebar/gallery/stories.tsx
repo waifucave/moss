@@ -97,7 +97,7 @@ export const stories: Story[] = [
     id: `sidebar/move-${id}`,
     title: `Moving a session: ${title}`,
     width: 720,
-    height: 480,
+    height: id === "project" ? 640 : id === "ready" ? 560 : 480,
     render: () => <div className="story-move"><MovePage title="Garden calendar" to="Studio" stand={stand} {...(id.startsWith("project") ? { project: true } : {})} {...(id === "whole-chat" ? { chat: { stays: ["home/Laptop/Recipes", "home/Laptop/Documents/Letters"] } } : {})} onPrepare={noop} onGo={noop} onStop={noop} onCopy={noop} onOpen={noop} onClose={noop} /></div>,
   })),
   {
