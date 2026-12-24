@@ -2126,6 +2126,15 @@ describe("a project goes to another environment", () => {
     expect((await ready(w, lead)).project).toMatchObject({ sessions: 0, stays: [{ session: codex, why: "program", agent: "fake, which isn't on Laptop" }] });
     w.moves.stop(lead);
     w.box.noAgent = [];
+    // One whose record its agent has cleared away, or that can't go along whole, stays for that reason, and holds nobody back.
+    const file = join(w.p.a.userHome, rel);
+    rmSync(file);
+    expect((await ready(w, lead)).project!.stays).toMatchObject([{ session: codex, why: "program", agent: "fake. fake's record of this session isn't on Studio any more." }]);
+    w.moves.stop(lead);
+    put(w.p.a.userHome, { [rel]: `${JSON.stringify({ payload: { history_base: { thread_id: "0f0e0d0c-1111-4222-8333-444455556666" } } })}\n` });
+    expect((await ready(w, lead)).project!.stays[0]!.agent).toBe("fake. This session began from another one of Codex, whose record isn't on this computer any more.");
+    w.moves.stop(lead);
+    put(w.p.a.userHome, { [rel]: "{}\n" });
     expect((await ready(w, lead)).project).toMatchObject({ sessions: 1, stays: [] });
     expect((await go(w, lead)).state).toBe("done");
     expect(readFileSync(join(w.p.b.userHome, rel), "utf8")).toBe("{}\n");

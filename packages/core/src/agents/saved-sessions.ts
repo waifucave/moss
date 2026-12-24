@@ -195,7 +195,7 @@ export class SavedSessions {
   async look(sid: string, root: string, was?: string): Promise<SavedLook> {
     const quiet = this.o.quietMs ?? QUIET_MS;
     let files = await this.filesOf(sid, root), stamp = await this.#stamp(files, sid);
-    for (let n = 0; files.length > 0 && Date.now() >= stamp.last && Date.now() - stamp.last < quiet; n++) {
+    for (let n = 0; files.length > 0 && Math.abs(Date.now() - stamp.last) < quiet; n++) {
       if (n >= QUIET_TRIES) throw this.#open();
       await new Promise((r) => setTimeout(r, quiet));
       const next = await this.filesOf(sid, root), now = await this.#stamp(next, sid);

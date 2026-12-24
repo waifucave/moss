@@ -12,12 +12,12 @@ afterAll(() => { for (const t of temps) rmSync(t, { recursive: true, force: true
 
 const declOf = (agent: string) => readQuirksFile(join(import.meta.dir, `../../../../../plugins/moss/plugins/agent-${agent}`), "quirks.json").savedSessions!;
 const LONG_AGO = new Date(Date.now() - 3_600_000);
-function home(agent: "claude-code" | "codex", files: Record<string, string | Uint8Array> = {}, env: Record<string, string> = {}) {
+function home(agent: "claude-code" | "codex", files: Record<string, string | Uint8Array> = {}, env: Record<string, string> = {}, quietMs = 40) {
   const at = realpathSync(mkdtempSync(join(tmpdir(), "moss-saved-")));
   temps.push(at);
   const put = (path: string, body: string | Uint8Array) => { mkdirSync(dirname(join(at, path)), { recursive: true }); writeFileSync(join(at, path), body); utimesSync(join(at, path), LONG_AGO, LONG_AGO); };
   for (const [p, b] of Object.entries(files)) put(p, b);
-  const saved = new SavedSessions({ decl: declOf(agent), name: agent === "codex" ? "Codex" : "Claude Code", env: () => ({ PATH: join(at, "bin"), HOME: at, USERPROFILE: at, ...env }), quietMs: 40, now: () => 7 });
+  const saved = new SavedSessions({ decl: declOf(agent), name: agent === "codex" ? "Codex" : "Claude Code", env: () => ({ PATH: join(at, "bin"), HOME: at, USERPROFILE: at, ...env }), quietMs, now: () => 7 });
   const all = () => (readdirSync(at, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name).slice(at.length + 1).replaceAll("\\", "/")).sort();
   return { at, put, saved, all, read: (p: string) => readFileSync(join(at, p), "utf8") };
 }
@@ -121,9 +121,11 @@ test("one that is still written to while MOSS's agent rests is open elsewhere, a
   expect((await h.saved.look(A, "/was")).files[0]!.size).toBe(8);
   expect(await h.saved.still(A, "/was", stamp)).toBe(false);
   await expect(h.saved.look(A, "/was", stamp)).rejects.toThrow("wrote to this session outside MOSS just now");
-  appendFileSync(join(h.at, path), "more\n");
-  const writing = setInterval(() => appendFileSync(join(h.at, path), "more\n"), 10);
-  try { await expect(h.saved.look(A, "/was")).rejects.toThrow("Close it there, then move it."); } finally { clearInterval(writing); }
+  // (With a pause long enough that a busy machine doesn't look like one at rest.)
+  const busy = home("claude-code", { [path]: "one\n" }, {}, 1_000), more = () => appendFileSync(join(busy.at, path), "more\n");
+  more();
+  const writing = setInterval(more, 10);
+  try { await expect(busy.saved.look(A, "/was")).rejects.toThrow("Close it there, then move it."); } finally { clearInterval(writing); }
 });
 
 test("a name that isn't the conversation's is refused, and nothing is left of it", async () => {

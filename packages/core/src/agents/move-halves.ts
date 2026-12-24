@@ -62,7 +62,7 @@ export type MoveFile = z.infer<typeof MoveFile>;
 export const Piece = z.object({ file: z.number().int().nonnegative(), data: z.string().max(PIECE_BYTES * 2), hash: z.string().length(64).optional() });
 export type Piece = z.infer<typeof Piece>;
 
-export interface Looked { items: MoveItem[]; ignored: MoveItem[]; /** Of its scratch, what is large and nobody named. */ large?: MoveItem[]; name: string; size: number; repository?: string; scratch?: string; /** Its folder, and the one that is copied, on the disk here. */ at?: { path: string; top: string }; /** Of another program's agent: its conversation as it was at this look (`SavedLook`), and what of it can't go along. */ stamp?: string; apart?: string }
+export interface Looked { items: MoveItem[]; ignored: MoveItem[]; /** Of its scratch, what is large and nobody named. */ large?: MoveItem[]; name: string; size: number; repository?: string; scratch?: string; /** Its folder, and the one that is copied, on the disk here. */ at?: { path: string; top: string }; /** Of another program's agent: its conversation as it was at this look (`SavedLook`), and what of it can't go along; `cant`: why it can't be moved now. */ stamp?: string; apart?: string; cant?: string }
 export interface Packed { pack: string; /** None: the folder stays. */ carried?: Carried; files: MoveFile[]; total: number; spoke: boolean; /** Each file from elsewhere: where it lay, and its place among them. */ outside: { path: string; rel: string }[]; /** Where what goes along lies here (`Lies`). */ lies?: Lies }
 /** On one side of a move, on its disk: the session's folder and the one that was copied, the home, and what MOSS keeps beside it. */
 export interface Lies { root: string; top: string; home: string; beside: { received: string; outputs: string }; scratch?: string }
@@ -136,7 +136,7 @@ export class MoveHalves {
     }
     const p = z.object({ root: Path, session: z.string().regex(/^[\w-]{1,128}$/), agentSession: z.string().max(128).optional(), agent: Agent.optional(), named: NamedIn }).parse(raw);
     const root = await this.o.startRoot(p.root);
-    const saved = p.agent === undefined || p.agentSession === undefined ? undefined : await this.#saved(p.agent).look(p.agentSession, root);
+    const saved = p.agent === undefined || p.agentSession === undefined ? undefined : await this.#saved(p.agent).look(p.agentSession, root).catch((err: unknown) => { if (!(err instanceof ContractError)) throw err; return { cant: err.message }; });
     const own = p.agent === undefined ? p.agentSession : undefined;
     const scratch = own === undefined ? undefined : await scratchIn(await this.o.memory(), root, own);
     const o = await this.#look(root, p.session, scratch);
@@ -156,7 +156,7 @@ export class MoveHalves {
       // The scratch goes along with the agent's memory; what the agent names of it needs no line of its own.
       items: (await lookAt(p.named, o)).filter((i) => (scratch === undefined || !i.path.startsWith(scratch + sep)) && !i.path.startsWith(sent + sep)),
       ignored, ...(large.length === 0 ? {} : { large }), name: repo === undefined ? basename(root) : basename(repositoryName(repo)), size: Math.max(0, size - ignored.reduce((n, i) => n + i.size, 0)),
-      ...(github === undefined ? {} : { repository: `${github.owner}/${github.name}` }), ...(scratch === undefined ? {} : { scratch }), at: { path: root, top }, ...(saved === undefined || saved.files.length === 0 ? {} : { stamp: saved.stamp, ...(saved.apart === undefined ? {} : { apart: saved.apart }) }),
+      ...(github === undefined ? {} : { repository: `${github.owner}/${github.name}` }), ...(scratch === undefined ? {} : { scratch }), at: { path: root, top }, ...(saved === undefined ? {} : "cant" in saved ? { cant: saved.cant } : saved.files.length === 0 ? {} : { stamp: saved.stamp, ...(saved.apart === undefined ? {} : { apart: saved.apart }) }),
     };
   }
 

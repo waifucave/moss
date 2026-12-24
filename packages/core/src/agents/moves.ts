@@ -438,7 +438,9 @@ export class SessionMoves {
     }
     // Both are asked first: an environment that is off, or too old for this, is said before the agent is put to work.
     let looked = await this.o.ask<Looked>(m.from, "move.look", { ...where, named: [] });
-    if (agent.saved !== undefined && looked.stamp === undefined && this.#hasMemory(id)) throw refuse(`${agent.name}'s record of this session isn't on ${m.from} any more.`);
+    const cant = () => this.#recordCant(id, m.from, looked);
+    let no = cant();
+    if (no !== undefined) throw refuse(no);
     const plan = () => this.o.ask<{ place: string; worktree: boolean; free: number }>(m.to, "move.plan", { name: looked.name, ...(looked.repository === undefined ? {} : { repository: looked.repository }) });
     await plan();
     m.stop.signal.throwIfAborted();
@@ -450,6 +452,8 @@ export class SessionMoves {
     if (why !== undefined) throw refuse(why);
     const said = this.o.host.length(id);
     looked = await this.o.ask<Looked>(m.from, "move.look", { ...where, named: together(m.packed, recordOf(this.o.host.history(id))) });
+    no = cant();
+    if (no !== undefined) throw refuse(no);
     const at = await plan();
     m.stop.signal.throwIfAborted();
     m.looked = looked;
@@ -458,6 +462,13 @@ export class SessionMoves {
       state: "ready", computer: m.to, ...leftOf(m.to, [{ name: agent.name, looked }]), agent: m.packed !== undefined ? "answered" : ask && spoke ? "silent" : "unasked", ...(m.packed?.note ? { note: m.packed.note } : {}),
       place: at.place, worktree: at.worktree, size: looked.size, free: at.free, things: thingsOf(looked),
     };
+  }
+
+  /** Why the conversation that another program's agent keeps can't go along, at that look; undefined when it can. */
+  #recordCant(id: string, from: string, looked: Looked): string | undefined {
+    const agent = this.o.agent(id);
+    if (agent?.saved === undefined) return undefined;
+    return looked.cant ?? (looked.stamp === undefined && this.#hasMemory(id) ? `${agent.name}'s record of this session isn't on ${from} any more.` : undefined);
   }
 
   /** Why a session of another program's agent can't run at the other computer, as a sentence and beside that agent's name; undefined when it can. */
@@ -485,6 +496,8 @@ export class SessionMoves {
     const cant = main?.saved === undefined ? undefined : missing.get(main.saved);
     if (cant !== undefined) throw refuse(cant.why);
     const all = goes.map((v) => v.id), lead = await look(goes.pop()!), parts: Part[] = [];
+    const its = this.#recordCant(id, m.from, lead.looked);
+    if (its !== undefined) throw refuse(its);
     const at = await this.o.ask<{ place: string; worktree: boolean; free: number; project?: true }>(m.to, "move.plan", { name: lead.looked.name, project: true, ...(lead.looked.repository === undefined ? {} : { repository: lead.looked.repository }) });
     if (at.project !== true) throw refuse(`MOSS on ${m.to} is too old to take a project. Update it there first.`);
     for (const v of goes) {
@@ -494,7 +507,10 @@ export class SessionMoves {
       if (why !== undefined) { stays.push({ v, ...staysOf(v, "program", `${its!.name}, ${why.which}`) }); continue; }
       // One whose folder is gone holds nobody back.
       const part = await look(v).catch((err: unknown) => { if (!(err instanceof ContractError)) throw err; return undefined; });
-      if (part === undefined) stays.push({ v, ...staysOf(v, "folder") }); else parts.push(part);
+      const cant = part === undefined ? undefined : this.#recordCant(v.id, m.from, part.looked);
+      if (part === undefined) stays.push({ v, ...staysOf(v, "folder") });
+      else if (cant !== undefined) stays.push({ v, ...staysOf(v, "program", `${this.o.agent(v.id)!.name}. ${cant}`) });
+      else parts.push(part);
     }
     parts.push(lead);
     m.stop.signal.throwIfAborted();
