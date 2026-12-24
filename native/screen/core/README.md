@@ -1,6 +1,6 @@
 # core
 
-`moss-screen-core`, the Rust library the Windows and Linux screen helpers share (`native/screen/windows`, `native/screen/linux`). It is the logic of the macOS helper's `ScreenCore` (`native/screen/macos`) with no operating-system call in it, and the Swift tests of `ScreenCore` are its oracle: every test case of `WireTests`, `PacerTests`, `StillsTests`, `ScalingTests`, `AnnexBTests` and `InjectorTests` that does not need macOS is a Rust test with the same numbers. What the macOS helper does with ScreenCaptureKit, VideoToolbox, ImageIO and CGEvent, a Windows or Linux helper does with its own calls and hands the results to this crate.
+`moss-screen-core`, the Rust library the Windows and Linux screen helpers share (`native/screen/windows`, `native/screen/linux`, built later). It is the logic of the macOS helper's `ScreenCore` (`native/screen/macos`) with no operating-system call in it, and the Swift tests of `ScreenCore` are its oracle: every test case of `WireTests`, `PacerTests`, `StillsTests`, `ScalingTests`, `AnnexBTests` and `InjectorTests` that does not need macOS is a Rust test with the same numbers. What the macOS helper does with ScreenCaptureKit, VideoToolbox, ImageIO and CGEvent, a Windows or Linux helper does with its own calls and hands the results to this crate.
 
 ```sh
 cargo test --locked --manifest-path native/screen/core/Cargo.toml

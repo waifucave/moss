@@ -2,7 +2,7 @@
 
 The relay a user runs in their own Cloudflare account (spec §8.3: "No iroh relay exists for Cloudflare yet, so that one is a relay we write"). It carries a link's traffic between two of the user's devices when no direct path works, and keeps sealed sync mail for a device that is never online at the same time as the sender (`RelayHandler.putMail`).
 
-The relay never sees content: a link's frames are end-to-end encrypted by the link layer, and mail is sealed for its device before it reaches the relay plugin. What the relay sees is which devices talk, when, and how much.
+The relay never sees content: a link's frames are end-to-end encrypted by the link layer (lane H), and mail is sealed for its device before it reaches the relay plugin. What the relay sees is which devices talk, when, and how much.
 
 The `moss/relay-cloudflare` plugin is its client: it hands the link layer the room URL, and keeps mail.
 
@@ -23,7 +23,7 @@ Errors are `{"error": "<code>"}`: 400 `bad_request`, 401 `unauthorized`, 404 `no
    - A refused upgrade (401) means the ticket expired or the key was rotated: ask the plugin for its endpoints again.
 2. The link layer opens a WebSocket to that URL with `&room=<room>&peer=<peer>` added.
    - `room`: 16–64 characters of `[A-Za-z0-9_-]`. Both devices of a pair must name the same room.
-     - The link layer derives it from the pair, for example base64url of the first 16 bytes of SHA-256 over `clover-relay-v1 room\n<lower device id>\n<higher device id>`.
+     - Lane H derives it from the pair, for example base64url of the first 16 bytes of SHA-256 over `clover-relay-v1 room\n<lower device id>\n<higher device id>`.
    - `peer`: 1–64 characters of `[A-Za-z0-9_-]`, this device's name for itself in the room (its device id).
 
 A room holds two peers.

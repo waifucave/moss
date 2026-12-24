@@ -1,6 +1,6 @@
 # mount
 
-`moss-mount`, the cross-computer mount helper. It shows another computer's folder at `<scratch>/home/<Computer>`
+`moss-mount`, the cross-computer mount helper (lane FS). It shows another computer's folder at `<scratch>/home/<Computer>`
 inside a bot's command, and turns every request the kernel makes into a request on the mount link to the engine
 (`packages/protocol/src/mount.ts`). It holds no policy: the engine judges each request.
 

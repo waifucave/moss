@@ -1,4 +1,4 @@
-# `vendor/srt-win`: MOSS's Windows launcher
+# `vendor/srt-win`: MOSS's Windows launcher (lane C, C-M2 part 2)
 
 The Bash fence on Windows runs bots' commands as a dedicated per-user sandbox principal
 (`moss-sb-` + 8 hex chars of the owner's SID) through the `srt-win` launcher, vendored from
@@ -41,9 +41,9 @@ The Bash fence on Windows runs bots' commands as a dedicated per-user sandbox pr
   own recorded holds. Before it, a release deleted every row of the holder and lifted one account's ACE, and recovery
   used the setup record's one SID: another account's inheritable deny stayed on disk with no row to lift it.
   `0009-unrecorded-holds-count-for-every-account.patch`: the DENY of a hold with no recorded account (an older launcher's) counts for every account while its holder lives, so an
-  old engine's deny survives another account's converge during an upgrade; an unrecorded GRANT stays the setup-record account's alone.
+  old engine's deny survives another account's converge during an upgrade; an unrecorded GRANT stays the setup-record account's alone (0008 is lane PW's).
   `0009-unrecorded-holds-count-for-every-account.patch`: a hold with no recorded account (an older launcher's) counts for every account while its holder lives, so an
-  old engine's deny survives another account's converge during an upgrade.
+  old engine's deny survives another account's converge during an upgrade (0008 is lane PW's).
   `0008-profile-grant-refresh-children.patch` adds `profile grant --refresh-children`: the grant in
   force brought up to date with what is new in its containers (a folder made at the top of the home, a
   tool's first store in `.cargo` or `AppData\Roaming`), one level each, without making it again and
@@ -64,7 +64,7 @@ The Bash fence on Windows runs bots' commands as a dedicated per-user sandbox pr
   `0014-a-kept-open-stdin-reaches-the-command.patch`: `exec --forward-stdin` passes the launcher's own stdin on to the command as it comes, and its end with it (an agent's terminal,
   `write_stdin`, another environment's input). MOSS gives it only for a run whose input is kept open; without it a command finds its stdin at its end, as before. No right, token, deny
   or filter is touched.
-- `vendor/srt-win/srt-win.exe` is the static-CRT build CI makes and
+- `vendor/srt-win/srt-win.exe` is the static-CRT build lane M's CI makes and
   signs (with the patches applied); the Authenticode digest check in
   `packages/core/src/fence/windows-launcher.ts` (`SRT_WIN_PINS`) fails closed
   on a mismatch, exit 3 on every launch.

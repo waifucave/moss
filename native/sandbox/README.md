@@ -1,9 +1,7 @@
-# Probes for the Windows sandbox
-
-Experiments from choosing it, kept beside `spikes/s2-windows-fence`. The launcher MOSS uses is `vendor/srt-win`.
+# MOSS native sandbox spike
 
 `windows-probe.cs` is a C#/.NET Framework P/Invoke compatibility experiment, loaded by
-PowerShell `Add-Type`. Nothing of it is in the product.
+PowerShell `Add-Type`. It is not wired into Winter, MOSS, or the read-only SDK clone.
 
 One command, on the disposable Windows VM from a checkout with the S2 prerequisites:
 

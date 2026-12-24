@@ -1,6 +1,6 @@
 # native/input
 
-MOSS Code's native add-ons.
+The desktop app's native helpers (plan §4, lane E owns this folder).
 
 ## `macos/screen.mm`: the screen add-on
 

@@ -2,7 +2,7 @@
 
 The account service keeps each waifucave account's device list and mints the account tokens that waifucave's other services check: the hooks forwarder, push and the handshake (spec §8.1, "the account is the root of trust"). Signing in itself is waifucave's Supabase project, with email, Discord and Google. This service takes a Supabase session and answers for the devices of that account.
 
-The wire is what the core's `identity/account.ts` speaks (`AccountClient`), built here with the additions marked below. This file is the contract between the service (`services/accounts/`) and the core. Change it only together.
+The wire is lane H's proposal (the core's `identity/account.ts`, which `AccountClient` speaks), built here with the additions marked below. This file is the contract between the service (lane I, `services/accounts/`) and the core (lane H). Change it only together.
 
 ## Where it lives
 
@@ -32,7 +32,7 @@ A device's record:
  "name": "Studio", "kind": "desktop", "os": "macos", "addedAt": 1793000000123, "revokedAt": 1793000500000}
 ```
 
-- `id` is the core's `deviceIdFor(publicKey)`: lowercase base32 of the first 20 bytes of SHA-256 over the key. Any other id is 400 `bad_device_id`.
+- `id` is lane B's `deviceIdFor(publicKey)`: lowercase base32 of the first 20 bytes of SHA-256 over the key. Any other id is 400 `bad_device_id`.
 - `publicKey` may be sent as standard base64 (as the core's `DeviceKey` gives it) or base64url; it is kept and listed as standard base64.
 - `boxKey` is 32 bytes. It is the key the handshake's account-scope boxes are sealed to (`services/handshake/PROTOCOL.md`, "Boxes").
 - `name` is 1–64 code points with no control characters. `kind` is the protocol's `DeviceKind` (`desktop`, `server`, `cloud`, `phone`, `browser`) and `os` its `Os` (`macos`, `windows`, `linux`).
@@ -41,7 +41,7 @@ A device's record:
 
 A registration and a mint are signed by the device's link key, Ed25519. `sig` is base64url, and `t` is the device's clock in milliseconds.
 
-A registration signs the `clover-account-v2 register` statement: the deterministic CBOR (the core's `links/codec`: shortest heads, definite lengths) of the array
+A registration signs lane H's `clover-account-v2 register` statement: the deterministic CBOR (the core's `links/codec`: shortest heads, definite lengths) of the array
 
 ```
 ["clover-account-v2 register", <account: the Supabase user id>, id, publicKey, boxKey, name, kind, os or null, t]
@@ -92,7 +92,7 @@ The token is a JWS (compact JWT), signed EdDSA or ES256 under a key of the JWKS:
 - `DELETE /v1/devices/<id>` revokes a device of the account, taken from any of the account's sessions. The device stays listed with `revokedAt` for 30 days, so every other device learns of it at its next sync. After that its row is cut to its id and the time: its name, keys, kind and system are deleted, and it is no longer listed. A device of the account whose local registry still has a device the list no longer names (`via: "account"`) drops it (the core's `syncAccountDevices`).
 - Why the id stays: a revoked device may still hold a working Supabase session (the project's refresh tokens don't end on their own), and the id is what refuses its key if it tries to register again. At most 1,024 ids are kept per account, the oldest forgotten first; all of them go with the account.
 - A revoked device can't register again (403 `revoked`), and gets no tokens.
-- The tokens it already holds end within 5 minutes. The other services hear of the revoke from the revoking device itself (the core's fan-out: their `DELETE /v1/devices/<id>` calls), not from here.
+- The tokens it already holds end within 5 minutes. The other services hear of the revoke from the revoking device itself (lane H's fan-out: their `DELETE /v1/devices/<id>` calls), not from here.
 
 ## Leaving
 
@@ -146,4 +146,4 @@ None yet: the web companion's page may reach only the handshake (its CSP). CORS 
 
 ## Testing against it
 
-`@waifucave/moss-service-accounts/harness`: `startAccountService({authUrl, anonKey, tokenTtlSeconds?})` runs the service on wrangler's local runtime against a sign-in stack such as the test harness's stub. It answers `{url, issuer, jwks, stop}`, the same as the core's `startFakeAccountService`, with a signing key made in memory for the run.
+`@waifucave/moss-service-accounts/harness`: `startAccountService({authUrl, anonKey, tokenTtlSeconds?})` runs the service on wrangler's local runtime against a sign-in stack such as lane M's stub. It answers `{url, issuer, jwks, stop}`, the same as the core's `startFakeAccountService`, with a signing key made in memory for the run.

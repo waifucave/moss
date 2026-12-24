@@ -1,6 +1,6 @@
 # link
 
-`moss-link`, moss-core's link sidecar (spec §8.2). Spike S1 chose iroh 1.4.1 driven from a sidecar over a napi binding (docs/research/2026-11-05-s1-transport.md); `native/link-sidecar/` keeps the spike's prototype, and this is the one the core ships with.
+`moss-link`, moss-core's link sidecar (spec §8.2, lane H). Spike S1 chose iroh 1.4.1 driven from a sidecar over a napi binding (docs/research/2026-11-05-s1-transport.md); `native/link-sidecar/` keeps the spike's prototype, and this is the one the core ships with.
 
 ## What it does
 
@@ -40,7 +40,7 @@ CI's `link` job (`.github/workflows/ci.yml`; its macOS leg is in the `macos` job
 - With `n0Lookup`, HTTPS and DNS to n0's address lookup.
 - Its stdin and stdout.
 
-It needs no files, no other network access and no other process. The fence wraps the spawn (`SidecarWireOptions.spawn`).
+It needs no files, no other network access and no other process. Lane C's fence wraps the spawn (`SidecarWireOptions.spawn`).
 
 ## How it ships
 

@@ -1,6 +1,6 @@
 # link-sidecar
 
-The link's transport as a native sidecar, in Rust. MOSS ships `native/link`, which came from this. It began as spike S1's native half: quinn and iroh peers, a STUN responder, the benchmarks and NAT-punching probes, and `ipc`, a stdio sidecar `moss-core` can drive if Bun can't load iroh itself . `src/main.rs` lists every command. H's in-process addon is to go in `native/link/`, beside this folder.
+The link's transport as a native sidecar, in Rust (lane H). It began as spike S1's native half: quinn and iroh peers, a STUN responder, the benchmarks and NAT-punching probes, and `ipc`, a stdio sidecar `moss-core` can drive if Bun can't load iroh itself (plan §7). `src/main.rs` lists every command. H's in-process addon is to go in `native/link/`, beside this folder.
 
 ## Build and test
 

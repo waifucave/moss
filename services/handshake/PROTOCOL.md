@@ -2,7 +2,7 @@
 
 `handshake.waifucave.com` introduces devices to each other. It carries each device's addresses, a "dial now", and the browser's WebRTC signalling, and it holds the main computer's lease: in the account for devices with one, and in a group for devices paired without one (spec §8.3, §6.4; owner decisions 81 and 85; the controller's rulings on account-less pairs, November 5, 2026).
 
-This file is the contract between the service (`services/handshake/`) and its clients: the daemon's link layer and the web companion. Change it only together.
+This file is the contract between the service (lane I, `services/handshake/`) and its clients: the daemon's link layer (lane H) and the web companion (lane I). Change it only together.
 
 ## Principles
 
@@ -21,9 +21,9 @@ This file is the contract between the service (`services/handshake/`) and its cl
 - `<pair>` and `<group>` are 16 random bytes, chosen by the devices when they pair, as unpadded base64url (22 characters).
 - **Keys are Ed25519 public keys** (32 bytes, base64url).
   - The service knows members only by these keys.
-  - The client chooses whether they are fresh per pair or group (recommended: then the service can't link a device's pairs to its link key or its other pairs) or the device's link key.
+  - Lane H chooses whether they are fresh per pair or group (recommended: then the service can't link a device's pairs to its link key or its other pairs) or the device's link key.
   - Either way, every signature below starts with its own `clover-handshake-v1 …` prefix, so it can't be mistaken for any other use of the key.
-- **A pair belongs to no group at the service.** A group exists only for the lease; devices join it when they pair (one group per user for their account-less devices).
+- **A pair belongs to no group at the service.** A group exists only for the lease; devices join it when they pair (the controller's ruling: one group per user for their account-less devices).
 
 ## Encoding
 
@@ -195,7 +195,7 @@ The lease decides which computer is the main one (spec §6.4). For account-less 
 
   - `ttl` is 10–300 s (default 60).
   - Answers 200 `{"lease": …}`, or 409 `{"error": "held", "lease": …}`.
-  - **`epoch` is the fencing token.** It only ever rises. The main computer stamps its acts with it, and peers refuse acts with an epoch older than the newest they have seen.
+  - **`epoch` is the fencing token.** It only ever rises. The main computer stamps its acts with it, and peers refuse acts with an epoch older than the newest they have seen (lane H, H-M2).
   - Only computers take the lease; phones and browsers read it.
 - **The socket:** `POST /v1/groups/<group>/tickets` (signed), then the WebSocket as for pairs.
   - The hello is `{"t":"hello","v":1,"scope":"group","lease":…}`.
@@ -203,7 +203,7 @@ The lease decides which computer is the main one (spec §6.4). For account-less 
 
 ## Group recovery
 
-Since November 6, 2026. Without it, any one member could remove every other member, admit keys of its own and take the lease, so a stolen device could lock the user's other devices out of their group. The thief gains no data that way, since each device's local revoke cuts its links at once (§8.1); what recovery protects is the user's shared lease.
+Agreed with lane H (H-M1's review and the controller's rulings, November 6, 2026). Without it, any one member could remove every other member, admit keys of its own and take the lease, so a stolen device could lock the user's other devices out of their group. The thief gains no data that way, since each device's local revoke cuts its links at once (§8.1); what recovery protects is the user's shared lease.
 
 - **Voters.** The founder votes from the start.
   - Any one member's admit lets a key in, a non-voter's too: a device paired through a recent one must get in.
@@ -239,7 +239,7 @@ Since November 6, 2026. Without it, any one member could remove every other memb
   - So in its first week, a member can be removed by the keys it admitted only with the recovery code, or with voters it didn't admit. The founder of a two-device group without a code can't be removed by the other device until then.
   - The lease's `epoch` still only rises.
   - **The card:** `GET /v1/groups/<group>/rollback/<key>` (signed) answers `{"restores": [key…], "drops": [key…]}`, so the removal card lists what would go and the user can keep the keys they recognise.
-- **The recovery code** (for two-device account-less groups; the client shows it when a second account-less device joins):
+- **The recovery code** (the owner's decision, for two-device account-less groups; lane H's client shows it when a second account-less device joins):
   - 128 random bits, shown as 26 Crockford base32 characters in groups of five (`XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-X`), read in any case, with 0/O and 1/I/L alike.
   - Its key is Ed25519 from seed = HKDF-SHA256(ikm = the code's 16 bytes, salt = the group id's 16 bytes, info = `clover handshake v1 recovery`, 32 bytes). `client/recovery.ts` has the format, the parser and the signer.
   - **Setting it:** `PUT /v1/groups/<group>/recovery`, signed by a member, `{"key": "<public key>"|null, "t", "sigs": [{"by","sig"}]}`, over
@@ -291,7 +291,7 @@ The same records, messages, socket and lease, for the devices of one account. Th
 
 ## Rendezvous: short pairing codes
 
-A pairing by short code (the core's `links/pairing.ts`) needs a place where the joiner finds the host before they share anything but the code. The code carries 40 bits that name a slot here and 80 bits of secret. The host puts its key and addresses in the slot, sealed under the secret, so this service can neither read them nor swap the host's key. None of these calls is signed, since the joiner has no key the service knows yet.
+A pairing by short code (lane H, `links/pairing.ts`) needs a place where the joiner finds the host before they share anything but the code. The code carries 40 bits that name a slot here and 80 bits of secret. The host puts its key and addresses in the slot, sealed under the secret, so this service can neither read them nor swap the host's key. None of these calls is signed, since the joiner has no key the service knows yet.
 
 | Request | Body / answer |
 | :- | :- |
@@ -300,25 +300,25 @@ A pairing by short code (the core's `links/pairing.ts`) needs a place where the 
 | `DELETE /v1/rendezvous/<slot>` | `Authorization: Bearer <token>` → 204; 403 `forbidden` for another token; 404 when it's already gone |
 
 - **`slot`:** the code's 5 bytes as base64url, 7 characters; a non-canonical one is 404.
-- **`box`:** the host's offer, sealed by the client (as a pair box under a key from the code's secret, with the slot as its scope). At most 4096 bytes decoded.
+- **`box`:** the host's offer, sealed by the client (lane H seals it as a pair box under a key from the code's secret, with the slot as its scope). At most 4096 bytes decoded.
 - **`ttl`:** seconds, 1–600 (default 600). A pairing lasts 10 minutes.
 - **`token`:** 16–32 random bytes as base64url, chosen by the host. The service keeps only its SHA-256, and only the token removes the slot early.
-- **A slot is create-only.** Once claimed, its box never changes until the slot is removed or ends; not even its own token can replace it. So the box a joiner read is the one the host put, which the pairing commits to. A retried `PUT` with the same token and box answers as the first did, ttl included. A host that gets 409 picks a new code. The service keeps nothing about a slot after it ends.
-- **The client:** `HandshakeRendezvous` (`client/rendezvous.ts`) has the `publish`, `lookup` and `remove` the core's pairing asks for, and keeps each slot's token in memory.
+- **A slot is create-only.** Once claimed, its box never changes until the slot is removed or ends; not even its own token can replace it. So the box a joiner read is the one the host put, which lane H's pairing commits to. A retried `PUT` with the same token and box answers as the first did, ttl included. A host that gets 409 picks a new code. The service keeps nothing about a slot after it ends.
+- **The client:** `HandshakeRendezvous` (`client/rendezvous.ts`) has the `publish`, `lookup` and `remove` lane H's pairing asks for, and keeps each slot's token in memory.
 
 ## Boxes: the client-side encryption
 
 The service never opens a box. Both clients must seal them alike:
 
 - **Pair scope.**
-  - Pairing gives both devices a 32-byte pair secret S (derived from the pairing handshake; it never reaches the service).
+  - Pairing gives both devices a 32-byte pair secret S (lane H derives it from the pairing handshake; it never reaches the service).
   - The key: K = HKDF-SHA256(ikm = S, salt = the pair id's 16 bytes, info = `clover handshake v1 box`, 32 bytes).
   - The box: base64url of `nonce (12 random bytes) || AES-256-GCM(K, nonce, plaintext, aad)`.
 - **Account scope.**
   - HPKE base mode, single shot, with DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and AES-256-GCM: the forwarder's suite.
   - It is sealed to the recipient device's X25519 key from the account's device list, with info `clover handshake v1 box`.
   - The box: base64url of `enc (32) || ciphertext`.
-  - This needs every account device to list an X25519 key.
+  - This needs every account device to list an X25519 key (lane H).
 - **`aad`** is UTF-8 lines joined by `\n`: `clover-handshake-v1 box`, the scope id (`<pair>`, or the account's `sub`), the sender key or device id, the recipient key or device id, the kind, and for a record its `gen`.
 
   A box moved to another pair, another direction, another kind or another generation fails to open.
@@ -329,8 +329,8 @@ Plaintexts are UTF-8 JSON. Unknown fields are ignored, and `at` (ms) lets the re
 {"v": 1, "at": 1793000000123, "lan": ["192.168.1.20:41642"], "stun": ["203.0.113.7:41642"], "mapped": [],
  "mapping": "same", "relay": "https://euw1-1.relay.iroh.network./", "node": "<link key or iroh node id>"}
 ```
-`addr`: the core's link layer owns these fields.
-- `node` is optional, and the core's link layer leaves it out: the peer already has the link key from its device registry.
+`addr`: lane H owns these fields.
+- `node` is optional, and lane H's link layer leaves it out: the peer already has the link key from its device registry.
 - `stun` is asked from the port the link then binds (S1).
 - `mapping` is `same` when two STUN servers saw the same address, `varies` behind a symmetric NAT, or `unknown`.
 
