@@ -23,11 +23,20 @@ body[data-way~=wrap] .under{will-change:opacity}
 body[data-way~=wrapo] .under{opacity:.999}
 body[data-way~=wrapf] .under{filter:blur(0)}
 body[data-way~=bar] .head{backdrop-filter:blur(20px) saturate(1);background:rgb(255 255 255/86%)}
+body[data-way~=only1] .soft-edge>i:not(:nth-child(1)),body[data-way~=only2] .soft-edge>i:not(:nth-child(2)),body[data-way~=only3] .soft-edge>i:not(:nth-child(3)){display:none}
+body[data-way~=nomask] .soft-edge>i{mask-image:none!important}
+body[data-way~=nofoot] .foot{display:none}
+.cross>i{--v:linear-gradient(black,black);mask-composite:intersect}
 </style><body><div class="conversation"><div class="under"><div class="messages"></div><div class="soft-edge top"><i></i><i></i><i></i></div><div class="soft-edge foot"><i></i><i></i><i></i></div></div>
 <div class="head"><canvas width="128" height="128"></canvas><div class="capsule">Ember</div></div><div class="box"></div></div><script>
 const q=new URLSearchParams(location.search),fps=Number(q.get("fps")??24);document.body.dataset.way=q.get("way")??"";
 const m=document.querySelector(".messages");for(let i=0;i<60;i++){const b=document.createElement("div");b.className="b"+(i%4===1?" me":"");b.textContent="Message "+i+" of a conversation that is long enough to lie under both ends of the page.";m.append(b)}
-m.scrollTop=900;const c=document.querySelector("canvas").getContext("2d");let slot=-1;window.drawn=0;
+m.scrollTop=900;
+const way=q.get("way")??"",W=innerWidth,half=way.includes("splitw")?80:56,over=36;
+if(way.includes("split")){const e=document.querySelector(".top"),parts=way.includes("splito")?[[0,W/2-half],[W/2+half,W],[W/2-half-over,W/2+half+over,1]]:[[0,W/2-half],[W/2+half,W],[W/2-half,W/2+half]];
+for(const [a,b,x] of parts){const c=e.cloneNode(true);c.style.left=Math.round(a)+"px";c.style.right="auto";c.style.width=Math.round(b-a)+"px";e.after(c);
+if(x)for(const i of c.children){const v=getComputedStyle(i).maskImage;i.style.maskImage=v+",linear-gradient(90deg,transparent,black "+over+"px,black calc(100% - "+over+"px),transparent)";i.style.maskComposite="intersect"}}
+e.remove()}const c=document.querySelector("canvas").getContext("2d");let slot=-1;window.drawn=0;
 const draw=t=>{const s=Math.ceil(t*fps/1000);if(fps>0&&s!==slot){slot=s;window.drawn++;c.clearRect(0,0,128,128);c.fillStyle="#f4893a";c.beginPath();c.ellipse(64,64+4*Math.sin(t/300),40+3*Math.sin(t/200),44,0,0,7);c.fill()}requestAnimationFrame(draw)};
 if(fps>0)requestAnimationFrame(draw);else{c.fillStyle="#f4893a";c.fillRect(30,30,60,60)}
 </script>
