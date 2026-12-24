@@ -7,11 +7,11 @@ description: Archiving puts a bot away without deleting anything, and bringing i
 
 ## Putting a bot away
 
-Open the bot's settings, the **Archive and delete** tab, and press **Archive** and its name, under **Archive**. The bot leaves your list of bots. Nothing is deleted: its conversation, its memory, its instructions and its routines move together into `~/.moss/archive/bots/`, in a folder of the bot's own. Its routines don't run while it is archived.
+Open the bot's settings, the **Archive and delete** tab, and press **Archive** and its name, under **Archive**. The bot leaves the strip of bots. Nothing is deleted: its conversation, its memory, its instructions and its routines move together into `~/.moss/archive/bots/`, in a folder of the bot's own. Its routines don't run while it is archived.
 
 ## Bringing it back
 
-MOSS's Settings list your archived bots under **Archived bots**. To open them, press the person button (**You**) at the bottom of the list of bots, then **Settings**. Press **Bring back** beside one: its conversation, memory and routines come back with it, whole.
+MOSS's Settings list your archived bots under **Archived bots**. To open them, press the person button (**You**) at the foot of the strip of bots, then **Settings**. Press **Bring back** beside one: its conversation, memory and routines come back with it, whole.
 
 ## Deleting
 

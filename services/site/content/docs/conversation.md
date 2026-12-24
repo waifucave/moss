@@ -37,7 +37,7 @@ A longer answer comes the way a person writes: one message after the other, each
 
 A step is what the bot says it is thinking about, such as *Comparing two recipes*, or the tool it is using: *Searching for trains to Porto*, *Reading notes.txt*, *Running commands*, *Listing OpenCode's models*, *Starting OpenCode*, *Making a routine*. When a tool is done and the bot has nothing new to say yet, it says *Reading what came back*, and *Writing* once it writes. It names a file, a website or what a web search looks for at most, never a folder or a command.
 
-In the list of bots, a few words beside its face say the same in short, without what is searched for.
+Rest the pointer on its face in the strip of bots, and a small card says the same in short, without what is searched for.
 
 Its face shows it too: [Faces and moods](/docs/faces/).
 

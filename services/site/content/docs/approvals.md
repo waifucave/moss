@@ -109,4 +109,6 @@ The first time Claude Code or Codex needs the adapter MOSS downloads for it from
 
 Each coding agent runs as its own program, with its own sign-in and its own sandbox, which MOSS starts with its fenced places denied. When an agent asks permission for something, the request goes through the same level: answered on its own where the level allows, otherwise shown to you as a card. A model never answers them.
 
+A session goes by its environment's level until you give it one of its own: choose **Permission mode** in its menu, or type `/permissions` in its message box. It counts for that session alone.
+
 An agent that has no sandbox on an environment starts there, when you start it yourself, only after you OK it, on a card that says what that means. A bot's start of it follows the level instead, as above.

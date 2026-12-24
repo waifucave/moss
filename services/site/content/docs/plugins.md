@@ -17,7 +17,7 @@ Plugins are trusted code: install the ones you trust, and read the card before y
 
 ## Adding a plugin
 
-**In MOSS**, press the person button (**You**) at the bottom of the list of bots, then **Plugins**. Under **Add a plugin**, paste a link (`https://…`, or `npm:` and a package's name) and press **Add**, or press **From a folder…** or **From a file…**. Then look for its card.
+**In MOSS**, press the person button (**You**) at the foot of the strip of bots, then **Plugins**. Under **Add a plugin**, paste a link (`https://…`, or `npm:` and a package's name) and press **Add**, or press **From a folder…** or **From a file…**. Then look for its card.
 
 {{picture moss-plugins "MOSS's Plugins page: a field to add a plugin from a link or a file, which runs only after you OK its card; then the MOSS Browser plugin's tools, Click, Fill, Open and Read, each with two settings: whether bots get it (Off, On demand, Always on) and what happens when a bot uses it (Always allow, Ask, Always block)." "MOSS's Plugins page, with the browser's tools."}}
 

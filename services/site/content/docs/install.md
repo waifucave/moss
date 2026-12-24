@@ -80,4 +80,4 @@ You can skip the guide and come back to it later: **Settings**, **Account**, **S
 
 ## Until the release: from source
 
-If you're a developer, you can run MOSS from its repository today. You need Bun, at the version the repository pins, and a GitHub token that can read packages, since some of MOSS's own packages are published on GitHub Packages. The repository's [CONTRIBUTING.md](https://github.com/waifucave/moss/blob/main/CONTRIBUTING.md) has the steps.
+If you're a developer, you can run the engine, the `moss` command and MOSS Code from the repository today. You need Bun, at the version the repository pins, and a GitHub token that can read packages, since some of MOSS's own packages are published on GitHub Packages. The repository's [CONTRIBUTING.md](https://github.com/waifucave/moss/blob/main/CONTRIBUTING.md) has the steps.

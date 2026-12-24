@@ -9,7 +9,9 @@ description: Get a reply, a finished task or a request for your attention when t
 
 1. Sign in to your WaifuCave account on the environment that runs your bots or sessions. Keep that environment awake, online and running MOSS.
 2. [Pair the phone app](/docs/phones/) with that environment. No phone sign-in is needed. Allow notifications when the phone asks.
-3. In **Settings → Notifications**, turn on **Phone notifications** for that environment. Choose replies, agent finishes, questions and approvals, or routine results. In MOSS you can also turn off alerts for a particular bot. MOSS Code lists active and recent coding sessions so you can mute one there.
+3. In **Settings → Notifications**, turn on **Phone notifications** for that environment. Choose replies, agent finishes, questions and approvals, or routine results. In MOSS you can also turn off alerts for a particular bot. MOSS Code lists active and recent coding sessions so you can mute one there. If you don't want to answer approvals on the phone, turn off **Answer approvals on your phone**: they then wait for you on a computer.
+
+A coding agent can also tell you something by itself while you are away, such as that a long task is done.
 
 If you see **Notifications need a set-up step**, check the sign-in, the phone’s notification permission and the pairing. Open the phone app to reconnect. Builds without push configured can still pair and chat.
 

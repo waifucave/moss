@@ -11,13 +11,11 @@ The apps and these pages call each computer that runs MOSS an **environment**. Y
 
 ## Two apps
 
-**MOSS** is the app for your bots. Its window is a list of bots on the left, one conversation in the middle, and a side panel you open for a bot's screen and its routines. It looks the same for everyone: plugins can give its bots new tools, models and voices, but they don't change its window.
+**MOSS** is the app for your bots. Its window has your bots' faces in a strip on the left, one conversation in the middle, and a side panel you open for a bot's screen, routines, files and memory. It looks the same for everyone: plugins can give its bots new tools, models and voices, but they don't change its window.
 
-**MOSS Code** is the app for coding. Each session is a coding agent you pick (Claude Code, Codex, OpenCode, MOSS's own and others), and its start page is a canvas of all your sessions side by side. Its window is made of plugins, so it can be restyled and rearranged.
+**MOSS Code** is the app for coding. Each session is a coding agent you pick (Claude Code, Codex, OpenCode, MOSS's own and others), and its start page is a canvas of all your sessions side by side. It also has [chats](/docs/moss-code/#chats) that need no folder, and [projects](/docs/projects/) where one agent hands work to others. Its window is made of plugins, so it can be restyled and rearranged.
 
 You can install either one, or both. Each works on its own.
-
-{{picture moss-window "The MOSS window with sample bots: the list of bots on the left with their faces and what each is doing, and a conversation with Juniper about a flight, ending with a card asking for an OK to book." "MOSS with sample bots."}}
 
 ## One engine
 

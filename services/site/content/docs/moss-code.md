@@ -41,7 +41,18 @@ If an agent isn't installed, MOSS Code says so, in those words: *"opencode isn't
 
 ## Starting a session
 
-Press **+**, then pick the agent, its model and effort, and the folder it works in. Each is already set to what you used last, or to the default. The session opens in a tab of its own.
+Press **New session** in the sidebar, write what you want done, and choose under the box:
+
+- **Folder**: a recent one, any other, or one of your GitHub repositories, which MOSS Code clones for you.
+- **Runs on**: the environment it works on.
+- **Own worktree**, in a folder under git: the session gets a copy and a branch of its own, so your files stay as they are.
+- **The agent and its model.** Each choice is already set to what you used last, or to the default.
+
+Send, and the session opens in a tab of its own. **+** on the canvas starts one with the agent, the model and the folder alone.
+
+**While it works,** you can write on. With MOSS's own agent, and others that can take it, your message goes in after the step that is running; with the rest it waits for the end of the turn. A message that waits stands over the box, where you can send it now, edit it or take it back.
+
+[Working with your sessions](/docs/sessions/) says how to name, sort, nest, move and put away the sessions you have.
 
 **Faster modes.** Some providers offer a faster mode of a model, such as *fast* or *ultrafast* for some Anthropic, OpenAI and Codex models. Each mode is a model of its own. In a session on MOSS's own coding agent, the model menu in the message box lists each model once, and for a model with faster modes it adds a **Speed** section: **Standard**, then each mode by its provider's word for it. A Codex mode shows only when your Codex account's own model list offers that tier. A faster mode is never picked for you as a default.
 
@@ -61,11 +72,18 @@ You can change an earlier message where it stands, and the chat goes on from the
 
 ## Side chats
 
-Ask something beside a session while its agent works on. A side chat knows the conversation so far and only reads the folder. Nothing in it reaches the session unless you send it on. Open one from the side panel's **+**, or type `/btw` and your question. It works with MOSS's own agent and with others that can copy their conversation; for the rest, MOSS Code says that it can't.
+Ask something beside a session while its agent works on. It is for a quick question that shouldn't disturb the work, such as *“What does this function do?”* A side chat knows the conversation so far and only reads the folder. Nothing in it reaches the session unless you choose **Send to the main conversation** under an answer. Open one from the side panel's **+**, with **Ask about this in a side chat** beside an answer, or type `/btw` and your question. **Earlier side chats** brings back the ones you had. It works with MOSS's own agent and with others that can copy their conversation; for the rest, MOSS Code says that it can't.
 
 ## Commands
 
-Type `/` in the message box for the commands of MOSS, the session's agent and your plugins, and for the agent's skills. For example, `/compact` sums up the conversation to make room, and `/rewind` takes the files back to how they were before one of your messages, in a folder under git.
+Type `/` in the message box for the commands of MOSS, the session's agent and your plugins, and for the agent's skills. Type on to narrow the list. Some that help often:
+
+- `/model` changes the model, and `/permissions` what the agent may do without asking.
+- `/plan` has it look and plan first, and change nothing until you agree.
+- `/compact` sums up the conversation to make room, and `/context` says how full it is.
+- `/rewind` takes the files back to how they were before one of your messages, in a folder under git.
+- `/fork` goes on from here in a session of its own.
+- `/help` lists the keys of the box.
 
 ## Search
 
@@ -77,7 +95,9 @@ Type `/` in the message box for the commands of MOSS, the session's agent and yo
 
 ## Routines
 
-**Routines** in the sidebar is for coding work that comes back. Choose **New routine**, say what it should do, and pick a folder, an agent and a time. Every run starts a new session with your words and is told how the last run went. When a run needs an answer it waits for you, and no other run starts meanwhile. A bot's [routines](/docs/routines/) are its own, in MOSS.
+**Routines** in the sidebar is for coding work that comes back, such as *“Update the packages, run the tests, and say what broke.”* Choose **New routine**, say what it should do, and pick a folder, an agent and a time: every hour, every day, on weekdays, every week, or a schedule of your own. Every run starts a new session with your words and is told how the last run went. When a run needs an answer it waits for you, and no other run starts meanwhile.
+
+The page lists each routine with its runs. **Run now** starts one at once, and **Pause** stops its schedule. Deleting a routine keeps the sessions of its runs. A bot's [routines](/docs/routines/) are its own, in MOSS.
 
 ## Tabs and windows
 

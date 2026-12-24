@@ -29,7 +29,7 @@ Choose a shape, colour, pair of eyes and temper. **Material** changes the finish
 
 ## Moods
 
-A face shows what its bot is doing, and the word for it is always beside it:
+A face shows what its bot is doing. Rest the pointer on it in the strip of bots to read the word for it:
 
 | Mood | When |
 | :- | :- |

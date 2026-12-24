@@ -13,7 +13,7 @@ Say hello, or give her a job straight away.
 
 ## Make a bot of your own
 
-1. Press **+** at the top of the list of bots.
+1. Press **+** at the top of the strip of bots.
 2. Type a name.
 3. Under **What should it do?**, say what the bot is for. You can leave it empty and change it later in the bot's settings, on **Instructions**.
 4. Pick the model it should use, from the ones you have set up.
@@ -32,13 +32,20 @@ Each bot has one conversation, which goes on for as long as the bot does, like t
 
 **Your message interrupts.** If the bot is in the middle of something when you write, it stops that step at once and reads what you said. Work it has running in the background, such as a routine or a coding agent it started, carries on.
 
-**One line says what it's doing.** While the bot works, a bubble under the conversation writes out what it's doing right now, such as *Searching the web* or *Reading notes.txt*, and gives way to the answer. The list says it in short beside the bot's face, with the last thing it said.
+**One line says what it's doing.** While the bot works, a bubble under the conversation writes out what it's doing right now, such as *Searching the web* or *Reading notes.txt*, and gives way to the answer.
 
-{{picture moss-window "The MOSS window. In the list, each bot's face, its name, what it is doing and the last thing it said: Juniper using the browser, Kite needing you, Maple thinking, Cobalt stuck, Fern done. In the conversation, Juniper has found a flight and asks on a card before it books." "Each row of the list says what its bot is doing."}}
+## Your bots at a glance
+
+The strip on the left has a face for each bot. Rest the pointer on one to read its name, what it is doing and the last thing it said. An orange dot means the bot needs you.
+
+- **Search**, at the foot of the strip, lists every bot with its last line. Type a name, or a word from what was said last.
+- **A right click** on a face opens the bot's menu: its settings, its conversation, and **Pin**, which keeps it at the top.
+- **Drag a face** to change the order.
+- **In the menu bar**, one bot can be at hand while you work in other apps. Turn it on in **Settings**, **Menu bar**, where you also choose its shortcut.
 
 ## When it needs you
 
-Before a bot does something its level doesn't let it do alone, such as deleting files or pressing *Book* on a website, it asks on a card. The card shows in its conversation. If you're looking at another bot, it shows in a strip at the top of the window, and the bot's row says *Needs you*. If you're in another app, it shows on the island at the top of your screen.
+Before a bot does something its level doesn't let it do alone, such as deleting files or pressing *Book* on a website, it asks on a card. The card shows in its conversation. If you're looking at another bot, it shows in a strip at the top of the window, and the bot's face gets an orange dot. If you're in another app, it shows on the island at the top of your screen.
 
 [Approval cards and levels](/docs/approvals/) explains the cards and how much a bot may do on its own.
 
@@ -62,7 +69,7 @@ You can read everything a bot keeps in its settings, on the **Memory** tab. To c
 
 ## Its settings
 
-Open a bot's settings from the side panel's settings button, the settings button at the top of its conversation, or a right click on it in the list. They are laid out as MOSS's Settings: a list of tabs on the left, the open tab's settings on the right. Each open starts on **Face**: the bot's name, and the shape, colour, eyes, temper and material of its face, the bot drawn beside them. Then come MOSS's own tabs: **Model**, **Visual answers**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own, named after the plugin; with no such plugin there is no line. Changes apply from the bot's next turn.
+Open a bot's settings from the side panel's settings button, the settings button at the top of its conversation, or a right click on its face in the strip. They are laid out as MOSS's Settings: a list of tabs on the left, the open tab's settings on the right. Each open starts on **Face**: the bot's name, and the shape, colour, eyes, temper and material of its face, the bot drawn beside them. Then come MOSS's own tabs: **Model**, **Visual answers**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own, named after the plugin; with no such plugin there is no line. Changes apply from the bot's next turn.
 
 On **Model**, choose [Tool type](/docs/plugins/#tool-type) for this bot. On **Instructions**, choose whether it can [manage settings and use saved secrets](/docs/settings/).
 
