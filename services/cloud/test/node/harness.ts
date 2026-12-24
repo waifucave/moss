@@ -43,7 +43,7 @@ export async function startCloud(options: { vars?: Record<string, string> } = {}
       CLOUD_E2E: JSON.stringify({
         vars: {
           ACCOUNT_ISSUER: ISSUER, ACCOUNT_JWKS: JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), kid, alg: "ES256", use: "sig" }] }), CLOUD_AUDIENCE: AUDIENCE,
-          UPSTREAM_URL: `http://127.0.0.1:${upstream.port}/v1`, UPSTREAM_MODEL: "vendor/ember", UPSTREAM_SESSION_HEADER: "x-vendor-session", ...options.vars,
+          UPSTREAM_URL: `http://127.0.0.1:${upstream.port}`, UPSTREAM_MODEL: "vendor-haiku", ...options.vars,
         },
         secrets: { UPSTREAM_KEY, STATUS_KEY: "made-up-status-key" },
       }),

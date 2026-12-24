@@ -39,19 +39,24 @@ export function service(settings: Partial<Env> = {}) {
     fetch(new Request(`${ORIGIN}${path}`, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers }, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) }));
   return {
     env: here, all: () => env.ALL.getByName(all), call,
-    ask: (token: string, body: Record<string, unknown> = {}, headers: Record<string, string> = {}) => call(token, "POST", "/v1/chat/completions", { ...chat(), ...body }, headers),
+    ask: (token: string, body: Record<string, unknown> = {}, headers: Record<string, string> = {}) => call(token, "POST", "/v1/messages", { ...turn(), ...body }, headers),
     allowance: async (token: string) => JSON.parse((await call(token, "GET", "/v1/allowance")).text) as { model: string; usedPercent: number; resetsAt: number; reduced: boolean; everyone?: { usedPercent: number; resetsAt: number } },
     status: async () => JSON.parse((await call("made-up-status-key", "GET", "/v1/status")).text) as any,
   };
 }
 
 /** One request of a turn, as MOSS's runtime sends it. */
-export const chat = (text = "hi"): Record<string, unknown> => ({ model: "muse-ember-1.1", messages: [{ role: "system", content: "You are a bot." }, { role: "user", content: text }], stream: true, stream_options: { include_usage: true } });
+export const turn = (text = "hi"): Record<string, unknown> => ({
+  model: "claude-haiku-5-5", max_tokens: 16_384, stream: true, thinking: { type: "adaptive", display: "summarized" }, output_config: { effort: "high" },
+  system: [{ type: "text", text: "You are a bot.", cache_control: { type: "ephemeral" } }], messages: [{ role: "user", content: [{ type: "text", text }] }],
+});
 export const errorOf = (r: { text: string }): { code: string; message: string; resets_in_seconds?: number } => (JSON.parse(r.text) as { error: { code: string; message: string } }).error;
 /** The text of a streamed answer. */
-export const said = (r: { text: string }): string => frames(r).flatMap((f) => (f.choices ?? []).map((c: any) => c.delta?.content ?? "")).join("");
+export const said = (r: { text: string }): string => frames(r).map((f) => f.delta?.text ?? "").join("");
 export const frames = (r: { text: string }): any[] => r.text.split("\n").filter((l) => l.startsWith("data: {")).map((l) => JSON.parse(l.slice(6)));
 
 export const plan = async (...plans: Plan[]): Promise<void> => void (await fetch("https://control.test/plan", { method: "POST", body: JSON.stringify(plans) }));
-export const upstream = async (): Promise<{ sent: Sent[]; given: number }> => (await (await fetch("https://control.test/sent")).json()) as { sent: Sent[]; given: number };
+/** What the upstream counts a request as from now on. */
+export const counts = async (tokens: number): Promise<void> => void (await fetch("https://control.test/counts", { method: "POST", body: String(tokens) }));
+export const upstream = async () => (await (await fetch("https://control.test/sent")).json()) as { sent: Sent[]; counted: Sent[]; given: number };
 export const forget = async (): Promise<void> => void (await fetch("https://control.test/forget", { method: "POST" }));

@@ -55,15 +55,12 @@ export const ENV_NAMES: readonly EnvName[] = [
   { name: "MOSS_CLOUD_UPSTREAM_MODEL", kind: "var", required: false },
   { name: "MOSS_CLOUD_UPSTREAM_KEY", kind: "secret", required: false },
   { name: "MOSS_CLOUD_STATUS_KEY", kind: "secret", required: false, generate: "random" },
-  { name: "MOSS_CLOUD_SESSION_HEADER", kind: "var", required: false },
   { name: "MOSS_CLOUD_ACCESS", kind: "var", required: false },
   { name: "MOSS_CLOUD_ACCOUNTS", kind: "var", required: false },
   { name: "MOSS_CLOUD_OWNERS", kind: "var", required: false },
   { name: "MOSS_CLOUD_MONTH_DOLLARS", kind: "var", required: false },
+  { name: "MOSS_CLOUD_MONTH_STARTS_ON", kind: "var", required: false },
   { name: "MOSS_CLOUD_DAY_DOLLARS", kind: "var", required: false },
-  { name: "MOSS_CLOUD_PRICE_INPUT", kind: "var", required: false },
-  { name: "MOSS_CLOUD_PRICE_CACHED", kind: "var", required: false },
-  { name: "MOSS_CLOUD_PRICE_OUTPUT", kind: "var", required: false },
 ];
 
 /** What wrangler reads for a real deploy, and the script needs only then. Never in the template file. */
@@ -262,8 +259,7 @@ export const SERVICES: readonly ServiceSpec[] = [
       ALLOWED_ACCOUNTS: s.env.MOSS_CLOUD_ACCOUNTS ?? "",
       OWNER_ACCOUNTS: s.env.MOSS_CLOUD_OWNERS ?? "",
       ...given(s, {
-        UPSTREAM_SESSION_HEADER: "MOSS_CLOUD_SESSION_HEADER", MONTH_FOR_ALL: "MOSS_CLOUD_MONTH_DOLLARS", DAY_PER_PERSON: "MOSS_CLOUD_DAY_DOLLARS",
-        PRICE_INPUT: "MOSS_CLOUD_PRICE_INPUT", PRICE_CACHED: "MOSS_CLOUD_PRICE_CACHED", PRICE_OUTPUT: "MOSS_CLOUD_PRICE_OUTPUT",
+        MONTH_FOR_ALL: "MOSS_CLOUD_MONTH_DOLLARS", MONTH_STARTS_ON: "MOSS_CLOUD_MONTH_STARTS_ON", DAY_PER_PERSON: "MOSS_CLOUD_DAY_DOLLARS",
       }),
     }),
     routes: (s) => [{ pattern: s.hosts.cloud, custom_domain: true }],
@@ -290,5 +286,6 @@ export const PARKED_PLUGINS: readonly { plugin: string; reason: string; needs: r
   { plugin: "companion-web", reason: "pairing-registry", needs: ["accounts", "handshake", "web"], stillNeeds: "its `availability` line comes out of moss.json once pairing through the handshake has been checked live" },
   { plugin: "companion-ios", reason: "pairing-registry", needs: ["accounts", "handshake"], stillNeeds: "the iPhone app (not in the first build, spec §10) and the same live pairing check" },
   { plugin: "forwarder", reason: "webhook-keys", needs: ["accounts", "forwarder"], stillNeeds: "the key store for webhook signing keys (not a deploy step); trigger-webhook is parked on the same reason" },
+  { plugin: "model-moss-cloud", reason: "service-not-live", needs: ["accounts", "cloud"], stillNeeds: "a look at the first test in services/cloud/README.md with the dev copy, which has it already; then its `availability` line comes out of plugins/moss/plugins/model-moss-cloud/moss.json" },
   { plugin: "relay-cloudflare", reason: "device-id", needs: ["relay"], stillNeeds: "a host API that gives a plugin this computer's device id (not a deploy step)" },
 ];

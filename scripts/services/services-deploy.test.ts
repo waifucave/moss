@@ -129,12 +129,12 @@ describe("rendering and order", () => {
     expect(orderServices(["cloud", "accounts"]).map((s) => s.id)).toEqual(["accounts", "cloud"]);
     const cloud = SERVICES.find((x) => x.id === "cloud")!;
     const varsOf = (extra: Record<string, string>) => (renderConfig(REPO_ROOT, cloud, resolveSettings(fixtureEnv(extra))).config as { vars: Record<string, string> }).vars;
-    expect(varsOf({})).toMatchObject({ ACCESS: "list", ALLOWED_ACCOUNTS: "", UPSTREAM_URL: "", CLOUD_AUDIENCE: "cloud.example.test", MONTH_FOR_ALL: "20", DAY_PER_PERSON: "0.05" });
+    expect(varsOf({})).toMatchObject({ ACCESS: "list", ALLOWED_ACCOUNTS: "", UPSTREAM_URL: "", CLOUD_AUDIENCE: "cloud.example.test", MONTH_FOR_ALL: "180", MONTH_STARTS_ON: "1", DAY_PER_PERSON: "0.15" });
     for (const said of ["", "yes", "true", "Everyone"]) expect(varsOf({ MOSS_CLOUD_ACCESS: said }).ACCESS).toBe("list");
-    expect(varsOf({ MOSS_CLOUD_ACCESS: "everyone", MOSS_CLOUD_MONTH_DOLLARS: "40", MOSS_CLOUD_PRICE_INPUT: "0.1" })).toMatchObject({ ACCESS: "everyone", MONTH_FOR_ALL: "40", PRICE_INPUT: "0.1", PRICE_OUTPUT: "0.35" });
-    const s = resolveSettings(fixtureEnv({ MOSS_CLOUD_UPSTREAM_URL: "https://models.example.test/v1" }));
+    expect(varsOf({ MOSS_CLOUD_ACCESS: "everyone", MOSS_CLOUD_MONTH_DOLLARS: "40", MOSS_CLOUD_MONTH_STARTS_ON: "14" })).toMatchObject({ ACCESS: "everyone", MONTH_FOR_ALL: "40", MONTH_STARTS_ON: "14", PRICE_OUTPUT: "0.50" });
+    const s = resolveSettings(fixtureEnv({ MOSS_CLOUD_UPSTREAM_URL: "https://models.example.test" }));
     expect((renderConfig(REPO_ROOT, SERVICES[0]!, s).config as { vars: Record<string, string> }).vars.AUDIENCES).toBe("hooks.example.test,push.example.test,handshake.example.test,cloud.example.test");
-    expect(settingsProblems(resolveSettings(fixtureEnv({ MOSS_CLOUD_UPSTREAM_URL: "http://x", MOSS_CLOUD_ACCESS: "all" }))).join()).toMatch(/MOSS_CLOUD_UPSTREAM_URL.*MOSS_CLOUD_ACCESS/);
+    expect(settingsProblems(resolveSettings(fixtureEnv({ MOSS_CLOUD_UPSTREAM_URL: "http://x", MOSS_CLOUD_MONTH_STARTS_ON: "31", MOSS_CLOUD_ACCESS: "all" }))).join()).toMatch(/MOSS_CLOUD_UPSTREAM_URL.*MOSS_CLOUD_MONTH_STARTS_ON.*MOSS_CLOUD_ACCESS/);
     // What a real deploy of it asks for.
     expect(nameStates({}, ["cloud"]).filter((n) => n.required).map((n) => n.name)).toEqual(["MOSS_SERVICES_DOMAIN", "MOSS_CLOUD_UPSTREAM_URL", "MOSS_CLOUD_UPSTREAM_MODEL", "MOSS_CLOUD_UPSTREAM_KEY", "MOSS_CLOUD_STATUS_KEY"]);
   });
@@ -585,7 +585,7 @@ describe("post-deploy", () => {
       if (url.startsWith("https://cloud.")) return json({ error: { code: "not_found", message: "There is nothing here." } }, 404);
       return json({ error: "not_found" }, 404);
     }) as typeof fetch;
-    expect(await smoke(resolveSettings({ MOSS_SERVICES_DOMAIN: "example.test", MOSS_CLOUD_UPSTREAM_URL: "https://models.example.test/v1" }), ["cloud"], live)).toMatchObject([{ service: "cloud", url: "https://cloud.example.test/v1/none", ok: true }]);
+    expect(await smoke(resolveSettings({ MOSS_SERVICES_DOMAIN: "example.test", MOSS_CLOUD_UPSTREAM_URL: "https://models.example.test" }), ["cloud"], live)).toMatchObject([{ service: "cloud", url: "https://cloud.example.test/v1/none", ok: true }]);
     const ids = SERVICES.filter((x) => x.group === "default").map((x) => x.id);
     const good = await smoke(s, ids, live);
     expect(good.map((r) => r.ok)).toEqual([true, true, true, true, true]);

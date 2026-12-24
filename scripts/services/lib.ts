@@ -97,6 +97,8 @@ export function settingsProblems(s: Settings): string[] {
   if (url && !/^https:\/\/[^\s/]+\/?$/.test(url)) problems.push("MOSS_SUPABASE_URL must be an https origin with no path");
   const upstream = s.env.MOSS_CLOUD_UPSTREAM_URL;
   if (upstream && !/^https:\/\/[^\s?#@]+$/.test(upstream)) problems.push("MOSS_CLOUD_UPSTREAM_URL must be an https address with no query");
+  const startsOn = (s.env.MOSS_CLOUD_MONTH_STARTS_ON ?? "").trim();
+  if (startsOn !== "" && !/^([1-9]|1\d|2[0-8])$/.test(startsOn)) problems.push("MOSS_CLOUD_MONTH_STARTS_ON must be a day from 1 to 28");
   const access = (s.env.MOSS_CLOUD_ACCESS ?? "").trim();
   if (access !== "" && access !== "list" && access !== "everyone") problems.push('MOSS_CLOUD_ACCESS must be "list" or "everyone"');
   if (access === "everyone" && (s.env.MOSS_CLOUD_ACCOUNTS ?? "").trim() !== "") problems.push("MOSS_CLOUD_ACCESS says everyone while MOSS_CLOUD_ACCOUNTS names accounts: empty one of them");

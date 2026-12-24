@@ -20,9 +20,8 @@ export default defineConfig({
         bindings: {
           ACCOUNT_ISSUER: "https://accounts.test",
           ACCOUNT_JWKS: jwks,
-          UPSTREAM_URL: `${UPSTREAM}/v1`,
-          UPSTREAM_MODEL: "vendor/ember",
-          UPSTREAM_SESSION_HEADER: "x-vendor-session",
+          UPSTREAM_URL: UPSTREAM,
+          UPSTREAM_MODEL: "vendor-haiku",
           UPSTREAM_KEY: "made-up-upstream-key",
           STATUS_KEY: "made-up-status-key",
           TEST_SIGNING_KEYS: JSON.stringify({ es256: { ...es256.privateKey.export({ format: "jwk" }), kid: "test-es256" } }),

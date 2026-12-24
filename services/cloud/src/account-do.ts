@@ -24,7 +24,7 @@ export type Begun =
   | { ok: false; why: "busy"; retrySeconds: number }
   | { ok: false; why: "deleted" };
 
-/** What one answer cost. `measured`: the upstream said so. Otherwise the input is reckoned at full price, and an account whose earlier answers show how much of
+/** What one answer cost. `measured`: the upstream said what it read. Otherwise the input is reckoned at full price, and an account whose earlier answers show how much of
  *  its input is usually read already is counted at that. */
 export interface Spent { measured: boolean; inputTokens: number; inputCost: number; outputCost: number }
 

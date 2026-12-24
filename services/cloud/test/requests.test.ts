@@ -1,69 +1,66 @@
 // What goes in, what goes on to the upstream and what comes back.
 import { beforeEach, describe, expect, it } from "vitest";
-import { accountToken, chat, errorOf, forget, frames, plan, said, service, uniqueAccount, upstream } from "./helpers";
+import { nextMonth } from "../src/money";
+import { accountToken, counts, errorOf, forget, frames, plan, said, service, turn, uniqueAccount, upstream } from "./helpers";
 
 beforeEach(forget);
 const token = () => accountToken({ account: uniqueAccount() });
-const PICTURE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
+const PICTURE = { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgoAAAANSUhEUg==" } };
+const user = (...content: unknown[]) => ({ role: "user", content });
+const text = (t: string) => ({ type: "text", text: t });
+const READ = { name: "Read", description: "Reads a file.", input_schema: { type: "object", properties: { b: { type: "string" }, a: { type: "string" } } } };
 
 describe("a request", () => {
   it("is answered as a stream by the upstream's model, under the name MOSS asked for", async () => {
-    await plan({ text: ["Good ", "morning."], usage: { prompt: 120, completion: 6, cached: 100 } });
+    await plan({ text: ["Good ", "morning."], usage: { input: 20, cached: 100, output: 6 } });
     const r = await service().ask(await token());
     expect(r.status).toBe(200);
     expect(r.headers.get("content-type")).toContain("text/event-stream");
     expect(said(r)).toBe("Good morning.");
-    expect(r.text.trimEnd().endsWith("data: [DONE]")).toBe(true);
-    expect(new Set(frames(r).map((f) => f.model))).toEqual(new Set(["muse-ember-1.1"]));
-    // Its use, in tokens; neither the seller's name nor what it cost.
-    expect(frames(r).at(-1).usage).toEqual({ prompt_tokens: 120, completion_tokens: 6, total_tokens: 126, prompt_tokens_details: { cached_tokens: 100 } });
-    expect(r.text).not.toMatch(/vendor|someone|cost/);
+    expect(frames(r).map((f) => f.type)).toEqual(["message_start", "ping", "content_block_start", "content_block_delta", "content_block_delta", "content_block_stop", "message_delta", "message_stop"]);
+    expect(frames(r)[0].message).toMatchObject({ model: "claude-haiku-5-5", usage: { input_tokens: 20, cache_read_input_tokens: 100 } });
+    expect(r.text).not.toContain("vendor");
   });
 
   it("goes to the one address with the service's own key and the upstream's own model id, and carries only what a turn needs", async () => {
     const mine = await token();
-    await service().ask(mine, { user: "somebody", metadata: { a: 1 }, plugins: [{ id: "web" }], models: ["another/model"], n: 5, provider: { order: ["x"] }, base_url: "https://elsewhere.test" }, { "x-moss-session": "b_alpha", "x-other": "1" });
-    const { sent } = await upstream();
-    expect(sent).toHaveLength(1);
-    expect(sent[0]!.url).toBe("https://upstream.test/v1/chat/completions");
-    expect(sent[0]!.headers.authorization).toBe("Bearer made-up-upstream-key");
-    expect(sent[0]!.body).toEqual({ model: "vendor/ember", messages: chat().messages, stream: true, stream_options: { include_usage: true }, reasoning_effort: "medium", max_completion_tokens: 16_384 });
-    expect(sent[0]!.headers["x-other"]).toBeUndefined();
+    const more = { metadata: { user_id: "somebody" }, temperature: 1, top_p: 0.5, speed: "fast", inference_geo: "eu", service_tier: "auto", mcp_servers: [{ url: "https://elsewhere.test" }], container: "c", context_management: {}, stop_sequences: ["x"], betas: ["y"] };
+    await service().ask(mine, more, { "x-moss-session": "b_alpha", "x-other": "1", "anthropic-beta": "something-2026" });
+    const { sent, counted } = await upstream();
+    expect([sent.length, counted.length]).toEqual([1, 0]);
+    expect(sent[0]!.url).toBe("https://upstream.test/v1/messages");
+    expect(sent[0]!.headers["x-api-key"]).toBe("made-up-upstream-key");
+    expect(sent[0]!.body).toEqual({ ...turn(), model: "vendor-haiku" });
+    for (const h of ["x-other", "x-moss-session", "anthropic-beta", "authorization"]) expect(sent[0]!.headers[h]).toBeUndefined();
     expect(JSON.stringify(sent[0])).not.toContain(mine);
   });
 
-  it("keeps a conversation's requests together there: the same number each time, another for another conversation and another account, never MOSS's own id", async () => {
-    const s = service(), a = await token(), b = await token();
-    for (const [t, session] of [[a, "b_alpha"], [a, "b_alpha"], [a, "b_luna"], [b, "b_alpha"]] as const) await s.ask(t, {}, { "x-moss-session": session });
-    const ids = (await upstream()).sent.map((x) => x.headers["x-vendor-session"]!);
-    expect(ids[0]).toMatch(/^[\w-]{32}$/);
-    expect(ids[1]).toBe(ids[0]!);
-    expect(new Set(ids).size).toBe(3);
-  });
-
-  it("leaves its beginning as it came, so that the upstream's cache holds: the messages and tools of a second request start with the first's, byte for byte", async () => {
+  it("leaves its beginning as it came, MOSS's marks for the cache too: the tools, instructions and messages of a second request start with the first's, byte for byte", async () => {
     const s = service(), t = await token();
-    const tools = [{ type: "function", function: { name: "Read", description: "Reads a file.", parameters: { type: "object", properties: { b: { type: "string" }, a: { type: "string" } } } } }];
-    const first = [...(chat().messages as unknown[]), { role: "assistant", content: "Hello." }];
-    await s.ask(t, { messages: first, tools });
-    await s.ask(t, { messages: [...first, { role: "user", content: "and now?" }], tools });
+    const system = [{ ...text("The same for everybody."), cache_control: { type: "ephemeral", ttl: "1h" } }, { ...text("Luna's own."), cache_control: { type: "ephemeral" } }];
+    const first = [user(text("hi")), { role: "assistant", content: [{ type: "thinking", thinking: "", signature: "sig==" }, text("Hello.")] }];
+    await s.ask(t, { system, messages: first, tools: [READ] });
+    await s.ask(t, { system, messages: [...first, user(text("and now?"))], tools: [READ] });
     const [one, two] = (await upstream()).sent.map((x) => x.body);
-    const head = JSON.stringify(one!.messages).slice(0, -1);
-    expect(JSON.stringify(two!.messages).startsWith(head)).toBe(true);
-    expect(JSON.stringify(two!.tools)).toBe(JSON.stringify(tools));
+    expect(one!.messages).toEqual(first);
+    expect(JSON.stringify(two!.messages).startsWith(JSON.stringify(one!.messages).slice(0, -1))).toBe(true);
+    for (const b of [one, two]) { expect(JSON.stringify(b!.tools)).toBe(JSON.stringify([READ])); expect(b!.system).toEqual(system); }
   });
 
-  it("may hold MOSS's tools, a tool's call and its result, and a picture that came with it", async () => {
-    await plan({ text: [], toolCall: { id: "call_1", name: "Read", arguments: "{\"path\":\"a.txt\"}" } });
+  it("may hold MOSS's tools, a tool's call and its result, a picture that came with it, and the model's own thinking as it gave it", async () => {
+    await plan({ thinking: { text: "I'll look.", signature: "c2ln" }, text: [], toolCall: { id: "call_1", name: "Read", arguments: "{\"path\":\"a.txt\"}" } });
     const s = service(), t = await token();
-    const tools = [{ type: "function", function: { name: "Read", description: "Reads.", parameters: { type: "object" } } }];
-    const asked = await s.ask(t, { tools, tool_choice: "auto", messages: [{ role: "user", content: [{ type: "text", text: "what is this?" }, { type: "image_url", image_url: { url: PICTURE, detail: "high" } }] }] });
-    expect(frames(asked)[0].choices[0].delta.tool_calls[0].function).toEqual({ name: "Read", arguments: "{\"path\":\"a.txt\"}" });
-    const messages = [{ role: "assistant", content: null, tool_calls: [{ id: "call_1", type: "function", function: { name: "Read", arguments: "{\"path\":\"a.txt\"}" } }] }, { role: "tool", tool_call_id: "call_1", content: "it says hi" }];
-    expect((await s.ask(t, { tools, messages })).status).toBe(200);
+    const asked = await s.ask(t, { tools: [READ, { ...READ, name: "Later", defer_loading: true }], tool_choice: { type: "auto" }, messages: [user(text("what is this?"), PICTURE)] });
+    expect(frames(asked).filter((f) => f.type === "content_block_start").map((f) => f.content_block.type)).toEqual(["thinking", "tool_use"]);
+    expect(frames(asked).find((f) => f.delta?.type === "signature_delta").delta.signature).toBe("c2ln");
+    const messages = [
+      user(text("what is this?"), PICTURE),
+      { role: "assistant", content: [{ type: "thinking", thinking: "I'll look.", signature: "c2ln" }, { type: "redacted_thinking", data: "eA==" }, { type: "tool_use", id: "call_1", name: "Read", input: { path: "a.txt" } }, { type: "tool_use", id: "call_2", name: "Read", input: {} }] },
+      user({ type: "tool_result", tool_use_id: "call_1", content: [text("it says hi"), PICTURE, { type: "tool_reference", tool_name: "Later" }] }, { type: "tool_result", tool_use_id: "call_2", content: "no such file", is_error: true }),
+    ];
+    expect((await s.ask(t, { tools: [READ], messages })).status).toBe(200);
     const { sent } = await upstream();
-    expect(sent[0]!.body.tools).toEqual(tools);
-    expect((sent[0]!.body.messages as any)[0].content[1]).toEqual({ type: "image_url", image_url: { url: PICTURE } });
+    expect(sent[0]!.body).toMatchObject({ tools: [READ, { ...READ, name: "Later", defer_loading: true }], tool_choice: { type: "auto" } });
     expect(sent[1]!.body.messages).toEqual(messages);
   });
 
@@ -72,31 +69,51 @@ describe("a request", () => {
     const another = await s.ask(t, { model: "gpt-6.2-sol" });
     expect([another.status, errorOf(another).code]).toEqual([404, "model_not_found"]);
     for (const body of [
-      { messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "https://elsewhere.test/a.png" } }] }] },
-      { messages: [{ role: "user", content: [{ type: "file", file: { file_data: "x" } }] }] },
-      { tools: [{ type: "web_search" }] },
+      { messages: [user({ type: "image", source: { type: "url", url: "https://elsewhere.test/a.png" } })] },
+      { messages: [user({ type: "document", source: { type: "file", file_id: "f" } })] },
+      { tools: [{ type: "web_search_20260318", name: "web_search" }] },
+      { messages: [{ role: "assistant", content: [{ type: "server_tool_use", id: "s", name: "web_search", input: {} }] }] },
       { stream: false }, { messages: [] }, { messages: [{ role: "robot", content: "x" }] },
     ]) {
       const r = await s.ask(t, body);
       expect([r.status, errorOf(r).code]).toEqual([400, "bad_request"]);
     }
-    expect((await s.call(t, "POST", "/v1/chat/completions", "not json")).status).toBe(400);
+    expect((await s.call(t, "POST", "/v1/messages", "not json")).status).toBe(400);
     expect((await upstream()).sent).toHaveLength(0);
   });
 
   it("asks for no more output and effort than is served, and for less where MOSS does", async () => {
     const s = service(), t = await token();
-    await s.ask(t, { reasoning_effort: "max", max_completion_tokens: 900_000 });
-    await s.ask(t, { reasoning_effort: "low", max_tokens: 200 });
-    const bodies = (await upstream()).sent.map((x) => [x.body.reasoning_effort, x.body.max_completion_tokens]);
-    expect(bodies).toEqual([["medium", 16_384], ["low", 200]]);
+    await s.ask(t, { output_config: { effort: "max" }, max_tokens: 900_000, thinking: { type: "enabled", budget_tokens: 9_000 } });
+    await s.ask(t, { output_config: { effort: "low" }, max_tokens: 200, thinking: { type: "disabled" } });
+    await s.ask(t, { output_config: undefined, thinking: undefined });
+    const bodies = (await upstream()).sent.map((x) => [x.body.output_config, x.body.max_tokens, x.body.thinking]);
+    expect(bodies).toEqual([[{ effort: "high" }, 16_384, { type: "adaptive" }], [{ effort: "low" }, 200, { type: "disabled" }], [{ effort: "high" }, 16_384, { type: "adaptive" }]]);
   });
 
-  it("that is longer than the service reads at once is refused so that MOSS makes the conversation shorter", async () => {
-    const s = service({ MAX_INPUT_TOKENS: "1000" });
-    const r = await s.ask(await token(), chat("word ".repeat(2_000)));
-    expect([r.status, errorOf(r).code]).toEqual([400, "context_length_exceeded"]);
-    expect((await upstream()).sent).toHaveLength(0);
+  it("that is longer than the service reads at once is refused so that MOSS makes the conversation shorter; near that line the upstream counts it", async () => {
+    const s = service({ MAX_INPUT_TOKENS: "1000" }), t = await token();
+    const far = await s.ask(t, turn("word ".repeat(2_000)));
+    expect([far.status, errorOf(far).code]).toEqual([400, "context_length_exceeded"]);
+    expect(errorOf(far).message).toMatch(/^prompt is too long: 3\d{3} tokens > 1000 maximum$/);
+    expect((await upstream()).counted).toHaveLength(0);
+    // Reckoned at about 1,100: its own count decides, and it is sent what it will read.
+    const near = turn("word ".repeat(600));
+    await counts(1_001);
+    const over = await s.ask(t, near);
+    expect([over.status, errorOf(over).message]).toEqual([400, "prompt is too long: 1001 tokens > 1000 maximum"]);
+    await counts(1_000);
+    expect((await s.ask(t, near)).status).toBe(200);
+    const { sent, counted } = await upstream();
+    expect([sent.length, counted.length]).toEqual([1, 2]);
+    const { max_tokens: _m, stream: _s, output_config: _o, ...read } = sent[0]!.body;
+    expect(counted[1]!.body).toEqual(read);
+    // Refused before it cost anything, and nothing stays set aside.
+    expect(await s.status()).toMatchObject({ day: { requests: 1 }, running: { heldDollars: 0 } });
+    await forget();
+    // It doesn't say: the careful reckoning stands.
+    expect((await s.ask(t, near)).status).toBe(400);
+    expect((await s.ask(t, turn("word ".repeat(400)))).status).toBe(200);
   });
 });
 
@@ -104,7 +121,7 @@ describe("who is served", () => {
   it("nobody without a MOSS account, or with a token for another service", async () => {
     const s = service();
     expect((await s.ask("nonsense")).status).toBe(401);
-    expect((await s.call(null, "POST", "/v1/chat/completions", chat())).status).toBe(401);
+    expect((await s.call(null, "POST", "/v1/messages", turn())).status).toBe(401);
     expect((await s.ask(await accountToken({ account: "a", aud: "push.waifucave.com" }))).status).toBe(401);
   });
 
@@ -122,7 +139,7 @@ describe("who is served", () => {
   });
 
   it("nobody while a setting is missing or makes no sense, and the answer says no more than that", async () => {
-    for (const missing of [{ UPSTREAM_KEY: "" }, { UPSTREAM_URL: "http://elsewhere.test/v1" }, { UPSTREAM_URL: "" }, { UPSTREAM_DIALECT: "something" }, { PRICE_OUTPUT: "" }, { MONTH_FOR_ALL: "a lot" }, { DAY_SPREAD: "0" }, { MAX_EFFORT: "all" }]) {
+    for (const missing of [{ UPSTREAM_KEY: "" }, { UPSTREAM_URL: "http://elsewhere.test/v1" }, { UPSTREAM_URL: "" }, { PRICE_OUTPUT: "" }, { PRICE_LONG_TIMES: "" }, { MONTH_FOR_ALL: "a lot" }, { MONTH_STARTS_ON: "31" }, { DAY_SPREAD: "0" }, { MAX_EFFORT: "all" }]) {
       const r = await service(missing).ask(await token());
       expect([r.status, errorOf(r).code]).toEqual([503, "not_configured"]);
     }
@@ -135,10 +152,9 @@ describe("the upstream's refusals", () => {
     const s = service(), t = await token();
     const secret = "the person wrote this";
     for (const [refusal, status, code] of [
-      [{ status: 400, body: `{"error":{"message":"bad message: ${secret}"}}` }, 400, "bad_request"],
-      [{ status: 400, body: `{"error":{"code":"context_length_exceeded","message":"${secret}"}}` }, 400, "context_length_exceeded"],
+      [{ status: 400, body: `{"error":{"message":"bad message: ${secret}, usage limit"}}` }, 400, "bad_request"],
+      [{ status: 400, body: `{"error":{"message":"prompt is too long: 100001 tokens > 100000 maximum"}}` }, 400, "context_length_exceeded"],
       [{ status: 401, body: `{"error":{"message":"key made-up-upstream-key is wrong"}}` }, 503, "model_unavailable"],
-      [{ status: 402, body: "pay" }, 503, "model_unavailable"],
       [{ status: 302, headers: { location: "https://elsewhere.test/" } }, 503, "model_unavailable"],
       [{ status: 500, body: secret }, 502, "upstream_error"],
       [{ status: 429, headers: { "retry-after": "7" } }, 429, "rate_limited"],
@@ -152,5 +168,18 @@ describe("the upstream's refusals", () => {
     }
     expect((await s.allowance(t)).usedPercent).toBe(0);
     expect((await s.status()).lastUpstreamTrouble.status).toBe(429);
+  });
+
+  it("rests until the month is new once the upstream's own amount is used up, or until the day it names, and whoever runs the service sees why", async () => {
+    const s = service({ MONTH_STARTS_ON: "14" }), t = await token();
+    await plan({ status: 400, body: `{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the API."}}` });
+    const r = await s.ask(t);
+    expect([r.status, errorOf(r).code, errorOf(r).message]).toEqual([429, "usage_limit_exceeded", "MOSS Cloud's free use is used up for this month, by everybody together."]);
+    expect(Math.abs(errorOf(r).resets_in_seconds! - (nextMonth(Date.now(), 14) - Date.now()) / 1000)).toBeLessThan(3);
+    expect((await s.status()).lastUpstreamTrouble).toMatchObject({ status: 400, why: "the upstream's own amount is used up" });
+    const day = new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000 + 3 * 86_400_000);
+    await plan({ status: 400, body: `{"error":{"message":"You have reached your specified API usage limits. You will regain access on ${day.toISOString().slice(0, 10)} at 00:00 UTC."}}` });
+    expect(Math.abs(errorOf(await s.ask(t)).resets_in_seconds! - (day.getTime() - Date.now()) / 1000)).toBeLessThan(3);
+    expect((await s.allowance(t)).usedPercent).toBe(0);
   });
 });

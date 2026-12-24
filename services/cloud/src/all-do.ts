@@ -1,17 +1,17 @@
 // What everybody together used: the day's and the month's amounts, how many people came, and how the last answers were counted. No account is named here.
 //
 // A request begins only where its worst case as reckoned here still fits under the month's ceiling, so requests at the same moment never pass it together. The
-// reckoning is by size (a token for three bytes, 1,600 for a picture), so a request can turn out dearer than what was set aside for it and the last ones of a
-// month go a little over; the limit that no bill passes is the one at the upstream (README.md, step 7). The day's ceiling follows from what is left of the month (`dayCeiling`), so one busy day doesn't eat it.
+// reckoning is by size (a token for three bytes, a picture at the most one can take), so a request can turn out dearer than what was set aside for it and the last ones of a
+// month go a little over; the limit that no bill passes is the one at the upstream (README.md, step 1). The day's ceiling follows from what is left of the month (`dayCeiling`), so one busy day doesn't eat it.
 import { DurableObject } from "cloudflare:workers";
 
 import { keepDays, type Env } from "./env";
-import { dayCeiling, dayOf, daysLeft, monthOf, nextDay, nextMonth, shareOf, type Usage } from "./money";
+import { dayCeiling, dayOf, daysLeft, lengthOf, monthOf, nextDay, nextMonth, shareOf, type Usage } from "./money";
 
-export interface AllLimits { month: number; daySpread: number; shareSpread: number; most: number; least: number; lostMs: number }
+export interface AllLimits { month: number; /** The day of the calendar's month it begins on. */ monthStartsOn: number; daySpread: number; shareSpread: number; most: number; least: number; lostMs: number }
 export interface Share { /** What one person may use today. */ share: number; /** Less than the whole allowance, because many are here. */ reduced: boolean }
 export type Taken = ({ ok: true } & Share) | { ok: false; why: "month" | "day"; until: number } | { ok: false; why: "busy" };
-/** One answer as it was counted: `measured` false where the upstream sent no usage. */
+/** One answer as it was counted: `measured` false where the upstream didn't say all of its usage. */
 export interface Counted { usage: Usage; measured: boolean; whole: boolean }
 
 export interface Overview {
@@ -19,9 +19,11 @@ export interface Overview {
   month: { spent: number; ceiling: number };
   held: number;
   share: Share;
-  last: { at: number; input: number; cached: number | null; output: number; measured: boolean; whole: boolean }[];
-  trouble?: { at: number; status: number };
+  last: { at: number; input: number; cached: number; written: number; output: number; measured: boolean; whole: boolean }[];
+  trouble?: Trouble;
 }
+/** What the upstream refused last. `why`: "amount" where its own amount for this service is used up. */
+export interface Trouble { at: number; status: number; why?: "amount" }
 
 const DAY = 86_400_000;
 const LAST = 50;
@@ -38,7 +40,7 @@ export class AllUseDO extends DurableObject<Env> {
     this.sql.exec(`
       CREATE TABLE days (day TEXT PRIMARY KEY, spent INTEGER NOT NULL, people INTEGER NOT NULL, requests INTEGER NOT NULL) WITHOUT ROWID;
       CREATE TABLE holds (id TEXT PRIMARY KEY, day TEXT NOT NULL, amount INTEGER NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID;
-      CREATE TABLE last (n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, input INTEGER NOT NULL, cached INTEGER, output INTEGER NOT NULL, measured INTEGER NOT NULL, whole INTEGER NOT NULL);
+      CREATE TABLE last (n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, input INTEGER NOT NULL, cached INTEGER NOT NULL, written INTEGER NOT NULL, output INTEGER NOT NULL, measured INTEGER NOT NULL, whole INTEGER NOT NULL);
       INSERT INTO meta (k, v) VALUES ('schema', '1');
     `);
   }
@@ -55,9 +57,9 @@ export class AllUseDO extends DurableObject<Env> {
       this.add(h.day, h.amount, false);
     }
     const day = dayOf(now), today = this.day(day);
-    const month = this.sql.exec<{ sum: number | null }>("SELECT SUM(spent) AS sum FROM days WHERE substr(day, 1, 7) = ?", monthOf(now)).one().sum ?? 0;
+    const month = this.sql.exec<{ sum: number | null }>("SELECT SUM(spent) AS sum FROM days WHERE day >= ?", monthOf(now, l.monthStartsOn)).one().sum ?? 0;
     const held = this.sql.exec<{ sum: number | null }>("SELECT SUM(amount) AS sum FROM holds").one().sum ?? 0;
-    const ceiling = dayCeiling(l.month - (month - today.spent), daysLeft(now), l.daySpread);
+    const ceiling = dayCeiling(l.month - (month - today.spent), daysLeft(now, l.monthStartsOn), l.daySpread);
     // Yesterday's people too: the first of a day don't take what those who come later will want.
     const people = Math.max(today.people, this.day(dayOf(now - DAY)).people);
     const share = shareOf({ ceiling, people, spread: l.shareSpread, most: l.most, least: l.least });
@@ -66,7 +68,7 @@ export class AllUseDO extends DurableObject<Env> {
 
   async take(id: string, amount: number, l: AllLimits, now: number): Promise<Taken> {
     const n = this.now(l, now);
-    for (const [why, spent, ceiling, until] of [["month", n.month, l.month, nextMonth(now)], ["day", n.today.spent, n.ceiling, nextDay(now)]] as const) {
+    for (const [why, spent, ceiling, until] of [["month", n.month, l.month, nextMonth(now, l.monthStartsOn)], ["day", n.today.spent, n.ceiling, nextDay(now)]] as const) {
       if (spent + amount > ceiling) return { ok: false, why, until };
       // What is set aside for others may turn out less: worth asking again in a moment.
       if (spent + n.held + amount > ceiling) return { ok: false, why: "busy" };
@@ -77,7 +79,7 @@ export class AllUseDO extends DurableObject<Env> {
   }
 
   /** Nothing was used: refused here or at the upstream (`trouble`, its status). */
-  async release(id: string, trouble?: { at: number; status: number }): Promise<void> {
+  async release(id: string, trouble?: Trouble): Promise<void> {
     this.sql.exec("DELETE FROM holds WHERE id = ?", id);
     if (trouble !== undefined) this.sql.exec("INSERT INTO meta (k, v) VALUES ('trouble', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", JSON.stringify(trouble));
   }
@@ -87,7 +89,7 @@ export class AllUseDO extends DurableObject<Env> {
     if (hold === undefined) return;
     this.sql.exec("DELETE FROM holds WHERE id = ?", id);
     this.add(hold.day, amount, person);
-    this.sql.exec("INSERT INTO last (at, input, cached, output, measured, whole) VALUES (?, ?, ?, ?, ?, ?)", now, c.usage.input, c.usage.cached ?? null, c.usage.output, c.measured ? 1 : 0, c.whole ? 1 : 0);
+    this.sql.exec("INSERT INTO last (at, input, cached, written, output, measured, whole) VALUES (?, ?, ?, ?, ?, ?, ?)", now, lengthOf(c.usage), c.usage.cached, c.usage.write + c.usage.writeHour, c.usage.output, c.measured ? 1 : 0, c.whole ? 1 : 0);
     this.sql.exec("DELETE FROM last WHERE n <= (SELECT MAX(n) FROM last) - ?", LAST);
   }
 
@@ -101,8 +103,8 @@ export class AllUseDO extends DurableObject<Env> {
     const trouble = this.sql.exec<{ v: string }>("SELECT v FROM meta WHERE k = 'trouble'").toArray()[0]?.v;
     return {
       day: { ...n.today, ceiling: n.ceiling }, month: { spent: n.month, ceiling: l.month }, held: n.held, share: n.share,
-      last: this.sql.exec<{ at: number; input: number; cached: number | null; output: number; measured: number; whole: number }>("SELECT at, input, cached, output, measured, whole FROM last ORDER BY n DESC").toArray().map((r) => ({ ...r, measured: r.measured === 1, whole: r.whole === 1 })),
-      ...(trouble === undefined ? {} : { trouble: JSON.parse(trouble) as { at: number; status: number } }),
+      last: this.sql.exec<{ at: number; input: number; cached: number; written: number; output: number; measured: number; whole: number }>("SELECT at, input, cached, written, output, measured, whole FROM last ORDER BY n DESC").toArray().map((r) => ({ ...r, measured: r.measured === 1, whole: r.whole === 1 })),
+      ...(trouble === undefined ? {} : { trouble: JSON.parse(trouble) as Trouble }),
     };
   }
 
