@@ -11,7 +11,7 @@ struct MossFolderSection: View {
             FadingDetailRow(label: "MOSS folder", value: holds?.words ?? " ")
                 .accessibilityIdentifier("settings-moss-folder")
             Button("Open in Files") { if let url = MossFolder.inFiles { openURL(url) } }
-                .foregroundStyle(Theme.text)
+                .foregroundStyle(.primary)
                 .accessibilityIdentifier("settings-moss-folder-open")
         } footer: {
             Text("Your bots and agents can read and change the files in this folder while MOSS is open. They see nothing else on this phone.").foregroundStyle(Theme.subtle)

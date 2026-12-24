@@ -557,7 +557,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     return phonesHere({ devices: links.registry.list(), browsers: phoneBrowsers(), up: (d) => up.has(d), computer: (name) => nodeNow()?.registry.get(name) !== undefined });
   };
   // The way to the MOSS folder on a phone (`tree/phone-link.ts`).
-  const phoneFolders = links === undefined ? undefined : new PhoneLink({
+  const phoneFolders = !links ? undefined : new PhoneLink({
     transport: links.transport,
     device: (name) => {
       const at = phones().find((p) => p.name === name);
@@ -566,7 +566,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     computers: () => (nodeNow()?.registry.list() ?? []).filter((c) => c.device !== links.key.id).map((c) => c.device),
     ...(input.phoneFeatures === undefined ? {} : { serves: (device: string) => { const f = input.phoneFeatures!(device); return f === undefined ? undefined : f.includes(PHONE_FILES_FEATURE); } }),
   });
-  if (links !== undefined && phoneFolders !== undefined) {
+  if (links && phoneFolders !== undefined) {
     const off = links.registry.watch((change) => { if (change.type === "revoked") phoneFolders.deviceGone(change.id); });
     closers.push(() => { off(); phoneFolders.close(); });
   }

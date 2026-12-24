@@ -650,7 +650,7 @@ export class TreeTools {
     const device = this.#o.deviceOf(loc.computer);
     if (!device) throw new ContractError("computer_offline", `${loc.computer} can't be reached`, { computer: loc.computer });
     // A level the caller passes only ever tightens it (lane XC).
-    const level = strictestLevel([c.level, ...(ctx.level === undefined ? [] : [ctx.level])])!;
+    const level = strictestLevel([...(c === undefined ? [] : [c.level]), ...(ctx.level === undefined ? [] : [ctx.level])])!;
     const key = runKey(device, ctx.session, ctx.callId);
     this.#outputs.set(key, output);
     let link: Awaited<ReturnType<LinkTransport["connect"]>>;
@@ -896,7 +896,9 @@ export class TreeTools {
     }
     if (tellPlaces) {
       // Where each one is now: into a folder that was there, it keeps its own name.
-      said.push(`${d.move ? "Moved" : "Copied"} (${bytesText(bytes)}):`, ...plan.map((x) => x.to));
+      // (Within one phone a move only renames: no bytes are carried, so none are named.)
+      const renamed = d.move && plan.every((x) => tree.computersFor([x.from, x.to]).length === 1);
+      said.push(renamed ? "Moved:" : `${d.move ? "Moved" : "Copied"} (${bytesText(bytes)}):`, ...plan.map((x) => x.to));
     }
     return { output: said.join("\n"), isError: false, computer, cwd };
   }

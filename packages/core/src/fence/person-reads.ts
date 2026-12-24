@@ -456,7 +456,7 @@ export function personReadDenied(path: string, rules: PersonReadRules | undefine
 }
 
 /** The rule that rules out a file which isn't on this computer (the MOSS folder on the person's phone), by its NAME there alone: a
- *  rule for any folder (`**/.env`, `*.pem`) holds for it. One that names a place of a computer (`~/Private`) names nothing on a
+ *  rule for any folder (every `.env`, `*.pem`) holds for it. One that names a place of a computer (`~/Private`) names nothing on a
  *  phone. `rel`: its path in that folder. No disk is looked at. */
 export function personReadDeniedByName(rel: string, rules: PersonReadRules | undefined, userHome: string): string | undefined {
   if (rules === undefined) return undefined;

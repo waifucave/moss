@@ -67,7 +67,7 @@ describe("the MOSS folder on a phone", () => {
   test("a path outside the folder is refused", async () => {
     const w = await world();
     expect((await w.run("Read", { file_path: "../secret.txt" })).isError).toBe(true);
-    expect((await w.run("Write", { file_path: `home/${PHONE}/../x.txt`, content: "x" })).isError).toBe(true);
+    expect((await w.run("Write", { file_path: "a/../../x.txt", content: "x" })).isError).toBe(true);
     expect(w.folder.asked).toEqual([]);
   });
 
@@ -89,7 +89,7 @@ describe("the MOSS folder on a phone", () => {
   test("moving, copying and deleting within the folder, a picture too", async () => {
     const w = await world();
     w.folder.put("shot.png", new Uint8Array([0x89, 0x50, 0, 1, 2, 0xff]));
-    expect(await w.transfer({ from: "shot.png", to: "pictures/shot.png", move: true })).toMatchObject({ isError: false, output: `Moved (6 B):\nhome/${PHONE}/pictures/shot.png` });
+    expect(await w.transfer({ from: "shot.png", to: "pictures/shot.png", move: true })).toMatchObject({ isError: false, output: `Moved:\nhome/${PHONE}/pictures/shot.png` });
     expect((await w.transfer({ from: "pictures/shot.png", to: "copy.png" })).isError).toBe(false);
     expect([...w.folder.files.keys()].sort()).toEqual(["copy.png", "pictures/shot.png"]);
     expect(await w.transfer({ from: ["copy.png", "pictures"], delete: true })).toMatchObject({ isError: false, output: `Deleted:\nhome/${PHONE}/copy.png\nhome/${PHONE}/pictures` });
@@ -219,6 +219,7 @@ describe("the router", () => {
     expect((shell as { reason: string }).reason).toContain("A phone has no shell");
     expect(r.route("Read", { file_path: "/etc/hosts" })).toMatchObject({ kind: "refused" });
     expect(r.route("Read", { file_path: "~/a.txt" })).toMatchObject({ kind: "refused" });
+    expect(r.route("Write", { file_path: `home/${PHONE}/../x.txt`, content: "" })).toMatchObject({ kind: "refused" });
   });
 
   test("not attached to it, its tree path reaches it", () => {
