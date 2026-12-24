@@ -1,11 +1,14 @@
 // What MOSS's own programs use of the processor after a start with nobody doing anything: the engine (from source, as the acceptance runs start it) with
 // the bundled plugins and MOSS Code's window, on a throwaway home. The first start on that home, then a second one, which is what a person has every day.
 // It prints `[start] <row>=<value>`: seconds of processor by program at 30, 60 and 120 seconds, when they were used, and every program of Apple's
-// developer tools that ran, with what started it. Runner only.
+// developer tools that ran, with what started it. Runner only. The next start is held to (`LIMIT_SECONDS`, and exactly to the rest):
+//   * no plugin is started but those that say they run by themselves, which share MOSS's own process of plugins;
+//   * nothing of Apple's developer tools runs, and no xcodebuild when a session is begun either.
 //
 //   bun scripts/acceptance/start-cost.ts [--no-app]
 //   bun scripts/acceptance/start-cost.ts --engine <Resources/daemon>     the test-marked engine as the release lays it out (stage-packaged-mac.ts), alone:
-//                                                                       what it uses as a person has it, compiled
+//                                                                       compiled, as a person has it, but with no plugin (their Bun runs only with
+//                                                                       the team's signature, which a runner's build hasn't); only printed
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -27,6 +30,11 @@ const staged = process.argv.indexOf("--engine"), ENGINE = staged < 0 ? undefined
 if (ENGINE !== undefined && !/test build/i.test(spawnSync(ENGINE, ["--version"], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: tmpdir(), MOSS_HOME: join(tmpdir(), "none"), MOSS_TEST_KEYCHAIN: join(tmpdir(), "none.keychain-db") } }).stdout)) throw new Error(`${ENGINE} is no test build`);
 const root = mkdtempSync(join(realpathSync(tmpdir()), "sc-")), home = join(root, "home"), user = join(root, "user"), tmp = join(root, "tmp"), keychain = join(root, "k.keychain-db");
 for (const d of [home, user, tmp]) mkdirSync(d, { recursive: true, mode: 0o700 });
+/** Seconds of processor of MOSS's own programs in the first 30 s of a next start, the engine from source. Measured on macos-26 (3 cores): 29 and 33 while every
+ *  plugin was started to be asked for its tools, 16.5 since none is. */
+const LIMIT_SECONDS = 24;
+let failed = 0;
+const check = (name: string, ok: boolean, detail: string): void => { row(name, `${ok} (${detail})`); if (!ok) failed++; };
 const row = (name: string, value: string | number | boolean): void => console.log(`[start] ${name}=${value}`);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const logOf = (name: string): string => { try { return readFileSync(join(root, `${name}.log`), "utf8"); } catch { return ""; } };
@@ -80,6 +88,8 @@ async function watch(roots: Record<string, string>, seconds: number, every: numb
   for (const m of timed().join("\n").matchAll(/\[plugin-host\] (\S+) runs in process (\d+)/g)) { const s = seen.get(m[2]!); if (s !== undefined) s.name = `plugins ${m[1]!}`; }
   return { seen, busy: busyNow() - busy };
 }
+const toolOf = (s: Seen): string => basename(s.words.split(" ")[0]!).replace(/[()]/g, "");
+const isDeveloperTool = (s: Seen): boolean => DEVELOPER_TOOLS.test(toolOf(s));
 const usedBy = (s: Seen, t: number): number => Math.max(0, (s.at.filter((x) => x.t <= t).at(-1)?.seconds ?? s.from) - s.from);
 
 function say(name: string, { seen, busy }: Awaited<ReturnType<typeof watch>>, seconds: number, times: number[]): void {
@@ -93,7 +103,7 @@ function say(name: string, { seen, busy }: Awaited<ReturnType<typeof watch>>, se
     row(`${name}_when ${s.name}`, `from ${s.first.toFixed(1)} s: ${Array.from({ length: Math.ceil(seconds / 5) }, (_, i) => (usedBy(s, (i + 1) * 5) - usedBy(s, i * 5)).toFixed(1).replace(/^0\.0$/, "0")).join(" ")}`);
   }
   // Apple's developer tools: their own words, and who asked, by name.
-  for (const s of seen.values()) if (DEVELOPER_TOOLS.test(basename(s.words.split(" ")[0]!).replace(/[()]/g, ""))) {
+  for (const s of seen.values()) if (isDeveloperTool(s)) {
     const chain: string[] = [];
     for (let at = seen.get(s.parent); at !== undefined && chain.length < 8; at = seen.get(at.parent)) chain.push(at.name);
     row(`${name}_developer_tool`, `at ${s.first.toFixed(1)} s for ${((s.at.at(-1)?.t ?? s.first) - s.first).toFixed(1)} s, ${usedBy(s, seconds)} s used: ${s.words.slice(0, 260)} | asked by ${chain.join(" < ") || "one that had gone"}`);
@@ -116,7 +126,14 @@ async function one(name: string, seconds: number, session: boolean): Promise<voi
     const app = start("app", exe, [DESKTOP, "--moss-headless", `--moss-capture=${join(root, "app.png")}`, "--use-mock-keychain"], { ...env, MOSS_DAEMON_BIN: stub, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: front, MOSS_TEST_APPEARANCE_FILE: appearance });
     roots[String(app.pid)] = "app";
   }
-  say(name, await watching, seconds, [30, 60, 120].filter((x) => x <= seconds));
+  const watched = await watching, of = [...watched.seen.values()];
+  say(name, watched, seconds, [30, 60, 120].filter((x) => x <= seconds));
+  if (name === "next_start" && ENGINE === undefined) {
+    const used = of.reduce((n, s) => n + usedBy(s, 30), 0), plugins = [...new Set(of.filter((s) => s.name.startsWith("plugins ")).map((s) => s.name.slice(8)))], tools = of.filter(isDeveloperTool);
+    check("a_next_start_stays_small", used <= LIMIT_SECONDS, `${used.toFixed(1)} s of processor in 30 s, at most ${LIMIT_SECONDS}`);
+    check("a_next_start_starts_no_plugin_to_ask_it", plugins.every((p) => p === "moss"), `started: ${plugins.join(", ") || "none"}`);
+    check("a_next_start_runs_no_developer_tool", tools.length === 0, `${tools.length} ran`);
+  }
   if (session) {
     const { client } = await hello(join(home, "run", "core.sock"), "app", readFileSync(join(home, "run", "app.token"), "utf8").trim(), "moss-start-cost", MOSS_PROTOCOL_VERSION);
     const auth = (await client.request<{ auth: { index: number; method: string }[] }>("plugin.auth.list", { id: "moss/model-anthropic" })).auth;
@@ -128,7 +145,9 @@ async function one(name: string, seconds: number, session: boolean): Promise<voi
     await sleep(1_000);
     const computer = (await client.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]!.name;
     await client.request("agent.start", { backend: "moss-code", computer, root: `home/${computer}/work/app`, model: "anthropic/claude-opus-5-5", prompt: "Hello" }, 60_000).catch((e: unknown) => row("session_error", e instanceof Error ? e.message : String(e)));
-    say("session_begun", await looking, 40, [20, 40]);
+    const looked = await looking, builds = [...looked.seen.values()].filter((s) => toolOf(s) === "xcodebuild");
+    say("session_begun", looked, 40, [20, 40]);
+    check("a_session_begins_with_no_xcodebuild", builds.length === 0, `${builds.length} ran`);
     client.close();
   }
   for (const proc of [...children].reverse()) { try { process.kill(-proc.pid!, "SIGTERM"); } catch { /* gone */ } }
@@ -157,11 +176,11 @@ async function main(): Promise<void> {
   fake.close();
 }
 
-let failed = false;
-main().catch((e) => { failed = true; row("error", e instanceof Error ? e.message : String(e)); console.log(logOf("engine").split("\n").slice(-30).map((l) => l.slice(0, 300)).join("\n")); }).finally(async () => {
+main().catch((e) => { failed++; row("error", e instanceof Error ? e.message : String(e)); console.log(logOf("engine").split("\n").slice(-30).map((l) => l.slice(0, 300)).join("\n")); }).finally(async () => {
   for (const proc of children) { try { process.kill(-proc.pid!, "SIGKILL"); } catch { /* gone */ } }
   spawnSync("security", ["delete-keychain", keychain], { stdio: "ignore" });
   console.log(`--- the engine's lines on its plugins\n${timed().filter((l) => /plugin-host\]|\[parts\]|listed|plugin MCP|model-plugins\]|start's named steps/.test(l)).slice(0, 160).map((l) => l.slice(0, 260)).join("\n")}`);
   try { rmSync(root, { recursive: true, force: true }); } catch { /* the runner goes with it */ }
-  process.exit(failed ? 1 : 0);
+  row("result", failed === 0 ? "pass" : "fail");
+  process.exit(failed === 0 ? 0 : 1);
 });

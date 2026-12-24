@@ -37,7 +37,7 @@ jobs:
   # What MOSS's own programs use of the processor after a start with nobody doing anything (scripts/acceptance/start-cost.ts).
   start:
     name: after a start · macos-26
-    if: ${{ inputs.only == 'start' }}
+    if: ${{ inputs.only == 'start' || inputs.only == '' }}
     runs-on: macos-26
     timeout-minutes: 25
     env:
