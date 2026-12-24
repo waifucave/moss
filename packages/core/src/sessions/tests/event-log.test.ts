@@ -6,10 +6,11 @@ import { closeSync, constants, ftruncateSync, mkdtempSync, openSync, readdirSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionRecord } from "../../contracts/session-host";
-import { appendLine, FlushError, LOST_EVENT_TYPE, MAX_RECORD_BYTES, SessionLogFile, shrinkRecord, type AppendIo } from "../event-log";
+import { appendLine, FlushError, logFlushForTests, LOST_EVENT_TYPE, MAX_RECORD_BYTES, SessionLogFile, shrinkRecord, type AppendIo } from "../event-log";
 
 const dirs: string[] = [];
 afterEach(() => {
+  logFlushForTests();
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 function logPath(): string {
@@ -29,16 +30,13 @@ function loaded(path: string, warnings: string[] = []): { log: SessionLogFile; s
   return { log, seqs, result };
 }
 
-/** The real calls, except that a write stops half way and then fails (a full disk), or the flush fails. */
-function failing(how: "write" | "flush" | "write-and-cut"): AppendIo {
+/** The real calls, except that a write stops half way and then fails (a full disk). */
+function failing(how: "write" | "write-and-cut"): AppendIo {
   let writes = 0;
   return {
     writeSync: (fd, buffer, offset, length, position) => {
-      if (how !== "flush" && writes++ > 0) throw new Error("ENOSPC: no space left on device");
-      return writeSync(fd, buffer, offset, how === "flush" ? length : Math.ceil(length / 2), position);
-    },
-    syncFile: () => {
-      if (how === "flush") throw new Error("EIO: i/o error");
+      if (writes++ > 0) throw new Error("ENOSPC: no space left on device");
+      return writeSync(fd, buffer, offset, Math.ceil(length / 2), position);
     },
     ftruncateSync: (fd, length) => {
       if (how === "write-and-cut") throw new Error("EIO: can't cut either");
@@ -66,7 +64,7 @@ describe("appending", () => {
     for (const how of ["write", "write-and-cut"] as const) {
       const fd = openSync(path, constants.O_WRONLY);
       try {
-        expect(() => appendLine(fd, Buffer.from(line(1)), good.length, true, failing(how))).toThrow("ENOSPC");
+        expect(() => appendLine(fd, Buffer.from(line(1)), good.length, failing(how))).toThrow("ENOSPC");
       } finally {
         closeSync(fd);
       }
@@ -82,16 +80,54 @@ describe("appending", () => {
     expect(warnings).toEqual([]);
   });
 
-  test("a failed flush makes the log read-only for the rest of the process", () => {
+  /** Each flush waits until the test ends it. */
+  const heldFlushes = () => {
+    const waiting: PromiseWithResolvers<void>[] = [];
+    logFlushForTests(() => { const p = Promise.withResolvers<void>(); waiting.push(p); return p.promise; });
+    return waiting;
+  };
+  const until = async (what: () => boolean) => { for (let n = 0; !what(); n++) { if (n > 2_000) throw new Error("timed out"); await Bun.sleep(1); } };
+
+  test("a record is in the file at once and told of once it is flushed; one flush carries all that was written before it began", async () => {
+    const path = logPath();
+    const log = loaded(path).log, flushes = heldFlushes();
+    let heard = 0;
+    log.flushed = () => { heard++; };
+    log.append(record(0), { durable: true });
+    log.append(record(1), { durable: false });
+    log.append(record(2), { durable: true });
+    expect([log.length, log.told, loaded(path).seqs]).toEqual([3, 0, [0, 1, 2]]);
+    await until(() => flushes.length === 1);
+    // Written after that flush began: the next one's.
+    log.append(record(3), { durable: true });
+    flushes[0]!.resolve();
+    await until(() => heard === 1);
+    expect(log.told).toBe(3);
+    await until(() => flushes.length === 2);
+    log.append(record(4), { durable: false });
+    flushes[1]!.resolve();
+    await until(() => heard === 2);
+    expect(log.told).toBe(5);
+    // Nothing waits for a record that needs no flush.
+    log.append(record(5), { durable: false });
+    expect(log.told).toBe(6);
+  });
+
+  test("a failed flush makes the log read-only for the rest of the process; it holds only what was told of", async () => {
     const path = logPath();
     const log = loaded(path).log;
     log.append(record(0), { durable: true });
-    const fd = openSync(path, constants.O_WRONLY);
-    try {
-      expect(() => appendLine(fd, Buffer.from(line(1)), readFileSync(path).length, true, failing("flush"))).toThrow(FlushError);
-    } finally {
-      closeSync(fd);
-    }
+    await until(() => log.told === 1);
+    logFlushForTests(async () => { throw new Error("EIO: i/o error"); });
+    const heard: unknown[] = [];
+    log.flushed = (err) => heard.push(err);
+    log.append(record(1), { durable: true });
+    log.append(record(2), { durable: false });
+    await until(() => heard.length === 1);
+    expect(heard[0]).toBeInstanceOf(FlushError);
+    expect([log.length, log.told]).toEqual([1, 1]);
+    expect(log.read(0).map((r) => r.seq)).toEqual([0]);
+    expect(() => log.append(record(1), { durable: false })).toThrow("takes no more records");
   });
 
   test("a record over the cap is refused, and the host's cut makes it fit", () => {
