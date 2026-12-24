@@ -115,6 +115,13 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # The image's PowerShell toolkits (Az, Microsoft.Graph and more) off the machine's module folders: with them every Windows PowerShell of
+      # a sandbox setup and of an account's reset spends 25 to 39 s looking for its first cmdlet (the numbers are in the script).
+      - name: The image's PowerShell toolkits off the module folders (this runner only)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
+
       # Windows: the coding agent needs the fence, as acceptance-windows in ci.yml builds it.
       - name: Windows fence for the agent · build srt-win from the pinned source
         if: runner.os == 'Windows'

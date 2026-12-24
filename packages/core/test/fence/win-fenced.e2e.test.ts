@@ -7,7 +7,7 @@
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1 (the windows-fence workflow, after setup; the launcher is the protected
 // copy's, as the daemon finds it, with no override). It writes a throwaway MOSS home in the runner's own profile (`.moss-e2e`) and a few
 // files beside it, and prints only dummy values (`PROBE_SECRET=dummy123`).
-import { afterAll, beforeAll, describe, expect, test as bunTest } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -44,6 +44,7 @@ import { answerOf, askCommand, dummyEntry, personFinds, removeEntry, storeEntry 
 import { encryptedFileStatus } from "../../src/contracts/secret-store";
 import { fileSecretsBackend } from "../../src/secrets/file-backend";
 import { EncryptedFileValues, MossSecretStore, vaultKey } from "../../src/secrets/moss-secret-store";
+import { partRows } from "./win-parts";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
 /** The one-time FACT and PROBE rows (their results are recorded in the lane's notes) run only when asked for: `.github/e2e-facts.txt` in the lane's tree. */
@@ -73,8 +74,9 @@ const call = async (t: CoreToolDef, input: Record<string, unknown>, o: { refusal
   const started = Date.now();
   const r = await t.run(input, o.signal === undefined ? undefined : { signal: o.signal });
   // A background start says "started", never "ok": it answers before its launch is known (the standard-user job's
-  // fail-closed check counts every "-> ok" as a command that ran).
-  const how = r.isError ? "error" : input.run_in_background === true ? "started" : "ok";
+  // fail-closed check counts every "-> ok" as a fenced command that ran). One approved to run as the person has no fence to
+  // fail closed: it runs in any session, and its line says what it is.
+  const how = r.isError ? "error" : input.run_in_background === true ? "started" : input.dangerouslyDisableSandbox === true ? "ok as the person" : "ok";
   console.log(`[e2e] ${t.name} ${JSON.stringify(input.command).slice(0, 120)} -> ${how} in ${Date.now() - started} ms: ${r.text.slice(0, 300).replace(/\s+/g, " ")}`);
   if (o.refusal !== true) expect(r.text).not.toContain("was refused:");
   return r;
@@ -95,27 +97,10 @@ function codingSpawn() {
   };
 }
 
-// The workflow runs this file in two jobs (MOSS_WIN_FENCE_E2E_PART = a or b), each with its own setup, so a slow runner's hour is split between two runners. Every row is in exactly ONE part: the rows
-// up to and including the one named below are part a, the rest part b; with no part set every row runs. Each part prints the rows it ran.
-const PART = process.env.MOSS_WIN_FENCE_E2E_PART;
-const LAST_ROW_OF_PART_A = "a stopped command whose sandbox denies a folder ABOVE the scratch root";
-let nowIn: "a" | "b" = "a";
-const rowsHere: string[] = [];
-const takes = (name: string): boolean => {
-  const mine = nowIn;
-  if (name.startsWith(LAST_ROW_OF_PART_A)) nowIn = "b";
-  const take = PART === undefined || PART === mine;
-  if (take) rowsHere.push(`${mine}: ${name.slice(0, 110)}`);
-  return take;
-};
-type Body = Parameters<typeof bunTest>[1];
-const test = Object.assign(
-  (name: string, fn: Body, timeout?: number) => { if (takes(name)) bunTest(name, fn, timeout); },
-  { skipIf: (cond: boolean) => (name: string, fn: Body, timeout?: number) => { if (takes(name)) bunTest.skipIf(cond)(name, fn, timeout); } },
-);
+// The workflow runs this file in parts, each on a runner of its own with its own setup (win-parts.ts says which rows a part has).
+const test = partRows("win-fenced");
 
 describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
-  beforeAll(() => { console.log(`[e2e] part ${PART ?? "all"}: ${rowsHere.length} rows registered:\n${rowsHere.map((r) => `  ${r}`).join("\n")}`); });
   beforeAll(() => {
     rmSync(moss, { recursive: true, force: true });
     for (const d of [scratch, join(botRoot, "memory"), join(moss, "run"), join(moss, "notes"), join(moss, "outputs", "e2e-code")]) mkdirSync(d, { recursive: true });

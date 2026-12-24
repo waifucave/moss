@@ -7,14 +7,13 @@
 # -Pass: "interactive" (only the pass in the administrator's own session, where every launch must fail closed),
 # "session0" (only the password startup task's pass) or "both". The workflow runs the two as parallel jobs: each pass is
 # 25-30 minutes on the shared runner, and together they outgrew one step's cap as tests were added.
-# -Part (the Session 0 pass only; the interactive pass always runs everything, and fails closed at the first launch):
-# "rows-a" (no-placeholders, new-folders, automatic-level), "rows-b" (win-path, read-rules), "suite" (win-fenced.e2e.test.ts, the long
-# one) or "all". The workflow runs the three as parallel jobs, each with its own runner, setup, 5,760 s task (was 5,400) and removal. They were two
-# ("rows": five files, 3,742 to 3,987 s on a 5,400 s task; "suite": win-fenced, 2,541 s, 5,016 s once a sixth file joined it), and every
-# run waited for the slowest. Three parts of about 1,500, 2,200 and 2,500 s each leave about 2,900 s of margin and the run waits for the
-# longest of them. Each part prints its own total (the "[part]" line).
-param([ValidateSet("both", "interactive", "session0")][string]$Pass = "both", [ValidateSet("all", "rows-a", "rows-b", "suite")][string]$Part = "all")
+# -Part: which part of the rows (packages/core/test/fence/win-parts.ts says which files and rows a part has), or "all". The workflow runs each part
+# of each pass as a job of its own, with its own runner, setup, task and removal, so no run waits for one long one; each part prints its own total
+# (the "[part]" line) and fails when a file of it ran fewer rows than it has (the "[part-rows]" lines).
+param([ValidateSet("both", "interactive", "session0")][string]$Pass = "both", [string]$Part = "all")
 . "$PSScriptRoot/lib.ps1"
+$files = Get-PartFiles "list" $Part
+Write-Output "[part] $Part ($Pass): $(($files | ForEach-Object { "$($_.marker) $($_.rows)" }) -join ', ') row(s)"
 $name = "mossowner"
 $bytes = New-Object byte[] 24; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
 $plain = "Aa1!" + [Convert]::ToBase64String($bytes)
@@ -88,6 +87,9 @@ function Invoke-AsUserHere([string]$Label, [string[]]$Lines, [int]$Seconds = 180
 $probe = "powershell -NoProfile -Command `"'session: ' + (Get-Process -Id `$PID).SessionId + ' admin: ' + ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')`""
 $code = Invoke-AsUser "whoami" @("whoami", $probe) 300
 if ($code -ne 0) { throw "the user's first task failed ($code)" }
+# The user's own profile is made (its first logon, above) with the image's toolchains in it, as the runner's own user has them: the rows about a
+# person's tools need them there. The accounts the sandbox makes from here on get the default profile a person's computer has.
+& (Join-Path $Root "scripts/ci/win-default-profile.ps1")
 # Lane PW (srt-win patch 0006): the home's own listing at each stage; MOSS makes nothing in it to protect a name. The
 # registry hive's files (ntuser*) change names on their own and are left out.
 function Home-Listing {
@@ -152,50 +154,8 @@ $e2eHead = @(
   $(if (Test-Path (Join-Path $Root ".github\e2e-facts.txt")) { "set MOSS_WIN_FENCE_FACTS=1" } else { "rem facts off" }),
   $probe
 )
-$e2eRowsA = @(
-  # Lane PW: no placeholder folders in the home (srt-win patch 0006), first, on the home as setup left it.
-  "`"$bun`" test --timeout 1800000 test/fence/win-no-placeholders.e2e.test.ts",
-  "echo no-placeholders=%ERRORLEVEL%",
-  # Lane PW: a folder made in the home after the engine started is readable to the next command (srt-win patch 0008).
-  "`"$bun`" test --timeout 1800000 test/fence/win-new-folders.e2e.test.ts",
-  "echo new-folders=%ERRORLEVEL%",
-  # Lane PW: a bot's Bash at the fully automatic level, first, on the account as it is (its own marker, never `exit=`).
-  "`"$bun`" test --timeout 1800000 test/fence/win-automatic-level.e2e.test.ts",
-  "echo automatic-level=%ERRORLEVEL%",
-  # Lane PW: the folder of the sessions without a bot (`scratch\_`) is written only by its own session; a bot's commands read there and write nowhere in it (its own marker, never `exit=`).
-  "`"$bun`" test --timeout 1800000 test/fence/win-store-scratch.e2e.test.ts",
-  "echo store-scratch=%ERRORLEVEL%",
-  # Lane PW3: the person's Read deny rules in the shells of bots, their children, a routine and another computer (its own marker, never `exit=`).
-  "`"$bun`" test --timeout 1800000 test/fence/win-bots-read-rules.e2e.test.ts",
-  "echo bots-read-rules=%ERRORLEVEL%",
-  # Lane M16: a bot's command the person allowed, run by MOSS in the background, writes in the bot's folder and is refused outside its reach (its own marker, never `exit=`).
-  "`"$bun`" test --timeout 1800000 test/fence/approved-run-fence.test.ts",
-  "echo approved-run=%ERRORLEVEL%"
-)
-$e2eRowsB = @(
-  # Lane PW: a fenced command's PATH and tools, and the write roots' should-fixes (run-later folders, links, forgets): facts
-  # and proof rows, before the suite (its own marker, never `exit=`).
-  "`"$bun`" test --timeout 1800000 test/fence/win-path.e2e.test.ts",
-  "echo win-path=%ERRORLEVEL%",
-  # Lane PW2: the person's Read deny rules in a coding session's Bash (its own marker, never `exit=`).
-  "`"$bun`" test --timeout 1800000 test/fence/win-read-rules.e2e.test.ts",
-  "echo read-rules=%ERRORLEVEL%",
-  # Lane PW3: a bot's file tools at a path that goes through a junction in its scratch, measured (its own marker, never `exit=`).
-  "`"$bun`" test --timeout 1800000 test/fence/win-tool-junction.e2e.test.ts",
-  "echo tool-junction=%ERRORLEVEL%"
-)
-$e2eSuite = @(
-  "`"$bun`" test --timeout 900000 test/fence/win-fenced.e2e.test.ts",
-  "echo exit=%ERRORLEVEL%",
-  # Lane PW2: a pool account's loopback (its own marker, never `exit=`); in the suite part: the rows part holds the longest files.
-  "`"$bun`" test --timeout 1800000 test/fence/win-loopback.e2e.test.ts",
-  "echo loopback=%ERRORLEVEL%"
-)
-# The interactive pass runs everything (every launch fails closed there); the Session 0 pass runs the part it is given.
-$e2e = @($e2eHead)
-if ($Pass -ne "session0" -or $Part -in @("all", "rows-a")) { $e2e += $e2eRowsA }
-if ($Pass -ne "session0" -or $Part -in @("all", "rows-b")) { $e2e += $e2eRowsB }
-if ($Pass -ne "session0" -or $Part -in @("all", "suite")) { $e2e += $e2eSuite }
+# Each file by its own bun, its exit code under its own marker.
+$e2e = @($e2eHead) + @("set MOSS_WIN_FENCE_PART=$Part") + @($files | ForEach-Object { "`"$bun`" test --timeout $($_.timeoutMs) $($_.path)"; "echo $($_.marker)=%ERRORLEVEL%" })
 
 # What a Session 0 part ran, in one line: its files' times, its rows, and how much of the task's limit it used.
 function Write-PartTotal([string]$Which, [string]$Log, [double]$Wall, [int]$Limit) {
@@ -257,33 +217,24 @@ if ($left.Count -gt 0) { Write-Output "left after forget and remove: $($left -jo
 # srt-win's patch 0002 opens the global BaseNamedObjects there and goes on without its grant.
 # In the user's own session the runner can't host it, and every launch must fail CLOSED: the runner's one interactive
 # session is the administrator's, and srt-win's broker must own the session's BaseNamedObjects (0xC0000022 in another
-# user's), so a standard user's own logon is an owner live check. No command may run there at all (one that ran would
-# print "-> ok"; one refused by the fence it ran under would print the fence's own error, not srt-win's).
+# user's), so a standard user's own logon is an owner live check. No fenced command may run there at all (one that ran would
+# print "-> ok"; one refused by the fence it ran under would print the fence's own error, not srt-win's). A command approved to
+# run as the person has no fence and does run: "-> ok as the person", in one row of suite-c, which this pass never reached before the suite was in parts.
 function Assert-FailedClosed([string]$Text, [string]$Where, [string]$Known) {
-  if ($Text -match "exit=0") { Write-Output "the fenced suite passed as the standard user $Where"; return }
+  if (-not ($files | Where-Object { $Text -notmatch "(?m)^$([regex]::Escape($_.marker))=0" })) { Write-Output "every file of the part passed as the standard user $Where"; return }
   $ran = @([regex]::Matches($Text, "\[e2e\] (Bash|PowerShell) .* -> ok in") | Where-Object { $_ }) + @([regex]::Matches($Text, "\[auto\] [^\r\n]*: ran \(") | Where-Object { $_ })
   if ($ran.Count -gt 0) { throw "as the standard user $Where, $($ran.Count) command(s) ran although the suite failed" }
   if ($Text -notmatch [regex]::Escape($Known)) { throw "the fenced suite failed as the standard user $Where for another reason than the known one ($Known)" }
   Write-Output "::warning::as the standard user ${Where}: every launch refused, none ran ($Known); a live check"
 }
-if ($Pass -ne "session0") { Assert-FailedClosed $here "in the administrator's interactive session" "BaseNamedObjects, READ_CONTROL|WRITE_DAC): NTSTATUS 0xC0000022" }
+if ($Pass -ne "session0") {
+  Assert-FailedClosed $here "in the administrator's interactive session" "BaseNamedObjects, READ_CONTROL|WRITE_DAC): NTSTATUS 0xC0000022"
+  Assert-PartRows "$Part (interactive)" $here $files
+}
 if ($Pass -ne "interactive") {
   if ($text -notmatch "session: 0") { throw "the user's task didn't run in Session 0" }
-  if ($Part -in @("all", "suite") -and $text -notmatch "exit=0") { throw "the fenced suite failed as the standard user in Session 0 (a password startup task)" }
-  if ($Part -in @("all", "suite") -and $text -notmatch "loopback=0") { throw "a bot's loopback rows failed as the standard user in Session 0 (win-loopback.e2e.test.ts)" }
-  if ($Part -in @("all", "rows-a")) {
-    if ($text -notmatch "no-placeholders=0") { throw "the home's no-placeholder rows failed as the standard user in Session 0 (win-no-placeholders.e2e.test.ts)" }
-    if ($text -notmatch "new-folders=0") { throw "the new-folder rows failed as the standard user in Session 0 (win-new-folders.e2e.test.ts)" }
-    if ($text -notmatch "automatic-level=0") { throw "a bot's Bash at the fully automatic level failed as the standard user in Session 0 (win-automatic-level.e2e.test.ts)" }
-    if ($text -notmatch "store-scratch=0") { throw "the folder of the sessions without a bot was written by a bot's command, or its rows failed, as the standard user in Session 0 (win-store-scratch.e2e.test.ts)" }
-    if ($text -notmatch "bots-read-rules=0") { throw "the Read rules in bots' shells failed as the standard user in Session 0 (win-bots-read-rules.e2e.test.ts)" }
-    if ($text -notmatch "approved-run=0") { throw "a command the person allowed didn't write in the bot's folder, or wasn't refused outside its reach, as the standard user in Session 0 (approved-run-fence.test.ts)" }
-  }
-  if ($Part -in @("all", "rows-b")) {
-    if ($text -notmatch "read-rules=0") { throw "the person's Read deny rules failed in a coding session's Bash as the standard user in Session 0 (win-read-rules.e2e.test.ts)" }
-    if ($text -notmatch "tool-junction=0") { throw "the file tools through a junction rows failed as the standard user in Session 0 (win-tool-junction.e2e.test.ts)" }
-    if ($text -notmatch "win-path=0") { throw "the PATH and write-root rows failed as the standard user in Session 0 (win-path.e2e.test.ts)" }
-  }
+  foreach ($f in $files) { if ($text -notmatch "(?m)^$([regex]::Escape($f.marker))=0") { throw "$($f.fails) as the standard user in Session 0 (a password startup task; $($f.path))" } }
+  Assert-PartRows "$Part (Session 0)" $text $files
   Write-Output "the fenced suite passed as the standard user in Session 0 (part: $Part)"
 }
 if ($removeCode -ne 0) { throw "remove for the standard user exited $removeCode" }

@@ -8,7 +8,7 @@
 //
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1, in the standard-user job (scripts/ci/windows-fence/standard-user.ps1).
 // Lines start `[path]`; it writes a throwaway MOSS home in that user's profile (`.moss-path`) and removes it after.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -24,8 +24,11 @@ import { homePathFolders, personPathFolders, readPersonEnv } from "../../src/fen
 import { forgetWindowsRoots, forgetWindowsRootsAtStart, parsePersistentRoots, readRootsRecord, windowsDeps, windowsFirstGrants, windowsGrantsSettled, windowsRootsHere } from "../../src/fence/win-fenced";
 import { USER_STATUS_ARGS } from "../../src/fence/win-sandbox";
 import { currentUserSid } from "../../src/platform/win-pipe";
+import { partRows } from "./win-parts";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
+/** This run's part of the rows (win-parts.ts says which). */
+const test = partRows("win-path");
 const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
 const moss = join(home, ".moss-path");
 const BOT = "pathbot";
