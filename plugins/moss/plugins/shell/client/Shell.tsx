@@ -154,6 +154,8 @@ export function keptRouteOf(r: ShellRoute | null | undefined): ShellRoute | unde
 }
 
 /** The server an address is on: `http://localhost:5173`; undefined for none. */
+/** A page's address as its tab says it before the page has a title. */
+const addressName = (url: string): string => { try { const u = new URL(url); return `${u.host}${u.pathname === "/" ? "" : u.pathname}`; } catch { return url; } };
 const originOf = (url: string): string | undefined => { try { const o = new URL(url).origin; return o === "null" ? undefined : o; } catch { return undefined; } };
 const tabKey = (r: ShellRoute | undefined) => (r ? `${r.route}:${r.params.session ?? ""}` : "");
 
@@ -697,7 +699,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [tabKeyAct]);
 
   // A file the person opened from the changes: the files panel comes forward with it. `n` counts the asks, so the same file opens again.
-  const showAskNow = useRef<() => void>(() => undefined);
+  const showAskNow = useRef<(person?: boolean) => void>(() => undefined);
   const [fileAsk, setFileAsk] = useState<{ session: string; path: string; n: number } | undefined>(undefined);
   /** Opens a session of a project: one another environment keeps is brought here first, or the refusal says why it can't be. */
   const openOfProject = (project: string) => async (id: string) => {
@@ -925,7 +927,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   /** Opens or fronts a panel's tab. */
   const openPanelTab = (id: string, o: T.OpenOptions = {}) => {
     // What the person presses stands in front; what the agent asked for meanwhile, behind it.
-    if (o.person === true) showAskNow.current();
+    if (o.person === true) showAskNow.current(true);
     setModel((m) => T.openTab(m, id, o));
   };
   // What the session's agent asked to have shown beside it (`SessionView.shows`): each ask once. A closed panel stays closed, its button wearing a
@@ -945,8 +947,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     return a.what === "nothing" ? { ...a, view: undefined } : view !== undefined && filled.has(view) ? { ...a, view } : undefined;
   };
   const agentAsk = askOf(session);
-  /** Shows it now. The tab it made, if it made one, is the one it may take back. */
-  const showAsk = () => {
+  /** The ask that came while the panel was closed: opening the panel is to see it. */
+  const askedShut = useRef<number | undefined>(undefined);
+  if (agentAsk !== undefined && !model.shown) askedShut.current = agentAsk.n;
+  /** Shows it now. The tab it made, if it made one, is the one it may take back. `person`: they are bringing a tab of their own to the front. */
+  const showAsk = (person = false) => {
     if (agentAsk === undefined || session === undefined) return;
     const was = shownAsks[session.id]?.tab;
     const { view, path, url, n } = agentAsk;
@@ -959,9 +964,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (view === "browser" && url !== undefined) {
       // The tab that shows this very page comes forward; else a new one opens it, and is the one it may take back.
       const page = Object.keys(pages.info).find((id) => pages.info[id]!.url === url && model.tabs.some((t) => t.page === id));
-      const next = page !== undefined ? T.openTab(model, "browser", { page }) : T.openTab(model, "browser", { fresh: true, address: url });
-      setShownAsks((all) => ({ ...all, [session.id]: { n, ...(next.front !== null && (page === undefined || next.front === was) ? { tab: next.front } : {}) } }));
-      setModel(() => next);
+      // Beside the tab they look at, which stays; in front only where none is, or where they open the panel to see it.
+      const beside = person || (model.shown && model.front !== null && askedShut.current !== n);
+      const next = beside ? T.besideFront(model, { ...(page === undefined ? {} : { page }), address: url }) : ((tabs) => ({ tabs, tab: tabs.front! }))(T.openTab(model, "browser", page !== undefined ? { page } : { fresh: true, address: url }));
+      setShownAsks((all) => ({ ...all, [session.id]: { n, ...(page === undefined || next.tab === was ? { tab: next.tab } : {}) } }));
+      setModel(() => next.tabs);
       return;
     }
     setShownAsks((all) => ({ ...all, [session.id]: { n, ...(view !== undefined && (was === view || !model.tabs.some((t) => t.id === view)) ? { tab: view } : {}) } }));
@@ -979,7 +986,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   useEffect(() => {
     if (agentAsk === undefined || (!model.shown && agentAsk.view !== undefined)) return;
     const busy = () => (document.activeElement?.closest(".cl-panel") ?? null) !== null;
-    if (!busy()) { showAskNow.current(); return; }
+    // (A page comes beside what they work in, and changes nothing there.)
+    if (!busy() || (agentAsk.what === "page" && model.front !== null)) { showAskNow.current(); return; }
     const left = () => setTimeout(() => { if (!busy()) showAskNow.current(); }, 0);
     document.addEventListener("focusout", left);
     return () => document.removeEventListener("focusout", left);
@@ -1029,9 +1037,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const typeIcon = o?.icon ?? <IconGlobe />;
     return {
       typeTitle: o?.title,
-      title: info?.title ?? said ?? nameOf(tab, o?.title ?? tab.kind),
+      title: info?.title ?? said ?? (tab.address !== undefined ? addressName(tab.address) : nameOf(tab, o?.title ?? tab.kind)),
       icon: tab.kind === "browser" ? <SiteIcon icon={info?.icon} fallback={typeIcon} /> : typeIcon,
-      ...(info?.loading ? { mark: <span className="cl-panel-tabs__loading" aria-hidden="true" /> } : {}),
+      ...(info?.loading ? { mark: <span className="cl-panel-tabs__loading" aria-hidden="true" /> } : tab.news === true ? { mark: <span className="cl-panel-tabs__news" role="img" aria-label={S.tabNews} title={S.tabNews} /> } : {}),
     };
   };
   const pressShortcut = (id: PanelViewId) => {

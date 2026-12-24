@@ -937,7 +937,7 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     box.remove();
   });
 
-  test("a page the agent opens: nothing loads behind the closed panel's sign; in a new tab with no focus of its own, the same page again in the tab it has, and taken back", async () => {
+  test("a page the agent opens: nothing loads behind the closed panel's sign; opened, it is there; another one comes beside the tab the person looks at, with a sign, and never takes its place or the focus; taken back", async () => {
     let tell: ((v: SessionView) => void) | undefined;
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" })], SESSIONS, (l) => { tell = l; });
     const mine = SESSIONS.find((x) => x.id === "code-1")!;
@@ -954,11 +954,28 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     await act(() => settle(20));
     await shows(2, "page", "http://localhost:5173/shop");
     expect([tabRow().length, browserHost!.page]).toEqual([1, "p1"]);
-    await shows(3, "page", "https://example.com/");
-    expect([tabRow().length, browserHost!.address]).toEqual([2, "https://example.com/"]);
-    // Taken back: the last one it made goes, the other stays.
-    await shows(4, "nothing");
-    expect([tabRow().length, browserHost!.page]).toEqual([1, "p1"]);
+    const signs = () => [...document.querySelectorAll<HTMLElement>("[data-panel-tab]")].map((t) => t.querySelector(".cl-panel-tabs__news") !== null);
+    // The person writes meanwhile.
+    const box = document.body.appendChild(document.createElement("textarea"));
+    box.focus();
+    await shows(3, "page", "https://example.com/plan");
+    expect([tabRow(), signs(), browserHost!.page, document.activeElement]).toEqual([["Shop", "example.com/plan"], [false, true], "p1", box]);
+    // They work in the panel: still beside what they work in.
+    const inside = document.querySelector(".cl-panel")!.appendChild(document.createElement("input"));
+    inside.focus();
+    await shows(4, "page", "https://example.com/two");
+    expect([tabRow().length, browserHost!.page, document.activeElement]).toEqual([3, "p1", inside]);
+    // Brought to the front, it opens and its sign goes.
+    fireEvent.click([...document.querySelectorAll<HTMLElement>(".cl-panel-tabs [role=tab]")][1]!);
+    await act(() => settle(20));
+    expect([browserHost!.address, signs()[1]]).toEqual(["https://example.com/two", false]);
+    // Taken back, once they have left the panel: the last one it made goes, the others stay.
+    await shows(5, "nothing");
+    expect(tabRow().length).toBe(3);
+    box.focus();
+    await act(() => settle(20));
+    expect(tabRow()).toEqual(["Shop", "example.com/plan"]);
+    box.remove();
   });
 
   test("a terminal the agent opened: in the row behind what is there, the sign on the closed panel, in front when asked for, and gone with it", async () => {

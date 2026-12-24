@@ -1,8 +1,24 @@
 // The side panel's tab model: opening, fronting, closing, reordering and what a kept value may be.
 import { describe, expect, test } from "bun:test";
-import { EMPTY_TABS, adoptPages, clearAsk, closeOptions, closeTab, cycle, dropPages, front, frontTab, fromKinds, keepKinds, kindInFront, kindsOpen, openTab, reorder, sanitize, setFull, setPage, setShown, showOptions, tabToClose, type PanelTabs } from "../client/panel-tabs";
+import { EMPTY_TABS, adoptPages, besideFront, clearAsk, closeOptions, closeTab, cycle, dropPages, front, frontTab, fromKinds, keepKinds, kindInFront, kindsOpen, openTab, reorder, sanitize, setFull, setPage, setShown, showOptions, tabToClose, type PanelTabs } from "../client/panel-tabs";
 
 const ids = (s: PanelTabs) => s.tabs.map((t) => t.id);
+
+describe("a page the agent shows beside the tab in front", () => {
+  test("a new tab right of it, with a sign and the front as it was; the page a tab has already only gets the sign; in front, none", () => {
+    const s = openTab(openTab(EMPTY_TABS, "files"), "diff");
+    const a = besideFront(front(s, "files"), { address: "https://example.com/" });
+    expect([ids(a.tabs), a.tabs.front, a.tabs.tabs[1]]).toEqual([["files", a.tab, "diff"], "files", { id: a.tab, kind: "browser", address: "https://example.com/", news: true }]);
+    const seen = front(a.tabs, a.tab);
+    expect(seen.tabs[1]!.news).toBeUndefined();
+    const paged = front(setPage(seen, a.tab, "p1"), "files");
+    const again = besideFront(paged, { page: "p1", address: "https://example.com/" });
+    expect([again.tab, ids(again.tabs), again.tabs.front, again.tabs.tabs[1]!.news]).toEqual([a.tab, ids(paged), "files", true]);
+    expect(besideFront(front(paged, a.tab), { page: "p1", address: "https://example.com/" }).tabs.tabs[1]!.news).toBeUndefined();
+    // Kept over a reload.
+    expect(sanitize(JSON.parse(JSON.stringify(a.tabs))).tabs[1]!.news).toBe(true);
+  });
+});
 
 describe("opening", () => {
   test("the first tab shows the panel and is in front", () => {

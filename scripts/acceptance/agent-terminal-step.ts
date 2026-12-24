@@ -5,7 +5,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { picture } from "./code-voice-step";
-import { fail, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
 export const AGENT_TERMINAL_STEP = "a terminal a coding session's agent opened: the closed panel keeps shut and wears a sign, the line in the conversation leads to the tab, the person's answer typed there reaches the program and the agent reads the result; outside the sandbox the card shows the exact line and a no runs nothing";
 
@@ -105,14 +105,31 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
     const url = `http://127.0.0.1:${site.port}/`;
     await rpc.request("session.setLevel", { id: session, level: "automatic", confirmed: true });
     const box2 = await press("the composer", ".cl-agent-tab[data-place=main] .cl-composer textarea");
+    const wrote = async () => String(await cdp.evaluate(box2, "document.querySelector('.cl-agent-tab[data-place=main] .cl-composer textarea')?.value ?? ''"));
+    const before = await wrote();
     await say(`ACCEPTANCE-CALL Panel ${JSON.stringify({ do: "show", what: "page", url })}`);
+    // The person goes on writing while the page comes: every letter lands in the box. It comes beside the terminal they look at, with a sign.
+    const signed = async () => (await seen("[...document.querySelectorAll('[data-panel-tab]')].some((t) => t.querySelector('.cl-panel-tabs__news') !== null)")).length > 0;
+    let letters = "";
+    for (let since = 0, i = 0; since < 5; i++) {
+      if (i > 600) fail(`no tab with a sign came; the last answer: ${ctx.requests().at(-1)?.toolResult?.text.slice(0, 300) ?? "none"}`);
+      const c = "abcdefghij"[i % 10]!;
+      await cdp.send("Input.insertText", { text: c }, box2);
+      letters += c;
+      await sleep(100);
+      if (await signed()) since++;
+    }
+    if ((await wrote()).replace(before, "") !== letters) fail(`the box has ${JSON.stringify((await wrote()).slice(-80))} of ${letters.length} letters`);
+    if (!(await screen()).includes("painted it green") || (await seen("document.querySelector('[data-panel-tab] [aria-selected=true]')?.textContent.includes('Colour')")).length === 0) fail("the page took the place of the terminal the person looked at");
+    await picture(ctx, "agent-page-beside");
+    await press("the page's tab", "[data-panel-tab]:has(.cl-panel-tabs__news) [role=tab]");
     const address = async () => (await seen("document.querySelector('.cl-browser__address')?.value ?? ''")).map((x) => x.says).join(" | ");
-    await until("the page's address in the panel", 60_000, async () => ((await address()).includes(url) ? true : undefined), async () => `the address line: ${await address()}; the last answer: ${ctx.requests().at(-1)?.toolResult?.text.slice(0, 300) ?? "none"}`);
+    await until("the page's address in the panel", 60_000, async () => ((await address()).includes(url) ? true : undefined), async () => `the address line: ${await address()}`);
     await until("the page's title on its tab", 60_000, async () => ((await seen("document.querySelector('.cl-panel-tabs')?.innerText.includes('The shop')")).length > 0 ? true : undefined), async () => (await seen("document.querySelector('.cl-panel-tabs')?.innerText ?? ''")).map((x) => x.says).join(" | "));
-    if ((await cdp.evaluate(box2, "document.activeElement?.closest('.cl-composer') !== null")) !== true) fail("the page took the focus from the person's box");
+    if (await signed()) fail("the sign stayed after the page was looked at");
     await idle();
     await picture(ctx, "agent-page");
-    done.push("a page it showed stands in the panel's browser, the focus still in the box");
+    done.push("a page it showed came beside the terminal with a sign while every letter typed landed in the box, and opened in the panel's browser when pressed");
 
     await rpc.request("session.setLevel", { id: session, level: "ask" });
     await say(`ACCEPTANCE-CALL Terminal ${JSON.stringify({ do: "open", title: "Outside", command: OUTSIDE, outside: true })}`);

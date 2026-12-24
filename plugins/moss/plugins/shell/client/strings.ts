@@ -158,6 +158,7 @@ export const S = {
   tasksOn: (n: number) => `${n} running`,
   noPanels: "No plugin adds a panel to this session yet.",
   panelNews: "Show the panel, your agent put something in it",
+  tabNews: "Your agent put this here",
   panelButton: (shown: boolean) => (shown ? "Hide the panel" : "Show the panel"),
   empty: (title: string) => `No plugin shows the ${title.toLowerCase()} here yet`,
   emptyDetail: "Each panel comes from a plugin of its own. Install one that fills this panel, and it opens here.",
