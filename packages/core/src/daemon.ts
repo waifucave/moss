@@ -48,6 +48,7 @@ import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore
 import { OwnBrowser, connectionSaid, extensionName, extensionStage, fileOwnBrowserStore } from "./browser/own-browser";
 import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice } from "./approvals/browser-choice";
 import { AccessLink, callRunsOn, peerSession } from "./approvals/app-access-link";
+import { StartLine } from "./plugin-host/start-line";
 import { ConnectorTasks } from "./runtime-sdk/turn-loop/connector-tasks";
 import { ConnectorSignInCards } from "./approvals/connector-sign-in-card";
 import { ConnectorSignIns } from "./agent/mcp/connector-sign-in";
@@ -2843,6 +2844,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (mossServer === undefined || app === undefined) throw new Error("MOSS isn't open on this environment, so its page can't open.");
     await mossServer.ask(app, "app.show", { what: { kind: "url", url } }, 15_000).catch(() => { throw new Error("Its page couldn't be opened."); });
   };
+  // The line every plugin that starts by itself waits in, one for the engine: the tools' listings, the services, the model adapters.
+  const starts = new StartLine();
   // Work a connector does after its call was answered: held here, for bots and sessions, over a restart too.
   const connectorTasks = new ConnectorTasks({
     file: join(mossHome, "run", "connector-tasks.json"), now: () => Date.now(), host: () => offlineParts?.side()?.host, nameOf: pluginNameOf,
@@ -5278,7 +5281,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     clearPluginTemp(mossHome, (line) => console.error(line));
     point("plugins: the plugin host starting");
     pluginHost = await (opts.pluginHost ?? ((registry) => startPluginHost({
-      home: mossHome, computer: hostComputer, registry, secrets: contractSecrets,
+      home: mossHome, computer: hostComputer, registry, secrets: contractSecrets, starts,
       // The engine's notice as the island's line, answered by the engine itself for the bundled island alone (engine-notices/island.ts).
       coreEntries: [noticeLineEntry({ list: () => engineNotices.list().notices, watch: (l) => engineNotices.watch(l) })],
       // A point entry's `path` fields reach its declarer as the app's asset route (`/_t/<plugin>/<path>`), served to every layer.
@@ -5518,7 +5521,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const startAbort = new AbortController();
       modelPluginsAbort = startAbort;
       modelPluginsStarting = startModelPlugins({
-        signal: startAbort.signal,
+        signal: startAbort.signal, starts,
         registry: host.registry, host: host.host, pluginSecrets: host.pluginSecrets, home: mossHome, secrets, refreshers: credentialRefreshers, oauth: oauthRenewal,
         signingSecrets: contractSecrets,
         stopping: () => partsStopping || pluginHost !== host,
@@ -5657,7 +5660,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       ...(stdioMcp !== undefined ? { stdio: stdioMcp } : {}),
       http: httpMcp,
       signInNeeded: (id, name) => connectorSignIns.waits(id, name),
-      tasks: () => connectorTasks,
+      tasks: () => connectorTasks, starts,
       onIntroduced: ({ pluginId, info }) => void connectorIcons?.introduced(pluginId, info),
       onSignInNeeded: ({ pluginId, server, as }) => { if (as.kind === "session") connectorCards.offer(as.sessionId, pluginId, server); },
       // The plugin host's registry (the one it runs the plugins from; the same as `opened.registry` in production), as
