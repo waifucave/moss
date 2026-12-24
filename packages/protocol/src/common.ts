@@ -97,6 +97,10 @@ export type HostProcess = z.infer<typeof HostProcess>;
 export const BUNDLED_BOT_PLUGIN = "alpha";
 
 /** A session: a bot's main conversation, a side thread, a background agent or a coding session (§9.3). */
+/** One sending of a file the library keeps, whatever became of the original: what a message carries and `get_file` takes. */
+export const KeptFileId = z.string().regex(/^file_[0-9a-f]{32}$/);
+export type KeptFileId = z.infer<typeof KeptFileId>;
+
 export const SessionId = utf16(128, 1).regex(/^[A-Za-z0-9._:-]+$/);
 /** A device: its Ed25519 public key in the text form the link uses (lane H fixes the exact encoding at H-M1). */
 export const DeviceId = z.string().regex(/^[a-z0-9]{16,64}$/);

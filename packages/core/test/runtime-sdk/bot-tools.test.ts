@@ -47,7 +47,9 @@ async function appConn(path: string, token: string) {
 type Block = { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown; is_error?: boolean };
 interface Asked { body: { system?: unknown; tools?: { name: string; defer_loading?: boolean }[]; messages: { role: string; content: string | Block[] }[] }; text: string }
 /** What the stand-in answers next: words, or a call. */
-type Answer = { say: string } | { call: string; input: Record<string, unknown> };
+type Said = { say: string } | { call: string; input: Record<string, unknown> };
+/** Or what follows from what it was asked. */
+type Answer = Said | ((asked: Asked) => Said);
 
 /** Anthropic's address: each request that carries `mark` gets the next of its answers, in order; "ok" when they are used up. */
 function anthropic(): { url: string; asked: Asked[]; answer(mark: string, ...answers: Answer[]): void } {
@@ -61,7 +63,7 @@ function anthropic(): { url: string; asked: Asked[]; answer(mark: string, ...ans
       const body = JSON.parse(text) as Asked["body"] & { model: string };
       asked.push({ body, text });
       const script = [...scripts].filter(([mark]) => text.includes(mark) && body.tools !== undefined).at(-1)?.[1];
-      const a: Answer = script?.shift() ?? { say: "ok" };
+      const next = script?.shift() ?? { say: "ok" }, a = typeof next === "function" ? next({ body, text }) : next;
       const events: [string, object][] = [
         ["message_start", { message: { id: `msg_${++n}`, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 5, output_tokens: 1 } } }],
         ["content_block_start", { index: 0, content_block: "call" in a ? { type: "tool_use", id: `toolu_${n}`, name: a.call, input: {} } : { type: "text", text: "" } }],
@@ -177,7 +179,29 @@ test("a coding session keeps its task list and send_file", async () => {
   expect(started).toBeDefined();
   await w.until("the agent's turn", () => w.api.asked.some((a) => a.text.includes("said-to-the-agent") && a.body.tools !== undefined));
   const first = w.api.asked.find((a) => a.text.includes("said-to-the-agent") && a.body.tools !== undefined)!;
-  for (const name of ["TaskCreate", "TaskUpdate", "TaskList", "send_file"]) expect(loaded(first)).toContain(name);
+  for (const name of ["TaskCreate", "TaskUpdate", "TaskList", "send_file", "get_file"]) expect(loaded(first)).toContain(name);
+});
+
+test("a bot sends a coding session a file: the message names its id, get_file brings it into that session's own folder, and its Read reads it, the original gone", async () => {
+  const w = await engine();
+  const report = join(w.work, "report.txt"), last = (a: Asked): string => JSON.stringify(a.body.messages.at(-1)!.content);
+  writeFileSync(report, "forty tomato plants");
+  const started = await app!.request("agent.start", { backend: "moss-code", computer: "Studio", root: "home/Studio/work", prompt: "said-to-the-agent", clientMessageId: crypto.randomUUID() });
+  await w.until("the agent's first turn", () => w.api.asked.some((a) => a.text.includes("said-to-the-agent") && a.body.tools !== undefined));
+  let id = "", path = "";
+  w.api.answer("please-read-it",
+    (a) => { id = /file_[0-9a-f]{32}/.exec(last(a))?.[0] ?? "no id"; rmSync(report); return { call: "get_file", input: { id } }; },
+    (a) => { path = /"(?:text|content)":"([^"]+?) \(report\.txt/.exec(last(a))?.[1] ?? "no path"; return { call: "Read", input: { file_path: path } }; },
+    { say: "read" });
+  await w.turn(w.bot, "send-it-on", { call: "SendMessage", input: { to: started.session, message: `please-read-it${files(report)}` } });
+  const agents = () => w.api.asked.filter((a) => a.text.includes("said-to-the-agent") && a.body.tools !== undefined);
+  await w.until("the agent reading it", () => agents().some((a) => a.text.includes("forty tomato plants")))
+    .catch((err: Error) => { throw new Error(`${err.message}; the bot was told ${JSON.stringify(w.results("send-it-on"))}; the agent was asked ${agents().map((a) => last(a).slice(-600)).join("\n---\n")}`); });
+  expect(agents().find((a) => a.text.includes("please-read-it"))!.text).toContain(`${report} (${id})`);
+  expect(path).toContain(started.session);
+  // The bot can bring back what it sent, into its own folder. Nobody is asked.
+  await w.turn(w.bot, `bring-back ${id}`, { call: "Glossary", input: { load: "get_file" } }, { call: "get_file", input: { id } }, (a) => ({ call: "Read", input: { file_path: /"(?:text|content)":"([^"]+?) \(report\.txt/.exec(last(a))?.[1] ?? "no path" } }));
+  expect(w.results("bring-back").at(-1)).toContain("forty tomato plants");
 });
 
 test.skipIf(process.platform === "win32")("a coding session finds Terminal and reads what the person ran in the tab beside it", async () => {

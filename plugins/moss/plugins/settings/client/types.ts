@@ -70,6 +70,10 @@ export interface SettingsDevice {
   /** This device. */
   here?: boolean;
   main?: boolean;
+  /** So many sent files lie only there and are still being copied to the main environment, `to`; `damaged`: so many can't be opened any more. */
+  copying?: { files: number; to: string; noRoom?: true; damaged?: number };
+  /** Of the main one: how many sent files lie there and nowhere else; `off`: it can't be asked now. */
+  only?: number | "off";
   /** Only this environment had removed it, before the person's devices were one group: the others have it. */
   removedHere?: boolean;
   /** Reached over its link now. */

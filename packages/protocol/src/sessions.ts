@@ -10,7 +10,7 @@ import { z } from "zod";
 import { LIBRARY_METHODS } from "./library";
 import { utf16 } from "./strings";
 import {
-  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeletionResult, DeviceId, Empty, Level, Ok, SessionId, SessionKind, Text,
+  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeletionResult, DeviceId, Empty, KeptFileId, Level, Ok, SessionId, SessionKind, Text,
   Timestamp, TreePath,
 } from "./common";
 import { canonicalJson } from "./approvals";
@@ -359,8 +359,9 @@ export type SessionView = z.infer<typeof SessionView>;
 export const UserMessageInput = z.object({
   text: utf16(1_000_000),
   /** Images the client staged, by the path the daemon gave it. */
-  images: z.array(z.object({ n: z.number().int().positive(), path: utf16(4096, 1) })).max(32).optional(),
-  files: z.array(z.object({ n: z.number().int().positive(), path: TreePath })).max(64).optional(),
+  images: z.array(z.object({ n: z.number().int().positive(), path: utf16(4096, 1), file: KeptFileId.optional() })).max(32).optional(),
+  /** `file`: the library's copy, which the engine that takes the message adds; what a client says there doesn't count. */
+  files: z.array(z.object({ n: z.number().int().positive(), path: TreePath, file: KeptFileId.optional() })).max(64).optional(),
   /** To a coding session: it waits for the running turn's end, even where the agent would take it now (`session.offers`' `joins`). */
   wait: z.literal(true).optional(),
   /** The client's id for this message, so a resend is not a second message. */
@@ -1398,8 +1399,11 @@ export const SESSIONS_METHODS = {
       /** For `stat`: whether the file is still there, and how big it is now. */
       exists: z.boolean().optional(),
       size: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
-      /** Of a coding session's file: why it couldn't be opened or looked at, a sentence for the person (the environment that has it is off). */
+      /** Why it couldn't be opened or looked at, a sentence for the person (the environment that has it is off). */
       why: utf16(500, 1).optional(),
+      /** The environment it is on, when that isn't this one: opening it gets it from there. With `state` `away` that one can't be reached
+       *  now; `deleted`: the person deleted it from the library. */
+      on: ComputerName.optional(), state: z.enum(["away", "deleted"]).optional(),
     }),
     doc: "The person's own app opens (or shows in its folder) a file a reply listed (`files` on its `assistant_message`, or a `reply_files` event), on this computer, or asks whether it is still there (`stat`). Only a file such an entry lists, checked against the person's read rules and the engine's guarded files again; a file on another computer is refused in plain words. In a coding session the file may lie on another of the person's environments (it moved from there, or runs there): then that one is asked, judges it by its own read rules, and only a press to open brings a read-only copy here.",
   }),

@@ -68,6 +68,10 @@ export interface BotItem extends ItemBase {
   files?: ReplyFileView[];
 }
 
+/** What the host says of such a file. `on`: the other environment it lies on; `state`: that one is off, or the person deleted the file from the
+ *  library. */
+export interface ReplyFileSaid { exists?: boolean; size?: number; on?: string; state?: "away" | "deleted" }
+
 /** One file a reply showed the person (`send_file`, or a reply's Markdown picture): the engine checked it as
  *  that session, and made a small preview for a picture drawn inline. `path` is where a host that knows file
  *  opens takes it (a folder-tree path); a host with `onReplyFile` names the entry by `seq` and `n` instead. */
@@ -445,7 +449,7 @@ export interface ConversationActions {
   /** A file a reply listed, by the `seq` of its event and the entry's `n`: open it, show it in its folder, or ask
    *  whether it is still there (`stat` answers `exists`). The engine checks the entry again; a host without this
    *  falls back to `onOpenFile(path)`. Resolves false-ish (undefined) when the file is gone or cannot be opened. */
-  onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void> | { exists?: boolean; size?: number } | void;
+  onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<ReplyFileSaid | void> | ReplyFileSaid | void;
   onOpenDiff?: (diffId: string) => void;
   /** Open the session's changes at these files, or at one of them. */
   /** Pins an answer, or takes the pin off; refused with a sentence. */

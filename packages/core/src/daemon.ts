@@ -57,6 +57,7 @@ import { ConnectThrough } from "./agent/mcp/connect-through";
 import { ConnectorIcons } from "./plugin-host/connector-icons";
 import { plainNote } from "./plugin-host/card-yes";
 import type { McpOAuthDoors } from "./agent/mcp/oauth-doors";
+import { GET_FILE_TOOL } from "./sessions/get-file-tool";
 import { REQUEST_ACCESS_TOOL, requestAccessTool, type RequestAccessDeps } from "./approvals/request-access";
 import { stoppedWrites } from "./approvals/stopped-writes";
 import { SandboxGrants } from "./approvals/sandbox-grants";
@@ -176,6 +177,7 @@ import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
 import { builtCopy } from "./approvals/bundled-tools";
 import { sendMessageTarget } from "./bots/tools";
 import type { BotSessionContext } from "./bots/service";
+import type { KeptFiles } from "./sessions/kept-files";
 import { answerKeyMethods, brokerCardOpener } from "./devices/rpc";
 import { proposalMethods, SessionProposals } from "./sessions/proposals";
 import { mayStartSessions } from "./contracts/device-registry";
@@ -614,7 +616,7 @@ export interface RunningDaemon {
   /** The daemon integration: this device's links, computer node and bot side (daemon-parts.ts), started in the
    *  background after the socket is bound. `ready` settles once they are up (local-only with no sidecar), or failed
    *  (logged); each getter is undefined before then and without one. */
-  mossParts: { ready: Promise<void>; links(): DeviceLinks | undefined; node(): ComputerNode | undefined; bots(): BotSide | undefined; agents(): DaemonAgents | undefined; broker(): MossApprovalBroker | undefined;
+  mossParts: { ready: Promise<void>; links(): DeviceLinks | undefined; node(): ComputerNode | undefined; keptFiles(): KeptFiles | undefined; bots(): BotSide | undefined; agents(): DaemonAgents | undefined; broker(): MossApprovalBroker | undefined;
     /** MOSS's own tools as the approval check of a bot's calls knows them (`hostTools`). */ ownTools(ctx: BotSessionContext): string[] };
   /** M-M2: the update's idle gate. Lanes register their own busy work here (`updateGate.register`), and a step to
    *  run just before an update's restart (`beforeRestart`: lane H's lease renew). */
@@ -4737,7 +4739,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   }), laneMethodHandlers(agentCalls));
   const mossTokens = new MossTokens({ ...(pairSide ? { appToken: pairSide.appToken } : {}), verifyCli: (t) => authority.verify("harness", t) });
   const movesThere = movedThere(moving);
-  const oneDoor = new OneDoor({ done: { ...startedThere({ startOptions, there: () => daemonParts?.there }), ...movesThere.done }, where: movesThere.where, listed: (id) => daemonParts?.bots?.host.get(id) !== undefined, along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }) }, there: () => daemonParts?.there, environment: (word) => (word === ownDevices?.self().id ? undefined : ownDevices?.get(word)?.computer), routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
+  const oneDoor = new OneDoor({ done: { ...startedThere({ startOptions, there: () => daemonParts?.there }), ...movesThere.done }, where: movesThere.where, listed: (id) => daemonParts?.bots?.host.get(id) !== undefined, along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }) }, there: () => daemonParts?.there, library: () => daemonParts?.keptFiles?.keeper(), environment: (word) => (word === ownDevices?.self().id ? undefined : ownDevices?.get(word)?.computer), routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
     routines: { read: () => readJsonFile(join(mossHome, "devices", "routines-there.json")), write: (lists) => writeJsonFile(join(mossHome, "devices", "routines-there.json"), lists) }, log: (line) => console.error(line), phoneMay: (device) => mayStartSessions(ownDevices?.get(device)) });
   mossServer = createMossServer({
     handlers: mossLaneHandlers, door: (method, params, caller, here) => oneDoor.through(method, params, caller, here),
@@ -6296,7 +6298,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         // The core's Agent and TaskStop too, once lane K's agents are up (`botCoreTools`): never taken for the runtime's own;
         // and lane C's RequestAccess.
-        const ownTools = (ctx: BotSessionContext): string[] => [...setupTools(ctx, () => "bot").map(t => t.name), ...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, ...COMPUTER_TOOL_NAMES, ...(suggestions === undefined ? [] : [SUGGEST_NAME]), RESOURCES_NAME, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])];
+        const ownTools = (ctx: BotSessionContext): string[] => [...setupTools(ctx, () => "bot").map(t => t.name), ...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, GET_FILE_TOOL, ...COMPUTER_TOOL_NAMES, ...(suggestions === undefined ? [] : [SUGGEST_NAME]), RESOURCES_NAME, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])];
         ownToolsOf = ownTools;
         const checkOpts: Parameters<typeof botApprovalCheck>[1] = {
           // The card of a command outside the sandbox says the person's read rules won't hold for it, when they have some.
@@ -6634,9 +6636,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         deviceLine: (ctx, input) => deviceLineTold?.lineFor(ctx.sessionId, input),
         // `send_file` (sessions/send-file-tool.ts): the same checks the reply scan uses, per bot session.
         replyFiles: (ctx) => node === undefined ? undefined : replyFilesDepsFor(
-          { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads },
+          { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads, kept: () => daemonParts?.keptFiles },
           ctx.caller, ctx.botId,
         ),
+        getFile: (ctx, elsewhere) => daemonParts?.getFile?.({ sessionId: ctx.sessionId, bot: ctx.botId })(elsewhere),
         recordReplyFiles: (id, files, caption) => side()?.host.recordReplyFiles(id, files, caption) ?? false,
         observe: {
           turn: (ctx, origin) => { seenUrls.turnStarted(ctx.sessionId, origin); agentStarts.turnStarted(ctx.sessionId, origin, ctx.kind === "side-thread"); },
@@ -7510,7 +7513,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     sessions: store,
     buildSessionCapabilities,
     moss: mossDrivers,
-    mossParts: { ready: partsReady, links: () => daemonLinks?.links ?? undefined, node: () => daemonParts?.node, bots: () => daemonParts?.bots, agents: () => daemonParts?.agents, broker: () => daemonParts?.broker, ownTools: (ctx) => ownToolsOf?.(ctx) ?? [] },
+    mossParts: { ready: partsReady, links: () => daemonLinks?.links ?? undefined, node: () => daemonParts?.node, keptFiles: () => daemonParts?.keptFiles, bots: () => daemonParts?.bots, agents: () => daemonParts?.agents, broker: () => daemonParts?.broker, ownTools: (ctx) => ownToolsOf?.(ctx) ?? [] },
     updateGate,
     releaseRestart,
     afterStop: async () => {

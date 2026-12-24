@@ -4,6 +4,7 @@
 // * **It lives here**, or the call is about this device: its handler runs.
 // * **It lives on another of the person's environments**: the call goes there as it is, and that environment's own handler runs it, with that
 //   environment's checks (`actHere`, sessions/kept-there.ts). The handler here never runs, and doesn't know.
+// * **It is of the library's kept files**: they lie on the main environment, so the call goes there.
 // * **It is a list**: every environment that can be asked now is asked for its own, and the answers are one list (`JOINED`). The others are named in
 //   it (`away`), so what is missing is said, never left out in silence.
 //
@@ -33,6 +34,8 @@ export interface OneDoorOptions {
   phoneMay?: PhoneMay;
   /** Whether this environment lists a session. */
   listed?(id: string): boolean;
+  /** The other environment that is the main one, where the library's files lie; undefined when it is this one. */
+  library?(): string | undefined;
   /** Whether a bot's routine runs here (routines/engine.ts). */
   routineHere?(id: string): boolean;
   /** The environment a word names: its name, or its device's id. */
@@ -130,8 +133,8 @@ export class OneDoor {
     // (`first`: that handler comes to the door itself, `KeptThere.act`.)
     if (caller.kind !== "user" || lives === undefined || lives.first !== undefined || there === undefined) return here();
     if (lives.all === true) return this.#all(there, method, params, caller, here);
-    const id = (params as Record<string, unknown> | undefined)?.[lives.key];
-    let keeper = typeof id !== "string" ? undefined : lives.of === "environment" ? there.others().find((c) => c.toLowerCase() === (this.o.environment?.(id) ?? id).toLowerCase())
+    const id = lives.key === undefined ? undefined : (params as Record<string, unknown> | undefined)?.[lives.key];
+    let keeper = lives.of === "library" ? this.o.library?.() : typeof id !== "string" ? undefined : lives.of === "environment" ? there.others().find((c) => c.toLowerCase() === (this.o.environment?.(id) ?? id).toLowerCase())
       : lives.of === "routine" ? await this.#routineAt(there, id) : lives.of === "project" ? await this.#projectAt(there, id) : await this.#sessionAt(there, id);
     if (typeof id === "string" && this.o.where?.[method] !== undefined) keeper = this.o.where[method]!(id, keeper);
     if (keeper === undefined) return here();

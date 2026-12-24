@@ -1363,6 +1363,9 @@ export class DurableSessionHost implements SessionHost {
     // The stamp is held to this computer's clock plus or minus the window before it orders or records anything, so a
     // skewed or hostile one can't jump the queue or backdate the transcript (review N5).
     const full: UserInput = { from: "user", ...structuredClone(input), sentAt: clampSentAt(input.sentAt, this.#clock.now()) };
+    // The library keeps what the person attached; what a client says of it doesn't count.
+    const attach = (full.images ?? full.files) === undefined ? undefined : this.#replyFiles?.(s.meta)?.attach;
+    for (const ref of [...(full.images ?? []), ...(full.files ?? [])]) { delete ref.file; const file = attach?.(ref.path); if (file !== undefined) ref.file = file; }
     if (s.running && s.meta.kind === "bot") {
       const record = this.#record(s, { type: "input", input: full, disposition: "interrupted" });
       rememberClientId(s.clientIds, full.clientMessageId, { seq: record.seq, disposition: "interrupted" });
@@ -4312,6 +4315,9 @@ export class DurableSessionHost implements SessionHost {
       this.#tryRecord(s, { type: "driver", event: { type: "picture_preview", threadId: "main", ...of, name: fileNameOf(path), preview } });
     })().catch(() => undefined);
   }
+
+  /** A session's checks of the files it names (`reply-files.ts`), for a door outside its turn. */
+  fileChecks(id: string): ReplyFilesDeps | undefined { const s = this.#sessions.get(id); return s === undefined ? undefined : this.#replyFiles?.(s.meta); }
 
   /** Records the files one `send_file` call showed, at the call's place in the conversation (`reply_files`), durable
    *  like an input. Behind a held reply it waits its turn, so the log keeps its order. False when the session is

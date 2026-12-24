@@ -6,8 +6,8 @@
 //
 // `by` names the way of its own a call still has, until the door takes it over (docs/moss-spec.md §6.4). The list only gets shorter.
 
-/** What a call may be about. `here`: this device alone. */
-export type LivesWhere = "session" | "project" | "routine" | "bot" | "environment" | "card" | "here";
+/** What a call may be about. `library`: the files the library keeps, on the main environment. `here`: this device alone. */
+export type LivesWhere = "session" | "project" | "routine" | "bot" | "environment" | "card" | "library" | "here";
 
 /** The ways beside the door, each with what it is and why it is still there. */
 export const OTHER_WAYS = {
@@ -80,6 +80,9 @@ const LINES: Lines = [
   [{ of: "session", key: "id", by: "files" }, "session.stageImage session.stageFile session.stagePicture session.putFile session.replyFile session.replyFileOpen"],
   [{ of: "session", key: "id", by: "library" }, "session.outputs session.outputOpen library.preview library.read library.open"],
   [{ of: "session", by: "library" }, "library.list library.place library.own"],
+  // (While the main environment is away, what is known here answers, and says that it is.)
+  [{ of: "library", elseHere: true }, "library.files library.space"],
+  [{ of: "library", writes: true }, "library.remove"],
   // (How a move stands is asked of the environment that moves it, which keeps the session no longer once it is done.)
   [{ of: "session", key: "id", paired: "move a session", left: true }, "session.move session.moveGo session.moveStop"],
   [{ of: "session", key: "id", paired: "move a session", left: true, elseHere: true }, "session.moveStatus session.moveCopy"],
@@ -160,7 +163,7 @@ export const LIVES: ReadonlyMap<string, Lives> = new Map(LINES.flatMap(([lives, 
 export const LIVES_NAMES: readonly string[] = LINES.flatMap(([, names]) => names.split(" "));
 
 /** The calls the one door carries: done where their thing is kept, or asked of every environment, by nothing but their line. */
-export const carried = (method: string): (Lives & ({ key: string; all?: never } | { all: true; key?: never })) | undefined => {
+export const carried = (method: string): (Lives & ({ key: string; all?: never } | { all: true; key?: never } | { of: "library"; key?: never; all?: never })) | undefined => {
   const l = LIVES.get(method);
-  return l === undefined || l.by !== undefined || l.of === "here" || (l.key === undefined && l.all !== true) ? undefined : (l as ReturnType<typeof carried>);
+  return l === undefined || l.by !== undefined || l.of === "here" || (l.key === undefined && l.all !== true && l.of !== "library") ? undefined : (l as ReturnType<typeof carried>);
 };

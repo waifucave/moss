@@ -225,6 +225,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "library.own": { ...read(SESSIONS_READ), chat: NOT_A_SETTING.session },
   "library.place": { ...read(SESSIONS_WORK), needsAll: ["files"], chat: NOT_A_SETTING.session },
   "library.open": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.session },
+  // The space the kept files take, and how many are still being copied: the library page and the devices' settings show it.
+  "library.space": { ...read([SESSIONS_READ, "devices.read"]), chat: NOT_A_SETTING.session },
+  "library.remove": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.session },
   "session.programs": read(SESSIONS_WORK),
   // The session as a file, where the person puts it in main's own save dialog (`session-export.ts`): what a reader of it sees.
   "session.export": { ...press(SESSIONS_READ), chat: NOT_A_SETTING.session },

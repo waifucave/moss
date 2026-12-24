@@ -53,9 +53,9 @@ export type UserInput = {
   device: string;
   sentAt: number;
   clientMessageId: string;
-  images?: { n: number; path: string }[];
+  images?: { n: number; path: string; /** The library's copy (`sessions/kept-files/`). */ file?: string }[];
   /** Other attachments, as folder-tree paths (§8.5). */
-  files?: { n: number; path: string }[];
+  files?: { n: number; path: string; file?: string }[];
   /** The person said it aloud in a talk (`talks/service.ts`): told to the agent beside the message, by the engine (`talks/spoken-line.ts`). */
   spoken?: SpokenWords;
   /** Set when another computer relayed it (`peer.session.send`): the relaying computer's device, and whether the
