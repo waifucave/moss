@@ -4095,8 +4095,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     inUse: () => { const bots = offlineParts?.side()?.bots; return bots === undefined ? [] : bots.list().map((b) => b.model).filter((m): m is string => m !== undefined); },
     modelOf: (id) => offlineParts?.side()?.host.get(id)?.model,
     there: (id) => {
-      const host = daemonParts?.bots?.host, v = host?.get(id);
-      return v?.kind === "coding" && host!.runsElsewhere(id) ? daemonParts?.place?.ask(v.computer, "session.act", { method: SESSIONS_METHODS.modelsList.name, params: { session: id } }) : undefined;
+      const keeper = daemonParts?.there?.acts(id);
+      return keeper === undefined ? undefined : daemonParts!.there!.act(keeper, { method: SESSIONS_METHODS.modelsList.name, params: { session: id } });
     },
     // An agent session's own models (lane MS): what its agent reported, else the agent's list as known; any other
     // session takes the catalog, as before.
@@ -4592,10 +4592,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     moves: () => daemonParts?.moves,
     besides: () => daemonParts?.besides,
     followed: (made, computer) => { const f = daemonParts?.followed; if (f === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment."); return f(made, computer); },
-    keeper: (id) => { const host = daemonParts?.bots?.host, v = host?.get(id); return v?.kind === "coding" && host!.runsElsewhere(id) ? v.computer : undefined; },
+    there: () => daemonParts?.there,
     startThere: () => daemonParts?.startThere,
     finishProject: (id) => { const p = daemonParts?.projects; return p === undefined ? Promise.reject(new ContractError("refused", "MOSS isn't ready for projects yet. Try again in a moment.")) : p.finish(id); },
-    sendThere: (computer, session, m) => { const now = Date.now(); return daemonParts!.bots!.bots.sendUserToSession(computer, session, { ...m, sentAt: now }, { text: m.text, clientMessageId: m.clientMessageId, sentAt: now }); },
     session: (id) => daemonParts?.bots?.host.get(id),
   });
   Object.assign(mossLaneHandlers, laneMethodHandlers(projectMethods(() => daemonParts?.projects)));
