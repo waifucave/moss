@@ -1,0 +1,247 @@
+// A session's browser tab on another of the person's computers, in this computer's panel (`browser/elsewhere.ts`): opened by their press, its live picture here, their
+// first press takes it over there and their input goes to it, given back when they leave; what happens there (another address, a close, the link) is seen here. Two real
+// browser services over an in-memory link, the far one with the real watch, take and give-back doors; no network and no browser.
+import { afterEach, describe, expect, test } from "bun:test";
+import type { LinkView, TabInputEvent, TabView } from "@waifucave/moss-protocol";
+import type { Link, LinkPriority, LinkStream } from "../../src/contracts/link-transport";
+import { BrowserService } from "../../src/browser";
+import { browserTakeHandlers, browserViewerHandlers } from "../../src/browser/methods";
+import { serveBrowserPeers } from "../../src/browser/peers";
+import { RemoteTake } from "../../src/browser/remote-take";
+import { FakeApp } from "./fakes";
+
+const wait = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms));
+async function until(what: string, ok: () => boolean): Promise<void> {
+  for (let i = 0; i < 400; i++) { if (ok()) return; await wait(5); }
+  throw new Error(`never: ${what}`);
+}
+
+/** One end of a stream on the in-memory link. */
+class End implements LinkStream {
+  other!: End;
+  #data = new Set<(b: Uint8Array) => void>();
+  #end = new Set<() => void>();
+  #held: Uint8Array[] = [];
+  over = false;
+  constructor(readonly id: string, readonly label: string, readonly priority: LinkPriority, readonly meta: unknown) {}
+  async write(chunk: Uint8Array): Promise<void> {
+    if (this.over) throw new Error("the stream is closed");
+    const o = this.other;
+    if (o.#data.size === 0) o.#held.push(chunk); else for (const fn of o.#data) fn(chunk);
+  }
+  end(): void { this.abort(); }
+  abort(): void { for (const e of [this, this.other]) { if (e.over) continue; e.over = true; for (const fn of [...e.#end]) fn(); } }
+  onData(fn: (b: Uint8Array) => void): () => void { this.#data.add(fn); for (const c of this.#held.splice(0)) fn(c); return () => this.#data.delete(fn); }
+  onEnd(fn: () => void): () => void { this.#end.add(fn); return () => this.#end.delete(fn); }
+}
+
+/** Two computers' transports on one link. */
+function link() {
+  type Side = { doors: Map<string, (p: unknown, from: string) => unknown>; notes: Map<string, Set<(p: unknown, from: string) => void>>; streams: Map<string, (s: LinkStream, meta: unknown, from: string) => void>; watch: Set<(v: LinkView) => void> };
+  const side = (): Side => ({ doors: new Map(), notes: new Map(), streams: new Map(), watch: new Set() });
+  const sides: Record<string, Side> = { studio: side(), notebook: side() };
+  let up = true, n = 0;
+  const transport = (self: string, peer: string) => {
+    const me = sides[self]!, them = sides[peer]!;
+    const l = {
+      peer, view: () => ({ peer, up }) as LinkView,
+      request: async (method: string, params: unknown) => {
+        if (!up) throw new Error("offline");
+        const door = them.doors.get(method);
+        if (door === undefined) throw new Error(`${peer} serves no \`${method}\``);
+        return structuredClone(await door(structuredClone(params), self));
+      },
+      notify: (method: string, params: unknown) => { for (const fn of them.notes.get(method) ?? []) fn(structuredClone(params), self); },
+      openStream: (label: string, priority: LinkPriority, meta?: unknown) => {
+        const a = new End(`s${++n}`, label, priority, meta), b = new End(a.id, label, priority, meta);
+        a.other = b; b.other = a;
+        queueMicrotask(() => them.streams.get(label)?.(b, meta, self));
+        return a;
+      },
+    };
+    return {
+      connect: async () => { if (!up) throw new Error("offline"); return l as unknown as Link; },
+      handle: (m: string, fn: (p: unknown, from: string) => unknown) => { me.doors.set(m, fn); return () => me.doors.delete(m); },
+      onNotify: (m: string, fn: (p: unknown, from: string) => void) => { const set = me.notes.get(m) ?? new Set(); me.notes.set(m, set.add(fn)); return () => set.delete(fn); },
+      onStream: (label: string, fn: (s: LinkStream, meta: unknown, from: string) => void) => { me.streams.set(label, fn); return () => me.streams.delete(label); },
+      watch: (fn: (v: LinkView) => void) => { me.watch.add(fn); return () => me.watch.delete(fn); },
+      links: () => [{ peer, up }],
+    } as never;
+  };
+  return { transport, set: (on: boolean) => { up = on; for (const [self, peer] of [["studio", "notebook"], ["notebook", "studio"]] as const) for (const fn of sides[self]!.watch) fn({ peer, up: on } as LinkView); }, sides };
+}
+
+/** The far computer's app: it says a tab's new address as the real one does, and which streams it was asked for. */
+class FarApp extends FakeApp {
+  service: BrowserService | undefined;
+  override async command(id: string, command: Parameters<FakeApp["command"]>[1]): Promise<unknown> {
+    const r = await super.command(id, command);
+    if (command.kind === "navigate") this.service!.report([{ kind: "changed", tab: { ...this.service!.tabs({ kind: "user" }).find((t) => t.id === id)!, url: command.url } }]);
+    return r;
+  }
+  streams(): string[] {
+    const on = new Set<string>();
+    for (const { command: c } of this.commands) if (c.kind === "stream") { if (c.on) on.add(c.stream); else on.delete(c.stream); }
+    return [...on];
+  }
+}
+
+const disposers: (() => void)[] = [];
+afterEach(() => { for (const d of disposers.splice(0)) d(); });
+const PERSON = { kind: "user" } as const;
+const SIZE = { width: 460, height: 700 };
+
+/** The person sits at Studio; the session `s_1` runs on Notebook, with its browser there. */
+async function pair() {
+  const wire = link();
+  const app = new FarApp();
+  const told: string[] = [];
+  const input: TabInputEvent[] = [];
+  const there = new BrowserService({ computer: "Notebook", app: () => app } as never);
+  app.service = there;
+  there.serveStreams({ transport: wire.transport("notebook", "studio") } as never);
+  there.onPersonOpened((tab, page) => told.push(`${tab.owner.kind === "session" ? tab.owner.session : ""} ${page.was ?? "new"} -> ${page.url}`));
+  disposers.push(serveBrowserPeers({ service: there, peers: { transport: wire.transport("notebook", "studio"), computer: () => undefined, mayCall: () => true } }));
+  const take = new RemoteTake({ service: there, transport: wire.transport("notebook", "studio"), hostInput: async (_tab, events) => { input.push(...events); return true; } });
+  disposers.push(() => take.dispose());
+  const doors = { ...browserViewerHandlers({ service: there }), ...browserTakeHandlers({ take }) } as Record<string, (p: unknown, ctx: unknown) => Promise<unknown>>;
+  wire.sides.notebook!.doors.set("peer.call", async (raw) => {
+    const p = raw as { method: string; params: unknown };
+    return { result: await doors[p.method]!(p.params, { caller: { kind: "peer", device: "studio", asKind: "user" } }) };
+  });
+  const events: string[] = [];
+  const here = new BrowserService({ computer: "Studio", app: () => new FakeApp(), emit: (e: { type: string; tab?: TabView; id?: string }) => events.push(e.type === "tab_changed" ? `${e.tab!.url} ${e.tab!.place}${e.tab!.heldByUser ? " held" : ""}` : `closed ${e.id}`) } as never);
+  let online = true;
+  const away = here.serveElsewhere({
+    transport: wire.transport("studio", "notebook"),
+    computer: (name) => (name === "Notebook" ? { device: "notebook", online } : undefined),
+    open: (session, page) => there.openForPerson(session, page, "studio"),
+  });
+  disposers.push(() => here.dispose(), () => there.dispose());
+  const open = () => here.open(PERSON, { owner: { kind: "session", session: "s_1" }, url: "http://localhost:5173/", computer: "Notebook", show: { view: "browser", viewport: SIZE } });
+  /** The far app sends a picture on every stream it was asked for. */
+  const picture = (bytes: number[]) => {
+    for (const s of app.streams()) {
+      there.streamData(s, { kind: "config", codec: "jpeg", width: 1280, height: 800, codecString: "jpeg" });
+      there.streamData(s, { kind: "frame", key: true, timestamp: Date.now() * 1000, data: new Uint8Array(bytes) });
+    }
+  };
+  return { wire, there, here, away, app, told, input, events, open, picture, offline: () => { online = false; wire.set(false); }, back: () => { online = true; wire.set(true); } };
+}
+
+describe("a session's page on another environment, in this one's panel", () => {
+  test("the person's press opens it there as the session's own tab; here it is the session's too, shown in the panel, and its agent is told", async () => {
+    const p = await pair();
+    const tab = await p.open();
+    expect(tab).toMatchObject({ computer: "Notebook", url: "http://localhost:5173/", place: "shown", view: "browser", owner: { kind: "session", session: "s_1" }, heldByUser: false });
+    expect(p.there.tabs(PERSON).map((t) => [t.owner, t.url])).toEqual([[{ kind: "session", session: "s_1" }, "http://localhost:5173/"]]);
+    expect(p.told).toEqual(["s_1 new -> http://localhost:5173/"]);
+    expect((await p.here.list(PERSON, { owner: { kind: "session", session: "s_1" } })).map((t) => t.id)).toEqual([tab.id]);
+    // Its agent works in the browser there: nothing of it is a tab an agent here can use, nor one this environment offers to the person's other devices.
+    expect(await p.here.list({ kind: "agent", session: "s_1" }, { owner: { kind: "session", session: "s_1" } })).toEqual([]);
+    expect(p.here.tabs(PERSON)).toEqual([]);
+  });
+
+  test("another address goes to the same tab there, and the agent hears which page it no longer has", async () => {
+    const p = await pair();
+    const tab = await p.open();
+    expect((await p.here.navigate(PERSON, tab.id, "http://localhost:5173/about")).url).toBe("http://localhost:5173/about");
+    expect(p.there.tabs(PERSON)).toHaveLength(1);
+    expect(p.told[1]).toBe("s_1 http://localhost:5173/ -> http://localhost:5173/about");
+  });
+
+  test("its picture comes while the panel shows it, in the page's own size, and stops when nobody looks", async () => {
+    const p = await pair();
+    const tab = await p.open();
+    const seen: string[] = [];
+    const off = p.away.subscribe(tab.id, (f) => seen.push(`${f.width}x${f.height} ${f.format} ${Buffer.from(f.data, "base64").join(",")}`));
+    await until("the far app is asked for pictures", () => p.app.streams().length === 1);
+    p.picture([1, 2, 3]);
+    await until("a picture", () => seen.length > 0);
+    expect(seen[0]).toBe("1280x800 jpeg 1,2,3");
+    off();
+    await until("the far app stops", () => p.app.streams().length === 0);
+  });
+
+  test("a move or a scroll takes nothing over; the first press does, and what is typed goes there; given back, the agent has it again", async () => {
+    const p = await pair();
+    const tab = await p.open();
+    p.away.subscribe(tab.id, () => {});
+    await until("the far app is asked for pictures", () => p.app.streams().length === 1);
+    p.picture([1]);
+    await wait(10);
+    const move: TabInputEvent = { kind: "mouse", type: "move", x: 5, y: 5 }, down: TabInputEvent = { kind: "mouse", type: "down", x: 640, y: 400, button: "left", clicks: 1 };
+    await p.away.input(tab.id, [move, { kind: "wheel", x: 5, y: 5, dx: 0, dy: -10 }]);
+    expect([p.there.tabs(PERSON)[0]!.heldByUser, p.away.view(tab.id)!.heldByUser]).toEqual([false, false]);
+    await p.away.input(tab.id, [move, down]);
+    await p.away.input(tab.id, [{ kind: "ime", text: "héllo" }]);
+    await until("the input is there", () => p.input.length === 2);
+    expect(p.input).toEqual([down, { kind: "ime", text: "héllo" }]);
+    expect([p.there.tabs(PERSON)[0]!.heldByUser, p.away.view(tab.id)!.heldByUser]).toEqual([true, true]);
+    p.here.hold(tab.id, false);
+    await until("given back there", () => p.there.tabs(PERSON)[0]!.heldByUser === false);
+    expect(p.away.view(tab.id)!.heldByUser).toBe(false);
+  });
+
+  test("what that environment said of the tab before the press, arriving after it, ends nothing: the typing goes on in one line, in order", async () => {
+    const p = await pair();
+    const tab = await p.open();
+    p.away.subscribe(tab.id, () => {});
+    await until("the far app is asked for pictures", () => p.app.streams().length === 1);
+    p.picture([1]);
+    await wait(10);
+    const heard = p.wire.sides.studio!.notes, told = heard.get("tab_changed")!, before = p.there.tabs(PERSON)[0]!;
+    const says = (heldByUser: boolean) => { for (const fn of told) fn({ tab: { ...before, heldByUser } }, "notebook"); };
+    // Its notices are slower than its answers here.
+    heard.delete("tab_changed");
+    let lines = 0;
+    const door = p.wire.sides.notebook!.streams.get("browser.input")!;
+    p.wire.sides.notebook!.streams.set("browser.input", (...a) => { lines++; door(...a); });
+    const letter = (key: string): TabInputEvent => ({ kind: "key", type: "char", key });
+    const typed = [p.away.input(tab.id, [{ kind: "mouse", type: "down", x: 1, y: 1, button: "left", clicks: 1 }]), ...[..."typed"].map((k) => p.away.input(tab.id, [letter(k)]))];
+    await Promise.all(typed);
+    says(false);
+    expect(p.away.view(tab.id)!.heldByUser).toBe(true);
+    await Promise.all([..."from"].map((k) => p.away.input(tab.id, [letter(k)])));
+    says(true);
+    await Promise.all([..."here"].map((k) => p.away.input(tab.id, [letter(k)])));
+    await until("all of it is there", () => p.input.length === 14);
+    expect([p.input.map((e) => (e.kind === "key" ? e.key : "")).join(""), lines]).toEqual(["typedfromhere", 1]);
+    // Said after its own word that the person has it, it is over.
+    says(false);
+    expect(p.away.view(tab.id)!.heldByUser).toBe(false);
+  });
+
+  test("leaving the view gives a taken page back; closing the tab here leaves the session's page there", async () => {
+    const p = await pair();
+    const tab = await p.open();
+    p.away.subscribe(tab.id, () => {});
+    await until("the far app is asked for pictures", () => p.app.streams().length === 1);
+    p.picture([1]);
+    await wait(10);
+    await p.away.input(tab.id, [{ kind: "key", type: "down", key: "a" }]);
+    expect(p.there.tabs(PERSON)[0]!.heldByUser).toBe(true);
+    await p.here.hide(PERSON, tab.id);
+    await until("given back there", () => p.there.tabs(PERSON)[0]!.heldByUser === false);
+    await p.here.close(PERSON, tab.id);
+    expect(await p.here.list(PERSON)).toEqual([]);
+    expect(p.there.tabs(PERSON)).toHaveLength(1);
+    expect(p.events.at(-1)).toBe(`closed ${tab.id}`);
+  });
+
+  test("a close there closes it here; an environment that can't be reached says so, and its picture comes again when it is back", async () => {
+    const p = await pair();
+    const tab = await p.open();
+    let pictures = 0;
+    p.away.subscribe(tab.id, () => { pictures++; });
+    await until("the far app is asked for pictures", () => p.app.streams().length === 1);
+    p.offline();
+    await expect(p.open()).rejects.toThrow("Notebook can't be reached now");
+    p.back();
+    await wait(20);
+    p.picture([2]);
+    await until("a picture again", () => pictures > 0);
+    await p.there.close(PERSON, p.there.tabs(PERSON)[0]!.id);
+    await until("closed here", () => !p.away.has(tab.id));
+  });
+});

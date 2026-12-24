@@ -386,7 +386,7 @@ describe("the daemon's MOSS parts at the edges", () => {
     expect((hooksSpy.mock.calls[0]![0] as { host: unknown }).host).toBe(fakeHost);
     hooksSpy.mockRestore();
     await waitFor("the model plugins installed", () => installedModelPlugins() !== undefined);
-    expect(added).toEqual([["net.fetch", "secrets.get"]]);
+    expect(added).toEqual([["net.fetch", "net.socket", "secrets.get"]]);
     await daemon.stop();
     daemon = undefined;
     expect(order).toEqual(["host"]);

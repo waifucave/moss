@@ -25,6 +25,7 @@ import {
   IconOffline,
   IconOutputs,
   IconPause,
+  IconWaits,
   IconPlugins,
   IconPlus,
   IconPlusSmall,
@@ -163,12 +164,13 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
     if (!naming && named.current) dots.current?.focus();
     named.current = naming !== false;
   }, [naming]);
-  // At the row's end stands one mark: what asks for the person, else that it can't be reached, else that it works or is new.
+  // At the row's end stands one mark: what asks for the person, else that it can't be reached, else that it waits for them to stop using an app, else that it works or is new.
   const offline = session.offline === true && attention === undefined;
-  const marked = offline || attention !== undefined || unread || mood === "thinking" || mood === "working";
+  const waitsFor = attention === undefined && !offline ? session.waitsFor : undefined;
+  const marked = offline || waitsFor !== undefined || attention !== undefined || unread || mood === "thinking" || mood === "working";
   const pr = session.prs?.find((x) => x.state === "open" || x.state === "draft") ?? session.prs?.[0];
   return (
-    <li className="cl-sidebar__agent" data-status={session.status} data-own-window={own || undefined} data-depth={session.depth || undefined} data-attention={attention} data-menu={menu || undefined} {...(session.depth ? { style: { "--cl-steps": Math.min(session.depth, MAX_STEPS) } as CSSProperties } : {})}>
+    <li className="cl-sidebar__agent" data-status={session.status} data-own-window={own || undefined} data-depth={session.depth || undefined} data-attention={attention} data-waits={waitsFor !== undefined || undefined} data-menu={menu || undefined} {...(session.depth ? { style: { "--cl-steps": Math.min(session.depth, MAX_STEPS) } as CSSProperties } : {})}>
       {naming && (
         <NameField key={naming} title={naming === "title" ? session.title : session.label ?? ""} {...(naming === "label" ? { label: S.labelName(session.title), max: 40 } : {})} onDone={(words) => {
           setNaming(false);
@@ -209,6 +211,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
         <span className="cl-sidebar__end" data-empty={(!marked && fold === undefined && !session.prs?.length) || undefined}>
           {offline
             ? <span className="cl-sidebar__offline" role="img" aria-label={S.offlineOn(session.computer)} title={S.offlineOn(session.computer)}><IconOffline /></span>
+            : waitsFor !== undefined ? <span className="cl-sidebar__waits" role="img" aria-label={S.waitsForApp(waitsFor)} title={S.waitsForApp(waitsFor)}><IconWaits /></span>
             : <span className="cl-sidebar__state" role="img" aria-label={statusLabel} title={statusLabel} data-mood={mood} data-status={attention} data-unread={unread || undefined} />}
         </span>
       </button>
@@ -401,7 +404,7 @@ export function Sidebar(props: SidebarProps) {
   const action = (key: string, icon: ReactNode, label: string, onClick: (() => void) | undefined) =>
     onClick ? (
       <li key={key}>
-        <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-current={(key === "new" && props.route.kind === "new") || (key === "outputs" && props.route.kind === "app" && props.route.appId === "library") ? "page" : undefined} onClick={onClick}>
+        <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-current={(props.route.kind === key && (key === "new" || key === "plugins")) || (key === "outputs" && props.route.kind === "app" && props.route.appId === "library") ? "page" : undefined} onClick={onClick}>
           {icon}
           <Fade className="cl-sidebar__title">{label}</Fade>
         </button>

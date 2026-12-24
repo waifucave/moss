@@ -1527,7 +1527,7 @@ const FACE_COUNTER_INSTALL = `(() => {
 })()`;
 
 interface CpuSnapshot { total: number; byType: Record<string, number>; byPid: Map<number, { type: string; sec: number }> }
-function snapshotCpu(): CpuSnapshot {
+export function snapshotCpu(): CpuSnapshot {
   const byPid = new Map<number, { type: string; sec: number }>();
   const byType: Record<string, number> = {};
   let total = 0;
@@ -1539,7 +1539,7 @@ function snapshotCpu(): CpuSnapshot {
   }
   return { total, byType, byPid };
 }
-function diffCpu(a: CpuSnapshot, b: CpuSnapshot): { total: number; byType: Record<string, number> } {
+export function diffCpu(a: CpuSnapshot, b: CpuSnapshot): { total: number; byType: Record<string, number> } {
   const byType: Record<string, number> = {};
   let total = 0;
   for (const [pid, after] of b.byPid) {
@@ -1552,7 +1552,7 @@ function diffCpu(a: CpuSnapshot, b: CpuSnapshot): { total: number; byType: Recor
 }
 
 /** Measure actual face paints and process CPU during idle, thinking, hidden and working phases. */
-export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine; file: string; log: (l: string) => void; logLines: string[] }): Promise<void> {
+export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: (seconds: number) => Promise<{ drawn: number; gpuSeconds: number }>; engine: MossEngine; file: string; log: (l: string) => void; logLines: string[] }): Promise<void> {
   const { win, engine } = o;
   const ready = await until(async () => {
     const v = engine.view();
@@ -1603,6 +1603,13 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
   const cpuAfter = snapshotCpu();
   const idle = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   const idleCpu = diffCpu(cpuBefore, cpuAfter);
+
+  // The fixed drawing, twice, before any bot thinks and with MOSS's own window put away: nothing of MOSS draws meanwhile.
+  win.emit("hide");
+  await sleep(400);
+  const reference = [await o.referencePicture(5), await o.referencePicture(5)];
+  win.emit("show");
+  await sleep(1_000);
 
   // Count the list and header faces together, the step standing in the bubble.
   const workMarker = join(dirname(o.file), IDLE_WORK_FILE);
@@ -1661,6 +1668,7 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
     idle: { ...idle, cpuSeconds20s: idleCpu.total, cpuByType20s: idleCpu.byType },
     hidden,
     thinking: { ...thinking, visible: thinkingVisible, cpuByType20s: thinkingCpu.byType },
+    reference: { drawn: reference.reduce((n, r) => n + r.drawn, 0), gpuSeconds: Math.round(reference.reduce((n, r) => n + r.gpuSeconds, 0) * 1000) / 1000, parts: reference },
     working,
     log: o.logLines.slice(-80),
   };

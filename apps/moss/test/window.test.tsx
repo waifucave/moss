@@ -716,6 +716,29 @@ describe("MOSS's window", () => {
     later.unmount();
   });
 
+  test("a failed turn's note takes the thinking bubble's place at once, so its Try again stands where it stays; the next turn has its bubble again", async () => {
+    viewTo = []; messageTo = [];
+    const at = (mood: "thinking" | "stuck" | "idle") => view({ bots: [{ id: "juniper", name: "Juniper", mood, unread: false }] });
+    const r = await draw(at("thinking"), { bot: "juniper", hasMore: false, messages: [{ id: "u1", from: "user", text: "hello", at: Date.now() }] });
+    const say = (m: Record<string, unknown>) => act(async () => { for (const f of messageTo) f("juniper", { from: "note", at: Date.now(), ...m } as never); });
+    const line = () => r.container.querySelector("[data-status-line]");
+    expect(line()).not.toBeNull();
+    // Why it failed: the turn isn't over yet.
+    await say({ id: "e1", text: "The provider refused the request." });
+    expect(line()).not.toBeNull();
+    // The bot's own state comes a moment after the note.
+    await say({ id: "f1", text: "The turn ended with an error.", failed: true });
+    expect(r.container.querySelector("[data-try-again]")).not.toBeNull();
+    expect(line()).toBeNull();
+    await later(THINKING.soon + 60);
+    expect(line()).toBeNull();
+    await act(async () => { for (const f of viewTo) f(at("stuck")); });
+    expect(line()).toBeNull();
+    await act(async () => { for (const f of viewTo) f(at("thinking")); });
+    expect(line()).not.toBeNull();
+    r.unmount();
+  });
+
   test("a refused press says why beside its card, in plain words drawn as text", async () => {
     saidTo = [];
     const r = await draw(view({ cards: [{ id: "card_a1b2c3", bot: "juniper", kind: "tool", place: "conversation" }] }), { bot: "juniper", hasMore: false, messages: [] });

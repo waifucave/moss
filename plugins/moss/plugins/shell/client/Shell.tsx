@@ -446,7 +446,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // The search window, over whatever shows.
   const [searching, setSearching] = useState<{ kind?: FoundKind } | undefined>(() => (props.start?.search === undefined ? undefined : props.start.search === true ? {} : { kind: props.start.search }));
   const closeSearch = useCallback(() => setSearching(undefined), []);
-  // The message a search found, for the conversation to open at; `ask` is new with each press, so the same one is shown again. It goes with the
+  // The message to go to, a search's find or a pinned answer, for the conversation to open at; `ask` is new with each press, so the same one is shown again. It goes with the
   // person's next place: coming back to the session shows its end, as ever.
   const [found, setFound] = useState<{ session: string; seq: number; ask: number } | undefined>(undefined);
   const foundAsk = useRef(0);
@@ -891,7 +891,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
 
   const side: ReactNode = kind && column
-    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate, onOpenAgent: (id: string) => navigate({ route: "agent", params: { session: id } }), ...(filled.has("diff") || filled.has("tasks") ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }) } : {}), ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}) }} /></div>
+    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate, onOpenAgent: (id: string) => navigate({ route: "agent", params: { session: id } }), ...(filled.has("diff") || filled.has("tasks") ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }) } : {}), ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}), onShowMessage: (seq: number) => setFound({ session: tabSession!, seq, ask: ++foundAsk.current }) }} /></div>
     : undefined;
 
   // What a panel holds now, as the session's own row says it.

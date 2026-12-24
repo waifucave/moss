@@ -96,8 +96,23 @@ export interface ColumnProps {
   onOpenPanel?: (key: string) => void;
   /** Opens an address in the panel's browser. */
   onOpenAddress?: (url: string) => void;
+  /** Goes to a message of the conversation, by its event's number. */
+  onShowMessage?: (seq: number) => void;
   /** Where `main` goes: the shell's (a question for B, as for the sidebar). */
   navigate?: (route: { route: string; params: Record<string, string> }) => void;
+}
+
+/** The session's pinned answers, read again when its view says they changed; a side chat has none. */
+function usePins(core: CoreClient | undefined, s: Session | undefined): { seq: number; text: string }[] {
+  const [pins, setPins] = useState<{ of: string; pins: { seq: number; text: string }[] } | undefined>(undefined);
+  const id = s?.sideOf === undefined ? s?.id : undefined, changed = s?.pins;
+  useEffect(() => {
+    if (core === undefined || id === undefined || changed === undefined) return setPins(undefined);
+    let live = true;
+    core.call("session.pins", { id }).then((r) => { if (live) setPins({ of: id, pins: r.pins }); }, () => undefined);
+    return () => { live = false; };
+  }, [core, id, changed]);
+  return pins !== undefined && pins.of === id ? pins.pins : [];
 }
 
 /** A coding session's or an agent's column: `panel` keyed `session`. */
@@ -108,6 +123,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const kind = props.sessionKind ?? "coding";
   const [data, again, moreOutputs, reconnect] = useColumn(api, core, props.session, kind === "coding");
   const beside = useTasks(api, core, props.session, kind === "coding");
+  const pins = usePins(core, kind === "coding" ? data.session : undefined);
   const openLink = useOpenLink();
   const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -157,6 +173,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
       {...(props.onOpenAddress ? { onOpenAddress: props.onOpenAddress } : {})}
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}
       environment={environment}
+      {...(core && pins.length > 0 ? { pins: { items: pins, ...(props.onShowMessage ? { onShow: props.onShowMessage } : {}), onUnpin: (seq: number) => void core.call("session.pin", { id: s.id, seq, on: false }).catch(() => undefined) } } : {})}
       {...(data.connectors ? { connectors: { ...data.connectors, ...(core && kind === "coding" ? { onSwitch: (plugin: string, on: boolean) => void core.call("session.setPlugin", { id: s.id, plugin, on }).catch(() => undefined).then(reconnect) } : {}), ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}) } } : {})}
       {...(data.outputs && data.outputs.items.length > 0 ? {
         outputs: {

@@ -22,6 +22,7 @@ import type { ApprovalRequest } from "../contracts/approval-broker";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import { BrowserError, checkCdpMethod, checkPoint, checkViewport, partitionFor, sameOwner } from "./policy";
 import { RemoteBrowsers, type BrowserPeers } from "./peers";
+import { type ElsewhereOptions, TabsElsewhere } from "./elsewhere";
 import { PhoneBrowsers, type PhoneBrowsersOptions, type PhonePlace } from "./phone";
 import { TabStreams, type TabStreamsOptions } from "./stream";
 import type { StreamChunk, StreamCodec } from "./contract";
@@ -350,6 +351,7 @@ export class BrowserService {
     this.offDevices?.();
     this.streams?.close();
     this.remote?.dispose();
+    this.elsewhere?.dispose();
     this.phones?.dispose();
     this.offPhoneDevices?.();
     this.listeners.clear();
@@ -381,9 +383,12 @@ export class BrowserService {
 
   /** `browser.tabs`: this computer's tabs, or another computer's when `computer` names one. */
   async list(caller: BrowserCaller, filter: { owner?: TabOwner; computer?: string } = {}): Promise<TabView[]> {
-    if (filter.computer === undefined || filter.computer === this.opts.computer) return this.tabs(caller, filter);
+    // The person's own look has the tabs shown here from another environment with it (`elsewhere.ts`).
+    if (filter.computer === undefined) return [...this.tabs(caller, filter), ...(caller.kind === "user" ? this.elsewhere?.views(filter.owner) ?? [] : [])];
+    if (filter.computer === this.opts.computer) return this.tabs(caller, filter);
     const phone = this.phones?.resolve(filter.computer);
     if (phone !== undefined) return this.tabs(caller, { ...filter, computer: phone.name });
+    if (caller.kind === "user" && this.elsewhere !== undefined) return this.elsewhere.views(filter.owner).filter((t) => t.computer === filter.computer);
     return this.peer(filter.computer).list(caller, filter.computer, filter.owner);
   }
 
@@ -401,6 +406,10 @@ export class BrowserService {
     const phone = args.computer !== undefined && args.computer !== this.opts.computer ? this.phones?.resolve(args.computer) : undefined;
     if (args.computer !== undefined && args.computer !== this.opts.computer && phone === undefined) {
       if (args.url !== undefined) this.checkUrl(args.url);
+      if (caller.kind === "user" && args.owner.kind === "session" && args.url !== undefined && this.elsewhere !== undefined) {
+        const tab = await this.elsewhere.open(args.owner.session, args.computer, args.url);
+        return typeof args.show === "object" ? this.show(caller, tab.id, args.show.view, args.show.viewport) : tab;
+      }
       if (typeof args.show === "object") throw new BrowserError("not_yours", `a tab on ${args.computer} is shown only in that environment's app; watch it as a stream`);
       partitionFor(args.owner);
       return this.peer(args.computer).open(caller, args.computer, { owner: args.owner, ...(args.url !== undefined ? { url: args.url } : {}) });
@@ -441,7 +450,43 @@ export class BrowserService {
     return { ...entry.view };
   }
 
+  /** The person opens an address in a coding session's browser here, from this computer or another of theirs (`session.openPage`): in the session's tab they
+   *  name, or a new one. The session hears of it (`onPersonOpened`), and the computer that asked hears of the tab from then on (`follow`). */
+  async openForPerson(session: string, page: { url: string; tab?: string }, device?: string): Promise<TabView> {
+    const owner: TabOwner = { kind: "session", session }, person: BrowserCaller = { kind: "user" };
+    const had = page.tab === undefined ? undefined : this.tabs(person, { owner }).find((t) => t.id === page.tab);
+    if (page.tab !== undefined && had === undefined) throw noTab(page.tab);
+    const tab = page.tab !== undefined ? await this.navigate(person, page.tab, page.url) : await this.open(person, { owner, url: page.url });
+    if (device !== undefined) this.#follow?.(device, tab.id);
+    for (const fn of this.#personOpened) { try { fn(tab, { url: page.url, ...(had !== undefined ? { was: had.url } : {}) }); } catch { /* a listener's own */ } }
+    return tab;
+  }
+
+  #follow: ((device: string, tab: string) => void) | undefined;
+  readonly #personOpened = new Set<(tab: TabView, page: { url: string; was?: string }) => void>();
+  /** Lets a computer that opened a tab here hear its changes (`peers.ts`, which tells the devices that use a tab). */
+  serveFollow(fn: (device: string, tab: string) => void): void { this.#follow = fn; }
+  /** Hears each page the person opened in a session's browser (`openForPerson`); `was`: the page that tab showed before, for one that was there. */
+  onPersonOpened(fn: (tab: TabView, page: { url: string; was?: string }) => void): () => void {
+    this.#personOpened.add(fn);
+    return () => this.#personOpened.delete(fn);
+  }
+
+  private elsewhere: TabsElsewhere | undefined;
+  /** Shows the person the browser tabs of their sessions on other environments here (`elsewhere.ts`). Once. */
+  serveElsewhere(o: ElsewhereOptions): TabsElsewhere {
+    return (this.elsewhere ??= new TabsElsewhere(o, (e) => this.emit(e)));
+  }
+  /** The tabs shown here from other environments, for the windows' views of them (`host/door.ts`); undefined while this one reaches none. */
+  get awayTabs(): TabsElsewhere | undefined { return this.elsewhere; }
+  /** The tab as one of another environment's, for the person's own calls; undefined for any other. */
+  private away(caller: BrowserCaller, id: string): TabsElsewhere | undefined {
+    return caller.kind === "user" && this.elsewhere?.has(id) === true ? this.elsewhere : undefined;
+  }
+
   async close(caller: BrowserCaller, id: string): Promise<void> {
+    const away = this.away(caller, id);
+    if (away !== undefined) return away.close(id);
     if (this.isRemote(id)) return this.remote!.close(caller, id);
     const entry = this.entry(caller, id, { lookOnly: false });
     try {
@@ -461,6 +506,8 @@ export class BrowserService {
 
   async navigate(caller: BrowserCaller, id: string, url: string): Promise<TabView> {
     this.checkUrl(url);
+    const away = this.away(caller, id);
+    if (away !== undefined) return away.navigate(id, url);
     if (this.isRemote(id)) return this.remote!.navigate(caller, id, url);
     this.entry(caller, id, { lookOnly: false });
     await this.command(id, { kind: "navigate", url });
@@ -468,12 +515,20 @@ export class BrowserService {
   }
 
   async show(caller: BrowserCaller, id: string, view: string, viewport: Viewport): Promise<TabView> {
+    const away = this.away(caller, id);
+    if (away !== undefined) {
+      checkViewport(viewport);
+      checkView(view);
+      for (const e of [...this.entries.values()]) if (e.view.place === "shown" && e.view.view === view) await this.hide(caller, e.view.id);
+      return away.show(id, view);
+    }
     if (this.isRemote(id)) throw new BrowserError("not_yours", `a tab on ${this.remote!.computerOf(id)} is shown only in that environment's app; watch it as a stream`);
     const here = this.entry(caller, id, { lookOnly: false });
     if (here.phone !== undefined) throw new BrowserError("not_yours", `a tab on ${here.view.computer} is shown only on the phone`);
     checkViewport(viewport);
     checkView(view);
     await this.command(id, { kind: "place", place: "shown", view, viewport });
+    this.elsewhere?.leave(view);
     // One tab per view: another tab this view showed went back to drawing for its bot (the app reports it too).
     for (const other of this.entries.values()) {
       if (other.view.id !== id && other.view.place === "shown" && other.view.view === view) {
@@ -486,6 +541,8 @@ export class BrowserService {
   }
 
   async hide(caller: BrowserCaller, id: string): Promise<TabView> {
+    const away = this.away(caller, id);
+    if (away !== undefined) return away.hide(id);
     if (this.isRemote(id)) return this.remote!.hide(caller, id);
     const entry = this.entry(caller, id, { lookOnly: false });
     if (entry.phone !== undefined) throw new BrowserError("not_yours", `a tab on ${entry.view.computer} is shown only on the phone`);
@@ -498,6 +555,11 @@ export class BrowserService {
 
   /** `browser.hold`, from the app only: the person took the tab in the view, or gave it back. */
   hold(id: string, held: boolean): TabView {
+    if (this.elsewhere?.has(id) === true) {
+      // Taken there by the person's own press on the picture (`TabsElsewhere.input`); here it is only ever given back.
+      if (!held) void this.elsewhere.giveBack(id);
+      return { ...this.elsewhere.view(id)!, heldByUser: held && this.elsewhere.view(id)!.heldByUser };
+    }
     const entry = this.entries.get(id);
     if (entry === undefined) throw noTab(id);
     if (entry.view.heldByUser === held) return { ...entry.view };

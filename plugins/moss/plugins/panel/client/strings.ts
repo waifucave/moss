@@ -62,6 +62,9 @@ export const S = {
   // Tasks.
   stopTask: (title: string) => `Stop ${title}`,
   stopTasks: "Stop all tasks",
+  pinned: "Pinned",
+  unpin: (text: string) => `Unpin: ${text}`,
+  unpinShort: "Unpin",
   tasks: "Background tasks",
   noTasks: "Nothing runs in the background. Commands and agents that go on while you talk show here.",
   running: (count: number) => `Running ${count}`,
