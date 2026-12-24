@@ -18,6 +18,7 @@
 //   plugin, claude-code/placement.ts); `Glossary` on the bridge serves them to every agent. Command hooks are never
 //   given: an outside agent can't run one under its plugin's fence.
 import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
+import { RESOURCES_DESCRIPTION, RESOURCES_NAME, RESOURCES_SCHEMA, runResources, withResources, type ResourceDoor } from "../runtime-sdk/turn-loop/mcp-resources";
 import { createHash } from "node:crypto";
 import { skillItem } from "@waifucave/moss-plugin-sdk";
 import { readFileSync, realpathSync, statSync } from "node:fs";
@@ -109,6 +110,8 @@ export interface AgentPluginReachDeps {
   settled?(timeoutMs: number): Promise<void>;
   /** The plugins whose tools aren't listed yet (`PluginMcp.stillStarting`), for `Glossary`. */
   stillStarting?(): { id: string; name: string }[];
+  /** What the connectors offer to read besides their tools (`PluginMcp`), for `McpResources`. */
+  resources?: ResourceDoor;
   /** Where a tool left off the bridge is said (its name shared, or with characters MCP clients refuse), so its author can find out why. */
   log?: (line: string) => void;
 }
@@ -143,6 +146,8 @@ function offersRunTool(d: Pick<AgentPluginReachDeps, "environments">, s: AgentSe
   if (env === undefined || s === undefined || env.of(s.id) === undefined) return false;
   try { return hasOtherEngine(env.tree.names(), env.tree.directory.self()); } catch { return false; }
 }
+
+const offersResources = (d: AgentPluginReachDeps, s: AgentSessionFacts): boolean => d.resources !== undefined && withResources(d.resources, sessionServers(d, s)).length > 0;
 
 /** The session's caller: the agent's own session, its bot named. */
 export function agentCallerOf(s: AgentSessionFacts): Extract<Caller, { kind: "session" }> {
@@ -421,6 +426,12 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
       const s = ctx.session;
       if (s === undefined) return text(`No tool named ${c.tool} is available to this agent.`);
       if (c.tool === RUN_TOOL_NAME && offersRunTool(d, s)) return runToolBody(s, c, ctx, at);
+      // A read, as the runtime's own tools for it are: no card.
+      if (c.tool === RESOURCES_NAME && offersResources(d, s)) {
+        at("the connectors' resources");
+        const r = await runResources({ door: d.resources!, servers: sessionServers(d, s), as: agentCallerOf(s), signal: ctx.signal }, c.input);
+        return { content: r.content, isError: r.isError === true };
+      }
       // The listing now, not the one the session started with: a plugin turned off, stopped or refused since is gone.
       const listed = listing(s).get(c.tool);
       // A tool the session holds back until it is loaded is not callable before: a stale name an agent made up is refused.
@@ -505,6 +516,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
       // Its per-call concurrency answer (agent SDK 0.0.120) rides the def for the in-process bridge only: the
       // stdio bridge's listing never carries it, and an external agent schedules its own calls.
       if (offersRunTool(d, session) && !tools.has(RUN_TOOL_NAME)) out.push({ name: RUN_TOOL_NAME, description: RUN_TOOL_DESCRIPTION, inputSchema: RUN_TOOL_SCHEMA as unknown as Record<string, unknown>, preload: true, concurrentWhen: (input) => (session === undefined ? false : runToolConcurrent(runToolDeps(session), input)) });
+      if (session !== undefined && offersResources(d, session) && !tools.has(RESOURCES_NAME)) out.push({ name: RESOURCES_NAME, description: RESOURCES_DESCRIPTION, inputSchema: RESOURCES_SCHEMA as unknown as Record<string, unknown> });
       return out;
     },
     ...(d.settled === undefined ? {} : { settled: (ms: number) => d.settled!(ms) }),

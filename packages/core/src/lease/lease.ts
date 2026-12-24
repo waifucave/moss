@@ -20,7 +20,8 @@
 // * **The fencing token is (scope, epoch)** (H-M2's review): epochs count within one lease record (the account's, a
 //   group's, or this computer's own), so a sign-in or a merge starts a new count. `fence()` is what an act is stamped
 //   with; `isStale(epoch, scope)` tells a receiver to refuse an act from an earlier lease: an older epoch in the
-//   current scope, or a scope this device has left. A scope it hasn't reached yet is never judged stale (PROTOCOL.md:
+//   current scope, or a scope this device has left. A count of another environment's own (`local`) is never judged: what orders the two then is
+//   who was made the main one and when, and who says it runs the bots (coordinator.ts). A scope it hasn't reached yet is never judged stale (PROTOCOL.md:
 //   "peers refuse acts with an epoch older than the newest they have seen").
 //
 // What it leaves to the coordinator: when to renew, when to read, when to take over, and choosing the main.
@@ -36,6 +37,9 @@ import type { LeaseScope, ScopeLease } from "./scope";
 /** The lease's numbers: a 30 s lease renewed every 10 s, acted on until 5 s before it ends. */
 export const LEASE_TTL_MS = 30_000;
 export const LEASE_MARGIN_MS = 5_000;
+
+/** What an environment's own count goes by while it shares no lease record with another. */
+const LOCAL = "local";
 
 export interface MainLeaseOptions {
   /** This device's id. */
@@ -343,7 +347,7 @@ export class MainLease implements Lease {
 
   /** The lease record this device is on now: the scope's id, or `local` for a lone computer's own lease. */
   scopeId(): string {
-    return this.#o.scope()?.id ?? "local";
+    return this.#o.scope()?.id ?? LOCAL;
   }
 
   /** What an act of this computer's is stamped with. */
@@ -354,6 +358,8 @@ export class MainLease implements Lease {
   /** Whether an act stamped with `epoch` (and `scope`) comes from an earlier lease than one this device has seen, and
    *  is refused. Without `scope`, the current one. */
   isStale(epoch: number, scope?: string): boolean {
+    // Each environment with no record to ask counts one of its own: another's says nothing of this one's.
+    if (scope === LOCAL) return false;
     const now = this.scopeId();
     if (scope === undefined || scope === now) return epoch < (this.#highest.get(now) ?? 0);
     // A scope this device has left is an earlier lease; one it hasn't reached yet isn't judged here.

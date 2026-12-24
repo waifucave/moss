@@ -87,7 +87,7 @@ import { exposureOf, listChangeModeOf } from "./exposure";
 import { withCodeAnswers } from "./code-answers";
 import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, projectTools } from "./projects";
 import type { Told } from "../notify/core-updates";
-import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, bridgeInstructions, isBridgeOwnTool, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
+import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, bridgeInstructions, isBridgeOwnTool, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, lateResultsOf, LATE_RESULT_NOTE, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { AgentToolDisplays } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
@@ -206,6 +206,8 @@ export interface AgentManagerOptions {
     /** The tabs an agent opens itself (`computers/agent-terminals.ts`), and a folder of this disk as the tree names it. */
     agent?: Pick<AgentTerminals, "open" | "stop" | "close">; treePath?(real: string): string | undefined;
   };
+  /** `Suggest` (`registry/suggest.ts`), for the sessions `tellPerson.may` names. Without it none is offered it. */
+  suggest?: (sessionId: string, input: unknown) => Promise<{ text: string; isError: boolean }>;
   /** The user's OKs for agents with no admitted sandbox (sandbox/oks.ts): `FileAgentOks` in the daemon. */
   oks?: AgentOks;
   /** The plugins' skills, agent definitions and hooks per session (B-M2's registry); none until then. */
@@ -3265,6 +3267,10 @@ export class AgentManager {
           if (typeof message !== "string" || message.trim() === "") return { content: [{ type: "text", text: "NotifyPerson needs a message." }], isError: true };
           return { content: [{ type: "text", text: this.#o.tellPerson!.say(id, message) }], isError: false };
         }
+        if (c.tool === SUGGEST.name && this.#mayTell(e) && this.#o.suggest !== undefined) {
+          const r = await this.#o.suggest(id, c.input);
+          return { content: [{ type: "text", text: r.text }], isError: r.isError };
+        }
         const lead = this.#o.host.get(id);
         if (projectLead(lead) && !checkTools.has(c.tool)) {
           // A MOSS lead keeps its listed plugin tools on their normal judged path, including
@@ -3452,7 +3458,7 @@ export class AgentManager {
     const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX, window: e !== undefined && this.#windowTools(e).length > 0 });
     // A harness session recorded as attached is fed the one group beside the bridge's own tools (`bridge/group.ts`).
     const group = e === undefined ? undefined : this.#groupFor(e);
-    let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(e === undefined ? [] : this.#windowTools(e).filter((t) => exposureOf(e.backend.quirks) !== "list" || e.loaded?.has(t.name) === true)), ...(group?.defs() ?? []), ...plugin];
+    let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON, ...(this.#o.suggest === undefined ? [] : [SUGGEST])] : []), ...(e === undefined ? [] : this.#windowTools(e).filter((t) => exposureOf(e.backend.quirks) !== "list" || e.loaded?.has(t.name) === true)), ...(group?.defs() ?? []), ...plugin];
     let instructions = own ? `${essentials}\n\n${own}` : essentials;
     // A harness with no instruction door of its own is told what an attached session does in the group's own description: its
     // tools' descriptions and the server's instructions (`bridge/attached.ts`).

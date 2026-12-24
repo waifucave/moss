@@ -6,6 +6,7 @@
 // Plugin tools come from lane B's registry (B-M2: the plugins scoped to `agents` or `both`); until then the source
 // is empty, and `BridgeToolSource` is the seam it plugs into.
 import type { MakesRoutine, StartsSession } from "../../approvals/bot-check";
+import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA } from "../../registry/suggest";
 import { NOTE_MAX, NOTES_PER_HOUR } from "../../notify/note";
 import { CROSS_SESSION_TOOLS, SESSION_SEND_LIMIT, type Level, type ReachableSession, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
 
@@ -196,6 +197,10 @@ export const NOTIFY_PERSON: BridgeToolDef = {
   },
 };
 
+/** `Suggest` (`registry/suggest.ts`): finds a connector or plugin that would help and proposes it to the person. On demand: an agent that
+ *  searches its tools finds it there. For a session the person started, as `NotifyPerson`; a bot has it as a core tool. */
+export const SUGGEST: BridgeToolDef = { name: SUGGEST_NAME, description: SUGGEST_DESCRIPTION, inputSchema: SUGGEST_SCHEMA as unknown as Record<string, unknown> };
+
 /** What `Glossary` answers on the bridge: its findings as JSON, and each loaded skill's words after it as they are, in
  *  the skill's `<skill name="…">` tag (as a bot's Glossary gives them), never escaped inside a JSON string. With no
  *  skill loaded, the JSON alone, as before. */
@@ -221,7 +226,7 @@ export function glossaryResultText(r: { results: unknown[]; loaded: unknown[]; t
 export const BRIDGE_OWN_TOOLS: readonly BridgeToolDef[] = [SEND_MESSAGE, LIST_SESSIONS, GLOSSARY];
 
 /** Whether the bridge serves this tool itself, for the sessions it lists it to: never a plugin's. */
-export const isBridgeOwnTool = (name: string): boolean => name === NOTIFY_PERSON.name || BRIDGE_OWN_TOOLS.some((t) => t.name === name);
+export const isBridgeOwnTool = (name: string): boolean => name === NOTIFY_PERSON.name || name === SUGGEST.name || BRIDGE_OWN_TOOLS.some((t) => t.name === name);
 
 /** The essentials an agent must know (S5 edit 3): who sent the work, how to report, how to reach another session, where skills are. */
 export function bridgeInstructions(a: { bot?: string; serverName: string; window?: boolean }): string {

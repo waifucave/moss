@@ -436,6 +436,7 @@ export interface DaemonAgentsInput {
   settings?: AgentsOptions["settings"];
   /** The site of a page kept closed to an agent's web reading (the manager's `panel.closedSite`). */
   closedSite?: NonNullable<AgentsOptions["panel"]>["closedSite"];
+  suggest?: AgentsOptions["suggest"];
   memoryFolder?: AgentsOptions["memoryFolder"];
   /** What the branches MOSS names start with (`agents/places.ts`). */
   branchPrefix?: () => string;
@@ -932,6 +933,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               tabs: terminalTabs,
               folder: async (path) => { try { const at = n.tree.resolve(path); return at.computer === here ? at.path : undefined; } catch { return undefined; } },
             },
+            ...(a.suggest ? { suggest: a.suggest } : {}),
             ...(a.memoryFolder ? { memoryFolder: a.memoryFolder } : {}),
             depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),

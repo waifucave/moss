@@ -46,13 +46,22 @@ const same = (url: string): string | undefined => { try { return new URL(url).hr
 /** The entry of an address, for the name a plugin made of it gets. */
 export const connectorAt = (address: string): Entry | undefined => { const at = same(address); return at === undefined ? undefined : CONNECTORS.find((c) => same(c.address) === at); };
 
-/** The list as it is offered, each with the plugin it is already added as. */
-export function connectorList(plugins: readonly Pick<PluginRecord, "id" | "manifest">[]): KnownConnector[] {
+/** The plugins that are a connector of an address, by that address. */
+function addedBy(plugins: readonly Pick<PluginRecord, "id" | "manifest">[]): Map<string, string> {
   const added = new Map<string, string>();
   for (const p of plugins) {
     const servers = (p.manifest?.contributes as { mcpServers?: Record<string, { type?: unknown; url?: unknown }> } | undefined)?.mcpServers ?? {};
     for (const s of Object.values(servers)) if (s.type === "http" && typeof s.url === "string") { const at = same(s.url); if (at !== undefined && !added.has(at)) added.set(at, p.id); }
   }
+  return added;
+}
+
+/** The plugin an address is already added as. */
+export const addedAs = (plugins: readonly Pick<PluginRecord, "id" | "manifest">[], address: string): string | undefined => { const at = same(address); return at === undefined ? undefined : addedBy(plugins).get(at); };
+
+/** The list as it is offered, each with the plugin it is already added as. */
+export function connectorList(plugins: readonly Pick<PluginRecord, "id" | "manifest">[]): KnownConnector[] {
+  const added = addedBy(plugins);
   return CONNECTORS.flatMap(({ heldBack, ...c }) => {
     const plugin = added.get(same(c.address)!);
     return heldBack !== undefined ? [] : [{ ...c, ...(plugin !== undefined ? { plugin } : {}) }];
