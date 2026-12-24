@@ -44,7 +44,8 @@ import { answerOf, askCommand, dummyEntry, personFinds, removeEntry, storeEntry 
 import { encryptedFileStatus } from "../../src/contracts/secret-store";
 import { fileSecretsBackend } from "../../src/secrets/file-backend";
 import { EncryptedFileValues, MossSecretStore, vaultKey } from "../../src/secrets/moss-secret-store";
-import { partRows } from "./win-parts";
+import { howItRan, RAN_AS } from "./fails-closed";
+import { partRows, rowNow } from "./win-parts";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
 /** The one-time FACT and PROBE rows (their results are recorded in the lane's notes) run only when asked for: `.github/e2e-facts.txt` in the lane's tree. */
@@ -68,16 +69,15 @@ const sandboxFor = () => {
   });
   return botSandbox(withBotKeyReads(withSecretReads(settings, { userHome: home, os: "windows" }), { home: moss }), { userHome: home, os: "windows" });
 };
+/** The account the tests run under, as `whoami` names it. */
+const PERSON = process.platform === "win32" ? Bun.spawnSync(["whoami"], { stdout: "pipe", stderr: "pipe" }).stdout.toString() : "";
 /** One call; a launch refusal (`was refused:`) fails the test there, so no refusal of the fence's own launch can pass
  *  as the fence refusing what the command did. `refusal: true` for the one call that must be refused by the tool. */
 const call = async (t: CoreToolDef, input: Record<string, unknown>, o: { refusal?: boolean; signal?: AbortSignal; noSettle?: boolean } = {}) => {
   const started = Date.now();
   const r = await t.run(input, o.signal === undefined ? undefined : { signal: o.signal });
-  // A background start says "started", never "ok": it answers before its launch is known (the standard-user job's
-  // fail-closed check counts every "-> ok" as a fenced command that ran). One approved to run as the person has no fence to
-  // fail closed: it runs in any session, and its line says what it is.
-  const how = r.isError ? "error" : input.run_in_background === true ? "started" : input.dangerouslyDisableSandbox === true ? "ok as the person" : "ok";
-  console.log(`[e2e] ${t.name} ${JSON.stringify(input.command).slice(0, 120)} -> ${how} in ${Date.now() - started} ms: ${r.text.slice(0, 300).replace(/\s+/g, " ")}`);
+  // (The standard-user job's fail-closed check reads these lines: fails-closed.ts.)
+  console.log(`[e2e] ${t.name} ${JSON.stringify(input.command).slice(0, 120)} -> ${howItRan(r, input, PERSON)} in ${Date.now() - started} ms (row: ${rowNow()}): ${r.text.slice(0, 300).replace(/\s+/g, " ")}`);
   if (o.refusal !== true) expect(r.text).not.toContain("was refused:");
   return r;
 };
@@ -2715,7 +2715,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     mkdirSync(join(home, "ws-escape-dir"), { recursive: true });
     const target = join(home, "ws-escape-dir", "x.txt");
     rmSync(target, { force: true });
-    const e = await call(tools.Bash!, { command: `echo escaped > '${target.replace(/\\/g, "/")}'; whoami`, dangerouslyDisableSandbox: true });
+    const e = await call(tools.Bash!, { command: `echo escaped > '${target.replace(/\\/g, "/")}'; whoami${RAN_AS.Bash}`, dangerouslyDisableSandbox: true });
     expect(e.isError).toBe(false);
     expect(readFileSync(target, "utf8").trim()).toBe("escaped");
     // The person's own account, never a sandbox account (a pool account or the escape account of an older setup).
@@ -2724,9 +2724,9 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(e.text.toLowerCase()).toContain(who);
     expect(e.text).not.toMatch(/moss-sb-[0-9a-f]{6}/);
     const probe = (host: string, port: number) => `timeout 8 bash -c 'exec 3<>/dev/tcp/${host}/${port}' && echo CONNECTED || echo REFUSED`;
-    const n = await call(tools.Bash!, { command: probe("1.1.1.1", 443), dangerouslyDisableSandbox: true });
+    const n = await call(tools.Bash!, { command: `${probe("1.1.1.1", 443)}${RAN_AS.Bash}`, dangerouslyDisableSandbox: true });
     expect(n.text).toContain("CONNECTED");
-    const psNet = await call(tools.PowerShell!, { command: "try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('1.1.1.1', 443); 'CONNECTED' } catch { 'REFUSED' }", dangerouslyDisableSandbox: true });
+    const psNet = await call(tools.PowerShell!, { command: `try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('1.1.1.1', 443); 'CONNECTED' } catch { 'REFUSED' }${RAN_AS.PowerShell}`, dangerouslyDisableSandbox: true });
     expect(psNet.text).toContain("CONNECTED");
     // The same bot's next command in the sandbox has no network again.
     const back = await call(tools.Bash!, { command: probe("1.1.1.1", 443) });

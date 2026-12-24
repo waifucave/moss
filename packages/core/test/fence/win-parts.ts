@@ -84,17 +84,22 @@ export function rowNames(path: string, core = join(import.meta.dir, "..", ".."))
 
 /** The files of `part` (every file for "all"), each with the rows it must run. A file that registers its rows in a function of its own
  *  (approved-run-fence.test.ts, once per system) is never sliced, and `rows` counts what bun says it ran: `calls` of them. */
-export function filesOf(part: string): readonly { path: string; marker: string; timeoutMs: number; fails: string; rows: number }[] {
+export function filesOf(part: string): readonly { path: string; marker: string; timeoutMs: number; fails: string; rows: number; names: readonly string[] }[] {
   if (part !== "all" && !FENCE_PARTS.includes(part)) throw new Error(`no part "${part}" (${FENCE_PARTS.join(", ")})`);
   return FENCE_FILES.flatMap((f) => {
-    const rows = f.path.endsWith("approved-run-fence.test.ts") ? (part === "all" || f.slices[0]!.part === part ? 3 : 0)
-      : partsOf(f, rowNames(f.path)).filter((p) => part === "all" || p === part).length;
-    return rows === 0 ? [] : [{ path: f.path, marker: f.marker, timeoutMs: f.timeoutMs, fails: f.fails, rows }];
+    const own = f.path.endsWith("approved-run-fence.test.ts"), all = own ? [] : rowNames(f.path), parts = own ? [] : partsOf(f, all);
+    const names = all.filter((_, k) => part === "all" || parts[k] === part);
+    const rows = own ? (part === "all" || f.slices[0]!.part === part ? 3 : 0) : names.length;
+    return rows === 0 ? [] : [{ path: f.path, marker: f.marker, timeoutMs: f.timeoutMs, fails: f.fails, rows, names }];
   });
 }
 
 type Row = Parameters<typeof bunTest>[1];
 type RowTest = ((name: string, fn: Row, timeout?: number) => void) & { skipIf(cond: boolean): (name: string, fn: Row, timeout?: number) => void };
+
+let running = "";
+/** The row that is running, for the lines its commands print. */
+export const rowNow = (): string => running;
 
 /** The `test` of one of the files above: it registers the rows of this run's part alone, and says how many. */
 export function partRows(marker: string): RowTest {
@@ -112,9 +117,10 @@ export function partRows(marker: string): RowTest {
     return take;
   };
   beforeAll(() => { console.log(`[rows] ${marker} · part ${part ?? "all"}: ${here.length} of ${names.length} rows:\n${here.map((r) => `  ${r.slice(0, 110)}`).join("\n")}`); });
+  const named = (name: string, fn: Row): Row => () => { running = name; return (fn as () => void | Promise<unknown>)(); };
   return Object.assign(
-    (name: string, fn: Row, timeout?: number) => { if (takes(name)) bunTest(name, fn, timeout); },
-    { skipIf: (cond: boolean) => (name: string, fn: Row, timeout?: number) => { if (takes(name)) bunTest.skipIf(cond)(name, fn, timeout); } },
+    (name: string, fn: Row, timeout?: number) => { if (takes(name)) bunTest(name, named(name, fn), timeout); },
+    { skipIf: (cond: boolean) => (name: string, fn: Row, timeout?: number) => { if (takes(name)) bunTest.skipIf(cond)(name, named(name, fn), timeout); } },
   );
 }
 
@@ -124,5 +130,5 @@ if (import.meta.main) {
   if (what !== "list" && what !== "suite") { console.error("usage: bun win-parts.ts list|suite <part>"); process.exit(2); }
   const files = filesOf(part).filter((f) => what === "list" || f.marker === SUITE);
   if (files.length === 0) { console.error(`part "${part}" has no rows of the suite`); process.exit(1); }
-  console.log(JSON.stringify(files));
+  console.log(JSON.stringify(files.map(({ names: _, ...f }) => f)));
 }

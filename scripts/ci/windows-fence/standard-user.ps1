@@ -218,17 +218,15 @@ if ($left.Count -gt 0) { Write-Output "left after forget and remove: $($left -jo
 # In the user's own session the runner can't host it, and every launch must fail CLOSED: the runner's one interactive
 # session is the administrator's, and srt-win's broker must own the session's BaseNamedObjects (0xC0000022 in another
 # user's), so a standard user's own logon is an owner live check. No fenced command may run there at all (one that ran would
-# print "-> ok"; one refused by the fence it ran under would print the fence's own error, not srt-win's). A command approved to
-# run as the person has no fence and does run: "-> ok as the person", in one row of suite-c, which this pass never reached before the suite was in parts.
-function Assert-FailedClosed([string]$Text, [string]$Where, [string]$Known) {
-  if (-not ($files | Where-Object { $Text -notmatch "(?m)^$([regex]::Escape($_.marker))=0" })) { Write-Output "every file of the part passed as the standard user $Where"; return }
-  $ran = @([regex]::Matches($Text, "\[e2e\] (Bash|PowerShell) .* -> ok in") | Where-Object { $_ }) + @([regex]::Matches($Text, "\[auto\] [^\r\n]*: ran \(") | Where-Object { $_ })
-  if ($ran.Count -gt 0) { throw "as the standard user $Where, $($ran.Count) command(s) ran although the suite failed" }
-  if ($Text -notmatch [regex]::Escape($Known)) { throw "the fenced suite failed as the standard user $Where for another reason than the known one ($Known)" }
-  Write-Output "::warning::as the standard user ${Where}: every launch refused, none ran ($Known); a live check"
+# print "-> ok"; one refused by the fence it ran under would print the fence's own error, not srt-win's). A command a card
+# approved to run as the person has no fence and does run: packages/core/test/fence/fails-closed.ts knows how many and in which row, and judges the log.
+function Assert-FailedClosed([string]$Log, [string]$Where, [string]$Known) {
+  $say = & bun (Join-Path $Root "packages/core/test/fence/fails-closed.ts") $Part $Log $Known
+  if ($LASTEXITCODE -ne 0 -or -not $say) { throw "as the standard user ${Where}: $say" }
+  if ("$say" -like "every file*") { Write-Output "$say as the standard user $Where" } else { Write-Output "::warning::as the standard user ${Where}: $say" }
 }
 if ($Pass -ne "session0") {
-  Assert-FailedClosed $here "in the administrator's interactive session" "BaseNamedObjects, READ_CONTROL|WRITE_DAC): NTSTATUS 0xC0000022"
+  Assert-FailedClosed (Join-Path $ci "e2e-interactive.log") "in the administrator's interactive session" "BaseNamedObjects, READ_CONTROL|WRITE_DAC): NTSTATUS 0xC0000022"
   Assert-PartRows "$Part (interactive)" $here $files
 }
 if ($Pass -ne "interactive") {
