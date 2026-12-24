@@ -75,10 +75,17 @@ export type PairingProof =
   /** A cloud computer MOSS made from its own image after the person's create card (§9.2): no words were compared and no
    *  card was asked for the pairing itself; the create card was the OK. `computer` is the VM it was made for. */
   | { via: "cloud"; computer: string }
+  /** It belongs to the person's devices: another member let it in, and this one checked the signatures that lead to it
+   *  (devices/belong.ts). */
+  | { via: "group" }
   /** This device itself, at install. */
   | { via: "self" };
 
-export type DeviceChange = { type: "added" | "changed"; device: DeviceRecord } | { type: "revoked"; id: string; reason?: string };
+export type DeviceChange = { type: "added" | "changed"; device: DeviceRecord } | {
+  type: "revoked"; id: string; reason?: string;
+  /** This device left (or was taken out of) the person's devices: the other one wasn't removed, it is only not known here any more. */
+  parted?: true;
+};
 
 export interface DeviceRegistry {
   self(): DeviceRecord;

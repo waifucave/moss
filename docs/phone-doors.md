@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 Owner: lane PH. Written with PH3's follow-up (2026-11-24). The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 126 calls, among them `routine.get`, `routine.edit` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 128 calls, among them `device.leave` (the phone leaves the person's devices) and `device.environments` (each environment it may link with: its key and where it is reached),  `routine.get`, `routine.edit` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -222,6 +222,8 @@ that computer, in the app's own window.
 - A revoke a phone itself asked for (`device.revoke` from the phone's own link) can still be answered by that same phone (the owner's
   decision, untouched) and at a computer. No OTHER phone may answer it, and the device it names never may.
 - The device the card names never gets it and never answers it, in every case.
+- Leaving is not a removal: when a phone itself asks to leave (`device.leave` over its own link), that phone may answer the card, and so may a
+  computer; no other phone sees it.
 - "A computer" is decided from the engine's own device registry, the kind recorded when the device paired (`desktop`, or `server`), and never
   from anything the answering device says about itself. A device the registry doesn't know, a phone, a browser and a cloud folder are not
   computers. The refusal is by the id of the answering device and by the id in a signed proof, so it holds whether the answer comes over
@@ -239,8 +241,8 @@ Once the card is answered yes, that computer cuts the phone's links at once (the
 process, `links/transport.ts` `#revoked`, which shuts the link with `CLOSE_REVOKED`; a later connection from its key is closed as revoked;
 and the phone doors read the registry at every call, so a call racing the removal is refused). Then the removal is told to the account
 service, the push and hooks services and the devices' group, each step kept and retried until the service confirms it
-(`devices/account-devices.ts`). So the speed is: this computer at once, after the yes; another computer when the account's device list or
-the group reaches it, which is when it is next online, and until then that computer still lets the phone in. Removing does not undo
+(`devices/account-devices.ts`). So the speed is: this computer at once, after the yes; each other environment that is on, at once too, by the devices' one group (spec §8.1);
+one that is off, when it is next linked with any of them, and until then that computer still lets the phone in. Removing does not undo
 anything: what the phone started, made, sent or relayed stays, and the person is told what that device held;
 keys it already holds cannot be taken back.
 

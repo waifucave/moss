@@ -17,7 +17,7 @@ import type { SecretStore as NamedSecretStore } from "../auth/secret-store";
 import type { AccountClient } from "../identity/account";
 import { BoxKey } from "../identity/box-key";
 import { DeviceKey } from "../identity/device-key";
-import { retryRevokes, syncAccountDevices, type RevokeOptions } from "../devices/account-devices";
+import { endAfterCut, retryRevokes, syncAccountDevices, type RevokeOptions } from "../devices/account-devices";
 import { startMainComputer, type MainComputerHandle, type MainComputerOptions, type UpdateRestartGate } from "../lease/main";
 import { AccountLeaseScope, GroupLeaseScope, type LeaseScope } from "../lease/scope";
 import { SharedClock, type TimeSource } from "../clock/shared-clock";
@@ -27,6 +27,7 @@ import { FileDeviceRegistry, type FileDeviceRegistryOptions, type PeerProgramKey
 import { publicKeyFromBase64 } from "../identity/keys";
 import { DialPolicy, type NatMapping } from "./dial-policy";
 import { GroupKeeper } from "./group";
+import { LINK_FEATURE_ONE_GROUP, OneGroup } from "./one-group";
 import { KnownAddresses, withKnownAddresses } from "./known-addresses";
 import { MemorySync, type MemorySyncOptions } from "../sync/memory";
 import { rotationItems } from "../sync/key-items";
@@ -87,6 +88,8 @@ export interface DeviceLinksOptions {
   /** The bots' memories across computers (sync/memory.ts): on by default; `mailbox` is a relay plugin's mail
    *  (`relayMailbox`), without which memory reaches a computer only over its link. False for none. */
   memory?: false | Pick<MemorySyncOptions, "mailbox" | "mailDelayMs" | "entitled" | "limits">;
+  /** The person's devices as one group (links/one-group.ts). False plays an older MOSS, for tests: it names nothing of it and asks by card. */
+  oneGroup?: false;
   /** The daemon's update gate (`RunningDaemon.updateGate`, lane M's #198): the lease renews just before an update's
    *  restart, so the bots stay here through it (`MainComputerHandle.beforeUpdateRestart`). */
   updateGate?: UpdateRestartGate;
@@ -106,6 +109,14 @@ export interface DeviceLinks {
   main?: MainComputerHandle;
   /** The account-less devices' group: merges, voters, recovery (absent without a handshake). */
   groups?: GroupKeeper;
+  /** The person's devices as one group: who belongs, for every member alike. */
+  oneGroup?: OneGroup;
+  /** Tells `fn` when this device is no longer with the person's others: it left, or was removed. `peer`: one it was with. */
+  onAlone(fn: (peer: string | undefined, how: "left" | "removed") => void): Unsubscribe;
+  /** Tells `fn` when this device, after it left or was removed, has a computer of the person's again: what stopped syncing starts anew. */
+  onBack(fn: () => void): Unsubscribe;
+  /** Whether `peer`'s word that it removed this device means the person removed it: not while others of theirs still have it. */
+  removedBy(peer: string): boolean;
   /** The bots' memories across computers (absent with `memory: false`). */
   memory?: MemorySync;
   /** This computer's program answer keys, as the links were given them (`DeviceLinksOptions.programKeys`). */
@@ -123,6 +134,8 @@ export interface DeviceLinks {
   refresh(): Promise<void>;
   /** The OS reported a network change or a wake: re-read the net report, publish, and re-dial every link. */
   networkChanged(): Promise<void>;
+  /** Where a computer of the person's is reached, as far as this one knows (itself too): for a phone that links with each of them. */
+  whereIs(id: string): { relay?: string; addrs: string[] };
   /** Where this device is reached, as the sidecar's last net report said (empty on another wire). */
   localAddresses(): { relay?: string; direct: string[] };
   /** The link sidecar's pid, while it runs (none on another wire). */
@@ -262,6 +275,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       for (const w of [...relayWaiters]) w();
       // What was published before said no relay, or the old one.
       void driver?.refresh().catch(() => undefined);
+      void one?.moved().catch(() => undefined);
     }));
     const seldom = saySeldom((line) => console.error(line));
     offs.push(sidecar.onRefused((r) => seldom(REFUSED_LINE[r.why], r.times)));
@@ -335,7 +349,16 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     : undefined;
   // A device of the account is found through the account channel, an account-less peer through its pair's; either
   // way the key alone is the fallback, which n0's lookup resolves for account-less devices.
-  const target = async (id: string): Promise<DialTarget | undefined> => {
+  let one: OneGroup | undefined;
+  /** With what the device itself last said, through another member: all there is for one never paired with here by a code. */
+  const withSaid = (id: string, t: DialTarget | undefined): DialTarget | undefined => {
+    const w = t === undefined ? undefined : one?.where(id);
+    if (!t || !w) return t;
+    const more = withKnownAddresses(t, w.direct ?? [], isPrivate);
+    return more.relay === undefined && w.relay !== undefined ? { ...more, relay: w.relay } : more;
+  };
+  const target = async (id: string): Promise<DialTarget | undefined> => withSaid(id, await targetOf(id));
+  const targetOf = async (id: string): Promise<DialTarget | undefined> => {
     if (accountDirectory?.covers(id)) return withKnown(id, await accountDirectory.target(id).catch(() => undefined)) ?? fallback(id);
     if (directory) return withKnown(id, await directory.target(id).catch(() => undefined)) ?? fallback(id);
     return fallback(id);
@@ -365,7 +388,16 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     // `settings-1`: the one settings list's `settings.set` and `settings.choices` (settings-list/rpc.ts, mounted with the parts).
     // `settings-icon-1`: `settings.icon` beside them.
     // `app-access-1`: a question about an app is asked where the conversation is (approvals/app-access-link.ts).
-    features: [LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE],
+    features: [LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE, ...(o.oneGroup === false ? [] : [LINK_FEATURE_ONE_GROUP])],
+    ...(o.oneGroup === false ? {} : {
+      group: {
+        feature: LINK_FEATURE_ONE_GROUP,
+        told: (peer: string) => registry.toldAtDoor(peer),
+        atDoor: (peer: string, shows: unknown) => one!.door.atDoor(peer, shows),
+        turnedAway: (peer: string, said: unknown) => one!.door.turnedAway(peer, said),
+        shows: (peer: string) => one?.door.shows(peer),
+      },
+    }),
     ...o.transport,
   });
 
@@ -379,6 +411,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     ...(o.rendezvous ? { rendezvous: o.rendezvous } : {}),
     // A merge in a confirmed pairing (R18): the old group's computers are asked to follow, each by its card.
     onMerged: (old, via) => groups?.merged(old, via),
+    oneGroup: () => one,
   });
 
   // Peers learn this device's name and answer key over the link, so they can check what its app signs (lane D's relay).
@@ -426,6 +459,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   if (o.mainComputer !== false) {
     main = startMainComputer({
       home: o.home, self: key.id, registry, transport, clock: o.clock, scope: () => scopeNow,
+      ...(o.oneGroup === false ? {} : { lead: async () => { await groups?.lead(); await resolveScope(); } }),
       ...(o.mainComputer ?? {}),
     });
   }
@@ -460,9 +494,28 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
         if (main && scopeNow?.id === `group:${group}` && main.lease.state().holder === key.id) await main.lease.release();
       },
       onChanged: () => void resolveScope().catch(() => undefined),
+      ...(o.oneGroup === false ? {} : {
+        oneGroup: {
+          member: (id: string) => transport.link(id).up && (transport.link(id).view().features ?? []).includes(LINK_FEATURE_ONE_GROUP),
+          isOut: (id: string) => one?.isOut(id) === true,
+          pairing: () => pairing.list().some((p) => p.status === "confirmed"),
+        },
+      }),
       ...(o.log ? { log: o.log } : {}),
     })
     : undefined;
+
+  const alone = new Listeners<{ peer: string | undefined; how: "left" | "removed" }>();
+  // Out for now, until a computer is paired with it again: what syncs only among the person's devices stops, and starts anew then.
+  let out = false;
+  const back = new Listeners<void>();
+  offs.push(alone.add(() => { out = true; }));
+  offs.push(transport.onRevokedByPeer((peer) => { if (one === undefined || !one.hasOthers(peer)) out = true; }));
+  offs.push(registry.watch((c) => {
+    if (!out || c.type !== "added" || !c.device.runsCore) return;
+    out = false;
+    back.emit();
+  }));
 
   // The bots' memories (H-M3): versions signed with this device's link key, mail opened with its box key, stamped
   // with the shared clock.
@@ -493,11 +546,32 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     registry: doorRegistry, store: o.store, ...(o.handshake ? { handshake: o.handshake } : {}), ...(o.account ? { account: o.account } : {}),
     ...(o.services ? { services: o.services } : {}),
     ...(groups ? { removeGroupMember: (group: string, member: string, device?: string) => groups.removeMember(group, member, device) } : {}),
+    ...(one ? { group: one } : {}),
   });
+  // The person's devices as one group: who belongs is what they signed among themselves, passed on over the links.
+  if (o.oneGroup !== false) {
+    one = new OneGroup({
+      registry, key, store: o.store, transport, clock: o.clock, ...(o.handshake ? { handshake: o.handshake } : {}),
+      signedIn: async () => (o.account ? (await o.account.accountId()) !== null : false),
+      whereNow: () => ({ ...(local.relay ? { relay: local.relay } : {}), direct: local.direct }),
+      onOut: (ids) => void endAfterCut(revokeOptions(), ids, o.clock.now()).catch(() => undefined),
+      onAlone: async (how, had) => {
+        alone.emit({ peer: had[0], how });
+        await endAfterCut({ ...revokeOptions(), removeGroupMember: async () => undefined }, registry.pairs().map((p) => p.peer).filter((id) => registry.get(id)?.revokedAt !== undefined), o.clock.now()).catch(() => undefined);
+        await groups?.leave().catch(() => undefined);
+      },
+      ...(o.log ? { log: o.log } : {}),
+    });
+    offs.push(() => one?.close());
+  }
+
   const refresh = async () => {
     await readNet().catch(() => undefined);
     await pairing.retryRegistrations().catch(() => undefined);
     await groups?.refresh().catch(() => undefined);
+    await one?.refresh().catch(() => undefined);
+    // A member that didn't know this one yet when it was dialled may by now.
+    if (one) for (const d of registry.list()) if (d.addedBy === "group") keepUp(d.id);
     // A revocation's steps the services haven't confirmed yet (S5).
     await retryRevokes(revokeOptions()).catch(() => undefined);
     await resolveScope().catch(() => undefined);
@@ -522,7 +596,9 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   // A pairing that finished registered its pair (and maybe made a group): publish to it, open its socket, and move
   // the lease onto the group's record.
   offs.push(pairing.watch((c) => {
-    if (c.type === "changed" && c.pairing.status === "paired") void (driver ? driver.paired() : resolveScope());
+    if (c.type !== "changed" || c.pairing.status !== "paired") return;
+    void (driver ? driver.paired() : resolveScope());
+    groups?.pairingDone();
   }));
   driver?.start();
   const networkChanged = async () => {
@@ -536,7 +612,10 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   return {
     key, boxKey, registry, wire, transport, pairing, ...(directory ? { directory } : {}),
     ...(accountDirectory ? { accountDirectory } : {}), ...(driver ? { driver } : {}), ...(main ? { main } : {}), clock: sharedClock,
-    ...(groups ? { groups } : {}), ...(memory ? { memory } : {}), revokeOptions,
+    ...(groups ? { groups } : {}), ...(one ? { oneGroup: one } : {}), ...(memory ? { memory } : {}), revokeOptions,
+    onAlone: (fn) => alone.add((a) => fn(a.peer, a.how)),
+    onBack: (fn) => back.add(fn),
+    removedBy: (peer) => one === undefined || !one.hasOthers(peer),
     onRevokedHere: (fn) => revokedHere.add((r) => fn(r.id, r.online)),
     ...(o.programKeys ? { programKeys: o.programKeys } : {}),
     async refresh() {
@@ -547,6 +626,11 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       }
     },
     networkChanged,
+    whereIs: (id) => {
+      if (id === key.id) return { ...(local.relay ? { relay: local.relay } : {}), addrs: [...local.direct] };
+      const w = one?.where(id);
+      return { ...(w?.relay ? { relay: w.relay } : {}), addrs: [...new Set([...known.list(id), ...(w?.direct ?? [])])].slice(0, 8) };
+    },
     localAddresses: () => ({ ...local, direct: [...local.direct] }),
     sidecarPid: () => sidecar?.pid,
     setRelay: (relay) => sidecar?.setRelay(relay),
@@ -582,11 +666,24 @@ export type KeySyncDeps = Pick<KeySyncOptions, "named" | "isPluginSignIn" | "plu
  *  stamped by the shared clock. From then on a revocation's rotation list names the named store's keys and sign-ins
  *  too. (Lane KS2's sign-in stream starts beside it, from the same links and deps, and hands its records and refresher
  *  to `KeySync.origins` through `combineKeyOrigins`.) */
-export async function startKeySync(links: Pick<DeviceLinks, "key" | "transport" | "registry" | "clock"> & Partial<Pick<DeviceLinks, "onRevokedHere">>, o: KeySyncDeps): Promise<KeySync> {
+export async function startKeySync(links: Pick<DeviceLinks, "key" | "transport" | "registry" | "clock"> & Partial<Pick<DeviceLinks, "onRevokedHere" | "onAlone" | "removedBy">>, o: KeySyncDeps): Promise<KeySync> {
+  const parted = new Set<string>();
+  let left = false;
   const ks = await KeySync.start({
     ...o, self: links.key.id, key: links.key, transport: links.transport, registry: links.registry, now: () => links.clock.now(),
     rotations: () => links.registry.rotations(), ...(links.onRevokedHere ? { onRevokedHere: (fn) => links.onRevokedHere!(fn) } : {}),
-    revokedByPeer: (peer) => links.transport.link(peer).revokedByPeer, onRevokedByPeer: (fn) => links.transport.onRevokedByPeer(fn),
+    leftItself: () => left,
+    // Out for all of the person's devices, by a peer's word while no other member still has this one, or because it left itself.
+    revokedByPeer: (peer) => parted.has(peer) || (links.transport.link(peer).revokedByPeer && links.removedBy?.(peer) !== false),
+    onRevokedByPeer: (fn) => {
+      const offs = [links.transport.onRevokedByPeer(fn), links.onAlone?.((peer, how) => {
+        if (peer === undefined) return;
+        left = how === "left";
+        parted.add(peer);
+        fn(peer);
+      })];
+      return () => { for (const off of offs) off?.(); };
+    },
   });
   // Every item the stream holds is named even while a store can't be read (a revocation made while it is locked).
   links.registry.setRotationItems(() => rotationItems({

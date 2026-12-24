@@ -1,13 +1,15 @@
 // The main computer's methods (`main.get`, `main.set`, `main.handOver`) and its `lease_changed` events, over two
 // account-less daemons whose lease lives on their group's record at a local stand-in for the handshake. Choosing this
-// computer is the user's terminal at once, or a sealed card from the app; choosing another computer asks that one,
-// which shows its own card.
+// computer is the user's terminal at once, or a sealed card from the app; choosing another one of the person's group is
+// one card, where they press; an older MOSS shows its own. And the methods of the devices' one group: leave, add back, and
+// what a paired phone reads to link with each environment.
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Caller } from "@waifucave/moss-protocol";
+import { type Caller, DEVICES_METHODS } from "@waifucave/moss-protocol";
 import { SystemClock } from "../../clock/system-clock";
+import { type ApprovalRequest, deviceMayHaveCard } from "../../contracts/approval-broker";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
@@ -43,22 +45,26 @@ async function waitFor(cond: () => boolean, ms = 8_000): Promise<void> {
 // their reasons, at a tenth of the time.
 const STEP_TIMINGS = { nudgeWaitMs: 200, takeoverDelayMs: 300, retryMs: 200, readEveryMs: 1_000, reachTimeoutMs: 1_000 };
 
-async function daemon(net: MemoryNetwork, hs: { url: string }, name: string, o: { personAt?: () => boolean } = {}) {
-  const store = new MemorySecretStore();
-  const home = mkdtempSync(join(tmpdir(), "moss-h-main-"));
+async function daemon(net: MemoryNetwork, hs: { url: string }, name: string, o: { personAt?: () => boolean; old?: boolean; kept?: { home: string; store: MemorySecretStore } } = {}) {
+  const store = o.kept?.store ?? new MemorySecretStore();
+  const home = o.kept?.home ?? mkdtempSync(join(tmpdir(), "moss-h-main-"));
   /** The plain lines the devices' methods write. */
   const logs: string[] = [];
   const terminalChanges = new TerminalChanges(home);
   const links = await startDeviceLinks({
-    home, store, clock, self: { name }, wire: (k) => net.endpoint(k.publicKey),
+    home, store, clock, self: { name }, ...(o.old ? { oneGroup: false as const } : {}), wire: (k) => net.endpoint(k.publicKey),
     handshake: new HandshakeClient({ baseUrl: hs.url, clock }),
     mainComputer: { watchSleep: false, timings: STEP_TIMINGS, monotonic: () => performance.now(), log: (l: string) => void notes.push(`${Date.now() % 100_000} ${name} ${l}`) },
   });
   stops.push(() => links.close());
   const broker = new FakeApprovalBroker({ clock: new FakeClock() });
-  const openCard = brokerCardOpener(broker);
+  /** The cards asked for, with who may have each. */
+  const asked: ApprovalRequest[] = [];
+  const open = brokerCardOpener(broker);
+  const openCard: typeof open = (req, ...rest) => { asked.push(req); return open(req, ...rest); };
   const methods = devicesMethods({
-    registry: links.registry, pairing: links.pairing, transport: links.transport, clock: links.clock, openCard, revoke: { store }, main: links.main!,
+    registry: links.registry, pairing: links.pairing, transport: links.transport, clock: links.clock, openCard, revoke: links.revokeOptions(), main: links.main!,
+    ...(links.oneGroup ? { oneGroup: links.oneGroup } : {}), whereIs: links.whereIs,
     ...(o.personAt ? { personAt: o.personAt, terminalChanges } : {}),
     log: (l: string) => void logs.push(l),
   });
@@ -66,7 +72,7 @@ async function daemon(net: MemoryNetwork, hs: { url: string }, name: string, o: 
   const events: { type: string; lease?: { holder: string | null } }[] = [];
   stops.push(devicesEvents({ registry: links.registry, transport: links.transport, pairing: links.pairing, clock: links.clock, main: links.main! }, (e) => events.push(e)));
   const call = (method: string, params: unknown, caller: Caller) => methods[method]!(params, { caller });
-  return { links, broker, call, events, terminalChanges, logs };
+  return { links, broker, asked, call, events, terminalChanges, logs, kept: { home, store } };
 }
 
 async function pair(a: DeviceLinks, b: DeviceLinks) {
@@ -77,12 +83,16 @@ async function pair(a: DeviceLinks, b: DeviceLinks) {
   await waitFor(() => a.registry.pairWith(b.key.id)?.registeredAt !== undefined && b.registry.group() !== undefined);
 }
 
-const approve = async (d: Awaited<ReturnType<typeof daemon>>, cardId: string) => {
+const approve = async (d: Awaited<ReturnType<typeof daemon>>, cardId: string, label: "This environment" | "To" = "This environment") => {
   const card = d.broker.cards().find((c) => c.id === cardId)!;
   expect(card.change).toBe("main-computer");
   // The computer's own name is the value of a row; the engine's title holds no name.
-  expect((card.fields.title as { text: string }).text).toBe("Make this the main environment?");
-  expect((card.fields.detail as { type: string; rows: { label: string; name?: true }[] }).rows.map((r) => [r.label, r.name])).toEqual([["This environment", true]]);
+  expect((card.fields.title as { text: string }).text).toBe(label === "To" ? "Transfer main?" : "Make this the main environment?");
+  expect((card.fields.detail as { type: string; rows: { label: string; name?: true }[] }).rows.map((r) => [r.label, r.name])).toEqual([[label, true]]);
+  await press(d, cardId);
+};
+const press = async (d: Awaited<ReturnType<typeof daemon>>, cardId: string) => {
+  const card = d.broker.cards().find((c) => c.id === cardId)!;
   const channel = d.broker.frameChannel(card.id)!;
   expect(await d.broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: channel, input: "click", at: Date.now() } }, { role: "app" })).toBe("accepted");
 };
@@ -112,7 +122,21 @@ describe("main.set from a terminal follows the pairing and removal rule (lane XC
 });
 
 describe("the main environment's methods", () => {
-  test("main.set here from the terminal, from the app by its card, and of another environment by that environment's card", async () => {
+  test("an environment on an older MOSS shows its own card when it is chosen from another", async () => {
+    const hs = startFakeHandshake();
+    stops.push(() => hs.stop());
+    const net = new MemoryNetwork();
+    const a = await daemon(net, hs, "Studio");
+    const b = await daemon(net, hs, "Laptop", { old: true });
+    await pair(a.links, b.links);
+    await b.links.transport.connect(a.links.key.id);
+    const r = (await a.call("main.set", { device: b.links.key.id }, app)) as { applied: boolean; card?: string };
+    expect(r.applied).toBe(false);
+    expect(b.broker.cards().some((c) => c.id === r.card)).toBe(true);
+    expect(a.broker.cards()).toEqual([]);
+  }, 45_000);
+
+  test("main.set here from the terminal, from the app by its card, and of another environment by one card where the person pressed", async () => {
     const hs = startFakeHandshake();
     stops.push(() => hs.stop());
     const net = new MemoryNetwork();
@@ -128,12 +152,13 @@ describe("the main environment's methods", () => {
     const list = (await a.call("device.list", {}, app)) as { devices: { id: string; isMain: boolean }[] };
     expect(list.devices.find((d) => d.id === a.links.key.id)?.isMain).toBe(true);
 
-    // From the app on the studio, the user chooses the laptop: the laptop shows its own card.
+    // From the app on the studio, the user chooses the laptop: one card, here, and none there.
     const r = (await a.call("main.set", { device: b.links.key.id }, app)) as { applied: boolean; card?: string };
     expect(r.applied).toBe(false);
-    expect(b.broker.cards().some((c) => c.id === r.card)).toBe(true);
+    expect(a.broker.cards().some((c) => c.id === r.card)).toBe(true);
+    expect(b.broker.cards()).toEqual([]);
     expect(a.links.main!.lease.canAct()).toBe(true);
-    await approve(b, r.card!);
+    await approve(a, r.card!, "To");
     await waitFor(() => b.links.main!.lease.canAct() && !a.links.main!.lease.canAct());
     await waitFor(() => a.links.main!.choice.current() === b.links.key.id);
 
@@ -228,4 +253,116 @@ describe("main.set when the lease can't move", () => {
     expect(b.logs.find((l) => l.includes("couldn't become the main environment"))).toContain("or the MOSS service that says which environment runs them");
     expect(a.links.main!.lease.canAct()).toBe(true);
   }, 45_000);
+});
+
+describe("the methods of the devices' one group", () => {
+  type D = Awaited<ReturnType<typeof daemon>>;
+  const idOf = (d: D) => d.links.key.id;
+  const listed = async (d: D) => (await d.call("device.list", {}, app)) as { devices: { id: string; name: string; isMain: boolean }[]; removedHere?: { id: string; name: string }[] };
+  const names = async (d: D) => (await listed(d)).devices.map((x) => x.name).sort();
+  const until = async (what: string, cond: () => Promise<boolean>, ms = 15_000) => {
+    const end = Date.now() + ms;
+    while (!(await cond())) {
+      if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+      await Bun.sleep(50);
+    }
+  };
+  /** Studio is the main one; Laptop and Server were each paired with Studio only. */
+  const three = async () => {
+    const hs = startFakeHandshake({ registrationsPerMinute: 1000 });
+    stops.push(() => hs.stop());
+    const net = new MemoryNetwork();
+    const [a, b, c] = [await daemon(net, hs, "Studio"), await daemon(net, hs, "Laptop"), await daemon(net, hs, "Server")];
+    await pair(a.links, b.links);
+    await pair(a.links, c.links);
+    expect(await a.call("main.set", { device: idOf(a) }, terminal)).toEqual({ applied: true });
+    await waitFor(() => a.links.main!.lease.canAct());
+    for (const d of [a, b, c]) {
+      await until(`${idOf(d)} to list all three with Studio as the main one`, async () => (await listed(d)).devices.length === 3 && (await listed(d)).devices.find((x) => x.isMain)?.name === "Studio");
+    }
+    await waitFor(() => c.links.transport.link(idOf(b)).up);
+    return { a, b, c, net, hs };
+  };
+
+  test("the main role goes to the one the person picks, from an environment that is neither: one card there", async () => {
+    const { a, b, c } = await three();
+    const r = (await b.call("main.set", { device: idOf(c) }, app)) as { applied: boolean; card?: string };
+    expect(r.applied).toBe(false);
+    await approve(b, r.card!, "To");
+    await waitFor(() => c.links.main!.lease.canAct() && !a.links.main!.lease.canAct(), 30_000).catch((e: unknown) => {
+      console.error([JSON.stringify({ b: b.logs, a: a.links.main!.lease.state(), c: c.links.main!.lease.state() }), ...notes.slice(-60)].join("\n"));
+      throw e;
+    });
+    for (const d of [a, b, c]) await until("Server to be the main one everywhere", async () => (await listed(d)).devices.find((x) => x.isMain)?.name === "Server");
+    expect([...a.broker.cards(), ...c.broker.cards()]).toEqual([]);
+  }, 90_000);
+
+  test("Leave asks on a card that says the others hear of it later; then this one is alone and no other lists it; the main one hands the role on first", async () => {
+    const { a, b, c } = await three();
+    await expect(a.call("device.leave", {}, app)).rejects.toThrow("make another one the main one first");
+    const r = (await b.call("device.leave", {}, app)) as { applied: boolean; card?: string };
+    expect(r.applied).toBe(false);
+    const card = b.broker.cards().find((x) => x.id === r.card)!;
+    expect((card.fields.title as { text: string }).text).toBe("Leave your devices?");
+    expect(JSON.stringify(card.fields)).toContain("It is alone at once");
+    expect(JSON.stringify(card.fields)).toContain("The others list it until they hear of it.");
+    expect(await names(b)).toEqual(["Laptop", "Server", "Studio"]);
+    await press(b, r.card!);
+    await until("Laptop to be alone", async () => JSON.stringify(await names(b)) === '["Laptop"]');
+    for (const d of [a, c]) await until("the others to drop it", async () => JSON.stringify(await names(d)) === '["Server","Studio"]');
+    await expect(b.call("device.leave", {}, app)).rejects.toThrow("no other device");
+  }, 90_000);
+
+  test("a device one environment alone had removed before is said apart in its list, and Add back asks on a card and brings it back", async () => {
+    const hs = startFakeHandshake({ registrationsPerMinute: 1000 });
+    stops.push(() => hs.stop());
+    const net = new MemoryNetwork();
+    const before = [await daemon(net, hs, "Studio", { old: true }), await daemon(net, hs, "Laptop", { old: true }), await daemon(net, hs, "Server", { old: true })] as const;
+    await pair(before[0].links, before[1].links);
+    await pair(before[0].links, before[2].links);
+    await pair(before[1].links, before[2].links);
+    await before[1].links.registry.revoke(before[2].links.key.id, "removed there");
+    for (const d of before) await d.links.close();
+    const [a, b, c] = [await daemon(net, hs, "Studio", { kept: before[0].kept }), await daemon(net, hs, "Laptop", { kept: before[1].kept }), await daemon(net, hs, "Server", { kept: before[2].kept })];
+    await until("Laptop to say Server is removed here", async () => (await listed(b)).removedHere?.length === 1);
+    const parsed = DEVICES_METHODS.deviceList.result.parse(await b.call("device.list", {}, app));
+    expect(parsed.removedHere?.map((d) => [d.id, d.name, d.kind])).toEqual([[idOf(c), "Server", "desktop"]]);
+    expect(await names(b)).toEqual(["Laptop", "Studio"]);
+    expect((await listed(a)).removedHere).toBeUndefined();
+    const r = (await b.call("device.addBack", { id: idOf(c) }, app)) as { applied: boolean; card?: string };
+    expect(r.applied).toBe(false);
+    expect(await names(b)).toEqual(["Laptop", "Studio"]);
+    await press(b, r.card!);
+    await until("Server on Laptop's list", async () => JSON.stringify(await names(b)) === '["Laptop","Server","Studio"]');
+    expect((await listed(b)).removedHere).toBeUndefined();
+  }, 90_000);
+
+  test("a paired phone reads every environment it may link with, and a phone that leaves is off every list", async () => {
+    const { a, b, c, net } = await three();
+    const phone = await startDeviceLinks({
+      home: mkdtempSync(join(tmpdir(), "moss-h-phone-")), store: new MemorySecretStore(), clock, self: { name: "Phone", kind: "phone", app: "moss" }, wire: (k) => net.endpoint(k.publicKey),
+      mainComputer: false, driver: false, memory: false, oneGroup: false,
+    });
+    stops.push(() => phone.close());
+    const view = await b.links.pairing.begin();
+    const joined = await phone.pairing.join(view.qr!);
+    await waitFor(() => b.links.pairing.get(view.pairingId)?.status === "words");
+    await Promise.all([b.links.pairing.confirm(view.pairingId, joined.words!, { terminal: true }), phone.pairing.confirm(view.pairingId, joined.words!, { terminal: true })]);
+    for (const d of [a, b, c]) await until("the phone on every list", async () => (await names(d)).includes("Phone"));
+    const asPhone: Caller = { kind: "user", client: "ios", device: phone.key.id };
+    const r = (await b.call("device.environments", {}, asPhone)) as { environments: { name: string; publicKey: string; isThis: boolean; isMain: boolean; online: boolean }[] };
+    expect(r.environments.map((e) => [e.name, e.isThis, e.isMain, e.online]).sort()).toEqual([["Laptop", true, false, true], ["Server", false, false, true], ["Studio", false, true, true]]);
+    expect(r.environments.find((e) => e.name === "Server")!.publicKey).toBe(c.links.registry.self().publicKey);
+    const left = (await b.call("device.leave", {}, asPhone)) as { applied: boolean; card?: string };
+    expect(left.applied).toBe(false);
+    // The phone that leaves answers its own card; another phone doesn't see it.
+    const card = b.broker.cards().find((x) => x.id === left.card)!;
+    const req = b.asked.at(-1)!;
+    const kindOf = (id: string) => b.links.registry.get(id)?.kind;
+    expect((card.fields.title as { text: string }).text).toBe("Leave your devices?");
+    expect(deviceMayHaveCard(req, phone.key.id, kindOf)).toBe(true);
+    expect(deviceMayHaveCard(req, "another-phone", () => "phone")).toBe(false);
+    await press(b, left.card!);
+    for (const d of [a, b, c]) await until("the phone off every list", async () => !(await names(d)).includes("Phone"));
+  }, 90_000);
 });

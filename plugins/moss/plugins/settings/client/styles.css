@@ -457,6 +457,12 @@
   background: var(--moss-color-hover);
 }
 
+.cl-settings__button:disabled {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text-muted);
+  cursor: default;
+}
+
 .cl-settings__button--wide {
   margin-top: var(--moss-space-l);
 }

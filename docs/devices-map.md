@@ -6,7 +6,7 @@ computers. "Live check" means only a person with two machines can show it.
 ## Pairing without an account (§8.1)
 - Exists: `PairingService` (begin, join, confirm, cancel, four-word check), the engine's sealed card for the add and the removal
   (`devices/rpc.ts`), the QR payload with direct addresses, the short code through the handshake service. Settings > Devices in both
-  desktop apps shows the paired devices (kind, online now or last seen), "Pair a device" (the code, its QR, the time it works until),
+  desktop apps shows the person's devices (kind, online now or last seen), "Pair a device" (the code, its QR, the time it works until),
   joining by a code, and Remove. The four words are drawn only in the add card's sealed frame on each computer, and in the user's
   own terminal; the engine raises the add card itself when a pairing begun or joined by an app reaches its words step, so no page
   ever holds the words or confirms anything.
@@ -20,6 +20,17 @@ computers. "Live check" means only a person with two machines can show it.
 - Between it and two real computers: the link sidecar binary (`native/link`, a cargo build; CI's link job builds it) running on
   both; a live check that a QR scanned on machine B reaches machine A over a real network. The short code needs the handshake
   service deployed (`services/handshake`: a Cloudflare account, its route, no keys beyond the account's own).
+
+## The person's devices are one group (§8.1)
+- Exists: `devices/belong.ts` (the signed statements and how they are read) and `links/one-group.ts` (each environment keeps the whole set,
+  tells it over its links and brings its device registry to it). Paired with one member, confirmed once, a device is on every member's
+  list and linked with each; two groups that pair are one. Removed on one, or left, it is out on all; one that was off hears it when it is
+  next linked. `device.leave`, `device.addBack`, `removedHere` of `device.list`, and `device.environments` for a paired phone.
+- The main environment is handed on from any member with one card there (`main.set`); the chosen one asks nothing more. An older MOSS shows
+  its own card, as before.
+- An older MOSS in the group keeps its own pairs and links, and is told nothing of the statements (the hello's `one-group-1`).
+- Needs nothing new from a service: with the handshake deployed the bots' lease follows, without it the group stands on the links alone.
+- Proven: `devices/tests/belong.test.ts`, `links/tests/one-group.test.ts` (with and without a handshake), `devices/tests/main-methods.test.ts`.
 
 ## Relays (§8.3)
 - Exists now: the choice (`device.relay.get` / `device.relay.set`, `settings.links.relay`, the sidecar restarts on the new relay),

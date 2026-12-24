@@ -284,8 +284,41 @@ export const DEVICES_METHODS = {
   }),
   deviceList: defineMethod({
     name: "device.list", owner: "H", roles: ["app", "cli", "remote", "layer"], capability: "devices.read",
-    params: Empty, result: z.object({ devices: z.array(DeviceView) }),
-    doc: "Every paired device, phones and browsers included, with its link.",
+    params: Empty,
+    result: z.object({
+      devices: z.array(DeviceView),
+      /** Devices of the person's that this computer alone removed, before their devices were one group: the others have them, and
+       *  `device.addBack` brings one back here. Beside the list, so a client that doesn't know them shows none. */
+      removedHere: z.array(DeviceView).max(64).optional(),
+    }),
+    doc: "Every device of the person's, phones and browsers included, with its link: the same list on each of their environments (§8.1).",
+  }),
+  deviceEnvironments: defineMethod({
+    name: "device.environments", owner: "H", roles: ["remote"],
+    params: Empty,
+    result: z.object({
+      environments: z.array(z.object({
+        id: DeviceId, name: utf16(63, 1), os: DeviceOs.optional(), computer: ComputerName.optional(),
+        /** Its link key, base64: what a dial to it must prove. */
+        publicKey: utf16(256, 1).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+        /** Where it was last reached: its relay, and `ip:port` addresses. Hints only. */
+        relay: utf16(2048, 1).optional(), addrs: z.array(utf16(64, 1)).max(8),
+        isThis: z.boolean(), isMain: z.boolean(), online: z.boolean(),
+      })).max(64),
+    }),
+    doc: "The person's environments with what a paired phone needs to link with each of them: paired with one, it belongs to all, and each takes its link and checks its answers itself (§8.1).",
+  }),
+  deviceLeave: defineMethod({
+    name: "device.leave", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
+    chat: { action: "device.leave" },
+    params: Empty, result: ChangeResult,
+    doc: "This device leaves the person's devices: it is alone at once, and the others drop it as they hear of it. From a phone, the phone leaves. The main environment hands that role on first (`main.set`).",
+  }),
+  deviceAddBack: defineMethod({
+    name: "device.addBack", owner: "H", roles: ["app", "cli"], userOnly: true, change: "sensitive",
+    chat: { action: "device.addBack" },
+    params: z.object({ id: DeviceId }), result: ChangeResult,
+    doc: "Adds back a device that only this environment had removed, while the person's others kept it (`removedHere` of `device.list`).",
   }),
   deviceRename: defineMethod({
     name: "device.rename", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "core",
@@ -297,7 +330,7 @@ export const DEVICES_METHODS = {
     name: "device.revoke", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
     chat: { action: "device.revoke" },
     params: z.object({ id: DeviceId }), result: ChangeResult,
-    doc: "Revokes a device: its links are cut at once, and the person is told which keys and sign-ins that computer held (§8.1).",
+    doc: "Removes a device from the person's devices, on every environment of theirs: its links are cut at once, one that is off hears it when it is back, and the person is told which keys and sign-ins that computer held (§8.1).",
   }),
   devicePairBegin: defineMethod({
     name: "device.pair.begin", owner: "H", roles: ["app", "cli"], userOnly: true,
@@ -376,7 +409,7 @@ export const DEVICES_METHODS = {
     name: "main.set", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
     chat: { action: "main.set" },
     params: z.object({ device: DeviceId }), result: ChangeResult,
-    doc: "Chooses the main computer; a new cloud computer becomes main only after the user confirms (§6.4).",
+    doc: "Chooses the main computer, from any environment: one confirmation where the person asked, none on the chosen one. A new cloud computer becomes main only after the user confirms (§6.4).",
   }),
   mainHandOver: defineMethod({
     name: "main.handOver", owner: "H", roles: ["app", "cli"], userOnly: true,

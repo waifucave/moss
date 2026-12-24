@@ -394,8 +394,8 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect([...keys.querySelectorAll("[data-key-row]")].map((r) => r.getAttribute("data-key-row"))).toEqual(["moss#0", "story-mode#0"]);
     expect(keys.querySelector("[data-keys-add-open]")).not.toBeNull();
     const devices = frame("settings-devices").querySelector(".cl-window__dialog .cl-settings")!;
-    // Making a computer the main one is offered (lane XC 5c), ending in that computer's own sealed card.
-    expect(devices.querySelector('[aria-label="Make Laptop the main environment"]') !== null).toBe(true);
+    // Handing the main role on is offered on the main one's row, ending in the engine's own sealed card.
+    expect([...devices.querySelectorAll("button")].some((b) => b.textContent === "Transfer main")).toBe(true);
     expect(devices.textContent).toContain("Laptop");
     const atItem = frame("settings-device-item").querySelector(".cl-window__dialog .cl-settings")!;
     expect([...atItem.querySelectorAll<HTMLElement>("[data-marked]")].map((el) => el.textContent)).toEqual([expect.stringContaining("Laptop")]);
@@ -468,7 +468,7 @@ describe("Settings offers only the trust-changing controls the engine seals", ()
     const devices = within(wide.querySelector<HTMLElement>(".cl-window__dialog .cl-settings")!);
     await until(() => devices.queryByText(/Laptop/) !== null, 2000);
     expect(devices.queryByRole("button", { name: "Remove Laptop" })).not.toBeNull();
-    // Lane XC 5c: Make main is offered; it asks the engine (`main.set`), which raises that computer's sealed card.
-    expect(devices.queryByRole("button", { name: "Make Laptop the main environment" }) !== null).toBe(true);
+    // Transfer main is offered on the main one's row; it asks the engine (`main.set`), which raises its own sealed card.
+    expect(devices.queryByRole("button", { name: "Transfer main" }) !== null).toBe(true);
   });
 });
