@@ -863,7 +863,7 @@ export async function creativeStrokeStep(ctx: ExampleCtx): Promise<string> {
 }
 
 /** A page photographed on a table and nothing else in the file: no word of it is text. */
-async function scannedPdf(ctx: ExampleCtx, heading: string, lines: readonly string[]): Promise<{ bytes: Uint8Array; /** Where the heading and the last line begin, in points from the page's left. */ from: { first: number; last: number } }> {
+async function scannedPdf(ctx: ExampleCtx, heading: string, lines: readonly string[]): Promise<{ bytes: Uint8Array; /** Where the heading and the last line begin, in points from the page's left. */ from: { first: number; last: number }; /** From the heading's first letter to the last line's last, in shares of the page: how far a line goes is the system's font. */ drag: { x: number; y: number }[] }> {
   const made = await inLayer<string>(ctx, `(() => {
     const c = Object.assign(document.createElement("canvas"), { width: 1240, height: 1604 }), g = c.getContext("2d");
     g.fillStyle = "#4a443d"; g.fillRect(0, 0, c.width, c.height);
@@ -873,10 +873,11 @@ async function scannedPdf(ctx: ExampleCtx, heading: string, lines: readonly stri
     g.font = "32px sans-serif";
     ${JSON.stringify(lines)}.forEach((line, i) => g.fillText(line, 80, 270 + i * 64));
     // The middle of the letters' height, as the page is turned.
-    const at = (x, y) => (120 + x * Math.cos(0.035) + y * Math.sin(0.035)) * 612 / 1240;
-    return JSON.stringify({ jpeg: c.toDataURL("image/jpeg", 0.9).split(",")[1], from: { first: at(80, 140), last: at(80, 258 + ${lines.length - 1} * 64) } });
+    const at = (x, y) => (120 + x * Math.cos(0.035) + y * Math.sin(0.035)) * 612 / 1240, down = 258 + ${lines.length - 1} * 64;
+    const spot = (x, y) => ({ x: at(x, y) / 612, y: (150 - x * Math.sin(0.035) + y * Math.cos(0.035)) / 1604 });
+    return JSON.stringify({ jpeg: c.toDataURL("image/jpeg", 0.9).split(",")[1], from: { first: at(80, 140), last: at(80, down) }, drag: [spot(90, 140), spot(76 + g.measureText(${JSON.stringify(lines.at(-1)!)}).width, down)] });
   })()`);
-  const scan = JSON.parse(made?.value ?? fail("no picture of the page")) as { jpeg: string; from: { first: number; last: number } };
+  const scan = JSON.parse(made?.value ?? fail("no picture of the page")) as { jpeg: string; from: { first: number; last: number }; drag: { x: number; y: number }[] };
   const jpeg = Buffer.from(scan.jpeg, "base64");
   const draw = "q 612 0 0 792 0 0 cm /Scan Do Q";
   const objects = [
@@ -892,7 +893,7 @@ async function scannedPdf(ctx: ExampleCtx, heading: string, lines: readonly stri
   objects.forEach((o, i) => { offsets.push(at()); parts.push(Buffer.from(`${i + 1} 0 obj\n`), o, Buffer.from("\nendobj\n")); });
   const xref = at();
   parts.push(Buffer.from(`xref\n0 6\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`));
-  return { bytes: new Uint8Array(Buffer.concat(parts)), from: scan.from };
+  return { bytes: new Uint8Array(Buffer.concat(parts)), from: scan.from, drag: scan.drag };
 }
 
 /** Where each piece of text on the file's first page begins, in points from the page's left: a word, or a line whose words stand close. */
@@ -966,7 +967,7 @@ export async function creativeReadStep(ctx: ExampleCtx): Promise<string> {
     await tool(ctx, "CreativeExecute", { app: "pdf", command: "view.select_tool" });
     const page = await pagePlace(ctx);
     const mouse = (type: string, x: number, y: number, buttons: number) => ctx.cdp.send("Input.dispatchMouseEvent", { type, ...page.at(x, y), button: type === "mouseMoved" && buttons === 0 ? "none" : "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1 }, page.session);
-    const [start, end] = [{ x: 0.17, y: 0.182 }, { x: 0.68, y: 0.285 }];
+    const [start, end] = [scan.drag[0]!, scan.drag[1]!];
     await mouse("mouseMoved", start.x, start.y, 0);
     await sleep(200);
     await mouse("mousePressed", start.x, start.y, 1);
@@ -976,8 +977,8 @@ export async function creativeReadStep(ctx: ExampleCtx): Promise<string> {
     }
     await sleep(200);
     await mouse("mouseReleased", end.x, end.y, 0);
-    // As a person does: once the selection is seen. A slow computer draws the last of the drag a moment after the mouse was let go.
-    await sleep(2_000);
+    // As a person does: once the selection is seen.
+    await sleep(1_000);
     await tool(ctx, "CreativeExecute", { app: "pdf", command: "comment.highlight" });
     const saved = await tool(ctx, "CreativeSave", { app: "pdf" });
     if (!saved.text.startsWith("Saved")) fail(`CreativeSave: ${saved.text.slice(0, 200)}`);
