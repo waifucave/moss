@@ -293,7 +293,7 @@ export class Simulators {
     for (let n = 1; ; n++) {
       const reading = await this.#read(d);
       const found = named(reading, a.name!, a.kind);
-      // One that holds the other is the same thing said twice: a row and its button. The one that can be used, else the outer one.
+      // One inside another of the same name is the same thing said twice, a row and its button: the outer one is meant.
       const apart = found.filter((e) => !found.some((o) => o !== e && reading.elements.indexOf(o) < reading.elements.indexOf(e) && reading.elements.indexOf(e) < o.end));
       if (apart.length === 1) return { reading, element: apart[0]! };
       if (apart.length > 1 || (Date.now() >= until && n >= 2)) refuse(notOne(reading, a.name!, a.kind, apart));

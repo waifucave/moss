@@ -63,6 +63,7 @@ export class PreviewHost {
     return task;
   }
   #bundles = new Map<string, string>();
+  #types = new Map<string, { family?: string; bundlePath?: string }>();
   /** One command at a time per device, in the order they came: each is its own process, so nothing else would keep them in order. */
   readonly #queues = new Map<string, Promise<unknown>>();
   /** The simulators as last listed, for the scale of a device a touch is sent to. */
@@ -105,9 +106,11 @@ export class PreviewHost {
       return { devices: [], problem: err instanceof Error ? err.message : String(err) };
     }
     if (r.code !== 0) return { devices: [], problem: why(r) };
-    const types = await this.#types();
     try {
       const all = (JSON.parse(r.stdout) as { devices?: Record<string, { udid?: unknown; name?: unknown; state?: unknown; deviceTypeIdentifier?: unknown }[]> }).devices ?? {};
+      // The types are asked for again only when one turns up that wasn't there: every call of an agent comes through here.
+      if (Object.values(all).flat().some((d) => typeof d.deviceTypeIdentifier === "string" && !this.#types.has(d.deviceTypeIdentifier))) this.#types = await this.#readTypes();
+      const types = this.#types;
       const out: Device[] = [];
       for (const [runtime, list] of Object.entries(all)) {
         if (!runtime.includes(".SimRuntime.iOS-")) continue;
@@ -132,7 +135,7 @@ export class PreviewHost {
   }
 
   /** Each device type's product family ("iPhone", "iPad") and bundle folder, by identifier; none when simctl can't say. */
-  async #types(): Promise<Map<string, { family?: string; bundlePath?: string }>> {
+  async #readTypes(): Promise<Map<string, { family?: string; bundlePath?: string }>> {
     const out = new Map<string, { family?: string; bundlePath?: string }>();
     try {
       const r = await this.#api.outside.run(XCRUN, ["simctl", "list", "devicetypes", "-j"], { timeoutMs: SHORT_MS });
