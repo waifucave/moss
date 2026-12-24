@@ -166,7 +166,9 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     return place().ask(computer, call, { ...rest, ...more() });
   };
   const moves = (ctx: { caller: Caller }): SessionMoves => {
-    if (ctx.caller.kind !== "user" || isPhoneCaller(ctx.caller)) throw new ContractError("refused", "only the person moves a session, at one of their computers");
+    if (ctx.caller.kind !== "user") throw new ContractError("refused", "only the person moves a session");
+    // A phone's move lets a session go on elsewhere, so it is held to what its start is held to.
+    requirePairedPhone(ctx.caller, o.phoneMayStart, "move a session");
     const at = o.moves?.();
     if (at === undefined) throw new ContractError("refused", "Sessions can't be moved here yet. Try again in a moment.");
     return at;
@@ -288,7 +290,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       if (spec === SESSIONS_METHODS.sessionMove) { if (keeper === undefined) movedBy.delete(id); else movedBy.set(id, keeper); }
       const by = spec === SESSIONS_METHODS.sessionMoveStatus ? movedBy.get(id) ?? (mine.status(id) === null ? keeper : undefined) : keeper;
       if (by === undefined || there === undefined) return moveCall(mine, spec.name, raw);
-      return there.act(by, { method: spec.name, params: raw as Record<string, unknown> }).catch((err: unknown) => {
+      return there.act(by, { method: spec.name, params: raw as Record<string, unknown>, ...(isPhoneCaller(ctx.caller) ? { phone: true as const } : {}) }).catch((err: unknown) => {
         if (keeper === undefined) return null;
         // That environment is away: what is here of a chat goes on in a copy.
         if (spec === SESSIONS_METHODS.sessionMoveCopy && err instanceof ContractError && err.code === "computer_offline" && o.session?.(id)?.chat !== undefined) return moveCall(mine, spec.name, raw);
@@ -298,15 +300,19 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     ...Object.fromEntries([SESSIONS_METHODS.sessionSideChat, SESSIONS_METHODS.sessionBranch].map((spec): [string, AgentMethod] => [spec.name, async (raw, ctx) => {
       const { id } = parse(spec, raw);
       const phone = ctx.caller.kind === "user" && isPhoneCaller(ctx.caller);
-      if (ctx.caller.kind !== "user" || (phone && spec !== SESSIONS_METHODS.sessionSideChat)) throw new ContractError("refused", "only the person does this, at one of their computers");
-      // A side chat starts an agent, so a phone's is held to what `agent.start` holds it to.
-      if (phone) requirePairedPhone(ctx.caller, o.phoneMayStart, "begin a side chat");
+      if (ctx.caller.kind !== "user") throw new ContractError("refused", "only the person does this");
+      // Both start an agent, so a phone's is held to what `agent.start` holds it to. Of the two ways to branch it has one: a chat's message
+      // written anew.
+      if (phone) {
+        requirePairedPhone(ctx.caller, o.phoneMayStart, spec === SESSIONS_METHODS.sessionSideChat ? "begin a side chat" : "write a message anew");
+        if (spec === SESSIONS_METHODS.sessionBranch && parse(SESSIONS_METHODS.sessionBranch, raw).instead === undefined) throw new ContractError("refused", "A new session from an answer is made at one of your computers.");
+      }
       const at = o.besides?.();
       if (at === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment.");
       await o.moves?.()?.settled(id);
       const there = o.there?.(), keeper = there?.acts(id);
       if (there === undefined || keeper === undefined) return { id: (await besideCall(at, spec.name, raw)).id };
-      const made = await there.act(keeper, { method: spec.name, params: raw as Record<string, unknown> }).catch((err: unknown) => {
+      const made = await there.act(keeper, { method: spec.name, params: raw as Record<string, unknown>, ...(phone ? { phone: true as const } : {}) }).catch((err: unknown) => {
         // An older MOSS there knows neither call.
         if (err instanceof ContractError && err.code === "invalid") throw new ContractError("refused", `MOSS on ${keeper} is too old for this. Update it, then try again.`);
         throw err;

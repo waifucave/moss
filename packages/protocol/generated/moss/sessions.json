@@ -6950,7 +6950,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -6999,7 +7000,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -7312,7 +7314,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -7361,7 +7364,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -7400,7 +7404,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -7478,12 +7483,13 @@
       }
     },
     "session.branch": {
-      "doc": "A new coding session with the conversation up to an answer, where the session runs. The session itself stays as it is. With `instead`: another version of a chat, up to a message the person writes anew.",
+      "doc": "A new coding session with the conversation up to an answer, where the session runs. The session itself stays as it is. With `instead`: another version of a chat, up to a message the person writes anew; that alone a paired phone may ask for.",
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {

@@ -145,12 +145,14 @@ export class KeptThere {
 export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; methods: Readonly<Record<string, MethodHandler>>; models?: ComposerOffersDeps["models"]; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined }, raw: unknown): Promise<unknown> {
   const { method, params, phone } = KeptAct.parse(raw);
   // Its move, on from here: asked about to its end, when another computer keeps it.
-  if (isMoveCall(method) && phone === undefined) {
+  if (isMoveCall(method)) {
     const moves = o.moves?.();
     if (moves === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
     return moveCall(moves, method, params);
   }
-  if (isBesideCall(method) && phone === undefined) {
+  // (A phone branches in one way only: a chat's message written anew.)
+  if (phone === true && method === M.sessionBranch.name && typeof params["instead"] !== "number") throw new ContractError("refused", "A new session from an answer is made at one of your computers.");
+  if (isBesideCall(method)) {
     const besides = o.besides?.();
     if (besides === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
     return besideCall(besides, method, params);
