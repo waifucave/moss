@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { picture } from "./code-voice-step";
 import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { marksAtRest } from "./marks-at-rest";
 import { readPng } from "./ui-steps";
 
 export const AGENT_TERMINAL_STEP = "a terminal a coding session's agent opened: the closed panel keeps shut and wears a sign, the line in the conversation leads to the tab, the person's answer typed there reaches the program and the agent reads the result; outside the sandbox the card shows the exact line and a no runs nothing";
@@ -170,6 +171,7 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
     if ((await children()).length !== 1) fail(`${(await children()).length} sessions began`);
     await picture(ctx, "agent-proposal-started");
     done.push("a session it proposed waited as a card, and Start began it once, with its row in the conversation and in the list");
+    done.push(await marksAtRest(ctx));
     return done.join("; ");
   } catch (err) {
     return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.join("; ") || "nothing"})`);
