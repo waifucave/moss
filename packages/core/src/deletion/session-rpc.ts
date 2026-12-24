@@ -71,7 +71,7 @@ export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string
   // The journal first: a stop from here on is finished at the next start. With each, the runtime's saved sessions that go with it, which
   // only its record names.
   const going = deps.host.goesWith(id).map((s) => ({ id: s.id, ...(s.bot === undefined ? {} : { bot: s.bot }), kind: s.kind as string }));
-  const saved = agentSessionsOf(deps.home, going);
+  const saved = await agentSessionsOf(deps.home, going);
   journalSessionDeletion(deps.home, going.map((s) => ({ ...s, saved: saved.get(s.id) ?? [] })));
   let removed: { id: string; bot?: string; kind: string }[];
   try {

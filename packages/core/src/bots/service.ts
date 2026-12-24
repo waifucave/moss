@@ -1126,7 +1126,7 @@ export class BotService {
    * `bot.remove` does), then the archive's copy and everything kept by its id go for good (`deleteArchived`). Returns
    * every session of it, for what is kept beside each (driver state, runtime transcripts, staged images).
    */
-  async deleteBot(id: string, before?: (sessions: string[]) => void): Promise<string[]> {
+  async deleteBot(id: string, before?: (sessions: string[]) => void | Promise<void>): Promise<string[]> {
     const store = this.#need();
     const live = store.has(id) ? this.#o.host.list({ bot: id }).map((s) => s.id) : [];
     if (store.has(id)) await this.archiveBot(id);

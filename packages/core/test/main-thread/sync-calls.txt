@@ -205,10 +205,11 @@ agents/plugin-reach.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 agents/plugin-reach.ts | statSync | 2 | NOT YET JUDGED (LS)
 agents/program-path.ts | existsSync | 1 | NOT YET JUDGED (LS)
 agents/program-path.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-agents/records.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-agents/records.ts | readFileSync | 2 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
+agents/records.ts | appendFileSync | 1 | kept sync: one line added to a small file in MOSS's own run folder when an agent session begins; written before anything runs on it
+agents/records.ts | mkdirSync | 2 | NOT YET JUDGED (LS)
+agents/records.ts | readFileSync | 3 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
 agents/records.ts | renameSync | 1 | NOT YET JUDGED (LS)
-agents/records.ts | rmSync | 2 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
+agents/records.ts | rmSync | 3 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
 agents/records.ts | writeFileSync | 2 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
 agents/remote.ts | closeSync | 2 | NOT YET JUDGED (LS)
 agents/remote.ts | existsSync | 1 | NOT YET JUDGED (LS)
@@ -723,6 +724,7 @@ deletion/erase-home.ts | rmdirSync | 1 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | unlinkSync | 3 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | writeFileSync | 3 | NOT YET JUDGED (LS)
 deletion/session-files.ts | existsSync | 1 | NOT YET JUDGED (LS)
+deletion/session-files.ts | lstatSync | 1 | kept sync: one look at a path in MOSS's own folders just removed, when the person deletes a session
 deletion/session-files.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 deletion/session-files.ts | readFileSync | 2 | NOT YET JUDGED (LS)
 deletion/session-files.ts | renameSync | 1 | NOT YET JUDGED (LS)

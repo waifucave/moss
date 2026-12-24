@@ -71,7 +71,7 @@ function deletionCards(approvals: { request?: ApprovalBroker["request"]; watch?:
 
 /** What a deleted session's files need beyond the home: the runtime's own files of it, by the saved session's id. */
 function deletionFiles(home: string) {
-  return { deleteRuntimeTranscript: async (id: string) => removeSavedSession(home, id) };
+  return { deleteRuntimeTranscript: (id: string) => removeSavedSession(home, id) };
 }
 
 /** Lane K's side of the bot side's hooks (`AgentManager.sessionHooks()`). */

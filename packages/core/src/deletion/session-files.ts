@@ -204,7 +204,7 @@ export async function finishSessionDeletions(deps: SessionFileDeps): Promise<num
 export async function clearLeftBehind(deps: SessionFileDeps): Promise<number> {
   let gone = 0;
   try {
-    const { saved, records } = leftBehind(deps.home);
+    const { saved, records } = await leftBehind(deps.home);
     let whole = true;
     for (const id of saved) {
       try { await deps.deleteRuntimeTranscript?.(id); gone++; } catch { whole = false; /* tried again at the next start */ }

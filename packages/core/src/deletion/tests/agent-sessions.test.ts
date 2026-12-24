@@ -182,7 +182,7 @@ describe("what deletions of an earlier MOSS left", () => {
     saved(w.home, uuid(4)); // in the same project folder, named by nothing: nobody can say whose it was
     saved(w.home, uuid(5), flat(chat), "/project"); // lies there and ran elsewhere
     writeAgentRecord(w.home, { v: 1, sessionId: "agent_gone", backend: MOSS_CODE_ID, computer: "Studio", root: "home/Studio/project", startedAt: 1, agentSessionId: uuid(3) });
-    expect(leftBehind(w.home).saved).toEqual([]); // nothing was deleted yet
+    expect((await leftBehind(w.home)).saved).toEqual([]); // nothing was deleted yet
     tombstoneSessions(w.home, ["agent_chat", "agent_gone"], 1);
     tombstoneBot(w.home, "nova", 1);
     expect(await clearLeftBehind({ home: w.home, ...w.deps.files })).toBe(3);
@@ -191,12 +191,12 @@ describe("what deletions of an earlier MOSS left", () => {
     expect(await clearLeftBehind({ home: w.home, ...w.deps.files })).toBe(0);
   });
 
-  test("one a conversation that stays goes on with is never taken", () => {
+  test("one a conversation that stays goes on with is never taken", async () => {
     const w = world();
     for (const id of ["agent_gone", "agent_here"]) writeAgentRecord(w.home, { v: 1, sessionId: id, backend: MOSS_CODE_ID, computer: "Studio", root: "home/Studio/project", startedAt: 1, agentSessionId: uuid(1) });
     tombstoneSessions(w.home, ["agent_gone"], 1);
-    expect(leftBehind(w.home).saved).toEqual([]);
-    expect(agentSessionsOf(w.home, [{ id: "agent_gone" }]).get("agent_gone")).toEqual([]);
+    expect((await leftBehind(w.home)).saved).toEqual([]);
+    expect((await agentSessionsOf(w.home, [{ id: "agent_gone" }])).get("agent_gone")).toEqual([]);
   });
 });
 

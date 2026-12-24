@@ -655,12 +655,12 @@ export class BotRecordStore implements BotRecords {
    * it: its scratch folder, the user's layer, and its values of plugins' bot-scoped settings. Returns the ids of its
    * sessions (read from their metas before they go), for what is kept beside each.
    */
-  async deleteArchived(id: string, before?: (sessions: string[]) => void): Promise<string[]> {
+  async deleteArchived(id: string, before?: (sessions: string[]) => void | Promise<void>): Promise<string[]> {
     const mark = this.#archive.get(id);
     if (!mark) throw new ContractError("not_found", `no archived bot ${id}`);
     const sessions = this.#archivedSessionIds(id);
     // The caller journals what is kept beside its sessions first, so a stop from here on loses none of it.
-    before?.(sessions);
+    await before?.(sessions);
     writeJsonAtomic(this.#markPath(id), { ...mark, state: "deleting" } satisfies ArchiveMark);
     this.#deleteArchived(id);
     for (const { pluginId, settings } of this.#o.pluginSettings?.declared() ?? []) {

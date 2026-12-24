@@ -19,7 +19,7 @@ export interface BotDeletionMethodsDeps {
   bots: {
     /** The bot's name as the person sees it, listed or archived; undefined when there is no such bot to delete. */
     nameOf(id: string): string | undefined;
-    deleteBot(id: string, before?: (sessions: string[]) => void): Promise<string[]>;
+    deleteBot(id: string, before?: (sessions: string[]) => void | Promise<void>): Promise<string[]>;
     sessionRemoved(id: string): void;
   };
   openCard: CardOpener;
@@ -36,9 +36,9 @@ export async function deleteBot(deps: BotDeletionMethodsDeps, id: string): Promi
   tombstoneBot(deps.home, id, at);
   tombstoneConversation(deps.home, mainSessionIdFor(id), at);
   // Journaled before the bot's copy goes (`before`), so a stop in the middle still removes what is kept beside them.
-  const sessions = await deps.bots.deleteBot(id, (ids) => {
+  const sessions = await deps.bots.deleteBot(id, async (ids) => {
     tombstoneSessions(deps.home, ids.filter((s) => s !== mainSessionIdFor(id)), at);
-    const saved = agentSessionsOf(deps.home, as(ids));
+    const saved = await agentSessionsOf(deps.home, as(ids));
     journalSessionDeletion(deps.home, as(ids).map((s) => ({ ...s, saved: saved.get(s.id) ?? [] })));
   });
   let left: LeftBehind | undefined;
