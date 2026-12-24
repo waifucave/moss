@@ -38,6 +38,12 @@ object FakeScreenSamples {
     fun cursorEvents(): List<ScreenCursorEvent> = listOf(
         ScreenCursorEvent.Shape("arrow", arrowPNG(), Pt.zero),
         ScreenCursorEvent.Cursor(720.0, 450.0, "arrow"),
+        ScreenCursorEvent.Session(ScreenSession(sound = true, clip = true, path = ScreenPath.direct)),
+    )
+
+    val away: List<String> = listOf(
+        "After a restart someone has to sign in there first.", "It sleeps when its lid is closed, and can't be reached then.",
+        "About once a month macOS asks there whether to keep allowing this. Viewing stops until someone clicks Allow.",
     )
 }
 
@@ -88,6 +94,26 @@ class FakeScreenWatch(
     var keyframeRequests = 0
         private set
 
+    private val soundChannel = Channel<ByteArray>(Channel.UNLIMITED)
+    /** The sound turned on and off, how often copies were asked for, and what was pasted, marked and reported, in order. */
+    val sound = mutableListOf<Boolean>()
+    var takesCopies = 0
+        private set
+    val pasted = mutableListOf<ScreenClip>()
+    val marks = mutableListOf<Long>()
+    val reports = mutableListOf<ScreenNumbers>()
+    /** The next pastes are refused in these words. */
+    var pasteRefusal: String? = null
+
+    /** The computer plays something. */
+    fun play(packet: ByteArray) { soundChannel.trySend(packet) }
+    override suspend fun nextSound(): ByteArray? = soundChannel.receiveCatching().getOrNull()
+    override fun setSound(on: Boolean) { sound.add(on) }
+    override fun takeCopies() { takesCopies += 1 }
+    override fun paste(clip: ScreenClip) { pasteRefusal?.let { throw ScreenRefused(it) }; pasted.add(clip) }
+    override fun mark(id: Long) { marks.add(id) }
+    override fun report(numbers: ScreenNumbers) { reports.add(numbers) }
+
     class NotControllable : Exception("not controllable")
 
     init {
@@ -114,5 +140,6 @@ class FakeScreenWatch(
         stopped = true
         channel.close()
         cursorChannel.close()
+        soundChannel.close()
     }
 }

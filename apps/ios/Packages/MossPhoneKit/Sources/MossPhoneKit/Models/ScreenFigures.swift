@@ -78,7 +78,7 @@ public struct ScreenNumbers: Sendable, Equatable {
         switch limit {
         case .relay: return "Less detail: the connection goes through a relay"
         case .shared: return "Less detail: another device is watching through a relay"
-        case .preview: return "Still pictures: this phone can't show the video"
+        case .preview: return "Pictures only: this phone can't play the video"
         case .encoder: return "Still pictures: that environment can't make video"
         case .link: return "The connection is slow"
         case .busy: return "That environment is busy"

@@ -1,13 +1,22 @@
 package com.waifucave.moss.phone
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -22,11 +31,16 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.FakeScreenWatch
+import com.waifucave.moss.phone.model.ScreenClip
+import com.waifucave.moss.phone.model.ScreenCursorEvent
 import com.waifucave.moss.phone.model.ScreenInput
 import com.waifucave.moss.phone.model.ScreenKeys
+import com.waifucave.moss.phone.model.TabEndReason
 import com.waifucave.moss.phone.ui.LocalStill
 import com.waifucave.moss.phone.ui.MossTheme
+import com.waifucave.moss.phone.ui.ScreenClipboard
 import com.waifucave.moss.phone.ui.ScreenFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -34,6 +48,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
 
 /** The computer's screen on the phone, used as a person does: made larger, typed on with a computer's keys, turned, and another display. */
 @OptIn(ExperimentalTestApi::class)
@@ -87,7 +102,7 @@ class ScreenWatchViewTest {
     @Test fun anotherDisplayIsShownInTheSamePlaceAndTheFirstIsLetGo() {
         open()
         val first = watch
-        rule.onNodeWithContentDescription("Display").performClick()
+        rule.onNodeWithContentDescription("More").performClick()
         // By its action, as the other tests press what a menu holds: a menu is a window of its own.
         rule.onNodeWithTag("screen-show-2").performSemanticsAction(SemanticsActions.OnClick)
         // The watch is asked for on the main thread, which runs only while the test waits for it.
@@ -95,6 +110,83 @@ class ScreenWatchViewTest {
         assertNotSame(first, watch)
         assertTrue(first.stopped)
         assertTrue(rule.onNodeWithTag("screen-picture").isShown())
+    }
+
+    /** What a menu holds is a window of its own: it is pressed by its action, and drawn by itself. */
+    private fun menu(tag: String, name: String? = null) {
+        val item = rule.onNodeWithTag(tag)
+        rule.waitUntil(10_000) { item.isShown() }
+        if (name != null) rule.onNode(isPopup()).captureRoboImage("build/outputs/roborazzi/screen-watch-$name.png")
+        item.performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+    }
+
+    private val clipboard get() = rule.activity.getSystemService(ClipboardManager::class.java)
+
+    @Test fun copyBringsWhatIsMarkedThereAndPasteSendsWhatIsOnThePhone() {
+        open()
+        rule.waitUntil(10_000) { rule.onNodeWithContentDescription("Clipboard").isShown() }
+        rule.onNodeWithContentDescription("Clipboard").performClick()
+        menu("screen-copy", "clipboard")
+        val keys = watch.inputs.takeLast(2)
+        assertEquals(listOf(8, 8), keys.map { if (it is ScreenInput.KeyDown) it.code else (it as ScreenInput.KeyUp).code })
+        watch.say(ScreenCursorEvent.Copied(ScreenClip.Text("The numbers from the sheet")))
+        rule.waitUntil(10_000) { rule.waitForIdle(); clipboard.primaryClip?.getItemAt(0)?.text?.toString() == "The numbers from the sheet" }
+        assertTrue("nothing is pasted by itself", watch.pasted.isEmpty())
+        clipboard.setPrimaryClip(ClipData.newPlainText("", "from the phone"))
+        rule.onNodeWithContentDescription("Clipboard").performClick()
+        menu("screen-paste")
+        rule.waitUntil(10_000) { rule.waitForIdle(); watch.pasted.isNotEmpty() }
+        assertEquals(ScreenClip.Text("from the phone"), watch.pasted.single())
+    }
+
+    @Test fun aPhotoIsPastedAsPngAndACopiedPictureIsOneThePhoneCanPaste() = runBlocking {
+        val photo = Bitmap.createBitmap(3000, 1500, Bitmap.Config.ARGB_8888)
+        val jpeg = ByteArrayOutputStream().also { photo.compress(Bitmap.CompressFormat.JPEG, 60, it) }.toByteArray()
+        val png = ScreenClipboard.png(jpeg)!!
+        assertArrayEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47), png.copyOf(4))
+        val size = BitmapFactory.decodeByteArray(png, 0, png.size)
+        assertEquals(2048 to 1024, size.width to size.height)
+        assertNull(ScreenClipboard.clip(rule.activity, null))
+        assertEquals(ScreenClip.Text("https://example.com/a"), ScreenClipboard.clip(rule.activity, ClipData.newRawUri("", Uri.parse("https://example.com/a"))))
+    }
+
+    @Test fun soundIsOneButtonAndOffAtFirst() {
+        open()
+        rule.waitUntil(10_000) { rule.onNodeWithContentDescription("Sound").isShown() }
+        rule.onNodeWithTag("screen-sound").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Off"))
+        assertTrue(watch.sound.isEmpty())
+        rule.onNodeWithContentDescription("Sound").performClick()
+        rule.waitForIdle()
+        assertEquals(true, watch.sound.first())
+    }
+
+    @Test fun moreHoldsTheDisplaysDirectTouchAndHowTheWatchRuns() {
+        open()
+        rule.waitUntil(15_000) { rule.mainClock.advanceTimeBy(100); Thread.sleep(20); org.robolectric.shadows.ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS); rule.waitForIdle(); rule.onNodeWithContentDescription("More").isShown() }
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.waitUntil(15_000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(200, java.util.concurrent.TimeUnit.MILLISECONDS); rule.waitForIdle(); rule.onNodeWithTag("screen-numbers").isShown() }
+        assertTrue(rule.onNodeWithTag("screen-show-2").isShown())
+        menu("screen-direct-touch", "more")
+    }
+
+    @Test fun thePhoneStaysAwakeOnlyWhileTheScreenIsWatched() {
+        open()
+        fun awake(v: android.view.View): Boolean = v.keepScreenOn || (v is android.view.ViewGroup && (0 until v.childCount).any { awake(v.getChildAt(it)) })
+        val root = rule.activity.window.decorView
+        assertTrue(awake(root))
+        watch.end(TabEndReason.linkLost)
+        rule.waitUntil(10_000) { rule.waitForIdle(); rule.onNodeWithText("Watch again").isShown() }
+        assertFalse("the environment has gone", awake(root))
+    }
+
+    @Test fun whatCannotBeDoneWhileNoOneIsThereStandsUnderThePicture() {
+        open()
+        assertTrue(rule.onNodeWithText("When no one is there").isShown())
+        assertTrue(rule.onNodeWithText("You're in control").isShown())
+        rule.onNodeWithContentDescription("Keyboard").performClick()
+        rule.waitForIdle()
+        assertFalse("while he types there is no room for it", rule.onNodeWithText("When no one is there").isShown())
     }
 
     @Test fun theButtonTurnsThePhoneAndLeavingLeavesItAsItIsHeld() {
