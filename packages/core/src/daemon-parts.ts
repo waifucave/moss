@@ -1426,7 +1426,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         self, picture: (p) => stagePictureHere({ home: input.mossHome, host: side!.host }, p), moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), over: arriving }),
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         kept: {
-          act: (raw, computer) => actHere({ host: side!.host, method: personMethods(input.handlers), moves: () => moves, besides: () => besides, self: () => ({ name: self(), level: computers.self().level }), record: (id) => links.registry.get(id) }, raw, deviceOfComputer(links.registry, computer)),
+          act: (raw, computer) => actHere({ host: side!.host, method: personMethods(input.handlers), self: () => ({ name: self(), level: computers.self().level }), record: (id) => links.registry.get(id) }, raw, deviceOfComputer(links.registry, computer)),
           told: (from, raw): unknown => told.hear(from, raw), offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, changed: (from, raw) => { if (CardsChanged.safeParse(raw).success) return everywhere?.heard(from, raw) ?? { ok: true }; input.coreEvent?.({ ...ListChanged.parse(raw), ts: Date.now() }); return { ok: true }; }, begin: (raw) => arriving.begin(raw),
           file: (raw) => answerFile(namedFilesDeps({ ...fileDoor(), own: ownFolder(input).dir }, side!.host), raw),
           made: (raw) => answerMade({ home: input.mossHome, own: ownFolder(input).dir, keeps: (id) => side!.host.get(id)?.kind === "coding" && !side!.host.runsElsewhere(id) }, raw),
@@ -1440,8 +1440,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       startThere = arriving.startThere((computer, params) => p.ask(computer, params["projectName"] === undefined ? "session.begin" : "projects.begin", params));
       followed = (made, computer) => arriving.followed(made, computer);
       besides = new Besides({
-        host: side!.host, manager, self, backend: (id) => backends().find((b) => b.id === id), fork: (from, at) => forkSaved(input.mossHome, from, at), chatFolder: (root, as, side) => manager.chatBeside(root, as, side), folder: (root) => manager.startRoot(root),
-        worktree: { make: (root) => p.ask(self(), "worktree.make", { root }), drop: async (w) => { await p.ask(self(), "worktree.drop", { ...w }); } },
+        host: side!.host, manager, self, backend: (id) => backends().find((b) => b.id === id), fork: (from, at) => forkSaved(input.mossHome, from, at), chatFolder: (...of) => manager.chatBeside(...of), folder: (root) => manager.startRoot(root),
+        worktree: { make: (root, start) => p.ask(self(), "worktree.make", { root, ...(start === undefined ? {} : { start }) }), drop: async (w) => { await p.ask(self(), "worktree.drop", { ...w }); } },
       });
       const moving = moves = new SessionMoves({
         host: side!.host, ask: (computer, call, params) => p.ask(computer, call, params), unusedFor: (computer) => { const d = deviceOfComputer(links.registry, computer); return d === undefined ? Infinity : links.transport.unusedFor(d); }, out: (computer) => outOfDevices(links.registry, computer), log: (line) => log(line), switchTo: (id, to) => manager.moveSession(id, to),

@@ -5,6 +5,7 @@ import { ContractError } from "../../contracts/common";
 import { MethodError } from "../../rpc/handler";
 import { OlderPlace } from "../../agents/older-place";
 import { OneDoor } from "../one-door";
+import { startedId } from "../../agents/started-id";
 
 const APP: Caller = { kind: "user", client: "app" };
 const PHONE: Caller = { kind: "user", client: "ios", device: "phone" };
@@ -31,7 +32,7 @@ describe("the one door", () => {
       const there = press(method, { [key]: FAR, more: 1 });
       // A read has what is known here to fall back on; a press says what that environment said.
       if (carried(method)!.elseHere === true) expect(await there).toBe("here"); else await expect(there).rejects.toThrow("said there");
-      expect(went.pop()).toEqual(["Laptop", { method, params: { [key]: FAR, more: 1 } }]);
+      expect(went.pop()).toEqual(["Laptop", { method, params: { [key]: FAR, more: 1 }, ...(LIVES.get(method)!.once === true ? { once: expect.stringMatching(/^[0-9a-f]{24}$/) } : {}) }]);
       expect(await press(method, { [key]: "agent_here" })).toBe("here");
     }
     expect(went).toEqual([]);
@@ -150,6 +151,21 @@ describe("the one door", () => {
     no = new ContractError("refused", "no such agent", { about: "agent" });
     await expect(door.through("agent.start", { computer: "Laptop" }, APP, () => "here")).rejects.toMatchObject({ message: "no such agent", data: { about: "agent" } });
     expect(left).toHaveLength(1);
+  });
+
+  test("the same words pressed again after that environment couldn't be reached are the same start; other words, and the same ones once it is listed or was answered, are a new one", async () => {
+    const ids: string[] = [], listed = new Set<string>();
+    let away = true;
+    const door = new OneDoor({ phoneMay: () => true, listed: (id) => listed.has(id), there: () => ({ others: () => ["Laptop"], linked: () => true, settled: async () => {}, acts: () => undefined, act: async (_c: string, call: { once: string }) => { ids.push(call.once); if (away) throw new ContractError("computer_offline", "Laptop can't be reached now."); return { session: "agent_new" }; } }) as never });
+    const press = (prompt: string) => door.through("agent.start", { computer: "Laptop", prompt }, APP, () => "here").catch(() => undefined);
+    await press("Go"); await press("Go"); await press("Stop"); await press("Go");
+    expect([ids[1], ids[2] === ids[0], ids[3]]).toEqual([ids[0]!, false, ids[0]!]);
+    listed.add(startedId(ids[0]!));
+    await press("Go");
+    expect(ids[4]).not.toBe(ids[0]!);
+    away = false;
+    await press("Go"); await press("Go");
+    expect([ids[5] === ids[4], ids[6] === ids[5]]).toEqual([true, false]);
   });
 
   test("search by what was said: every environment's hits, newest first, each session once, and who couldn't be asked", async () => {

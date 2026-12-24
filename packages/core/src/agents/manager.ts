@@ -54,7 +54,7 @@ import { attachedInstruction, instructionDoorOf, needsGroupDescription, withInst
 import { codeSessionSandbox, MOSS_CODE_ID } from "./moss-code/backend";
 import { isLocalModel } from "../local-model/address";
 import { newSessionShellMode, shellModeOf } from "../tree/route";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { mkdir, realpath, readFile, rm, stat, mkdtemp } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -370,13 +370,9 @@ export interface AgentRequest {
   /** A person started a coding session from a desktop or phone that draws OpenUI Lang.
    *  Bot agents and terminal starts omit this section. */
   visual?: boolean;
-  /** Its id, from the start's own (`startedId`): a session here that has it is the one this start made before. */
+  /** Its id, from the start's own (started-id.ts): a session here that has it is the one this start made before. */
   id?: string;
 }
-
-/** The id of the session a start makes, from the id the start goes by between two environments (`Lives.once`). Nothing else has to be kept of the start:
- *  one that is asked for again, also after the engine ended in the middle of it, finds the session, or makes it under the same id. */
-export const startedId = (once: string): string => `agent_${createHash("sha256").update(`start ${once}`).digest("base64url").slice(0, 12)}`;
 
 /** What one adapter ask came to: `stop` set, the start ends there with that line (a combined card's no). */
 interface AdapterAsk {
@@ -1088,10 +1084,10 @@ export class AgentManager {
 
   /** The folder of a session made beside a chat (beside.ts), `root` the chat's: a branch works in a copy of it, and what a side chat is sent
    *  lies in one of its own. */
-  async chatBeside(root: string, as: string, how: "side" | "branch" | { since: number }): Promise<{ root?: string; first?: string; changed?: true; drop(): Promise<void> }> {
+  async chatBeside(root: string, as: string, how: "side" | "branch" | { since: number }, again = false): Promise<{ root?: string; first?: string; changed?: true; drop(): Promise<void> }> {
     const userHome = this.#o.userHome ?? homedir();
     const was = await this.startRoot(root);
-    const folder = await makeChatFolder({ mossHome: this.#o.home, userHome }, as);
+    const folder = await makeChatFolder({ mossHome: this.#o.home, userHome }, as, again);
     const drop = () => rm(folder, { recursive: true, force: true });
     if (how === "side") return { drop };
     try {

@@ -19,7 +19,6 @@ export const OTHER_WAYS = {
   files: "A picture or a file taken to the session first, picture.put and file.put, or read from there, session.file. Step 2.",
   library: "The library's own index of what sessions made, session.made. Step 2.",
   start: "What a start needs from an environment and the start itself, step by step, link.agent.place: only to a MOSS that is older.",
-  move: "A session's move and what is made beside it, between two engines. Step 3.",
   cards: "Cards of the other environments, session.cards and peer.call: only to a MOSS that is older.",
   settings: "A setting, a level, a name and the choice of the main one, each by a link request of its own: only to a MOSS that is older.",
   tree: "Files and terminals by their place in the tree, home/<Environment>/…: a stream of its own.",
@@ -46,6 +45,8 @@ export interface Lives {
   paired?: string;
   /** A read that is answered from what is known here while that environment is away or its MOSS too old. */
   elseHere?: true;
+  /** It may be asked of an environment that keeps the session no longer. */
+  left?: true;
   /** Its handler here comes first, and goes through the door by itself. `copy`: it shows what that environment listed last, which the engine reads there as it
    *  changes. `press`: a press is held here to the window and the program it was made in, and what they signed goes there as it is. */
   first?: "copy" | "press";
@@ -79,7 +80,11 @@ const LINES: Lines = [
   [{ of: "session", key: "id", by: "files" }, "session.stageImage session.stageFile session.stagePicture session.putFile session.replyFile session.replyFileOpen"],
   [{ of: "session", key: "id", by: "library" }, "session.outputs session.outputOpen library.preview library.read library.open"],
   [{ of: "session", by: "library" }, "library.list library.place library.own"],
-  [{ of: "session", key: "id", by: "move" }, "session.move session.moveStatus session.moveGo session.moveStop session.moveCopy session.sideChat session.branch"],
+  // (How a move stands is asked of the environment that moves it, which keeps the session no longer once it is done.)
+  [{ of: "session", key: "id", paired: "move a session", left: true }, "session.move session.moveGo session.moveStop"],
+  [{ of: "session", key: "id", paired: "move a session", left: true, elseHere: true }, "session.moveStatus session.moveCopy"],
+  [{ of: "session", key: "id", paired: "begin a side chat", once: true }, "session.sideChat"],
+  [{ of: "session", key: "id", paired: "write a message anew", once: true }, "session.branch"],
   [{ of: "session", key: "id", by: "library" }, "session.delete"],
   [{ of: "session", key: "id", by: "nothing" }, "session.folderOpen session.connectorSignIn"],
   [{ of: "session", all: true }, "session.search"],
