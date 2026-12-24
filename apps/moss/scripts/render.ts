@@ -108,6 +108,7 @@ if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
 // A scene with its own set of waiting cards writes the marker (test-runs.ts); the engine raises and resolves cards to match.
 let cardSet: CardSet = "default";
 let offlineSaid = false;
+let usedUpSaid = false;
 let turnMarker = "";
 let leaseMarker = "";
 const cardSetWatch = setInterval(() => {
@@ -139,7 +140,8 @@ const cardSetWatch = setInterval(() => {
     cardSet = set;
     engine.setCardSet(set);
     if (set === "retention") engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "retention-1" });
-    if (set === "cloud-on") {
+    if (set === "cloud-on" && !usedUpSaid) {
+      usedUpSaid = true;
       const at = Date.now();
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "cloud-1" });
       engine.say("juniper", { type: "continuity_warning", warning: "waiting_for_allowance", text: usedUpText({ name: "MOSS Cloud", now: at, until: Math.ceil(at / 86_400_000) * 86_400_000, local: true }) });

@@ -597,7 +597,6 @@ const MENU_LIST_CHECK = `(async () => {
   check(true);
 })()`;
 
-/** Presses one control on the open Settings page once it is there, and brings what it opened into view. */
 /** The guide's row for MOSS Cloud, opened. */
 const CLOUD_GUIDE = `(async () => {
   for (let i = 0; i < 40; i++) {
@@ -609,16 +608,17 @@ const CLOUD_GUIDE = `(async () => {
   if (!document.querySelector('[data-setup-provider="moss/model-moss-cloud"].is-open')) throw new Error("no MOSS Cloud in the guide");
   await new Promise((r) => setTimeout(r, 500));
 })()`;
-/** Add a provider on Keys and sign-ins, MOSS Cloud looked for. */
-const CLOUD_ADD = `(async () => {
+/** MOSS Cloud on Keys and sign-ins: under "Add a provider" while it is off, in the list once it is on. */
+const CLOUD_ROW = (add: boolean): string => `(async () => {
   await new Promise((r) => setTimeout(r, 900));
   const b = document.querySelector("[data-keys-add-open]");
-  if (b) b.click();
+  if (${add} && b) b.click();
   await new Promise((r) => setTimeout(r, 500));
   const row = document.querySelector('[data-key-row^="moss/model-moss-cloud"]');
   if (!row) throw new Error("no MOSS Cloud on Keys and sign-ins");
   row.scrollIntoView({ block: "center" });
 })()`;
+/** Presses one control on the open Settings page once it is there, and brings what it opened into view. */
 const SETTINGS_PRESS = (selector: string): string => `(async () => {
   for (let i = 0; i < 80; i++) {
     const b = document.querySelector(${JSON.stringify(selector)});
@@ -773,11 +773,11 @@ export const SCENES: readonly Scene[] = [
   // MOSS Cloud (MOSS_RENDER_SCENES=cloud-): its choice in the guide with nobody signed in to an account and with one signed in, its row in
   // Settings off and on with what is left today, and the line under a message once the day is used up.
   { name: "cloud-guide-out", cards: "cloud-out", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
-  { name: "cloud-settings-out", cards: "cloud-out", go: { page: "settings", section: "keys", strip: false }, run: CLOUD_ADD },
+  { name: "cloud-settings-out", cards: "cloud-out", go: { page: "settings", section: "keys", strip: false, guide: false }, run: CLOUD_ROW(true) },
   { name: "cloud-guide-off", cards: "cloud-off", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
-  { name: "cloud-settings-on", cards: "cloud-on", go: { page: "settings", section: "keys", strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
+  { name: "cloud-settings-on", cards: "cloud-on", go: { page: "settings", section: "keys", strip: false, guide: false }, run: CLOUD_ROW(false) },
   { name: "cloud-guide-on", cards: "cloud-on", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
-  { name: "cloud-used-up", cards: "cloud-on", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
+  { name: "cloud-used-up", cards: "cloud-on", go: { bot: "juniper", panel: false, strip: false, guide: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
   { name: "readme-bot-settings", go: { page: "settings", bot: "juniper", botTab: "model", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); if (!document.querySelector("[data-settings=effort]")) throw new Error("no Effort on Juniper's page"); })()` },
   { name: "readme-plugins", go: { page: "plugins", strip: false } },
