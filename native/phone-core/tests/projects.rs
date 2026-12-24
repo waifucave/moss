@@ -32,7 +32,7 @@ async fn projects_add_only_the_name_to_a_start_and_finish_by_lead_id() {
 struct Away;
 impl Caller for Away {
     async fn call_json(&self, _method: &'static str, _params: Value) -> Result<Value, CoreError> {
-        Ok(json!({ "session": "lead", "note": "Laptop can't be reached now, and your session was started there." }))
+        Ok(json!({ "session": "lead", "note": "Laptop can't be reached now, and your session was started there. It is in your list when it is back." }))
     }
 }
 
@@ -40,7 +40,7 @@ impl Caller for Away {
 async fn a_start_on_an_environment_that_is_away_says_so() {
     let start = StartRequest { backend: "moss-code".into(), computer: "Laptop".into(), root: String::new(), model: None, effort: None, prompt: None, chat: true };
     let made = engine::start_session(&Away, start).await.unwrap();
-    assert_eq!((made.session.as_str(), made.note.as_deref()), ("lead", Some("Laptop can't be reached now, and your session was started there.")));
+    assert_eq!((made.session.as_str(), made.note.as_deref()), ("lead", Some("Laptop can't be reached now, and your session was started there. It is in your list when it is back.")));
 }
 
 #[tokio::test]

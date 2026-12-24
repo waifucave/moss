@@ -1688,7 +1688,7 @@ async fn start(c: &impl Caller, s: StartRequest, name: Option<&str>) -> Result<S
     }
     let r = c.call_json("agent.start", p).await?;
     let session = raw_str(&r, "session").filter(|x| is_session_id(x)).map(str::to_string).ok_or_else(|| CoreError::protocol("agent.start answered no session"))?;
-    Ok(StartedSession { session, note: raw_str(&r, "note").filter(|n| !n.trim().is_empty()).map(other) })
+    Ok(StartedSession { session, note: text(&r, "note", 1_000).filter(|n| !n.trim().is_empty()) })
 }
 
 pub async fn models_list(c: &impl Caller, session: Option<String>) -> Result<ModelsList, CoreError> {
