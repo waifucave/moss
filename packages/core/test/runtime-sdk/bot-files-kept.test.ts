@@ -27,14 +27,15 @@ test("a file the person sends to a bot and one the bot made open on the other en
   const seeds = join(folder, "attachments", "phone-1", "seeds.txt");
   mkdirSync(dirname(seeds), { recursive: true });
   writeFileSync(seeds, "forty tomato seeds");
-  await studio.app.request("session.send", { id: bot.mainSession, message: { text: "look-at-these [File #1]", files: [{ n: 1, path: seeds }], clientMessageId: "seeds-1" } });
+  await studio.app.request("session.send", { id: bot.mainSession, message: { text: "look-at-these [File #1]", files: [{ n: 1, path: `home/Studio/.moss/scratch/${bot.id}/attachments/phone-1/seeds.txt` }], clientMessageId: "seeds-1" } });
   await turns(1);
   const sent = (await events()).flatMap((e) => e.files ?? []).find((f) => f.path?.endsWith("seeds.txt"))!;
   expect([await opens(studio, sent.file!), await opens(laptop, sent.file!)]).toEqual(["forty tomato seeds", "forty tomato seeds"]);
 
   const report = join(folder, "report.txt");
   writeFileSync(report, "they will grow");
-  api.answer("show-me-the-report", { call: "send_file", input: { files: [report] } }, { say: "done" });
+  // (A bot has no `send_file`: it names the file in its message, `bots/file-forms.ts`.)
+  api.answer("show-me-the-report", { say: `Here it is.\n\n\`\`\`moss-bot\n${JSON.stringify({ type: "files", items: [report] })}\n\`\`\`\n` });
   await say(studio, bot.mainSession, "show-me-the-report");
   await turns(2);
   const shown = (await events()).flatMap((e) => e.files ?? []).find((f) => f.name === "report.txt");
