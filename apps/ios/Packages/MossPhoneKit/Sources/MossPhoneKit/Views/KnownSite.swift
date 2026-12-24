@@ -16,7 +16,11 @@ struct KnownSite {
         site = .github
         guard path.count > 1 else { name = path.first ?? "GitHub"; return }
         let repo = path[1].hasSuffix(".git") ? String(path[1].dropLast(4)) : path[1]
-        name = path.count > 3 && ["pull", "issues"].contains(path[2]) && Int(path[3]) != nil ? "\(repo)\u{00A0}#\(path[3])" : repo
+        guard path.count > 3 else { name = repo; return }
+        // A commit by the seven letters GitHub itself shortens it to, an issue or a pull request by its number.
+        let commit = path[2] == "commit" ? path[3] : path[2] == "pull" && path.count > 5 && path[4] == "commits" ? path[5] : ""
+        if (7...40).contains(commit.count), commit.allSatisfy({ $0.isASCII && $0.isHexDigit }) { name = "\(repo)\u{00A0}\(commit.prefix(7))" }
+        else { name = ["pull", "issues"].contains(path[2]) && Int(path[3]) != nil ? "\(repo)\u{00A0}#\(path[3])" : repo }
     }
 
     /// Whether a link's words are its own address, with or without what stands before the host.
