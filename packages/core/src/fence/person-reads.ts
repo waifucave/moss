@@ -455,6 +455,21 @@ export function personReadDenied(path: string, rules: PersonReadRules | undefine
   return undefined;
 }
 
+/** The rule that rules out a file which isn't on this computer (the MOSS folder on the person's phone), by its NAME there alone: a
+ *  rule for any folder (`**/.env`, `*.pem`) holds for it. One that names a place of a computer (`~/Private`) names nothing on a
+ *  phone. `rel`: its path in that folder. No disk is looked at. */
+export function personReadDeniedByName(rel: string, rules: PersonReadRules | undefined, userHome: string): string | undefined {
+  if (rules === undefined) return undefined;
+  const patterns = rules.held.some((h) => h.pattern && h.path !== "") ? compile(rules, { userHome, os: "macos" }).patterns : [];
+  // Each folder on the way too: a rule for a folder's name holds for what is in it.
+  const parts = rel.split("/").filter((x) => x !== "");
+  for (let n = 1; n <= parts.length; n++) {
+    const at = `/${parts.slice(0, n).join("/")}`;
+    for (const p of patterns) if (p.regex === undefined || p.regex.test(at)) return p.rule;
+  }
+  return undefined;
+}
+
 /** Whether a folder may be given to a bot's shell as a place to write (`RequestAccess`, the outside-folder grants): by path
  *  comparison ALONE, never a walk (it runs before every shell command for every granted folder). Refused when the folder is at or
  *  under a place a literal rule names, is an ANCESTOR of one (at any depth: the grant would put a ruled-out place inside it), or

@@ -14,7 +14,7 @@ import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { HookSession, TurnHooks } from "../runtime-sdk/turn-loop/hooks";
 import { type AttachmentBook, computerTools, environmentIdOf, environmentsOf, matchEnvironment, runtimeComputerHints, type RuntimeComputerHintsSink, withEnvironmentName } from "./computer-tools";
 import type { HereJudge } from "./here-judge";
-import { phoneOnlyLine, treeBashFailed, type TreeRoute, type TreeRouteDeps, type TreeRouter } from "./route";
+import { phoneNoShellLine, treeBashFailed, type TreeRoute, type TreeRouteDeps, type TreeRouter } from "./route";
 import { ContractError } from "../contracts/common";
 import type { TreeFiles, TreeToolResult, TreeTools } from "./tools";
 import { TOOL_INPUT_CLOSED } from "./tool-input";
@@ -418,7 +418,7 @@ export class TreeDoor {
     return { name: id };
   }
 
-  /** The one line a shell or file call answers when it would act on a phone (`phoneOnlyLine`): the attached one, or the call's own
+  /** The one line a command answers when it would run on a phone (`phoneNoShellLine`): the attached one, or the call's own
    *  `environment_id` when that names a phone; undefined otherwise. In memory. */
   phoneLineFor(environmentId?: string): string | undefined {
     if (this.#router.shell !== "attached") return undefined;
@@ -427,7 +427,7 @@ export class TreeDoor {
       const own = this.environmentNameOf(environmentId);
       phone = "name" in own ? this.#tree.phones?.().find((p) => p.name === own.name) : undefined;
     }
-    return phone === undefined ? undefined : phoneOnlyLine(phone.name, this.#tree.directory.self());
+    return phone === undefined ? undefined : phoneNoShellLine(phone.name, this.#tree.directory.self());
   }
 
   /** The environment_id of where this session runs. */
@@ -441,7 +441,7 @@ export class TreeDoor {
   #transferByName(input: unknown): unknown {
     if (input === null || typeof input !== "object") return input;
     const tree = this.#tree;
-    const all = environmentsOf({ directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()] });
+    const all = environmentsOf({ directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()], ...(tree.phones === undefined ? {} : { phones: tree.phones() }) });
     const i = input as { from?: unknown; to?: unknown };
     const named = (p: unknown) => (typeof p === "string" ? withEnvironmentName(p, all) : Array.isArray(p) ? p.map((x) => (typeof x === "string" ? withEnvironmentName(x, all) : x)) : p);
     return { ...i, from: named(i.from), to: named(i.to) };
@@ -622,7 +622,7 @@ export class TreeDoor {
 
   /** `transfer_files` (`tree/computer-tools.ts`): through the same checks as any call to another computer: the pause and the
    *  lease, the level, this computer's judgement of what leaves or lands on its disk, the holders' cards. */
-  async #transferFiles(input: { from: string | string[]; to: string; move?: boolean }, signal: AbortSignal | undefined): Promise<{ text: string; isError: boolean }> {
+  async #transferFiles(input: { from: string | string[]; to?: string; move?: boolean; delete?: true }, signal: AbortSignal | undefined): Promise<{ text: string; isError: boolean }> {
     const tools = this.#tree.tools;
     if (tools?.transferFiles === undefined) return { text: "files can't be carried between environments from here", isError: true };
     const stop = new AbortController();

@@ -19,6 +19,7 @@ export * from "./chat-reach";
 export * from "./plugins";
 export * from "./approvals";
 export * from "./library";
+export * from "./phone-files";
 export * from "./sessions";
 export * from "./devices";
 export * from "./pair-words-card";
