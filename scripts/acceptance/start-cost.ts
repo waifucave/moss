@@ -4,6 +4,8 @@
 // developer tools that ran, with what started it. Runner only.
 //
 //   bun scripts/acceptance/start-cost.ts [--no-app]
+//   bun scripts/acceptance/start-cost.ts --engine <Resources/daemon>     the test-marked engine as the release lays it out (stage-packaged-mac.ts), alone:
+//                                                                       what it uses as a person has it, compiled
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -20,7 +22,9 @@ if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== 
   console.error("start-cost: it starts a whole MOSS, so it runs on a GitHub-hosted runner only");
   process.exit(2);
 }
-const REPO = resolve(import.meta.dir, "..", ".."), DESKTOP = join(REPO, "apps", "desktop"), APP = !process.argv.includes("--no-app");
+const REPO = resolve(import.meta.dir, "..", ".."), DESKTOP = join(REPO, "apps", "desktop");
+const staged = process.argv.indexOf("--engine"), ENGINE = staged < 0 ? undefined : join(resolve(process.argv[staged + 1] ?? ""), "moss-core"), APP = ENGINE === undefined && !process.argv.includes("--no-app");
+if (ENGINE !== undefined && !/test build/i.test(spawnSync(ENGINE, ["--version"], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: tmpdir(), MOSS_HOME: join(tmpdir(), "none"), MOSS_TEST_KEYCHAIN: join(tmpdir(), "none.keychain-db") } }).stdout)) throw new Error(`${ENGINE} is no test build`);
 const root = mkdtempSync(join(realpathSync(tmpdir()), "sc-")), home = join(root, "home"), user = join(root, "user"), tmp = join(root, "tmp"), keychain = join(root, "k.keychain-db");
 for (const d of [home, user, tmp]) mkdirSync(d, { recursive: true, mode: 0o700 });
 const row = (name: string, value: string | number | boolean): void => console.log(`[start] ${name}=${value}`);
@@ -73,7 +77,7 @@ async function watch(roots: Record<string, string>, seconds: number, every: numb
     }
     await sleep(every);
   }
-  for (const m of logOf("engine").matchAll(/\[plugin-host\] (\S+) runs in process (\d+)/g)) { const s = seen.get(m[2]!); if (s !== undefined) s.name = `plugins ${m[1]!}`; }
+  for (const m of timed().join("\n").matchAll(/\[plugin-host\] (\S+) runs in process (\d+)/g)) { const s = seen.get(m[2]!); if (s !== undefined) s.name = `plugins ${m[1]!}`; }
   return { seen, busy: busyNow() - busy };
 }
 const usedBy = (s: Seen, t: number): number => Math.max(0, (s.at.filter((x) => x.t <= t).at(-1)?.seconds ?? s.from) - s.from);
@@ -99,7 +103,9 @@ function say(name: string, { seen, busy }: Awaited<ReturnType<typeof watch>>, se
 /** One start with nobody there; then, if asked, a coding session begun by the person in a folder with a repository. */
 async function one(name: string, seconds: number, session: boolean): Promise<void> {
   const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: user, TMPDIR: tmp, LANG: "en_US.UTF-8", MOSS_HOME: home, MOSS_PROFILE: "dev", MOSS_KEYCHAIN_SERVICE: service, MOSS_TEST_KEYCHAIN: keychain };
-  const engine = start("engine", process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env, ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_COMPUTER_NAME: "Alpha" });
+  const { MOSS_PROFILE: _dev, ...release } = env;
+  const engine = ENGINE !== undefined ? start("engine", ENGINE, ["daemon", "run"], { ...release, ...USAGE_INERT_ENV })
+    : start("engine", process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env, ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_COMPUTER_NAME: "Alpha" });
   const roots: Record<string, string> = { [String(engine.pid)]: "engine" };
   const watching = watch(roots, seconds, 150);
   if (APP) {
@@ -137,7 +143,7 @@ async function main(): Promise<void> {
   spawnSync("security", ["create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, keychain]);
   spawnSync("security", ["set-keychain-settings", keychain]);
   writeFileSync(join(home, "settings.json"), `${JSON.stringify({ schemaVersion: 1, providers: { anthropic: { baseUrl: fake.url } } })}\n`, { mode: 0o600 });
-  const built = spawnSync(process.execPath, ["-e", `
+  const built = ENGINE !== undefined ? { status: 0, stderr: "" } : spawnSync(process.execPath, ["-e", `
     const { buildDevBundledPlugins } = await import(${JSON.stringify(join(REPO, "packages/core/src/registry/bundled-stage.ts"))});
     const { readdirSync, existsSync } = await import("node:fs");
     const { join } = await import("node:path");
@@ -147,7 +153,7 @@ async function main(): Promise<void> {
   if (built.status !== 0) throw new Error(`the bundled plugins didn't build: ${built.stderr.slice(-300)}`);
   row("cores", cpus().length);
   await one("first_start", 45, false);
-  await one("next_start", 60, true);
+  await one("next_start", 60, ENGINE === undefined);
   fake.close();
 }
 
