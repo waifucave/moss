@@ -71,7 +71,7 @@ describe("what the root document draws beside the shell's frame", () => {
     expect(declarations("#moss-notices[data-floating]").top).toContain("--moss-stage-top");
     expect(Number(declarations("#moss-notices[data-floating]")["z-index"])).toBeGreaterThan(Number(declarations("#moss-drag")["z-index"]));
     // After the sidebar's button and the two to the place before and after; a session's own window hasn't those two.
-    expect(declarations("#moss-notices[data-floating]").left).toContain("+ 98px");
+    expect(declarations("#moss-notices[data-floating]").left).toContain("+ 90px");
     expect(declarations(":root[data-one-session] #moss-notices[data-floating]").left).toContain("+ 40px");
     // The action and list never move out of their host, even while the host floats.
     expect(declarations(".moss-notices__pill")["pointer-events"]).toBe("auto");

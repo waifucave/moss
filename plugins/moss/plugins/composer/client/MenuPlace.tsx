@@ -16,8 +16,8 @@ export interface MenuSpot {
 
 /** The least distance to the column's edge. */
 const EDGE = 8;
-/** The room a row's own menu needs beside the first. */
-const SECOND = 290;
+/** The room a row's own menu needs beside the first: 320 for one with a sentence or a field over its rows, and the 2 between them. */
+const SECOND = 322;
 
 /** `side`: the edge of the word the menu lines up with. `width`: the menu's own. */
 export function menuSpot({ word, composer, column, width, side, gap }: { word: Box; composer: Box; column: Box; width: number; side: "start" | "end"; gap: number }): MenuSpot {

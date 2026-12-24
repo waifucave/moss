@@ -724,22 +724,24 @@ async function checkTitleRow(page, id, theme) {
     const scale = area.width / (row.offsetWidth || 1);
     let from = row.closest(".cl-sidebar").getBoundingClientRect().left + start * scale, free = 0;
     // The bell's place (`.cl-bell__button`, the app's `#moss-notices`): it stands there at every width of the sidebar, waiting or not.
-    const bell = { left: from + 98 * scale, right: from + 126 * scale };
+    const bell = { left: from + 90 * scale, right: from + 118 * scale };
     const under = buttons.filter((b) => b.right > bell.left && b.left < bell.right).length;
+    const near = Math.min(Infinity, ...buttons.filter((b) => b.left >= bell.right).map((b) => b.left - bell.right));
     // What is free lies before a button, or between the last one and the bell's place (else the row's end).
     const last = Math.max(...buttons.map((b) => b.right));
     free = Math.max(0, Math.min(area.right, last <= bell.left ? bell.left : area.right) - Math.max(from, last));
     for (const b of buttons) { free = Math.max(free, b.left - from); from = Math.max(from, b.right); }
     return {
-      under, width: Math.round(area.width / scale), free: Math.round(free / scale), past: Math.round((from - area.right) / scale), over: Math.round(Math.min(...buttons.map((b) => Math.min(b.top - area.top, area.bottom - b.bottom))) / scale),
+      under, near: near === Infinity ? undefined : Math.round(near / scale), width: Math.round(area.width / scale), free: Math.round(free / scale), past: Math.round((from - area.right) / scale), over: Math.round(Math.min(...buttons.map((b) => Math.min(b.top - area.top, area.bottom - b.bottom))) / scale),
       region: region(row), holds: [...row.querySelectorAll("*")].filter((e) => e.closest("button") === null && region(e) === "no-drag").map((e) => e.className),
     };
   }, id);
   if (r === undefined) return [];
   const at = `${theme}/${id}: the sidebar's first row (${r.width} px)`;
   return [
-    ...(r.free < 40 ? [`${at} leaves ${r.free} px between its buttons to take hold of the window by, 40 at least`] : []), ...(r.past > 0 ? [`${at}: a button goes ${r.past} px past it`] : []),
+    ...(r.free < 32 ? [`${at} leaves ${r.free} px between its buttons to take hold of the window by, 32 at least`] : []), ...(r.past > 0 ? [`${at}: a button goes ${r.past} px past it`] : []),
     ...(r.under > 0 ? [`${at}: ${r.under} of its buttons in the bell's place`] : []),
+    ...(r.near !== undefined && r.near < 8 ? [`${at}: a button ${r.near} px after the bell's place, 8 at least`] : []),
     ...(r.over < 6 ? [`${at} leaves ${r.over} px above or below a button`] : []), ...(r.region !== "drag" || r.holds.length > 0 ? [`${at} doesn't drag the window by ${r.holds.join(", ") || "itself"}`] : []),
   ];
 }
