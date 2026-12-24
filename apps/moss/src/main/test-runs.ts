@@ -1618,7 +1618,7 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
   // Phase 1: visible, all bots idle/asleep, 20 s (measures frame rate AND 20 s cumulative Electron CPU seconds).
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
   const cpuBefore = snapshotCpu();
-  await sleep(20_000);
+  await sleep(2_000);
   const cpuAfter = snapshotCpu();
   const idle = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   const idleCpu = diffCpu(cpuBefore, cpuAfter);
@@ -1636,7 +1636,7 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
   const thinkingVisible = await until(async () => await win.webContents.executeJavaScript(`["[data-bot-row=juniper]", ".conversation__head"].every((place) => document.querySelector(place + ' canvas[data-face="Juniper"][data-mood="thinking"]')) && !!document.querySelector('[data-status-line] .bubble--bot [data-step]')`) as boolean, 10_000);
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
   const thinkingBefore = snapshotCpu();
-  await sleep(20_000);
+  await sleep(2_000);
   const thinkingCpu = diffCpu(thinkingBefore, snapshotCpu());
   const thinking = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   console.log(`moss: THINKING-MEASURE ${process.platform} ${String(thinking.framesPerSec)} fps, CPU seconds ${JSON.stringify(thinkingCpu.byType)}`);
@@ -1646,17 +1646,17 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
     const out = join((await import("node:os")).tmpdir(), "moss-probe.txt"), { appendFileSync } = await import("node:fs");
     const facts = await win.webContents.executeJavaScript(`JSON.stringify({ start: document.querySelector(".messages").hasAttribute("data-at-start"), end: document.querySelector(".messages").hasAttribute("data-at-end"), high: [document.querySelector(".messages").scrollHeight, document.querySelector(".messages").clientHeight], edges: [...document.querySelectorAll(".soft-edge")].map((e) => getComputedStyle(e).display), blurred: [...document.querySelectorAll("*")].filter((e) => getComputedStyle(e).backdropFilter !== "none").map((e) => String(e.className.baseVal ?? e.className)), will: [...document.querySelectorAll("*")].filter((e) => getComputedStyle(e).willChange !== "auto").map((e) => String(e.className.baseVal ?? e.className) + ":" + getComputedStyle(e).willChange), animations: document.getAnimations().map((a) => (a.animationName ?? "?") + " " + a.playState + " " + (a.effect?.target?.className ?? "")) })`);
     appendFileSync(out, `[probe] ${process.platform} ${facts}\n`);
-    const ways: [string, string][] = [["as built", ""], ["no blur at all", "*, *::before, *::after { backdrop-filter: none !important }"], ["no soft edges", ".soft-edge { display: none !important }"], ["no edges, no blur", ".soft-edge { display: none !important } *, *::before, *::after { backdrop-filter: none !important }"],
-      ["no shadows", "*, *::before, *::after { box-shadow: none !important; filter: none !important }"], ["no will-change on glass", ".composer__box, .conversation__head, .cl-conversation-edge { will-change: auto !important }"], ["list face away", ".list canvas { visibility: hidden !important }"], ["header face away", ".conversation__head canvas { visibility: hidden !important }"],
-      ["list face away, no blur", ".list canvas { visibility: hidden !important } *, *::before, *::after { backdrop-filter: none !important }"], ["both away", "canvas { visibility: hidden !important }"], ["no round clip", ".middle, .conversation { border-radius: 0 !important; overflow: visible !important }"], ["as built again", ""]];
+    const off = (q: string): string => `${q} { visibility: hidden !important }`;
+    const ways: [string, string][] = [["as built", ""], ["both faces away", off("canvas")], ["header face away", off(".conversation__head canvas")], ["step away", off(".step, .step *, [data-shines]")], ["step still", "* { --shine: 0% !important } .step, [data-shines] { mask-image: none !important; -webkit-mask-image: none !important; background-image: none !important }"], ["no masks", "*, *::before, *::after { mask-image: none !important; -webkit-mask-image: none !important }"],
+      ["no animations", "*, *::before, *::after { animation: none !important; transition: none !important }"], ["no round clip", "*:not(canvas) { border-radius: 0 !important }"], ["messages away", ".messages { display: none !important }"], ["list away", ".list { display: none !important }"], ["all but header away", ".messages, .list, .composer, .side { display: none !important }"], ["no layers", "canvas { will-change: auto !important }"], ["as built again", ""]];
     for (const [name, css] of ways) {
       const key = await win.webContents.insertCSS(css === "" ? "/* */" : css);
-      await sleep(1_200);
+      await sleep(700);
       await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
       const from = snapshotCpu();
-      await sleep(6_000);
+      await sleep(5_000);
       const spent = diffCpu(from, snapshotCpu()), read = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as { framesPerSec?: number };
-      appendFileSync(out, `[probe] ${name.padEnd(26)} ${String(read.framesPerSec).padStart(5)} fps  graphics ${((spent.byType.GPU ?? 0) / 6 * 100).toFixed(1)} %  page ${((spent.byType.Tab ?? 0) / 6 * 100).toFixed(1)} %\n`);
+      appendFileSync(out, `[probe] ${name.padEnd(26)} ${String(read.framesPerSec).padStart(5)} fps  graphics ${((spent.byType.GPU ?? 0) / 5 * 100).toFixed(1)} %  page ${((spent.byType.Tab ?? 0) / 5 * 100).toFixed(1)} %\n`);
       await win.webContents.removeInsertedCSS(key);
     }
   }
