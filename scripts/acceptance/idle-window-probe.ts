@@ -1,0 +1,97 @@
+// Measures what MOSS Code's window goes on doing with nobody at it: per scene, what moves in each document, and the app's own CPU by process.
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
+import type { Cdp } from "./cdp";
+import type { MossClient } from "./client";
+import { shellDoc, treeDocs } from "./ui-steps";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const out = (line: string) => process.stdout.write(`[idle] ${line}\n`);
+
+export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: string; dummyKey: string }): Promise<void> {
+  const { cdp, rpc } = ctx;
+  const readLog = () => { try { return readFileSync(join(ctx.home, "logs", "app.log"), "utf8"); } catch { return ""; } };
+  for (const end = Date.now() + 180_000; (await shellDoc(cdp)) === undefined; await sleep(500)) if (Date.now() > end) throw new Error("the shell never drew");
+  const auth = await rpc.request<{ auth: { index: number; method: string }[] }>("plugin.auth.list", { id: "moss/model-anthropic" });
+  await rpc.request("plugin.auth.signIn", { id: "moss/model-anthropic", index: auth.auth.find((a) => a.method === "api-key")!.index, key: ctx.dummyKey });
+  const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]!.name;
+  const model = (await rpc.request<{ bots: { id: string; model?: string }[] }>("bot.list", {})).bots.find((b) => b.model !== undefined)?.model;
+  const ids: string[] = [];
+  for (let i = 0; i < 8; i++) {
+    const folder = `work-${i % 3}`;
+    mkdirSync(join(ctx.root, "user", folder), { recursive: true });
+    try { ids.push((await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/${folder}`, ...(model === undefined ? {} : { model }), prompt: `Say something about the number ${i}.` }, 60_000)).session); }
+    catch (e) { out(`session ${i}: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+  out(`${ids.length} sessions, model ${model ?? "none"}`);
+
+  const MOVES = `(() => {
+    const at = new Map();
+    for (const a of document.getAnimations()) {
+      if (a.playState !== "running") continue;
+      const e = a.effect && a.effect.target, t = a.effect && a.effect.getComputedTiming();
+      const near = e && e.closest ? (e.closest("[data-shard]") ? "shard " + e.closest("[data-shard]").getAttribute("data-mood") + " in " + (e.closest("[data-shard]").parentElement?.className?.baseVal ?? e.closest("[data-shard]").parentElement?.className) : (e.className?.baseVal ?? e.className ?? e.tagName)) : "?";
+      const k = near + " | " + (t && t.iterations === Infinity ? "endless" : "ends");
+      at.set(k, (at.get(k) ?? 0) + 1);
+    }
+    return JSON.stringify([...at]);
+  })()`;
+  const glass = `(() => { const n = new Map(); for (const e of document.querySelectorAll("*")) for (const p of [undefined, "::before", "::after"]) { const f = getComputedStyle(e, p).backdropFilter; if (f && f !== "none" && (p === undefined || getComputedStyle(e, p).content !== "none")) n.set((e.className?.baseVal ?? e.className) + (p ?? "") + " " + f, 1); } return JSON.stringify([...n.keys()]); })()`;
+  const metrics = async () => {
+    const m = new Map<string, Record<string, number>>();
+    for (const d of await cdp.documents()) {
+      try {
+        await cdp.send("Performance.enable", {}, d.session);
+        const r = await cdp.send<{ metrics: { name: string; value: number }[] }>("Performance.getMetrics", {}, d.session);
+        m.set(`${d.session}|${d.url.replace(/mount=[0-9a-f]+/, "")}`, Object.fromEntries(r.metrics.map((x) => [x.name, x.value])));
+      } catch { /* a document that went */ }
+    }
+    return m;
+  };
+  const sample = async (what: string, seconds: number) => {
+    const from = readLog().length, a = await metrics();
+    await sleep(seconds * 1000);
+    const b = await metrics();
+    const parsed = readLog().slice(from).split("\n").filter((l) => l.includes("ipc: ")).flatMap((l) => { const p = parseIpcLine(l); return p === undefined ? [] : [p]; });
+    const mean = (xs: number[]) => (xs.length === 0 ? NaN : xs.reduce((x, y) => x + y, 0) / xs.length);
+    const by = (type: string) => mean(parsed.map((p) => p.cpu.filter((x) => x.type === type).reduce((x, y) => x + y.percent, 0))).toFixed(1);
+    out(`${what}: main ${by("Browser")} %, windows ${by("Tab")} %, graphics ${by("GPU")} %, ${mean(parsed.map((p) => p.inPerSecond)).toFixed(1)} messages/s (${parsed.length} lines)`);
+    for (const [k, v] of b) {
+      const w = a.get(k);
+      if (w === undefined) continue;
+      const d = (n: string) => (v[n] ?? 0) - (w[n] ?? 0);
+      if (d("RecalcStyleCount") > seconds / 2 || d("TaskDuration") > 0.1) out(`    ${k.split("|")[1]}: styles ${(d("RecalcStyleCount") / seconds).toFixed(1)}/s, layouts ${(d("LayoutCount") / seconds).toFixed(1)}/s, script ${((100 * d("ScriptDuration")) / seconds).toFixed(1)} %, tasks ${((100 * d("TaskDuration")) / seconds).toFixed(1)} %`);
+    }
+  };
+  const everywhere = async (js: string) => { for (const d of await cdp.documents()) await cdp.evaluate(d.session, js).catch(() => undefined); };
+  const css = (id: string, text: string) => `(() => { let s = document.getElementById(${JSON.stringify(id)}); if (!s) { s = document.createElement("style"); s.id = ${JSON.stringify(id)}; document.documentElement.append(s); } s.textContent = ${JSON.stringify(text)}; })()`;
+  const scene = async (what: string) => {
+    await sleep(60_000);
+    for (const d of await cdp.documents()) {
+      const m = String(await cdp.evaluate(d.session, MOVES).catch(() => "[]"));
+      if (m !== "[]") out(`${what}: moves in ${d.url.replace(/mount=[0-9a-f]+/, "")}: ${m}`);
+      const g = String(await cdp.evaluate(d.session, glass).catch(() => "[]"));
+      if (g !== "[]" && !d.url.startsWith("moss-core://")) out(`${what}: glass in ${d.url.replace(/mount=[0-9a-f]+/, "")}: ${g.slice(0, 700)}`);
+    }
+    await sample(`${what}, as it is`, 40);
+    await everywhere(css("idle-still", "*, *::before, *::after { animation-play-state: paused !important; }"));
+    await sleep(3_000);
+    await sample(`${what}, its CSS animations held`, 30);
+    await everywhere(css("idle-still", ""));
+    await everywhere(css("idle-glass", "*, *::before, *::after { backdrop-filter: none !important; }"));
+    await sleep(3_000);
+    await sample(`${what}, without glass`, 30);
+    await everywhere(css("idle-glass", ""));
+  };
+  const press = async (selector: string) => {
+    for (let i = 0; i < 60; i++, await sleep(500)) for (const d of await treeDocs(cdp)) {
+      const c = await cdp.centerOf(d.session, selector).catch(() => undefined);
+      if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return; }
+    }
+    out(`nothing to press at ${selector}`);
+  };
+  await scene("the first page");
+  for (const id of ids.slice(0, 4)) { await press(`[data-session=${JSON.stringify(id)}]`); await sleep(2_000); }
+  await scene("a session at rest, four tabs");
+}

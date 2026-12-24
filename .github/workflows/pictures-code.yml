@@ -82,7 +82,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: ${{ inputs.readme_only && fromJSON('["readme"]') || fromJSON(inputs.glass_only && '["glass"]' || '["review","readme","glass"]') }}
+        mode: ["idle"]
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
@@ -171,7 +171,8 @@ jobs:
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
           mkdir -p "$TMPDIR"
           echo "TMPDIR $TMPDIR"
-          bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/pictures-probe.ts
+          export PROBE_NO_CAPTURE=1 PROBE_APP_ENV='{"MOSS_TEST_INVISIBLE":"1","MOSS_IPC_STATS":"1"}'
+          bun scripts/acceptance/ui-probe.ts scripts/acceptance/idle-window-probe.ts
 
       - name: The engine's and the app's last log lines
         if: ${{ !cancelled() }}
