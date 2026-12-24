@@ -728,7 +728,7 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; then
   xcrun simctl status_bar "$WIDE" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$WIDE" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
-    -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testPictures > "$DD/wide.log" 2>&1 || echo "@@FAIL wide pictures"
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testPictures > "$DD/wide.log" 2>&1 || { echo "@@FAIL wide pictures"; tail -40 "$DD/wide.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/wide.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$WIDE" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-wide-*.png "$OUT/" || echo "@@FAIL wide copy"
 fi
