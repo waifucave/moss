@@ -445,7 +445,7 @@ export async function run(ctx: Ctx): Promise<void> {
         const sel = `button.cl-panel-toggle[aria-label=${J(l)}]`;
         if (!(await has(sel))) { say(`no ${l} button now (${(await page<string[]>("[...document.querySelectorAll('button.cl-panel-toggle')].map((b) => b.getAttribute('aria-label') || '')")).join(", ")})`); if (await has("button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]")) { await press("button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]"); await sleep(700); } }
         await step(`${l} opened`, () => press(sel), { moves: true, film: 5, settle: 250 });
-        if (l === "Files") { await step("A folder in it", () => press(".cl-files__folder, .cl-files [aria-expanded=false], .cl-files__row", "src").catch(() => press("[class*=cl-files]", "src")), { settle: 900 }).catch(() => undefined); await step("A file in it", () => press(".cl-files__file", undefined, 5_000), { film: 2, settle: 500 }).catch(() => undefined); }
+        if (l === "Files") { await step("A folder in it", () => press(".cl-files__folder, .cl-files [aria-expanded=false], .cl-files__row", "src").catch(() => press("[class*=cl-files]", "src")), { settle: 900 }).catch(() => undefined); await step("A file in it", () => press(".cl-files__row[data-type=file]", undefined, 5_000), { film: 2, settle: 500 }).catch(() => undefined); }
         if (l === "Terminal") { await step("A command in it", async () => { await sleep(1500); await press(".cl-term__screen, .cl-term"); await type("ls -la && git status", 15); await enter(); }, { film: 3, settle: 500, quiet: true }).catch(() => undefined); }
       }
       await step("The panel closed", async () => { if (await has("button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]")) await press("button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]"); else await press("button.cl-panel-toggle[aria-pressed=true]"); }, { moves: true, film: 2, settle: 250 });
@@ -484,6 +484,7 @@ export async function run(ctx: Ctx): Promise<void> {
     await station("branch, worktree and a pull request", 240_000, async () => {
       const pill = ".cl-composer__under button[aria-label^='Branch:']";
       await step("The branch's menu", () => press(pill), { settle: 900 });
+      await step("Its branches", () => press("[role^=menuitem]", "Switch branch"), { settle: 700 });
       await step("A new branch named", () => type("fix/cart-total", 30), { settle: 700 });
       await step("Made", async () => { if (await has("[role^=menuitem]", "New branch")) await press("[role^=menuitem]", "New branch"); else await enter(); }, { film: 3, settle: 700 });
       say(`the branch says ${await page<string>(`document.querySelector(${J(pill)})?.getAttribute('aria-label') ?? '(none)'`)}`);
