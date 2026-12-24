@@ -315,7 +315,7 @@ struct SessionsSidebar: View {
                 else if row.pinned == true { MossGlyph(.pin, size: 16).foregroundStyle(Theme.subtle).accessibilityLabel("Pinned") }
             }
         }
-        .buttonStyle(.plain).padding(.leading, CGFloat(min(depth, 4)) * 20).padding(.horizontal, 24)
+        .buttonStyle(.plain).padding(.horizontal, 24)
         .accessibilityAddTraits(row.id == current ? .isSelected : [])
         .accessibilityIdentifier("list-row")
         .id(row.id)
