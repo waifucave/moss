@@ -75,7 +75,7 @@ import { launchApp } from "./host/world";
 import { DIST_BUILD, isCompiledBinary, missingProcessHolder } from "./build-kind";
 import { devCopyNoIsland, engineAbout } from "./dev-copy";
 import { randomBytes, randomUUID } from "node:crypto";
-import { bootstrapMossDir, resolveMossHome, isDefaultMossHome } from "./moss-dir";
+import { bootstrapMossDirLater, resolveMossHome, isDefaultMossHome } from "./moss-dir";
 import { assertNotOtherInstallHome, realPathOf } from "./other-installs";
 import { installMossProcessIdentity } from "./runtime-sdk/process-identity";
 import { acquireLock, type Lock } from "./lock";
@@ -366,7 +366,7 @@ import { HookRegistry, HookFacade } from "./plugins/hook-registry";
 import { HookRunner } from "./plugins/hook-runner";
 import { parseMcpToolName } from "./computers/mcp";
 import { pluginFenceAvailable } from "./registry/plugin-fence";
-import { ensurePluginRunFiles, pluginBun, verifyPluginBun, isTestKeychainService, type PluginRunGuard } from "./registry/plugin-run";
+import { ensurePluginRunFiles, lockPluginRunFolder, pluginBun, verifyPluginBun, isTestKeychainService, type PluginRunGuard } from "./registry/plugin-run";
 import { wrapperOpensNetwork } from "./registry/wrap";
 import { wrapperReads } from "./registry/wrap-reads";
 import { BashReviewer } from "./agent/reviewer";
@@ -1119,7 +1119,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
 
   // Whether this home is new under this build (no settings yet): the only home the old install's copy is offered on.
   const homeWasNew = !existsSync(join(home, "settings.json"));
-  let dirs = bootstrapMossDir(home);
+  let dirs = await bootstrapMossDirLater(home);
   ensureHomeMarker(home);
   if (eraseResult !== undefined) writeEraseResult(home, eraseResult);
   const lock: Lock = await acquireLock(dirs.lockPath, dirs.socketPath);
@@ -1129,7 +1129,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   if (homeWasNew) markFresh(home, Date.now());
   try {
     if (applyStagedCopy(home, { log: (line) => console.error(line) }).kind === "swapped") {
-      dirs = bootstrapMossDir(home);
+      dirs = await bootstrapMossDirLater(home);
       ensureHomeMarker(home);
     }
   } catch (err) {
@@ -1904,6 +1904,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let grantRegistry: { get(id: string): unknown } | undefined;
   try {
     // 2g: a hook or MCP server of a plugin reaches the network only through its tree's proxy (none before the host starts).
+    await lockPluginRunFolder(dirs.runDir);
     const files = ensurePluginRunFiles(dirs.runDir, { mossHome, verifyAtLaunch: process.platform === "win32" });
     // Finish the streamed check before any hook or server can see the run folder.
     if (process.platform === "win32") await during("plugins: verify the startup Bun", () => verifyPluginBun(files));
@@ -4047,10 +4048,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const harnessDeps = process.platform !== "win32"
       ? { os: process.platform === "darwin" ? ("darwin" as const) : ("linux" as const), run: bunRunner }
       : await (async () => {
-        const { windowsUserSid } = await import("./platform/login/live");
+        const { engineRunner, windowsUserSid } = await import("./platform/login/live");
         const { system32 } = await import("./secrets/private-file");
-        const userSid = await windowsUserSid(system32(bunRunner));
-        return { os: "win32" as const, run: system32(bunRunner), ...(userSid ? { userSid } : {}) };
+        const userSid = await windowsUserSid(system32(engineRunner));
+        return { os: "win32" as const, run: system32(engineRunner), ...(userSid ? { userSid } : {}) };
       })();
     await writeHarnessTokenFile(dirs.runDir, tokens.harness, harnessDeps)
       .then(() => console.error("[pair] a test-marked build: the harness token is in run/harness.token too"))
