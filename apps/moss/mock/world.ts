@@ -223,7 +223,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     return { ...m, ...said, ...(id !== undefined ? { replyTo: id } : {}) };
   };
   // What waits behind the bell: answered on its page, it is gone from the list.
-  const waiting = [...SAMPLE_CARDS], views = new Set<(v: MossView) => void>(), heights = new Set<(id: string, height: number, place?: "box") => void>();
+  const waiting = [...SAMPLE_CARDS], views = new Set<(v: MossView) => void>(), heights = new Set<(id: string, height: number, place?: "box" | "bell") => void>();
   const withCards = (v: MossView): MossView => ({ ...v, cards: waiting.map((c) => ({ id: c.id, bot: c.bot, kind: "permission", place: "conversation", title: c.title })) });
   engine.onView((v) => { for (const fn of views) fn(withCards(v)); });
   return {
@@ -234,6 +234,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     onHanded: (fn) => { handed.add(fn); return () => handed.delete(fn); },
     // A copy in the mockup's temporary folder opens, in whatever app this computer opens such a file with.
     openShown: async (file, action) => { const path = await copyOf(file); return { ok: await Bun.spawn(["open", ...(action === "reveal" ? ["-R"] : []), path]).exited === 0 }; },
+    react: async () => ({ ok: true }),
     send: async (bot, text, images, files, about, replyTo) => {
       if (replyTo !== undefined) coming.push({ bot, text, mark: { toId: replyTo } });
       const those = (ids: readonly string[] | undefined) => (ids ?? []).flatMap((id) => attached.get(id) ?? []);
@@ -266,7 +267,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     pictures: (bot) => engine.pictures(bot), openPicture: (id) => engine.openPicture(id), closePicture: (id) => engine.closePicture(id), onPictureFrame: none,
     cardFrame: async (id, place) => `/card/${id}${place === undefined ? "" : `?${place}`}`, onCardHeight: (fn) => { heights.add(fn); return () => heights.delete(fn); },
     cardSaid: (id: string, what: string, words: string) => {
-      if (what === "height") { const [height, place] = words.split(" "); for (const fn of heights) fn(id, Number(height), place === "box" ? "box" : undefined); }
+      if (what === "height") { const [height, place] = words.split(" "); for (const fn of heights) fn(id, Number(height), place === "box" || place === "bell" ? place : undefined); }
       else { const i = waiting.findIndex((c) => c.id === id); if (i >= 0) waiting.splice(i, 1); for (const fn of views) fn(withCards(engine.view())); }
     }, onCardSaid: none, talk: () => {}, pictureInput: () => {},
     plugins: () => engine.plugins(), setAvailability: (server, tool, to) => engine.setAvailability(server, tool, to), setPermission: (server, tool, to) => engine.setPermission(server, tool, to), addPlugin: async () => ({ ok: false, why: "The mockup adds no plugins." }),

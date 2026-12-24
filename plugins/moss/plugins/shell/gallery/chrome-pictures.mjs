@@ -154,7 +154,8 @@ export async function chromePictures(browser, site, out, shard) {
       console.log(`@@END chrome ${theme}_${file}`);
       return bytes;
     };
-    const required = app === "bot" ? ["search", "microphone", "controls"] : ["folder", "terminal"];
+    // The name's own chevron leads to the bot's settings now; the button with the sliders is gone from a conversation's top.
+    const required = app === "bot" ? ["search", "microphone", "chevron-right"] : ["folder", "terminal"];
     const seen = await page.evaluate(inspectIconControls, { required, art });
     console.log(`MOSS icons in ${name}: ${seen.join(", ")}`);
     await capture(`chrome--${app}-icons.png`);

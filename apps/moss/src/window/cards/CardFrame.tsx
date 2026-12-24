@@ -20,7 +20,7 @@ export function CardFrame(props: { card: CardRow; bare?: boolean; /** It stands 
   const [measured, setMeasured] = useState(false);
   const [height, setHeight] = useState(props.height ?? startHeight(props.card));
   const [said, setSaid] = useState<string | undefined>(undefined);
-  const place = props.boxed === true ? "box" as const : undefined;
+  const place = props.boxed === true ? "box" as const : props.bare === true ? "bell" as const : undefined;
   useEffect(() => {
     let live = true;
     void bridge().cardFrame(props.card.id, place).then((url) => { if (live) setSrc(url); });
@@ -38,7 +38,7 @@ export function CardFrame(props: { card: CardRow; bare?: boolean; /** It stands 
   // clips the top of the iframe to expose the footer, so the frame cannot
   // establish that its controls are unobstructed. Keep the header outside
   // the frame and let the sealed page scroll under its sticky actions.
-  const fit = props.card.own ? Math.max(180, Math.min(456, Math.floor(props.room ?? 456)))
+  const fit = place !== undefined && !props.card.own ? Math.min(height, Math.max(120, Math.floor((props.room ?? 540) - 32))) : props.card.own ? Math.max(180, Math.min(456, Math.floor(props.room ?? 456)))
     : props.room === undefined ? height : Math.min(height, Math.max(CARD_DEFAULT_HEIGHT, Math.floor(props.room - ITEM_EXTRA)));
   // Behind the bell it stands in the line it was opened from; the conversation under it stays as it is.
   return (

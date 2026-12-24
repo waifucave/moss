@@ -2,14 +2,15 @@
 // to the message being written to that bot, or out of the window, where it is a file like any other (the preload hands a copy to the system).
 import { createContext, useEffect, useRef, type DragEvent } from "react";
 import type { ShownFile } from "../shared/view";
+import { bridge } from "./bridge";
 
 /** What a dragged file is called in the window's own drags; its value is the `ShownFile`. */
 export const FILE = "application/x-moss-file";
 /** The bot whose files are drawn below here. */
 export const FilesOf = createContext<string | undefined>(undefined);
 
-/** Makes an element one to drag a file by. A picture inside it must say `draggable={false}`, or the picture goes instead. */
-export const dragOf = (file: ShownFile | undefined): { draggable?: true; onDragStart?: (e: DragEvent) => void } => file === undefined ? {} : {
+/** Makes an element one to drag a file by, where the app can hand one on (`handFile`). A picture inside it must say `draggable={false}`, or the picture goes instead. */
+export const dragOf = (file: ShownFile | undefined): { draggable?: true; onDragStart?: (e: DragEvent) => void } => file === undefined || bridge().handFile === undefined ? {} : {
   draggable: true,
   onDragStart: (e) => { e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData(FILE, JSON.stringify(file)); },
 };

@@ -4,6 +4,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { bridge } from "../bridge";
 
+/** The environment keeps reactions and what answers what: only then are they offered. */
+export const keepsReplies = (): boolean => bridge().react !== undefined;
+
 /** What was pressed: which message it is of, which piece of it, and what of it is copied. */
 export interface Held { message: string; key: string; words: string; mine: boolean; piece: HTMLElement; file?: { name: string; n: number; seq: number } }
 
@@ -70,13 +73,13 @@ export function MessageMenu({ held, bot, chosen, onReact, onReply, onClose }: { 
     <div ref={layer} popover="manual" className="held" role="dialog" aria-label="Message" data-mine={held.mine || undefined} data-leaving={leaving}
       onPointerDown={(e) => { if (!(e.target instanceof Element) || e.target.closest(".held__bar, .held__menu") === null) close(); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
       <div ref={slot} className={`held__piece bubble-row bubble-row--${held.mine ? "user" : "bot"}`} aria-hidden="true" style={{ left: held.mine ? from.right - from.width * scale : from.left, top: from.top, translate: `0 ${y - from.top}px`, scale: String(scale) }} />
-      <div className="held__bar" data-more={more || undefined} role="group" aria-label="Reactions" style={{ ...edge, bottom: innerHeight - y + GAP, maxHeight: Math.max(BAR, y - GAP - SIDE) }}>
+      {keepsReplies() ? <div className="held__bar" data-more={more || undefined} role="group" aria-label="Reactions" style={{ ...edge, bottom: innerHeight - y + GAP, maxHeight: Math.max(BAR, y - GAP - SIDE) }}>
         {FIRST.map(emoji)}
         <button type="button" className="held__other" aria-label="Another reaction" title="Another reaction" aria-expanded={more} onClick={() => setMore((m) => !m)}><MossIcon name="smile" size={22} /></button>
         {more ? MORE.map(emoji) : null}
-      </div>
+      </div> : null}
       <div ref={menu} className="held__menu" role="menu" style={{ ...edge, top: y + from.height * scale + GAP + markOf(held.piece) }}>
-        <button type="button" role="menuitem" onClick={() => { onReply(y - from.top); close("over"); }}><MossIcon name="reply" size={18} />Reply</button>
+        {keepsReplies() ? <button type="button" role="menuitem" onClick={() => { onReply(y - from.top); close("over"); }}><MossIcon name="reply" size={18} />Reply</button> : null}
         <button type="button" role="menuitem" onClick={act(() => void navigator.clipboard.writeText(held.words))}><MossIcon name="copy" size={18} />Copy</button>
         {held.file !== undefined && (bridge().openReplyFile ?? bridge().openShown) !== undefined ? <button type="button" role="menuitem" onClick={act(() => reveal(held.file!))}><MossIcon name="folder" size={18} />Show in folder</button> : null}
       </div>

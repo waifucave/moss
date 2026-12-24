@@ -528,6 +528,8 @@ export interface MossBridge {
   dropAttachments(files: readonly File[]): Promise<Attached[]>;
   /** The person removed a chip, or its composer went away (they switched bots): main lets go of what it kept for these ids. */
   releaseAttachments(ids: readonly string[]): void;
+  /** The person reacts to a message, or takes the reaction back. Without it neither reactions nor replies in a thread are offered. */
+  react?(bot: string, message: string, emoji: string | null): Promise<{ ok: boolean }>;
   /** Attaches a file the window shows to the message being written to a bot; it comes back through `onHanded`. */
   handFile?(bot: string, file: ShownFile): Promise<void>;
   onHanded?(fn: (bot: string, items: Attached[]) => void): () => void;
@@ -557,9 +559,9 @@ export interface MossBridge {
   onPictureFrame(fn: (frame: PictureFrameView) => void): () => void;
   /** A card's sealed frame for this window: its single-use `moss-sealed://` URL, or undefined. */
   /** `place`: a card can stand in the message box and behind the bell at once, each a page of its own. */
-  cardFrame(cardId: string, place?: "box"): Promise<string | undefined>;
+  cardFrame(cardId: string, place?: "box" | "bell"): Promise<string | undefined>;
   onCardPaint?(fn: (cardId: string) => void): () => void;
-  onCardHeight(fn: (cardId: string, height: number, place?: "box") => void): () => void;
+  onCardHeight(fn: (cardId: string, height: number, place?: "box" | "bell") => void): () => void;
   /** Why a press on a card's button was refused, in plain words, to show beside the card. */
   onCardSaid(fn: (cardId: string, words: string) => void): () => void;
   /** The microphone button in `bot`'s conversation: held down and let go (main runs the voice plugin's talk command, for that bot alone). */
@@ -717,6 +719,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   pickAttachments: "none",
   dropAttachments: "none",
   releaseAttachments: "none",
+  react: "none",
   handFile: "none",
   onHanded: "none",
   openShown: "none",

@@ -1108,7 +1108,10 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .sent-files .reply-files__img { box-sizing: border-box; width: 120px; height: 120px; object-fit: cover; }
 
 /* A permission card in the message box: the box grows into it and keeps its own glass. */
-.conversation[data-floating] .composer__box[data-asking] { display: block; min-height: 46px; padding: 0; overflow: hidden; }
+.conversation[data-floating] .composer__box[data-asking] { position: relative; z-index: 0; display: block; min-height: 46px; padding: 0; overflow: hidden; }
+/* The glass lies behind the card's frame, on a layer of its own: a frame under a filter reads as hidden, and its answers count for nothing (press.ts). */
+.conversation[data-floating] > .composer .composer__box[data-asking] { background: none; backdrop-filter: none; will-change: auto; }
+.composer__box[data-asking]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--glass-fill); backdrop-filter: blur(14px) saturate(1.8); }
 .box-card { padding: 16px; }
 .box-card iframe { display: block; width: 100%; border: 0; background: transparent; color-scheme: normal; transition: height 0.35s cubic-bezier(0.2, 0, 0, 1); }
 .box-card .card__said { padding: 12px 0 0; }
