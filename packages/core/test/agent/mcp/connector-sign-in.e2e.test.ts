@@ -5,11 +5,12 @@
 // dummy values, and no browser: the test follows the page itself.
 import { createMemoryMcpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-auth";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, type Card, type WritableSocket } from "@waifucave/moss-protocol";
 import { FileSecretStore } from "../../../src/auth/secret-store";
+import { readAgentRecord } from "../../../src/agents/records";
 import { CONNECTORS } from "../../../src/registry/connector-list";
 import { startDaemon, type RunningDaemon } from "../../../src/daemon";
 import { MemoryNetwork } from "../../../src/links/memory-wire";
@@ -182,6 +183,27 @@ describeWithEmbeddedRuntime("a connector added by its address, on the engine", (
     await until("it gone again", async () => !(await added()));
     expect(await say("Suggest", { id: "linear", why: "To read your issues" })).toContain("The user said no to this one in this session");
     expect((await cards()).filter((c) => c.kind === "plugin-ok")).toEqual([]);
+  }, 120_000);
+
+  test("a coding session proposes one: the card says which session, names no plugin, and their no leaves nothing of it", async () => {
+    const host = () => daemon.mossParts.bots()!.host;
+    const ends = (at: string) => host().history(at).filter((r) => r.type === "turn_ended").length;
+    const call = (tool: string, input: unknown) => `CALL ${tool} ${JSON.stringify(input)}`;
+    mkdirSync(join(root, "Studio-user", "work"), { recursive: true });
+    const at = ((await app.request("agent.start", { backend: "moss-code", computer: "Studio", root: "home/Studio/work", model: "winter-test/calls", prompt: call("Glossary", { query: "connector" }), clientMessageId: "c-1" })) as { session: string }).session;
+    await until("its first turn", () => ends(at) >= 1);
+    // Its tools come through MOSS's own server, whose name is the session's.
+    const tool = `mcp__${readAgentRecord(join(root, "Studio"), at)!.bridge}__Suggest`;
+    for (const [n, text] of [call("Glossary", { load: tool }), call(tool, { id: "todoist", why: "To read your list" })].entries()) {
+      await app.request("session.send", { id: at, message: { text, clientMessageId: `c-${n + 2}` } });
+      await until(`turn ${n + 2}`, () => ends(at) >= n + 2);
+    }
+    expect(JSON.stringify(host().history(at))).toContain("The user is asked on a card whether to add it");
+    const card = await until("its card", async () => (await cards()).find((c) => c.kind === "plugin-ok"));
+    expect(JSON.stringify(card.fields.reason)).toMatch(/[Ss]ession .+To read your list/);
+    expect(card.pluginId).toBeUndefined();
+    await press(card, "deny");
+    await until("it gone again", async () => !((await app.request("plugin.list")) as { plugins: { id: string }[] }).plugins.some((p) => p.id === "mcp-todoist"));
   }, 120_000);
 
   test("the no, and a proposal that waits, outlast an engine that starts again; once that one is answered the bot may propose the next", async () => {

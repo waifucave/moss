@@ -78,6 +78,8 @@ export interface AgentSessionFacts {
   loaded?: Set<string>;
   /** The plugin texts this session has had (`plugin-texts.ts`): the manager's own set, emptied by a compaction it hears of. */
   told?: Set<string>;
+  /** The bridge's own tools this session has on demand (`Suggest`): on its list, so its `Glossary` finds and loads them as any other. */
+  onDemand?: readonly BridgeToolDef[];
 }
 
 /** What the bridge's `Glossary` answers: its findings and what each load gave, and the tools it loaded by their bridge names

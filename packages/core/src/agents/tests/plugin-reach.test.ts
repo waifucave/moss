@@ -36,7 +36,7 @@ import { exposureOf } from "../exposure";
 import { MOSS_CODE_QUIRKS } from "../moss-code/backend";
 import { agentBackendOf, agentGlossary, bridgeNamesOf, agentPluginParts, agentPluginTools, agentToolJudge, BRIDGE_TOOL_NAME_MAX, bridgeShortName, bridgeToolsOf, type AgentPluginReachDeps } from "../plugin-reach";
 import type { BotMcpServer } from "../../runtime-sdk/turn-loop/servers";
-import type { AgentSessionFacts, BridgeToolSource } from "../bridge/tools";
+import { SUGGEST, type AgentSessionFacts, type BridgeToolSource } from "../bridge/tools";
 import type { PluginPartsSource } from "../placement";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { projectRecords } from "../../sessions/wire";
@@ -1076,6 +1076,18 @@ describe("a plugin's skills and agent definitions for an agent", () => {
     // Its tools are the bridge's names.
     const t = await glossary("s", { query: "toolbox" }, facts());
     expect(t.results).toEqual(expect.arrayContaining([expect.objectContaining({ name: TOOL, kind: "tool" })]));
+  });
+
+  test("Glossary finds and loads the bridge's own on-demand tools the session has: Suggest, and McpResources while a connector offers something to read; never one it hasn't", async () => {
+    const { p } = await setup();
+    const has = facts({ onDemand: [SUGGEST] });
+    const found = await agentGlossary(p.deps)("s", { query: "connector", load: "Suggest" }, has);
+    expect(found.results).toEqual(expect.arrayContaining([expect.objectContaining({ name: "Suggest", kind: "tool" })]));
+    expect(found).toMatchObject({ load: ["Suggest"], loaded: [{ name: "Suggest", kind: "tool", text: expect.stringContaining("Input schema:") }] });
+    expect(await agentGlossary(p.deps)("s", { load: ["Suggest", "McpResources"] }, facts())).toEqual({ results: [], loaded: [{ name: "Suggest", found: false }, { name: "McpResources", found: false }] });
+    const offers = { ...p.deps, resources: { offersResources: () => true } as never };
+    expect((await agentPluginTools(offers).tools("s", facts())).some((t) => t.name === "McpResources")).toBe(true);
+    expect(await agentGlossary(offers)("s", { load: "McpResources" }, facts())).toMatchObject({ load: ["McpResources"], loaded: [{ name: "McpResources", kind: "tool" }] });
   });
 });
 
