@@ -1924,6 +1924,13 @@ export class UiRuntime {
     return { windowId: part.windowId, pluginId: part.plugin.id };
   }
 
+  /** The part that opens a talk (`useTalk`): one whose plugin holds `user.send`, the composer's entry among them. */
+  talker(frame: FrameRef, mountId: string): { windowId: number; pluginId: string } {
+    const part = this.actInThisLayer(frame, mountId);
+    if (part.plugin === undefined || !part.plugin.capabilities.has("user.send")) throw new LayerError("only a part whose plugin has the user.send capability opens a talk");
+    return { windowId: part.windowId, pluginId: part.plugin.id };
+  }
+
   /** A message to every document that holds a part of this plugin (its connection's events). An inline part whose
    *  document isn't its plugin's layer hears nothing: its own layer's documents do (the review's S1). */
   pluginMessage(pluginId: string, message: LayerMessage, o: { visibleOnly?: boolean } = {}): void {

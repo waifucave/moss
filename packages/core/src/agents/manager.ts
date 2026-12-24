@@ -113,6 +113,7 @@ import { writable } from "./sandbox/writers";
 import { UNCLASSIFIED_TOOL_KIND, stallLimitFor } from "../contracts/agent-backend";
 import { titleWithName } from "../approvals/title-name";
 import { AGENT_TITLES } from "../approvals/card-words";
+import { spokenLine } from "../talks/spoken-line";
 
 const realOf = (read: () => string): string | undefined => { try { return read(); } catch { return undefined; } };
 const hostOsOf = (): "macos" | "windows" | "linux" => (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
@@ -3692,7 +3693,7 @@ export async function promptOf(input: TurnInput, titleOf?: (session: string) => 
       // The agent is told where each file really is (a message names it by its folder-tree path).
       const files = [...missing, ...(input.files ?? []).map((f) => `[File #${f.n}: ${filePath(f.path)}]`)].join("\n");
       const text = files ? `${input.text}\n\n${files}` : input.text;
-      return { text: deviceLine === undefined ? text : `${deviceLine}\n${text}`, ...(images.length ? { images } : {}) };
+      return { text: [deviceLine, spokenLine(input.spoken), text].filter((l) => l !== undefined).join("\n"), ...(images.length ? { images } : {}) };
     }
     case "bot":
       return { text: input.text };

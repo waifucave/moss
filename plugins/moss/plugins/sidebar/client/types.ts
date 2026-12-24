@@ -129,6 +129,8 @@ export interface SidebarSession {
   offline?: boolean;
   /** The app the person is using, which it waits for. */
   waitsFor?: string;
+  /** The person speaks with it aloud now. */
+  talks?: true;
 }
 
 /** A project folder and the sessions in it. */
@@ -228,6 +230,8 @@ export interface SidebarProps {
   /** What the last thing asked for in a row's menu came to, when it wasn't done. */
   refused?: string;
   onRefusedSeen?: () => void;
+  /** Ends the talk that is open. */
+  onEndTalk?: () => void;
   sessionMenu?: {
     onWindow?: (id: string) => void;
     onOpenPr?: (id: string, url: string) => void;

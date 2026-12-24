@@ -92,6 +92,8 @@ export const S = {
   prs: (count: number, state: string, checks: string | undefined) => `${n(count, "1 pull request", "# pull requests")}, ${state}${checks === undefined ? "" : `, checks ${checks}`}`,
   noSessions: "No sessions here yet",
   /** Nobody has to answer anything: it goes on by itself. */
+  talks: "You are talking with it",
+  endTalk: "End the talk",
   waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
   agentStatus: {
     running: "Running",

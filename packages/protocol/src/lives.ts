@@ -59,6 +59,9 @@ const LINES: Lines = [
   [{ of: "session", key: "id", by: "told" }, "session.read session.organize session.pin session.pins session.setIcon"],
   [{ of: "session", key: "id", by: "message" }, "session.send"],
   [{ of: "session", by: "message" }, "user.send"],
+  // (A talk: the microphone and the voice are this device's, and so is what is open; for now only with a session that runs here.)
+  [{ of: "session", key: "session", by: "nothing" }, "talk.open"],
+  [{ of: "here" }, "talk.end talk.list talk.allow"],
   [{ of: "session", key: "id", older: "end" }, "session.stop"],
   // (A read of one that is away answers from here with why.)
   [{ of: "session", key: "id", older: "work", elseHere: true }, "session.diff session.turnChanges session.changes session.branches session.points session.tasks session.taskSteps session.taskOutput session.servers"],

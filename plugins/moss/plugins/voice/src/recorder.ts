@@ -63,14 +63,15 @@ export interface PcmHandle {
 }
 export type PcmSource = (sink: PcmSink) => Promise<PcmHandle>;
 
-/** The real microphone: getUserMedia into a ScriptProcessor, downsampled to 16 kHz. The tracks stop and the context
+/** The real microphone: getUserMedia into a ScriptProcessor, downsampled to `rate`. The tracks stop and the context
  *  closes when the recording ends. Not used in a test or acceptance build. */
-export function micSource(): PcmSource {
+export function micSource(rate: number = LISTEN_RATE): PcmSource {
   return async (sink) => {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false });
-    const ctx = new AudioContext();
+    // Asked for another rate, the browser makes it: a headset's own may be lower.
+    const ctx = new AudioContext(rate === LISTEN_RATE ? {} : { sampleRate: rate });
     try {
-      const down = new Downsampler(ctx.sampleRate);
+      const down = new Downsampler(ctx.sampleRate, rate);
       const node = ctx.createMediaStreamSource(stream);
       const proc = ctx.createScriptProcessor(4096, 1, 1);
       const mute = ctx.createGain();
@@ -131,6 +132,6 @@ export function testBuild(): boolean {
 }
 
 /** The source a recording uses: the generated clip in a test or acceptance build, else the real microphone. */
-export function defaultSource(): PcmSource {
-  return testBuild() ? clipSource() : micSource();
+export function defaultSource(rate?: number): PcmSource {
+  return testBuild() ? clipSource() : micSource(rate);
 }

@@ -10,7 +10,7 @@
 // entry, `fish-api-key`: the core adds the key, reaches only `api.fish.audio`, and fails at once when the user has no
 // key, in which case the bot stays text-only (§6.6).
 import { heedingOwnAddress } from "@waifucave/moss-plugin-sdk/own-address";
-import { speechListenerHandlers, speechSpeakerHandlers } from "@waifucave/clover-provider-runtime";
+import { speechConversationHandlers, speechListenerHandlers, speechSpeakerHandlers } from "@waifucave/clover-provider-runtime";
 
 /** The `auth` entry whose key the core adds to this plugin's requests. */
 export const FISH_SECRET = "fish-api-key";
@@ -20,3 +20,6 @@ const of = { auth: FISH_SECRET, name: "Fish Audio" };
 export const { speak } = speechSpeakerHandlers({ ...of, models: ["fish-audio/s2.1-pro-free", "fish-audio/s3-pro-free", "fish-audio/s3-pro", "fish-audio/s2.1-pro", "fish-audio/s2-pro", "fish-audio/drama-3", "fish-audio/s1"] });
 
 export const { listen, ready } = heedingOwnAddress("Fish Audio", speechListenerHandlers({ ...of, model: "fish-audio/transcribe-2-pro" }));
+
+/** Holds a talk with a bot or a session (`moss.voice.conversations`), once the person opens one and it is what they talk through. */
+export const { talk } = speechConversationHandlers({ ...of, models: ["fish-audio/live-3", "fish-audio/realtime-1-mini"] });

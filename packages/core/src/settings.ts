@@ -669,6 +669,8 @@ export const Settings = z.object({
   }).optional(),
   /** MOSS's coding agent: what the branches MOSS names start with (none written: `moss/`). */
   coding: z.object({ branchPrefix: z.string().max(60).optional() }).optional(),
+  /** Talking with a session aloud (`talks/service.ts`). Off unless the person turned it on: no real provider has been tried yet. Live. */
+  talks: z.object({ enabled: z.boolean().optional() }).optional(),
   toolTypes: z.object({
     coding: z.enum(["normal", "script"]).optional(),
     bots: z.record(z.string(), z.enum(["normal", "script"])).optional(),
@@ -981,6 +983,8 @@ export const DEVICE_LOCAL_SETTINGS_KEYS = [
   "gitBashPath",
   // "Agents per bot" is this environment's own: how many agents it can carry at once.
   "botAgents",
+  // A talk is with this environment's microphone, in its own window.
+  "talks",
 ] as const;
 
 /** WS-20 (review round 1, GUARD): the catalog providerId the daemon's SINGLE internal-calls

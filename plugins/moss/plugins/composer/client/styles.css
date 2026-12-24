@@ -1002,6 +1002,155 @@
   color: var(--moss-color-text);
 }
 
+/* A talk that is open, over the box in the plan line's shape: the wave in the person's colour, what it does, the newest words, and its presses. */
+.cl-talk {
+  box-sizing: border-box;
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  min-height: 48px;
+  margin-bottom: 4px;
+  padding: 0 8px 0 16px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-composer-radius);
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+}
+
+.cl-talk__wave {
+  flex: none;
+  margin-right: 7px;
+  color: var(--cl-person-line, var(--moss-color-text));
+}
+
+.cl-talk:is([data-muted], [data-phase="over"]) > .cl-talk__wave {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-talk__bar {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+}
+
+.cl-talk__wave[data-moves="listening"] > .cl-talk__bar { animation: cl-talk-wave 1.9s ease-in-out infinite; }
+.cl-talk__wave[data-moves="speaking"] > .cl-talk__bar { animation: cl-talk-wave 0.8s ease-in-out infinite; }
+.cl-talk__wave[data-moves="starting"],
+.cl-talk__wave[data-moves="thinking"] { animation: cl-talk-breath 1.6s ease-in-out infinite; }
+
+@keyframes cl-talk-wave {
+  50% { transform: scaleY(0.45); }
+}
+
+@keyframes cl-talk-breath {
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-talk__wave, .cl-talk__bar { animation: none !important; }
+}
+
+.cl-talk__line {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.cl-talk__state {
+  flex: none;
+}
+
+.cl-talk[data-phase="over"] .cl-talk__state {
+  flex: 0 1 auto;
+  padding: 6px 0;
+}
+
+/* One line of the newest words, their end in sight: what is older goes out at the left. */
+.cl-talk__words {
+  display: flex;
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--moss-color-text-muted);
+  white-space: nowrap;
+}
+
+.cl-talk__words > bdi {
+  flex: none;
+}
+
+.cl-talk__words[data-cut] {
+  mask-image: linear-gradient(to right, transparent, var(--moss-color-text) 32px);
+}
+
+.cl-talk__why {
+  min-width: 0;
+  color: var(--moss-color-attention-text);
+}
+
+.cl-talk__more {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-talk__time {
+  flex: none;
+  margin: 0 6px 0 10px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-talk__with {
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: none;
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
+.cl-talk__with:hover {
+  color: var(--moss-color-text);
+}
+
+.cl-talk__icon,
+.cl-talk__press {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-talk__icon { width: 28px; }
+.cl-talk__press { padding: 0 9px; }
+.cl-talk:is([data-phase="over"]) > .cl-talk__icon { color: var(--moss-color-text-muted); }
+.cl-talk__icon:hover, .cl-talk__press:hover { background: var(--moss-color-hover); color: var(--moss-color-text); }
+
+/* The wave stands 36 from the microphone, as Stop does on its other side. */
+.cl-composer__wave {
+  display: inline-flex;
+  flex: none;
+}
+
+.cl-composer__wave:not([data-alone]) {
+  margin-right: 4px;
+}
+
 /* The messages that wait for the turn's end: one quiet line each, over the box. */
 .cl-composer__waiting {
   display: flex;
