@@ -1,4 +1,4 @@
-// Winter for Chrome — what it reads or saves under the user's OPTIONAL permissions (each switched on in the toolbar
+// OpenSky for Chrome — what it reads or saves under the user's OPTIONAL permissions (each switched on in the toolbar
 // popup, never at install): `history` and `bookmarks` (read-only searches, for Winter to find a page the user means)
 // and `downloads` (a file a page makes itself, which no debugger can catch, saved where Winter can take it).
 //
