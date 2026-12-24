@@ -126,6 +126,7 @@ impl PhoneCore {
         }
         computers::forget(&self.storage, &id)?;
         group::forgotten(&self.storage, &id)?;
+        group::drop_replaced(&self.storage, &id, None)?;
         if !computers::list(&self.storage)?.is_empty() {
             return Ok(());
         }
@@ -144,6 +145,21 @@ impl PhoneCore {
             return Err(CoreError::invalid("not another device's id"));
         }
         Ok(SamePhone { public_key: bytes::b64(&me.device.public()), sig: bytes::b64(&me.device.sign(&belong::same_phone_bytes(&computer_id, &first, &me.id))) })
+    }
+
+    /// This phone was paired anew with the environment `computer_id`, by the key with the device id `new`: said by this one, the key it had there, while
+    /// it is still held. `keep_replaced` of the new key's core keeps it, and `Connection::say_replaced` hands it over.
+    pub fn replaced_by(&self, computer_id: String, new: String) -> Result<SamePhone, CoreError> {
+        let me = self.ident();
+        if !belong::is_id(&computer_id) || !belong::is_id(&new) || new == me.id {
+            return Err(CoreError::invalid("not another device's id"));
+        }
+        Ok(SamePhone { public_key: bytes::b64(&me.device.public()), sig: bytes::b64(&me.device.sign(&group::replaces_phone_bytes(&computer_id, &new, &me.id))) })
+    }
+
+    /// Kept for the environment `computer_id` until it has taken it.
+    pub fn keep_replaced(&self, computer_id: String, said: SamePhone) -> Result<(), CoreError> {
+        group::keep_replaced(&self.storage, &computer_id, said)
     }
 
     /// Starts pairing with the computer whose QR was scanned, for one of the two phone apps. Returns once both sides

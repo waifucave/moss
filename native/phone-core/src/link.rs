@@ -1837,6 +1837,20 @@ impl Connection {
             }
         })
     }
+    /// Tells this environment which of its entries this phone had before it was paired anew (`device.replacesPhone`), in the words of the key it had, so
+    /// its person sees the phone once. What the environment took, doesn't know or refuses is dropped; an older MOSS hears it another time.
+    pub async fn say_replaced(&self) -> Result<(), CoreError> {
+        typed!(self, |i| async move {
+            for said in crate::group::replaced(&i.storage, &i.computer.id)? {
+                match i.call("device.replacesPhone", json!({ "publicKey": said.public_key, "sig": said.sig })).await {
+                    Ok(_) | Err(CoreError::Rpc { code: -32004 | -32600 | -32602, .. }) => crate::group::drop_replaced(&i.storage, &i.computer.id, Some(&said))?,
+                    Err(CoreError::Rpc { code: -32601, .. }) => return Ok(()),
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(())
+        })
+    }
     /// The features the paired environment named in `protocol.hello` (for example `"settings.list"`).
     pub fn features(&self) -> Vec<String> {
         self.inner
