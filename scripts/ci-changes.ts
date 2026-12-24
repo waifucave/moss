@@ -835,7 +835,7 @@ if (import.meta.main) {
   // `--only-area <name>`: no area but that one (a manual `only: preview-device`), no acceptance unit.
   const onlyArea = flag("--only-area") as CiArea | undefined;
   if (onlyArea !== undefined && !CI_AREA_NAMES.includes(onlyArea)) { console.error(`ci-changes: --only-area takes an area (${CI_AREA_NAMES.join(", ")}), not ${onlyArea}`); process.exit(2); }
-  // `--only-none`: no area and no acceptance unit (a manual `only: bridge-proof` or `only: transfer-speed`, whose own job runs without any area of this file).
+  // `--only-none`: no area and no acceptance unit (a manual `only: bridge-proof`, `only: transfer-speed` or `only: macos`, whose own job runs without any area of this file).
   const onlyNone = argv.includes("--only-none");
   const base = flag("--base");
   const parkedBase = flag("--parked-base");
