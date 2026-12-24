@@ -8,9 +8,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { ForwarderClient, type Delivery } from "../src/client";
+import { ForwarderClient, type ClientState, type Delivery } from "../src/client";
 import { memoryKeys, type ForwarderKeys } from "../src/keys";
 import { b64u, fromUtf8, utf8 } from "../src/wire/bytes";
+import { PONG } from "../src/wire/protocol";
 
 const serviceDir = join(import.meta.dir, "../../../../../services/forwarder");
 const ready = existsSync(join(serviceDir, "node_modules/wrangler/package.json"));
@@ -84,7 +85,16 @@ async function token(account: string, device: string): Promise<string> {
 
 function computer(account: string, device: string, keys: Promise<ForwarderKeys>) {
   const deliveries: Delivery[] = [];
+  const states: ClientState[] = [];
+  let answered = 0;
   const client = new ForwarderClient({
+    // The client's own kind of socket, its answered keep-alives counted.
+    connect: (url) => {
+      const socket = new WebSocket(url);
+      socket.addEventListener("message", (event) => { if (event.data === PONG) answered++; });
+      return socket;
+    },
+    onState: (state) => states.push(state),
     origin: harness.url,
     fetch: async (url, init = {}) => {
       const headers = new Headers(init.headers);
@@ -97,15 +107,20 @@ function computer(account: string, device: string, keys: Promise<ForwarderKeys>)
     pingIntervalMs: 100,
     pongTimeoutMs: 2_000,
   });
-  return { client, deliveries };
+  return { client, deliveries, states, answered: () => answered };
 }
 
-async function until(predicate: () => boolean, what: string, ms = 10_000): Promise<void> {
+async function until(predicate: () => boolean | Promise<boolean>, what: string, ms = 10_000): Promise<void> {
   const deadline = Date.now() + ms;
-  while (!predicate()) {
+  while (!(await predicate())) {
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
     await Bun.sleep(20);
   }
+}
+
+/** Waits until the service holds nothing of `client`'s routines any more: it deletes a webhook when the acknowledgement reaches it. */
+async function nothingHeld(client: ForwarderClient): Promise<void> {
+  await until(async () => (await client.listRoutines()).every((r) => r.held === 0), "the acknowledged webhooks' deletion");
 }
 
 function hook(url: string, key: string, body: string | Uint8Array<ArrayBuffer>): Promise<Response> {
@@ -139,7 +154,7 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
   }, 30_000);
 
   test("a webhook posted to the Worker reaches the environment's socket, opened, and is deleted once taken", async () => {
-    const { client, deliveries } = computer("e2e-account-1", "laptop", memoryKeys());
+    const { client, deliveries, states, answered } = computer("e2e-account-1", "laptop", memoryKeys());
     await client.start();
     await until(() => client.state === "open", "the connection");
     const routineKey = key();
@@ -149,8 +164,12 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
     await until(() => deliveries.length === 1, "the delivery");
     expect(fromUtf8(deliveries[0]!.request.body)).toBe("over real sockets");
     deliveries[0]!.ack();
-    await Bun.sleep(300); // several keep-alives at 100 ms, each answered by the auto-response
+    // Several keep-alives, each answered by the auto-response, on the one connection made at the start.
+    const before = answered();
+    await until(() => answered() >= before + 3, "three more keep-alives' answers");
     expect(client.state).toBe("open");
+    expect(states.filter((s) => s === "open")).toHaveLength(1);
+    await nothingHeld(client);
     const routines = await client.listRoutines();
     expect(routines).toEqual([{ id: "on-push", device: "laptop", held: 0, allowGet: false }]);
     await client.stop();
@@ -171,7 +190,7 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
     await until(() => again.deliveries.length === 3, "the held webhooks");
     expect(again.deliveries.map((d) => fromUtf8(d.request.body))).toEqual(["one", "two", "three"]);
     for (const d of again.deliveries) d.ack();
-    await Bun.sleep(200);
+    await nothingHeld(again.client);
     expect(await again.client.listRoutines()).toEqual([{ id: "nightly", device: "desktop", held: 0, allowGet: false }]);
     await again.client.stop();
   }, 30_000);

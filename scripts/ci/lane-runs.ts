@@ -7,11 +7,15 @@
 //       remaining jobs wait for a machine, so each such run's jobs are read first: a run with at least half of its jobs finished (skipped jobs
 //       not counted) is kept, and so is a run whose jobs can't be read. One line per run cancelled or kept. A failure to read or to cancel is
 //       a warning and never fails the caller (ci.yml's `changes` job, `scripts/ci/lane start`).
-//   bun scripts/ci/lane-runs.ts end-older --ref lane/x --sha <head> [--created-at <iso>] [--repo owner/name]
-//       a PUSH ends the lane's older ORDINARY runs, the ones in progress too (.github/workflows/push-ends-older.yml): an own run of ci.yml and a quick iPhone run
-//       (ORDINARY, by their titles) on another head, created before the push. Never on main, `lane-int/**` or the merge queue, and never a run somebody
-//       started on purpose for that head: a full, scoped or single-area one, a full iPhone run, an own run started with `keep`. (In the 24 hours to
-//       2026-12-23 00:42 UTC, 6,460 of 31,363 Mac minutes went to a head that a newer run of its branch had already replaced.)
+//   bun scripts/ci/lane-runs.ts make-room --ref lane/x --sha <head> [--starts all,acceptance-windows] [--repo owner/name]
+//       what `scripts/ci/lane start` does from the computer that pushes, before it starts the new run: ends the lane's runs on OLDER heads that the new one
+//       makes stale. In progress or not: an own run of ci.yml and a quick iPhone run (ORDINARY, by their titles), and the runs of the kinds started now
+//       (--starts: ci.yml's `only`, whatever their scope); of every other workflow and kind those that wait for a machine, as cancel-older does. Never
+//       one started with `keep` (its title says it), never a run on this head, never on main, `lane-int/**` or the merge queue. A phone's, a picture's
+//       or a Windows run that is under way goes on: a newer run of its workflow ends it, by that workflow's own group. One look at GitHub's list, one
+//       request for each run ended. (In the 24 hours to 2026-12-23 00:42 UTC, 6,460 of 31,363 Mac minutes went to a head that a newer run of its branch
+//       had already replaced.)
+//   A run is ended with GitHub's force-cancel: an ordinary cancel lets jobs that say `always()` ask for a machine first, and what replaces the run waits.
 //   bun scripts/ci/lane-runs.ts dispatch-covered --ref lane/x --sha <head> --base <commit> [--repo owner/name]
 //       the workflows an own run covers in place of their own push trigger (COVERED): when the lane's diff since --base touches the paths a
 //       workflow names, it is dispatched on the head, once per head.
@@ -34,49 +38,64 @@ export function isLaneRef(ref: string): boolean {
 
 /** The runs a run of `cur` supersedes: not started, on another head, created before it, on a lane's branch, for an event that is a push or a
  *  manual run (a merge group or a schedule never cancels anything). */
-export function supersededRuns(runs: readonly RunInfo[], cur: { ref: string; sha: string; createdAt: string; event?: string }): RunInfo[] {
+export function supersededRuns(runs: readonly TitledRun[], cur: { ref: string; sha: string; createdAt: string; event?: string }): RunInfo[] {
   if (!isLaneRef(cur.ref)) return [];
   if (cur.event === "merge_group" || cur.event === "schedule") return [];
-  return runs.filter((r) => (NOT_STARTED as readonly string[]).includes(r.status) && r.head_sha !== cur.sha && r.created_at < cur.createdAt && (r.head_branch === undefined || r.head_branch === cur.ref.replace(/^refs\/heads\//, "")));
+  return runs.filter((r) => (NOT_STARTED as readonly string[]).includes(r.status) && !isKept(r) && r.head_sha !== cur.sha && r.created_at < cur.createdAt && (r.head_branch === undefined || r.head_branch === cur.ref.replace(/^refs\/heads\//, "")));
 }
 
-/** The titles of a lane's ordinary runs (ci.yml's and ios.yml's `run-name`): what a push ends. Any other title is kept. */
+/** The titles of a lane's ordinary runs (ci.yml's and ios.yml's `run-name`): what a newer head ends. */
 export const ORDINARY: readonly string[] = ["CI · all · own", "iOS apps · quick"];
+/** Started with `keep`: nothing but its own end ends it. */
+export const isKept = (r: { display_title?: string }): boolean => (r.display_title ?? "").endsWith(" · kept");
 
-/** The runs a push of `cur` ends: ordinary, not finished, on another head of this lane's branch, created before the push. */
-export function endedByPush(runs: readonly (RunInfo & { display_title?: string })[], cur: { ref: string; sha: string; createdAt: string }): RunInfo[] {
-  if (!isLaneRef(cur.ref)) return [];
-  const branch = cur.ref.replace(/^refs\/heads\//, "");
-  return runs.filter((r) => r.status !== "completed" && ORDINARY.includes(r.display_title ?? "") && r.head_sha !== cur.sha && r.created_at < cur.createdAt && (r.head_branch === undefined || r.head_branch === branch));
+export type TitledRun = RunInfo & { display_title?: string; event?: string };
+/** Why a new head ends a run of its branch: it is ordinary, or of a kind that is started now; "waits": only if it has not got far (halfFinished). */
+export function staleBy(r: TitledRun, cur: { ref: string; sha: string; starts?: readonly string[] }): "ends" | "waits" | undefined {
+  if (!isLaneRef(cur.ref) || r.status === "completed" || r.head_sha === cur.sha || isKept(r) || (r.head_branch !== undefined && r.head_branch !== cur.ref.replace(/^refs\/heads\//, ""))) return undefined;
+  const title = r.display_title ?? "";
+  if (ORDINARY.includes(title) || (cur.starts ?? []).some((only) => title.startsWith(`CI · ${only} · `))) return "ends";
+  return (NOT_STARTED as readonly string[]).includes(r.status) ? "waits" : undefined;
 }
 
-/** Lists the branch's runs and ends those (one line each). Every failure is a warning. */
-export function endOlder(gh: Gh, cur: { ref: string; sha: string; createdAt: string; repo?: string }, say: (line: string) => void = console.log): number {
+/** Ends one run at once. `force-cancel` asks no job of it for a machine any more; where GitHub refuses that, the ordinary cancel. */
+function endRun(gh: Gh, repo: string | undefined, id: number): void {
+  try { gh(["api", "--method", "POST", `${repoPath(repo)}/actions/runs/${id}/force-cancel`]); }
+  catch { gh(["api", "--method", "POST", `${repoPath(repo)}/actions/runs/${id}/cancel`]); }
+}
+
+const jobsOf = (gh: Gh, repo: string | undefined, id: number): string[] =>
+  gh(["api", "--method", "GET", "--paginate", `${repoPath(repo)}/actions/runs/${id}/jobs`, "-f", "filter=latest", "-f", "per_page=30", "--jq", ".jobs[] | \"\\(.status) \\(.conclusion // \"-\")\""]).split("\n").filter((l) => l.trim() !== "");
+const first = (e: unknown): string => (e as Error).message.split("\n")[0]!;
+
+/** Ends what a new head makes stale (staleBy), one line each. Every failure is a warning. */
+export function makeRoom(gh: Gh, cur: { ref: string; sha: string; starts?: readonly string[]; repo?: string }, say: (line: string) => void = console.log): number {
   if (!isLaneRef(cur.ref)) return 0;
   const branch = cur.ref.replace(/^refs\/heads\//, "");
-  const found = new Map<number, RunInfo>();
-  for (const status of [...NOT_STARTED, "in_progress"]) {
-    try {
-      const out = gh(["api", "--method", "GET", `${repoPath(cur.repo)}/actions/runs`, "-f", `branch=${branch}`, "-f", `status=${status}`, "-f", "per_page=100", "--jq", ".workflow_runs[] | {id, name, display_title, status, head_sha, head_branch, created_at}"]);
-      for (const r of endedByPush(out.split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as RunInfo & { display_title: string }), cur)) found.set(r.id, r);
-    } catch (e) {
-      say(`lane-runs: warning: could not list the ${status} runs of ${branch} (${(e as Error).message.split("\n")[0]}); nothing ended for them`);
-    }
-  }
+  let runs: TitledRun[];
+  try {
+    runs = gh(["api", "--method", "GET", `${repoPath(cur.repo)}/actions/runs`, "-f", `branch=${branch}`, "-f", "per_page=100", "--jq", '.workflow_runs[] | select(.status != "completed") | {id, name, display_title, event, status, head_sha, head_branch, created_at}'])
+      .split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as TitledRun);
+  } catch (e) { say(`lane-runs: warning: could not list the runs of ${branch} (${first(e)}); nothing ended`); return 0; }
   let ended = 0;
-  for (const r of found.values()) {
-    try {
-      gh(["api", "--method", "POST", `${repoPath(cur.repo)}/actions/runs/${r.id}/cancel`]);
-      say(`ended run ${r.id} (${r.name}, head ${r.head_sha.slice(0, 9)}, ${r.status}): ${cur.sha.slice(0, 9)} was pushed after it`);
-      ended++;
-    } catch (e) {
-      say(`lane-runs: warning: could not end run ${r.id} (${(e as Error).message.split("\n")[0]})`);
+  for (const r of runs) {
+    const why = staleBy(r, { ...cur, ref: branch });
+    if (why === undefined) continue;
+    const what = `run ${r.id} (${r.display_title !== undefined && r.display_title.startsWith(r.name) ? r.display_title : r.name}, head ${r.head_sha.slice(0, 9)}, ${r.status})`;
+    if (why === "waits") {
+      try {
+        const jobs = jobsOf(gh, cur.repo, r.id);
+        // (One that was ended already and only waits to say so has most of its jobs done too: it goes.)
+        if (halfFinished(jobs) && !jobs.some((j) => j.endsWith(" cancelled"))) { const { done, total } = jobCounts(jobs); say(`kept ${what}: ${done} of ${total} jobs finished (skipped jobs not counted)`); continue; }
+      } catch (e) { say(`lane-runs: warning: could not read the jobs of run ${r.id} (${first(e)}); kept`); continue; }
     }
+    try { endRun(gh, cur.repo, r.id); say(`ended ${what}: ${cur.sha.slice(0, 9)} takes its place`); ended++; } catch (e) { say(`lane-runs: warning: could not end run ${r.id} (${first(e)})`); }
   }
   return ended;
 }
 
 export interface Gh { (args: string[]): string }
+const repoPath = (repo?: string) => (repo === undefined || repo === "" ? "repos/{owner}/{repo}" : `repos/${repo}`);
 
 /** A run's jobs that count, each line "<status> <conclusion>" as the jobs list gives them: a skipped job (status `completed`, conclusion
  *  `skipped`) counts neither as finished nor in the total, since an own run skips most of ci.yml's jobs from its first minute. */
@@ -91,7 +110,6 @@ export function halfFinished(jobs: readonly string[]): boolean {
   return total > 0 && done * 2 >= total;
 }
 
-const repoPath = (repo?: string) => (repo === undefined || repo === "" ? "repos/{owner}/{repo}" : `repos/${repo}`);
 
 /** Lists and cancels. `gh` runs the GitHub CLI (or a stand-in); every failure is a warning. Returns the lines it printed. */
 export function cancelOlder(gh: Gh, cur: { ref: string; sha: string; createdAt: string; event?: string; repo?: string }, say: (line: string) => void = console.log): number {
@@ -100,10 +118,10 @@ export function cancelOlder(gh: Gh, cur: { ref: string; sha: string; createdAt: 
   let cancelled = 0;
   const seen = new Set<number>();
   for (const status of NOT_STARTED) {
-    let runs: RunInfo[] = [];
+    let runs: TitledRun[] = [];
     try {
-      const out = gh(["api", "--method", "GET", `${repoPath(cur.repo)}/actions/runs`, "-f", `branch=${branch}`, "-f", `status=${status}`, "-f", "per_page=100", "--jq", ".workflow_runs[] | {id, name, status, head_sha, head_branch, created_at}"]);
-      runs = out.split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as RunInfo);
+      const out = gh(["api", "--method", "GET", `${repoPath(cur.repo)}/actions/runs`, "-f", `branch=${branch}`, "-f", `status=${status}`, "-f", "per_page=100", "--jq", ".workflow_runs[] | {id, name, display_title, status, head_sha, head_branch, created_at}"]);
+      runs = out.split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as TitledRun);
     } catch (e) {
       say(`lane-runs: warning: could not list the ${status} runs of ${branch} (${(e as Error).message.split("\n")[0]}); nothing cancelled for them`);
       continue;
@@ -113,7 +131,7 @@ export function cancelOlder(gh: Gh, cur: { ref: string; sha: string; createdAt: 
       seen.add(r.id);
       let jobs: string[];
       try {
-        jobs = gh(["api", "--method", "GET", "--paginate", `${repoPath(cur.repo)}/actions/runs/${r.id}/jobs`, "-f", "filter=latest", "-f", "per_page=30", "--jq", ".jobs[] | \"\\(.status) \\(.conclusion // \"-\")\""]).split("\n").filter((l) => l.trim() !== "");
+        jobs = jobsOf(gh, cur.repo, r.id);
       } catch (e) {
         say(`lane-runs: warning: could not read the jobs of run ${r.id} (${(e as Error).message.split("\n")[0]}); kept`);
         continue;
@@ -124,7 +142,7 @@ export function cancelOlder(gh: Gh, cur: { ref: string; sha: string; createdAt: 
         continue;
       }
       try {
-        gh(["api", "--method", "POST", `${repoPath(cur.repo)}/actions/runs/${r.id}/cancel`]);
+        endRun(gh, cur.repo, r.id);
         say(`cancelled run ${r.id} (${r.name}, head ${r.head_sha.slice(0, 9)}, ${r.status}): superseded by ${cur.sha.slice(0, 9)}`);
         cancelled++;
       } catch (e) {
@@ -180,14 +198,14 @@ if (import.meta.main) {
     if (argv[0] === "cancel-older" && ref !== "" && sha !== "") {
       const n = cancelOlder(realGh, { ref, sha, createdAt: flag("--created-at") || new Date().toISOString(), event: flag("--event"), repo: flag("--repo") });
       if (n === 0) console.log(`lane-runs: no queued run of an older head to cancel on ${ref}`);
-    } else if (argv[0] === "end-older" && ref !== "" && sha !== "") {
-      const n = endOlder(realGh, { ref, sha, createdAt: flag("--created-at") || new Date().toISOString(), repo: flag("--repo") });
-      if (n === 0) console.log(`lane-runs: no ordinary run of an older head to end on ${ref}`);
+    } else if (argv[0] === "make-room" && ref !== "" && sha !== "") {
+      const n = makeRoom(realGh, { ref, sha, starts: (flag("--starts") ?? "").split(",").filter(Boolean), repo: flag("--repo") });
+      if (n === 0) console.log(`lane-runs: no older run to end on ${ref}`);
     } else if (argv[0] === "dispatch-covered" && ref !== "" && sha !== "" && (flag("--base") ?? "") !== "") {
       const changed = execFileSync("git", ["diff", "--name-only", "--no-renames", flag("--base")!, sha], { encoding: "utf8" }).split("\n").filter(Boolean);
       dispatchCovered(realGh, { ref, sha, changed, repo: flag("--repo") });
     } else {
-      console.error("usage: lane-runs.ts cancel-older --ref <lane/x> --sha <head> | end-older --ref <lane/x> --sha <head> | dispatch-covered --ref <lane/x> --sha <head> --base <commit>");
+      console.error("usage: lane-runs.ts cancel-older --ref <lane/x> --sha <head> | make-room --ref <lane/x> --sha <head> [--starts <only,...>] | dispatch-covered --ref <lane/x> --sha <head> --base <commit>");
     }
   } catch (e) {
     console.log(`lane-runs: warning: ${(e as Error).message.split("\n")[0]}`);
