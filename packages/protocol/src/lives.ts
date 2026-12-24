@@ -4,8 +4,8 @@
 // works from every environment by its line here. A call without a line fails the tests, on every door (test/lives.test.ts, and the plugins' API in
 // packages/plugin-sdk/src/catalogs/api-lives.ts).
 //
-// `by` names the way of its own a call still has, until the door takes it over (`OTHER_WAYS`, docs/moss-spec.md §6.4: that list only gets shorter), or why
-// it needs none (`ON_EVERY_ONE`, `BY_ITS_PLACE`: these stay).
+// Every call goes through the door, or `by` says why it needs none (`ON_EVERY_ONE`, `BY_ITS_PLACE`: these stay). A way beside the door is left only for an
+// environment whose MOSS is older (`older`, `OTHER_WAYS`, docs/moss-spec.md §6.4: that list only gets shorter), and no new call can name one.
 
 /** What a call may be about. `library`: the files the library keeps, on the main environment. `here`: this device alone. */
 export type LivesWhere = "session" | "project" | "routine" | "bot" | "environment" | "card" | "library" | "here";
@@ -17,14 +17,15 @@ export const ON_EVERY_ONE = {
   told: "Changed on whichever environment the person is at and told to the others: the newest change wins, also when one was off.",
 } as const;
 
-/** What is found by the place it lies at, whoever asks for it. This is the one way to a file and to a terminal, for a person as for an agent, and stays: the bytes come as a
+/** What is found by the place it lies at, whoever asks for it. This is the one way to a file, to a terminal and to an agent's page, and stays: the bytes come as a
  *  stream, or in pieces, from where they are. */
 export const BY_ITS_PLACE = {
   tree: "Files and terminals by their place in the tree, home/<Environment>/…: a stream of its own.",
+  page: "A page an agent works in, in the browser of the environment the session is attached to (core browser/peers.ts), as its commands run there. The person's look at a page elsewhere, and their hand on it, go through the door.",
   files: "A file of a conversation or of the library: here, on the main environment (link.library), or where its session is or was (session.file).",
 } as const;
 
-/** The ways beside the door, each with what it is and why it is still there. */
+/** The ways beside the door, for an environment whose MOSS is older: each with what it is, and what else still goes by it. */
 export const OTHER_WAYS = {
   message: "The person's message, peer.session.send: only to a MOSS that is older.",
   end: "The session store's own way, link.session.stop: only to a MOSS that is older, and for what an agent ends (TaskStop).",
@@ -34,7 +35,7 @@ export const OTHER_WAYS = {
   start: "What a start needs from an environment and the start itself, step by step, link.agent.place: only to a MOSS that is older.",
   cards: "Cards of the other environments, session.cards and peer.call: only to a MOSS that is older.",
   settings: "A setting, a level, a name and the choice of the main one, each by a link request of its own: only to a MOSS that is older.",
-  live: "A browser's page or a screen, live: a stream of its own; the press that starts it follows in step 7.",
+  live: "The press that starts, takes or ends a live page or screen, peer.call: only to a MOSS that is older.",
 } as const;
 export type OtherWay = keyof typeof OTHER_WAYS;
 export type Stays = keyof typeof ON_EVERY_ONE | keyof typeof BY_ITS_PLACE;
@@ -43,7 +44,7 @@ export interface Lives {
   of: LivesWhere;
   /** The param that names it. */
   key?: string;
-  by?: OtherWay | Stays;
+  by?: Stays;
   /** The way of its own that an environment whose MOSS is older still answers, until two released versions know the door: the handler here takes it then. */
   older?: OtherWay;
   /** Changes or starts something there: not from another environment while that one is set to read only. */
@@ -177,7 +178,7 @@ const LINES: Lines = [
   [{ of: "environment", key: "computer", older: "live" }, "browser.take browser.giveBack browser.watchable browser.stream screen.displays screen.watch screen.stop"],
   // (This app's own view of them, drawn here.)
   [{ of: "here" }, "screen.remote.displays screen.remote.watch screen.remote.stop"],
-  [{ of: "environment", by: "live" }, "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp browser.point"],
+  [{ of: "environment", by: "page" }, "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp browser.point"],
   // ---- the same on every environment, by a copy of it ----
   [{ of: "environment", by: "told" }, "plugin.list plugin.get plugin.setEnabled plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.settings.set plugin.install plugin.remove plugin.update plugin.pin plugin.auth.list plugin.auth.signIn plugin.auth.signOut plugin.connector.list signins.renewHere tool.setPermission tool.setAvailability tool.takeBackRule models.setDefault coding.list coding.get coding.set secret.saved secret.save secret.remove reads.list reads.deny reads.remove device.list device.environments device.revoke main.get main.handOver notify.mutes notify.setMuted"],
   // ---- this device's own: its windows, its programs, its links ----
