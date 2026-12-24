@@ -325,7 +325,8 @@
       "description": "Who hears you and speaks while you talk with a bot or a session aloud, on your own account there. Empty: the first that is set up and speaks the agent's own words.",
       "choices": "conversationChoices",
       "default": "",
-      "scope": "account"
+      "scope": "account",
+      "hidden": true
     }
   },
   "contributes": {
