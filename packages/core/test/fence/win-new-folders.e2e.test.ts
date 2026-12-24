@@ -508,7 +508,7 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     cpSync(tmp, config);
     rmSync(tmp, { force: true });
     const beforeHook = own(config);
-    protectHomeFilesWin(b);
+    await protectHomeFilesWin(b);
     const afterHook = own(config);
     say("the file items made after a start", first.every((x) => x) ? "each born with its own list" : `NOT: settings ${first[0]}, config ${first[1]}, put-away record ${first[2]}`, `the runtime's own copy: ${beforeHook ? "own list already" : "its folder's list"}, after the host's hook: ${afterHook ? "its own list" : "STILL its folder's"}`);
     expect(first).toEqual([true, true, true]);
