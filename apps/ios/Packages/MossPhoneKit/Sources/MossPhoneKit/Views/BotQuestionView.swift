@@ -71,7 +71,7 @@ private struct QuestionBubble<Foot: View>: View {
     @Environment(\.pageBounds) private var bounds
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: OptionStyle.gap) {
             Text(verbatim: Sealed.visible(text)).font(.body).fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, options.isEmpty ? 0 : 6)
                 .accessibilityAddTraits(.isHeader)
@@ -100,8 +100,13 @@ private struct QuestionBubble<Foot: View>: View {
 }
 
 /// An option's row: a step off the bubble, the picked one's words in the bot's colour with a check, one that was left in grey.
-private struct OptionStyle: ButtonStyle {
+struct OptionStyle: ButtonStyle {
     static let radius: CGFloat = 13
+    /// Between two of them.
+    static let gap: CGFloat = 6
+    /// How much of the words' colour lies on the bubble, and how much more under a finger.
+    static func fill(dark: Bool) -> Double { dark ? 0.15 : 0.08 }
+    static let press = 0.1
     let chosen: Bool, left: Bool, key: String?
     func makeBody(configuration: Configuration) -> some View { Row(style: self, pressed: configuration.isPressed, label: configuration.label) }
 
@@ -118,7 +123,7 @@ private struct OptionStyle: ButtonStyle {
             .foregroundStyle(style.chosen ? picked : style.left ? Theme.subtle : Color.primary)
             .padding(.horizontal, 15).padding(.vertical, 8)
             .frame(minHeight: 38)
-            .background(Color(uiColor: .label).opacity((scheme == .dark ? 0.15 : 0.08) + (pressed ? 0.1 : 0)), in: shape)
+            .background(Color(uiColor: .label).opacity(OptionStyle.fill(dark: scheme == .dark) + (pressed ? OptionStyle.press : 0)), in: shape)
             // The gap between two rows is theirs too, for a finger.
             .contentShape(Rectangle().inset(by: -3))
         }

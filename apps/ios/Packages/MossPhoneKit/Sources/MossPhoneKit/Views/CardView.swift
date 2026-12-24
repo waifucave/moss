@@ -223,21 +223,18 @@ public struct CardView: View {
         } else {
             (options.count > 2 || card.always != nil || typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
                 ForEach(options) { option in
-                    // With two plain approvals the first ("Just this change") is the one filled button; the other approval is
-                    // outlined in the accent and the refusal is quiet: no two buttons look alike, and the narrow answer leads.
-                    // This mirrors `isSecondaryApprove` in packages/protocol/src/card-order.ts; a change there does not reach the phone by itself.
-                    let plain = options.filter { $0.kind == .approve && !$0.rememberAlways }
-                    let primary = plain.count > 1 && option.id == plain.first?.id
-                    let quiet = option.kind == .deny
+                    // Every answer that says yes stands filled in the bot's own colour; the refusal is grey.
+                    let yes = option.kind == .approve, quiet = option.kind == .deny
+                    let rests = busy || card.away != nil || !ready(option) || (!quiet && unopened > 0)
                     VStack(alignment: .leading, spacing: 4) {
                         Button { onAnswer(option) } label: {
                             Text(Sealed.visible(option.label)).frame(maxWidth: .infinity)
-                                .foregroundStyle(primary ? CardPalette.reply(accent, .ink) : quiet ? Theme.subtle : Color.primary)
+                                .foregroundStyle(quiet || (yes && rests) ? Theme.subtle : yes ? CardPalette.reply(accent, .ink) : Color.primary)
                         }
-                        .modifier(CardButtonLook(filled: primary, rests: card.away != nil))
+                        .modifier(CardButtonLook(filled: yes, rests: card.away != nil))
                         .tint(quiet ? Theme.subtle : CardPalette.reply(accent))
                         .controlSize(.regular)
-                        .disabled(busy || card.away != nil || !ready(option) || (!quiet && unopened > 0))
+                        .disabled(rests)
                         .accessibilityLabel(option.rememberAlways ? "\(option.label), and remember" : option.label)
                         .accessibilityHint(option.kind == .approve ? "Approves this request" : quiet ? "Refuses this request" : "Answers this request")
                     }

@@ -122,8 +122,6 @@ struct AccessCard: View {
     private var rest: [CardOption] { shown.count == card.options.count ? [] : card.options.filter(\.more) }
 
     private var several: Bool { shown.count > 1 && !rest.isEmpty }
-    /// The first answer is the filled one; another in view is plain.
-    private func leads(_ option: CardOption) -> Bool { option.kind == .approve && option.id == shown.first?.id }
 
     @ViewBuilder private var toggle: some View {
         if !rest.isEmpty {
@@ -166,18 +164,18 @@ struct AccessCard: View {
                 if several {
                     // Two answers in view and more behind: a row is too narrow for them.
                     VStack(alignment: .leading, spacing: 8) {
-                        ForEach(shown) { answer($0, filled: leads($0), wide: true) }
+                        ForEach(shown) { answer($0, wide: true) }
                         toggle
                     }
                 } else {
                     (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))) {
                         toggle
                         if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
-                        ForEach(shown) { answer($0, filled: leads($0)) }
+                        ForEach(shown) { answer($0) }
                     }
                 }
                 if more, about.does != nil { small }
-                if more { VStack(spacing: 8) { ForEach(rest) { answer($0, filled: false, wide: true) } } }
+                if more { VStack(spacing: 8) { ForEach(rest) { answer($0, wide: true) } } }
             }
         }
         .task(id: moved) {
@@ -200,15 +198,16 @@ struct AccessCard: View {
         }
     }
 
-    private func answer(_ option: CardOption, filled: Bool, wide: Bool = false) -> some View {
-        let quiet = option.kind == .deny
+    /// Every answer that says yes stands filled in the bot's own colour; the refusal is grey.
+    private func answer(_ option: CardOption, wide: Bool = false) -> some View {
+        let yes = option.kind == .approve, quiet = option.kind == .deny, rests = busy || moved || card.away != nil || !ready(option)
         return Button { onAnswer(option) } label: {
             Text(Sealed.visible(option.label)).frame(maxWidth: wide || typeSize.isAccessibilitySize ? .infinity : nil)
-                .foregroundStyle(filled ? CardPalette.reply(accent, .ink) : quiet ? Theme.subtle : Color.primary)
+                .foregroundStyle(quiet || (yes && rests) ? Theme.subtle : yes ? CardPalette.reply(accent, .ink) : Color.primary)
         }
-        .modifier(CardButtonLook(filled: filled, rests: card.away != nil))
+        .modifier(CardButtonLook(filled: yes, rests: card.away != nil))
         .tint(quiet ? Theme.subtle : CardPalette.reply(accent))
-        .disabled(busy || moved || card.away != nil || !ready(option))
+        .disabled(rests)
         .accessibilityHint(quiet ? "Refuses this request" : "Approves this request")
     }
 }

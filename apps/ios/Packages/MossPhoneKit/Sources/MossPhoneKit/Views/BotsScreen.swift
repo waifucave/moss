@@ -140,7 +140,7 @@ struct BotSearch: View {
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom } action: { _, all in tall = all }
             .overlay {
                 if !running, !failed, bots.isEmpty, messages.isEmpty, pieces.isEmpty {
-                    if words.isEmpty { ContentUnavailableView("No \(kind.rawValue.lowercased()) yet", systemImage: "magnifyingglass").allowsHitTesting(false) }
+                    if words.isEmpty { ContentUnavailableView { Label("No \(kind.rawValue.lowercased()) yet", moss: .search, size: 48) }.allowsHitTesting(false) }
                     else { ContentUnavailableView.search(text: words).allowsHitTesting(false) }
                 }
             }
