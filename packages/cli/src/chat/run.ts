@@ -1,7 +1,7 @@
 // `moss` alone, connected: the bots in the person's own order with the default one first, a conversation followed live from
 // its newest page, and the person's message, answer and stop, each the call MOSS's window makes. Nothing is kept here.
 import { randomUUID } from "node:crypto";
-import { arrangeBots, type OrderOfBots } from "@waifucave/moss-protocol";
+import { arrangeBots, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
 import type { DeviceConn } from "../device-cli";
 import { cardShown, opened, PLACES_END, type Event } from "./model";
 import type { Bot, Door } from "./app";
@@ -16,7 +16,7 @@ export const hasStyle = (env: Record<string, string | undefined>): boolean => (e
 export async function chatDoor(conn: DeviceConn, onClosed: (fn: () => void) => void): Promise<Door> {
   const { bots } = await conn.request<{ bots: Record_[] }>("bot.records", {});
   const { order } = await conn.request<{ order: OrderOfBots }>("bot.order", {}).catch(() => ({ order: { pinned: [], others: [] } as OrderOfBots }));
-  const by = arrangeBots(bots, order), all = [...by.pinned, ...by.others];
+  const by = arrangeBots(bots.map((b) => ({ ...b, name: typeof b.name === "string" ? b.name : b.name.en ?? b.id })), order), all = [...by.pinned, ...by.others];
   const first = all.findIndex((b) => b.madeBy?.kind === "default");
   if (first > 0) all.unshift(...all.splice(first, 1));
   await conn.request("events.subscribe", { areas: ["sessions"] });
@@ -34,7 +34,7 @@ export async function chatDoor(conn: DeviceConn, onClosed: (fn: () => void) => v
   });
 
   return {
-    bots: all.map((b): Bot => ({ id: b.id, name: typeof b.name === "string" ? b.name : b.name.en ?? b.id, session: b.mainSession })),
+    bots: all.map((b): Bot => ({ id: b.id, name: b.name, session: b.mainSession })),
     async open(bot, heard) {
       if (session !== undefined && session !== bot.session) await conn.request("session.detach", { id: session }).catch(() => {});
       session = bot.session;

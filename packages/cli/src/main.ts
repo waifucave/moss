@@ -4663,6 +4663,7 @@ if (import.meta.main) {
     const unknown = cmdKey !== "" && cmdKey !== "help" && cmdKey !== "--help" && cmdKey !== "-h" && cmdKey !== "--auto" && cmdKey !== "--plan";
     if (unknown) console.error(`moss: unknown command "${cmdKey}"`);
     (unknown ? console.error : console.log)(`moss ${CORE_VERSION} — commands:
+  (none)                                       talk with your bots in this terminal
   daemon run|start|stop|install|uninstall|status | daemon check-server --image <path> [--json]
   autostart enable|disable|stop|remove|refresh|start|status | supervise | server install|uninstall
   ping | sessions | send <sessionId|new> <text> | watch <sessionId> | add-dir <sessionId> <path> [--persist] | cd <sessionId> <path>

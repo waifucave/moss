@@ -120,6 +120,9 @@ test("Ctrl+C stops a turn, and twice leaves; with nothing running the first one 
   idle.ui.unmount();
 });
 
+/** A keyboard nobody types on. */
+class Keys extends EventEmitter { isTTY = true; setRawMode() {} setEncoding() {} resume() {} pause() {} ref() {} unref() {} read() { return null; } }
+
 /** A terminal of 80 columns; what was written to it. */
 class Terminal extends EventEmitter {
   columns = 80; rows = 24; text = "";
@@ -134,7 +137,7 @@ test("without colour, in 80 columns: no escape sequence colours a line, and none
     cards: async () => [{ id: "c", title: "Run a command?", line: "Alpha wants to run a command.", acts: ["y".repeat(200)] }], onCards: () => {}, onLost: () => {},
   };
   const terminal = new Terminal();
-  const ui = inkRender(<ChatApp door={door} style={false} leave={() => {}} />, { stdout: terminal as never, debug: true, patchConsole: false, exitOnCtrlC: false });
+  const ui = inkRender(<ChatApp door={door} style={false} leave={() => {}} />, { stdout: terminal as never, stdin: new Keys() as never, debug: true, patchConsole: false, exitOnCtrlC: false });
   await rest();
   hear({ seq: 1, type: "assistant_delta", delta: "x".repeat(500), sessionId: "s_alpha", threadId: "main" });
   await rest();
