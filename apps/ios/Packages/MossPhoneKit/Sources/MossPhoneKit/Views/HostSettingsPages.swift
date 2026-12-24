@@ -43,6 +43,9 @@ private struct PageRow: View {
     var whole = false
     var value = ""
     let id: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// Beside large text there is no room: a line that is read whole has the value under it.
+    private var under: Bool { whole && typeSize.isAccessibilitySize }
     var body: some View {
         NavigationLink(value: page) {
             HStack(spacing: 8) {
@@ -50,9 +53,10 @@ private struct PageRow: View {
                     Text(title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
                     if whole { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
                     else if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2) }
+                    if under, !value.isEmpty { Text(value).font(.footnote).foregroundStyle(Theme.subtle) }
                 }
                 Spacer(minLength: 8)
-                if !value.isEmpty { Text(value).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2).multilineTextAlignment(.trailing) }
+                if !under, !value.isEmpty { Text(value).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2).multilineTextAlignment(.trailing) }
             }
             .frame(minHeight: 44)
         }

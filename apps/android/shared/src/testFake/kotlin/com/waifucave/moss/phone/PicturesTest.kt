@@ -86,6 +86,8 @@ val PICTURES = listOf(
     host("tool", "tab-tools", "tools-web", "tool-WebFetch"),
     host("opensky", "tab-opensky"),
     host("privacy", "tab-privacy"),
+    host("devices", "tab-devices"),
+    host("devices-largest", "tab-devices").copy(fontScale = 2f),
     host("keys", "tab-keys"),
     host("add-provider", "tab-keys", "add-provider"),
     host("provider-key", "tab-keys", "add-provider", "provider-moss/model-mistral#0"),

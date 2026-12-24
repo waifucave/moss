@@ -70,14 +70,17 @@ private fun HelpHeader(title: String, help: String) {
 @Composable
 private fun PageRow(title: String, line: String = "", value: String = "", tag: String, whole: Boolean = false, open: () -> Unit) {
     val c = MossTheme.colors
+    // Beside large text there is no room: a line that is read whole has the value under it.
+    val under = whole && largeText()
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag(tag).clickable(role = Role.Button, onClick = open).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
             FadingText(title, MossType.body, c.text, maxLines = 2)
             if (whole) Text(line, style = MossType.line, color = c.secondary)
             else if (line.isNotEmpty()) FadingText(line, MossType.line, c.secondary, maxLines = 2)
+            if (under && value.isNotEmpty()) Text(value, style = MossType.line, color = c.secondary)
         }
-        if (value.isNotEmpty()) FadingText(value, MossType.body, c.secondary, maxLines = 2, modifier = Modifier.widthIn(max = 170.dp))
+        if (!under && value.isNotEmpty()) FadingText(value, MossType.body, c.secondary, maxLines = 2, modifier = Modifier.widthIn(max = 170.dp))
         Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary, modifier = Modifier.size(18.dp))
     }
 }
