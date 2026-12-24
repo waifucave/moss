@@ -17,7 +17,7 @@ function world(bodies: SessionRecordBody[], o: { view?: Partial<SessionView>; li
   const next = new NextMessages({
     view: () => view, length: () => records.length, history: (_id, { afterSeq, limit }) => records.slice(afterSeq + 1, afterSeq + 1 + limit), now: () => NOW,
     modelOf: (v) => v.model,
-    light: (model) => (o.light === false ? undefined : { write: async (instructions, content, max) => { asked.push({ model, instructions, content, max }); if (o.fails) throw new Error("no"); return o.writes ?? "GO\n- Add a test\n2. Push it\nadd a test\n"; } }),
+    light: (model) => (o.light === false ? undefined : { write: async (instructions, content, max) => { asked.push({ model, instructions, content, max }); if (o.fails) throw new Error("no"); return o.writes ?? "CHOICE\n- Add a test\n2. Push it\nadd a test\n"; } }),
   });
   return { next, asked, view, push: (b: SessionRecordBody) => records.push({ ...b, seq: records.length, sessionId: "s", ts: NOW } as SessionRecord) };
 }
@@ -57,12 +57,20 @@ describe("the messages suggested after an answer", () => {
     expect([sent.includes("AGENT: start"), sent.endsWith(" end"), sent.includes("middle")]).toEqual([true, true, false]);
   });
 
-  test("none when the model says there are none, and never a question back at an agent that asks", async () => {
-    for (const writes of ["NONE", "none", "**NONE**\n", "NONE - only they know the name", "GO\nNONE", "GO", ""]) expect([writes, await world(TURN, { writes }).next.of("s")]).toEqual([writes, []]);
-    const ASKS = [user("Go on with the other thing"), said("I don't know which other thing you mean. Which task is it?"), ended()];
-    expect(await world(ASKS, { writes: "GO\nWhich task do you mean?\nTell me the task again?\nAdd the map to the bird page" }).next.of("s")).toEqual(["Add the map to the bird page"]);
-    // After an answer that asks nothing, a question is the person's own.
-    expect(await world([user("Why is it slow?"), said("It reads the file twice."), ended()], { writes: "GO\nWhere does it read it twice?" }).next.of("s")).toEqual(["Where does it read it twice?"]);
+  test("none where only the person can know, where nothing is left, and where the model doesn't say how it stands", async () => {
+    for (const writes of ["NEEDS", "Done.", "**NEEDS**\nThe name is Alex", "DONE\nThanks!", "NEEDS: which name it is", "Add a test\nPush it", "OPEN", "OPEN\nDONE", ""]) expect([writes, await world(TURN, { writes }).next.of("s")]).toEqual([writes, []]);
+  });
+
+  test("an agent that has lost the earlier request is given it again, never its own question back", async () => {
+    const LOST = [user("Add a map to the bird page"), said("I'll look at the page."), ended(), user("Now do what I asked first"), said("I don't know what you asked first. What is the task?"), ended()];
+    const w = world(LOST, { writes: "EARLIER\nAdd a map to the bird page\nWhich task do you mean?\nCan you tell me the task again?" });
+    expect(await w.next.of("s")).toEqual(["Add a map to the bird page"]);
+    expect(w.asked[0]!.content).toContain("PERSON: Add a map to the bird page");
+  });
+
+  test("their last message isn't suggested again; after an answer that asks nothing, a question may be theirs", async () => {
+    expect(await world(TURN, { writes: "OPEN\nfix the cart\nFix the cart's test too" }).next.of("s")).toEqual(["Fix the cart's test too"]);
+    expect(await world([user("Why is it slow?"), said("It reads the file twice."), ended()], { writes: "OPEN: Where does it read it twice?" }).next.of("s")).toEqual(["Where does it read it twice?"]);
   });
 
   test("nothing is asked of a model while the agent works or waits, after a stop, for an old answer, without words, for a bot, in a side chat, or with a message after it", async () => {
@@ -88,8 +96,8 @@ describe("the messages suggested after an answer", () => {
 });
 
 test("a model's lines as messages: list marks, quotes and doubles gone, three at most, a sentence too long left out", () => {
-  expect(messagesOf('1. "Run the tests"\n\n* Run the tests\n• Zeig mir die Änderungen\n- Undo it\n- One more')).toEqual(["Run the tests", "Zeig mir die Änderungen", "Undo it"]);
-  expect(messagesOf(`${"word ".repeat(30)}\n<b>\u202eok</b>`)).toEqual(["b ok /b"]);
+  expect(messagesOf('OPEN\n1. "Run the tests"\n\n* Run the tests\n• Zeig mir die Änderungen\n- Undo it\n- One more')).toEqual(["Run the tests", "Zeig mir die Änderungen", "Undo it"]);
+  expect(messagesOf(`**Choice**\n${"word ".repeat(30)}\n<b>\u202eok</b>`)).toEqual(["b ok /b"]);
   expect(messagesOf("")).toEqual([]);
 });
 
