@@ -22,6 +22,8 @@ describe("a sealed field's page", () => {
     expect(fieldPage({ cardId: "card_x", token: TOKEN, field: "command", value: code })).toContain('<pre class="code"><code>rm -rf build/</code></pre>');
     const list: Extract<SealedValue, { type: "list" }> = { type: "list", items: ["one", "two"] };
     expect(fieldPage({ cardId: "card_x", token: TOKEN, field: "detail", value: list })).toContain("<li>one</li>");
+    // One sentence is a sentence, never a list of one.
+    expect(fieldPage({ cardId: "card_x", token: TOKEN, field: "detail", value: { type: "list", items: ["one"] } })).toContain('<p class="text">one</p>');
     const rows: Extract<SealedValue, { type: "rows" }> = { type: "rows", rows: [{ label: "site", value: "ev.example" }] };
     expect(fieldPage({ cardId: "card_x", token: TOKEN, field: "detail", value: rows })).toContain("<dt>site</dt><dd><bdi>ev.example</bdi></dd>");
   });

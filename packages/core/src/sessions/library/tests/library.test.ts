@@ -75,6 +75,14 @@ test("oldest first and by name come in pages too, and only the person's own can 
   expect([(await l.list({ from: "own" })).items, (await l.list({ from: "sessions" })).items.length]).toEqual([[], 3]);
 });
 
+test("a file shown before a message that was written anew is listed once, for the version it was first shown in", async () => {
+  const t = set(["c0", "c1"]);
+  Object.assign(t.views[0]!, { chat: {}, project: undefined });
+  Object.assign(t.views[1]!, { chat: { version: { root: "c0", from: "c0", at: 1_000_000 } }, project: undefined });
+  for (const id of ["c0", "c1"]) writeFileSync(t.log(id), t.shows("/Users/me/.moss-chats/c0/menu.md", 2));
+  expect((await settled(t.library())).map((f) => [f.name, f.session])).toEqual([["menu.md", "c0"]]);
+});
+
 test("a chat's file is listed under the chat's name, and as a chat's", async () => {
   const t = set(["s0", "c0"]);
   Object.assign(t.views[1]!, { chat: {}, title: "Plan a birthday", project: undefined });

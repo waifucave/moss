@@ -18,8 +18,10 @@
 // forward from the session's start, a page at a time by its `cursor`, so an old session opens at its start and the
 // next page comes as the reader nears the end (the view's `onLoadLater`), until the whole session is shown.
 import { S } from "./strings";
+import { isConnectorTool } from "./tool-phrases";
 import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { failureEndWhenIdle } from "@waifucave/moss-plugin-sdk/session-words";
 import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
@@ -55,7 +57,9 @@ export interface ConversationEntryProps {
   onBranch?: (seq: number) => void;
   branchFrom?: "answer" | "end";
   /** Goes back to before a message of a chat, with its words in the box of a chat of its own (the shell's). */
-  onEditMessage?: (at: { text: string; after?: number }) => void;
+  onEditMessage?: (at: { seq: number; text: string }) => Promise<unknown>;
+  versions?: readonly MessageVersions[];
+  onVersion?: (session: string, at: number) => void;
   /** This is a side chat: the session it stands beside, which the person may send words of it to. */
   sendOnTo?: string;
   onOpenFile?: (path: string) => void;
@@ -68,7 +72,7 @@ export interface ConversationEntryProps {
   now?: SharedTime;
   /** Open at a message: its event's `seq`, read back to when it lies further back. `ask` is a new number each time it is asked for, so the same message can be gone
    *  to again. A message that isn't found leaves the conversation where it opened. */
-  at?: { seq: number; ask: number };
+  at?: { seq: number; ask: number; later?: true };
   /** An old session from the archive: read from `archive.history`, page by page from its start, read only. */
   archived?: boolean;
 }
@@ -496,6 +500,21 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     [cardsKey],
   );
   const { items, turn, came } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session, waitingAbove: props.sessionKind === "coding" }), [events, cardEvents, names, nameOf, props.sessionKind]);
+  // The connectors' own pictures, for their steps: asked once the session has a step of one, and again when the connectors changed.
+  const usesConnector = !archived && code && items.some((i) => i.kind === "tool" && isConnectorTool(i.call.name));
+  const [connectors, setConnectors] = useState<{ session: string; pictures: Readonly<Record<string, string>> } | undefined>(undefined);
+  useEffect(() => {
+    if (core === undefined || !usesConnector) return;
+    let live = true;
+    const read = () => void core.call("session.connectors", { id: props.session }).then((r) => {
+      if (!live) return;
+      const pictures = Object.fromEntries(((r as { items?: { plugin: string; icon?: true; servers?: string[] }[] }).items ?? []).flatMap((c) => (c.icon === true ? (c.servers ?? []).map((s) => [s, `/_icon/${encodeURIComponent(c.plugin)}`] as const) : [])));
+      setConnectors((was) => (was?.session === props.session && JSON.stringify(was.pictures) === JSON.stringify(pictures) ? was : { session: props.session, pictures }));
+    }, () => undefined);
+    read();
+    const off = core.on("moss.settings.invalidate", read);
+    return () => { live = false; off(); };
+  }, [core, usesConnector, props.session]);
   // How far the person has seen this session, on any device (`SessionView.seen`): once both it and the session's end are here. The bots' conversations have a look of their own.
   const onSeen = useCallback((upTo: number) => void core?.call("session.read", { id: props.session, upTo }).catch(() => undefined), [core, props.session]);
   const fresh = useMemo<Fresh | undefined>(
@@ -580,6 +599,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onBackAtEnd={backAtEnd}
         {...(goTo !== undefined ? { goTo } : {})}
         {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer } : {})}
+        {...(connectors?.session === props.session ? { connectors: connectors.pictures } : {})}
         loaded={loadedFor === props.session}
         {...(leads ? { members } : {})}
         {...(props.opening !== undefined ? { opening: props.opening } : {})}
@@ -614,6 +634,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
           onEditMessage: props.onEditMessage,
           onAgain: (text: string, failed: boolean) => (failed ? core.call("session.resend", { session: props.session }) : send({ session: props.session }, { text })),
         })}
+        {...(archived || props.onVersion === undefined || props.versions === undefined ? {} : { versions: props.versions, onVersion: props.onVersion })}
         {...(archived || props.sendOnTo === undefined || send === undefined ? {} : {
           // The person's own words now: their press, through the one door for them.
           onSendOn: (text: string) => send({ session: props.sendOnTo! }, { text }).catch((err: unknown) => { throw new Error(sendOnRefusal(err)); }),

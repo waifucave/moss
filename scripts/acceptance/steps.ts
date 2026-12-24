@@ -39,6 +39,7 @@ import { OUTSIDE_SERVERS_STEP } from "./outside-servers-step";
 import { OUTSIDE_SPAWNS_STEP } from "./outside-spawns-step";
 import { CODE_VOICE_STEP } from "./code-voice-step";
 import { SESSION_FILES_STEP } from "./session-files-step";
+import { CHAT_STEP } from "./chat-step";
 import { CODE_SETTINGS_STEP } from "./code-settings-step";
 import { SESSION_LEVEL_STEP } from "./session-level-step";
 import { CARD_ANSWERS_STEP } from "./card-answers-step";
@@ -223,6 +224,8 @@ export const FULL_STEPS = [
   CODE_SETTINGS_STEP,
   // Its context card (context-card-step.ts; the `plugin-app` unit): likewise.
   CONTEXT_CARD_STEP,
+  // A chat (chat-step.ts; the `plugin-app` unit): likewise.
+  CHAT_STEP,
   // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the
   // chain's, recorded "not run" in any run but --keep-state): just before the idle row, which stays last.
   ...KEEP_STEPS,

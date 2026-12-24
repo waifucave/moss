@@ -182,6 +182,18 @@ export const TOOLS: ConversationItem[] = [
 ];
 
 /** The runs to show open: the first, the web search and the plugin tool's. */
+/** Two connectors' steps, the first with a picture of its own. */
+export const CONNECTOR_STEPS: ConversationItem[] = [
+  user(at(0, 14, 0), "What did we decide about the harbour trip?"),
+  tool(at(0, 14, 0), { name: "mcp__mcp-notes-notes__search_pages", detail: "harbour trip", output: "3 pages" }),
+  tool(at(0, 14, 0), { name: "mcp__mcp-notes-notes__read_page", detail: "Harbour trip, plans", output: "Leave at nine, back by six." }),
+  bot(at(0, 14, 1), "You settled on Saturday. I'll check that it is free."),
+  tool(at(0, 14, 1), { name: "mcp__mcp-calendar-calendar__list_events", detail: "Saturday", output: "Nothing planned" }),
+  bot(at(0, 14, 2), "Saturday is free."),
+];
+/** A made-up picture of a connector's own, as its server would give one: no maker's sign. */
+export const CONNECTOR_PICTURE = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#3a7d5c"/><circle cx="24" cy="26" r="10" fill="#f2efe4"/><path d="M14 50 34 30l16 20z" fill="#f2c14e"/></svg>');
+
 export const TOOLS_OPEN = [runA.id, runC.id, runE.id, runF.id];
 
 export const TOOL_APPS = { [runD.call.callId]: { resourceUri: "ui://charts/build-times" } };

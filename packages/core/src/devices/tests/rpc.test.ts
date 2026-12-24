@@ -318,7 +318,7 @@ describe("the card that removes a device is never the removed device's", () => {
     };
     expect(await rowsOf(A.id)).toContainEqual({ label: "The app", value: "MOSS Code" });
     expect(await rowsOf(B.id)).toContainEqual({ label: "The app", value: "MOSS" });
-    expect((await rowsOf(bare.id)).map((r) => r.label)).toEqual(["The device", "What it is"]);
+    expect(await rowsOf(bare.id)).toMatchObject([{ label: "The device" }, { label: "What it is", value: "Phone" }]);
   });
 
   test("a card is raised for a phone-kind caller only with that phone as its asker; a caller no link authenticated (the app) names none", async () => {
@@ -590,7 +590,7 @@ describe("pairing's edges", () => {
         const rows = fields["detail"]!.rows!;
         expect(rows.map((r) => r.label)).toEqual(["The name it gives itself", "What it says it is", "It would join"]);
         expect(rows[0]!.value).toBe(name);
-        expect(rows[1]!.value).toBe("desktop");
+        expect(rows[1]!.value).toBe("Environment"); // the word the list of devices says
         expect(rows[2]!.value).toBe("Studio");
         // Everywhere else on the card (the title, the sentence, the other rows, their labels) none of the name's words appear.
         const elsewhere = JSON.stringify([fields["title"], fields["what"], rows.slice(1), rows.map((r) => r.label)]);

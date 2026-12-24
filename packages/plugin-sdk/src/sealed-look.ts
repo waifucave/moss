@@ -374,14 +374,16 @@ export const CUT_LOOK = `<style>
 /** For a card that asks with its title (the no-internet card), in front of a field's words: the title is read first, and the sentence under it is a
  *  step quieter. */
 export const QUESTION_STYLE = "<style>.ask, .ask .by, .ask .note { font-weight: 400 } .ask .target { font-weight: 500 }</style>\n";
-/** Labelled rows as two columns and a card's second line on its own line: beside the shared sheet (its text is held still by a test). */
+/** Labelled rows as two columns from the question's own edge (a list keeps its inset: its marks stand in it), the label quiet and the value in the text's colour whatever field they stand in, and a card's second line on its own line: beside the shared sheet (its text is held still by a test). */
 export const ROWS_STYLE = `<style>
 .ask .note.also { display: block; margin-top: 2px }
-dl.rows { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 14px; margin: 0 }
+dl.rows { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 14px; margin: 0; padding: 0 }
+body:has(> dl.rows) { font-size: var(--moss-card-font-size, 14px); font-weight: 400; color: var(--moss-card-text, var(--seal-text)) }
 dl.rows dt { color: var(--moss-card-muted, var(--seal-muted)) }
 dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
 </style>`;
-export const TITLED_STYLE = "<style>.seal-title body { font-size: 1em; color: var(--moss-card-text, var(--seal-text)) } .seal-what .text { font-size: 0.9em; color: var(--moss-card-muted, var(--seal-muted)) }</style>\n";
+/** A card that asks with its title: the question in the text's colour and regular weight, as a tool card's question. The sentence under it is a field's plain text, on every card alike. */
+export const TITLED_STYLE = "<style>.seal-title body { font-size: var(--moss-card-font-size, 14px); font-weight: 400; color: var(--moss-card-text, var(--seal-text)) }</style>\n";
 
 /** A sealed page. With `bars` (its OS draws classic scroll bars: `thinBarsOn(process.platform)`), its root carries the thin bars' mark and the
  *  page their rule, mixed from the card's own text colour (scroll-bars.ts); without it the page is what it always was. */

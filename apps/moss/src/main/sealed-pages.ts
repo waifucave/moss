@@ -871,7 +871,7 @@ body {
 .list, .rows { margin: 0; padding-inline-start: 1.2em }
 .ask { margin: 0; font-weight: 600 }
 .ask .note.also { display: block; margin-top: 2px }
-dl.rows { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 14px; margin: 0 }
+dl.rows { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 14px; margin: 0; padding: 0 }
 dl.rows dt { color: var(--moss-card-muted, var(--seal-muted)) }
 dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
 .ask .target { font-weight: 700 }

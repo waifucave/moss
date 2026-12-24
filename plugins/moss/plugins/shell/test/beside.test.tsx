@@ -25,8 +25,9 @@ const Conversation: EntryComponent = ({ props }) => (
   <div data-conversation={props.session} data-send-on-to={props.sendOnTo}>
     {press(`ask about ${props.session}`, props.onSideChat && (() => props.onSideChat("Oak,\nbecause it lasts.")))}
     {press(`branch ${props.session}`, props.onBranch && (() => props.onBranch(7)))}
-    {press("edit second", props.onEditMessage && (() => props.onEditMessage({ text: "And per day?", after: 7 })))}
-    {press("edit first", props.onEditMessage && (() => props.onEditMessage({ text: "What did we spend?" })))}
+    {press("edit second", props.onEditMessage && (() => props.onEditMessage({ text: "And per day?", seq: 9 }).catch((e: Error) => { document.title = e.message; })))}
+    {props.versions?.map((v: { at: number; ids: string[]; now: number }) => <span key={v.at} data-version={`${v.now + 1}/${v.ids.length} at ${v.at}`}>{v.ids.map((id) => <span key={id}>{press(`version ${id}`, () => props.onVersion(id, v.at))}</span>)}</span>)}
+    {props.at !== undefined && <span data-at={JSON.stringify([props.at.seq, props.at.later])} />}
   </div>
 );
 const Composer: EntryComponent = ({ props }) => (
@@ -72,18 +73,30 @@ const stripTabs = () => [...document.querySelectorAll("[data-tab] .cl-tab__title
 
 describe("a message of a chat, written anew", () => {
   const CHAT = s("main", { title: "Costs of the trip", chat: {}, startedAt: 2 });
-  test("a later one: a new chat up to the answer before it, its words in that chat's box and in no other", async () => {
+  const composer = (what: string) => document.querySelector("[data-composer]")?.getAttribute(what);
+  test("its words go to a new version, which stands in this one's tab; words that didn't go stand in its box", async () => {
     const w = await mount({ sessions: [CHAT] });
-    expect(document.querySelector("[data-composer]")?.hasAttribute("data-fill")).toBe(false);
     await click("edit second");
-    expect(w.calls).toEqual([["session.branch", { id: "main", place: "folder", seq: 7 }]]);
-    expect([document.querySelector("[data-composer]")?.getAttribute("data-composer"), document.querySelector("[data-composer]")?.getAttribute("data-fill")]).toEqual(["grown", "And per day?"]);
+    expect(w.calls).toEqual([["session.branch", { id: "main", place: "folder", instead: 9, text: "And per day?" }]]);
+    expect([composer("data-composer"), composer("data-fill"), stripTabs().length]).toEqual(["grown", null, 1]);
+    cleanup();
+    sessionStorage.clear();
+    await mount({ sessions: [CHAT], answers: { "session.branch": () => ({ id: "grown", unsent: "It didn't go." }) } });
+    await click("edit second");
+    expect([composer("data-composer"), composer("data-fill")]).toEqual(["grown", "And per day?"]);
   });
 
-  test("the first one: the page that starts a chat, and nothing is made yet", async () => {
-    const w = await mount({ sessions: [CHAT] });
-    await click("edit first");
-    expect([w.calls, document.querySelector("[data-composer]")]).toEqual([[], null]);
+  test("what the engine refuses is said at the message, and the chat stays", async () => {
+    await mount({ sessions: [CHAT], answers: { "session.branch": () => { throw new Error("Write the first message after an answer anew."); } } });
+    await click("edit second");
+    expect([document.title, composer("data-composer")]).toEqual(["Write the first message after an answer anew.", "main"]);
+  });
+
+  test("a message's versions: the way to another one keeps the tab and opens at the message", async () => {
+    await mount({ sessions: [CHAT, s("grown", { title: "Costs of the trip", chat: { version: { root: "main", from: "main", at: 8 } }, startedAt: 5 })] });
+    expect(document.querySelector("[data-version]")?.getAttribute("data-version")).toBe("1/2 at 8");
+    await click("version grown");
+    expect([composer("data-composer"), stripTabs(), document.querySelector("[data-version]")?.getAttribute("data-version"), document.querySelector("[data-at]")?.getAttribute("data-at")]).toEqual(["grown", ["Costs of the trip"], "2/2 at 8", "[8,true]"]);
   });
 
   test("a coding session and a bot's have no such sign", async () => {

@@ -247,6 +247,33 @@ describe("the conversation entry", () => {
     }
   });
 
+  /** The pictures asked for from now on: this world serves none, so each has failed already when it is looked for. */
+  const picturesTried = () => {
+    const tried: string[] = [], set = HTMLImageElement.prototype.setAttribute;
+    HTMLImageElement.prototype.setAttribute = function (name: string, value: string) { if (name === "src" && !tried.includes(value)) tried.push(value); set.call(this, name, value); };
+    return { tried, stop: () => { HTMLImageElement.prototype.setAttribute = set; } };
+  };
+
+  test("a connector's step has the connector's own picture, the drawing when it has none or it doesn't load; asked only for a session with such a step", async () => {
+    const { tried, stop } = picturesTried();
+    const step = (callId: string, name: string) => [ev("tool_call", { callId, name, argsJson: "{}" }), ev("tool_result", { callId, output: "ok" })];
+    const events = [ev("user_message", { text: "go" }), ...step("c1", "mcp__mcp-notes-notes__search"), ev("assistant_message", { text: "One." }), ...step("c2", "mcp__mcp-plain-plain__search"), ev("assistant_message", { text: "Two." }), ...step("c3", "Bash"), ...step("c4", "mcp__mcp-other-other__search"), ev("assistant_message", { text: "Three." })];
+    const calls = { "session.pins": () => ({ pins: [] }), "session.connectors": () => ({ total: 2, needSignIn: 0, items: [{ plugin: "mcp-notes", name: "Notes", needSignIn: false, icon: true, servers: ["mcp-notes-notes"] }, { plugin: "mcp-other", name: "Other", needSignIn: false, icon: true, servers: ["mcp-other-other"] }, { plugin: "mcp-plain", name: "Plain", needSignIn: false, servers: ["mcp-plain-plain"] }] }) } as never;
+    const { core } = mount({ kind: "coding", calls, liveHistory: async () => ({ events, hasMore: false }), props: { sessionKind: "coding" } });
+    await act(() => settle());
+    stop();
+    const img = document.querySelector(".cl-conv-tools__connector");
+    if (img !== null) fireEvent.error(img);
+    // One step of three: the second's connector has none, and a run of several tools is no one connector's.
+    expect(tried).toEqual(["/_icon/mcp-notes"]);
+    expect([...document.querySelectorAll(".cl-conv-tools__summary .cl-conv-tools__icon")].map((m) => m.querySelector("svg") !== null)).toEqual([true, true, true]);
+    expect(core.calls.filter((c) => c.method === "session.connectors").map((c) => c.params)).toEqual([{ id: "s_alpha" }]);
+    cleanup();
+    const plain = mount({ kind: "coding", calls, props: { sessionKind: "coding" } });
+    await act(() => settle());
+    expect(plain.core.calls.some((c) => c.method === "session.connectors")).toBe(false);
+  });
+
   test("an answer is pinned and taken off in the engine's keeping, read again when another window changed it; a bot's conversation and a side chat have none", async () => {
     let pins: number[] = [];
     const calls = { "session.pins": () => ({ pins: pins.map((seq) => ({ seq, at: 1, text: "x" })) }), "session.pin": ({ seq, on }: { seq: number; on: boolean }) => { pins = on ? [...pins, seq] : pins.filter((p) => p !== seq); return { ok: true }; } } as never;

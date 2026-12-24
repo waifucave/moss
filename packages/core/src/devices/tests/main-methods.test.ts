@@ -81,7 +81,7 @@ const approve = async (d: Awaited<ReturnType<typeof daemon>>, cardId: string) =>
   const card = d.broker.cards().find((c) => c.id === cardId)!;
   expect(card.change).toBe("main-computer");
   // The computer's own name is the value of a row; the engine's title holds no name.
-  expect((card.fields.title as { text: string }).text).toBe("Make this environment the main environment?");
+  expect((card.fields.title as { text: string }).text).toBe("Make this the main environment?");
   expect((card.fields.detail as { type: string; rows: { label: string; name?: true }[] }).rows.map((r) => [r.label, r.name])).toEqual([["This environment", true]]);
   const channel = d.broker.frameChannel(card.id)!;
   expect(await d.broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: channel, input: "click", at: Date.now() } }, { role: "app" })).toBe("accepted");
@@ -104,8 +104,8 @@ describe("main.set from a terminal follows the pairing and removal rule (lane XC
     expect(a.terminalChanges.pending().map((c) => [c.kind, c.device, c.name])).toEqual([["main", a.links.key.id, "Studio"]]);
     // The person's app connects: the change is shown as the engine's card, OK only.
     present = true;
-    await waitFor(() => a.broker.cards().some((c) => (c.fields.title as { text?: string } | undefined)?.text?.startsWith("This environment was made the main environment from a terminal") === true), 10_000);
-    const shown = a.broker.cards().find((c) => (c.fields.title as { text?: string } | undefined)?.text?.startsWith("This environment was made the main environment") === true)!;
+    await waitFor(() => a.broker.cards().some((c) => (c.fields.title as { text?: string } | undefined)?.text?.startsWith("Made the main environment from a terminal") === true), 10_000);
+    const shown = a.broker.cards().find((c) => (c.fields.title as { text?: string } | undefined)?.text?.startsWith("Made the main environment") === true)!;
     expect(shown.change).toBe("main-computer");
     expect(shown.options.map((x) => x.label)).toEqual(["OK"]);
   });

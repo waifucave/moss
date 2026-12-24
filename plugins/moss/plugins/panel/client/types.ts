@@ -114,7 +114,7 @@ export interface SessionViewProps {
     branches?: BranchMenuProps;
   };
   /** Their plugins by name where the engine gives them; else the counts alone. */
-  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; /** Turned off for this session. */ off?: boolean }[]; onOpen?: (plugin?: string) => void; /** Turns one off for this session alone, or on again. */ onSwitch?: (plugin: string, on: boolean) => void; onSignIn?: (plugin: string) => void; note?: string };
+  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; icon?: true; /** Turned off for this session. */ off?: boolean }[]; onOpen?: (plugin?: string) => void; /** Turns one off for this session alone, or on again. */ onSwitch?: (plugin: string, on: boolean) => void; onSignIn?: (plugin: string) => void; note?: string };
   outputs?: {
     /** A page (HTML or Markdown the bot made to be read), a file, or an image. */
     items: { id: string; name: string; kind: "page" | "file" | "image" }[];
