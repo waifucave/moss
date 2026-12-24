@@ -143,7 +143,7 @@ export const S = {
   keysRemove: "Remove key",
   keysSignIn: "Sign in…",
   keysSignOut: "Sign out",
-  keysByAccount: "Free with your MOSS account. MOSS’s server passes your messages on to the model’s provider and keeps none of them. Its answers can be wrong.",
+  keysByAccount: "Free with your MOSS account. MOSS’s server passes your messages on to the model’s provider and keeps none of them. Its answers can be wrong. Sign in to your MOSS account on each environment.",
   keysUse: (name: string) => `Use ${name}`,
   keysTurnOff: "Turn off",
   keysSaved: "Key saved",

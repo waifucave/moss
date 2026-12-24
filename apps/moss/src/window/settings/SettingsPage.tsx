@@ -507,7 +507,7 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
 }
 
 /** A provider reached with the person's MOSS account: they turn it on, or sign in to the account first and it goes on by itself. */
-function AccountUseRow(props: { row: SignIn; onChanged: () => void }) {
+function AccountUseRow(props: { row: SignIn; underName?: true; onChanged: () => void }) {
   const r = props.row;
   const on = r.state === "signed-in";
   const [note, setNote] = useState<string | undefined>(undefined);
@@ -534,10 +534,11 @@ function AccountUseRow(props: { row: SignIn; onChanged: () => void }) {
   const turnOff = async (): Promise<void> => { setNote((await bridge().signOut(r.pluginId, r.index)) ? "Look for the card to confirm turning it off." : "The engine didn't take it."); };
   return (
     <li className="ma2-key" data-sign-in={`${r.pluginId}#${r.index}`} data-method="core">
-      <span className="ma2-key__who">
-        <span>{r.name}</span>
+      {/* Under the provider's own name (the setup guide) the name isn't said again, and off needs no word: the button says it. */}
+      {on || props.underName !== true ? <span className="ma2-key__who">
+        {props.underName === true ? null : <span>{r.name}</span>}
         <span className={`chip${on ? " chip--on" : " chip--paused"}`}>{on ? (r.account ?? "On") : "Off"}</span>
-      </span>
+      </span> : null}
       <span className="ma2-key__do">
         {on ? <button type="button" className="text-button" onClick={() => void turnOff()} data-account-use="off">Turn off</button>
           : r.account !== undefined ? <button type="button" className="text-button text-button--solid" onClick={() => void turnOn()} data-account-use="on">Use {r.name}</button>
@@ -552,8 +553,8 @@ function AccountUseRow(props: { row: SignIn; onChanged: () => void }) {
   );
 }
 
-/** One of a plugin's sign-ins, by its kind. */
-export function SignInRow(props: { row: SignIn; onChanged: () => void }) {
+/** One of a plugin's sign-ins, by its kind; `underName` where the provider's name stands right above it. */
+export function SignInRow(props: { row: SignIn; underName?: true; onChanged: () => void }) {
   return props.row.method === "core" ? <AccountUseRow {...props} /> : <KeyOrSignInRow {...props} />;
 }
 

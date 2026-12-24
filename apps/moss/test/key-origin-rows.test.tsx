@@ -52,6 +52,11 @@ describe("key origin text", () => {
     expect(asked).toEqual([["on", "moss/model-moss-cloud", 0], ["account", "discord"]]);
     expect(s.container.querySelector('[role="status"]')?.textContent).toBe("Finish signing in in your browser.");
     cleanup();
+    // In the setup guide the provider's name stands right above: off it is the buttons alone, on it is the account and the way off.
+    expect(render(h(SignInRow, { row: out, underName: true, onChanged: () => {} })).container.textContent).toBe("Sign in with DiscordSign in with Google");
+    cleanup();
+    expect(render(h(SignInRow, { row: { ...row, state: "signed-in", account: "Ada" }, underName: true, onChanged: () => {} })).container.textContent).toBe("AdaTurn off");
+    cleanup();
     delete (window as unknown as { moss?: unknown }).moss;
   });
   test("a row with nothing from elsewhere shows no origin line", () => {

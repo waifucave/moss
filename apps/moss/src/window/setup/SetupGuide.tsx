@@ -187,7 +187,7 @@ function Providers(props: { onBack(): void; setup: SetupRow | undefined; reaskMs
         if (row) { setRepair(row.name); setOpen(row.pluginId); }
         else load();
       }}>{setup.signedOutWhy === "not-running" ? "Check again" : "Repair sign-in"}</button>}
-      <p>Eligible keys and supported sign-ins sync to paired environments.</p>
+      <p>Keys and sign-ins you add here also work on your other environments.</p>
       {setup?.signedOut !== undefined ? <SignedOutLine tag={setup.signedOut} notRunning={setup.signedOutWhy === "not-running"} /> : null}
       {rows === undefined || rows === "waiting" ? <p className="muted">{WORDS.loading}</p> : rows.length === 0 ? <p className="muted">{WORDS.none}</p> :
         <ProviderChoices rows={rows.map(r => ({ ...r, id: r.pluginId }))} added={r => added(r, setup)} repair={repair}
@@ -240,7 +240,7 @@ function Provider(props: { row: ProviderRow; setup?: SetupRow; onCheck?: () => v
           <fieldset className="setup__ways" disabled={!accepted}>
             <ul className="kv ma2-keys">
               {p.auth.map((a) => (
-                <SignInRow key={a.index} row={{ pluginId: p.pluginId, name: p.name, index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.reason !== undefined ? { reason: a.reason } : {}) }} onChanged={props.onChanged} />
+                <SignInRow key={a.index} underName row={{ pluginId: p.pluginId, name: p.name, index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.reason !== undefined ? { reason: a.reason } : {}) }} onChanged={props.onChanged} />
               ))}
             </ul>
             {p.auth.map((a) => (a.help !== undefined && a.method !== "core" && a.state !== "signed-in" ? <p key={`h${a.index}`} className="muted small">{a.help}</p> : null))}
