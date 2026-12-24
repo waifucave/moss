@@ -1215,7 +1215,14 @@ async function buildBundledPlugins(): Promise<void> {
         const list = join(sources, id, "moss.placed.json");
         const placed = existsSync(list) ? (JSON.parse(readFileSync(list, "utf8")).placed ?? []) : [];
         const filled = placed.filter((f) => existsSync(join(sources, id, ...f.split("/"))));
-        if (filled.length > 0) stagedFolders[id] = filled.map((folder) => ({ folder, kind: "fetch" }));
+        // A helper app a bundled plugin brings inside itself (OpenSky's, in the versions before it became a part of MOSS Screen), once built.
+        const inside = existsSync(join(sources, id, "plugins")) ? readdirSync(join(sources, id, "plugins")).map((k) => "plugins/" + k) : [];
+        const apps = inside.filter((k) => existsSync(join(sources, id, k, "moss.json"))).flatMap((k) => {
+          const app = JSON.parse(readFileSync(join(sources, id, k, "moss.json"), "utf8")).helper?.bin?.[process.platform + "-" + process.arch];
+          return typeof app === "string" && existsSync(join(sources, id, k, app)) ? [k + "/" + app] : [];
+        });
+        const made = [...filled.map((folder) => ({ folder, kind: "fetch" })), ...apps.map((folder) => ({ folder, kind: "build" }))];
+        if (made.length > 0) stagedFolders[id] = made;
         continue;
       }
       if (!${JSON.stringify(shardUnits === undefined || shardUnits.includes("editor"))}) continue;

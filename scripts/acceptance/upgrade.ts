@@ -56,13 +56,18 @@ const git = (args: string[], cwd = REPO): string => {
   return (r.stdout ?? "").trim();
 };
 const pinnedBun = join(REPO, "scripts", "pinned-bun");
-/** OpenSky's runtime, which the release puts into the app: a checkout has it only once its own script fetched it (the pinned archive). */
+/** OpenSky as the release puts it into the app: a checkout has its runtime only once its own script fetched it (the pinned archive), and
+ *  a version that brings OpenSky's helper app inside the plugin has that only once its own script built it: without it the engine
+ *  doesn't take the plugin at all. Nothing starts the helper here (its first call would). */
 function stageOpenSky(root: string): void {
-  const script = join(root, "plugins", "moss", "plugins", "opensky", "scripts", "fetch-runtime.ts");
-  if (process.platform !== "darwin" || !existsSync(script) || existsSync(join(root, "plugins", "moss", "plugins", "opensky", "runtime"))) return;
-  console.error(`upgrade: OpenSky's runtime into ${root}`);
-  const r = spawnSync(pinnedBun, [script], { cwd: root, stdio: ["ignore", "ignore", "pipe"], encoding: "utf8", timeout: 300_000 });
-  if (r.status !== 0) throw new Error(`OpenSky's runtime wasn't fetched into ${root}: ${(r.stderr ?? "").trim().split("\n").pop()?.slice(0, 300)}`);
+  const plugin = join(root, "plugins", "moss", "plugins", "opensky");
+  if (process.platform !== "darwin") return;
+  for (const [script, makes] of [["fetch-runtime.ts", "runtime"], ["build-helper.ts", "helper"]] as const) {
+    if (!existsSync(join(plugin, "scripts", script)) || existsSync(join(plugin, makes))) continue;
+    console.error(`upgrade: OpenSky's ${makes} into ${root}`);
+    const r = spawnSync(pinnedBun, [join(plugin, "scripts", script)], { cwd: root, stdio: ["ignore", "ignore", "pipe"], encoding: "utf8", timeout: 300_000 });
+    if (r.status !== 0) throw new Error(`OpenSky's ${makes} wasn't made in ${root}: ${(r.stderr ?? "").trim().split("\n").slice(-3).join(" | ").slice(0, 400)}`);
+  }
 }
 /** One acceptance run; its table (stdout) comes back, its progress goes to stderr. */
 function run(label: string, script: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env): { code: number; table: string } {
