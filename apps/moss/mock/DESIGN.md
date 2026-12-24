@@ -93,7 +93,7 @@ A file that is pressed (in a reply, a photo, the right sidebar's Files, the bot'
 | The one in front | the page's own ground and one with it, no line between them: upper corners 12, and at its foot it runs out to both sides into the page's edge with a corner of 14, all continuous; the page's rim goes round it |
 | The others | grey words on the bar; under the pointer a rounded fill (corner 12, continuous) that ends 4 above the page |
 | The page | a picture or the document's first page up to 760 wide, "Open" and "Show in folder" under it; a text file as text |
-| Highlights | the grey square under any sign of the bar and the two strips has a corner of 8, continuous |
+| Highlights | the grey square under any sign of the bar and the two strips has a corner of 8, continuous. A tab's cross has a stronger one, seen on the page's ground too: 9 % of the text's colour on light, 17 % on dark, 24 % pressed |
 | Closing | the cross, the middle button, Command W; the tab before it comes to the front |
 | Keys | Control Tab and Control Shift Tab go through the tabs |
 
