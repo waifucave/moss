@@ -20,6 +20,7 @@ struct EnvironmentList: View {
             .sorted { ($0.sessions.first?.updatedAt ?? 0) > ($1.sessions.first?.updatedAt ?? 0) }
     }
 
+    private var away: Bool { sessions.loadFailed || sessions.connection != .connected }
     private var names: [String] {
         Set(computers.map(\.name) + sessions.sessions.map(\.computer)).sorted()
     }
@@ -36,6 +37,7 @@ struct EnvironmentList: View {
         let projects = CodingProject.groups(visible)
         let chats = visible.filter { $0.codingProject == nil && $0.chat }
         let folders = byFolder(visible.filter { $0.codingProject == nil && !$0.chat })
+        let alike = Dictionary(grouping: folders) { $0.sessions.first?.project ?? "" }.filter { $0.value.count > 1 }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ScrollView(.horizontal) {
@@ -47,7 +49,7 @@ struct EnvironmentList: View {
                     }.padding(.horizontal, 24)
                 }
                 .scrollIndicators(.hidden).padding(.vertical, CodeListRhythm.chips)
-                if sessions.loadFailed || sessions.connection != .connected {
+                if away {
                     UnreachableNotice(onRetry: { Task { await sessions.load(); await refresh() } }).padding(.horizontal, 24)
                 }
                 if let one = selected ?? (names.count == 1 ? names.first : nil) { EnvironmentScreenRow(name: one).padding(.horizontal, 24) }
@@ -68,7 +70,8 @@ struct EnvironmentList: View {
                         .padding(.top, projects.isEmpty && chats.isEmpty ? 0 : CodeListRhythm.folder)
                     ForEach(folders) { group in
                         if let first = group.sessions.first {
-                            FolderHeading(name: first.project.isEmpty ? "No folder" : first.project, first: group.id == folders.first?.id,
+                            FolderHeading(name: first.project.isEmpty ? "No folder" : first.project,
+                                          detail: alike[first.project] == nil ? nil : [first.computer, first.root].compactMap { $0 }.joined(separator: " • "), first: group.id == folders.first?.id,
                                           label: "New session in " + first.project + " on " + first.computer,
                                           action: first.root == nil ? nil : { compose(first) })
                             ForEach(group.sessions) { row($0, grouped: true) }
@@ -78,8 +81,8 @@ struct EnvironmentList: View {
             }
         }
         .overlay {
-            if sessions.loaded && visible.isEmpty {
-                ContentUnavailableView { Label(sessions.errorText ?? "No sessions", moss: .folder, size: 48) }
+            if sessions.loaded && visible.isEmpty && !away {
+                ContentUnavailableView { Label("No sessions", moss: .folder, size: 48) }
                     .allowsHitTesting(false)
             }
         }

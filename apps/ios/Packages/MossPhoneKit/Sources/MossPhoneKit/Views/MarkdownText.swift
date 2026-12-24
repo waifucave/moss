@@ -130,28 +130,31 @@ struct MarkdownBlockView: View {
         case .rule:
             Divider().padding(.vertical, 4)
         default:
-            HStack(alignment: .firstTextBaseline, spacing: style == .fullWidth && block.listDepth > 0 ? 8 : 6) {
-                if block.listDepth > 0, style == .fullWidth, block.marker == "\u{2022}" || block.marker == "\u{25E6}" {
+            let across = style == .fullWidth, listed = block.listDepth > 0
+            let link = across ? PersonColour.link(for: design) : Theme.link
+            HStack(alignment: .firstTextBaseline, spacing: across && listed ? 8 : 6) {
+                if listed, across, block.marker == "\u{2022}" || block.marker == "\u{25E6}" {
                     // A point's own disc: the typed one is half its size.
                     Circle().fill(Color.primary).frame(width: disc, height: disc)
                         .frame(width: column * 1.2).frame(width: column, alignment: .leading)
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + discRise }
                         .accessibilityHidden(true)
-                } else if block.listDepth > 0, style == .fullWidth {
+                } else if listed, across {
                     Text(block.marker ?? " ").frame(minWidth: column, alignment: .trailing).opacity(block.marker == nil ? 0 : 1).accessibilityHidden(block.marker == nil)
-                } else if block.listDepth > 0 {
+                } else if listed {
                     Text(block.marker ?? " ").frame(minWidth: 18, alignment: .trailing).opacity(block.marker == nil ? 0 : 1).accessibilityHidden(block.marker == nil)
                 }
-                if style == .fullWidth, block.listDepth == 0, let url = block.text.runs.first?.link,
+                if across, !listed, let url = block.text.runs.first?.link,
                    ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
                    block.text.runs.allSatisfy({ $0.link == url }) {
-                    MossGlyph(.browser, size: 17, relativeTo: .body).foregroundStyle(PersonColour.link(for: design))
+                    MossGlyph(.browser, size: 17, relativeTo: .body).foregroundStyle(link)
                         .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2.5 }.padding(.trailing, -1.5).accessibilityHidden(true)
                 }
-                Text(style == .fullWidth ? Self.unlined(block.text) : block.text).tint(style == .fullWidth ? PersonColour.link(for: design) : Theme.link).font(font).foregroundStyle(block.quoteDepth > 0 ? Theme.subtle : Color.primary)
+                Text(across ? Self.unlined(block.text) : block.text).font(font)
+                    .foregroundStyle(block.quoteDepth > 0 ? Theme.subtle : Color.primary).tint(link)
             }
-            .lineSpacing(style == .fullWidth ? AnswerRhythm.line : 0)
-            .padding(.leading, CGFloat(max(0, block.listDepth - 1)) * (style == .fullWidth ? 24 : 16) + quoted)
+            .lineSpacing(across ? AnswerRhythm.line : 0)
+            .padding(.leading, CGFloat(max(0, block.listDepth - 1)) * (across ? 24 : 16) + quoted)
             .overlay(alignment: .leading) { quoteBar }
         }
     }

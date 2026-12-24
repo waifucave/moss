@@ -109,12 +109,6 @@ extension Button where Label == SwiftUI.Label<Text, Image> {
     }
 }
 
-extension Menu where Label == SwiftUI.Label<Text, Image> {
-    @MainActor init(_ title: String, moss icon: MossIcon, @ViewBuilder content: () -> Content) {
-        self.init(content: content) { SwiftUI.Label(title, moss: icon) }
-    }
-}
-
 /// A square drawing at the surrounding text scale. The control owns its label and target.
 struct MossGlyph: View {
     private let icon: MossIcon

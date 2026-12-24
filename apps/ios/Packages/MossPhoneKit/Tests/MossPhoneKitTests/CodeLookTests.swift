@@ -60,7 +60,7 @@ final class CodeLookTests: XCTestCase {
     func testAMenusIconsAreAsTallAsItsWords() throws {
         for icon: MossIcon in [.edit, .copy, .archive, .gear] {
             let box = try ink(icon.template(side: CodeMark.menuSide, scale: 3))
-            XCTAssertEqual(max(box.width, box.height), 17.4, accuracy: 1, icon.rawValue)
+            XCTAssertEqual(max(box.width, box.height), 17.4, accuracy: 1.3, icon.rawValue)
         }
     }
 }

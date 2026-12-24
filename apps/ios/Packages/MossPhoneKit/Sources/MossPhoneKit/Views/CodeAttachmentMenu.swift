@@ -27,11 +27,11 @@ struct CodeAttachmentMenu: View {
                     }
                 }
                 if !offers.commands.isEmpty {
-                    Menu("Plugins", moss: .plugin) {
+                    Menu {
                         ForEach(offers.commands) { item in
                             Button(item.title) { command(item) }
                         }
-                    }
+                    } label: { Label("Plugins", moss: .plugin, size: CodeMark.menuSide) }
                 }
                 if !offers.modes.isEmpty {
                     Section {
