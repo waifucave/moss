@@ -271,7 +271,7 @@ describe("a card in two lines: a short question, and who wants what", () => {
   test("a command says what the bot says it is for, and that these are its words; the command stands under it", async () => {
     const say = async (tool: string, input: Record<string, unknown>) => (await called(tool, input) as unknown as Card).say!;
     expect(await say("Bash", { command: "rm -rf build", description: "Delete the old build folder." })).toMatchObject({
-      title: "Run a command?", line: "Cook wants to delete the old build folder.", acts: ["command"], words: "The sentence is Cook's own description.", ask: "Cook wants to run a command on Beta",
+      title: "Run a command?", line: "Cook wants to delete the old build folder.", acts: ["command"], words: "Cook wrote the reason above.", ask: "Cook wants to run a command on Beta",
     });
     // None, or one that isn't what is done, that holds a path, a key or more than one sentence, or is long: the engine's own sentence.
     for (const description of [undefined, 7, "", "The build folder", "Cleaning up", "Delete ~/Documents/build", "Open https://example.com", "Delete it. It is safe", "Send token=abc123", "Clean\u202Eup", `Delete ${"x".repeat(200)}`]) {
@@ -292,11 +292,11 @@ describe("a card in two lines: a short question, and who wants what", () => {
   });
   test("an agent it starts: what the bot wants of it, with its model in view; the whole task where the bot said nothing", async () => {
     const start = (input: Record<string, unknown>) => called("Agent", input, { hostTools: () => ["Agent"], agentStart: async () => ({ kind: "card", backend: "opencode", name: "OpenCode", model: { id: "acme/nova-ember-2" }, text: "Write a poem about pasta." }) }) as unknown as Promise<Card>;
-    expect((await start({ description: "Write a poem about pasta" })).say).toMatchObject({ title: "Start OpenCode?", line: "Cook wants it to write a poem about pasta. It runs with acme/nova-ember-2.", acts: ["command"], words: "The first sentence is Cook's own description." });
+    expect((await start({ description: "Write a poem about pasta" })).say).toMatchObject({ title: "Start OpenCode?", line: "Cook wants it to write a poem about pasta. It runs with acme/nova-ember-2.", acts: ["command"], words: "Cook wrote the reason above." });
     expect((await start({})).say).toMatchObject({ line: "Cook wants to start OpenCode with acme/nova-ember-2.", acts: ["command", "detail"] });
     // The model and the key by their plain names, which no field repeats: the engine says them after the bot's sentence.
     const named = called("Agent", { description: "Write a poem about pasta" }, { hostTools: () => ["Agent"], agentStart: async () => ({ kind: "card", backend: "moss-code", name: "MOSS Code", model: { id: "acme/nova-ember-2", name: "Nova Ember 2", key: { provider: "acme", name: "Acme" } }, text: "Write a poem about pasta." }) }) as unknown as Promise<Card>;
-    expect((await named).say).toMatchObject({ line: "Cook wants it to write a poem about pasta. It runs with Nova Ember 2, with your Acme key.", words: "The first sentence is Cook's own description." });
+    expect((await named).say).toMatchObject({ line: "Cook wants it to write a poem about pasta. It runs with Nova Ember 2, with your Acme key.", words: "Cook wrote the reason above." });
   });
   test("every question our own settings card asks has a short one, a sentence and a yes that is an act", () => {
     const asks = Object.values(ACTION_ASKS).flatMap((a) => typeof a === "function" ? [{}, { pinned: true }, { order: 1 }, { text: null }, { note: "x" }, { enabled: true }, { permission: "allow" }, { permission: "deny" }, { muted: true }, { on: true }].map((p) => a(p)) : a === "reads" || a === "engine" ? [] : [a]);

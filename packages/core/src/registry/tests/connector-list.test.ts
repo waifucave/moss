@@ -63,6 +63,8 @@ describe("the connectors MOSS knows", () => {
       expect([id, CONNECTOR_PICTURES[id] === png.toString("base64"), png.readUInt32BE(16), png.readUInt32BE(20), notices.includes(`| \`${id}.png\` |`)]).toEqual([id, true, 96, 96, true]);
     }
     expect(connectorList([]).filter((c) => c.picture !== undefined).map((c) => c.id).sort()).toEqual(files.filter((f) => f !== "github"));
+    const listed = (picture: string) => PLUGINS_METHODS.pluginConnectorList.result.safeParse({ connectors: [{ ...connectorList([])[0]!, picture }] }).success;
+    expect([listed(CONNECTOR_PICTURES.linear!), listed("A".repeat(65_540)), listed("https://logo.example/a.png")]).toEqual([true, false, false]);
     expect(setUpList([{ id: "moss/github", state: "off", enabled: false } as never])[0]?.picture).toBe(CONNECTOR_PICTURES.github);
   });
 });

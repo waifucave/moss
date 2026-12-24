@@ -200,10 +200,11 @@ function twoLines(i: CardWordsInput): Pick<CardSay, "title" | "line" | "acts" | 
   if (tool && w.described?.it !== true && !["command", "paths", "host"].some((n) => open.has(n))) if (has("detail")) open.add("detail");
   return {
     title: cap(shownCode(title), 200), line: cap(shownCode(line), 1000), acts: [...open].filter(has).sort(),
-    ...(described === undefined ? {} : { words: cap(`The ${w.described!.runs === undefined ? "" : "first "}sentence is ${ownOf(i, asks)} own description.`, 300) }),
+    ...(described === undefined ? {} : { words: cap(wroteIt(i, asks), 300) }),
   };
 }
-const ownOf = (i: CardWordsInput, asks: string | undefined): string => (asks === undefined ? "its asker's" : `${asks.replace(/^A coding/, "the coding").replace(/^A session of yours$/, "the session")}'s`);
+/** Whose words the sentence is, for whoever opens the details. */
+const wroteIt = (i: CardWordsInput, asks: string | undefined): string => (asks === undefined ? "Whoever asks wrote the reason above." : `${asks === whoOf(i) ? asks.replace(/^A coding/, "The coding").replace(/^A session of yours$/, "The session") : asks} wrote the reason above.`);
 /** A title as a question of a few words, or the plainest there is. */
 const shortQuestion = (title: string | undefined): string => (title !== undefined && /\?$/.test(title) && title.split(/\s+/).length <= 6 ? title : "Allow this?");
 
