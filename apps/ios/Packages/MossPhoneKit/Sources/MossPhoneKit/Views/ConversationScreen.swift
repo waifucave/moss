@@ -1099,7 +1099,7 @@ struct ReplyFilesRow: View {
                     }
                     // Why it can't be opened stays readable: a press does nothing, and nothing is dimmed.
                     .disabled(f.state == "too_large" || getting).allowsHitTesting(!shut)
-                    .accessibilityLabel("File: \(said)").accessibilityRemoveTraits(shut ? .isButton : [])
+                    .accessibilityLabel("File: \(said)").accessibilityRemoveTraits(shut && line != "Too large to fetch" ? .isButton : [])
                 }
             }
         }
