@@ -17,7 +17,7 @@ export const SEARCH_FROM = 6;
 /** The big API-key providers, by provider id, in the order the guide shows them after the sign-in ones. */
 export const FEATURED: readonly string[] = ["openai", "anthropic", "google", "openrouter", "xai", "deepseek", "mistral", "groq"];
 
-const ready = (p: Orderable): boolean => p.auth.some((a) => a.state === "signed-in" || a.state === "refreshing");
+const ready = (p: Orderable): boolean => p.auth.some((a) => a.state === "signed-in" || (a.state === "refreshing" && a.method !== "core"));
 
 /** The provider id a guide row stands for: a bundled model plugin's id less its `moss/model-` prefix. */
 export function providerIdOf(id: string): string {

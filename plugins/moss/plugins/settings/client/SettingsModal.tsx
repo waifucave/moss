@@ -530,6 +530,9 @@ function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalPro
           {row.connected ? <span className="cl-settings__state" data-state="running">{row.status}</span> : null}
         </span>
         {row.lines}
+        {row.byAccount !== undefined ? <span className="cl-settings__detail" data-key-by-account>{S.keysByAccount}</span> : null}
+        {row.byAccount?.waiting === true ? <span className="cl-settings__detail" role="status">{S.finishSigningIn}</span> : null}
+        {row.byAccount?.why !== undefined && note === undefined ? <span className="cl-settings__detail" role="status">{row.byAccount.why}</span> : null}
         {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
       </div>
       <div className="cl-settings__control">
@@ -537,11 +540,19 @@ function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalPro
           <KeyField name={row.name} onCancel={() => setEditing(false)} onSave={(key) => { if (!props.onKeySave) return; setEditing(false); say(props.onKeySave(row.id, key)); }} />
         ) : row.method === "api-key" ? (
           <button type="button" className="cl-settings__button" data-key-edit onClick={() => { setNote(undefined); if (props.onKeyDialog) say(props.onKeyDialog(row.id)); else setEditing(true); }}>{row.connected ? S.keysReplace : S.keysAddKey}</button>
+        ) : row.byAccount?.signedIn === true ? (
+          <button type="button" className="cl-settings__button" data-key-use onClick={() => say(props.onKeySignIn?.(row.id))}>{S.keysUse(row.name)}</button>
+        ) : row.byAccount !== undefined ? (
+          (["discord", "google"] as const).map((by) => (
+            <button key={by} type="button" className="cl-settings__button" data-key-use={by} disabled={props.account === undefined || props.account.busy} onClick={() => { say(props.onKeySignIn?.(row.id).then(() => undefined)); props.account?.onSignIn(by); }}>
+              {by === "discord" ? S.signInWithDiscord : S.signInWithGoogle}
+            </button>
+          ))
         ) : row.method !== "core" && !row.connected ? (
           <button type="button" className="cl-settings__button" data-key-sign-in onClick={() => say(props.onKeySignIn?.(row.id))}>{S.keysSignIn}</button>
         ) : null}
-        {row.connected && row.method !== "core" && !askKey ? (
-          <button type="button" className="cl-settings__button" data-key-remove onClick={() => say(props.onKeyRemove?.(row.id))}>{row.method === "api-key" ? S.keysRemove : S.keysSignOut}</button>
+        {row.connected && !askKey ? (
+          <button type="button" className="cl-settings__button" data-key-remove onClick={() => say(props.onKeyRemove?.(row.id))}>{row.method === "api-key" ? S.keysRemove : row.method === "core" ? S.keysTurnOff : S.keysSignOut}</button>
         ) : null}
       </div>
     </div>

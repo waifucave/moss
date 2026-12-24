@@ -3,12 +3,12 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { modelEnds } from "../../session-words";
 import { orderProviders, providerIdOf, type Orderable } from "@waifucave/moss-protocol/provider-order";
 
-// Only installed entries are offered. The catalog order fills gaps in this short list.
-const preferred = ["codex-oauth", "anthropic", "opencode-go"];
+// Only installed entries are offered. The catalog order fills gaps in this short list. MOSS's own is there for somebody who has none of the others.
+const preferred = ["moss-cloud", "codex-oauth", "anthropic", "opencode-go"];
 export function recommendations<T extends Orderable>(rows: readonly T[]): T[] {
   const ordered = orderProviders(rows, "");
   const first = preferred.flatMap(id => ordered.filter(row => providerIdOf(row.id) === id));
-  return [...new Set([...first, ...ordered])].slice(0, 3);
+  return [...new Set([...first, ...ordered])].slice(0, first.some(row => providerIdOf(row.id) === "moss-cloud") ? 4 : 3);
 }
 
 export function ProviderChoices<T extends Orderable>({ rows, added, renderRow, repair }: {

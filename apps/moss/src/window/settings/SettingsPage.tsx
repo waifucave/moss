@@ -146,6 +146,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     return {
       id: `${r.pluginId}#${r.index}`, name: r.name, method: r.method, connected,
       status: r.account ?? (r.method === "api-key" ? "Key saved" : "Signed in"),
+      ...(r.method === "core" && !connected ? { byAccount: { signedIn: r.account !== undefined, waiting: r.state === "refreshing", ...(r.reason !== undefined ? { why: r.reason } : {}) } } : {}),
       lines: <KeyLines row={r} onChanged={load} />,
     };
   });
@@ -494,9 +495,60 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
   return { call, door, plugins, tools, oneAtATime: points, reload };
 }
 
-/** One of a plugin's sign-ins. A key goes from MOSS's own field to the engine once: the field is emptied the moment it is
- *  sent, and nothing the person typed is ever drawn back (no echo, no "last four"). */
+/** A provider reached with the person's MOSS account: they turn it on, or sign in to the account first and it goes on by itself. */
+function AccountUseRow(props: { row: SignIn; onChanged: () => void }) {
+  const r = props.row;
+  const on = r.state === "signed-in";
+  const [note, setNote] = useState<string | undefined>(undefined);
+  const [started, setStarted] = useState(false);
+  const waiting = r.state === "refreshing" || started;
+  useEffect(() => { if (r.state !== "refreshing" && r.state !== "signed-out") setStarted(false); }, [r.state]);
+  // It goes on (or is refused) once the browser came back: read again meanwhile.
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(props.onChanged, 2_000);
+    return () => clearInterval(t);
+  }, [waiting]);
+  const turnOn = async (account?: "discord" | "google"): Promise<void> => {
+    setNote(undefined);
+    const res = await bridge().signIn(r.pluginId, r.index);
+    if ("ok" in res) { setNote(res.why); return props.onChanged(); }
+    if (account !== undefined) {
+      const opened = await bridge().accountSignIn(account);
+      if (!opened.ok) setNote(opened.why);
+      else setStarted(true);
+    }
+    props.onChanged();
+  };
+  const turnOff = async (): Promise<void> => { setNote((await bridge().signOut(r.pluginId, r.index)) ? "Look for the card to confirm turning it off." : "The engine didn't take it."); };
+  return (
+    <li className="ma2-key" data-sign-in={`${r.pluginId}#${r.index}`} data-method="core">
+      <span className="ma2-key__who">
+        <span>{r.name}</span>
+        <span className={`chip${on ? " chip--on" : " chip--paused"}`}>{on ? (r.account ?? "On") : "Off"}</span>
+      </span>
+      <span className="ma2-key__do">
+        {on ? <button type="button" className="text-button" onClick={() => void turnOff()} data-account-use="off">Turn off</button>
+          : r.account !== undefined ? <button type="button" className="text-button text-button--solid" onClick={() => void turnOn()} data-account-use="on">Use {r.name}</button>
+            : <>
+              <button type="button" className="text-button text-button--solid" onClick={() => void turnOn("discord")} data-account-use="discord">Sign in with Discord</button>
+              <button type="button" className="text-button text-button--solid" onClick={() => void turnOn("google")} data-account-use="google">Sign in with Google</button>
+            </>}
+      </span>
+      {waiting && note === undefined && !on ? <p className="add__note ma2-key__note" role="status">Finish signing in in your browser.</p> : null}
+      {note ?? r.reason ? <p className="add__note ma2-key__note" role="status">{note ?? r.reason}</p> : null}
+    </li>
+  );
+}
+
+/** One of a plugin's sign-ins, by its kind. */
 export function SignInRow(props: { row: SignIn; onChanged: () => void }) {
+  return props.row.method === "core" ? <AccountUseRow {...props} /> : <KeyOrSignInRow {...props} />;
+}
+
+/** A key or a sign-in in the browser. A key goes from MOSS's own field to the engine once: the field is emptied the moment it is
+ *  sent, and nothing the person typed is ever drawn back (no echo, no "last four"). */
+function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
   const r = props.row;
   const signedIn = r.state === "signed-in";
   const [editing, setEditing] = useState(false);

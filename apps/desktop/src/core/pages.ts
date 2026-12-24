@@ -19,7 +19,7 @@ interface ProviderView {
   id: string;
   name: string;
   terms?: { url: string } | { text: string };
-  auth: { index: number; method: "api-key" | "oauth-pkce" | "custom"; state: string; account?: string; help?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[];
+  auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; help?: string; reason?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[];
   /** The catalog providers it serves: added when the engine's setup counts one (a local server that answers). */
   providers?: string[];
   /** A local server's plugin: whether it answers now. */
@@ -210,7 +210,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     let all: ProviderView[] = [];
     // The engine's setup state, read with the rows: it asks the local servers (on demand), so one that answers is added.
     let setup: SetupView | undefined;
-    const isAdded = (p: ProviderView): boolean => p.auth.some((a) => a.state === "signed-in" || a.state === "refreshing") || (p.providers ?? []).some((id) => setup?.providers.includes(id) === true);
+    const isAdded = (p: ProviderView): boolean => p.auth.some((a) => a.state === "signed-in" || (a.state === "refreshing" && a.method !== "core")) || (p.providers ?? []).some((id) => setup?.providers.includes(id) === true);
     const localEmpty = (p: ProviderView): boolean => (p.providers ?? []).some((id) => setup?.local?.[id] === 0);
     // Each provider is a closed row that opens to its terms and its ways in when clicked (the one shown alone is open).
     const opened = new Set<string>();
@@ -286,7 +286,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     // The ways in, as one small line under a provider's name: "Sign in", "API key", both, or "No key needed" for a server with none.
     const how = (p: ProviderView): string => {
       if (p.auth.length === 0) return t("welcome.how-none");
-      const ways = [p.auth.some((a) => a.method !== "api-key") ? t("welcome.how-sign-in") : undefined, p.auth.some((a) => a.method === "api-key") ? t("welcome.how-api-key") : undefined];
+      const ways = [p.auth.some((a) => a.method === "core") ? t("welcome.how-account") : undefined, p.auth.some((a) => a.method !== "api-key" && a.method !== "core") ? t("welcome.how-sign-in") : undefined, p.auth.some((a) => a.method === "api-key") ? t("welcome.how-api-key") : undefined];
       return ways.filter((w) => w !== undefined).join(" · ");
     };
     const provider = (p: ProviderView, alone: boolean): HTMLElement => {
@@ -325,7 +325,26 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       for (const a of p.auth) {
         const row = el("div", { class: "moss-page__auth", "data-moss-auth": `${p.id}#${a.index}` });
         signIns.push(row);
-        if (a.state === "signed-in" || a.state === "refreshing") {
+        if (a.method === "core" && a.state !== "signed-in") {
+          // Reached with the person's MOSS account: where the messages go first, then the one press. It goes on by itself once they have signed in.
+          if (a.help !== undefined) row.append(el("p", { class: "moss-page__note" }, a.help));
+          const use = (label: string, account?: "discord" | "google") => {
+            const go = button(label, async () => {
+              try {
+                const r = (await call("welcome.signIn", { id: p.id, index: a.index, ...(account !== undefined ? { account } : {}) })) as { state: string; opened: boolean };
+                await draw();
+                if (r.opened) page.status.textContent = t("welcome.waiting");
+              } catch (err) {
+                page.status.textContent = t("welcome.failed", { error: message(err) });
+              }
+            }, { "data-needs-terms": "", "data-moss-account-use": account ?? "on" });
+            go.disabled = !accepted;
+            return go;
+          };
+          row.append(...(a.account !== undefined ? [use(t("welcome.use-provider", { provider: p.name }))] : [use(t("welcome.account-discord"), "discord"), use(t("welcome.account-google"), "google")]));
+          if (a.state === "refreshing") row.append(el("p", { class: "moss-page__note", role: "status" }, t("welcome.waiting")));
+          else if (a.reason !== undefined) row.append(el("p", { class: "moss-page__note", role: "status" }, a.reason));
+        } else if (a.state === "signed-in" || a.state === "refreshing") {
           row.append(el("p", { class: "moss-page__ok" }, `${t("welcome.signed-in")}${a.account !== undefined ? ` (${a.account})` : ""}`));
         } else if (a.method === "api-key") {
           const field = el("input", { type: "password", autocomplete: "off", spellcheck: "false", "aria-label": t("welcome.key-label", { provider: p.name }), placeholder: t("welcome.paste-key"), "data-needs-terms": "", "data-moss-key": `${p.id}#${a.index}` });
