@@ -116,6 +116,26 @@ describe("the house rule for answers", () => {
     expect([{ environment_id: "x" }, { environment: "x" }, { computer: "x" }, {}].map(environmentOf)).toEqual(["x", "x", "x", undefined]);
   });
 
+  test("a setting named for another environment is read and set there and nowhere else, by its id, its name or the older field", async () => {
+    const seen: unknown[] = [], entry = { id: "ui.appearance", section: "Look", title: "Appearance", kind: "choice", value: "system", choices: [{ value: "dark", title: "Dark" }, { value: "system", title: "System" }] };
+    const at = (computer: string) => ({ computer, self: computer === "Studio", online: true, entries: [entry] });
+    const list = {
+      list: async (_c: unknown, computer?: string) => { seen.push(["list", computer]); return computer === undefined ? [at("Studio"), at("Laptop")] : [at(computer)]; },
+      set: async (_c: unknown, p: { computer: string }) => { seen.push(["set", p.computer]); return { ...entry, value: "dark" }; }, choices: async () => [],
+    };
+    const [search, get, set] = ["SettingsSearch", "SettingsGet", "SettingsSet"].map((n) => settingsTools({ list, granted: () => true, origin: () => "user", request: async () => true, environments: names, step: async () => ({}), dispatch: async () => ({}), routines: () => undefined } as never).find((t) => t.name === n)!);
+    for (const where of [{ environment_id: "bbbbbbbb" }, { environment_id: "Laptop (bbbbbbbb)" }, { environment: "laptop" }]) {
+      seen.length = 0;
+      await search!.run({ query: "appearance", ...where });
+      await get!.run({ id: "ui.appearance", ...where });
+      await set!.run({ id: "ui.appearance", value: "dark", ...where });
+      expect(seen.length).toBeGreaterThanOrEqual(4);
+      expect([...new Set(seen.map((x) => (x as string[])[1]))]).toEqual(["Laptop"]);
+    }
+    expect((await search!.run({ query: "appearance" })).text).toContain('"choices":[');
+    expect(await set!.run({ id: "ui.appearance", value: "dark", environment_id: "Nowhere" })).toMatchObject({ isError: true, text: expect.stringContaining("Nowhere") });
+  });
+
   test("two phones of one name are told apart in the line a message starts with", () => {
     expect(deviceLineText({ name: "iPhone", kind: "phone", id: "cccccccc" })).toBe("[Sent from iPhone (phone, cccccccc)]");
   });
