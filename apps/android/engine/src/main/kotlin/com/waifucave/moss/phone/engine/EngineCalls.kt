@@ -73,7 +73,9 @@ object Decode {
         val say = o["say"].obj()?.let { s ->
             text(s["ask"])?.ifBlank { null }?.let { ask ->
                 CardSay(clean(ask), (s["labels"].obj() ?: JsonObject(emptyMap())).mapNotNull { (k, v) -> text(v)?.ifBlank { null }?.let { k to clean(it) } }.toMap(),
-                    text(s["always"])?.ifBlank { null }?.let(clean), s["said"].arr().mapNotNull { it.str() }.toSet())
+                    text(s["always"])?.ifBlank { null }?.let(clean), s["said"].arr().mapNotNull { it.str() }.toSet(),
+                    title = text(s["title"])?.ifBlank { null }?.let(clean), line = text(s["line"])?.ifBlank { null }?.let(clean),
+                    acts = if (s["acts"] == null) null else s["acts"].arr().mapNotNull { it.str() }, words = text(s["words"])?.ifBlank { null }?.let(clean))
             }
         }
         return Card(

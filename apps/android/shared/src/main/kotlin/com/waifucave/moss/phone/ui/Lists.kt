@@ -93,6 +93,20 @@ internal fun Modifier.fadingEdges(state: LazyListState, top: Dp = FADING_EDGE, b
     }
 
 /**
+ * A bot's conversation goes soft under what stands over it, Android's own scroll edge: over [top] and [bottom] its pixels fade until nothing of
+ * them is left behind the face and the message box, only while there is more to scroll that way. Nothing is drawn over them.
+ */
+internal fun Modifier.softEdges(state: LazyListState, top: Dp, bottom: Dp): Modifier =
+    graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+        drawContent()
+        fun edge(from: Float, to: Float) = Brush.verticalGradient(0f to Color.Black, 0.2f to Color.Black.copy(alpha = 0.7f), 0.5f to Color.Black.copy(alpha = 0.16f), 0.7f to Color.Transparent, 1f to Color.Transparent, startY = from, endY = to)
+        val t = top.toPx(); val b = bottom.toPx().coerceAtMost(size.height)
+        if (t > 0f && state.canScrollBackward) drawRect(edge(t, 0f), size = androidx.compose.ui.geometry.Size(size.width, t), blendMode = BlendMode.DstIn)
+        if (b > 0f && state.canScrollForward) drawRect(edge(size.height - b, size.height), topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - b),
+            size = androidx.compose.ui.geometry.Size(size.width, b), blendMode = BlendMode.DstIn)
+    }
+
+/**
  * The list scrolls between the fixed app bar and bottom search control.
  */
 @Composable

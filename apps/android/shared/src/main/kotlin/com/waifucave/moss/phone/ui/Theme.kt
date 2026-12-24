@@ -53,6 +53,13 @@ data class MossColors(
     val success: Color,
     /** The pill under the selected item of MOSS Code's tab bar: a neutral grey that reads on the canvas in light and dark. */
     val barPill: Color,
+    /** Quiet text that still reads at the small sizes (a file's line, a card's notes): past 4.5 to 1 on the page, a bubble and a card. */
+    val quiet: Color,
+    /** What stands on its own among the bubbles with a rim round it (a file, a link, a session): the page's white, on dark a step under the bubble's grey. */
+    val cardGround: Color,
+    /** A file's sign, and the square it stands on. */
+    val fileInk: Color,
+    val fileGround: Color,
 )
 
 val Ink = Color(0xFF1B1D2B)
@@ -63,14 +70,19 @@ private val Light = MossColors(
     inverse = Color(0xFF121212), onInverse = Color.White, softButton = Color(0xFFF3F3F3),
     unreadDot = Color(0xFF111111), link = Color(0xFF111111), waiting = Color(0xFFFF9500), waitingText = Color(0xFFB24F00),
     card = Color.White, stroke = Color(0x24000000), code = Color(0xFFF2F2F4), grouped = Color(0xFFF2F2F7), destructive = Color(0xFFE5372B), success = Color(0xFF34C759), barPill = Color(0xFFECECEC),
+    quiet = Color(0xFF5C5C5C), cardGround = Color.White, fileInk = Color(0xFFC9382A), fileGround = Color(0x17C9382A),
 )
 private val Dark = MossColors(
     dark = true, background = Color.Black, text = Color(0xFFF2F2F2), secondary = Color(0xFF8D8D93), tertiary = Color(0xFF48484A),
-    userBubble = Color(0xFFEDEDED), userBubbleText = Color(0xFF121212), botBubble = Color(0xFF2B2B2B),
+    userBubble = Color(0xFFEDEDED), userBubbleText = Color(0xFF121212), botBubble = Color(0xFF212121),
     inverse = Color(0xFFEDEDED), onInverse = Color(0xFF121212), softButton = Color(0xFF2B2B2B),
     unreadDot = Color(0xFFEDEDED), link = Color(0xFFF2F2F2), waiting = Color(0xFFFF9F0A), waitingText = Color(0xFFFF9F0A),
     card = Color(0xFF1C1C1E), stroke = Color(0x24FFFFFF), code = Color(0xFF2C2C2E), grouped = Color(0xFF000000), destructive = Color(0xFFFF453A), success = Color(0xFF30D158), barPill = Color(0xFF383838),
+    quiet = Color(0xFFADADAD), cardGround = Color(0xFF1A1A1A), fileInk = Color(0xFFFF8B7D), fileGround = Color(0x24FF8B7D),
 )
+
+/** The ground of a bot's message box, and of the card that takes its place: on dark a bubble's own grey. */
+internal val MossColors.messageBox: Color get() = if (dark) botBubble else softButton
 
 val LocalMossColors = staticCompositionLocalOf { Light }
 /** Epoch milliseconds to count times from; `null` means the real clock. The fake sets it so pictures stay still. */
@@ -117,6 +129,8 @@ fun MossTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> 
 /** Text sizes in sp, so the system's font size scales them. */
 object MossType {
     val title = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp)
+    /** What is said in a bot's conversation, and on its cards. */
+    val chat = TextStyle(fontSize = 17.sp, lineHeight = 21.sp)
     val name = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
     val body = TextStyle(fontSize = 16.sp, lineHeight = 21.sp)
     val line = TextStyle(fontSize = 14.sp, lineHeight = 19.sp)
@@ -148,6 +162,11 @@ object TimeText {
         val d = zoned(at, zone); val t = d.format(clock(locale))
         if (d.toLocalDate() == zoned(now, zone).toLocalDate()) return t
         return stamp(at, now, zone, locale) + " " + t
+    }
+    /** The same in a bot's conversation, which names today too: "Today 8:41 AM". */
+    fun chatDivider(at: Long, now: Long, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
+        val today = zoned(at, zone).toLocalDate() == zoned(now, zone).toLocalDate()
+        return (if (today) "Today " else "") + divider(at, now, zone, locale)
     }
     /** "2 hours ago", "in 5 minutes". */
     fun relative(at: Long, now: Long): String {

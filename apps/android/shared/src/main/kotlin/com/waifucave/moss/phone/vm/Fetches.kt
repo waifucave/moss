@@ -69,6 +69,8 @@ class Fetches {
         return result(job)
     }
     private suspend fun result(job: Deferred<Got>): Got = try { job.await() } catch (e: CancellationException) { currentCoroutineContext().ensureActive(); Got.Stopped }
+    /** For pictures: files on their way that stand still. */
+    internal fun pose(on: Map<String, Coming>) { coming = on }
     fun stop(key: String) { jobs[key]?.cancel(); decide(key, false) }
     fun stopAll() { jobs.keys.toList().forEach(::stop); here = emptySet() }
     fun decide(key: String, yes: Boolean) {

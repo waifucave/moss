@@ -395,7 +395,6 @@ fun MossApp(
                                                     startsAtTop = launch.scrollTop, scrollTo = dest.target ?: launch.scrollTo, scrollBy = launch.scrollBy,
                                                     privateClient = client,
                                                     botRow = bots.rows.firstOrNull { it.id == dest.bot.id },
-                                                    onRoutines = { tab = PhoneTab.Routines },
                                                     onBotSettings = { stack.add(MossDest.Preferences(it)) },
                                                     onBell = { stack.add(if (cards.waitingCount > 0) MossDest.NeedsYou else MossDest.Notices) },
                                                     onBrowser = { stack.add(MossDest.Browser(it)) })

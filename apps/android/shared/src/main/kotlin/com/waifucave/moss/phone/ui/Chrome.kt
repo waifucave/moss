@@ -45,11 +45,11 @@ fun largeText(): Boolean = LocalDensity.current.fontScale >= 1.6f
 
 /** Material toolbar action with a standard touch target and optional count. */
 @Composable
-fun RoundButton(icon: ImageVector, label: String, badge: Int = 0, onClick: () -> Unit) {
+fun RoundButton(icon: ImageVector, label: String, badge: Int = 0, /** Something waits, however much. */ dot: Boolean = false, onClick: () -> Unit) {
     val c = MossTheme.colors
     FilledTonalIconButton(onClick = onClick, modifier = Modifier.size(48.dp),
         colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = c.softButton)) {
-        BadgedBox(badge = { if (badge > 0) Badge(containerColor = c.waiting) { Text(badge.toString()) } }) {
+        BadgedBox(badge = { if (dot) Badge(Modifier.size(8.dp), containerColor = c.waiting) else if (badge > 0) Badge(containerColor = c.waiting) { Text(badge.toString()) } }) {
             Icon(icon, label, tint = c.text)
         }
     }
@@ -68,7 +68,7 @@ fun TopBar(waiting: Int, plusLabel: String, onDrawer: (() -> Unit)?, onBell: () 
             if (onDrawer != null) PanelButton(onDrawer, rail)
         },
         actions = {
-            if (waiting > 0) RoundButton(MossIcon.Bell.vector, if (waiting == 1) "1 thing needs you" else "$waiting things need you", waiting, onBell)
+            if (waiting > 0) RoundButton(MossIcon.Bell.vector, if (waiting == 1) "1 thing needs you" else "$waiting things need you", waiting, onClick = onBell)
             RoundButton(MossIcon.Plus.vector, plusLabel, onClick = onPlus)
         },
     )

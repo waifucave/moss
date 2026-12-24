@@ -73,7 +73,8 @@ class CardDrawingTest {
                 },
                 children = o.optJSONArray("children")?.objects().orEmpty().map { CardChild(it.getString("id"), words(it.opt("label")), it.optBoolean("checked")) },
                 say = say?.let { s -> CardSay(words(s.opt("ask")), labels?.keys()?.asSequence()?.associateWith { labels.getString(it) }.orEmpty(),
-                    s.optString("always").ifBlank { null }, s.optJSONArray("said")?.strings().orEmpty().toSet()) },
+                    s.optString("always").ifBlank { null }, s.optJSONArray("said")?.strings().orEmpty().toSet(),
+                    title = words(s.opt("title")).ifBlank { null }, line = words(s.opt("line")).ifBlank { null }, acts = s.optJSONArray("acts")?.strings(), words = words(s.opt("words")).ifBlank { null }) },
                 access = o.optString("access").ifBlank { null }, accessRow = o.optString("accessRow").ifBlank { null },
             ) to e.getJSONArray("drawn").objects().associate { it.getString("name") to it.getString("label") }
         }
@@ -95,12 +96,14 @@ class CardDrawingTest {
             for ((field, label) in labels) assertEquals("$name $field", label, card.fieldLabel(field))
             assertTrue(name, has(hasText(Sealed.visible(card.heading()))))
             for (line in card.headLines()) assertTrue("$name $line", has(hasText(Sealed.visible((card.fields.getValue(line) as SealedValue.Text).text))))
+            card.say?.line?.let { assertTrue("$name $it", has(hasText(Sealed.visible(it)))) }
             // A question about an app is the small card: its question and lines, and its other answers one press away.
             card.about()?.let { about ->
-                for (line in about.lines) assertTrue("$name $line", has(hasText(Sealed.visible(line))))
+                for (line in if (about.does == null) about.lines else about.open) assertTrue("$name $line", has(hasText(Sealed.visible(line))))
                 compose.onNodeWithTag("more-options").performSemanticsAction(SemanticsActions.OnClick)
                 compose.waitForIdle()
                 settle()
+                for (line in about.lines) assertTrue("$name $line", has(hasText(Sealed.visible(line))))
                 for (option in card.options) {
                     pressed = null
                     compose.onNode(hasContentDescription(option.label) and androidx.compose.ui.test.hasClickAction() and androidx.compose.ui.test.isEnabled()).performSemanticsAction(SemanticsActions.OnClick)
@@ -109,11 +112,15 @@ class CardDrawingTest {
                 }
             }
             if (card.about() != null) continue
-            // Each part is on the card: the heading, a line under it, a field, or behind "Show everything".
-            val body = card.bodyNames()
+            // Each part is on the card: the heading, a line under it, a field in view or behind Details, or behind "Show everything".
+            val acts = card.acts()
+            for (field in acts) assertTrue("$name $field in view", has(hasTestTag("card-value:$field")))
+            if (has(hasTestTag("details") and androidx.compose.ui.test.hasStateDescription("Closed"))) compose.onNodeWithTag("details").performSemanticsAction(SemanticsActions.OnClick)
+            compose.waitForIdle()
+            val body = card.bodyNames().toSet() + acts
             val top = card.headLines().toSet() + (if ((card.fields["title"] as? SealedValue.Text)?.text == card.heading()) setOf("title") else emptySet())
             assertEquals(name, card.drawnNames().toSet(), top + body + card.saidNames())
-            for (field in body) assertTrue("$name $field", has(hasTestTag("card-value:$field")) && has(hasText(Sealed.visible(card.fieldLabel(field)))))
+            for (field in body) assertTrue("$name $field", has(hasTestTag("card-value:$field")) && (field in acts && card.saysItself(field) || has(hasText(Sealed.visible(card.fieldLabel(field))))))
             // Opened and read, every answer answers as itself.
             while (true) {
                 val more = compose.onAllNodes(hasText("Show all", substring = true) and androidx.compose.ui.test.hasClickAction())

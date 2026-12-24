@@ -293,9 +293,16 @@ class ChatInteractionTest {
         assertEquals(y, first.fetchSemanticsNode().boundsInRoot.top, 1f)
     }
 
-    @Test fun tappingTheHeaderShowsOnlyThisBotsRoutines() {
+    @Test fun tappingTheHeaderOpensTheBotsLookAndName() {
         chat()
-        compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("bot-top-title").performClick()
+        compose.onNodeWithText("Look").assertIsSelected()
+        compose.onNodeWithTag("look-preview").assertIsDisplayed()
+    }
+
+    @Test fun theRoutinesTabShowsOnlyThisBotsRoutines() {
+        chat()
+        compose.onNodeWithTag("tab-Routines").performClick()
         compose.onNodeWithText("Morning brief").assertIsDisplayed()
         compose.onNodeWithText("Weekly review").assertIsDisplayed()
     }

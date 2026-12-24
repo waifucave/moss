@@ -125,7 +125,7 @@ class KeptFilesTest {
         client.setConnection(com.waifucave.moss.phone.model.ConnectionState.Unreachable(null))
         val job = async { kept.fetch(ids[0], true, "film.mov", film) }
         runCurrent()
-        assertEquals("Waiting for the link", kept.line(ids[0], true, null))
+        assertEquals("Waiting for your environment", kept.line(ids[0], true, null))
         kept.stop(ids[0])
         assertNull(job.await())
         assertNull("it isn't an error", kept.refused[ids[0]])

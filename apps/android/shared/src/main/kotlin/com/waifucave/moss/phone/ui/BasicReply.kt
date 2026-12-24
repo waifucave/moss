@@ -10,8 +10,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -208,7 +208,6 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
     var pending by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     CompositionLocalProvider(LocalCardAccent provides reply.accent, LocalNeutralReply provides neutralReply()) {
-        val tint = accentText()
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (part.type) {
                 "choices" -> Choices(part.rows.map { it.title }, replied, !pending && !reply.running && reply.canPress, ground, options) { words ->
@@ -216,17 +215,11 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
                     scope.launch { try { failed = !reply.send(words) } finally { pending = false } }
                 }
                 "session" -> SessionBlocks(part.rows)
-                "links" -> part.rows.forEachIndexed { index, item ->
-                    if (index > 0) HorizontalDivider(color = c.stroke)
-                    Row(Modifier.fillMaxWidth().clickable(enabled = !pending, role = Role.Button) {
-                        if (item.url != null) failed = runCatching { uri.openUri(item.url) }.isFailure
-                    }.heightIn(min = 48.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(item.title, style = MossType.title, color = tint)
-                            item.caption?.let { Text(it, style = MossType.line, color = c.text) }
-                            Text(item.url?.let { VisualLinks.targetOf(it) }.orEmpty(), style = MossType.footnote, color = c.secondary)
+                "links" -> BlockColumn {
+                    part.rows.forEach { item ->
+                        LinkBlock(item.title, item.caption ?: item.url?.let { runCatching { java.net.URI(it).host }.getOrNull() }.orEmpty(), enabled = !pending) {
+                            if (item.url != null) failed = runCatching { uri.openUri(item.url) }.isFailure
                         }
-                        Icon(MossIcon.Open.vector, null, Modifier.size(16.dp), tint = tint)
                     }
                 }
                 "photos" -> Photos(part.rows, message.files, openFile)
@@ -239,12 +232,12 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
 
 /** The person's own bubble, which a choice under a bot's message matches in size. */
 internal object BubbleSize {
-    val horizontal = 15.dp
-    val vertical = 11.dp
+    val horizontal = 16.dp
+    val vertical = 13.dp
 }
 /** A bot's choice stands on a bubble's ground; its options are this far inside it and round with it. */
 private val choiceInset = 6.dp
-internal val choiceShape = RoundedCornerShape(20.dp - choiceInset)
+internal val choiceShape = RoundedCornerShape(BUBBLE_RADIUS - choiceInset)
 /** How much of the bubble's text colour an option's ground takes, one that is pressed or was taken, and the words of one that can't be pressed now. */
 internal const val CHOICE_FILL = 0.08f
 internal const val CHOICE_TAKEN = 0.18f
@@ -256,7 +249,7 @@ internal fun Choices(options: List<String>, taken: String?, enabled: Boolean, gr
     val c = MossTheme.colors
     BoxWithConstraints {
         Column(Modifier.widthIn(max = ReplyStyle.Bubbles.proseWidth(maxWidth + 44.dp, false)).width(IntrinsicSize.Max)
-            .testTag("choices").then(ground ?: Modifier.background(c.botBubble, RoundedCornerShape(20.dp))).padding(choiceInset).then(inside),
+            .testTag("choices").then(ground ?: Modifier.background(c.botBubble, BUBBLE_SHAPE)).padding(choiceInset).then(inside),
             verticalArrangement = Arrangement.spacedBy(choiceInset)) {
             val marked = options.indexOf(taken)
             options.forEachIndexed { n, words -> Choice(words, enabled, chosen = n == marked) { onPick(words) } }
@@ -275,38 +268,40 @@ internal fun Choice(words: String, enabled: Boolean, chosen: Boolean = false, on
         .clickable(touch, null, enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics { if (chosen) selected = true }
         .heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(words, Modifier.weight(1f), style = MossType.body, color = if (enabled || chosen) ink else ink.copy(alpha = CHOICE_WAITS))
+        Text(words, Modifier.weight(1f), style = MossType.chat, color = if (enabled || chosen) ink else ink.copy(alpha = CHOICE_WAITS))
         if (chosen) Icon(MossIcon.Check.vector, null, Modifier.padding(start = 10.dp).size(18.dp), tint = ink)
     }
 }
 
+private val PHOTO_HIGH = 214.dp
+
+/** Photos side by side to swipe through, each a card on a bubble's ground: the photo in its own shape, and its words right under it. */
 @Composable
 private fun Photos(items: List<BasicItem>, files: List<ChatReplyFile>, openFile: ((ChatReplyFile) -> Unit)?) {
-    val pager = rememberPagerState(pageCount = { items.size })
-    val scope = rememberCoroutineScope()
     val c = MossTheme.colors
-    HorizontalPager(pager, Modifier.fillMaxWidth().height(220.dp), pageSpacing = 12.dp,
-        contentPadding = PaddingValues(end = if (items.size > 1) 68.dp else 0.dp)) { page ->
-        val item = items[page]
-        val file = files.firstOrNull { it.n == item.file && it.picture }
-        val picture = remember(file) { file?.preview?.let { encoded ->
-            runCatching {
-                val data = Base64.decode(encoded, Base64.DEFAULT)
-                BitmapFactory.decodeByteArray(data, 0, data.size)?.asImageBitmap()
-            }.getOrNull()
-        } }
-        if (file != null && picture != null) Image(picture, item.title.ifEmpty { file.name },
-            Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)).background(c.softButton).clickable(enabled = openFile != null, role = Role.Button) { openFile?.invoke(file) })
-        else Text("Photo unavailable", color = c.secondary)
-    }
-    val page = pager.currentPage.coerceIn(items.indices)
-    val selected = items[page]
-    if (selected.title.isNotEmpty()) Text(selected.title, style = MossType.title, color = c.text)
-    selected.caption?.let { Text(it, style = MossType.line, color = c.secondary) }
-    if (items.size > 1) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton(onClick = { scope.launch { pager.animateScrollToPage((page + items.size - 1) % items.size) } }) { Text("Previous") }
-        Text("${page + 1} / ${items.size}", color = c.secondary)
-        TextButton(onClick = { scope.launch { pager.animateScrollToPage((page + 1) % items.size) } }) { Text("Next") }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val room = maxWidth
+        Row(Modifier.horizontalScroll(rememberScrollState()).height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items.forEach { item ->
+                val file = files.firstOrNull { it.n == item.file && it.picture }
+                val picture = remember(file) { file?.preview?.let { encoded ->
+                    runCatching {
+                        val data = Base64.decode(encoded, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(data, 0, data.size)?.asImageBitmap()
+                    }.getOrNull()
+                } }
+                val shape = picture?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: 1f
+                val name = item.title.ifEmpty { file?.name ?: "Photo" }
+                Column(Modifier.width((PHOTO_HIGH * shape).coerceIn(140.dp, room * 0.88f)).fillMaxHeight().clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim()
+                    .clickable(enabled = openFile != null && file != null && picture != null, role = Role.Button) { file?.let { openFile?.invoke(it) } }) {
+                    if (picture != null) Image(picture, name, Modifier.fillMaxWidth().height(PHOTO_HIGH), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    else Box(Modifier.fillMaxWidth().height(PHOTO_HIGH), contentAlignment = Alignment.Center) { Text("Photo unavailable", style = MossType.line, color = c.quiet) }
+                    if (item.title.isNotEmpty() || item.caption != null) Column(Modifier.padding(start = BubbleSize.horizontal, end = BubbleSize.horizontal, top = 10.dp, bottom = BubbleSize.vertical), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (item.title.isNotEmpty()) Text(item.title, style = MossType.chat, color = c.text)
+                        item.caption?.let { Text(it, style = MossType.footnote, color = c.quiet) }
+                    }
+                }
+            }
+        }
     }
 }

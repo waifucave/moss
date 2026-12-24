@@ -1,0 +1,144 @@
+package com.waifucave.moss.phone
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import com.waifucave.moss.phone.client.FakeEngineClient
+import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
+import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.model.EngineEvent
+import com.waifucave.moss.phone.model.PhoneApp
+import com.waifucave.moss.phone.ui.CardPalette
+import com.waifucave.moss.phone.ui.ConversationScreen
+import com.waifucave.moss.phone.ui.LocalNow
+import com.waifucave.moss.phone.ui.LocalStill
+import com.waifucave.moss.phone.ui.MossTheme
+import com.waifucave.moss.phone.ui.messageBox
+import com.waifucave.moss.phone.vm.CardsModel
+import com.waifucave.moss.phone.vm.ConversationModel
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** A bot's permission card stands in the message box's place: one at a time, the oldest first, and the draft is there again afterwards. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+class PermissionBoxTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val fake = FakeEngineClient(Scenario.quiet)
+    private val first = SampleData.kindCards.getValue("command").copy(issuedAt = SampleData.now - 60_000)
+    private val second = SampleData.kindCards.getValue("file").copy(issuedAt = SampleData.now - 30_000)
+    private lateinit var model: ConversationModel
+    private lateinit var cards: CardsModel
+
+    private fun open(vararg waiting: com.waifucave.moss.phone.model.Card, dark: Boolean = false) {
+        waiting.forEach(fake::raise)
+        model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first { it.id == "alpha" }), fake)
+        cards = CardsModel(fake, PhoneApp.moss) { SampleData.now }
+        runBlocking { cards.load() }
+        compose.setContent { MossTheme(dark) { CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true) { ConversationScreen(model, cards, onBack = {}) } } }
+        compose.waitUntil(10_000) { model.messages.isNotEmpty() }
+        settle()
+    }
+    private fun settle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
+
+    @Test fun theOldestStandsInTheBoxAndTheNextComesOnceItIsAnswered() {
+        open(second, first)
+        compose.onNodeWithTag("box-card-" + first.id).assertIsDisplayed()
+        compose.onNodeWithText("Alpha wants to delete the old build folder.").assertIsDisplayed()
+        compose.onNodeWithText("Change a file?").assertDoesNotExist()
+        compose.onNodeWithTag("composer-row").assertDoesNotExist()
+        compose.onNodeWithTag("transcript-card-" + first.id).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Allow").assertIsEnabled().performClick()
+        settle()
+        assertTrue(cards.cards.none { it.id == first.id })
+        compose.onNodeWithText("Change a file?").assertIsDisplayed()
+    }
+
+    @Test fun theDraftIsThereAgainOnceNothingWaits() {
+        open(first)
+        compose.runOnIdle { model.draft = "And the tests" }
+        compose.onNodeWithContentDescription("Deny").assertIsEnabled().performClick()
+        settle()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("composer-row").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("And the tests").assertIsDisplayed()
+    }
+
+    @Test fun oneThatWasAnsweredElsewhereLeavesByItselfButNotUnderAFinger() {
+        open(first)
+        val card = compose.onNodeWithTag("box-card-" + first.id)
+        card.performTouchInput { down(center) }
+        compose.waitForIdle()
+        compose.runOnIdle { runBlocking { cards.apply(EngineEvent.CardResolved(first.id)) } }
+        compose.waitForIdle()
+        card.assertIsDisplayed()
+        card.performTouchInput { up() }
+        settle()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("composer-row").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("box-card-" + first.id).assertDoesNotExist()
+    }
+
+    private fun allowIs(name: String, dark: Boolean) {
+        open(first, dark = dark)
+        val want = CardPalette.answer(name, dark)!!.toArgb()
+        for (yes in listOf("Allow", "Always allow, and remember")) {
+            val img = compose.onNodeWithContentDescription(yes).captureToImage()
+            val map = IntArray(img.width * img.height).also { img.readPixels(it) }
+            assertTrue("$yes in $name", map.count { it == want } > map.size / 2)
+        }
+    }
+    /** Alpha's face is coral: every yes stands filled in its bright value, on light and on dark. */
+    @Test fun everyYesWearsTheBotsBrightColourOnLight() = allowIs("coral", false)
+    @Test fun everyYesWearsTheBotsBrightColourOnDark() = allowIs("coral", true)
+}
+
+/** The words of the approved design are read on what they stand on: 4.5 to 1 and more, on light and on dark. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ChatContrastTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private fun ratio(a: Color, b: Color) = (maxOf(a.luminance(), b.luminance()) + 0.05f) / (minOf(a.luminance(), b.luminance()) + 0.05f)
+
+    @Test fun theQuietWordsTheAnswersAndThePicksAreRead() {
+        val seen = mutableListOf<com.waifucave.moss.phone.ui.MossColors>()
+        compose.setContent { for (dark in listOf(false, true)) MossTheme(dark) { seen.add(MossTheme.colors) } }
+        compose.waitForIdle()
+        assertEquals(2, seen.size)
+        for (c in seen) {
+            for ((name, ground) in listOf("page" to c.background, "bubble" to c.botBubble, "box" to c.messageBox, "file" to c.cardGround)) assertTrue("$name ${c.dark} ${ratio(c.quiet, ground)}", ratio(c.quiet, ground) >= 4.5f)
+            // Deny, and the Details pill.
+            val deny = c.text.copy(alpha = if (c.dark) 0.12f else 0.07f).compositeOver(c.messageBox)
+            assertTrue("deny ${c.dark} ${ratio(c.quiet, deny)}", ratio(c.quiet, deny) >= 4.5f)
+            val option = c.text.copy(alpha = if (c.dark) 0.15f else 0.08f).compositeOver(c.botBubble)
+            assertTrue("an option left ${c.dark} ${ratio(c.quiet, option)}", ratio(c.quiet, option) >= 4.5f)
+            for (name in CardPalette.NAMES + CardPalette.NEUTRAL) {
+                val yes = CardPalette.answer(name, c.dark)!!
+                assertTrue("$name yes ${c.dark}", ratio(CardPalette.inkFor(yes), yes) >= 4.5f)
+                assertTrue("$name yes is seen in the box ${c.dark} ${ratio(yes, c.messageBox)}", ratio(yes, c.messageBox) >= 1.5f)
+                val pick = CardPalette.readable(CardPalette.bubble(name, c.dark), option, c.dark)
+                assertTrue("$name pick ${c.dark}", ratio(pick, option) >= 4.5f)
+            }
+        }
+    }
+}

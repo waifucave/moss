@@ -436,6 +436,29 @@ object SampleData {
                 "source" to SealedValue.Text("From the folder you picked"), wantedByLuna),
             options = approveOrDeny, say = CardSay("Turn on this plugin?", mapOf("title" to "Request", "what" to "What it asks", "source" to "From", "reason" to "Why"), said = setOf("title"))),
     )
+    /** Cards as the engine words them now: a short question, one sentence, what it is done to in view, everything else behind Details. */
+    val kindCards: Map<String, Card> = run {
+        val labels = mapOf("title" to "Request", "what" to "Tool", "command" to "Command", "paths" to "Files", "computer" to "Environment", "reason" to "Why", "detail" to "Details", "source" to "From", "rule" to "What Always keeps")
+        fun card(n: Int, kind: String, title: String, line: String, fields: Map<String, SealedValue>, options: List<CardOption>, acts: List<String>, always: String? = null, children: List<CardChild> = emptyList()) =
+            Card("card_kind000$n", kind, computer = computerName, session = "s_alpha", bot = "alpha", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "$n".repeat(64),
+                fields = linkedMapOf<String, SealedValue>("title" to SealedValue.Text(title)) + fields + ("computer" to SealedValue.Text(computerName)), options = options, children = children,
+                say = CardSay(title, labels, always, setOf("title", "computer"), title, line, acts))
+        fun two(yes: String = "Allow", no: String = "Deny") = listOf(CardOption("approve", CardOption.Kind.approve, yes), CardOption("deny", CardOption.Kind.deny, no))
+        val three = listOf(CardOption("approve", CardOption.Kind.approve, "Allow"), CardOption("always", CardOption.Kind.approve, "Always allow", true), CardOption("deny", CardOption.Kind.deny, "Deny"))
+        linkedMapOf(
+            "command" to card(1, "tool", "Run a command?", "Alpha wants to delete the old build folder.",
+                mapOf("command" to SealedValue.Code("rm -rf build", "sh"), "reason" to SealedValue.Text("The bot didn't wait for this: if you allow it, it runs once, by itself, in the background, and the bot gets what it printed."),
+                    "detail" to SealedValue.Rows(listOf(SealedValue.Row("Working folder", "/home/ada/site")))), three, listOf("command"), "Always: Alpha may run exactly this command on Studio, in any folder"),
+            "file" to card(2, "tool", "Change a file?", "Alpha wants to write your packing list.",
+                mapOf("paths" to SealedValue.Code("/home/ada/Documents/packing.txt"), "reason" to SealedValue.Text("This file is outside the folders its tools may write to.")),
+                listOf(CardOption("once", CardOption.Kind.approve, "Just this file"), CardOption("folder", CardOption.Kind.approve, "Any file in Documents"), CardOption("deny", CardOption.Kind.deny, "Deny")), listOf("paths")),
+            "mail" to card(3, "tool", "Send an email?", "Ember wants to send the answer to your dentist.", mapOf("detail" to SealedValue.Rows(listOf(SealedValue.Row("To", "The practice"), SealedValue.Row("Subject", "Tuesday at 11")))), two("Send", "Don't send"), emptyList()),
+            "delete" to card(4, "change", "Delete a bot?", "Alpha wants to delete Fern for good. It can't be undone.", mapOf("detail" to SealedValue.Rows(listOf(SealedValue.Row("Bot", "Fern")))), two("Delete", "Keep"), emptyList()),
+            "plugin" to card(5, "plugin-ok", "Turn on a plugin?", "Alpha wants to turn on Office, which works with documents.", mapOf("source" to SealedValue.Text("From the plugins of MOSS")), two("Turn on", "Don't"), emptyList(),
+                children = listOf(CardChild("office", "Office", true), CardChild("office-sheets", "Office: spreadsheets", true), CardChild("office-mail", "Office: sends mail", false))),
+            "app" to accessCards[0].copy(id = "card_kind0006", say = accessCards[0].say!!.copy(title = "Use Notebook?", line = "Alpha wants to use this app on Studio.", acts = emptyList())),
+        )
+    }
     /** A connector an agent proposed from its session: the card as the engine makes it (`Suggest`). */
     val proposalCards = listOf(
         Card("card_proposal001", "plugin-ok", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "9".repeat(64),

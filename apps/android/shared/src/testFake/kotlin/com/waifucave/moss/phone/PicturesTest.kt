@@ -52,6 +52,9 @@ import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.waifucave.moss.phone.client.FakeComposer
+import com.waifucave.moss.phone.client.FakeEngineClient
+import com.waifucave.moss.phone.client.KeptFileSamples
+import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.ui.AppLaunch.Screen
@@ -218,6 +221,17 @@ val PICTURES = listOf(
     moss("07-picker", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(picker = true))),
     moss("08-stop", FakeLaunch.of(Screen.conversation, scenario = Scenario.midTurn)),
     moss("09-question", FakeLaunch.of(Screen.conversation, openID = "luna")),
+    moss("chat-ember", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember")),
+    moss("chat-ember-card", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember")),
+    moss("chat-ember-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember"), fontScale = 2f),
+    moss("chat-things", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
+    moss("chat-files", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
+    moss("chat-attached", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(draft = "The numbers for the call", file = true))),
+    moss("chat-question", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "wren")),
+    moss("chat-question-answered", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "wren")),
+    moss("kind-command-details", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Details"),
+    moss("kind-command-black", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
+    moss("kind-command-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), fontScale = 2f),
     moss("10-needs-you", FakeLaunch.of(Screen.cards)),
     moss("11-card-states", FakeLaunch.of(Screen.cards, scenario = Scenario.cardStates)),
     moss("12-send-failed", FakeLaunch.of(Screen.conversation, scenario = Scenario.sendFails)),
@@ -395,7 +409,7 @@ val PICTURES = listOf(
     moss("bot-instructions", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
     moss("ink-rail", FakeLaunch.of(scenario = Scenario.multiHost), press = "Open the side panel"),
     moss("ink-chat", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper")),
-) + listOf("coral", "custom", "ink").flatMap { pin ->
+) + SampleData.kindCards.keys.map { moss("kind-$it", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)) } + listOf("coral", "custom", "ink").flatMap { pin ->
     replyPrograms.keys.map { page -> moss("reply-$pin-$page", FakeLaunch.of(scenario = Scenario.quiet)) }
 } + listOf(Daybreak.Reaching, Daybreak.Waiting, Daybreak.Offline, Daybreak.Unavailable).flatMap { phase ->
     val launch = FakeLaunch.of(scenario = Scenario.multiHost)
@@ -505,6 +519,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     }
                     val client = remember {
                         sampleClient.also { fake ->
+                            if (picture.name.startsWith("moss-chat-") || picture.name.startsWith("moss-kind-")) chatPicture(picture.name, fake)
                             if (picture.name.startsWith("moss-ink-")) fake.setFace("juniper", BotFaceSpec(shape = "tile", color = "ink", eyes = "round"))
                             if (picture.name == "moss-ink-chat") {
                                 val now = com.waifucave.moss.phone.client.SampleData.now
@@ -676,6 +691,43 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         captureScreenRoboImage("build/outputs/roborazzi/${picture.name}-${if (dark) "dark" else "light"}.png")
+        if (picture.name == "moss-chat-files") com.waifucave.moss.phone.vm.Fetches.shared.pose(emptyMap())
+    }
+}
+
+/** What the pictures of a bot's chat in the approved design hold. */
+private fun chatPicture(name: String, fake: FakeEngineClient) {
+    val now = SampleData.now
+    fun say(session: String, vararg all: Pair<MessageRole, String>) = fake.setConversation(session, all.mapIndexed { i, (who, words) ->
+        ChatMessage("$session#${i + 1}", who, words, now - (all.size - i) * 60_000L) })
+    val me = MessageRole.user; val bot = MessageRole.bot
+    when {
+        name.startsWith("moss-chat-ember") -> {
+            fake.setFace("ember", BotFaceSpec(shape = "loaf", color = "violet", eyes = "round"))
+            say("s_ember", bot to "Booked: the 9:40, coach 4, seats 31 and 32.", bot to "Your dentist can also see you on Tuesday at 11.", me to "Is one of the two by the window?",
+                bot to "Both are now: I changed them to seats 35 and 36.", me to "Tuesday works, thanks!", bot to "It's in your calendar.", bot to "The 9:40 leaves from platform 3, not 5.", me to "Tell the dentist", bot to "I have the reply ready.")
+            if (name == "moss-chat-ember-card") fake.raise(SampleData.kindCards.getValue("mail").copy(bot = "ember", session = "s_ember"))
+        }
+        name == "moss-chat-things" -> fake.setConversation("s_alpha", listOf(
+            ChatMessage("s_alpha#1", me, "How far are you with the site?", now - 90_000),
+            ChatMessage("s_alpha#2", bot, "The settings page has its new form. The agent is on the tests now.\n\n```moss-bot\n{\"type\":\"session\",\"id\":\"c2\",\"title\":\"Settings page\"}\n```\n\nTwo pages to read on the way:\n\n" +
+                "```moss-bot\n{\"type\":\"links\",\"items\":[{\"title\":\"Forms that forgive\",\"caption\":\"What to check, and when\",\"url\":\"https://example.org/forms\"},{\"title\":\"Names of things in a settings page, all of them\",\"url\":\"https://example.org/names\"}]}\n```", now - 60_000)))
+        name == "moss-chat-files" -> {
+            KeptFileSamples.states.forEach { fake.keptStates[it.id] = it }
+            fake.setConversation("s_alpha", KeptFileSamples.statesConversation)
+            com.waifucave.moss.phone.vm.Fetches.shared.pose(KeptFileSamples.coming)
+        }
+        name.startsWith("moss-chat-question") -> {
+            val asked = AskQuestion("ask_day", text = "Which day should I book the table for?", options = listOf(AskQuestion.Option("Friday"), AskQuestion.Option("Saturday"), AskQuestion.Option("Sunday, for lunch")))
+            say("s_wren", me to "Book us a table by the water", bot to "The place on the quay has room this weekend.")
+            fake.askQuestion("s_wren", asked)
+            if (name.endsWith("answered")) kotlinx.coroutines.runBlocking { fake.answerQuestion("s_wren", asked, mapOf(asked.questions[0].text to "Saturday")) }
+        }
+        name.startsWith("moss-kind-") -> {
+            if (name.endsWith("-black")) fake.setFace("alpha", BotFaceSpec(shape = "tile", color = "ink", eyes = "round"))
+            say("s_alpha", me to "Clean up the site's folder", bot to "I found an old build from last year in it.")
+            fake.raise(SampleData.kindCards.getValue(name.removePrefix("moss-kind-").removeSuffix("-black").removeSuffix("-details").removeSuffix("-largest")))
+        }
     }
 }
 

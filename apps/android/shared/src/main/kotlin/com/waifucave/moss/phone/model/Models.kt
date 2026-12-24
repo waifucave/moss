@@ -84,7 +84,14 @@ data class AskedQuestion(
     /** Every question of the call, in order. */
     val parts: List<Part> = if (text.isNotEmpty()) listOf(Part(header, text, options)) else emptyList(),
 ) {
-    data class Part(val header: String? = null, val text: String, val options: List<String> = emptyList())
+    data class Part(val header: String? = null, val text: String, val options: List<String> = emptyList()) {
+        /** The options an answer names; none when it is the person's own words. */
+        fun picks(answer: String?): List<String> = when {
+            answer == null -> emptyList()
+            answer in options -> listOf(answer)
+            else -> answer.split(", ").let { all -> if (all.all { it in options }) all else emptyList() }
+        }
+    }
 }
 
 /** What the person gave for one question: the answer as they chose or wrote it, with their note under it. */
@@ -388,6 +395,13 @@ data class CardSay(
     val always: String? = null,
     /** The fields those sentences already say in full: kept behind "Show everything". */
     val said: Set<String> = emptySet(),
+    /** The same in two lines: a short question ("Run a command?"), and who wants what in one sentence. An older engine sends neither. */
+    val title: String? = null,
+    val line: String? = null,
+    /** The fields that always stand open under them: what runs, is written or is sent. */
+    val acts: List<String>? = null,
+    /** That the sentence is the asker's own words about its call. */
+    val words: String? = null,
 )
 
 /**

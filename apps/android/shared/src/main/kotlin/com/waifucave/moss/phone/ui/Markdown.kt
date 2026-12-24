@@ -600,10 +600,11 @@ internal fun MarkdownBlocks(blocks: List<MdBlock>, modifier: Modifier = Modifier
 @Composable
 internal fun MarkdownBlockView(block: MdBlock, bubble: Boolean = false) {
     val c = MossTheme.colors
+    val words = if (bubble) MossType.chat else MossType.body
     when (block) {
-        is MdBlock.Paragraph -> Text(markdownText(block.inlines), style = MossType.body.copy(color = c.text))
+        is MdBlock.Paragraph -> Text(markdownText(block.inlines), style = words.copy(color = c.text))
         // In a bubble a heading doesn't shout: the words' own size, bold, whatever its level.
-        is MdBlock.Heading -> if (bubble) Text(markdownText(block.inlines), style = MossType.body.copy(color = c.text, fontWeight = FontWeight.Bold)) else {
+        is MdBlock.Heading -> if (bubble) Text(markdownText(block.inlines), style = words.copy(color = c.text, fontWeight = FontWeight.Bold)) else {
             val size = when (block.level) { 1 -> 22.sp; 2 -> 20.sp; 3 -> 18.sp; else -> 16.sp }
             Text(markdownText(block.inlines), style = MossType.body.copy(color = c.text, fontSize = size, lineHeight = size * 1.25f, fontWeight = FontWeight.SemiBold))
         }
@@ -619,7 +620,7 @@ internal fun MarkdownBlockView(block: MdBlock, bubble: Boolean = false) {
             block.items.forEachIndexed { n, item ->
                 Row {
                     val bullet = block.start?.let { "${it + n}." } ?: "\u2022"
-                    Text(bullet, style = MossType.body.copy(color = c.secondary), modifier = Modifier.widthIn(min = 22.dp).padding(end = 6.dp))
+                    Text(bullet, style = words.copy(color = if (bubble) c.quiet else c.secondary), modifier = Modifier.widthIn(min = 22.dp).padding(end = 6.dp))
                     Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) { item.forEach { MarkdownBlockView(it, bubble) } }
                 }
             }

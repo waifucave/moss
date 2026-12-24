@@ -539,6 +539,15 @@ class ConversationModel(
             waits = waits || (does.own && isRunning)
         }
         showAll()
+        // What is written while a bot's question waits is its answer. Pictures, files and a quote can't go in one: they are a message.
+        val asked = question
+        if (source is Source.OfBot && asked != null && staged.isEmpty() && stagedFiles.isEmpty() && quote == null) {
+            val taken = draft
+            if (!answerQuestion(asked.callId, runOf(asked).withWords(body))) return false
+            sentRevision++
+            draft = if (draft == taken) "" else draft.removePrefix(taken)
+            return true
+        }
         val sent = draft
         val sentQuote = quote
         val text = MessageQuote.compose(sentQuote, body)
@@ -875,6 +884,15 @@ class ConversationModel(
         val q = drawn(callId) ?: return false
         return try { client.answerQuestion(sessionID, q, answers); question = null; errorText = null; true }
         catch (e: CancellationException) { throw e } catch (e: Exception) { failedOn(q); false }
+    }
+
+    /** How far a bot's open question is answered in the conversation. A new question begins anew: nothing picked for one is ever shown, or sent, for another. */
+    fun runOf(of: AskQuestion): QuestionRun = questionRun?.takeIf { it.question.callId == of.callId } ?: QuestionRun(of).also { questionRun = it }
+    private var questionRun: QuestionRun? = null
+    suspend fun answer(run: QuestionRun, answers: Map<String, String>) {
+        if (run.sending) return
+        run.sending = true
+        try { answerQuestion(run.question.callId, answers) } finally { run.sending = false }
     }
 
     /** The open question, if it is the one drawn; otherwise says the question changed and gives nothing. */

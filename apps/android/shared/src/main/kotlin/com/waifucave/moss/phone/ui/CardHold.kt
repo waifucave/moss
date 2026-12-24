@@ -82,8 +82,8 @@ internal fun answerThere(row: SessionRow?, linked: String?, cards: List<Card>): 
 internal fun CardLine(icon: MossIcon, words: String, tag: String, modifier: Modifier = Modifier) {
     val c = MossTheme.colors
     Row(modifier.fillMaxWidth().testTag(tag), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Icon(icon.vector, null, tint = c.secondary, modifier = Modifier.size(16.dp))
+        Icon(icon.vector, null, tint = c.quiet, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text(words, style = MossType.footnote, color = c.secondary)
+        Text(words, style = MossType.footnote, color = c.quiet)
     }
 }
