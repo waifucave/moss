@@ -44,6 +44,8 @@ import type { StartLook, StartPlace } from "./start-check";
 import type { AgentManager, AgentOffers, AgentPauseGate, PeerHostedAgent, RemoteAgentEntry } from "./manager";
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
 import { servesNo } from "../links/bot-relay";
+import { forgetPlaced } from "../deletion/agent-sessions";
+import { openerOf } from "./records";
 import { OUTBOX_OFFLINE_WINDOW_MS } from "../links/outbox";
 import { blocking } from "../loop-watch";
 import { EDIT_LINES_EVENT } from "../diffs/edit-lines";
@@ -109,6 +111,8 @@ export type PeerOpen = Omit<z.infer<typeof OpenParams>, "paused" | "epoch" | "fe
 const LookParams = z.object({ backend: z.string().min(1).max(128), bot: BotId, root: z.string().min(1).max(4096).optional(), ...Fence });
 /** B asks A, which keeps the session, for the conversation as A keeps it: for an agent that goes on without its own record of it. */
 const KeptParams = z.object({ id: AgentId, after: z.string().min(1).max(256).optional(), ...Fence });
+/** A has deleted the session whose agent ran here: what the runtime keeps of that agent goes too. */
+const ForgetParams = z.object({ id: AgentId, saved: z.array(z.string().min(1).max(256)).max(1_000), ...Fence });
 const LookReply = z.object({ computer: z.string().min(1).max(256), root: TreePath, own: z.literal(true).optional() });
 const OptionsParams = z.object({ backend: z.string().min(1).max(128), ...Fence });
 /** How long A waits for either: an agent's own list command may run there. */
@@ -409,6 +413,19 @@ export class AgentPeers {
       this.#lastEnd.delete(p.id);
       await e.driver.stop();
       return { ok: true };
+    }));
+    this.#offs.push(t.handle("agent.forget", async (raw, from) => {
+      guard(from);
+      const p = parse(ForgetParams, raw, "agent.forget");
+      checkActFence(o.fence, p.fence, "agent.forget", from);
+      this.#heard(from);
+      const e = this.#manager.peerHosted(p.id);
+      const opener = e?.peer.device ?? openerOf(o.home, p.id);
+      // After a takeover the session is the new main's: only the one that opened its agent last deletes it.
+      if (opener !== undefined && opener !== from) throw new ContractError("refused", "only the environment that opened this agent last may delete it");
+      this.#lastEnd.delete(p.id);
+      await e?.driver.stop();
+      return { ok: true, whole: await forgetPlaced(o.home, p.id, p.saved) };
     }));
     this.#offs.push(t.handle("agent.setModel", async (raw, from) => {
       guard(from);
@@ -1022,6 +1039,18 @@ export class AgentPeers {
   async kept(device: string, id: string, after?: string): Promise<string | undefined> {
     const r = await this.request<{ text?: unknown }>(device, "agent.kept", { id, ...(after === undefined ? {} : { after }) }).catch(() => undefined);
     return typeof r?.text === "string" ? r.text.slice(0, MAX_PROMPT / 2) : undefined;
+  }
+
+  /** Has `computer` delete what the runtime keeps there of an agent this one placed there (`agent.forget`). */
+  async forgetThere(o: { id: string; computer: string; saved: readonly string[] }): Promise<boolean> {
+    const there = this.#o.computer(o.computer);
+    if (there === undefined) throw new ContractError("computer_offline", `${o.computer} isn't paired here`);
+    try {
+      return (await this.request<{ whole?: unknown }>(there.device, "agent.forget", { id: o.id, saved: o.saved.slice(0, 1_000) }, undefined, 60_000))?.whole === true;
+    } catch (err) {
+      if (servesNo(err, "agent.forget")) throw new ContractError("refused", `${o.computer}'s MOSS is older; it goes once it is updated`);
+      throw err;
+    }
   }
 
   #owes(device: string): boolean {

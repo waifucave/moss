@@ -99,6 +99,7 @@ import type { DriverFactory } from "./bots/service";
 import type { MossCodeDeps } from "./agents/moss-code/backend";
 import { earlierBlock, earlierMessages } from "./local-model/profile";
 import { keptConversation } from "./agents/heard";
+import { settleThere, type PlacedDeps } from "./deletion/placed";
 import type { Clock } from "./contracts/clock";
 import { grantsInForce, type PluginRegistry } from "./contracts/plugin-registry";
 import { mayAnswerCards, mayStartSessions } from "./contracts/device-registry";
@@ -1085,8 +1086,25 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           history: (id) => s.host.history(id), mossHome: input.mossHome, userHome: input.userHome, computer: runner.self, own: own.dir, ...(replyRefusalOf === undefined ? {} : { refusal: replyRefusalOf }),
         }, s.host, (computer, q) => elsewhere.askFile(computer, q));
         Object.assign(input.handlers, laneMethodHandlers(libraryMethods({ library, files: filesOf, own, localDevice: links?.key.id ?? "local" })));
+        // What the runtime keeps of an agent that ran on another environment, once its session is deleted here (deletion/placed.ts).
+        const placed: PlacedDeps = {
+          self: () => runner.self, up: isUp,
+          forget: async (o) => { if (agents?.peers === undefined) throw new ContractError("computer_offline", "no link yet"); return agents.peers.forgetThere(o); },
+        };
+        let placedAgain: ReturnType<typeof setTimeout> | undefined;
+        const settlePlaced = (computer?: string): void => {
+          void settleThere(input.mossHome, placed, computer, (line) => log(line)).then((owed) => {
+            // One that is there and couldn't do it now is asked again; one that is off, when its link is back.
+            if (placedAgain !== undefined) clearTimeout(placedAgain);
+            placedAgain = owed.some(isUp) ? setTimeout(() => settlePlaced(), 60_000) : undefined;
+            (placedAgain as { unref?: () => void } | undefined)?.unref?.();
+          });
+        };
+        settlePlaced();
+        closers.push(() => { if (placedAgain !== undefined) clearTimeout(placedAgain); });
+        if (links) closers.push(links.transport.watch((v) => { const c = v.up ? links!.registry.get(v.peer)?.computer : undefined; if (c !== undefined) settlePlaced(c); }));
         const made = s.methods({ localDevice: links?.key.id ?? "local", there: elsewhere,
-          deletion: { there: { up: isUp, delete: (computer, id) => elsewhere.delete(computer, id) }, gone: (ids) => { for (const id of ids) library.forget(id); } },
+          deletion: { there: { up: isUp, delete: (computer, id) => elsewhere.delete(computer, id) }, gone: (ids) => { for (const id of ids) library.forget(id); }, placed },
           ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) });
         Object.assign(input.handlers, laneMethodHandlers(made));
         // The session panels' reads: a coding session's or an agent's changes (its folder on this computer, through the

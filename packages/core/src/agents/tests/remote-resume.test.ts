@@ -3,7 +3,7 @@
 // bot is "stop what you are doing now", not "ended for good": a message sent after it starts the agent's next turn on Laptop; Laptop
 // being off is the sender's answer ("Not delivered") and the agent stays stopped.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ContractError, isContractError } from "../../contracts/common";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
@@ -15,6 +15,11 @@ import { bridgeCommand } from "../bridge/main";
 import { BridgeTokens } from "../bridge/tokens";
 import { MEMORY_GONE, NOT_OPENED_AGAIN } from "../heard";
 import { AgentManager } from "../manager";
+import { noteAgentSession, noteOpener, openerOf } from "../records";
+import { storeHomeFor } from "../../agent/paths";
+import { placedOrders, settleThere, type PlacedDeps } from "../../deletion/placed";
+import { sessionDeletionMethods } from "../../deletion/session-rpc";
+import type { MethodContext } from "../../devices/rpc";
 import { AgentPeers } from "../remote";
 import type { FakeAcpStep } from "../testing/fake-acp-agent";
 import { StallWatchdog } from "../watchdog";
@@ -81,6 +86,55 @@ function refusingDial(t: LinkTransport): LinkTransport {
     },
   });
 }
+
+describe("the person deletes a session whose agent ran on another environment", () => {
+  const SAVED = "22222222-0000-4000-8000-000000000001", OTHER = "22222222-0000-4000-8000-000000000002";
+  const savedOn = (w: World, id: string) => {
+    const dir = join(storeHomeFor(w.mossHome), "projects", "-there");
+    mkdirSync(dir, { recursive: true });
+    for (const s of [".jsonl", ".permission-journal.jsonl"]) writeFileSync(join(dir, `${id}${s}`), "{}\n");
+    return () => (existsSync(dir) ? readdirSync(dir).filter((n) => n.startsWith(id)) : []);
+  };
+  const TERMINAL = { caller: { kind: "user", client: "cli" } } as unknown as MethodContext;
+  async function placedAgent() {
+    const { p, id } = await stopped();
+    const placed: PlacedDeps = { self: () => "Studio", up: () => !p.peersA.isDown(LAPTOP), forget: (o) => p.peersA.forgetThere(o) };
+    const remove = sessionDeletionMethods({ home: p.a.mossHome, host: p.a.host as unknown as DurableSessionHost, openCard: (async () => ({ allowed: Promise.resolve(false) })) as never, placed })["session.delete"]!;
+    // What the runtime there keeps of it: one written down there, one only this environment's record names, and another session's.
+    noteAgentSession(p.b.mossHome, id, SAVED);
+    return { p, id, placed, its: savedOn(p.b, SAVED), others: savedOn(p.b, OTHER), delete: () => remove({ id, confirm: true }, TERMINAL) as Promise<{ applied: boolean; later?: string[] }> };
+  }
+
+  test("what its agent's runtime kept there is deleted there, and another's stays", async () => {
+    const w = await placedAgent();
+    expect(await w.delete()).toEqual({ applied: true });
+    expect([w.its(), w.others().length]).toEqual([[], 2]);
+    expect(placedOrders(w.p.a.mossHome)).toEqual([]);
+    expect(openerOf(w.p.b.mossHome, w.id)).toBeUndefined();
+    // Asked once more, it is done all the same.
+    expect(await w.p.peersA.forgetThere({ id: w.id, computer: "Laptop", saved: [SAVED] })).toBe(true);
+  });
+
+  test("that environment is off: the person hears that it happens later, and it does once it is back", async () => {
+    const w = await placedAgent();
+    w.p.net.partition(STUDIO, LAPTOP);
+    await waitFor(() => w.p.peersA.isDown(LAPTOP), "Studio seeing the link down");
+    expect(await w.delete()).toEqual({ applied: true, later: ["Laptop"] });
+    expect(w.p.a.host.get(w.id)).toBeUndefined();
+    expect(w.its()).toHaveLength(2);
+    expect(await settleThere(w.p.a.mossHome, w.placed)).toEqual(["Laptop"]);
+    w.p.net.heal(STUDIO, LAPTOP);
+    await waitFor(async () => (await settleThere(w.p.a.mossHome, w.placed)).length === 0, "it done once the link is back");
+    expect([w.its(), w.others().length]).toEqual([[], 2]);
+  });
+
+  test("another environment than the one that opened it last is refused, and nothing goes", async () => {
+    const w = await placedAgent();
+    noteOpener(w.p.b.mossHome, w.id, "another-device");
+    await expect(w.p.peersA.forgetThere({ id: w.id, computer: "Laptop", saved: [SAVED] })).rejects.toThrow("opened this agent last");
+    expect(w.its()).toHaveLength(2);
+  });
+});
 
 describe("a message to a stopped agent placed on another environment", () => {
   test("a message to a stopped agent placed on another environment resumes it there in its saved conversation, once", async () => {

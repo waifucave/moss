@@ -95,7 +95,7 @@ import { withPersonLiterals } from "../fence/person-fence";
 import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 import { OutsideHistory, type OutsideSession } from "./acp/outside";
 import { FolderPoints } from "../sessions/work/points";
-import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, removeAgentRecord, writeAgentRecord, markMoving, settleMoving, unmarkMoving, type HandedRecord } from "./records";
+import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, noteAgentSession, noteOpener, removeAgentRecord, removeBegan, writeAgentRecord, markMoving, settleMoving, unmarkMoving, type HandedRecord } from "./records";
 import { redactDeep, AgentTranscript, type AgentRecordFile } from "./transcript";
 import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remote";
 import type { StallWatchdog } from "./watchdog";
@@ -1280,6 +1280,7 @@ export class AgentManager {
       if (!have.peer) throw new ContractError("refused", `${o.id} is one of this environment's own agents`);
       if (have.peer.device === device) return { rebound: false, pluginId: have.backend.pluginId };
       have.peer.device = device;
+      this.#openedFor(o.id, device);
       return { rebound: true, pluginId: have.backend.pluginId };
     }
     const backend = this.#o.backends().find((b) => b.id === o.backend);
@@ -1307,6 +1308,7 @@ export class AgentManager {
     };
     const entry: Entry = this.#entry(o.id, backend, transcript, record, daemon, rootPath, o.reattach === undefined ? undefined : { agentSessionId: o.reattach }, { device });
     if (o.back !== undefined) entry.back = o.back;
+    this.#openedFor(o.id, device);
     return { rebound: false, pluginId: backend.pluginId };
   }
 
@@ -1368,10 +1370,11 @@ export class AgentManager {
     if (backend === undefined || (r.pluginId !== undefined ? r.pluginId !== backend.pluginId : !ours) || !(await backend.detect()).installed) throw new ContractError("refused", `Its agent (${name}) isn't on ${this.#o.computer}.`);
     await this.#rootPathAsync(root);
     writeAgentRecord(this.#o.home, { v: 1, sessionId: id, computer: this.#o.computer, root, ...r });
+    if (r.agentSessionId !== undefined) this.#began(id, r.agentSessionId);
   }
 
   /** The session is another computer's now, or was never this one's. */
-  dropRecord(id: string): void { removeAgentRecord(this.#o.home, id); }
+  dropRecord(id: string): void { removeAgentRecord(this.#o.home, id); removeBegan(this.#o.home, id); }
 
   /** The agent of a session let go of for a hand-over that didn't come about, opened where it was. */
   reopen(id: string): boolean {
@@ -1390,6 +1393,7 @@ export class AgentManager {
     // (Its bridge keeps its name, which the conversation it goes on from names its tools by.)
     const { agentSessionId: _was, heard: _said, fork: _fork, first: _first, ...rest } = read.record;
     writeAgentRecord(this.#o.home, { ...rest, sessionId: as, ...(agentSessionId === undefined ? {} : { agentSessionId }), ...o });
+    if (agentSessionId !== undefined) this.#began(as, agentSessionId);
   }
 
   newSessionId(): string { return `agent_${randomBytes(9).toString("base64url")}`; }
@@ -2307,6 +2311,7 @@ export class AgentManager {
         e.daemon = { ...e.daemon, ...(e.daemon.agentSessionId === undefined ? {} : { gaveUp: e.daemon.agentSessionId }), agentSessionId: agentSession };
         if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
       },
+      began: (agentSession) => this.#began(e.id, agentSession),
       ...(e.importHistory ? { importHistory: e.importHistory } : {}),
       ...(this.#levelOf(e) === "read-only" ? { readOnly: true } : {}),
       level: this.#levelOf(e),
@@ -2327,6 +2332,7 @@ export class AgentManager {
     const pid = (session as { pid?: number }).pid;
     if (pid) this.#o.tokens.bind(e.id, pid);
     const { fork: _begun, ...daemon } = e.daemon;
+    this.#began(e.id, session.agentSessionId);
     e.daemon = { ...daemon, agentSessionId: session.agentSessionId, bridge: e.serverName, ...(reattach !== undefined ? {} : { heard: fork !== undefined }) };
     // The computer that keeps the session keeps the record of an agent run for it.
     if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
@@ -3374,6 +3380,16 @@ export class AgentManager {
    *  running here yet has its history from before: its record says so (`heard`), or the session's own. */
   #reattachOf(e: Entry, agentSessionId: string): { agentSessionId: string } | undefined {
     return (e.heard ?? e.daemon.heard ?? this.#saidOn(e.id, agentSessionId)) ? { agentSessionId } : undefined;
+  }
+
+  /** Written down beside its agent sessions: who may have them deleted. */
+  #openedFor(id: string, device: string): void {
+    try { noteOpener(this.#o.home, id, device); } catch (err) { this.#o.log?.(`[agents] ${id}: who opened it wasn't written down (${err instanceof Error ? err.message : String(err)})`); }
+  }
+
+  /** Written down at once: an agent session nothing names any more could never be deleted with its conversation. */
+  #began(id: string, agentSession: string): void {
+    try { noteAgentSession(this.#o.home, id, agentSession); } catch (err) { this.#o.log?.(`[agents] ${id}: its agent session wasn't written down (${err instanceof Error ? err.message : String(err)})`); }
   }
 
   /** The older saved session that `placeTaken` finds in the session's record, unless its agent said it can't open it. */
