@@ -102,14 +102,20 @@ function ReadBack() {
     return [{ ...items.find((i) => i.kind === "user")!, id: "first", text: "The first message." } as ConversationItem, ...items];
   });
   const [from, setFrom] = useState(all.length - 20);
-  // Each page once, as the app's own reading does: what has come and isn't drawn yet isn't asked for again.
+  // Each page once, as the app's own reading does: what has come and isn't drawn yet isn't asked for again. It comes after a moment; where the check holds it
+  // (`data-hold`), when the check says so (`read-on`), so nothing of it hangs on how fast the machine is.
   const asked = useRef<number | undefined>(undefined);
+  const at = useRef<HTMLDivElement>(null);
   const earlier = () => {
-    if (asked.current === from) return;
+    const el = at.current;
+    if (asked.current === from || el === null) return;
     asked.current = from;
-    setTimeout(() => setFrom(Math.max(0, from - 15)), 300);
+    const come = () => { delete el.dataset.asked; setFrom(Math.max(0, from - 15)); };
+    if (el.dataset.hold === undefined) return void setTimeout(come, 300);
+    el.dataset.asked = "";
+    el.addEventListener("read-on", come, { once: true });
   };
-  return <View items={all.slice(from)} hasEarlier={from > 0} onLoadEarlier={earlier} />;
+  return <div ref={at} data-read-from={from} style={{ display: "contents" }}><View items={all.slice(from)} hasEarlier={from > 0} onLoadEarlier={earlier} /></div>;
 }
 
 /** Message parts on their own, in the conversation's column, for states a whole view cannot hold

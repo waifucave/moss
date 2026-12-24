@@ -22,6 +22,7 @@ export const NOT_A_SETTING = {
   looking: { not: "Watching a screen, not a setting." },
   answer: { not: "The person's answer; no bot answers for them." },
   move: { not: "Only the person moves a session, at one of their computers." },
+  routine: { not: "Only the person makes or changes a coding routine." },
   order: { not: "How the person's own list of bots stands, not a setting." },
   window: { not: "The window's own housekeeping." },
   opens: { not: "Opens a page or another app." },

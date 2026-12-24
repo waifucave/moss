@@ -58,7 +58,7 @@ export const nearTop = (el: HTMLElement): boolean => el.clientHeight > 0 && el.s
 type Rows = { row: HTMLElement; top: number }[];
 
 /** Keeps what the reader looks at where it is when something comes or goes above it (`top` changes). Read off the rows themselves just before the change is drawn and
- *  put right just after: never off the heights around them, which are only guessed for rows that were not on the screen yet. A row at the edge of a page may be drawn
+ *  put right just after, each against the view's own edge (the view may move with what is around it): never off the heights around them, which are only guessed for rows that were not on the screen yet. A row at the edge of a page may be drawn
  *  anew (its steps now stand with those before them), so the first of the rows in sight that is still there counts. */
 export class KeepPlace extends Component<{ top: string; viewport: RefObject<HTMLElement | null>; stays: () => boolean }> {
   override getSnapshotBeforeUpdate(was: Readonly<{ top: string }>): Rows | null {
@@ -69,7 +69,7 @@ export class KeepPlace extends Component<{ top: string; viewport: RefObject<HTML
     for (const row of el.querySelectorAll<HTMLElement>(".cl-conv__column > .cl-conv__unit")) {
       const box = row.getBoundingClientRect();
       if (box.top >= bottom) break;
-      if (box.bottom > top) rows.push({ row, top: box.top });
+      if (box.bottom > top) rows.push({ row, top: box.top - top });
     }
     return rows;
   }
@@ -77,7 +77,7 @@ export class KeepPlace extends Component<{ top: string; viewport: RefObject<HTML
     const el = this.props.viewport.current;
     const kept = rows?.find(({ row }) => row.isConnected);
     if (el === null || kept === undefined) return;
-    const by = kept.row.getBoundingClientRect().top - kept.top;
+    const by = kept.row.getBoundingClientRect().top - el.getBoundingClientRect().top - kept.top;
     if (by !== 0) el.scrollTop += by;
   }
   override render(): null { return null; }

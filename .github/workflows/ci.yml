@@ -716,15 +716,17 @@ jobs:
   # it brings itself (docs/moss-layout.md). They replace the lanes' own gallery workflows. Linux, so every gallery
   # renders with the same fonts; the PNGs are kept as one artifact for review.
   #
-  # Six legs (2026-12-16: the one job was cut at its 25-minute limit; 2026-12-19: leg 1 of three was cut at 18 minutes on every large run
+  # Ten legs (2026-12-16: the one job was cut at its 25-minute limit; 2026-12-19: leg 1 of three was cut at 18 minutes on every large run
   # (50498521394, 50508867101, 50507209566, 50508563854) while shooting steadily, no story hung: its 175 pairs took leg 3 16.4 minutes and
   # leg 2 9.6, and leg 1 alone also renders the base theme's and the canvas's galleries (about 3 minutes) before its share; 2026-12-23: of four,
   # leg 1 was cut at 18 minutes on a slow runner and took 10 on another, 51317943848 and 51318007920): the shell's
-  # gallery shoots its (theme, story) pairs in shares, leg i of 6 shooting every sixth pair (MOSS_GALLERY_SHARD=i/6,
-  # plugins/moss/plugins/shell/gallery/shard.mjs), so a story added later is shared out too; the base theme's and the canvas's galleries
-  # render in leg 1 only. Each leg's artifact is gallery-<i>-of-6.
+  # gallery shoots its (theme, story) pairs in shares (MOSS_GALLERY_SHARD=i/10, plugins/moss/plugins/shell/gallery/shard.mjs), so a story added
+  # later is shared out too; the base theme's and the canvas's galleries render in leg 1 only, which takes half a share of the shell's for it.
+  # Ten since 2026-12-24: with projects, routines and the library, and each window's title bar read in a page of its own (5 s a window, 6 to 9
+  # minutes of a leg), legs of six took 12 to 14 minutes and one on a slow runner was cut at 18 (51482880395).
+  # Each leg's artifact is gallery-<i>-of-10.
   gallery:
-    name: gallery ${{ matrix.shard }} of 6
+    name: gallery ${{ matrix.shard }} of 10
     needs: changes
     # Not on a pull request: the merge queue and a manual run.
     if: github.event_name != 'pull_request' && needs.changes.outputs.gallery == 'true'
@@ -733,7 +735,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - name: Start the leg's clock
         run: echo "LEG_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -762,13 +764,13 @@ jobs:
       - name: Build and render every gallery
         env:
           MOSS_GALLERY_OUT: ${{ runner.temp }}/gallery
-          MOSS_GALLERY_SHARD: ${{ matrix.shard }}/6
+          MOSS_GALLERY_SHARD: ${{ matrix.shard }}/10
         run: bun scripts/workspaces.ts run gallery
 
       # This leg's minutes, against its limit (a warning above 70%).
       - name: This leg's minutes
         if: ${{ always() }}
-        run: bash scripts/ci/leg-minutes.sh "gallery ${{ matrix.shard }} of 6" "$LEG_START" 18
+        run: bash scripts/ci/leg-minutes.sh "gallery ${{ matrix.shard }} of 10" "$LEG_START" 18
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         id: upload
@@ -777,7 +779,7 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         with:
-          name: gallery-${{ matrix.shard }}-of-6
+          name: gallery-${{ matrix.shard }}-of-10
           path: ${{ runner.temp }}/gallery
           retention-days: ${{ job.status == 'success' && 14 || 7 }}
           if-no-files-found: error
@@ -788,7 +790,7 @@ jobs:
         if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
         shell: bash
         env:
-          ARTIFACT: gallery-${{ matrix.shard }}-of-6
+          ARTIFACT: gallery-${{ matrix.shard }}-of-10
         run: |
           echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
           { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"

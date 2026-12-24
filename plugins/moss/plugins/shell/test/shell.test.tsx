@@ -1853,54 +1853,74 @@ test("the first project offers installed agents and starts only with a picked fo
   expect(starts).toEqual(["new"]);
 });
 
-test("the project tab shows live member work and opens the member's conversation and back", async () => {
-  const project = { id: "store", name: "Store" };
-  const lead = s("store", { kind: "coding", title: "Store", project });
-  const ui = s("ui", { kind: "coding", title: "Design", project, status: "prompting" });
-  const listeners: ((s: SessionView) => void)[] = [];
-  await mount({ route: { route: "agent", params: { session: lead.id } } }, [], [lead, ui, ...SESSIONS], (l) => listeners.push(l), {}, {}, {
-    history: async () => ({ events: [{ type: "session_message", text: "Check layout" }], hasMore: false }),
+const STORE = { id: "store", name: "Store" };
+const projectView = (more: object = {}) => ({ id: "store", name: "Storefront", icon: "leaf", colour: "teal", computer: "Studio", root: "home/Studio/store", backend: "moss-code", createdAt: 1, updatedAt: 1, here: true, ...more });
+
+test("a project's main conversation: its mark and name on the tab, its menu and tools in the bar, its sessions and context beside it", async () => {
+  const lead = s("store", { kind: "coding", title: "Store", project: STORE, needsYou: { cards: 1, questions: 0 } });
+  const ui = s("ui", { kind: "coding", title: "Design", project: STORE, status: "prompting" });
+  const { core } = await mount({ route: { route: "agent", params: { session: lead.id } } }, [entry("moss/panel", "panel", "Column", { key: "members", when: { session: "coding" } }), entry("moss/panel", "panel", "Column", { key: "project", when: { session: "coding" } })], [lead, ui, ...SESSIONS], undefined, {}, {
+    "projects.list": () => ({ projects: [projectView()] }), "projects.edit": () => ({ ok: true }), "projects.get": () => ({ project: projectView(), sessions: [ui], suggestions: [] }),
   });
-  const members = screen.getByRole("navigation", { name: "Project members" });
-  expect(members.textContent).toContain("DesignWorkingCheck layout");
-  expect(members.querySelectorAll("button")).toHaveLength(1);
-  await act(async () => { for (const l of listeners) l({ ...ui, status: "idle" }); await settle(); });
-  expect(members.textContent).toContain("Done");
-  fireEvent.click(members.querySelector("button")!);
+  const tab = document.querySelector('[data-tab="store"]')!;
+  expect(tab.querySelector("[data-project-mark]")!.getAttribute("data-project-mark")).toBe("teal");
+  expect(tab.querySelector(".cl-tab__dot")!.getAttribute("data-status")).toBe("needs-you");
+  expect(document.querySelector(".cl-window")!.getAttribute("data-split")).toBe("conversation");
+  expect([...document.querySelectorAll('[data-panel-tab] [role="tab"]')].map((t) => t.closest("[data-panel-tab]")!.getAttribute("data-panel-tab"))).toEqual(["members", "project"]);
+  expect(document.querySelector('[data-panel-tab="members"] [role="tab"]')!.getAttribute("aria-selected")).toBe("true");
+  expect(document.querySelector(".cl-project")).toBeNull();
+  const pick = (name: string) => { fireEvent.click(screen.getByRole("button", { name: "More for Storefront" })); fireEvent.click(screen.getByRole("menuitem", { name })); };
+  pick("Pin project");
   await act(() => settle(20));
-  expect(stubText("sidebar")).toContain('"session":"ui"');
-  fireEvent.click(screen.getByRole("button", { name: "Back to Store" }));
+  expect(core.calls.filter((c) => c.method === "projects.edit").map((c) => c.params)).toEqual([{ id: "store", patch: { pinned: true } }]);
+  fireEvent.click(screen.getByRole("button", { name: "Tell every session" }));
+  await act(() => settle(20));
+  expect(stubText("composer")).toContain('"text":"Tell every session of this project: "');
+  expect(stubText("composer")).toContain('"lead":true');
+  expect(core.calls.some((c) => c.method === "user.send")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Project settings" }));
+  await act(() => settle(20));
+  expect(stubText("sidebar")).toContain('"route":"projects","params":{"edit":"store"}');
+});
+
+test("a session of a project leads back to its main conversation", async () => {
+  const lead = s("store", { kind: "coding", title: "Store", project: STORE });
+  await mount({ route: { route: "agent", params: { session: "ui" } } }, [], [lead, s("ui", { kind: "coding", title: "Design", project: STORE }), ...SESSIONS], undefined, {}, { "projects.list": () => ({ projects: [projectView()] }) });
+  fireEvent.click(screen.getByRole("button", { name: "Back to Storefront" }));
   await act(() => settle(20));
   expect(stubText("sidebar")).toContain('"session":"store"');
 });
 
-test("failed, stopped and blocked members remain openable and finishing keeps sessions", async () => {
-  const project = { id: "store", name: "Store" };
-  const sessions = [
-    s("store", { kind: "coding", title: "Store", project }),
-    s("design", { kind: "coding", title: "Design", project, failure: "crashed" }),
-    s("api", { kind: "coding", title: "API", project, status: "stopped" }),
-    s("schema", { kind: "coding", title: "Schema", project, status: "prompting", needsYou: { cards: 1, questions: 0 } }),
-  ];
-  const { core } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], sessions, undefined, {}, {
-    "agent.finishProject": () => ({ ok: true }),
+test("finishing a project asks first, once, and keeps every session", async () => {
+  const { core } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE })], undefined, {}, {
+    "agent.finishProject": () => ({ ok: true }), "projects.list": () => ({ projects: [projectView()] }),
   });
-  const nav = screen.getByRole("navigation", { name: "Project members" });
-  expect(nav.textContent).toContain("DesignCrashed");
-  expect(nav.textContent).toContain("APIStopped");
-  const row = screen.getByRole("button", { name: /Schema Approval needed/ });
-  fireEvent.click(row);
-  await act(() => settle(20));
-  expect(stubText("sidebar")).toContain('"session":"schema"');
-  fireEvent.click(screen.getByRole("button", { name: "Back to Store" }));
-  await act(() => settle(20));
-  const finish = () => fireEvent.click(screen.getByRole("button", { name: "Finish project" }));
-  finish();
-  expect(screen.getByText(/Members continue independently/)).toBeDefined();
+  const choose = () => { fireEvent.click(screen.getByRole("button", { name: "More for Storefront" })); fireEvent.click(screen.getByRole("menuitem", { name: "Finish project" })); };
+  choose();
+  expect(screen.getByText(/Every session stays/)).toBeDefined();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(core.calls.some((c) => c.method === "agent.finishProject")).toBe(false);
-  finish();
-  finish();
+  choose();
+  const finish = screen.getByRole("button", { name: "Finish project" });
+  fireEvent.click(finish);
+  fireEvent.click(finish);
   await act(() => settle(20));
   expect(core.calls.filter((c) => c.method === "agent.finishProject")).toEqual([{ method: "agent.finishProject", params: { session: "store" } }]);
+});
+
+test("a new project's welcome says it is looking, then what could come first; a press puts it in the composer and sends nothing", async () => {
+  let got: object = { suggestions: [], looking: true };
+  const { ProjectOpening, useOpening } = await import("../client/ProjectHeader");
+  const Welcome = () => { const opened = useOpening("store"); return opened === undefined ? null : <ProjectOpening opened={opened} onTake={(t) => taken.push(t)} />; };
+  const taken: string[] = [], core = fakeCore({ "projects.get": () => ({ project: projectView({ createdAt: new Date(2026, 5, 1, 10, 20).getTime() }), sessions: [], ...got }) });
+  render(<TestLayer runtime={runtimeWith({ core: () => core })}><Welcome /></TestLayer>);
+  await act(() => settle(20));
+  expect(document.querySelector(".cl-opening__day")!.textContent).toContain("Jun 1 at 10:20 AM");
+  expect(screen.getByText(/^Welcome to Storefront/)).toBeDefined();
+  expect(screen.getByRole("status").textContent).toContain("Suggestions follow");
+  got = { suggestions: [{ title: "Read the code", text: "Have a session read the code." }] };
+  await act(async () => { core.emit("projects_changed", { type: "projects_changed" }); await settle(20); });
+  expect(screen.queryByRole("status")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Read the code/ }));
+  expect(taken).toEqual(["Have a session read the code."]);
 });

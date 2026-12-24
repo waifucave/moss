@@ -316,7 +316,7 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
         text: input.text, transcript: input.transcript, ...(input.usage === undefined ? {} : { usage: input.usage }), ...(input.tookMs === undefined ? {} : { tookMs: input.tookMs }),
       };
     case "routine":
-      if (opts.kind === "side-thread") {
+      if (opts.kind === "side-thread" || opts.kind === "coding") {
         return { type: "note", ...envelope, from: { kind: "core" }, label: input.name.slice(0, 120), text: input.text };
       }
       // A notification is the bot's to write up: projected under its own type, which clients do not draw (a client
