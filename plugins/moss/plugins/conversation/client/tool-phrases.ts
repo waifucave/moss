@@ -216,10 +216,13 @@ export function scriptAction({ name, status, callId, edits, does }: ToolCall): T
   return { name: scriptNames.get(name.toLowerCase()) ?? name, status, callId, ...(does !== undefined ? { does } : {}), ...(edits !== undefined ? { edits } : {}) };
 }
 
+/** A call that sends off an agent: the steps under it are that agent's, not a script's. */
+export const sendsAgent = (call: Pick<ToolCall, "name" | "tool">): boolean => ["Agent", "Task"].includes(call.tool ?? call.name);
+
 /** The whole run as one summary line, first letter capitalized: "Ran a command, edited 2 files, and
  *  read a file"; past three kinds, the rest count as calls ("…, and 3 more"). */
 export function toolSentence(calls: readonly ToolCall[], full = false): string {
-  const children = calls.length === 1 ? calls[0]?.children : undefined;
+  const children = calls.length === 1 && !sendsAgent(calls[0]!) ? calls[0]?.children : undefined;
   if (children?.length) {
     // Both the host's lower-case names and the coding bridge's runtime
     // names describe the same actions. Never use script text as a heading.

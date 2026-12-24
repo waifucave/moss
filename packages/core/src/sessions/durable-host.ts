@@ -63,6 +63,7 @@
 // * **Every session's caller names its bot** (`callerOf`): a side thread and a background agent carry their bot,
 //   from their own meta or their parent's.
 import { MOVES_KEPT, type Moved } from "./named-files";
+import { SUBAGENT_ENDED_EVENT } from "./subagent-ended";
 import { EARLIER_SHOWN_BASE, EARLIER_SHOWN_SPAN, onlyOpening } from "./earlier-shown";
 export { EARLIER_SHOWN_BASE, isShownEarlierSeq } from "./earlier-shown";
 import { existsSync, readdirSync, rmSync } from "node:fs";
@@ -883,7 +884,7 @@ class Replay {
           const started = subagentOfEvent(r.event, r.ts);
           const end = started === undefined ? subagentEndOf(r.event) : undefined;
           if (started !== undefined) this.subagentIds.add(started.id);
-          if (started !== undefined || (end !== undefined && this.subagentIds.has(end.id))) {
+          if (started !== undefined || sentAway(r.event) !== undefined || (end !== undefined && this.subagentIds.has(end.id))) {
             this.subagentEvents.push({ event: r.event, ts: r.ts });
             // The newest only: a long session's rows are at most `SUBAGENTS_MAX` anyway.
             if (this.subagentEvents.length > SUBAGENT_EVENTS_KEPT) this.subagentEvents.splice(0, this.subagentEvents.length - SUBAGENT_EVENTS_KEPT);
@@ -973,8 +974,13 @@ export function subagentOfEvent(event: { type: string; [key: string]: unknown },
   return { id: id.slice(0, 128), name, ...(model === undefined ? {} : { model }), state: "running", startedAt: at };
 }
 
+/** Whether a call's end only sent its agent into the background: that agent's own end comes apart (`SUBAGENT_ENDED_EVENT`). */
+const sentAway = (event: { type: string; [key: string]: unknown }): string | undefined => (event.type === "agent_tool_call_update" && event["background"] === true ? callIdOf(event)?.slice(0, 128) : undefined);
+
 /** The end a driver event gives a subagent row: its call ended (or the core closed it). */
 function subagentEndOf(event: { type: string; [key: string]: unknown }): { id: string; state: "done" | "failed" } | undefined {
+  if (event.type === SUBAGENT_ENDED_EVENT && typeof event["id"] === "string") return { id: event["id"].slice(0, 128), state: event["failed"] === true ? "failed" : "done" };
+  if (sentAway(event) !== undefined) return undefined;
   const id = callIdOf(event);
   if (id === undefined) return undefined;
   if (event.type === "agent_tool_call_update" && (event["status"] === "completed" || event["status"] === "failed")) {
@@ -1614,8 +1620,22 @@ export class DurableSessionHost implements SessionHost {
   }
 
   taskEnded(id: string, task: string, failed = false): void {
+    this.#agentEnded(id, task, failed);
     this.tasks.ended(id, task, failed);
     if (this.graph.has(id)) this.graph.taskEnded(id, task);
+  }
+
+  /** The task was an agent in the background: its row ends with it. */
+  #agentEnded(id: string, task: string, failed: boolean): void {
+    const call = this.tasks.list(id).find((t) => t.id === task && t.endedAt === undefined)?.call;
+    const s = this.#sessions.get(id);
+    if (call !== undefined && s !== undefined && this.graph.has(id)) this.#subagentGone(s, call.slice(0, 128), failed);
+  }
+
+  #subagentGone(s: Hosted, id: string, failed: boolean): void {
+    const event = { type: SUBAGENT_ENDED_EVENT, id, ...(failed ? { failed: true } : {}) };
+    this.#tryRecord(s, { type: "driver", event });
+    this.#trackSubagent(s, event, this.#clock.now());
   }
 
   /** The session waits for the person to stop using this app, or no longer. */
@@ -1625,6 +1645,7 @@ export class DurableSessionHost implements SessionHost {
 
   /** The session's agent went away with its tasks (its process ended): none of them will wake it. */
   tasksGone(id: string): void {
+    for (const t of this.tasks.list(id)) if (t.endedAt === undefined) this.#agentEnded(id, t.id, true);
     const on = this.tasks.gone(id);
     if (!this.graph.has(id)) return;
     this.graph.tasksGone(id);
@@ -2170,7 +2191,9 @@ export class DurableSessionHost implements SessionHost {
   recordCore(id: string, event: { type: string; [key: string]: unknown }): SessionRecord {
     const s = this.#sessions.get(id);
     if (!s) throw new ContractError("not_found", `no session ${id}`);
-    return this.#record(s, { type: "driver", event: structuredClone(event) });
+    const kept = this.#record(s, { type: "driver", event: structuredClone(event) });
+    this.#trackSubagent(s, event, this.#clock.now());
+    return kept;
   }
 
   /** Changes what a session's view says about it: its computer, title, model or effort (a bot's main conversation
@@ -3410,7 +3433,15 @@ export class DurableSessionHost implements SessionHost {
     // A child that was idle before the restart (its turn ended, nothing queued) is still idle: not waited for until its next turn.
     const idle = s.view.status === "idle" && s.queue.length === 0 && !s.running && !s.compacting;
     this.graph.started(meta.id, meta.kind, meta.startedBy ?? derivedStarter(meta), meta.bot, { ended: isEnded(s.view.status), quiet: true, idle });
-    for (const r of rows ?? []) this.#trackSubagent(s, r.event, r.ts);
+    const away = new Set<string>();
+    for (const r of rows ?? []) {
+      this.#trackSubagent(s, r.event, r.ts);
+      const sent = sentAway(r.event), end = subagentEndOf(r.event);
+      if (sent !== undefined) away.add(sent);
+      if (end !== undefined) away.delete(end.id);
+    }
+    // An agent in the background went with the engine that ran it.
+    if (this.keptHere(meta.id)) for (const id of away) this.#subagentGone(s, id, true);
   }
 
   /** Titles kept in each session's meta, with who gave them. */

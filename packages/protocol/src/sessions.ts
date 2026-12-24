@@ -18,6 +18,7 @@ import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES, STAGE_IMAGE_MEDIA_TY
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { TabView } from "./browser";
+import { TALK_EVENTS, TALK_METHODS } from "./talks";
 import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
 import { PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
@@ -725,6 +726,7 @@ export const OpenQuestion = z.object({
 export type OpenQuestion = z.infer<typeof OpenQuestion>;
 
 export const SESSIONS_METHODS = {
+  ...TALK_METHODS,
   ...LIBRARY_METHODS,
   botList: defineMethod({
     name: "bot.list", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "bots.read",
@@ -1772,9 +1774,18 @@ export const TurnStepEvent = sessionEvent("turn_step", { text: utf16(80, 1).null
  *  client that starts to follow in the middle). Live only, sent as `turn_step` is; the answer itself (`assistant_message`)
  *  begins with the same words and takes its place. A client that hears none shows the answer when it is complete. */
 export const ReplyBubbleEvent = sessionEvent("reply_bubble", { text: utf16(1_000_000, 1), first: z.boolean() });
+/** On a message the person said aloud in a talk (`talk.open`): a machine wrote it down, so a word may be misheard. `cut`: with it they talked over the answer
+ *  before. `heard` is how much of that answer had sounded and `unheard` what hadn't, as far as the voice can tell; neither: it can't.
+ *  `through`: a voice model talks with the person and hands work over: `asks` is what it wants done, in its own words, and `said` what it said to them just before. */
+export const SpokenWords = z.object({
+  cut: z.object({ heard: utf16(2_000).optional(), unheard: utf16(2_000).optional() }).optional(),
+  through: z.object({ asks: utf16(2_000), said: utf16(2_000).optional() }).optional(),
+});
+export type SpokenWords = z.infer<typeof SpokenWords>;
+
 /** The fields the user's `user_message` gains (§6.4): the device it came from and its send time on the shared
  *  clock. A message stamped before output the model already produced sits after that output, showing its time. */
-export const UserMessageStamp = z.object({ device: DeviceId, sentAt: Timestamp, ...delivered });
+export const UserMessageStamp = z.object({ device: DeviceId, sentAt: Timestamp, spoken: SpokenWords.optional(), ...delivered });
 
 export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState });
 
@@ -1787,6 +1798,7 @@ export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
 const READERS = ["app", "cli", "remote", "web", "layer"] as const;
 
 export const SESSIONS_EVENTS = {
+  ...TALK_EVENTS,
   setupChanged: defineEvent({
     type: "setup_changed", owner: "A", roles: ["app", "cli"], schema: SetupChangedEvent,
     fixture: { type: "setup_changed", ts: 1781270000000, setup: { ready: true, missing: [], providers: ["anthropic"], default: { model: "anthropic/claude-opus-5-5", source: "chosen", effort: "medium" }, dismissed: false } },

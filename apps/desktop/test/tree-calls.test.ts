@@ -479,6 +479,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "session.outputs": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.context": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.nextMessages": { needs: ["sessions.work"], gesture: false },
+  "plugin.shown": { needs: ["sessions.work"], gesture: false },
   "session.pins": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.connectors": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.offers": { needs: ["sessions.read", "conversation.read"], gesture: false },
@@ -499,6 +500,9 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.turnChanges", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput", "session.servers", "session.points", "session.pointLook"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
   ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.changeFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.pin", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
+  "talk.list": { needs: ["sessions.read"], gesture: false },
+  "talk.end": { needs: ["sessions.work"], gesture: true },
+  "talk.allow": { needs: ["user.send"], gesture: true },
   "library.list": { needs: ["sessions.read"], gesture: false },
   "library.own": { needs: ["sessions.read"], gesture: false },
   "library.place": { needs: ["sessions.work"], all: ["files"], gesture: false },
@@ -623,6 +627,9 @@ const WORST: Record<string, Worst> = {
   "ui.settings": "read", // the app's settings as the parts show them
   "session.diff": "read", // a session's changes in its folder: git read only (no optional locks, no fsmonitor, no external diff or textconv), bounded
   "session.outputs": "read", // the names of the files in a session's outputs folder
+  "talk.list": "read", // whether the person speaks with a session aloud, with which, and since when
+  "talk.allow": "harmless change", // the switch for talks: on, one still opens by the person's own press alone, and the app shows it
+  "talk.end": "harmless change", // that talk is over: nothing listens or speaks any more
   "library.list": "read", // names, sizes and times of what the coding sessions made
   "library.own": "read", // the folder the person's own library files lie in
   "library.place": "harmless change", // makes that folder and gives a new file a free name in it; nothing is written
@@ -634,6 +641,7 @@ const WORST: Record<string, Worst> = {
   "session.context": "read", // a session's last measured prompt size against its model's window
   "session.pins": "read", // a session's pinned answers, each with its first line
   "session.nextMessages": "read", // up to three short lines the light model wrote after an answer; nothing is sent or changed
+  "plugin.shown": "read", // which plugins' panels the window shows: the order of those still coming up, nothing started
   "session.connectors": "read", // counts of the plugin MCP servers a session gets and of those waiting for a sign-in
   "session.offers": "read", // the names of an agent's commands, and the person's own messages still waiting in that conversation
   "session.compact": "starts a model turn", // the conversation becomes a summary, as it does by itself when it is full
@@ -850,6 +858,8 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
       return { session: "s_code" };
     case "agent.start":
       return { backend: "moss-code", root: tokens.issue(part, join(homedir(), "projects", "new"), "agent.start") };
+    case "plugin.shown":
+      return { open: ["office"], listed: ["office", "media"], opened: "office" };
     case "session.export":
     case "session.diff":
     case "session.outputs":

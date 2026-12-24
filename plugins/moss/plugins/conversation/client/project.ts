@@ -345,7 +345,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           nested.add(call);
         }
         add<ToolItem>({ id: `c${callId}`, kind: "tool", at, call });
-        turn = { running: true, phase: "working" };
+        // (A step under a call that has ended is of an agent in the background: it goes on whether a turn runs or not.)
+        if (parent?.kind !== "tool" || parent.call.status === "running") turn = { running: true, phase: "working" };
         break;
       }
       case "tool_result": {

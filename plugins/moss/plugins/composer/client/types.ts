@@ -287,6 +287,10 @@ export interface ComposerProps {
   /** The microphone button (a voice plugin's `composer.action` entry, handed here by the entry): it stands before Stop and Send,
    *  whatever is in the box, and with nothing to send it stands alone. */
   mic?: ReactNode;
+  /** The wave (a voice plugin's button, handed here by the entry) beside the microphone: it opens a talk with this session, and ends it. */
+  wave?: ReactNode;
+  /** The talk that is open, or has just ended: its line over the box. */
+  talk?: ComposerTalkNow;
   /** The slash menu of plugin commands; without it a `/` is just text. */
   slash?: ComposerSlash;
   /** Open a menu at first (the gallery's still frame of it). */
@@ -296,6 +300,33 @@ export interface ComposerProps {
   /** The row under the text sits inside the box, send at its end (the theme's `composer.controls.inside`); otherwise
    *  that row is under the box and send beside the text. */
   controlsInside?: boolean;
+}
+
+/** The talk that is open. From the engine: that there is one, with whom and since when. From the voice plugin: the rest. */
+export interface ComposerTalkNow {
+  /** It is with another session than this one: its name, where this window knows it, and the way there. */
+  with?: { name?: string; onGo?: () => void };
+  /** The session it was with until a press moved it here. */
+  movedFrom?: string;
+  since: number;
+  /** The time the strip shows, fixed (the gallery's). */
+  now?: number;
+  phase?: "starting" | "listening" | "thinking" | "speaking" | "over";
+  /** The newest line of either, as far as it is known. */
+  words?: { who: "person" | "voice"; text: string };
+  /** The person's microphone is off; the talk goes on. */
+  muted?: boolean;
+  /** One sentence for the person: why it ended, or what did not go through. */
+  why?: string;
+  /** What the voices cost, once it is known. */
+  costUsd?: number;
+  onEnd?: () => void;
+  onMicrophone?: (on: boolean) => void;
+  /** The voice stops; the talk goes on. */
+  onHush?: () => void;
+  onSettings?: () => void;
+  /** Puts away the line of one that ended. */
+  onAway?: () => void;
 }
 
 export interface ComposerBranches {

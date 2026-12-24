@@ -80,6 +80,8 @@ export interface PanelTabRowProps {
   /** The types the + menu lists (the picker's options), and a choice from it. */
   types?: readonly NewTabType[];
   onPick?: (id: string) => void;
+  /** The + menu has opened: the person sees the list. */
+  onList?: () => void;
   /** The tab in front has buttons of its own for the row's end (the bin of the background tasks): told the place they are drawn in. */
   onTools?: (place: HTMLElement | null) => void;
   /** The first sign at the row's right end: what the tab in front shows live floats in a small window above the other apps. Without `onPress`
@@ -95,7 +97,7 @@ export interface PanelTabRowProps {
   onHide?: () => void;
 }
 
-export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicker, onReorder, types = [], onPick, onTools, float, full = false, onFull, fullBlocked = false, onHide }: PanelTabRowProps) {
+export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicker, onReorder, types = [], onPick, onList, onTools, float, full = false, onFull, fullBlocked = false, onHide }: PanelTabRowProps) {
   const dragging = useRef<string | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<number | undefined>(undefined);
@@ -174,7 +176,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
           outer={{ "data-panel-picker": "" }}
         />
       )}
-      <NewTabButton types={types} onNew={onNew} onPick={(id) => onPick?.(id)} active={picker} />
+      <NewTabButton types={types} onNew={onNew} onPick={(id) => onPick?.(id)} {...(onList === undefined ? {} : { onList })} active={picker} />
       <span className="cl-panel-tabs__end">
         {float?.problem !== undefined && <p className="cl-panel-tabs__problem" role="status">{float.problem}</p>}
         {onTools !== undefined && <span className="cl-panel-tabs__tools" data-panel-tools="" ref={onTools} />}
@@ -214,7 +216,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
 }
 
 /** + and its menu of tab types. The menu is drawn into the window (it would be cut off inside the row, which scrolls sideways). */
-function NewTabButton({ types, onNew, onPick, active }: { types: readonly NewTabType[]; onNew: () => void; onPick: (id: string) => void; active: boolean }) {
+function NewTabButton({ types, onNew, onPick, onList, active }: { types: readonly NewTabType[]; onNew: () => void; onPick: (id: string) => void; onList?: () => void; active: boolean }) {
   const button = useRef<HTMLButtonElement>(null);
   const menuEl = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ host: HTMLElement; right: number; top: number; by: "pointer" | "keys" } | null>(null);
@@ -233,7 +235,7 @@ function NewTabButton({ types, onNew, onPick, active }: { types: readonly NewTab
     const h = host.getBoundingClientRect();
     setMenu({ host, right: h.right - r.right, top: r.bottom - h.top + 4, by });
   };
-  const open = (by: "pointer" | "keys") => { stop(); if (types.length > 0) place(by); };
+  const open = (by: "pointer" | "keys") => { stop(); if (types.length > 0) { place(by); onList?.(); } };
   const close = (focusBack = false) => {
     stop();
     setMenu(null);

@@ -92,9 +92,9 @@ describe("every control in Settings, against MOSS's own tools", () => {
       return readdirSync(join(folder, name, "client")).filter((f) => /^(settings|section)\.tsx$/.test(f)).flatMap((f) =>
         [...readFileSync(join(folder, name, "client", f), "utf8").matchAll(/host\.call<.*?>\("(\w+)"/g)].map((m) => `${name}: ${m[1]}`));
     });
-    // The voice page asks who can listen and speak now; what the person picks there are its fields `listener`, `language` and `speaker`. The one about a
+    // The voice page asks who can listen and speak now; what the person picks there are its fields `listener`, `language`, `speaker` and `conversation`. The one about a
     // key goes with his entering it on the keys' page: the pick it ends in is `listener`, and the key itself is asked for with the Secrets tool.
-    const asks = ["voice: languageChoices", "voice: listeners", "voice: pickWithKey", "voice: speakers"];
+    const asks = ["voice: languageChoices", "voice: listeners", "voice: pickWithKey", "voice: speakers", "voice: talkers"];
     expect(calls.filter((c) => asks.includes(c)).sort()).toEqual(asks);
     expect(calls.filter((c) => !asks.includes(c)).sort()).toEqual(["character: importModel", "character: removeModel"]);
     expect(BY_HAND.avatarModel.where).toContain("Avatar");
