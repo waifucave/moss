@@ -75,7 +75,7 @@ env:
 
 jobs:
   bench:
-    name: face bench (${{ matrix.os }}, offscreen ${{ matrix.offscreen }})
+    name: face bench (${{ matrix.os }}, ${{ matrix.from }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -83,11 +83,21 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         offscreen: ["1"]
+        from: ["design", "tip"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
+      - name: The tip's app with this probe
+        if: ${{ matrix.from == 'tip' }}
+        shell: bash
+        run: |
+          git fetch -q --depth=1 origin 1c8fc203dda4b3d185bd2e12f952fc6af47589f2
+          cp apps/moss/src/main/test-runs.ts "$RUNNER_TEMP/test-runs.ts"
+          rm -rf apps/moss plugins packages
+          git checkout FETCH_HEAD -- apps/moss plugins packages bun.lock package.json
+          cp "$RUNNER_TEMP/test-runs.ts" apps/moss/src/main/test-runs.ts
       - name: Install dependencies
         shell: bash
         run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile

@@ -1647,16 +1647,23 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
     const facts = await win.webContents.executeJavaScript(`JSON.stringify({ start: document.querySelector(".messages").hasAttribute("data-at-start"), end: document.querySelector(".messages").hasAttribute("data-at-end"), high: [document.querySelector(".messages").scrollHeight, document.querySelector(".messages").clientHeight], edges: [...document.querySelectorAll(".soft-edge")].map((e) => getComputedStyle(e).display), blurred: [...document.querySelectorAll("*")].filter((e) => getComputedStyle(e).backdropFilter !== "none").map((e) => String(e.className.baseVal ?? e.className)), will: [...document.querySelectorAll("*")].filter((e) => getComputedStyle(e).willChange !== "auto").map((e) => String(e.className.baseVal ?? e.className) + ":" + getComputedStyle(e).willChange), animations: document.getAnimations().map((a) => (a.animationName ?? "?") + " " + a.playState + " " + (a.effect?.target?.className ?? "")) })`);
     appendFileSync(out, `[probe] ${process.platform} ${facts}\n`);
     const off = (q: string): string => `${q} { visibility: hidden !important }`;
-    const ways: [string, string][] = [["as built", ""], ["both faces away", off("canvas")], ["header face away", off(".conversation__head canvas")], ["step away", off(".step, .step *, [data-shines]")], ["step still", "* { --shine: 0% !important } .step, [data-shines] { mask-image: none !important; -webkit-mask-image: none !important; background-image: none !important }"], ["no masks", "*, *::before, *::after { mask-image: none !important; -webkit-mask-image: none !important }"],
-      ["no animations", "*, *::before, *::after { animation: none !important; transition: none !important }"], ["no round clip", "*:not(canvas) { border-radius: 0 !important }"], ["messages away", ".messages { display: none !important }"], ["list away", ".list { display: none !important }"], ["all but header away", ".messages, .list, .composer, .side { display: none !important }"], ["no layers", "canvas { will-change: auto !important }"], ["as built again", ""]];
+    const off = (q: string): string => `${q} { visibility: hidden !important }`, STEP = ".step, .step *, [data-shines]";
+    const ways: [string, string][] = [["as built", ""], ["step away", off(STEP)], ["step and faces away", off(`canvas, ${STEP}`)], ["page away", "body { display: none !important }"], ["faces rest", "/*rest*/"], ["faces rest, step away", "/*rest*/" + off(STEP)], ["no blur, step away", off(STEP) + "*, *::before, *::after { backdrop-filter: none !important }"], ["no shadows, step away", off(STEP) + "*, *::before, *::after { box-shadow: none !important }"], ["header alone", ".messages, .list, .composer, .side { display: none !important }"], ["header alone, face away", ".messages, .list, .composer, .side, canvas { display: none !important }"], ["as built again", ""]];
     for (const [name, css] of ways) {
       const key = await win.webContents.insertCSS(css === "" ? "/* */" : css);
+      const rest = css.startsWith("/*rest*/");
+      const mark = (on: boolean) => win.webContents.executeJavaScript(`document.documentElement.toggleAttribute("data-moss-paused", ${on}); document.dispatchEvent(new Event("moss:visibilitychange"));`);
+      if (rest) await mark(true);
       await sleep(700);
       await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
+      let painted = 0, area = 0; const paints = (_e: unknown, dirty: { width: number; height: number }) => { painted++; area += dirty.width * dirty.height; };
+      win.webContents.on("paint", paints);
       const from = snapshotCpu();
       await sleep(5_000);
       const spent = diffCpu(from, snapshotCpu()), read = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as { framesPerSec?: number };
-      appendFileSync(out, `[probe] ${name.padEnd(26)} ${String(read.framesPerSec).padStart(5)} fps  graphics ${((spent.byType.GPU ?? 0) / 5 * 100).toFixed(1)} %  page ${((spent.byType.Tab ?? 0) / 5 * 100).toFixed(1)} %\n`);
+      appendFileSync(out, `[probe] ${name.padEnd(26)} ${String(read.framesPerSec).padStart(5)} fps  graphics ${((spent.byType.GPU ?? 0) / 5 * 100).toFixed(1)} %  page ${((spent.byType.Tab ?? 0) / 5 * 100).toFixed(1)} %  paints ${(painted / 5).toFixed(1)}/s of ${Math.round(area / Math.max(1, painted) / 1000)}k px\n`);
+      win.webContents.removeListener("paint", paints);
+      if (rest) await mark(false);
       await win.webContents.removeInsertedCSS(key);
     }
   }
