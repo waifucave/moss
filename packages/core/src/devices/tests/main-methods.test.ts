@@ -28,6 +28,8 @@ let stops: (() => unknown)[] = [];
 afterEach(async () => {
   for (const s of stops.reverse()) await s();
   stops = [];
+  made.clear();
+  carried.length = 0;
 });
 
 const terminal: Caller = { kind: "user", client: "cli" };
@@ -46,7 +48,10 @@ async function waitFor(cond: () => boolean, ms = 8_000): Promise<void> {
 // their reasons, at a tenth of the time.
 const STEP_TIMINGS = { nudgeWaitMs: 200, takeoverDelayMs: 300, retryMs: 200, readEveryMs: 1_000, reachTimeoutMs: 1_000 };
 
-async function daemon(net: MemoryNetwork, hs: { url: string }, name: string, o: { personAt?: () => boolean; old?: boolean; kept?: { home: string; store: MemorySecretStore } } = {}) {
+/** The daemons that take a call by the one door, and what went that way. */
+const made = new Map<string, (method: string, params: unknown, from: string) => Promise<unknown>>(), carried: unknown[] = [];
+
+async function daemon(net: MemoryNetwork, hs: { url: string }, name: string, o: { personAt?: () => boolean; old?: boolean; /** Its MOSS takes the choice by the one door. */ door?: boolean; kept?: { home: string; store: MemorySecretStore } } = {}) {
   const store = o.kept?.store ?? new MemorySecretStore();
   const home = o.kept?.home ?? mkdtempSync(join(tmpdir(), "moss-h-main-"));
   /** The plain lines the devices' methods write. */
@@ -67,12 +72,15 @@ async function daemon(net: MemoryNetwork, hs: { url: string }, name: string, o: 
     registry: links.registry, pairing: links.pairing, transport: links.transport, clock: links.clock, openCard, revoke: links.revokeOptions(), main: links.main!,
     ...(links.oneGroup ? { oneGroup: links.oneGroup } : {}), whereIs: links.whereIs,
     ...(o.personAt ? { personAt: o.personAt, terminalChanges } : {}),
+    // The one door between two of them: the other one's own handler, as this environment's call.
+    carry: (computer, method, params) => { const to = made.get(computer); return to === undefined ? undefined : (carried.push([computer, method, params["step"]]), to(method, params, links.key.id)); },
     log: (l: string) => void logs.push(l),
   });
   stops.push(mountMainChoiceRequests({ transport: links.transport, registry: links.registry, main: links.main!, openCard }));
   const events: { type: string; lease?: { holder: string | null } }[] = [];
   stops.push(devicesEvents({ registry: links.registry, transport: links.transport, pairing: links.pairing, clock: links.clock, main: links.main! }, (e) => events.push(e)));
   const call = (method: string, params: unknown, caller: Caller) => methods[method]!(params, { caller });
+  if (o.door === true) made.set(name, (method, params, from) => methods[method]!(params, { caller: app, from: { device: from } }));
   return { links, broker, asked, call, events, terminalChanges, logs, kept: { home, store } };
 }
 
@@ -137,16 +145,18 @@ describe("the main environment's methods", () => {
     expect(a.broker.cards()).toEqual([]);
   }, 45_000);
 
-  test("main.set here from the terminal, from the app by its card, and of another environment by one card where the person pressed", async () => {
+  for (const door of [true, false]) test(`main.set here from the terminal, from the app by its card, and of another environment by one card where the person pressed${door ? "" : "; its MOSS older"}`, async () => {
     const hs = startFakeHandshake();
     stops.push(() => hs.stop());
     const net = new MemoryNetwork();
     const a = await daemon(net, hs, "Studio");
-    const b = await daemon(net, hs, "Laptop");
+    const b = await daemon(net, hs, "Laptop", { door });
     await pair(a.links, b.links);
     await b.links.transport.connect(a.links.key.id);
 
     expect(await a.call("main.set", { device: a.links.key.id }, terminal)).toEqual({ applied: true });
+    // A step is said by another of the person's environments only.
+    await expect(a.call("main.set", { device: a.links.key.id, step: "confirmed" }, app)).rejects.toThrow("without a step");
     await waitFor(() => a.links.main!.lease.canAct());
     expect(((await a.call("main.get", {}, app)) as { lease: { holder: string; main: string } }).lease).toMatchObject({ holder: a.links.key.id, main: a.links.key.id });
     await waitFor(() => a.events.some((e) => e.type === "lease_changed" && e.lease?.holder === a.links.key.id));
@@ -162,6 +172,7 @@ describe("the main environment's methods", () => {
     await approve(a, r.card!, "To");
     await waitFor(() => b.links.main!.lease.canAct() && !a.links.main!.lease.canAct());
     await waitFor(() => a.links.main!.choice.current() === b.links.key.id);
+    expect(carried).toEqual(door ? [["Laptop", "main.set", "check"], ["Laptop", "main.set", "confirmed"]] : []);
 
     // Hand over and quit, from the laptop: the studio takes the bots at once.
     expect(await b.call("main.handOver", {}, app)).toEqual({ to: a.links.key.id });

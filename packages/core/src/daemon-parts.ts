@@ -124,7 +124,6 @@ import { sessionSearch, type OldSession } from "./sessions/search-rpc";
 import type { GhRunner } from "./sessions/work/github";
 import { SeenChanges } from "./sessions/work/seen";
 import { type SessionWorkDeps, wireSessionWork } from "./sessions/work/rpc";
-import { OlderPlace } from "./agents/older-place";
 import { AnyPlace, StartPlaces, worktreesBegun } from "./agents/places";
 import { SentFiles } from "./agents/sent-files";
 import { HandOver, type StartThere } from "./agents/hand-over";
@@ -663,6 +662,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       });
       const n = startComputerNode({
         ...nodeLinks,
+        carry: (...of) => there?.carry(...of),
         fence,
         personReads,
         ...own,
@@ -715,7 +715,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       }
       if (main) closers.push(followMain(n, main, links));
       // Lane J's computers methods for the app (`computer.*`, `hold.list`), over the node's registry.
-      Object.assign(input.handlers, laneMethodHandlers(computerMethods({ registry: n.registry, ...(winPeer === undefined ? {} : { peerFolders: winPeer.roots }) })));
+      Object.assign(input.handlers, laneMethodHandlers(computerMethods({ registry: n.registry, fromThere: (raw, from) => n.peers.levelAsked(raw, from), ...(winPeer === undefined ? {} : { peerFolders: winPeer.roots }) })));
       if (input.coreEvent) { const send = input.coreEvent; closers.push(computersEvents(n.registry, (e) => void send(e as CoreEventInput))); }
       broker = new MossApprovalBroker({
         clock: input.clock,
@@ -1464,13 +1464,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // (`session.cards`: one whose MOSS knows no such change of a list yet.)
         tell: (computer, what) => p.ask(computer, "list.changed", { type: "cards_changed", ...what }).catch((err: unknown) => { if (err instanceof ContractError && err.code === "computer_offline") throw err; return p.ask(computer, "session.cards", what); }),
         phones: () => links.registry.list().filter((d) => d.kind === "phone" && mayAnswerCards(d)).map((d) => d.id), ...(input.phonesAnswer === undefined ? {} : { phonesAnswer: input.phonesAnswer }),
-        call: (computer, method, params) => there!.act(computer, { method, params }, "card").catch(async (err: unknown) => {
-          if (!(err instanceof OlderPlace)) throw err;
+        call: (computer, method, params) => there!.carry(computer, method, params, async () => {
           const device = deviceOfComputer(links.registry, computer);
           if (device === undefined) throw new ContractError("computer_offline", `${computer} isn't one of your environments now.`);
           const peer = await links.transport.connect(device);
           return (await peer.request<{ result?: unknown } | undefined>("peer.call", { method, params, as: { kind: "user", client: "app" }, role: "remote" }, { timeoutMs: 10_000 }))?.result;
-        }),
+        }, "card"),
       });
       const offPaired = links.registry.watch((c) => {
         everywhere?.refresh();

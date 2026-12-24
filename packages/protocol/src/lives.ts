@@ -21,7 +21,7 @@ export const OTHER_WAYS = {
   start: "What a start needs from an environment and the start itself, step by step, link.agent.place: only to a MOSS that is older.",
   move: "A session's move and what is made beside it, between two engines. Step 3.",
   cards: "Cards of the other environments, session.cards and peer.call: only to a MOSS that is older.",
-  settings: "The settings list, settings.* over the link, and an environment's level. Step 7.",
+  settings: "A setting, a level, a name and the choice of the main one, each by a link request of its own: only to a MOSS that is older.",
   tree: "Files and terminals by their place in the tree, home/<Environment>/…: a stream of its own.",
   live: "A browser's page or a screen, live: a stream of its own; the press that starts it follows in step 7.",
   main: "The bots' own relay to the main environment. Step 8.",
@@ -124,13 +124,23 @@ const LINES: Lines = [
   [{ of: "card", by: "copy" }, "card.pending"],
   [{ of: "here" }, "card.frame"],
   // ---- an environment ----
-  [{ of: "environment", key: "computer", by: "settings" }, "settings.list settings.choices settings.icon settings.set"],
-  [{ of: "environment", by: "settings" }, "computer.list computer.get computer.setLevel computer.rename hold.list tool.permissions"],
+  [{ of: "environment", key: "computer", older: "settings" }, "settings.choices settings.set"],
+  [{ of: "environment", key: "computer", older: "settings", elseHere: true }, "settings.icon"],
+  // (Each environment's list is a record on all of them, so it is read while that one is off.)
+  [{ of: "environment", key: "computer", by: "copy" }, "settings.list"],
+  [{ of: "environment", by: "copy" }, "computer.list computer.get"],
+  // (A raise there takes the person's answer, signed here for that environment's own card.)
+  [{ of: "environment", key: "name", first: "press", older: "settings" }, "computer.setLevel"],
+  [{ of: "environment", key: "id", older: "settings" }, "device.rename"],
+  // (Asked there first whether it can be, confirmed here, then said there.)
+  [{ of: "environment", key: "device", first: "press", older: "settings" }, "main.set"],
+  // What this environment's own sessions hold there, its own names for the others, and its own plugins' tools.
+  [{ of: "here" }, "hold.list computer.rename tool.permissions"],
   [{ of: "environment", by: "nothing" }, "usage.rows usage.summary usage.plans plugin.logs computer.acting"],
   [{ of: "environment", by: "tree" }, "tree.stat tree.read tree.write tree.list tree.remove tree.move tree.writeAt tree.create tree.walk tree.setattr tree.glob tree.grep tree.mkdir tree.readlink tree.symlink tree.watch tree.unwatch terminal.open terminal.write terminal.resize terminal.close"],
   [{ of: "environment", by: "live" }, "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.take browser.giveBack browser.screenshot browser.cdp browser.point browser.watchable browser.stream screen.displays screen.watch screen.stop screen.remote.displays screen.remote.watch screen.remote.stop"],
   // ---- the same on every environment, by a copy of it ----
-  [{ of: "environment", by: "told" }, "plugin.list plugin.get plugin.setEnabled plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.settings.set plugin.install plugin.remove plugin.update plugin.pin plugin.auth.list plugin.auth.signIn plugin.auth.signOut plugin.connector.list signins.renewHere tool.setPermission tool.setAvailability tool.takeBackRule models.setDefault coding.list coding.get coding.set secret.saved secret.save secret.remove reads.list reads.deny reads.remove device.list device.environments device.rename device.revoke main.get main.set main.handOver notify.mutes notify.setMuted"],
+  [{ of: "environment", by: "told" }, "plugin.list plugin.get plugin.setEnabled plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.settings.set plugin.install plugin.remove plugin.update plugin.pin plugin.auth.list plugin.auth.signIn plugin.auth.signOut plugin.connector.list signins.renewHere tool.setPermission tool.setAvailability tool.takeBackRule models.setDefault coding.list coding.get coding.set secret.saved secret.save secret.remove reads.list reads.deny reads.remove device.list device.environments device.revoke main.get main.handOver notify.mutes notify.setMuted"],
   // ---- this device's own: its windows, its programs, its links ----
   [{ of: "here" }, "protocol.hello protocol.prove events.subscribe events.unsubscribe secret.pending secret.submit ui.keyTaken settings.openFile others.look others.take computer.peerFolders computer.peerFolders.clear computers.mountStatus"],
   [{ of: "here" }, "plugin.restart plugin.grant.add plugin.grant.remove plugin.grant.list plugin.review plugin.renameFolder plugin.confirmAdult plugin.dev.list plugin.dev.add plugin.dev.remove plugin.dev.renew plugin.index.list plugin.index.add plugin.index.remove plugin.index.search plugin.iconSource plugin.ui plugin.shown plugin.layer.api plugin.layer.call plugin.layer.watch plugin.layer.unwatch point.list point.active.list point.active.set command.list command.run"],

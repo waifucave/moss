@@ -4309,7 +4309,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return state === undefined ? undefined : { name: state.browser.name, extension: extensionName(state.browser), on: state.on, connected: state.connected, review: state.review };
     },
     setOwnBrowser: async (on) => { await (on ? ownBrowser.connect() : ownBrowser.disconnect()); },
-    home: mossHome,
+    home: mossHome, carry: (...of) => daemonParts?.there?.carry(...of),
     node: () => daemonParts?.node,
     dispatch: (method, params) => {
       const server = mossServer;
@@ -4729,7 +4729,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     acting: () => computerUse?.anyActing() ?? false,
   }), laneMethodHandlers(agentCalls));
   const mossTokens = new MossTokens({ ...(pairSide ? { appToken: pairSide.appToken } : {}), verifyCli: (t) => authority.verify("harness", t) });
-  const oneDoor = new OneDoor({ done: startedThere({ startOptions, there: () => daemonParts?.there }), along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }) }, there: () => daemonParts?.there, routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
+  const oneDoor = new OneDoor({ done: startedThere({ startOptions, there: () => daemonParts?.there }), along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }) }, there: () => daemonParts?.there, environment: (word) => ownDevices?.get(word)?.computer, routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
     routines: { read: () => readJsonFile(join(mossHome, "devices", "routines-there.json")), write: (lists) => writeJsonFile(join(mossHome, "devices", "routines-there.json"), lists) }, log: (line) => console.error(line), phoneMay: (device) => mayStartSessions(ownDevices?.get(device)) });
   mossServer = createMossServer({
     handlers: mossLaneHandlers, door: (method, params, caller, here) => oneDoor.through(method, params, caller, here),
@@ -6964,7 +6964,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     console.error(`[parts] the links part waited ${Math.round(performance.now() - stagingWaitFrom)} ms for the bundled trees' staging`);
     if (partsStopping) return;
     const started = await startDaemonLinks({
-      home: dirs.home, store: contractSecrets, clock: partsClock, handlers: mossLaneHandlers,
+      home: dirs.home, store: contractSecrets, clock: partsClock, handlers: mossLaneHandlers, carry: (...of) => daemonParts?.there?.carry(...of),
       memoryMailbox,
       // One of the person's apps or phones connected now (lane XC): a terminal's pairing or removal then needs its card.
       personAt: () => mossServer?.connections().some((c) => c.caller.kind === "user" && c.caller.client !== "cli") === true,

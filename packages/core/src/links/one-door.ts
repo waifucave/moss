@@ -32,6 +32,8 @@ export interface OneDoorOptions {
   phoneMay?: PhoneMay;
   /** Whether a bot's routine runs here (routines/engine.ts). */
   routineHere?(id: string): boolean;
+  /** The environment a word names: its name, or its device's id. */
+  environment?(word: string): string | undefined;
   /** The other environment a project's main agent is on (projects/service.ts). */
   projectAt?(id: string): string | undefined;
   /** What this environment says with a call that goes to another. */
@@ -113,7 +115,7 @@ export class OneDoor {
     if (caller.kind !== "user" || lives === undefined || lives.first !== undefined || there === undefined) return here();
     if (lives.all === true) return this.#all(there, method, params, caller, here);
     const id = (params as Record<string, unknown> | undefined)?.[lives.key];
-    const keeper = typeof id !== "string" ? undefined : lives.of === "environment" ? there.others().find((c) => c.toLowerCase() === id.toLowerCase())
+    const keeper = typeof id !== "string" ? undefined : lives.of === "environment" ? there.others().find((c) => c.toLowerCase() === (this.o.environment?.(id) ?? id).toLowerCase())
       : lives.of === "routine" ? await this.#routineAt(there, id) : lives.of === "project" ? await this.#projectAt(there, id) : await this.#sessionAt(there, id);
     if (keeper === undefined) return here();
     let shown: unknown;

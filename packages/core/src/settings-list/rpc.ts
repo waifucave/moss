@@ -13,7 +13,8 @@ import { settingsCallerOf, type SettingsCaller } from "./who";
 function callerOf(ctx: MethodContext): SettingsCaller {
   const c = settingsCallerOf(ctx.caller);
   if (c === null) throw new MethodError(MOSS_ERR.NOT_THE_USER, "only you, from the app, your terminal or your phone, read or change settings");
-  return c;
+  // One the person made at another of their environments, which carried it here, is judged as that environment's.
+  return ctx.from === undefined ? c : { kind: "peer", device: ctx.from.device };
 }
 
 export function settingsListMethods(list: () => SettingsList | undefined, file?: { path: string; open?(path: string, reveal: boolean): Promise<void> }, keyTaken?: (taken: boolean) => void): Record<string, MethodHandler> {

@@ -137,6 +137,11 @@ export class KeptThere {
       .catch((err: unknown) => { throw lost(err) ? awayError(computer, { out: this.o.out, ...(thing === "environment" ? { about: thing } : { there: `this ${thing} is there` }) }) : err; });
   }
 
+  /** What the engine itself asks there as the person, by the same way; `older`: how one whose MOSS knows no such call is asked. */
+  carry(computer: string, method: string, params: Record<string, unknown>, older: () => Promise<unknown>, thing = "environment"): Promise<unknown> {
+    return this.act(computer, { method, params }, thing).catch((err: unknown) => { if (err instanceof OlderPlace) return older(); throw err; });
+  }
+
   /** The person's message to a session `computer` runs. */
   send(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> { return this.o.send(computer, id, input, message); }
 

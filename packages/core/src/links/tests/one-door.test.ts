@@ -98,8 +98,10 @@ describe("the one door", () => {
     const { press, went } = setup(() => ({ ok: true }), true, { others: ["Laptop"] });
     for (const [method, lives] of LIVES) {
       if (carried(method)?.key === undefined || lives.of !== "environment") continue;
-      expect(await press(method, { [lives.key!]: "laptop", id: "r1" })).toEqual({ ok: true });
-      expect(went.pop()).toEqual(["Laptop", { method, params: { [lives.key!]: "laptop", id: "r1" }, ...(lives.once === true ? { once: expect.stringMatching(/^[0-9a-f]{24}$/) } : {}) }]);
+      // (Its handler here comes first, and goes there by itself.)
+      if (lives.first !== undefined) { expect([method, await press(method, { [lives.key!]: "laptop" }), went]).toEqual([method, "here", []]); continue; }
+      expect(await press(method, { id: "r1", [lives.key!]: "laptop" })).toEqual({ ok: true });
+      expect(went.pop()).toEqual(["Laptop", { method, params: { id: "r1", [lives.key!]: "laptop" }, ...(lives.once === true ? { once: expect.stringMatching(/^[0-9a-f]{24}$/) } : {}) }]);
       for (const name of ["Studio", "Nobody"]) expect(await press(method, { [lives.key!]: name })).toBe("here");
     }
     expect(went).toEqual([]);

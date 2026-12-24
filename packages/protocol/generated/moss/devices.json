@@ -1770,6 +1770,13 @@
           "device": {
             "type": "string",
             "pattern": "^[a-z0-9]{16,64}$"
+          },
+          "step": {
+            "type": "string",
+            "enum": [
+              "check",
+              "confirmed"
+            ]
           }
         },
         "required": [

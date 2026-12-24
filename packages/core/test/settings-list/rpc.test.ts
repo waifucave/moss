@@ -31,6 +31,14 @@ describe("settings.list, settings.choices, settings.icon and settings.set", () =
     }
   });
 
+  test("a change made at another of the person's environments is judged as that one's, whichever place there it came from", async () => {
+    const by: unknown[] = [];
+    const h = settingsListMethods(() => ({ ...fake, set: async (c: unknown) => { by.push(c); return { applied: true, entry: {} }; } }) as unknown as SettingsList)["settings.set"]!;
+    for (const caller of [{ kind: "user", client: "app" }, { kind: "user", client: "ios", device: "e".repeat(32) }] as Caller[]) await h(params["settings.set"], { caller, from: { device: DEV } });
+    await expect(h(params["settings.set"], { caller: { kind: "core" }, from: { device: DEV } })).rejects.toMatchObject({ code: MOSS_ERR.NOT_THE_USER });
+    expect(by).toEqual([{ kind: "peer", device: DEV }, { kind: "peer", device: DEV }]);
+  });
+
   test("the settings file opens in the person's editor; with nothing set yet, it says so", async () => {
     const opened: string[] = [];
     const press = (path: string) => settingsListMethods(() => fake, { path, open: async (p) => void opened.push(p) })["settings.openFile"]!({}, { caller: { kind: "user", client: "app" } });
