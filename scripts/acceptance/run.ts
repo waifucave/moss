@@ -178,6 +178,7 @@ import { OUTSIDE_SERVERS_STEP, outsideServersStep } from "./outside-servers-step
 import { OUTSIDE_SPAWNS_STEP, outsideSpawnsStep } from "./outside-spawns-step";
 import { CODE_VOICE_STEP, codeVoiceStep } from "./code-voice-step";
 import { SESSION_FILES_STEP, sessionFilesStep } from "./session-files-step";
+import { CHAT_STEP, chatStep } from "./chat-step";
 import { CODE_SETTINGS_STEP, codeSettingsStep } from "./code-settings-step";
 import { CARD_ANSWERS_STEP, cardAnswersStep } from "./card-answers-step";
 import { SESSION_LEVEL_STEP, sessionLevelStep, UNIT_QUESTION_FILE } from "./session-level-step";
@@ -7262,6 +7263,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CARD_ANSWERS_STEP, () => cardAnswersStep(ctx)],
     // MOSS Code's Settings window: Escape, a press beside it, a text not kept yet, its search, a narrow window.
     [CODE_SETTINGS_STEP, () => codeSettingsStep(ctx)],
+    // A chat: its own folder, a message written anew, one delete for both versions.
+    [CHAT_STEP, () => chatStep(ctx)],
   ] as const;
 }
 
