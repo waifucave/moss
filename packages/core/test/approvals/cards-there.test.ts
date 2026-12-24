@@ -2,7 +2,7 @@
 // the answer its own app signed. Both sides are the real ones: the brokers, the card methods, the door between environments and the keys' check.
 import { describe, expect, test } from "bun:test";
 import { cardAnswerSigningInput, programAnswerKeyStatement, programCardAnswerSigningInput, type Caller, type Card, type MossRole, type SessionView } from "@waifucave/moss-protocol";
-import { approvalCoreEvents } from "../../src/approvals/core-events";
+import { approvalCoreEvents, cardReachEvents } from "../../src/approvals/core-events";
 import { cardMethods } from "../../src/approvals/card-methods";
 import { CardsEverywhere } from "../../src/approvals/cards-there";
 import { MossApprovalBroker } from "../../src/approvals/broker";
@@ -63,7 +63,7 @@ async function two(o: { listed?: boolean } = {}) {
   const over = async <T>(run: () => T | Promise<T>): Promise<T> => { if (!link.up) throw new ContractError("offline", "the link is down"); return run(); };
   there.join({ host: laptop.host as never, device: "laptop", up: () => (link.up ? ["Studio"] : []), paired: () => true, tell: () => over(() => shown.heard("Laptop")), call: () => Promise.reject(new Error("Studio keeps nothing")) });
   shown.join({
-    host: here.host as never, device: studio.id, up: () => [], paired: () => link.paired, tell: async () => ({}),
+    host: here.host as never, device: studio.id, up: () => (link.up ? ["Laptop"] : []), paired: () => link.paired, tell: async () => ({}),
     // The door between environments itself, with Laptop's own check of what may be called and by whom.
     call: (_c, method, params) => over(async () => {
       link.calls.push(method);
@@ -73,6 +73,7 @@ async function two(o: { listed?: boolean } = {}) {
   });
   const app = conn("app", { kind: "user", client: "app" }), itsPhone = conn("remote", { kind: "user", client: "ios", device: phone.id });
   approvalCoreEvents(shown, (event, opts) => sendCoreEvent({ connections: () => [app, itsPhone][Symbol.iterator](), now: () => 1 }, event, opts), () => 1);
+  cardReachEvents(shown, (event, opts) => sendCoreEvent({ connections: () => [app, itsPhone][Symbol.iterator](), now: () => 1 }, event, opts), () => 1);
   const methods = cardMethods(() => shown);
   const call = (c: MossConn, method: string, params: unknown) => methods[method]!(c, params) as Promise<never>;
   const signed = async (card: Card, option: string, who: FakeDevice = code, device = studio.id) => {
@@ -129,9 +130,21 @@ describe("a coding session's card on the person's other environment", () => {
   test("with its environment away it stays, an answer says so, and what happened meanwhile shows when the link is back", async () => {
     const w = await two();
     const { card, decided } = await w.raise(ask());
+    // On the card itself, before anyone presses: for the apps with the card, for the parts that place it with its ids alone.
+    const said = async () => [((await w.call(w.app, "card.list", {})) as { cards: Card[] }).cards[0]!.away, w.app.got.at(-1)!.card?.away];
+    expect(await said()).toEqual([undefined, undefined]);
     w.link.up = false;
+    w.shown.down("Laptop");
+    expect(await said()).toEqual(["Laptop", "Laptop"]);
+    expect([w.app.got.map((e) => e.type), w.itsPhone.got]).toEqual([["card_requested", "card_requested"], []]);
     expect(await w.call(w.app, "card.answer", await w.signed(card, w.yes(card)))).toEqual({ accepted: false, reason: "Laptop can't be reached now, and this is answered there. Try again when it is back." } as never);
     expect(await w.list()).toEqual([card.id]);
+    // Back before anything happened there: it can be answered again, and says nothing any more.
+    w.link.up = true;
+    w.shown.up("Laptop");
+    expect(await said()).toEqual([undefined, undefined]);
+    w.link.up = false;
+    w.shown.down("Laptop");
     w.laptop.broker.withdrawSession(S);
     expect(await decided).toMatchObject({ allowed: false });
     w.link.up = true;

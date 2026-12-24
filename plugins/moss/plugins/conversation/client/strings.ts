@@ -125,6 +125,8 @@ export const S = {
   approvalMoreOptions: "More options",
   /** A card folded to its title and buttons (the room is short): opens it, so what it asks can be read before pressing a button. */
   approvalOpen: "Show what it asks",
+  /** The card is of a session on another environment, which can't be reached now. */
+  approvalAway: (environment: string) => `${environment} can't be reached now. You can answer once it is back.`,
   approvalApproved: "Approved",
   approvalDenied: "Denied",
   approvalExpired: "Denied: no answer in time",

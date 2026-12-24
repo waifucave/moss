@@ -233,6 +233,9 @@ export const AGENT_EDIT: ConversationItem[] = [
   }),
 ];
 
+/** The same on another environment, which can't be reached now: the card says so before anyone presses. */
+export const AWAY_EDIT: ConversationItem[] = [{ ...(AGENT_EDIT[0] as Extract<ConversationItem, { kind: "approval" }>), id: "a-away", computer: "Laptop", away: "Laptop" }];
+
 export const APP_CARD = "card-app";
 export const TERMINAL_CARD = "card-terminal";
 export const MOUSE_CARD = "card-mouse";

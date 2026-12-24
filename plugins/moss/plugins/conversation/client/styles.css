@@ -2022,6 +2022,13 @@ button.cl-conv-diff:hover {
   min-width: 0;
 }
 
+/* Its environment can't be reached: said in the card, over the answers. */
+.cl-conv-approval__away {
+  margin: 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
 .cl-conv-approval__buttons {
   display: flex;
   flex-wrap: wrap;

@@ -4,7 +4,7 @@
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import { cardMetaOf } from "../contracts/approval-broker";
 import type { Unsubscribe } from "../contracts/common";
-import { topPluginIdOf } from "@waifucave/moss-protocol";
+import { topPluginIdOf, type Card } from "@waifucave/moss-protocol";
 import type { CoreEventInput, CoreEventOptions } from "../ipc/core-events";
 
 /** Who hears a card (the owner's ruling for plain `approvals`, 2026-11-17): a plugin holding `approvals.all` (what the island,
@@ -14,6 +14,15 @@ import type { CoreEventInput, CoreEventOptions } from "../ipc/core-events";
  *  `approvals.all` alone. No plugin's id decides it: `capabilities` is what the plugin was granted and may use now. */
 export const cardAudience = (card: { ownedBy?: readonly string[] }) => (pluginId: string, capabilities: readonly string[]): boolean =>
   capabilities.includes("approvals") && (capabilities.includes("approvals.all") || (card.ownedBy ?? []).includes(topPluginIdOf(pluginId)));
+
+/** Tells again of a card another environment raised, when that one can't be reached any more, or can again: the same card with its `away`. */
+export function cardReachEvents(shown: { watchReached(fn: (card: Card) => void): Unsubscribe }, send: (event: CoreEventInput, opts?: CoreEventOptions) => unknown, now: () => number): Unsubscribe {
+  return shown.watchReached((card) => {
+    // (This computer's own apps alone, as the card itself.)
+    send({ type: "card_requested", ts: now(), card }, { exceptDevice: () => true });
+    send({ type: "card_pending", ts: now(), card: cardMetaOf(card) }, { forPlugin: cardAudience(card) });
+  });
+}
 
 /** Forwards `broker`'s events to `send` (the server's `coreEvent`), stamped with the shared clock's `now`. */
 export function approvalCoreEvents(broker: Pick<ApprovalBroker, "watch" | "answerableBy">, send: (event: CoreEventInput, opts?: CoreEventOptions) => unknown, now: () => number): Unsubscribe {

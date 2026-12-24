@@ -162,6 +162,9 @@ export const CardMeta = z.object({
   id: CardId,
   kind: CardKind,
   computer: ComputerName.nullable(),
+  /** The environment that raised it and takes its answer, while it can't be reached from this one. Written by the engine that shows another
+   *  environment's card, beside what the card says and signs; never by the one that raised it. */
+  away: ComputerName.optional(),
   session: SessionId.optional(),
   bot: BotId.optional(),
   /** A plugin's card: whose. */

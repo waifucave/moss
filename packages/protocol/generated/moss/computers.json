@@ -2293,6 +2293,12 @@
                           }
                         ]
                       },
+                      "away": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63,
+                        "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                      },
                       "session": {
                         "type": "string",
                         "minLength": 1,
@@ -2889,6 +2895,12 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "away": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 63,
+                      "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
                     },
                     "session": {
                       "type": "string",
@@ -3843,6 +3855,12 @@
                       }
                     ]
                   },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
                   "session": {
                     "type": "string",
                     "minLength": 1,
@@ -4528,6 +4546,12 @@
                       }
                     ]
                   },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
                   "session": {
                     "type": "string",
                     "minLength": 1,
@@ -5207,6 +5231,12 @@
                       }
                     ]
                   },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
                   "session": {
                     "type": "string",
                     "minLength": 1,
@@ -5883,6 +5913,12 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
                   },
                   "session": {
                     "type": "string",
@@ -6562,6 +6598,12 @@
                       }
                     ]
                   },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
                   "session": {
                     "type": "string",
                     "minLength": 1,
@@ -7206,6 +7248,12 @@
                       }
                     ]
                   },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
                   "session": {
                     "type": "string",
                     "minLength": 1,
@@ -7849,6 +7897,12 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
                   },
                   "session": {
                     "type": "string",
@@ -8568,6 +8622,12 @@
                       }
                     ]
                   },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
                   "session": {
                     "type": "string",
                     "minLength": 1,
@@ -9247,6 +9307,12 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
                   },
                   "session": {
                     "type": "string",
@@ -10060,6 +10126,12 @@
                       }
                     ]
                   },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
                   "session": {
                     "type": "string",
                     "minLength": 1,
@@ -10768,6 +10840,12 @@
                       }
                     ]
                   },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
                   "session": {
                     "type": "string",
                     "minLength": 1,
@@ -11461,6 +11539,12 @@
                       }
                     ]
                   },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
                   "session": {
                     "type": "string",
                     "minLength": 1,
@@ -12114,6 +12198,12 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
                   },
                   "session": {
                     "type": "string",
@@ -12796,6 +12886,12 @@
                       }
                     ]
                   },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
                   "session": {
                     "type": "string",
                     "minLength": 1,
@@ -13433,6 +13529,12 @@
                       }
                     ]
                   },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
                   "session": {
                     "type": "string",
                     "minLength": 1,
@@ -14066,6 +14168,12 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
                   },
                   "session": {
                     "type": "string",
@@ -14706,6 +14814,12 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
                   },
                   "session": {
                     "type": "string",
@@ -15393,6 +15507,12 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
                   },
                   "session": {
                     "type": "string",
@@ -16269,6 +16389,12 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
                   },
                   "session": {
                     "type": "string",
@@ -17290,6 +17416,12 @@
                       }
                     ]
                   },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
                   "session": {
                     "type": "string",
                     "minLength": 1,
@@ -17946,6 +18078,12 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "away": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 63,
+                        "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
                       },
                       "session": {
                         "type": "string",

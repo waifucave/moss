@@ -82,7 +82,7 @@ import { ContractError, Listeners } from "./contracts/common";
 import type { MethodContext } from "./rpc/handler";
 import { MossFence } from "./fence/fence";
 import { CardsEverywhere } from "./approvals/cards-there";
-import { approvalCoreEvents } from "./approvals/core-events";
+import { approvalCoreEvents, cardReachEvents } from "./approvals/core-events";
 import type { CoreEventInput, CoreEventOptions } from "./ipc/core-events";
 import { MossRpcError, type BridgeGate, type CodeAgentDoor, type MossConn } from "./ipc/moss";
 import { embeddedSessionOptions } from "./runtime-sdk/turn-loop/embedded-session";
@@ -725,7 +725,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // side starts, so a card raised while it starts is heard too.
       if (input.coreEvent) {
         const send = input.coreEvent;
-        closers.push(approvalCoreEvents(shownCards, (e, o) => send(e, o), () => links.clock.now()));
+        closers.push(approvalCoreEvents(shownCards, (e, o) => send(e, o), () => links.clock.now()), cardReachEvents(shownCards, (e, o) => send(e, o), () => links.clock.now()));
       }
       if (input.cardRouting) closers.push(input.cardRouting(shownCards));
       // The node's first pass over the cloud computer folders ran as the node started, before this broker was there, and
@@ -1388,7 +1388,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       });
       const offPaired = links.registry.watch(() => everywhere?.refresh());
       const linked = (c: string): void => { moving.up(c); there?.up(c); everywhere?.up(c); void lists.up(c).then(() => told.up(c)); };
-      const offLinks = links.transport.watch((v) => { if (!v.up) return; const c = named(v.peer); if (c !== undefined) linked(c); });
+      const offLinks = links.transport.watch((v) => { const c = named(v.peer); if (c === undefined) return; if (v.up) linked(c); else everywhere?.down(c); });
       // (A link that was up before this.)
       for (const l of links.transport.links()) { const c = l.up ? named(l.peer) : undefined; if (c !== undefined) linked(c); }
       moving.askAgain();
