@@ -157,19 +157,16 @@ struct BotPlacePage: View {
             case .plugins:
                 if let settings { PluginsPage(model: settings) }
             case .routines: BotRoutines(bot: bot, client: client, own: false, onChat: onChat)
-            case .library: BotFiles(model: conversation, client: client, botID: bot.id)
+            case .library: LibraryPage(client: client)
             case .computer:
                 if let settings { ComputersPage(model: settings) }
             case .agents: SideAgents(client: client, cards: cards, hostID: hostID).padding(.horizontal, 20).background(Color.cardsPage)
             case .screen:
-                empty("When \(bot.name) uses a tool that shows its work, like the browser, you can watch it here.")
+                BotScreenPage(bot: bot, client: client)
             }
         }
         .navigationTitle(place.title)
         .navigationBarTitleDisplayMode(.inline)
-    }
-    private func empty(_ more: String) -> some View {
-        EmptyLine(more).frame(maxHeight: .infinity).background(Color.cardsPage)
     }
 }
 

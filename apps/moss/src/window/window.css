@@ -920,6 +920,28 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .side__files [data-bot-home] button:hover { background: var(--hover); }
 .side__files [data-bot-home] > p { margin: 0; padding: 4px 8px; color: var(--muted); font-size: 14px; }
 .side__files [data-bot-home] > pre { margin: 0; padding: 4px 8px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+/* The Library: the latest files as a grid, the older ones as a card's rows, the search and the filter at the foot. */
+.library { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.library__scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 4px 8px 72px 12px; mask-image: linear-gradient(#000 calc(100% - 84px), transparent calc(100% - 30px)); }
+.library button { border: 0; background: none; color: var(--text); font: inherit; text-align: left; }
+.library ul { margin: 0; padding: 0; list-style: none; } .library h3 { margin: 0; padding: 20px 4px 8px; color: var(--muted); font-size: 13px; font-weight: 400; }
+.library__preview { flex: none; display: grid; place-items: center; box-sizing: border-box; overflow: hidden; background: var(--file-bg); color: var(--file-text); } .library__preview img { width: 100%; height: 100%; object-fit: cover; } .library__preview svg { width: 100%; height: 100%; }
+.library__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 14px 10px; }
+.library__grid button { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; padding: 0; } .library__grid .library__preview { aspect-ratio: 1; margin-bottom: 6px; border: 1px solid var(--card-rim); border-radius: 26px; corner-shape: superellipse(1.65); }
+.library__grid :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 400; } .library__grid small { color: var(--muted); font-size: 12px; } .library__grid button:hover .library__preview { filter: brightness(1.08); }
+.library__rows { overflow: hidden; border: 1px solid var(--card-rim); border-radius: 30px; corner-shape: superellipse(1.65); background: var(--surface); }
+.library__rows li { position: relative; } .library__rows li + li::before { content: ""; position: absolute; top: 0; left: 60px; right: 0; border-top: 0.5px solid var(--card-rim); }
+.library__rows button { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 54px; padding: 8px 12px; font-size: 15px; } .library__rows button:hover { background: var(--hover); }
+.library__rows .library__preview { width: 36px; height: 36px; border-radius: 15px; corner-shape: superellipse(1.65); } .library__rows .side__words > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library__chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; } .library__chips button { display: flex; align-items: center; gap: 5px; height: 30px; padding: 0 9px 0 13px; border-radius: 15px; background: var(--mark-fill); font-size: 14px; } .library__chips svg { color: var(--muted); }
+.library__foot { position: absolute; left: 12px; right: 8px; bottom: 16px; display: flex; gap: 8px; }
+.library__foot > label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; box-sizing: border-box; height: 40px; padding: 0 12px; border: 1px solid var(--card-rim); border-radius: 20px; background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(14px); } .library__foot > label > svg { flex: none; }
+.library__foot input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; font-size: 15px; } .library__foot input::placeholder { color: var(--muted); }
+.library .library__filter { flex: none; display: grid; place-items: center; box-sizing: border-box; width: 40px; height: 40px; padding: 0; border: 1px solid var(--card-rim); border-radius: 50%; background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(14px); } .library .library__filter:hover { background: var(--hover); } .library .library__filter[data-on] { background: var(--text); color: var(--bg); }
+.library__menu { position: absolute; right: 0; bottom: 48px; z-index: 5; box-sizing: border-box; width: 208px; max-height: 380px; overflow-y: auto; scrollbar-width: none; padding: 6px; border: 1px solid var(--card-rim); border-radius: 28px; corner-shape: superellipse(1.65); background: var(--surface); box-shadow: 0 10px 34px rgb(0 0 0 / 28%); }
+.library__menu button { display: flex; align-items: center; gap: 6px; box-sizing: border-box; width: 100%; height: 34px; padding: 0 10px; border-radius: 10px; font-size: 15px; } .library__menu button:hover { background: var(--hover); } .library__menu button > span { flex: none; display: grid; width: 18px; } .library__menu hr { margin: 5px 10px; border: 0; border-top: 1px solid var(--card-rim); }
+.window[data-side-full] .library { width: min(760px, 100%); align-self: center; }
+
 /* The agents: a card for each bot, its agents parted by thin lines that begin where the words do. */
 .side__cards { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 4px 8px 16px 12px; }
 .agents { overflow: hidden; border: 1px solid var(--card-rim); border-radius: 30px; corner-shape: superellipse(1.65); background: var(--surface); }

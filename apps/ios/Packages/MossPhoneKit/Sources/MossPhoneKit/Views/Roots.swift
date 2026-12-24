@@ -27,6 +27,7 @@ public struct AppLaunch {
             case "headerFade": l.scenario = .headerFade
             case "bottomEdge": l.scenario = .bottomEdge
             case "replyFiles": l.scenario = .replyFiles
+            case "everything": l.scenario = .everything
             case "codeLayout": l.scenario = .codeLayout
             case "privateEntry": l.scenario = .privateEntry
             case "quiet": l.scenario = .quiet

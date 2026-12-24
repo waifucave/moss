@@ -121,7 +121,7 @@ Windows and Linux have no such bar yet: there a file still shows in the right si
 
 ## No row of pages on the Mac (the owner's word, 2026-12-24)
 
-The row at the foot (Chat, Routines, Files) is the iPad's and the iPhone's alone. The desktop window has none: the message box stands 16 over the page's foot, and routines and files are in the right sidebar. Its Library shows what the bot sent ("Sent to you") and under it the bot's own folder ("Luna's folder"), which the row's page used to show.
+The row at the foot (Chat, Routines, Files) is the iPad's and the iPhone's alone. The desktop window has none: the message box stands 16 over the page's foot, and routines and files are in the right sidebar. Its Library: "The Library" below.
 
 ## Message bubbles (the owner's word, 2026-12-24)
 
@@ -311,17 +311,44 @@ The Library holds files alone: the row "Screen" it had on the phones is gone, Co
 
 iPad and Mac have no such page: the right sidebar has all six, no sign in a bot's colour, Plugins new, Computer and Library under their new names (signs: laptop, books). A plugin pressed there opens in Settings.
 
-Memory is no block and no entry of the sidebar any more (the owner, 2026-12-24: "remove the memory from there also, it will have its tab in settings"). It is a tab of the bot's own settings: the Mac had it there already, the iPhone and the iPad have it third, after Conversation and Instructions. To build: they can't read a bot's memory yet and show one line; the Mac lists its files.
+Memory is no block and no entry of the sidebar any more (the owner, 2026-12-24: "remove the memory from there also, it will have its tab in settings"). It is a tab of the bot's own settings: the Mac had it there already, the iPhone and the iPad have it third, after Conversation and Instructions.
 
 Routines are cards (corner 24, the rim): a clock, the name, when it runs, the three dots; over them Active, Paused, Completed; the plus goes to the chat, where the bot is asked for one.
 
 ## Agents (all devices, the owner's word, 2026-12-24)
 
-"agents will show all agents spawned by each bot": the page is no longer the open bot's. Every bot that started coding agents is a heading (its face 24, 22 on the Mac, and its name, grey, in the messages' size on the Mac, 15 on the iPad and the iPhone), its agents under it as before: the agent's mark, the title, what it does now and the environment. The bot whose agent moved last stands first, and its agents likewise. With none: "When a bot hands work to a coding agent, you can follow it here."
+"agents will show all agents spawned by each bot": the page is no longer the open bot's. Each bot that started coding agents has a card (corner 24, the rim): its face (28; Mac 26) and its name, semibold, at the top; under it its agents, parted by thin lines that begin where the words do. The bot whose agent moved last stands first.
 
-No sign of the right sidebar has a colour, Screen's neither (the owner: "in the sidebar nothing gets color").
+| An agent's row | |
+|---|---|
+| Left | the agent's mark, 24 (Mac 22), in one column with the bot's face |
+| Words | the title, at most two lines, and under it in grey the agent's name ("Claude Code"); the environment after it only when the agents run on more than one |
+| Right | what it does now: a green dot that breathes and "Running", an orange dot and "Needs you", a red dot and "Failed"; "Done" in grey without a dot |
+| Order | what runs or waits first, then the newest. Three stand there, and all that still go on; "Show 2 more" brings the others |
+
+With none: "When a bot hands work to a coding agent, you can follow it here." No sign of the right sidebar has a colour, Screen's neither (the owner: "in the sidebar nothing gets color").
 
 Built with the engine's session list as it is: `botAgents` without a bot gives everyone's, each with its `bot`. To build: tests of the old page; agents whose bot was archived are not shown.
+
+## The Library (all devices, the owner's word, 2026-12-24)
+
+Every file that was sent, by any bot, no longer the open bot's alone ("library at the top should be like a grid", "should have a search bar on bottom", "maybe filter for file types or bots").
+
+| What | How |
+|---|---|
+| Top | the six newest as a grid, three in a row: squares (corner 20; in the sidebar 16), a picture whole over the square, any other file its kind's sign in red on pale red; under each its name without its type and the bot, grey |
+| "Earlier" | the others as rows of one card: a square of 40 (Mac 36), the name, and "Juniper, PDF, 310 kB, 22 Nov" with dots between (in the sidebar without the size) |
+| Foot | the search, a glass pill ("Search files": names and bots), and beside it a round filter button with the system's menu: the kinds there are (Pictures, Documents, Tables, Other) and the bots that sent something. While it narrows, the button is filled and each choice stands over the files as a chip with a cross |
+| Narrowed | rows alone, so that names can be read; Pictures alone all as a grid; "Nothing found." |
+| A press | iPhone and iPad: the system's preview (in the iPad's sidebar, there); Mac: a tab in the top bar, written to the bot that sent it |
+
+What the Library is (the owner's earlier words, by the controlling session's notes): one on the main environment, only what is sent, by a bot, a session or the person; kept until deleted; the other devices download on demand. To build: that library (today the page reads the bots' conversations, their files alone); what the person sent; its space and deleting, which have no place here yet; very large files. **Taken out:** the bot's own folder ("Luna's folder"), which stood under it on the Mac: it has no place now, open for the owner.
+
+## Memory and Screen (iPhone and iPad, 2026-12-24)
+
+Memory in the bot's settings: its files as rows of a card, each opens to its text in place, read only. Screen: the picture of the bot's page with the rim, under it the page's title, "Live" with a green dot, and the address. To build: neither is served to a phone yet (`memory`, `screenNow` in `EngineClient`).
+
+To see something in every tab: `-scenario everything` on the iPhone and the iPad; the Mac's mockup has it always.
 
 ## Settings on iPhone and iPad (the owner's word and pictures, 2026-12-24)
 

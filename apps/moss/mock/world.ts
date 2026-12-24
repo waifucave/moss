@@ -5,7 +5,7 @@ import { daemonEndpoint, dial } from "../src/main/client";
 import { mossHello } from "../src/main/connection";
 import { SealedFrames } from "../src/main/sealed";
 import { settingsParams } from "../src/main/settings-calls";
-import type { Attached, Message, MossBridge, MossView, ShownFile } from "../src/shared/view";
+import type { PictureFrameView, Attached, Message, MossBridge, MossView, ShownFile } from "../src/shared/view";
 import { SAMPLE_CARDS } from "./cards";
 import { sampleFile } from "./files";
 import { startFakeEngine, type FakeEngine } from "../test/fake-engine/engine";
@@ -43,11 +43,26 @@ const FOUND: Record<string, [hours: number, text: string, files: [name: string, 
     [98, "The [dune cabin](https://example.com/stays/dune-cabin) is free that weekend, and the train leaves at 9:12, see the [coast timetable](https://example.org/timetable/coast)", []],
     [47, "Your tickets for the coast.", [["Train tickets.pdf", undefined, "ticket"]]],
   ],
+  wren: [[76, "The numbers for December.", [["Weekly numbers.xlsx", undefined, "receipts"]]], [28, "The broken links, with what I put in their place.", [["Broken links.md", undefined, "scan"]]]],
+  fig: [[190, "The parts to buy for the shelves.", [["Parts to buy.csv", undefined, "receipts"]]]],
   tansy: [[146, "Three covers for the trip album. The second one is my favourite.", [["Cover one.png", "cover-one"], ["Cover two.png", "cover-two"], ["Cover three.png", "cover-three"]]]],
 };
 /** A file with a long name in every bot's folder. */
 const LONG = "Everything we still have to buy before the weekend on the coast.md";
 const SAMPLES: [name: string, picture: string, kind: "image" | "file"][] = [["Lighthouse room.jpg", "lighthouse", "image"], ["Dune cabin.jpg", "dunes", "image"], ["Receipts December.csv", "receipts", "file"]];
+/** Something in every tab: routines for the bots the made-up engine has none for, and what each remembers. */
+const ROUTINES: Record<string, [name: string, when: string, spec: string][]> = {
+  luna: [["Sort the week's receipts", "Fridays at 18:00", "0 18 * * 5"], ["Check the bank statement", "Mondays at 8:00", "0 8 * * 1"]],
+  tansy: [["Plan next week's dinners", "Saturdays at 10:00", "0 10 * * 6"]],
+  ember: [["Tomorrow's calendar", "Every day at 21:00", "0 21 * * *"], ["Remind me of birthdays", "Mondays at 9:00", "0 9 * * 1"]],
+  pip: [["Answer new invitations", "Weekdays at 12:00", "0 12 * * 1-5"]],
+  wren: [["Look for broken links", "Mondays at 6:00", "0 6 * * 1"], ["Weekly numbers", "Mondays at 9:00", "0 9 * * 1"]],
+};
+const remembers = (bot: string): [path: string, text: string][] => [
+  ["About you.md", "Prefers short answers. Up at seven, no messages after ten in the evening.\n"],
+  ["People.md", "Jo likes window seats. Kim is vegetarian. The book club meets every other Thursday.\n"],
+  ...(bot === "luna" ? [["Receipts.md", "One table a month, a total for each week. Hotels count as travel.\n"] as [string, string]] : bot === "juniper" ? [["Trips.md", "The coast in January, by train, window seats. A cabin rather than a hotel.\n"] as [string, string]] : []),
+];
 /** The bot the person sends pictures and files to; opening it also puts some in the message box (app.tsx). */
 const WITH_FILES = "wren";
 const small = async (picture: string): Promise<string> => Buffer.from(await Bun.file(`${import.meta.dir}/pictures/${picture}.jpg`).arrayBuffer()).toString("base64");
@@ -226,7 +241,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     return { ...m, ...said, ...(id !== undefined ? { replyTo: id } : {}) };
   };
   // What waits behind the bell: answered on its page, it is gone from the list.
-  const waiting = [...SAMPLE_CARDS], views = new Set<(v: MossView) => void>(), heights = new Set<(id: string, height: number, place?: "box") => void>();
+  const waiting = [...SAMPLE_CARDS], views = new Set<(v: MossView) => void>(), frames = new Set<(f: PictureFrameView) => void>(), heights = new Set<(id: string, height: number, place?: "box") => void>();
   const withCards = (v: MossView): MossView => ({ ...v, cards: waiting.map((c) => ({ id: c.id, bot: c.bot, kind: "permission", place: "conversation", title: c.title })) });
   engine.onView((v) => { for (const fn of views) fn(withCards(v)); });
   return {
@@ -259,14 +274,14 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     })), dropAttachments: async () => [], releaseAttachments: (ids) => { for (const id of ids) attached.delete(id); },
     createBot: (name, model, face, effort, instructions) => engine.createBot(name, model, face, effort, instructions),
     markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
-    routines: (bot) => engine.routines(bot), routineInstructions: (bot, id) => engine.routineInstructions(bot, id), runRoutine: (id) => engine.runRoutine(id), editRoutine: (bot, id, patch) => engine.editRoutine(bot, id, patch),
+    routines: async (bot) => { const own = await engine.routines(bot); return "waiting" in own || own.length > 0 ? own : (ROUTINES[bot] ?? [["Tidy the downloads folder", "Fridays at 19:00", "0 19 * * 5"]]).map(([name, schedule, scheduleSpec], i) => ({ id: `${bot}-${i}`, name, schedule, scheduleSpec, paused: false, state: "active" as const })); }, routineInstructions: (bot, id) => engine.routineInstructions(bot, id), runRoutine: (id) => engine.runRoutine(id), editRoutine: (bot, id, patch) => engine.editRoutine(bot, id, patch),
     botHome: async (bot, path) => {
       const text = homeText(path);
       if (text !== undefined) return { text };
       const home = await engine.botHome(bot, path);
       return path === "" && "entries" in home ? { entries: [...home.entries, { name: "Packing list.md", folder: false }, { name: LONG, folder: false }] } : home;
-    }, memory: (bot) => engine.memory(bot), memoryFile: (bot, path) => engine.memoryFile(bot, path),
-    pictures: (bot) => engine.pictures(bot), openPicture: (id) => engine.openPicture(id), closePicture: (id) => engine.closePicture(id), onPictureFrame: none,
+    }, memory: async (bot) => remembers(bot).map(([path, text], i) => ({ path, size: text.length, modifiedAt: Date.now() - (i * 50 + 1) * 3_600_000 })), memoryFile: async (bot, path) => ({ text: remembers(bot).find(([p]) => p === path)?.[1] ?? "" }),
+    pictures: async (bot) => [{ id: `screen-${bot}`, publisher: "moss/browser", publisherName: "Browser", width: 800, height: 540, screen: false }], openPicture: async (id) => { const url = `data:image/jpeg;base64,${await small("screen")}`; for (const fn of frames) fn({ id, seq: 1, url }); return true; }, closePicture: () => undefined, onPictureFrame: (fn) => { frames.add(fn); return () => frames.delete(fn); },
     cardFrame: async (id, place) => `/card/${id}${place === undefined ? "" : `?${place}`}`, onCardHeight: (fn) => { heights.add(fn); return () => heights.delete(fn); },
     cardSaid: (id: string, what: string, words: string) => {
       if (what === "height") { const [height, place] = words.split(" "); for (const fn of heights) fn(id, Number(height), place === "box" ? "box" : undefined); }

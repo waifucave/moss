@@ -5,11 +5,10 @@
 import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AgentMark, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
-import { dragOf } from "./drags";
-import { shortName } from "./fileName";
+import { Library } from "./Library";
 import { bridge } from "./bridge";
 import { Face } from "./faces/Face";
-import { BotHome, ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
+import { ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
 import type { Attachment, BotRow, CodingSessionNow, PluginRow } from "../shared/view";
 
 export type SideEntry = "screen" | "files" | "agents" | "routines" | "environment" | "plugins";
@@ -30,13 +29,11 @@ const AWAY_MS = 320;
 
 export function SideStrip(now: {
   open: boolean; at?: SideEntry; bot: BotRow; /** Every bot: the agents are of all of them. */ bots: readonly BotRow[]; environment: EnvironmentTab;
-  /** What the bot sent in its replies, and the one that is looked at. */
-  files: readonly Attachment[]; file?: Attachment; wide: boolean; cardsKey?: string;
-  onAt: (to: SideEntry | undefined) => void; onFile: (file: Attachment | undefined) => void; onWide: (wide: boolean) => void; onSettings: () => void;
+  /** The file that is looked at, and the bot that sent it where that is not the open one. */
+  file?: Attachment; owner?: string; wide: boolean; cardsKey?: string;
+  onAt: (to: SideEntry | undefined) => void; onFile: (file: Attachment | undefined, owner?: string) => void; onWide: (wide: boolean) => void; onSettings: () => void;
   /** Opens one plugin in Settings. */
   onPlugin: (id: string) => void;
-  /** Opens a file of the bot's own folder elsewhere than in the strip. */
-  onHomeFile?: (path: string) => void;
 }) {
   // While it slides away it stays as it was: its rows, or the page it showed.
   const was = useRef(now);
@@ -64,8 +61,8 @@ export function SideStrip(now: {
               <MossIcon name={props.wide ? "collapse" : "expand"} size={22} />
             </button>
           </header>
-          {file !== undefined ? <FileView key={`${file.seq}-${file.n}`} bot={bot.id} file={file} />
-            : shown.id === "files" ? <FileList bot={bot} files={props.files} onFile={props.onFile} {...(props.onHomeFile !== undefined ? { onHomeFile: props.onHomeFile } : {})} />
+          {file !== undefined ? <FileView key={`${file.seq}-${file.n}`} bot={props.owner ?? bot.id} file={file} />
+            : shown.id === "files" ? <Library bots={props.bots} onFile={(owner, f) => props.onFile(f, owner)} />
             : shown.id === "plugins" ? <Plugins onPlugin={props.onPlugin} />
             : shown.id === "agents" ? <Agents bots={props.bots} />
             : shown.id === "routines" ? <Routines front bot={bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} />
@@ -87,14 +84,6 @@ export function SideStrip(now: {
 /** The one line of a page that holds nothing: what will be there, or what to do. */
 const None = ({ children }: { children: ReactNode }) => <p className="side__none">{children}</p>;
 const kindOf = (name: string): string => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "file").toUpperCase();
-
-function FileList({ bot, files, onFile, onHomeFile }: { bot: BotRow; files: readonly Attachment[]; onFile: (file: Attachment) => void; onHomeFile?: (path: string) => void }) {
-  return <div className="side__files">{files.length > 0 ? <h3>Sent to you</h3> : null}<ul className="side__list">{[...files].reverse().map((f) => (
-    <li key={`${f.seq}-${f.n}`}><button type="button" {...dragOf({ ...f, bot: bot.id })} onClick={() => onFile(f)}>
-      <span className="found__icon">{f.preview !== undefined ? <img src={f.preview} alt="" draggable={false} /> : <MossIcon name="file" size={20} />}</span>
-      <span className="side__words" title={f.name}>{shortName(f.name)}<small>{kindOf(f.name)}</small></span>
-    </button></li>))}</ul><BotHome key={bot.id} bot={bot.id} title={`${bot.name}'s folder`} {...(onHomeFile !== undefined ? { onFile: onHomeFile } : {})} /></div>;
-}
 
 /** A file as far as it can be shown here: the picture the engine made of it. The whole of it opens in its own app. */
 export function FileView({ bot, file, bare }: { bot: string; file: Attachment; /** Without the two buttons under it: its page has them. */ bare?: boolean }) {

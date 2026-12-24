@@ -1,8 +1,8 @@
 import QuickLook
 import SwiftUI
 
-/// The strip at the page's other side in a wide window, as on the desktop: what belongs to the open bot (its screen, the files it
-/// sent, its agents, its routines, another computer's screen, its settings). Wide enough for each entry's
+/// The strip at the page's other side in a wide window, as on the desktop: what belongs to the open bot (its screen, its
+/// routines, its settings) and to all of MOSS (the library, the agents, the computers, the plugins). Wide enough for each entry's
 /// name beside its icon to begin with; an entry that shows something widens it and leaves the icons.
 /// What it shows can take the whole window (`full`), and comes back.
 struct BotSideStrip: View {
@@ -20,7 +20,10 @@ struct BotSideStrip: View {
     struct File: Identifiable, Equatable {
         let file: ChatReplyFile
         let message: ChatMessage
+        /// Whose it is, when that isn't the open bot.
+        var bot: Bot?
         var id: String { "\(message.id)#\(file.n)" }
+        static func == (a: File, b: File) -> Bool { a.id == b.id }
     }
 
     let bot: Bot
@@ -99,9 +102,9 @@ struct BotSideStrip: View {
     @ViewBuilder private func words(_ entry: Entry) -> some View {
         switch entry {
         case .screen:
-            SideNone(more: "When \(bot.name) uses a tool that shows its work, like the browser, you can watch it here.")
+            BotScreenPage(bot: bot, client: client, strip: true)
         case .files:
-            if let file { SideFile(file: file, bot: bot, client: client, onEscape: { if full { full = false } else { self.file = nil } }).id(file.id) } else { SideFiles(bot: bot, client: client) { file = $0 } }
+            if let file { SideFile(file: file, bot: file.bot ?? bot, client: client, onEscape: { if full { full = false } else { self.file = nil } }).id(file.id) } else { LibraryPage(client: client, strip: true, onFile: { file = $0 }) }
         case .agents:
             SideAgents(client: client, cards: cards, hostID: hostID, strip: true).padding(.leading, -8)
         case .routines:
@@ -208,51 +211,6 @@ struct EmptyLine: View {
 struct SideNone: View {
     let more: String
     var body: some View { EmptyLine(more).padding(.horizontal, -12).padding(.top, 40) }
-}
-
-/// What the bot sent in its replies, the newest first.
-private struct SideFiles: View {
-    let bot: Bot
-    let client: any EngineClient
-    let onFile: (BotSideStrip.File) -> Void
-    @State private var files: [BotSideStrip.File]?
-    @State private var failed = false
-    /// How many pages of the conversation are read for it.
-    private static let pages = 6
-
-    var body: some View {
-        ScrollView {
-            if let files, !files.isEmpty {
-                LazyVStack(spacing: 0) {
-                    ForEach(files) { f in
-                        Button { onFile(f) } label: {
-                            SideListRow(name: FileSign.short(f.file.name), line: (f.file.name as NSString).pathExtension.uppercased()) {
-                                if let data = f.file.preview.flatMap({ Data(base64Encoded: $0) }), let image = UIImage(data: data) {
-                                    Image(uiImage: image).resizable().scaledToFill().frame(width: 40, height: 40).clipShape(.rect(cornerRadius: 10))
-                                } else {
-                                    MossGlyph(.file, size: 20).frame(width: 40, height: 40).background(Color(uiColor: .secondarySystemFill), in: .rect(cornerRadius: 10))
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain).accessibilityIdentifier("side-file")
-                    }
-                }
-                .padding(.leading, -8)
-            } else if failed { SideNone(more: "Your computer can’t be reached right now.") }
-            else if files != nil { SideNone(more: "What \(bot.name) sends you shows up here.") }
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .task(id: bot.id) {
-            var found: [BotSideStrip.File] = [], cursor: Int64?
-            for _ in 0..<Self.pages {
-                guard let page = try? await client.searchPage(bot: bot.id, cursor: cursor) else { failed = found.isEmpty; break }
-                found += page.messages.flatMap { m in m.files.map { BotSideStrip.File(file: $0, message: m) } }
-                cursor = page.next
-                if cursor == nil { break }
-            }
-            files = found.sorted { $0.message.at > $1.message.at }
-        }
-    }
 }
 
 /// One file, drawn by the system's own preview, with Share under it.

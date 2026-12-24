@@ -62,6 +62,8 @@ public actor FakeEngineClient: EngineClient {
         case inventedCard
         /// Paired; one card of each kind a bot can bring up, one after the other (`-kind N`: that one alone).
         case cardKinds
+        /// Paired, with something in every tab: files, agents, routines, memory, a screen.
+        case everything
         /// Paired; a change another bot wanted, at the foot of Alpha's conversation, and a plugin's OK card it wanted (no bot's, MOSS Code's).
         case wantedBy
         /// Paired; a card with nine files and a long reason waits: both cut, its buttons wait until both are opened.
@@ -374,6 +376,16 @@ public actor FakeEngineClient: EngineClient {
         case .appAccess, .appAccessAll:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = scenario == .appAccess ? [SampleData.accessCards[0]] : SampleData.accessCards
+        case .everything:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            sessionList += SampleData.botAgents
+            for bot in ["luna", "juniper", "tansy", "wren", "ember", "fig"] {
+                conversations["s_" + bot] = (SampleData.found(for: bot) + SampleData.more(for: bot) + (conversations["s_" + bot] ?? SampleData.conversation(for: bot))).sorted { $0.at < $1.at }
+            }
+            replyFileBytes = SampleData.foundBytes
+            for bot in ["juniper", "tansy", "wren", "ember", "fig"] {
+                for message in SampleData.more(for: bot) { for file in message.files { replyFileBytes["\(message.id)#\(file.n)"] = file.preview.flatMap { Data(base64Encoded: $0) } ?? Data(message.text.utf8) } }
+            }
         case .cardKinds:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             let one = UserDefaults.standard.object(forKey: "kind") == nil ? nil : UserDefaults.standard.integer(forKey: "kind")
@@ -748,8 +760,11 @@ public actor FakeEngineClient: EngineClient {
 
     // MARK: Bots
 
+    public func memory(bot: String) async throws -> [BotMemoryFile] { scenario == .everything ? SampleData.memory(for: bot) : [] }
+    public func screenNow(bot: String) async throws -> BotScreenNow? { scenario == .everything ? SampleData.screen : nil }
     public func routines(bot: String) async throws -> [PhoneRoutine] {
         try await maybeFail()
+        if scenario == .everything, bot != "alpha" { return SampleData.routines(for: bot) }
         guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return [] }
         return withHost { $0.routines.map(\.view) }
     }
