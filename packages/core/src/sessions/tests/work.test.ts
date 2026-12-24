@@ -4,6 +4,7 @@
 // CLI is a stand-in that gives recorded answers, never the real one.
 import { keepEditLines, stretch } from "../../diffs/edit-lines";
 import { afterAll, describe, expect, test } from "bun:test";
+import { FolderPoints } from "../work/points";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -476,11 +477,29 @@ describe("the calls", () => {
     expect(s.h.work.get("s_code")!.branch).toBe("main");
   });
 
+  test("the files go back to before a message, never while an agent works in that folder", async () => {
+    const { dir } = clone();
+    const home = temp("home");
+    const points = new FolderPoints({ home, userHome: tmpdir().concat("-nobody"), now: () => 1 });
+    await points.keep("s_code", dir, "Rename it");
+    writeFileSync(join(dir, "a.txt"), "other\n");
+    const s = service({ dir, more: { points: () => points } });
+    const { points: [point] } = await s.call("session.points");
+    expect(point).toMatchObject({ text: "Rename it" });
+    const { now, files } = await s.call("session.pointLook", { point: point.id });
+    expect(files).toMatchObject([{ path: "a.txt", what: "changes" }]);
+    const busy = service({ dir, views: [view(), view({ id: "s_two", status: "prompting" })], more: { points: () => points } });
+    await expect(busy.call("session.goBack", { point: point.id, now })).rejects.toThrow("An agent is working in this folder");
+    expect(await s.call("session.goBack", { point: point.id, now })).toEqual({ files: 1 });
+    expect(readFileSync(join(dir, "a.txt"), "utf8")).toContain("line twenty");
+    expect(await service({}).call("session.points")).toEqual({ git: false, points: [] });
+  });
+
   test("only the person acts: a session, a bot's and a plugin's connection are refused each press", async () => {
     const { dir } = clone();
     const s = service({ dir });
     for (const caller of [{ kind: "session", sessionId: "s_code", sessionKind: "coding" }, { kind: "session", sessionId: "b_a", sessionKind: "bot", bot: "a" }, { kind: "plugin", pluginId: "acme/x" }, { kind: "peer", device: "d", asKind: "user" }]) {
-      for (const [m, p] of [["session.switchBranch", { branch: "main" }], ["session.createPr", {}], ["session.markSeen", { path: "a.txt", mark: "m", seen: true }], ["session.stopTask", {}], ["session.clearTasks", {}]] as const) await expect(s.call(m, p, { caller } as never)).rejects.toThrow("only the user");
+      for (const [m, p] of [["session.switchBranch", { branch: "main" }], ["session.createPr", {}], ["session.markSeen", { path: "a.txt", mark: "m", seen: true }], ["session.stopTask", {}], ["session.clearTasks", {}], ["session.points", {}], ["session.pointLook", { point: "p1" }], ["session.goBack", { point: "p1", now: "x" }]] as const) await expect(s.call(m, p, { caller } as never)).rejects.toThrow("only the user");
     }
     expect([git(dir, "branch", "--show-current"), s.gh.made().length]).toEqual(["fix", 0]);
   });

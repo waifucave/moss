@@ -28,6 +28,18 @@ describe("the sessions that wait for the person", () => {
     expect(w.rows().map((r) => r.open)).toEqual(["side"]);
   });
 
+  test("whether one session waits, told once each time that turns: a side chat for itself, and one that is gone waits no more", () => {
+    const told: [string, boolean][] = [];
+    const w: WaitingSessions = new WaitingSessions((id) => told.push([id, w.waits(id)]));
+    w.list([s("main"), s("side", { sideOf: "main", ...asks(1) })]);
+    w.hear(s("side", { sideOf: "main", ...asks(1, 1) }));
+    expect([w.waits("main"), w.waits("side"), w.waits("other")]).toEqual([false, true, false]);
+    w.hear(s("side", { sideOf: "main" }));
+    w.hear(s("main", asks(0, 1)));
+    w.gone("main");
+    expect(told).toEqual([["side", true], ["side", false], ["main", true], ["main", false]]);
+  });
+
   test("a routine's run says so; an archived one and a bot's conversation are left out; a new list drops what it doesn't hold", () => {
     const w = new WaitingSessions();
     w.list([s("run", { startedBy: { kind: "routine", routine: "nightly" }, ...asks(1) }), s("away", { archived: true, ...asks(1) }), s("bot", { kind: "bot", bot: "alpha", ...asks(1) })]);

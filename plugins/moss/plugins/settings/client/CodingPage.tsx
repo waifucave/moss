@@ -6,6 +6,7 @@ import type { CodingProjectRow, CodingTextOf, SettingsDoor } from "./door";
 import { EntryRow, ownEnvironment, SubPage } from "./list";
 import { Row, Subhead, TextBox } from "./rows";
 import { S } from "./strings";
+import { TakeOverPage } from "./TakeOverPage";
 
 /** One of the texts, read when it is shown. */
 function Loaded({ door, of, label, placeholder, onSaved }: { door: SettingsDoor; of: CodingTextOf; label: string; placeholder?: string; onSaved?: () => void }) {
@@ -61,12 +62,14 @@ export function CodingPage({ door, item }: { door: SettingsDoor | undefined; ite
   const [projects, setProjects] = useState<CodingProjectRow[] | undefined>(undefined);
   const [at, setAt] = useState<string | undefined>(undefined);
   const [rev, setRev] = useState(0);
+  const [others, setOthers] = useState(false);
   useEffect(() => {
     let live = true;
     void door?.codingProjects().then((p) => { if (live) setProjects(p); }, () => undefined);
     return () => { live = false; };
   }, [door, rev]);
   if (door === undefined || here === undefined) return null;
+  if (others) return <TakeOverPage door={door} onBack={() => setOthers(false)} />;
   const shown = projects?.find((p) => p.project === at);
   if (shown !== undefined) return <ProjectPage row={shown} door={door} onBack={() => setAt(undefined)} onChanged={() => setRev((n) => n + 1)} />;
   const row = (id: string) => { const e = here.entries.find((x) => x.id === id); return e === undefined ? null : <EntryRow entry={e} computer={here.computer} door={door} item={item} />; };
@@ -75,6 +78,9 @@ export function CodingPage({ door, item }: { door: SettingsDoor | undefined; ite
       {row("coding.instructions")}
       {row("coding.memory")}
       {row("coding.branchPrefix")}
+      <Row label={S.takeOver} help={S.takeOverHelp}>
+        <button type="button" className="cl-settings__button" aria-label={`${S.codingOpen}: ${S.takeOver}`} onClick={() => setOthers(true)}>{S.codingOpen}</button>
+      </Row>
       {projects === undefined ? null : (
         <section aria-label={S.codingProjects} data-item="coding.projects">
           <Subhead title={S.codingProjects} help={S.codingProjectsHelp} />

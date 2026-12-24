@@ -55,6 +55,13 @@ describe("the root and the shell", () => {
     expect(info.context.bots).toEqual([{ id: "alpha", name: "Alpha" }]);
   });
 
+  test("a session window's own page is told its session, as its shell is: its first row has no buttons to other places", () => {
+    const s = setup();
+    expect(s.root.props).toEqual({});
+    s.rt.openWindow(5, { material: "none", session: "s_one" });
+    expect(s.rt.describe(frame("moss-core://app/"), 5, undefined).props).toEqual({ session: "s_one" });
+  });
+
   test("everything under moss renders inline in the shell's layer", () => {
     const s = setup();
     const { shellFrame, info } = mountShell(s);

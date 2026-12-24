@@ -178,6 +178,10 @@ export interface AgentStartSpec {
   bot?: string;
   /** The root folder's real path on this computer; `Agent` already refused one holding the MOSS home. */
   root: string;
+  /** The folders the person gave the session beside its root, their real paths: where the agent takes such a list, it gets them. */
+  folders?: readonly string[];
+  /** Where it makes the conversation short by itself, for a backend with `compactsAt`; none: its own. */
+  compactAt?: number;
   model?: string;
   effort?: string;
   /** The bridge's essentials, for `systemPromptChannel` or the first prompt (S5 edit 3). */
@@ -246,6 +250,11 @@ export interface AgentTurnEnd {
   held?: true;
 }
 
+/** A command an agent takes as `/name`, in its own words. */
+export interface AgentCommand { name: string; description: string; hint?: string }
+/** The most of an agent's commands MOSS keeps. */
+export const AGENT_COMMANDS_MAX = 400;
+
 export interface AgentSession {
   readonly agentSessionId: string;
   state(): AgentSessionState;
@@ -273,6 +282,12 @@ export interface AgentSession {
   /** Whether a message can be steered into the running turn now: the agent's quirks name a way (`turns.steering`) and a
    *  turn runs. Absent or false: a message sent during a turn waits for the next one. */
   canSteer?(): boolean;
+  /** Whether the agent takes a message while it works at all, a turn running or not. */
+  takesMidTurn?(): boolean;
+  /** The agent's own commands, as it last said them. */
+  commands?(): readonly AgentCommand[];
+  /** Compacts the idle conversation (a backend with `compacts`). */
+  compact?(signal: AbortSignal): Promise<{ compacted: boolean }>;
   /** The person's message into the running turn (`canSteer`). */
   steer?(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<SteerOutcome>;
 }
@@ -291,6 +306,10 @@ export interface AgentBackend {
   /** False for a backend only a turn or a bot uses (its own subagents): `agent.backends` says so, a person's `agent.start` is refused, and the New session list leaves it out. Absent means true. */
   readonly userStartable?: boolean;
   readonly quirks: AgentQuirks;
+  /** Its sessions can be compacted on the person's word (`AgentSession.compact`): MOSS's own agent. Any other compacts itself. */
+  readonly compacts?: true;
+  /** Where in the context's window it makes the conversation short by itself; it takes another place for a session (`AgentStartSpec.compactAt`). */
+  readonly compactsAt?: number;
   detect(): Promise<AgentDetection>;
   /** A discovery process gets neither a session bridge nor a prompt. */
   listExternal?(spec: Pick<AgentStartSpec, "sessionId" | "root" | "fence"> & {
