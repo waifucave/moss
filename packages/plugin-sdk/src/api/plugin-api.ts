@@ -525,6 +525,50 @@ export interface StorageApi {
  *  Failures carry a closed code (`KEYED_FETCH_ERROR_CODES`) and never a key, a token or a response body. */
 export interface NetApi {
   fetch(url: string, init?: RequestInit, opts?: KeyedFetchOptions): Promise<Response>;
+  /**
+   * A WebSocket to a host the plugin's OK names, for sound and other live traffic (host halves only). As for `fetch`, the
+   * core adds the `auth` entry's key to the handshake and the plugin never sees it. `wss` only, public addresses only, and
+   * no redirect is followed; `network:public` doesn't open one. A refused handshake fails with the server's status number
+   * and nothing else of its answer.
+   *
+   * Four at once for one plugin, 1 MiB a message, 256 KiB on its way each way. It closes after five minutes without a
+   * message, and after 65 minutes in all: then `onclose` says `time`, nothing is wrong, and another can be opened. It
+   * closes too when the plugin stops, is turned off or its OK no longer names the host.
+   */
+  socket(url: string, init?: KeyedSocketInit, opts?: KeyedSocketOptions): Promise<KeyedSocket>;
+}
+
+/** The handshake's headers, the sub-protocols offered, and an abort for the opening only. */
+export interface KeyedSocketInit {
+  headers?: Record<string, string>;
+  protocols?: string[];
+  signal?: AbortSignal;
+}
+
+export interface KeyedSocketOptions {
+  /** As `KeyedFetchOptions.auth`; `"waifucave"` is for `fetch` alone. */
+  auth?: string | false;
+  /** How long it may be silent, both ways: five minutes, or less where asked. */
+  idleTimeoutMs?: number;
+  /** It carries binary messages too. Without it, one closes the socket (1003). */
+  bytes?: boolean;
+}
+
+/** An open keyed socket. Messages that come before their handler is set wait for it, in order. */
+export interface KeyedSocket {
+  /** The sub-protocol the server agreed to, "" for none. */
+  readonly protocol: string;
+  /** Sends a message; false when the socket is closed or the message is over 1 MiB. */
+  send(text: string): boolean;
+  /** As `send`, for bytes; only on a socket opened with `bytes`. */
+  sendBytes?(bytes: Uint8Array): boolean;
+  /** Bytes sent that haven't left for the server yet. */
+  readonly waiting?: number;
+  close(code?: number, reason?: string): void;
+  onmessage?: ((text: string) => void) | undefined;
+  onbytes?: ((bytes: Uint8Array) => void) | undefined;
+  /** `error`: it didn't close cleanly (`idle_timeout`, `network`, `refused`). `time`: it was open as long as one may be. */
+  onclose?: ((info: { code: number; reason: string; error?: Error & { code?: string }; time?: true }) => void) | undefined;
 }
 
 /** There is no per-call placement: where the key goes is the `auth` entry's own `placement` (§5.9, lane A's B1). */

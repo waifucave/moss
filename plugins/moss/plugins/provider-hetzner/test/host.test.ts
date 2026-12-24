@@ -14,6 +14,7 @@ function context(h: FakeHetzner, seen: { auth?: string | false }[] = []): Provid
   return {
     api: {
       net: {
+        socket: () => Promise.reject(new Error("no socket in this test")),
         fetch: (url, init = {}, opts = {}) => {
           seen.push(opts);
           const headers = new Headers(init.headers);

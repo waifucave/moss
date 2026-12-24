@@ -166,17 +166,19 @@ function targetOf(path: ApiCallPath, args: readonly unknown[], commandOwner?: (n
     if (owner === undefined) throw new ContractError("not_installed", `no command ${name} is installed`);
     return { plugin: owner };
   }
-  if (path === "net.fetch") {
+  if (path === "net.fetch" || path === "net.socket") {
     const raw = args[0];
     let url: URL;
     try {
       url = new URL(typeof raw === "string" ? raw : raw instanceof URL ? raw.href : "");
     } catch {
-      throw new ContractError("invalid", "net.fetch takes an absolute URL");
+      throw new ContractError("invalid", `${path} takes an absolute URL`);
     }
-    if (url.protocol !== "https:" && url.protocol !== "http:") throw new ContractError("invalid", "net.fetch takes an http or https URL");
+    if (path === "net.socket") {
+      if (url.protocol !== "wss:") throw new ContractError("invalid", "net.socket takes a wss URL");
+    } else if (url.protocol !== "https:" && url.protocol !== "http:") throw new ContractError("invalid", "net.fetch takes an http or https URL");
     // The port the request goes to: the URL's, or its scheme's (a `network:` entry without a port means 443 or 80).
-    return { host: url.hostname.toLowerCase().replace(/^\[|\]$/g, ""), port: url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port) };
+    return { host: url.hostname.toLowerCase().replace(/^\[|\]$/g, ""), port: url.port === "" ? (url.protocol === "http:" ? 80 : 443) : Number(url.port) };
   }
   return undefined;
 }

@@ -33,6 +33,8 @@ export class HostMux {
   /** Each open `net.fetch` by its id: the worker whose plugin opened it (fetch-wire.ts). Its body messages go only to
    *  that worker, and only that worker's messages reach the daemon for it, stamped with its plugin. */
   readonly #fetchOwner = new Map<string, string>();
+  /** The plugin whose worker opened each socket. */
+  readonly #socketOwner = new Map<string, string>();
   readonly #timer: ReturnType<typeof setInterval>;
 
   constructor(o: HostMuxOptions) {
@@ -101,6 +103,14 @@ export class HostMux {
         if (m === "pluginHost.fetchBody" && (x.end === true || x.error !== undefined)) this.#fetchOwner.delete(x.fetchId);
       });
     }
+    // A socket's messages and its end, to the worker whose plugin opened it; its end is its last.
+    for (const m of ["pluginHost.socketMessage", "pluginHost.socketSent", "pluginHost.socketClosed"]) {
+      d.handle(m, (x: { socketId: string }) => {
+        const owner = this.#socketOwner.get(x.socketId);
+        if (owner !== undefined) this.#workers.get(owner)?.w.peer.notify(m, x);
+        if (m === "pluginHost.socketClosed") this.#socketOwner.delete(x.socketId);
+      });
+    }
     this.#timer = setInterval(() => void this.#heartbeat(), o.heartbeatMs ?? 10_000);
     (this.#timer as { unref?: () => void }).unref?.();
     d.onClose(() => this.close());
@@ -147,6 +157,24 @@ export class HostMux {
         if (m === "pluginHost.fetchCancel") this.#fetchOwner.delete(p.fetchId);
       });
     }
+    // A plugin's `net.socket`, held to its worker as its fetches are.
+    w.peer.handle("pluginHost.socketOpen", async (p: { socketId: string; url?: unknown; headers?: unknown }) => {
+      const over = typeof p.url === "string" && Array.isArray(p.headers) ? headOverLimit({ url: p.url, headers: p.headers as HeaderPairs }, "socket") : "a socket's head is malformed";
+      if (over !== undefined) throw new ContractError("invalid", over);
+      if (this.#socketOwner.has(p.socketId)) throw new ContractError("refused", "a socket with this id is open");
+      this.#socketOwner.set(p.socketId, pluginId);
+      try {
+        return await d.request("pluginHost.socketOpen", { ...p, pluginId });
+      } catch (err) {
+        if (this.#socketOwner.get(p.socketId) === pluginId) this.#socketOwner.delete(p.socketId);
+        throw err;
+      }
+    });
+    for (const m of ["pluginHost.socketSend", "pluginHost.socketRead", "pluginHost.socketClose"]) {
+      w.peer.handle(m, (p: { socketId: string }) => {
+        if (this.#socketOwner.get(p.socketId) === pluginId) d.notify(m, { ...p, pluginId });
+      });
+    }
     // A stream's chunk only for a call made to this worker's plugin (#322's review): never another plugin's call id.
     w.peer.handle("pluginHost.chunk", (p: { callId?: unknown }) => {
       if (typeof p?.callId === "string" && this.#callOwner.get(p.callId) === pluginId) d.notify("pluginHost.chunk", p);
@@ -171,6 +199,12 @@ export class HostMux {
     this.#workers.delete(pluginId);
     for (const [c, owner] of this.#callOwner) if (owner === pluginId) this.#callOwner.delete(c);
     for (const [c, owner] of this.#channelOwner) if (owner === pluginId) this.#channelOwner.delete(c);
+    // Its sockets close with it.
+    for (const [s, owner] of this.#socketOwner) {
+      if (owner !== pluginId) continue;
+      this.#socketOwner.delete(s);
+      this.#o.daemon.notify("pluginHost.socketClose", { pluginId, socketId: s });
+    }
     // Its fetches end with it: the daemon aborts each upstream.
     for (const [f, owner] of this.#fetchOwner) {
       if (owner !== pluginId) continue;

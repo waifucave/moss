@@ -140,7 +140,8 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
     computer: s.computer,
     here: computer?.link === "self",
     ...(core && kind === "coding" ? { awake: { on: s.awake === true, onSwitch: (on: boolean) => void core.call("session.keepAwake", { id: s.id, on }).catch(() => undefined) } } : {}),
-    folders: s.root ? [folder(s.root)] : [],
+    // A chat's own folder is MOSS's, under a name that says nothing.
+    folders: s.root && s.chat === undefined ? [folder(s.root)] : [],
     ...(repositories.length > 0 ? { repositories } : {}),
     ...(own && props.navigate ? { onInstructions: () => codingAt("coding.instructions"), onMemory: () => codingAt("coding.memory") } : {}),
     ...(s.branch ? { branch: s.branch } : {}),

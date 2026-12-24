@@ -59,6 +59,7 @@
 // source; a rule with no source isn't checked.
 import { createHash } from "node:crypto";
 import { activeCatalog } from "../../packages/core/src/runtime-sdk/model-plugins/catalog-source";
+import { ownJob } from "./own-jobs";
 
 export interface FakeRequest {
   path: string;
@@ -72,6 +73,8 @@ export interface FakeRequest {
   /** The `model`, `model_id`, `backend` and `worker` properties of the offered Agent tool's input schema (what the model is told it takes), when Agent was offered. */
   agentModel?: unknown;
   lastUserText: string;
+  /** Which of MOSS's own small jobs asked (own-jobs.ts); none for a turn. */
+  job?: string;
   /** The last tool result's text, whether it was an error, and how many images came with it (an `image` block). */
   toolResult?: { text: string; isError: boolean; images?: number };
   /** Every tool result the request carried, by its call's id (a round of several calls, `ACCEPTANCE-CALLS`): the
@@ -374,6 +377,8 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       const lastUser = carriesMessage ? last : [...messages].reverse().find((m) => m.role === "user" && !(Array.isArray(m.content) && m.content.some((b) => b.type === "tool_result")));
       record.lastUserText = (carriesMessage ? lastSaid : textOf(lastUser?.content)).slice(-4000);
       if (carriesMessage && lastBlocks.some((b) => b.type === "tool_result")) console.error(`acceptance fake: a user turn with ${lastBlocks.filter((b) => b.type === "tool_result").length} tool result(s) and a new message: acting on the message ${JSON.stringify(withoutNotifications(lastSaid).slice(0, 200))}`);
+      const job = ownJob(textOf((body as { system?: unknown }).system));
+      if (job !== undefined) record.job = job;
       // What the fake acts on: the newest directive in that text. A turn quit before its answer (the reopen steps')
       // leaves its message unanswered, and the next request carries it into the same user text: the upgrade pair's
       // step 4 ("ACCEPTANCE-TAG-…") once got the held slow turn of an old run's "ACCEPTANCE-SLOW-…".

@@ -23,7 +23,7 @@ function Member({ session: s, open, offline }: { session: SessionView; open: Ope
   const end = endOfSession(s);
   const state = offline ? "Offline" : s.needsYou?.cards ? "Approval needed" : shard.attention === "needs-you" ? "Waiting for you" : end && end !== "finished" ? END_LABEL[end]
     : s.status === "prompting" ? "Working" : s.status === "cancelling" ? "Stopping"
-    : s.status === "starting" ? "Starting" : s.waiting && s.waiting.tasks + s.waiting.children > 0 ? "Waiting" : s.status === "idle" ? "Done" : "Ready";
+    : s.status === "starting" ? "Starting" : s.waiting && (s.waiting.tasks + s.waiting.children > 0 || s.waiting.app !== undefined) ? "Waiting" : s.status === "idle" ? "Done" : "Ready";
   return (
     <button type="button" className="cl-project-member" onClick={() => open(s.id)}>
       <SessionShard {...shard} size={18} />

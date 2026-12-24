@@ -25,10 +25,12 @@ const Conversation: EntryComponent = ({ props }) => (
   <div data-conversation={props.session} data-send-on-to={props.sendOnTo}>
     {press(`ask about ${props.session}`, props.onSideChat && (() => props.onSideChat("Oak,\nbecause it lasts.")))}
     {press(`branch ${props.session}`, props.onBranch && (() => props.onBranch(7)))}
+    {press("edit second", props.onEditMessage && (() => props.onEditMessage({ text: "And per day?", after: 7 })))}
+    {press("edit first", props.onEditMessage && (() => props.onEditMessage({ text: "What did we spend?" })))}
   </div>
 );
 const Composer: EntryComponent = ({ props }) => (
-  <div data-composer={props.session} data-open-level={props.openLevel} data-off={JSON.stringify([props.sideChatOff, props.forkOff])}>
+  <div data-composer={props.session} data-fill={props.fill?.text} data-open-level={props.openLevel} data-off={JSON.stringify([props.sideChatOff, props.forkOff])}>
     {press("btw", props.onSideChat && (() => props.onSideChat("Why oak?")))}
     {press("btw alone", props.onSideChat && (() => props.onSideChat("")))}
     {press("fork", props.onFork)}
@@ -67,6 +69,28 @@ const field = () => screen.queryByRole("textbox", { name: "Ask beside this sessi
 const ask = async (words: string) => { await act(async () => { fireEvent.change(field()!, { target: { value: words } }); }); await act(async () => { fireEvent.keyDown(field()!, { key: "Enter" }); await settle(20); }); };
 const panelTabs = () => [...document.querySelectorAll("[data-panel-tab] .cl-tab__title")].map((t) => t.textContent);
 const stripTabs = () => [...document.querySelectorAll("[data-tab] .cl-tab__title")].map((t) => t.textContent);
+
+describe("a message of a chat, written anew", () => {
+  const CHAT = s("main", { title: "Costs of the trip", chat: {}, startedAt: 2 });
+  test("a later one: a new chat up to the answer before it, its words in that chat's box and in no other", async () => {
+    const w = await mount({ sessions: [CHAT] });
+    expect(document.querySelector("[data-composer]")?.hasAttribute("data-fill")).toBe(false);
+    await click("edit second");
+    expect(w.calls).toEqual([["session.branch", { id: "main", place: "folder", seq: 7 }]]);
+    expect([document.querySelector("[data-composer]")?.getAttribute("data-composer"), document.querySelector("[data-composer]")?.getAttribute("data-fill")]).toEqual(["grown", "And per day?"]);
+  });
+
+  test("the first one: the page that starts a chat, and nothing is made yet", async () => {
+    const w = await mount({ sessions: [CHAT] });
+    await click("edit first");
+    expect([w.calls, document.querySelector("[data-composer]")]).toEqual([[], null]);
+  });
+
+  test("a coding session and a bot's have no such sign", async () => {
+    await mount();
+    expect(screen.queryByRole("button", { name: "edit second" })).toBeNull();
+  });
+});
 
 describe("a side chat in the panel", () => {
   test("its key opens an empty one, which makes nothing; the first question begins it, and it is the main one's from then on", async () => {

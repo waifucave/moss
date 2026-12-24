@@ -39,6 +39,7 @@ final class FixtureTests: XCTestCase {
         XCTAssertEqual(sessionMotion(status: .prompting, waiting: SessionWaiting(tasks: 2, children: 0)), .running)
         XCTAssertEqual(sessionMotion(status: .idle, waiting: SessionWaiting(tasks: 1, children: 0)), .waiting)
         XCTAssertEqual(sessionMotion(status: .ready, waiting: SessionWaiting(tasks: 0, children: 0)), .still)
+        XCTAssertEqual(sessionMotion(status: .idle, waiting: SessionWaiting(tasks: 0, children: 0, app: "Chrome")), .waiting)
         XCTAssertEqual(sessionMotion(status: .failed, waiting: nil), .ended)
         XCTAssertEqual(sessionMotion(status: .stopped, waiting: SessionWaiting(tasks: 3, children: 3)), .ended)
     }
