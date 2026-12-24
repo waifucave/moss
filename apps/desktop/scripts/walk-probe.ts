@@ -88,14 +88,18 @@ export async function run(ctx: Ctx): Promise<void> {
     for (;;) { const v = await probe(); if (v !== undefined && v !== null && (v as unknown) !== false) return v; if (Date.now() > end) throw new Error(`${what}: not within ${Math.round(ms / 1000)} s`); await sleep(every); }
   };
   let treeSession: string | undefined;
-  /** The document that draws the window (sidebar, conversation, panels). */
+  /** The document that draws the window (sidebar, conversation, panels), or the setup guide while there is one: the guide's page stays in
+   *  the window's own document, hidden, once it is over. */
+  const IS_WINDOW = "!!document.querySelector('.cl-sidebar__action, .cl-composer, .cv-start__field') ? 2 : [...document.querySelectorAll('[data-moss-welcome-step]')].some((e) => e.getBoundingClientRect().width > 0) ? 1 : 0";
   const tree = async (): Promise<string> => {
-    if (treeSession !== undefined && (await cdp.evaluate(treeSession, "!!document.querySelector('.cl-window, .cl-sidebar, [data-moss-welcome-step]')").catch(() => false)) === true) return treeSession;
+    if (treeSession !== undefined && Number(await cdp.evaluate(treeSession, IS_WINDOW).catch(() => 0)) > 0) return treeSession;
     return treeSession = await until("the window", 90_000, async () => {
-      for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, "!!document.querySelector('.cl-window, .cl-sidebar, [data-moss-welcome-step]')").catch(() => false)) === true) return d.session;
-      return undefined;
+      const seen = await Promise.all((await cdp.documents()).map(async (d) => ({ s: d.session, n: Number(await cdp.evaluate(d.session, IS_WINDOW).catch(() => 0)) })));
+      return seen.filter((x) => x.n > 0).sort((x, y) => (PART === "morning" && !guided ? x.n - y.n : y.n - x.n))[0]?.s;
     });
   };
+  /** The setup guide is over: the window behind it is the one looked at. */
+  let guided = PART !== "morning";
   const page = async <T = unknown>(js: string): Promise<T> => (await cdp.evaluate(await tree(), js)) as T;
   const has = (sel: string, text?: string) => page<boolean>(`[...document.querySelectorAll(${J(sel)})].some((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && ${text === undefined ? "true" : `(e.innerText || e.getAttribute('aria-label') || '').includes(${J(text)})`}; })`).catch(() => false);
   const wait = (sel: string, text?: string, ms = 20_000) => until(`${sel}${text === undefined ? "" : ` "${text}"`}`, ms, async () => ((await has(sel, text)) ? true : undefined));
@@ -264,13 +268,14 @@ export async function run(ctx: Ctx): Promise<void> {
   const paste = async (files: { name: string; type: string; data: Buffer }[], sel = ".cl-composer__field") => page(`(() => { const d = new DataTransfer(); ${J(files.map((f) => ({ name: f.name, type: f.type, data: f.data.toString("base64") })))}.forEach((f) => d.items.add(new File([Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0))], f.name, { type: f.type }))); const e = document.querySelector(${J(sel)}); e.focus(); e.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: d })); return true; })()`);
   /** The words written, then sent with Enter. */
   const ask = async (text: string, pace = 8) => { await press(".cl-composer__field"); await type(text, pace); await enter(); };
-  /** An approval card's own button, pressed where it is drawn (a sealed page inside the card). */
-  const answer = async (label: string) => {
-    const hit = await until(`the card's ${label}`, 40_000, async () => {
-      for (const d of (await cdp.documents()).filter((x) => x.url.startsWith("moss-sealed://card/"))) { const c = await cdp.centerOf(d.session, "button", `=${label}`).catch(() => undefined); if (c !== undefined) return { d, c }; }
-      return undefined;
-    });
-    await cdp.click(hit.d.session, hit.c.x, hit.c.y);
+  /** Says yes to the card there is, when one comes within `ms`. */
+  const allow = async (ms = 20_000): Promise<boolean> => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      for (const d of (await cdp.documents()).filter((x) => x.url.startsWith("moss-sealed://card/"))) for (const l of ["=Allow once", "=Approve", "=Allow", "Allow once"]) { const c = await cdp.centerOf(d.session, "button", l).catch(() => undefined); if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return true; } }
+      await sleep(250);
+    }
+    return false;
   };
 
   // The guide, by hand in the morning part and passed over in the others.
@@ -287,13 +292,16 @@ export async function run(ctx: Ctx): Promise<void> {
       await step("Key saved", () => press(`[data-moss-save="${plugin}#0"]`), { done: () => wait(`[data-moss-auth="${plugin}#0"] .moss-page__ok`, undefined, 30_000) });
       await step("Next to the model", () => press("[data-moss-welcome=next]"), { moves: true });
       await step("Next to the shard", () => press("[data-moss-welcome=next]"), { moves: true });
-      await step("Use this shard", () => press("[data-moss-welcome=start]"), { moves: true, film: 4, settle: 400 });
+      await step("Use this shard", async () => { await press("[data-moss-welcome=start]"); }, { moves: true, film: 4, settle: 400 });
     });
+    guided = true; treeSession = undefined;
   } else {
     const auth = await until("the sign-in's door", 90_000, async () => rpc.request<{ auth: { index: number; method: string }[] }>("plugin.auth.list", { id: plugin }).catch(() => undefined), 500);
     await rpc.request("plugin.auth.signIn", { id: plugin, index: auth.auth.find((a) => a.method === "api-key")!.index, key: ctx.dummyKey });
-    await until("the guide", 60_000, async () => ((await has("[data-moss-welcome=skip], [data-moss-welcome=begin], .cl-sidebar__action")) ? true : undefined));
-    if (await has("[data-moss-welcome=skip]")) await press("[data-moss-welcome=skip]").catch(() => undefined);
+    await tree();
+    await sleep(1500);
+    for (const d of await cdp.documents()) { const c = await cdp.centerOf(d.session, "[data-moss-welcome=skip]").catch(() => undefined); if (c !== undefined) { await cdp.click(d.session, c.x, c.y).catch(() => undefined); break; } }
+    treeSession = undefined;
     await sleep(1500);
   }
 
@@ -315,6 +323,7 @@ export async function run(ctx: Ctx): Promise<void> {
       await step("The folder chosen", async () => { for (const t of ["Choose a folder", "Open a folder", "Other folder", "folder…"]) if (await has(".cv-start__menu [role^=menuitem], .cv-start__menu button", t)) return press(".cv-start__menu [role^=menuitem], .cv-start__menu button", t); throw new Error("no row that chooses a folder"); });
       await step("The first message written", async () => { await press(".cv-start__field"); await type("The cart shows the wrong total when I buy three of the same", 14); });
       await step("Sent", enter, { moves: true, film: 14, settle: 700 });
+      await step("The edit allowed", async () => { if (!(await allow(40_000))) throw new Error("no card asked for the edit"); }, { film: 5, settle: 500, quiet: true });
       await idle();
       await step("The first turn over", async () => undefined, { quiet: true, settle: 1200 });
     });
@@ -350,7 +359,7 @@ export async function run(ctx: Ctx): Promise<void> {
     await station("a permission card", 120_000, async () => {
       await step("Something that needs a yes", () => ask("Put a note about it on my desktop"), { done: () => until("the card", 40_000, async () => ((await cdp.documents()).some((d) => d.url.startsWith("moss-sealed://card/")) ? true : undefined)), settle: 1800 });
       say(`the card's buttons: ${(await Promise.all((await cdp.documents()).filter((d) => d.url.startsWith("moss-sealed://card/")).map((d) => cdp.evaluate(d.session, "[...document.querySelectorAll('button')].map((b) => b.innerText.trim() || b.getAttribute('aria-label')).join(',')").catch(() => "?")))).join(" | ")}`);
-      await step("The card answered", async () => { let ok = false; for (const l of ["Allow once", "Approve", "Allow"]) { const seen = (await Promise.all((await cdp.documents()).filter((d) => d.url.startsWith("moss-sealed://card/")).map((d) => cdp.centerOf(d.session, "button", `=${l}`).catch(() => undefined)))).some(Boolean); if (seen) { await answer(l); ok = true; break; } } if (!ok) await enter(); }, { film: 4, settle: 600, quiet: true });
+      await step("The card answered", async () => { if (!(await allow())) throw new Error("the card has no Allow"); }, { film: 4, settle: 600, quiet: true });
       await idle();
       await step("After the card", async () => undefined, { quiet: true });
     });
@@ -366,7 +375,7 @@ export async function run(ctx: Ctx): Promise<void> {
     await station("a plan", 180_000, async () => {
       await step("A plan asked for", () => ask("Plan how the checkout gets faster before you change anything"), { film: 6, settle: 1000 });
       say(`the plan's buttons: ${await page<string>("[...document.querySelectorAll('.cl-conv button')].slice(-14).map((b) => (b.getAttribute('aria-label') || b.innerText).replace(/\\n/g, ' ').slice(0, 40)).join(' | ')")}; sealed: ${(await cdp.documents()).filter((d) => d.url.startsWith("moss-sealed://card/")).length}`);
-      await step("The plan accepted", async () => { for (const l of ["Approve", "Accept", "Start", "Allow once", "Yes"]) { const seen = (await Promise.all((await cdp.documents()).filter((d) => d.url.startsWith("moss-sealed://card/")).map((d) => cdp.centerOf(d.session, "button", `=${l}`).catch(() => undefined)))).some(Boolean); if (seen) return answer(l); } }, { film: 8, settle: 900, quiet: true });
+      await step("The plan accepted", async () => { if (!(await allow(8_000))) throw new Error("the plan has no yes"); }, { film: 8, settle: 900, quiet: true });
       await idle(60_000);
       await step("After the plan", async () => undefined, { quiet: true });
     });
@@ -384,7 +393,7 @@ export async function run(ctx: Ctx): Promise<void> {
   }
 
   async function several(): Promise<void> {
-    const cart = await start(web, "The cart shows the wrong total when I buy three of the same"); await ended(cart).catch(() => undefined);
+    const cart = await start(web, "The cart shows the wrong total when I buy three of the same"); await sleep(2000); await openRow(cart).catch(() => undefined); await allow(40_000); await ended(cart).catch(() => undefined);
     const limiter = await start(api, "What does the limiter do"); await ended(limiter);
     const history = await start(mobile, "Write a long history of the shop");
     const count = await start(mobile, "Count the screens slowly");
