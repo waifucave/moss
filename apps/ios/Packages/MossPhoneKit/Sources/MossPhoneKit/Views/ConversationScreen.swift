@@ -625,7 +625,14 @@ enum ChatRhythm {
     }
 }
 
-struct ReplyBubble: ViewModifier {
+extension View {
+    func replyBubble(style: ReplyStyle, wide: Bool, horizontal: CGFloat = ChatRhythm.horizontal, vertical: CGFloat = ChatRhythm.vertical, rim: Bool = false) -> some View {
+        ReplyBubble(content: self, style: style, wide: wide, horizontal: horizontal, vertical: vertical, rim: rim)
+    }
+}
+
+struct ReplyBubble<Content: View>: View {
+    let content: Content
     let style: ReplyStyle
     let wide: Bool
     var horizontal = ChatRhythm.horizontal
@@ -634,15 +641,17 @@ struct ReplyBubble: ViewModifier {
     var rim = false
     @Environment(\.pageBounds) private var bounds
     @Environment(\.becoming) private var becoming
-    func body(content: Content) -> some View {
+    var body: some View {
         if style.hasBubble, let becoming {
             content.padding(.horizontal, horizontal).padding(.vertical, vertical)
                 .modifier(Became(from: becoming, radius: ChatRhythm.radius, rim: rim))
+                .holds()
                 .frame(maxWidth: wide || bounds.isEmpty ? nil : bounds.width * 0.70, alignment: .leading)
         } else if style.hasBubble {
             content.padding(.horizontal, horizontal).padding(.vertical, vertical)
                 .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                 .bubbleRim(rim)
+                .holds()
                 .frame(maxWidth: wide || bounds.isEmpty ? nil : bounds.width * 0.70, alignment: .leading)
         } else {
             content.padding(.vertical, 4)
@@ -728,7 +737,7 @@ struct MessageRow: View, Equatable {
                     if let title = message.title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
                     MarkdownText(text, speaker: message.title ?? botName, renderFence: nestedFence).hugging(style.hasBubble).tint(Theme.link)
                 }
-                .modifier(ReplyBubble(style: style, wide: ChatRhythm.wide(Markdown.cachedBlocks(text))))
+                .replyBubble(style: style, wide: ChatRhythm.wide(Markdown.cachedBlocks(text)))
             }
             if let f = message.file { FileCard(file: f) }
             if !message.files.isEmpty { ReplyFilesRow(message: message, onOpen: onOpenReplyFile) }
@@ -755,11 +764,14 @@ struct MessageRow: View, Equatable {
             ForEach(pieces.indices, id: \.self) { i in
                 ComingPiece(comes: comes && i >= message.stood, became: i == message.stood ? message.became : nil, isBubble: Self.isBubble(pieces[i]),
                             place: stands(i, of: pieces.count + (filesStand ? 1 : 0)), key: ChatRoom.piece(message.rowID, i), room: room) {
+                    Group {
                     switch pieces[i] {
                     case .words(let blocks): words(Markdown.segments(blocks), context, first: i == firstWords)
-                    case .part(let part): BasicReplyView(part: part, context: context, files: message.files, openFile: onOpenReplyFile)
+                    case .part(let part): BasicReplyView(part: part, context: context, files: message.files, openFile: onOpenReplyFile).holds()
                     case .quote(let words): SaidQuote(words)
                     }
+                    }
+                    .environment(\.heldPiece, HeldPiece(key: ChatRoom.piece(message.rowID, i), words: pieces[i].said))
                 }
             }
             if filesStand {
@@ -816,7 +828,7 @@ struct MessageRow: View, Equatable {
                 MarkdownText(blocks: blocks, speaker: first ? (message.title ?? botName) : nil, readAsOne: true, renderFence: nestedFence)
                     .hugging(style.hasBubble).tint(Theme.link)
             }
-            .modifier(ReplyBubble(style: style, wide: ChatRhythm.wide(blocks)))
+            .replyBubble(style: style, wide: ChatRhythm.wide(blocks))
         } else {
             surface(segments, context, first: first)
         }
@@ -869,7 +881,7 @@ struct MessageRow: View, Equatable {
                 }
             }
         }
-        .modifier(ReplyBubble(style: style, wide: true, horizontal: 0))
+        .replyBubble(style: style, wide: true, horizontal: 0)
     }
 
     var body: some View {
@@ -902,6 +914,7 @@ struct MessageRow: View, Equatable {
                     // a coding session has no face colour and keeps the neutral bubble.
                     .foregroundStyle(visual?.accent.map { CardPalette.bubbleInk($0) } ?? Theme.userBubbleText)
                     .background(visual?.accent.map { CardPalette.bubble($0) } ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: style.hasBubble ? ChatRhythm.radius : 20, style: .continuous))
+                    .holds().environment(\.heldPiece, HeldPiece(key: message.rowID, words: parts.body, outgoing: true))
                 if let mark {
                     DeliveryMarkView(mark: mark)
                         .padding(.trailing, mark == .taken ? ChatRhythm.horizontal : 0)
@@ -914,9 +927,9 @@ struct MessageRow: View, Equatable {
             if let visual, let pieces = pieces ?? standsAlone {
                 piecedReply(pieces, visual)
             } else if let visual, let segments = visualSegments, segments.contains(where: { if case .visual = $0 { return true }; return false }) {
-                drawnReply(segments, visual)
+                drawnReply(segments, visual).environment(\.heldPiece, HeldPiece(key: message.rowID, words: message.text))
             } else {
-                botReply
+                botReply.environment(\.heldPiece, HeldPiece(key: message.rowID, words: message.text))
             }
         case .note:
             if let approval = message.approval, let said = approval.sentence(who: botName) {
@@ -1043,6 +1056,7 @@ struct ReplyFilesRow: View {
                     // Its greys are its own: the system would pale it once more.
                     Button { onOpen?(f) } label: { FileBlock(name: f.name, tooLarge: tooLarge) }
                         .buttonStyle(UndimmedButtonStyle()).disabled(tooLarge)
+                        .holds().environment(\.heldPiece, HeldPiece(key: "\(message.rowID)/file\(f.n)", words: f.name))
                 }
             }
         }

@@ -61,6 +61,8 @@ public final class ConversationModel {
     public private(set) var question: AskQuestion?
     public private(set) var staged: [StagedImage] = []
     public private(set) var stagedFiles: [StagedFile] = []
+    /// The person's reactions, by bubble. The design only: no engine keeps them yet.
+    var reactions: [String: String] = [:]
     /// What is attached, as it was picked here, by its staged path: a press on it shows it. Gone once it is sent or taken out.
     @ObservationIgnored private var copies: [String: URL] = [:]
     public func copy(of staged: String) -> URL? { copies[staged] }

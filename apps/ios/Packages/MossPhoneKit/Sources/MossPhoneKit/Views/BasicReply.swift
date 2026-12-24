@@ -83,7 +83,7 @@ struct BasicReplyView: View {
             case .choices(let labels):
                 // From before questions had a card of their own: its words.
                 VStack(alignment: .leading, spacing: 4) { ForEach(labels.indices, id: \.self) { Text(verbatim: "• " + labels[$0]).font(.body) } }
-                    .modifier(ReplyBubble(style: .bubbles, wide: false))
+                    .replyBubble(style: .bubbles, wide: false)
             case .links(let rows):
                 BlockColumn {
                     ForEach(rows.indices, id: \.self) { i in

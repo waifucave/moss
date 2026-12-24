@@ -212,3 +212,17 @@ One list, "Notifications": first what waits for the person (a bot's request), in
 On the Mac another bot's request no longer stands as a strip over the conversation: it is behind the bell, and its bot wears the orange dot.
 
 To build: the Mac's window doesn't know a request's words (they live in the sealed page). Its line needs a short title from the main process (`CardRow.title`), or says "Alpha needs you"; and the sealed page needs a form without its title and ground. MOSS Code's list on the iPad and iPhone stays as it was.
+
+## Holding a message (iPad and iPhone, the owner's word and picture, 2026-12-24)
+
+A long press (0.35 s) on a bubble, a file's card, a list of links or sessions, or a map lifts that one piece alone; the rest of the screen, the bars too, darkens (light 28 %, dark 48 %).
+
+| What | How |
+|---|---|
+| The piece | stays where it stood, moved only as far as the bar and the menu need room; one taller than the screen gets smaller. It springs in over 0.36 s |
+| Reactions | 10 over it, a glass capsule of 308 by 50, on the bubble's own side: ❤️ 👍 👎 😂 ‼️ ✅ at 27 in 42, and a smile that brings the system's emoji keys (the piece then stands alone over them) |
+| Menu | 10 under it, glass, 230 wide, corner 26, two rows of 44: Reply, Copy. "Select Text" is gone |
+| Chosen | the emoji in a small capsule of 30 by 26 on the bubble's lower outer corner, cut out of it; the same emoji again, or a press on it, takes it away. One for each piece |
+
+A pull to the left still replies. Photos and questions can't be held. To build: nothing keeps a reaction yet (the engine has no such record), and it isn't decided what the bot learns of it. The Mac and Android don't have this.
+

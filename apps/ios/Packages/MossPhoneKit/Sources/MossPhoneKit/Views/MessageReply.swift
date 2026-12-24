@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct MessageQuote: Equatable {
     let excerpt: String
@@ -49,7 +48,6 @@ struct MessageActions: ViewModifier {
     let model: ConversationModel
     @State private var offset: CGFloat = 0
     @State private var crossed = false
-    @State private var selecting = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var words: String {
@@ -79,24 +77,8 @@ struct MessageActions: ViewModifier {
                     crossed = false
                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { offset = 0 }
                 }))
-                .contextMenu {
-                    Button("Reply", moss: .reply, action: reply)
-                    Button("Copy", moss: .copy) { UIPasteboard.general.setItems([message.role == .user ? [UTType.utf8PlainText.identifier: words] : Markdown.copied(words)]) }
-                    Button("Select Text", moss: .textCursor) { selecting = true }
-                }
+                .environment(\.holdsIn, model)
                 .accessibilityAction(named: "Reply") { reply() }
-                .sheet(isPresented: $selecting) {
-                    NavigationStack {
-                        ScrollView {
-                            Text(verbatim: words).textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading).padding()
-                        }
-                        .navigationTitle("Select Text")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { selecting = false } } }
-                    }
-                    .tint(Theme.accent)
-                }
         } else { content }
     }
 }

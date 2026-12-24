@@ -195,6 +195,16 @@ enum ReplyPiece {
     case part(BasicPart)
     /// Quoted words: over the bubble that goes on from them, small and grey.
     case quote(AttributedString)
+
+    /// What of it is quoted and copied; none for what is no words (a row of photos).
+    var said: String {
+        switch self {
+        case .words(let blocks): Markdown.plainText(blocks)
+        case .part(.links(let items)), .part(.map(let items)): items.map { [$0.title, $0.url].compactMap { $0 }.joined(separator: " ") }.joined(separator: "\n")
+        case .part(.session(let all)): all.map(\.title).joined(separator: "\n")
+        case .part, .quote: ""
+        }
+    }
 }
 
 extension Markdown {
