@@ -1324,7 +1324,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const { manager } = agents, bots = input.bots === false ? undefined : input.bots, name = node?.registry;
       const made = projects = new Projects({
         home: input.mossHome, self: () => name?.self().name ?? side!.host.list()[0]?.computer ?? "", host: side.host, now: () => (links ? links.clock.now() : Date.now()), log: (line) => log(line),
-        ask: (computer, call, params) => (place === undefined ? Promise.reject(new ContractError("computer_offline", `${computer} can't be reached now.`)) : place.ask(computer, call, params)),
+        ask: (computer, call, params) => (there === undefined ? Promise.reject(new ContractError("computer_offline", `${computer} can't be reached now.`)) : there.ask(computer, call, params)),
+        ...(there === undefined ? {} : { open: (computer: string, session: string) => there!.open(computer, session) }),
         folder: (root) => manager.startRoot(root),
         keptBack: (path) => { try { return personReadDeniedForGrant(path, personReads(), { userHome: input.userHome }) !== undefined; } catch { return true; } },
         ...(bots?.projectSuggest === undefined ? {} : { suggest: bots.projectSuggest }),
@@ -1399,14 +1400,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       closers.push(() => { offLinks(); offPaired(); told.close(); lists.close(); moving.close(); off(); p.close(); });
     }
     if (agents && side && projects) {
-      const { manager, backends } = agents, bots = input.bots === false ? undefined : input.bots, computers = node?.registry, clock = links?.clock ?? input.clock, own = projects;
+      const { manager, backends } = agents, bots = input.bots === false ? undefined : input.bots, computers = node?.registry, clock = links?.clock ?? input.clock;
       const self = () => computers?.self().name ?? computer ?? "this-computer";
       const made = codeRoutines = new CodeRoutines({
         home: input.mossHome, self, host: side.host, manager, level: () => computers?.self().level ?? "ask-risky", clock, log: (line) => log(line),
         startable: (backend) => backends().find((b) => b.id === backend)?.userStartable !== false,
         others: () => (links ? links.registry.list().flatMap((d) => (d.runsCore && d.computer !== undefined ? [d.computer] : [])) : []),
-        ask: (computer, call, params) => (place === undefined ? Promise.reject(new ContractError("computer_offline", `${computer} can't be reached now.`)) : place.ask(computer, call, params)),
-        follow: (computer, session) => own.follow(computer, session), watchSleep: (onWake) => watchSleep(() => onWake()),
+        ask: (computer, call, params) => (there === undefined ? Promise.reject(new ContractError("computer_offline", `${computer} can't be reached now.`)) : there.ask(computer, call, params)),
+        ...(there === undefined ? {} : { open: (computer: string, session: string) => there!.open(computer, session) }), watchSleep: (onWake) => watchSleep(() => onWake()),
         ...(bots?.routines?.userTimeZone === undefined ? {} : { userTimeZone: bots.routines.userTimeZone }),
       });
       if (input.coreEvent) { const send = input.coreEvent; closers.push(made.watch(() => send({ type: "code_routines_changed", ts: Date.now() }))); }
