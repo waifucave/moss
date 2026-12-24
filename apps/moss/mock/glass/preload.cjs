@@ -14,7 +14,7 @@ const look = () => {
     const small = over ? smallBox : b.closest(".composer")?.hasAttribute("data-small") === true;
     // The view over the glass wears the page's size.
     if (over) b.closest(".composer")?.toggleAttribute("data-small", smallBox);
-    const said = over ? { height: (small && b.querySelector("textarea")?.value === "" ? 40 : Math.max(small ? 40 : 46, b.querySelector("textarea")?.offsetHeight ?? 46)) + (b.querySelector(".staged")?.offsetHeight ?? 0) } : { x: r.x, y: r.y, w: r.width, h: r.height, bot: bot(), small, about: small ? document.querySelector(".top-tab[data-front]")?.getAttribute("data-file") ?? undefined : undefined, away: covered(b, r), side: document.querySelector(".window")?.hasAttribute("data-side") === true };
+    const said = over ? { height: (small && b.querySelector("textarea")?.value === "" ? 40 : Math.max(small ? 40 : 46, b.querySelector("textarea")?.offsetHeight ?? 46)) + (b.querySelector(".staged")?.offsetHeight ?? 0) } : { x: r.x, y: r.y, w: r.width, h: r.height, bot: bot(), small, answers: b.closest(".composer")?.dataset.answers, about: small ? document.querySelector(".top-tab[data-front]")?.getAttribute("data-file") ?? undefined : undefined, away: covered(b, r), side: document.querySelector(".window")?.hasAttribute("data-side") === true };
     const text = JSON.stringify(said);
     if (text !== last) { last = text; ipcRenderer.send(over ? "over" : "page", said); }
   }
@@ -125,3 +125,11 @@ window.addEventListener("drop", (e) => {
 }, true);
 ipcRenderer.on("dropped", (_e, said) => letGo(document.querySelector(".middle .composer") ?? document.querySelector(".middle"), said));
 ipcRenderer.on("height", (_e, h) => { document.documentElement.style.setProperty("--glass-box", `${h}px`); });
+// A thread is open on the page: what is written over the glass answers its message.
+let hint;
+ipcRenderer.on("answers", (_e, to) => {
+  const root = document.documentElement, field = box()?.querySelector("textarea");
+  if (to === undefined) delete root.dataset.answers; else root.dataset.answers = to;
+  if (!field) return;
+  if (to !== undefined && field.placeholder !== "Reply") { hint = field.placeholder; field.placeholder = "Reply"; } else if (to === undefined && hint !== undefined) { field.placeholder = hint; hint = undefined; }
+});

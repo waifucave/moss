@@ -17,6 +17,7 @@ import { CodeBlock, OWN } from "./CodeBlock";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { galleryFiles } from "../../shared/basic-reply";
 import { BasicReply } from "./BasicReply";
+import { MessageMenu, Reactions, useHeld } from "./MessageMenu";
 import { inALine, rootOf, threadOf } from "./threads";
 import { draws, rowBlocks, type RowBlock } from "./rowBlocks";
 import { replyPieces } from "./replyPieces";
@@ -384,7 +385,12 @@ export function Conversation(props: { /** Opens the page with the bot's look and
   }, [messages, state, props.onFiles]);
   const all = withReplies(withAnswers(messages));
   const [thread, setThread] = useState<string>();
-  useEffect(() => setThread(undefined), [id]);
+  // The message that is being answered: the held one, else the open thread's last.
+  const [answering, setAnswering] = useState<string>();
+  useEffect(() => { setThread(undefined); setAnswering(undefined); }, [id]);
+  const right = useHeld(), [reactions, setReactions] = useState<Readonly<Record<string, string>>>({});
+  const react = useCallback((key: string, emoji?: string) => setReactions((now) => { const { [key]: was, ...rest } = now; return emoji === undefined || emoji === was ? rest : { ...rest, [key]: emoji }; }), []);
+  const own = useMemo(() => ({ all: reactions, remove: (key: string) => react(key) }), [reactions, react]);
   const openThread = useCallback((message: string) => setThread(message), []);
   const inThread = thread === undefined || props.compact === true || props.away === true ? undefined : threadOf(rootOf(thread, all), all);
   // The menu bar panel is a place to SEND from: the face, the name and the composer, no messages (the owner, 12-20).
@@ -431,7 +437,8 @@ export function Conversation(props: { /** Opens the page with the bot's look and
   // In the menu bar panel no messages are drawn; a card waiting on the person is a request, not a message, and still shows.
   const quiet = props.compact === true && props.cards.length === 0 && pressWhy === undefined && state !== "waiting";
   return (
-    <main className="conversation" hidden={props.away} style={props.compact ? undefined : { ...conversationChrome(), /* The bubbles and the message box share their edges, as on the iPad. */ "--cl-transcript-inset": "0px", ...(accent !== undefined && accent !== "ink" ? { "--user-bg": bubbleFill(accent) ?? appearance.color, "--user-text": "#FFFFFF" } : {}) } as CSSProperties} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
+    <main className="conversation" hidden={props.away} style={props.compact ? undefined : { ...conversationChrome(), /* The bubbles and the message box share their edges, as on the iPad. */ "--cl-transcript-inset": "0px", ...(accent !== undefined && accent !== "ink" ? { "--user-bg": bubbleFill(accent) ?? appearance.color, "--user-text": "#FFFFFF" } : {}) } as CSSProperties} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={`${props.bot.name}'s conversation`} {...(props.compact ? {} : right.on)}>
+      <OwnReactions.Provider value={own}>
       {!props.compact && <UltraThinMaterial as="header" surface="bar" className="conversation__head">
         <div className="conversation__who">
           <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={64} surface="header" />
@@ -463,8 +470,11 @@ export function Conversation(props: { /** Opens the page with the bot's look and
       {/* As on the iPad and the iPhone (the owner, 2026-12-23; it was gone since 2026-12-20). */}
       {!props.compact && <JumpToEnd key={`jump-${id}`} shown={far && !quiet && state === "ready"} kind={phrase !== undefined ? "thinking" : unseen ? "answer" : "arrow"} onPress={toEnd} />}
       {props.away === true ? <Beside since={props.about?.name} messages={shown} asker={props.bot.id} askerName={props.bot.name} accent={accent} line={phrase !== undefined ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null} /> : null}
-      {inThread !== undefined ? <ThreadOver messages={inThread} asker={props.bot.id} askerName={props.bot.name} accent={accent} onClose={() => setThread(undefined)} /> : null}
-      <Composer small={props.away === true} {...(inThread !== undefined ? { answers: inThread.at(-1)!.id } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      {inThread !== undefined ? <ThreadOver messages={inThread} asker={props.bot.id} askerName={props.bot.name} accent={accent} onClose={() => { setThread(undefined); setAnswering(undefined); }} /> : null}
+      {right.held !== undefined ? <MessageMenu key={right.held.key} held={right.held} bot={props.bot.id} {...(reactions[right.held.key] !== undefined ? { chosen: reactions[right.held.key]! } : {})} onReact={(e) => react(right.held!.key, e)}
+        onReply={() => { const { message } = right.held!; setThread(message); setAnswering(message); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
+      <Composer small={props.away === true} {...(inThread !== undefined ? { answers: answering ?? inThread.at(-1)!.id, onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      </OwnReactions.Provider>
     </main>
   );
 }
@@ -541,6 +551,8 @@ function withReplies(messages: Shown[]): Shown[] {
   return messages.map((m) => { const to = m.replyTo === undefined ? undefined : by.get(m.replyTo); return to === undefined ? m : sameAs(m, { ...m, quotes: inALine(to) }); });
 }
 /** Opens the thread a message is in. */
+/** The person's own reactions, by piece. The design only: no engine keeps them yet. */
+const OwnReactions = createContext<{ all: Readonly<Record<string, string>>; remove: (key: string) => void }>({ all: {}, remove: () => {} });
 const OpenThread = createContext<((message: string) => void) | undefined>(undefined);
 /** The message a reply answers, small and grey over it, with an arrow to it. A press opens their thread. */
 function ReplyLine({ of, children }: { of: string; children: string }) {
@@ -628,7 +640,7 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
               <img className="reply-files__img" src={f.preview} alt={f.name} draggable={false} />
             </button>
           ) : (
-            <button key={`${f.name}-${f.n}`} type="button" className="reply-files__chip attachment" data-attachment={f.kind} data-gone={isGone || undefined} title={f.name} aria-label={`Open ${f.name}`} disabled={isGone} {...common} {...drag(f)}>
+            <button key={`${f.name}-${f.n}`} type="button" className="reply-files__chip attachment" data-attachment={f.kind} data-n={isGone ? undefined : f.n} data-seq={props.seq} data-gone={isGone || undefined} title={f.name} aria-label={`Open ${f.name}`} disabled={isGone} {...common} {...drag(f)}>
               {label}
             </button>
           );
@@ -681,7 +693,7 @@ const PIECES = [replyPieces];
 
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
 const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, when a stretch of messages begins here. */ begins?: string; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
-  const m = props.m;
+  const m = props.m, row = useRef<HTMLDivElement>(null), own = useContext(OwnReactions);
   const claimed = m.from === "bot" && m.files?.length ? galleryFiles(m.text) : undefined;
   const files = claimed?.size ? m.files?.filter(f => !(f.preview && f.kind === "image" && f.n && claimed.has(f.n))) : m.files;
   if (m.takenBack === true) return <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id}><div className="bubble-gone">{m.from === "user" ? "You" : props.askerName} took this message back</div></div>;
@@ -691,7 +703,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
   if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}{m.command !== undefined ? <> <code className="note__command" data-note-command style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", wordBreak: "break-all" }}>{m.command}</code></> : null}<DeliveryMark delivery={m.delivery} /></p>;
   return (<>
     {props.begins !== undefined ? <p className="messages__time">{props.begins}</p> : null}
-    <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id} data-live={m.live || undefined} data-sent={m.sent || undefined}>
+    <div ref={row} className={`bubble-row bubble-row--${m.from}`} data-message={m.id} data-live={m.live || undefined} data-sent={m.sent || undefined}>
       {m.quotes !== undefined ? <ReplyLine of={m.id}>{m.quotes}</ReplyLine> : null}
       {m.from !== "bot" && m.files !== undefined && m.files.length > 0 ? <SentFiles files={m.files} /> : null}
       {m.text !== "" && m.from === "bot"
@@ -701,6 +713,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
       {m.edited === true ? <small className="bubble-edited">Edited</small> : null}
       {m.from === "bot" && files !== undefined && files.length > 0 && <BotReplyFiles files={files} bot={props.asker} seq={m.seq} caption={m.replyCaption} />}
       <DeliveryMark delivery={m.delivery} />
+      <Reactions row={row} message={m.id} all={own.all} onRemove={own.remove} />
     </div>
   </>);
 });
@@ -932,7 +945,7 @@ export function kindOf(name: string): string {
 /** The field grows with its text up to this height, then scrolls — the same bound MOSS Code's composer uses. */
 export const COMPOSER_MAX_HEIGHT = 240;
 
-function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; /** The question that waits: what is written now is its answer. */ asking?: QuestionState; /** On a file's page: smaller, at its foot. */ small?: boolean; /** A thread is open: the message what is written now answers. */ answers?: string; about?: ShownFile; brought?: readonly Attached[]; onBrought?: () => void; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
+function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; /** The question that waits: what is written now is its answer. */ asking?: QuestionState; /** On a file's page: smaller, at its foot. */ small?: boolean; /** A thread is open: the message what is written now answers. */ answers?: string; onAnswered?: () => void; about?: ShownFile; brought?: readonly Attached[]; onBrought?: () => void; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const typed = useRef(false);
   const draftBot = useRef(props.bot.id);
@@ -1000,7 +1013,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
     const plain = images.length === 0 && files.length === 0 && about === undefined && props.answers === undefined;
     const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...((props.answers !== undefined ? [about, props.answers] : about !== undefined ? [about] : []) as [ShownFile?, string?])))
       .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now. Your message is still here: press Send again." }));
-    if (r.ok) { told.current = props.about?.name; setText(""); setImages([]); setFiles([]); setWhy(undefined); bridge().menuAction?.({ bot: props.bot.id, draft: "" }); } else { props.leaving.current--; setWhy(r.why); }
+    if (r.ok) { props.onAnswered?.(); told.current = props.about?.name; setText(""); setImages([]); setFiles([]); setWhy(undefined); bridge().menuAction?.({ bot: props.bot.id, draft: "" }); } else { props.leaving.current--; setWhy(r.why); }
   };
   // What the window keeps (names and ids): a message carries at most 4 pictures and 10 files. What won't fit is let go of in main
   // and said, never silently cut. A chip's x, and this composer going away (another bot shown), tell main to drop the id.
@@ -1075,7 +1088,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
     void bridge().dropAttachments(dropped).then(take);
   };
   return (
-    <div ref={props.dock} className="composer" data-composer data-small={props.small || undefined} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+    <div ref={props.dock} className="composer" data-composer data-answers={props.answers} data-small={props.small || undefined} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       {why !== undefined ? <p className="composer__why" role="status">{why}</p> : null}
       {why === undefined && said !== undefined ? (
         <p className="composer__why" role="status">

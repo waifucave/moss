@@ -58,7 +58,12 @@ function connect(): Promise<void> {
         for (const name of m.hello) {
           bridge[name] = name.startsWith("on")
             ? (fn: (...args: unknown[]) => void) => { const all = heard.get(name) ?? new Set(); heard.set(name, all); all.add(fn); return () => all.delete(fn); }
-            : name === "send" ? (...args: unknown[]) => { const looked = page.dataset.about, about = looked === lastAbout ? undefined : looked; lastAbout = looked; return call(name, about === undefined || args[4] !== undefined ? args : [args[0], args[1], args[2] ?? [], args[3] ?? [], JSON.parse(about), ...args.slice(5)]); }
+            : name === "send" ? (...args: unknown[]) => {
+                const looked = page.dataset.about, about = looked === lastAbout ? undefined : looked; lastAbout = looked;
+                const all = [args[0], args[1], args[2] ?? [], args[3] ?? [], args[4] ?? (about === undefined ? undefined : JSON.parse(about)), args[5] ?? page.dataset.answers];
+                while (all.at(-1) === undefined) all.pop();
+                return call(name, all);
+              }
             : (...args: unknown[]) => call(name, args);
         }
         bridge.onShow = (fn: (what: ShowWhat) => void) => { shows.add(fn); return () => shows.delete(fn); };

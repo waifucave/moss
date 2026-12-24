@@ -342,3 +342,32 @@
 .basic-map__pin[aria-pressed=true] { z-index: 1; background: var(--cl-conv-ui-accent); color: var(--cl-conv-ui-ink); }
 .basic-map__zoom { position: absolute; right: 8px; top: 8px; z-index: 2; display: grid; gap: 4px; }
 .basic-map__source { position: absolute; bottom: 0; right: 0; background: var(--surface); color: var(--text); font-size: 11px; border: 0; }
+
+/* A message under the right button (MessageMenu.tsx): lifted over the darkened window, as a held one on the iPad. In the browser's top layer,
+   so it lies over the bots and the bar too and still wears the conversation's own styles. */
+.held { position: fixed; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: rgb(0 0 0 / 28%); color: var(--text); font-size: 15px; transition: background 0.2s; -webkit-app-region: no-drag; }
+@media (prefers-color-scheme: dark) { .held { background: rgb(0 0 0 / 48%); } }
+@starting-style { .held { background: transparent; } }
+.held[data-leaving] { background: transparent; transition-duration: 0.16s; }
+.conversation[data-floating] .held__piece.bubble-row { position: absolute; display: block; max-width: none; margin: 0; transform-origin: 0 0; transition: translate 0.3s cubic-bezier(0.3, 1.3, 0.5, 1), scale 0.3s; }
+.held[data-leaving] > .held__piece.held__piece { translate: 0 0 !important; scale: 1 !important; transition-duration: 0.16s; }
+.held__bar, .held__menu { position: absolute; border: 0; background: var(--glass-fill); backdrop-filter: blur(22px) saturate(1.8); box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-light), 0 8px 30px rgb(0 0 0 / 22%); transition: opacity 0.18s, scale 0.3s cubic-bezier(0.3, 1.4, 0.5, 1); }
+.held__bar { box-sizing: border-box; overflow-y: auto; scrollbar-width: none; display: grid; grid-template-columns: repeat(7, 38px); padding: 4px 6px; border-radius: 23px; transform-origin: 0 100%; }
+.held__menu { display: grid; width: 208px; box-sizing: border-box; padding: 6px; border-radius: 27.5px; corner-shape: superellipse(1.65); transform-origin: 0 0; }
+.held[data-mine] > .held__bar { transform-origin: 100% 100%; }
+.held[data-mine] > .held__menu { transform-origin: 100% 0; }
+@starting-style { .held__bar, .held__menu { opacity: 0; scale: 0.5; } }
+.held[data-leaving] > :is(.held__bar, .held__menu) { opacity: 0; scale: 0.9; transition-duration: 0.16s; }
+.held__bar > button { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font: 23px/1 -apple-system, system-ui, sans-serif; cursor: pointer; transition: scale 0.15s; }
+.held__bar > button:hover { scale: 1.18; }
+.held__bar > :is([aria-pressed="true"], .held__other[aria-expanded="true"]) { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.held__menu > button { display: flex; align-items: center; gap: 12px; height: 34px; padding: 0 12px; border: 0; border-radius: 18.4px; corner-shape: superellipse(1.7); background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; outline: none; }
+.held__menu > button:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.held__menu > button > svg { flex: none; }
+@media (prefers-reduced-motion: reduce) { .held, .held * { transition: none !important; } }
+@media (prefers-reduced-transparency: reduce) { .held__bar, .held__menu { background: var(--float); backdrop-filter: none; } }
+/* The person's own, a button that takes it away. */
+.bubble-row:has(> .reaction--own) { position: relative; }
+.reaction--own { left: calc(anchor(right) - 22px); bottom: calc(anchor(bottom) - 14px); padding: 0; font: 14px/1 -apple-system, system-ui, sans-serif; cursor: pointer; }
+.bubble-row--user > .reaction--own { left: calc(anchor(left) - 8px); }
+.bubble-row--user > .bubble[data-reaction] ~ .reaction--own { left: calc(anchor(left) + 18px); }

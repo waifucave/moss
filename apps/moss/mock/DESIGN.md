@@ -198,7 +198,7 @@ A message can answer an older one, the person's or the bot's. It says which in a
 | A press on it | opens the thread over the chat: every message that hangs on the same first one, in order, back to back, just over the message box; the chat behind goes soft and pales. The bell and the bots stay as they are |
 | The message box | stays, says "Reply", and answers the thread's last message (or the one that was held). What is sent joins the thread and the chat; the thread stays open |
 | Closed by | a press beside the messages, or Escape (before it stops the bot) |
-| Begun by | iPad and iPhone: Reply in the menu of a held message, or a pull to the left: the thread opens with that message and the keyboard comes. Mac: not decided (the menu on a right click); inside an open thread it works |
+| Begun by | iPad and iPhone: Reply in the menu of a held message, or a pull to the left: the thread opens with that message and the keyboard comes. Mac: Reply in the menu of the right button, with the cursor in the message box |
 
 | Also | How |
 |---|---|
@@ -227,9 +227,9 @@ On the Mac another bot's request no longer stands as a strip over the conversati
 
 To build: the Mac's window doesn't know a request's words (they live in the sealed page). Its line needs a short title from the main process (`CardRow.title`), or says "Alpha needs you"; and the sealed page needs a form without its title and ground. MOSS Code's list on the iPad and iPhone stays as it was.
 
-## Holding a message (iPad and iPhone, the owner's word and picture, 2026-12-24)
+## Holding a message (all devices, the owner's word and picture, 2026-12-24)
 
-A long press (0.35 s) on a bubble, a file's card, a list of links or sessions, or a map lifts that one piece alone; the rest of the screen, the bars too, darkens (light 28 %, dark 48 %).
+iPad and iPhone: a long press (0.35 s); Mac: the right button. On a bubble, a file's card, a list of links or sessions, or a map it lifts that one piece alone; the rest of the screen, the bars too, darkens (light 28 %, dark 48 %).
 
 | What | How |
 |---|---|
@@ -238,5 +238,7 @@ A long press (0.35 s) on a bubble, a file's card, a list of links or sessions, o
 | Menu | 10 under it, glass, 230 wide, corner 26, two rows of 44: Reply (opens its thread), Copy. "Select Text" is gone |
 | Chosen | the emoji in a small capsule of 30 by 26 on the bubble's lower outer corner, cut out of it; the same emoji again, or a press on it, takes it away. One for each piece |
 
-A pull to the left still replies. Photos and questions can't be held. To build: nothing keeps a reaction yet (the engine has no such record), and it isn't decided what the bot learns of it. The Mac and Android don't have this.
+On the Mac it is a little smaller: the bar 278 by 46 with emojis at 23 in 38, 8 from the piece, and the smile opens more of them in the bar itself; the menu 208 wide with rows of 34 in 15, a corner of 18, the arrow keys and Escape; Copy takes only the words that were selected before, if some were; a file has "Show in folder" as a third row. A press on one's own reaction takes it away.
+
+On the iPad and the iPhone a pull to the left still replies. Photos and questions can't be held. To build: nothing keeps a reaction yet (the engine has no such record), the engine is being built for it. What the bot learns of it (the controlling session's choice, told to the owner, 2026-12-24): one on its latest message reaches it after a few seconds, and it may act on it or not; one on an older message comes with the person's next message; none answers a permission card. Android doesn't have this.
 

@@ -66,6 +66,7 @@ app.whenReady().then(async () => {
   // One let go of over the small view is the page's to take: it knows which conversation is open.
   ipcMain.handle("dropped", (e, path) => { const said = dragged?.path === path ? dragged.said : undefined; if (said && e.sender === over.webContents) win.webContents.send("dropped", said); return said; });
   let side;
+  let answers; ipcMain.on("page", (_e, m) => { if (m.answers !== answers) { answers = m.answers; over.webContents.send("answers", answers); } });
   ipcMain.on("page", (_e, m) => { if (m.side !== side) { side = m.side; over.webContents.send("side", side); } });
   // The page takes the key; what it opens (a search, a dialog) keeps the keyboard, otherwise the box has it back.
   ipcMain.on("key", (_e, k) => {
