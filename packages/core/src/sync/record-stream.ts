@@ -226,6 +226,8 @@ export class RecordStream<V> {
   #startScan = false;
   #queue: Promise<unknown> = Promise.resolve();
   #flushing = false;
+  /** When each item was last said to have changed here, until it is looked at. */
+  readonly #changedAt = new Map<string, number>();
   #timer: ReturnType<typeof setInterval> | undefined;
   #closed = false;
   /** This computer was removed from the person's devices (`leave`): nothing is taken, looked at or sent any more. */
@@ -270,6 +272,8 @@ export class RecordStream<V> {
   /** The source wrote or removed `id` here: a new version of this computer's when its value differs from the record's. */
   changed(id: string): Promise<void> {
     if (this.#closed) return Promise.resolve();
+    // Its time is this moment's: the look may wait for one before it, and a later change elsewhere must still win over this one.
+    this.#changedAt.set(id, this.#o.now());
     return this.#serial(() => this.#look([id])).catch((e: unknown) => this.#log(`looking at ${id}: ${errCode(e)}`));
   }
 
@@ -699,10 +703,12 @@ export class RecordStream<V> {
           this.#warn(`unread:${id}`, `${id} can't be read here (${errCode(e)}); it is left as it is`);
           continue;
         }
+        const at = this.#changedAt.get(id);
+        this.#changedAt.delete(id);
         const t = this.#records.get(id);
         if (value === undefined) {
           if (t && !t.cur.deleted && !t.quiet) {
-            this.#version(id, undefined);
+            this.#version(id, undefined, at);
             made.push(id);
           }
           continue;
@@ -719,7 +725,7 @@ export class RecordStream<V> {
           this.#warn("records", `more than ${this.#limits.records} records; the rest don't sync`);
           continue;
         }
-        this.#version(id, text);
+        this.#version(id, text, at);
         made.push(id);
       }
     } catch (e) {
@@ -735,12 +741,12 @@ export class RecordStream<V> {
   }
 
   /** A new version of this computer's, one past every version it has seen of the record, signed with its link key. */
-  #version(id: string, text: string | undefined): void {
+  #version(id: string, text: string | undefined, at = this.#o.now()): void {
     const t = this.#records.get(id);
     const ctx = t?.ctx ?? {};
     const vv = { ...ctx, [this.#o.self]: (ctx[this.#o.self] ?? 0) + 1 };
     // Always after the version it follows, whatever the clock says.
-    const ts = Math.max(this.#o.now(), (t?.cur.ts ?? 0) + 1);
+    const ts = Math.max(at, (t?.cur.ts ?? 0) + 1);
     const unsigned: Version = { vv, ts, by: this.#o.self, deleted: text === undefined, sig: "" };
     const v: Version = { ...unsigned, sig: toBase64(this.#o.key.sign(statement(this.stream, id, unsigned, text))) };
     this.#records.set(id, { cur: v, ctx: vv, ...(text !== undefined ? { mac: this.#mac(text) } : {}) });
