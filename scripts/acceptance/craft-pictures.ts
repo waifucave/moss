@@ -785,7 +785,7 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
               buttons: buttons.map(b => b.getAttribute('aria-label') || (b.hasAttribute('data-quiet-file') ? 'name' : b.textContent)).join(','),
               fits: t.scrollWidth <= t.clientWidth && new Set(buttons.map(b => Math.round(b.getBoundingClientRect().top))).size === 1,
               fills: Math.abs(c.getBoundingClientRect().height - p.getBoundingClientRect().height) < 1,
-              undo: buttons.some(b => b.title.endsWith('(' + mod + '+Z)')) });
+              undo: buttons.some(b => b.title.includes('(' + mod + '+Z)')) });
           })()`);
           return result || undefined;
         });
