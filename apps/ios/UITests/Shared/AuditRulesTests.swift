@@ -122,6 +122,23 @@ final class AuditRulesTests: XCTestCase {
         XCTAssertLessThanOrEqual(row.frame.maxY + way.by.dy, open.maxY)
     }
 
+    /// A page without a message field: a text that ends behind the tabs is to be scrolled clear of them; one above them stays, and so do the tabs' own.
+    func testATextBehindTheTabsIsToBeScrolled() throws {
+        let time = Node(.staticText, "Fri at 4:00 PM", CGRect(x: 22, y: 739, width: 190, height: 125)), name = Node(.staticText, "Weekly review", CGRect(x: 22, y: 540, width: 300, height: 125))
+        let own = Node(.button, "Chat", CGRect(x: 90, y: 805, width: 60, height: 44)), tabs = Node(.other, "", id: "phone-tabs", CGRect(x: 84, y: 805, width: 234, height: 44), [own])
+        let root = Node(.other, "", CGRect(x: 0, y: 0, width: 402, height: 874), [Node(.scrollView, "", CGRect(x: 0, y: 0, width: 402, height: 874), [name, time]), tabs])
+        func hidden(_ n: Node) throws -> AuditRunner.ScrollingBox? {
+            let f = try XCTUnwrap(AuditRunner.find(n, in: root))
+            return AuditRunner.hiding(f.element, within: f.within, under: AuditRunner.bars(root))
+        }
+        let box = try XCTUnwrap(hidden(time)), open = AuditRunner.openPart(of: box.frame, under: AuditRunner.bars(root))
+        let way = try XCTUnwrap(AuditRunner.pull(time.frame, into: .init(frame: open, inner: box.inner)))
+        XCTAssertLessThanOrEqual(time.frame.maxY + way.by.dy, tabs.frame.minY)
+        XCTAssertLessThan(way.from.y, tabs.frame.minY)
+        XCTAssertNil(try hidden(name))
+        XCTAssertNil(try hidden(own))
+    }
+
     /// The options of a question scroll in the box that stands where the message field does: that bar takes nothing of it.
     func testABoxInsideTheBarIsOpenWhole() {
         let box = CGRect(x: 28, y: 300, width: 346, height: 483)

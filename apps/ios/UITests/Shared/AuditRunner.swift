@@ -245,6 +245,14 @@ enum AuditRunner {
         return ScrollingBox(frame: box.frame, inner: descendants(box).filter { scrolls.contains($0.elementType) }.map(\.frame))
     }
 
+    /// The box to scroll for an element that isn't in plain view: the one that cuts it off, or the innermost it stands in when it lies behind the tabs.
+    static func hiding(_ element: XCUIElementSnapshot, within: [XCUIElementSnapshot], under bars: [XCUIElementSnapshot]) -> ScrollingBox? {
+        if let box = boxCutting(element, within: within) { return box }
+        guard let tabs = bars.first(where: { $0.identifier == "phone-tabs" }), tabs.frame.intersects(element.frame), !within.contains(where: { $0.identifier == "phone-tabs" }),
+              let box = within.last(where: { scrolls.contains($0.elementType) }) else { return nil }
+        return ScrollingBox(frame: box.frame, inner: descendants(box).filter { scrolls.contains($0.elementType) }.map(\.frame))
+    }
+
     /// The part of a box that no bar lies over: what is brought there can be read. (A bar the box itself stands in lies over nothing of it.)
     static func openPart(of box: CGRect, under bars: [XCUIElementSnapshot]) -> CGRect {
         var low = box.minY, high = box.maxY
@@ -286,7 +294,7 @@ enum AuditRunner {
             let root = try app.snapshot()
             guard let found = find(element, near: last, in: root) else { return nil }
             let now = found.element
-            guard let cutting = boxCutting(now, within: found.within) else { return now }
+            guard let cutting = hiding(now, within: found.within, under: bars(root)) else { return now }
             // Brought clear of the bars, by a finger that doesn't come down on one: under them it would be cut off no longer and still not be read.
             let open = openPart(of: cutting.frame, under: bars(root))
             let box = now.frame.height <= open.height ? ScrollingBox(frame: open, inner: cutting.inner) : cutting
@@ -463,10 +471,10 @@ enum AuditRunner {
                     let once = Set(failedOnce.map(\.name)), twice = second.filter { once.contains($0.name) }
                     // Only a text that FAILED where it was cut off is scrolled, so they stay few. A pale one whose place below the edge is plain ground
                     // gives the audit nothing to fail and is not found: green doesn't say that every text further down was measured.
-                    // A text its scrolling box cuts off was measured where it would go on, over whatever stands there. It is brought wholly
+                    // A text its scrolling box cuts off was measured where it would go on, over whatever stands there; one behind the tabs, through them. It is brought wholly
                     // into view, where a person reads it, and measured there: it must pass. Every other one fails here.
                     let root = try app.snapshot()
-                    let cut = twice.filter { f in f.snapshot.flatMap { find($0, in: root) }.map { boxCutting($0.element, within: $0.within) != nil } ?? false }
+                    let cut = twice.filter { f in f.snapshot.flatMap { find($0, in: root) }.map { hiding($0.element, within: $0.within, under: bars(root)) != nil } ?? false }
                     let red = Set(twice.filter { f in !cut.contains { $0.isSame(as: f) } }.map(\.name))
                     let header = elements.first { ["bot-top", "session-top"].contains($0.identifier) }?.frame, wide = size == nil ? "default" : "largest"
                     if !red.isEmpty { printScreen("\(name)-\(wide)", header: header) }
@@ -490,7 +498,7 @@ enum AuditRunner {
                         // happened with them and without them, and the audit then fails by its own error.
                         let bad = Set(try contrasts([.contrast, .sufficientElementDescription], evidence: false).filter { g in
                             guard let s = g.snapshot, let found = find(s, in: now) else { return true }
-                            return same(s, there) || boxCutting(found.element, within: found.within) == nil
+                            return same(s, there) || hiding(found.element, within: found.within, under: bars(now)) == nil
                         }.map(\.name)).subtracting(red)
                         print("IW AUDIT SCROLLED \(name) \(size ?? "default"): \(f.name) from \(snapshot.frame) to \(there.frame): \(bad.isEmpty ? "readable there" : "failed there")")
                         if !bad.isEmpty { printScreen("\(name)-\(wide)-scrolled\(n)", header: header) }
