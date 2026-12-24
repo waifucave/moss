@@ -1028,7 +1028,7 @@ function Composer(props: { /** A permission card that waits: the box becomes it,
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_HEIGHT)}px`;
-  }, [text, props.small]);
+  }, [text, props.small, props.card?.id]);
   const [images, setImages] = useState<Attached[]>([]);
   const [files, setFiles] = useState<Attached[]>([]);
   const [why, setWhy] = useState<string | undefined>(undefined);
