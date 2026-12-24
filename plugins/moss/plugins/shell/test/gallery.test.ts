@@ -286,6 +286,12 @@ describe("the gallery", () => {
     expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 189]); // a message of a chat written anew (12-24); the sidebar at its narrowest, at two sizes (12-24); the seven chats (12-23); the four chats (12-23); the commands while a question waits (12-23); the two of the sign that floats a page (12-23); the search window's eleven and the two buttons (12-23); the browser panel's dev servers, at two sizes; the card for removing an environment that is off, the menu of the environment under the box, at two sizes (12-23); messages to write next, one turn's changes and the two views of a transcript (12-23); the side chat's five and the new session's place (12-23); a page that didn't load, at two sizes (12-23); the three of changed files (12-23); a session with a level of its own (12-23); the open tab's picture and the two shards' (12-23); // the status-line screen (two sizes) removed 12-20; // with the project tab, the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles), and the session window's two (a session window and the main window beside it, two sizes)
   });
 
+  test("the page that starts a chat has the last three files under its box; a message written anew says which of its versions it is", () => {
+    const at = (id: string) => root!.querySelector(`[data-story="screen/${id}-1440"]`)!;
+    expect([...at("chat-start").querySelectorAll(".cl-recent-files__card")].length).toBe(3);
+    expect(at("chat-code").querySelector(".cl-conv-user__versions")?.textContent).toBe("2 / 2");
+  });
+
   test("the card-under-bar screen has a waiting card at the end of a transcript longer than the view", () => {
     const frame = root!.querySelector('[data-story="screen/card-under-bar-1512"]')!;
     // The waiting card is drawn once, in the stack at the end; the transcript goes on under it.

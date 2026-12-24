@@ -745,7 +745,7 @@ const NEW_SESSION: { id: string; title: string; notes: string; config: ScreenCon
 // Chats: the choice on the page above, and a chat in the window. (`chat-start`, `chat-start-windows`: the page's own pictures.)
 const chatStart = (name: string, sample: { menu?: "folder"; chat?: boolean; windows?: boolean; words?: string }): ScreenConfig => ({
   start: { route: { route: "new", params: sample.chat ? { chat: "1" } : {} }, tabs: ["session-panels"] },
-  world: { extraSessions: CHATS, extra: [{ pluginId: `canvas-chat-${name}`, entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: () => <NewSessionSample {...sample} /> } }] },
+  world: { extraSessions: CHATS, extra: [{ pluginId: `canvas-chat-${name}`, entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: ({ props }: { props: { belowRef?: (el: HTMLElement | null) => void } }) => <NewSessionSample {...sample} belowRef={props.belowRef} /> } }] },
 });
 const chatSession = (id: string, title: string, more: Partial<SessionView> = {}): SessionView => ({
   id, kind: "coding", computer: "Studio", backend: "MOSS's coding agent", chat: {}, root: `home/Studio/.moss-chats/${id}`, title, model: "anthropic/claude-opus-5-5", effort: "medium", status: "idle", startedAt: NOW - 1_800_000, updatedAt: NOW - 60_000, ...more,
@@ -777,7 +777,7 @@ const CHAT_VERSIONS: SessionView[] = [...MANY_CHATS.map((s) => (s.id === "chat-t
 const chatCode: ScreenConfig = (() => { const c = inChat("chat-trip", CHAT_CODE, CHAT_VERSIONS); return { ...c, world: { ...c.world, beside: { id: "MOSS's coding agent", branches: "answer" } } }; })();
 const CHAT_SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "chat-folder", title: "A folder for a chat", notes: "Under a chat's box stands Folder: one of the person's, added to the chat's own. No repositories here, and no worktree.", config: chatStart("folder", { chat: true, menu: "folder" }) },
-  { id: "chat-start", title: "A chat chosen", notes: "No worktree, environment or agent to choose: a chat is with MOSS's own agent, on this environment.", config: chatStart("start", { chat: true }) },
+  { id: "chat-start", title: "A chat chosen", notes: "No worktree, environment or agent to choose: a chat is with MOSS's own agent, on this environment. Under it the last three files of the library.", config: chatStart("start", { chat: true }) },
   { id: "chat-start-windows", title: "A chat chosen on Windows", notes: "One line says that chats can't run commands there yet.", config: chatStart("windows", { chat: true, windows: true }) },
   { id: "chat-empty", title: "An empty chat", notes: "Nothing said yet. The sidebar is on the chats' side: they stand under Recent, and no coding session among them.", config: inChat("chat-new", []) },
   { id: "chat-file", title: "A chat with a sent file and a command", notes: "The file lies in the chat's folder; the command ran there without a question.", config: inChat("chat-trip", CHAT_ITEMS) },
