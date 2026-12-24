@@ -2,7 +2,7 @@
 // happy-dom has no layout, so the sizes the strip reads are given to its elements here.
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "bun:test";
-import { SessionTabs, markOf, type OpenTab } from "../client/SessionTabs";
+import { SessionTabs, markOf, tightTabs, type OpenTab } from "../client/SessionTabs";
 
 afterEach(cleanup);
 
@@ -55,6 +55,17 @@ describe("the session tab strip's scroll", () => {
     expect(box.scrollLeft).toBe(600);
     rerender(strip("b"));
     expect(box.scrollLeft).toBe(180);
+  });
+
+  test("tabs get narrower together only where that shows all of them; more than that go on past the row's end at their usual width", () => {
+    // Three beside a panel in a window 1024 wide.
+    expect([tightTabs(290, 3), tightTabs(364, 3), tightTabs(268, 3), tightTabs(267, 3)]).toEqual([true, false, true, false]);
+    expect(tightTabs(700, 9)).toBe(false);
+    const { container } = render(strip("a"));
+    const box = container.querySelector<HTMLElement>(".cl-tabs__scroll")!;
+    sized(box, { clientWidth: 470, scrollWidth: 608 });
+    fireEvent.scroll(box);
+    expect(box.hasAttribute("data-tight")).toBe(true);
   });
 
   test("a tab's mark is what the sidebar's row says", () => {

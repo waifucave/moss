@@ -668,7 +668,7 @@
 
 .cl-sidebar__menu .cl-menu {
   width: 100%;
-  max-height: min(420px, calc(100vh - 16px));
+  max-height: min(420px, var(--cl-menu-room, 100vh - 53px));
 }
 
 /* The person's stands over their row, as wide as it; a value ends where the row ends. */
@@ -678,6 +678,11 @@
 
 .cl-sidebar__menu[data-row] .cl-menu__value + .cl-menu__end:empty {
   display: none;
+}
+
+/* Nothing waits in the window: the menu may lie over a narrow one's drawer too. */
+.cl-sidebar__menu[data-over] {
+  z-index: 5;
 }
 
 /* A row's own menu beside it, past the sidebar: as wide as its longest line. */

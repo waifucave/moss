@@ -317,7 +317,7 @@ export const stories: Story[] = [
     id: "conversation/questions-pages",
     title: "The second of two questions, several choices",
     notes: "One question at a time; boxes where several may be chosen; the button waits for a choice.",
-    render: () => <Parts><div className="cl-conv__column"><CodeQuestion item={QUESTION_MULTI} ctx={CTX} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "3:30" }]} /></div></Parts>,
+    render: () => <Parts><div className="cl-conv__column" style={{ width: "100%" }}><CodeQuestion item={QUESTION_MULTI} ctx={CTX} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "3:30" }]} /></div></Parts>,
   },
   {
     id: "conversation/question-own",

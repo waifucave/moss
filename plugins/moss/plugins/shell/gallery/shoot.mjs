@@ -510,14 +510,16 @@ async function checkBarBacking(page, id, keep) {
   };
   // The photograph is of a place in the view, so the bar must still stand there once it is taken. A waiting card brings itself into view when its last
   // frame is drawn, now and then only after the wait above, and moves the page with it: then the photograph shows what lay further down (12-24:
-  // the card's own words, a change of 255). That is no picture of the bar: it goes back to its place and is photographed there.
+  // the card's own words, a change of 255). That is no picture of the bar: it goes back to its place and is photographed there. Moved before its place was
+  // read, the bar stands outside the view, where nothing can be photographed: that is the same.
   const placeOf = async () => { const b = await bar.boundingBox(); return b ? { x: b.x, y: b.y, width: b.width, height: b.height } : undefined; };
   const photographed = async (not) => {
     for (let i = 0; i < 5; i++) {
       const place = await placeOf();
       if (place === undefined) return undefined;
-      const shot = await settled(place, not);
-      if (JSON.stringify(await placeOf()) === JSON.stringify(place)) return { place, shot };
+      const inView = place.y >= 0 && place.y + place.height <= page.viewportSize().height;
+      const shot = inView ? await settled(place, not) : undefined;
+      if (shot !== undefined && JSON.stringify(await placeOf()) === JSON.stringify(place)) return { place, shot };
       await bar.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }), undefined, { timeout: 5000 });
     }
     throw new Error("the page moved under each of five photographs of the bar");

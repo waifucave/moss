@@ -1,7 +1,7 @@
 /* The window frame. Every colour, face and size is a theme token from lane B's catalog (`--moss-*`,
    listed in tokens.ts), or the moss plugin's own (`--moss-plugin-moss-*`). Sizes follow the
    reference app's (as measured for lane G's base theme): a 45 px title bar, toggles 28 px square and 32
-   apart, a panel taking three fifths beside the conversation's two.
+   apart, a panel as wide as the conversation beside it.
 
    The window root paints nothing, so the window's material shows through the sidebar (a tint over it, or
    a solid colour where there is no material); the main column and the panel paint the surface. */
@@ -14,7 +14,8 @@
   width: 100%;
   height: 100%;
   min-height: 0;
-  overflow: hidden;
+  /* Never scrolled, not even by a focus that lands past its edge (`hidden` would let it). */
+  overflow: clip;
   background: transparent;
   color: var(--moss-color-text);
   font-family: var(--moss-font-sans);
@@ -30,7 +31,7 @@
 }
 
 .cl-window[data-panel="open"] {
-  grid-template-columns: auto minmax(360px, 2fr) minmax(0, 3fr);
+  grid-template-columns: auto minmax(360px, 1fr) minmax(0, 1fr);
 }
 
 .cl-window button {
@@ -482,6 +483,20 @@ button.cl-tab--start[data-selected] {
 .cl-tab[data-selected] .cl-tab__close,
 .cl-tab[data-active] .cl-tab__close {
   visibility: visible;
+}
+
+/* All of them fit where each gives up a little more (SessionTabs.tsx measures it): narrower together, down to a width that still shows how a name
+   begins, and none is cut at the row's end. Each gives its cross's room to the name until the pointer or the keyboard is on it. */
+.cl-tabs__scroll[data-tight] > .cl-tab {
+  min-width: 88px;
+}
+
+.cl-tabs__scroll[data-tight] > .cl-tab:not(:hover, :focus-within) .cl-tab__close {
+  display: none;
+}
+
+.cl-tabs__scroll[data-tight] > .cl-tab:not(:hover, :focus-within) .cl-tab__main {
+  padding-right: 6px;
 }
 
 /* While its copy floats over the row, the pill under it and any neighbour the copy covers in part draw nothing (their boxes stay, so no tab
@@ -1252,7 +1267,8 @@ button.cl-tab--start[data-selected] {
   flex: none;
   align-items: center;
   gap: 4px;
-  height: var(--moss-plugin-moss-bar-height);
+  /* The row under the tabs, lower than theirs (the owner's pictures 110 and 144). */
+  height: 37px;
   padding: 0 var(--moss-space-s) 0 21px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
@@ -1718,7 +1734,7 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"] {
-  grid-template-columns: minmax(360px, 2fr) minmax(0, 3fr);
+  grid-template-columns: minmax(360px, 1fr) minmax(0, 1fr);
 }
 
 .cl-window[data-split="conversation"][data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"]:not([data-panel-sized]) {

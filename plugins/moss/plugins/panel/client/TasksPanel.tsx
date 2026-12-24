@@ -132,7 +132,7 @@ export function TasksPanel(props: TasksPanelProps) {
             {props.tools === undefined && bin}
           </div>
           {!folded && <ul className="cl-session__list cl-tasks__list">{over.slice(0, drawn).map((t) => <Row key={t.id} row={t} props={props} />)}</ul>}
-          {!folded && over.length > drawn && <button type="button" className="cl-session__more" onClick={() => setDrawn(drawn + DRAWN)}>{S.showMore(over.length - drawn)}</button>}
+          {!folded && over.length > drawn && <button type="button" className="cl-session__more" onClick={() => setDrawn(drawn + DRAWN)}>{S.showMore}</button>}
         </section>
       )}
     </div>

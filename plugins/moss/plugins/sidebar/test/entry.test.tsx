@@ -4,8 +4,11 @@ import { computerView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from 
 import type { ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
 import { MoveButton, useMoveSession } from "@waifucave/moss-plugin-sdk/move";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { menuTop } from "../client/SessionMenu";
 import { agentStatus, LISTING, SidebarEntry, type SidebarEntryProps, toShellRoute, toSidebarRoute, type ShellRoute } from "../client/entry";
 
 afterEach(cleanup);
@@ -367,6 +370,19 @@ describe("the sidebar entry", () => {
     await mount({ route: "agent", params: { session: "asks" } }, { list: async () => list });
     await openMenu("own");
     expect(document.querySelector(".cl-sidebar__menu")!.hasAttribute("data-over")).toBe(false);
+  });
+
+  test("a session's menu stands whole in its window: under its row, over it, or on the window's foot where neither has the room", () => {
+    const row = { top: 300, bottom: 334 };
+    expect(menuTop(row, 365, { top: 0, bottom: 900 })).toBe(338);
+    expect(menuTop({ top: 700, bottom: 734 }, 365, { top: 0, bottom: 900 })).toBe(331);
+    // The smallest window the app takes (640 x 420).
+    for (const top of [90, 190, 300]) expect(menuTop({ top, bottom: top + 34 }, 365, { top: 0, bottom: 420 }) + 365).toBeLessThanOrEqual(412);
+    // A row scrolled out of the list below the window.
+    expect(menuTop({ top: 610, bottom: 644 }, 365, { top: 0, bottom: 420 })).toBe(47);
+    // As high as that window lets it be (it scrolls inside then): under the bar, whose buttons stay free, down to the foot.
+    expect(menuTop(row, 420 - 53, { top: 0, bottom: 420 })).toBe(45);
+    expect(readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8")).toContain("max-height: min(420px, var(--cl-menu-room, 100vh - 53px));");
   });
 
   test("a session whose turn ended has a dot until it is open; the menu marks one as unread and opens its folder in a program", async () => {

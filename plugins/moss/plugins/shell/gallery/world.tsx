@@ -331,6 +331,8 @@ export interface WorldOptions {
   accountName?: string;
   /** The pages the Browser panel's browser holds, instead of one empty tab (a screen's own titles and site icons). */
   browserTabs?: Parameters<typeof tabView>[1][];
+  /** The models the box offers, instead of the usual four. */
+  models?: { id: string; label: string; provider?: string; signedIn?: boolean; efforts?: readonly string[] }[];
   /** What the core answers in this world alone, by method. */
   answers?: Handlers;
   /** The files of the changes panel, instead of the usual ones. */
@@ -655,7 +657,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     api,
     core: () => core,
     // The models a session's box knows by name.
-    composerHost: () => ({ models: async () => ({ models: MODELS.models.map((m) => ({ id: m.id, label: m.label, efforts: MODELS.efforts ?? [] })) }) }),
+    composerHost: () => ({ models: async () => ({ models: options.models ?? MODELS.models.map((m) => ({ id: m.id, label: m.label, efforts: MODELS.efforts ?? [] })) }) }),
     tokens: () => TOKENS,
     approvals,
     sealedText,

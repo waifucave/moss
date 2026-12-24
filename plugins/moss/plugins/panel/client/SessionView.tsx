@@ -84,7 +84,7 @@ function Some<T>({ items, few, row }: { items: readonly T[]; few: number; row: (
   return (
     <>
       <ul className="cl-session__list">{(all || left <= 0 ? items : items.slice(0, few)).map(row)}</ul>
-      {!all && left > 0 && <button type="button" className="cl-session__more" onClick={() => setAll(true)}>{S.showMore(left)}</button>}
+      {!all && left > 0 && <button type="button" className="cl-session__more" onClick={() => setAll(true)}>{S.showMore}</button>}
     </>
   );
 }
@@ -282,7 +282,7 @@ export function SessionView(props: SessionViewProps) {
           {outputs.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{outputs.problem}</p>}
           {outputs.more && outputs.onShowMore ? (
             <button type="button" className="cl-session__more" onClick={outputs.onShowMore}>
-              {S.showMore(outputs.more)}
+              {S.showMore}
             </button>
           ) : null}
         </Section>
@@ -349,7 +349,7 @@ export function SessionView(props: SessionViewProps) {
           <ul className="cl-session__list">
             {agents.slice(0, FEW_TASKS).map(task)}
           </ul>
-          {agents.length > FEW_TASKS && <button type="button" className="cl-session__more" onClick={openTasks}>{S.showMore(agents.length - FEW_TASKS)}</button>}
+          {agents.length > FEW_TASKS && <button type="button" className="cl-session__more" onClick={openTasks}>{S.showMore}</button>}
           {(props.finishedTasks ?? 0) > 0 && (
             <button type="button" className="cl-session__row" onClick={openTasks}>
               <IconTasks />
