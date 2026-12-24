@@ -2060,7 +2060,8 @@ export interface HoldAwakeOptions {
 /** This part holds unsaved work while `held` is true: the frame its document is (and the frames above it) isn't put to
  *  sleep for being away from the screen (scrolled away, in a hidden tab, in a minimized or hidden window) meanwhile, so
  *  its document isn't dropped and built again without what the page kept only in memory. False, or the part gone, lets
- *  the usual timer apply again. It keeps a part that is still shown awake; it does not keep a closed part (that still
+ *  the usual timer apply again. Nor is the window loaded again meanwhile to show a plugin that was just installed or turned
+ *  on: that one's parts come once it is false. It keeps a part that is still shown awake; it does not keep a closed part (that still
  *  unmounts) or a frame whose layer stopped. A frame holds itself only. Several parts of one document count together.
  *  While it holds, MOSS asks before the panel closes, the tab is left or the app quits or restarts, unless
  *  `survivesQuit` says the work is on disk and comes back by itself the next time the panel opens, without the person doing anything. */

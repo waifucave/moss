@@ -21,7 +21,7 @@ import { S } from "./strings";
 import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { failureEndWhenIdle } from "@waifucave/moss-plugin-sdk/session-words";
-import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
@@ -339,7 +339,11 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }, [archived, conv, props.session]);
   useEffect(() => () => { back.current = undefined; }, [conv, props.session]);
   // The message it is opened at lies before what was read: read back to it first (the view goes to it once it is there).
-  const goTo = props.at, ready = loadedFor === props.session;
+  // The window's document loaded anew (a plugin was installed) while the reader was up in it: they are put back where they were.
+  const [place, setPlace] = useKept<{ seq: number; top: number } | undefined>(`place:${props.session}`, undefined);
+  const returning = useRef<{ session: string; at?: { seq: number; top: number; ask: number } } | undefined>(undefined);
+  if (returning.current?.session !== props.session) returning.current = { session: props.session, ...(place === undefined ? {} : { at: { ...place, ask: -1 } }) };
+  const goTo = props.at ?? returning.current.at, ready = loadedFor === props.session;
   const reached = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!ready || goTo === undefined || reached.current === goTo.ask) return;
@@ -562,6 +566,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         earlierFailed={earlierFailed}
         onLoadEarlier={() => void loadEarlier()}
         onBackAtEnd={backAtEnd}
+        onPlace={setPlace}
         {...(goTo !== undefined ? { goTo } : {})}
         {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer } : {})}
         loaded={loadedFor === props.session}

@@ -192,6 +192,24 @@ test("opened at a message that isn't there, the session stands at its end", asyn
   expect(viewportOf().scrollTop).toBe(whole() - SIGHT);
 });
 
+test("a window that loads anew has the reader where they were, far back too; one who was at the end stands at the end", async () => {
+  // The page goes and another takes its place, as when a plugin is installed: nothing unmounts, and what was kept is there for the new one.
+  const anew = async () => { const kept = Object.entries({ ...sessionStorage }); cleanup(); for (const [k, v] of kept) sessionStorage.setItem(k, v as string); scrolled = 0; await open(300); };
+  await open(300);
+  for (let i = 0; i < 3; i++) await scrollTo(0);
+  await scrollTo(700);
+  const at = parts().find((el) => /question \d+\./.test(el.textContent ?? "") && (el as HTMLElement).getBoundingClientRect().bottom > 0)!;
+  const words = /question \d+\./.exec(at.textContent!)![0], top = placeOf(words);
+  await act(async () => { await new Promise((done) => setTimeout(done, 200)); });
+  await anew();
+  await beat();
+  expect([words, rowOf(words) !== undefined && placeOf(words)]).toEqual([words, top]);
+  await scrollTo(whole());
+  await act(async () => { await new Promise((done) => setTimeout(done, 200)); });
+  await anew();
+  expect(viewportOf().scrollTop).toBe(whole() - SIGHT);
+});
+
 test("back at the end after reading far back, only the newest part is kept, from a question on", async () => {
   const s = await open(1_000, { at: { seq: 0, ask: 1 } });
   expect(parts().length).toBeGreaterThan(2_900);

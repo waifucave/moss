@@ -134,7 +134,9 @@ export interface ConversationViewProps extends ConversationActions {
   /** The environment the session runs on (`MessageContext.environment`). */
   environment?: string;
   /** A message to go to, by its event's number, once it is among the items; `ask` tells one asking from the next. */
-  goTo?: { seq: number; ask: number };
+  goTo?: { seq: number; ask: number; /** How far under the view's upper edge; left out: at it. */ top?: number };
+  /** Where the reader stands once they stopped scrolling: the message at the view's upper edge; undefined: at the end. */
+  onPlace?: (at: { seq: number; top: number } | undefined) => void;
   /** Later items exist beyond what the host has handed over (a transcript read from its start, as the archive's is):
    *  the view asks for them as the reader nears the end, or when what it has doesn't fill the view. */
   hasLater?: boolean;
@@ -519,6 +521,7 @@ export function ConversationView(props: ConversationViewProps) {
     following.current = false;
     pinnedTop.current = -1;
     row.scrollIntoView({ block: "start" });
+    if (goTo.top !== undefined) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - goTo.top;
   }, [props.goTo, units, keys]); // eslint-disable-line react-hooks/exhaustive-deps
   // Content can also grow inside an item already drawn (a code block's last line, a tool run opening, an
   // app page sizing itself): while following, any growth of the column keeps the bottom in view.
@@ -607,7 +610,21 @@ export function ConversationView(props: ConversationViewProps) {
     };
   }, [pendingKey]);
   const freshLook = useRef<(() => void) | undefined>(undefined);
+  const tellPlace = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const sayPlace = useRef(() => {});
+  sayPlace.current = () => {
+    const el = viewport.current;
+    if (!el || props.onPlace === undefined) return;
+    if (following.current) return props.onPlace(undefined);
+    const seqs = new Map(units.flatMap((u) => { const seq = u.type === "message" ? (u.item as { seq?: number }).seq : undefined; return seq === undefined ? [] : [[u.key, seq] as const]; }));
+    const at = placeOf(el), key = at?.keys.find((k) => seqs.has(k));
+    const row = key === undefined ? undefined : [...el.querySelectorAll<HTMLElement>(".cl-conv__column > .cl-conv__unit")].find((r) => r.dataset.key === key);
+    if (row !== undefined) props.onPlace({ seq: seqs.get(key!)!, top: row.getBoundingClientRect().top - el.getBoundingClientRect().top });
+  };
+  useEffect(() => () => clearTimeout(tellPlace.current), []);
   const onScroll = () => {
+    clearTimeout(tellPlace.current);
+    tellPlace.current = setTimeout(() => sayPlace.current(), 150);
     const el = viewport.current;
     if (!el) return;
     const away = !following.current;

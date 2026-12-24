@@ -3040,13 +3040,9 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         await until(`${id} running`, 30_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
       }
       const before = (await asked(ACTIVE_IDS.deck)).active;
-      // Settings › Plugins: the picker, from the registry, titled by the point's own title. A layer installed a moment ago
-      // loads the window's document again, which closes a dialog opened before it: opened again until the picker shows.
-      let shown: Drawn | undefined;
-      for (let attempt = 0; attempt < 3 && shown === undefined; attempt++) {
-        await openPlugins().catch(() => undefined);
-        shown = await drawnPicker("the deck mode picker", (d) => d.options.length === 3).catch(() => undefined);
-      }
+      // Settings › Plugins: the picker, from the registry, titled by the point's own title. It stays open to the row's end.
+      await openPlugins();
+      const shown = await drawnPicker("the deck mode picker", (d) => d.options.length === 3).catch(() => undefined);
       if (shown === undefined) fail(`Settings › Plugins drew no picker titled "${ACTIVE_TITLE}" (point.active.list: ${JSON.stringify(await rpc.request("point.active.list", {}).catch((e: unknown) => String(e))).slice(0, 600)})`);
       // The user's press on the second, in the window.
       await clickIn(`the picker's ${ACTIVE_NAMES.two}`, `${group} [role=radio]`, ACTIVE_NAMES.two);
@@ -3056,7 +3052,6 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       // The second turned off: the first stands in, the picker says so, and the daemon tells the user once.
       await rpc.request("plugin.setEnabled", { id: ACTIVE_IDS.two, enabled: false }, 30_000);
       const offActive = await until("the first standing in", 20_000, async () => { const a = (await asked(ACTIVE_IDS.deck)).active; return a.includes(ACTIVE_IDS.one) ? a : undefined; }).catch(async () => (await asked(ACTIVE_IDS.deck)).active);
-      await openPlugins().catch(() => undefined);
       const note = (await drawnPicker("the picker with the first standing in", (d) => d.note.includes("isn't running")).catch(() => undefined))?.note ?? "";
       const noticeLine = `${ACTIVE_POINT}: ${ACTIVE_NAMES.two} isn't running, so ${ACTIVE_NAMES.one} takes its place for now.`;
       const notice = ctx.daemonLog === undefined ? false : await until("the daemon's notice", 10_000, async () => (ctx.daemonLog!().includes(noticeLine) ? true : undefined)).catch(() => false);
@@ -3102,7 +3097,6 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         async () => `plugin.get: ${JSON.stringify(await rpc.request("plugin.get", { id }).catch((e: unknown) => String(e))).slice(0, 600)}`);
     };
     try {
-      for (const id of ids) await install(id);
       // The code session's tab, where the composer's action parts are drawn.
       await escape();
       const at = await until("the code session in the sidebar", 20_000, async () => {
@@ -3114,6 +3108,23 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       }, () => dumpFrames(cdp));
       await cdp.click(at.session, at.c.x, at.c.y);
       await sleep(600);
+      // Both are installed while Settings is open with something typed in it: the window is loaded anew for their parts, and only once
+      // Settings is closed.
+      await clickIn("the Settings button", "button[aria-label=Settings]", undefined);
+      await clickIn("the Settings window's Plugins section", "button.cl-settings__section", "Plugins");
+      await clickIn("Settings' search", ".cl-settings__nav .cl-settings__search-input", undefined);
+      const open = await until("Settings on its Plugins page", 10_000, () => inTree<boolean>(cdp, "document.querySelector('.cl-settings__section[aria-current=page]')?.textContent === 'Plugins' || undefined"), () => dumpFrames(cdp));
+      await cdp.send("Input.insertText", { text: "plug" }, open.session);
+      await cdp.evaluate(open.session, "window.__accStays = true");
+      const waiting = `${MIC_IDS.holder} is placed once it lets go`;
+      const before = ctx.appLog().length;
+      for (const id of ids) await install(id);
+      await until("the app says the new part waits", 20_000, async () => (ctx.appLog().slice(before).includes(waiting) ? true : undefined), async () => ctx.appLog().split("\n").filter((l) => /layers:/.test(l)).slice(-5).join(" // "));
+      const stayed = await cdp.evaluate(open.session, "JSON.stringify([window.__accStays === true, document.querySelector('.cl-settings__section[aria-current=page]')?.textContent, document.querySelector('.cl-settings__nav .cl-settings__search-input')?.value])").catch(() => "the document is gone");
+      if (stayed !== JSON.stringify([true, "Plugins", "plug"])) fail(`with Settings open and "plug" typed in its search, two plugins were installed, and it was: ${String(stayed)}`);
+      if (ctx.appLog().slice(before).includes("loads again to frame a layer")) fail("the window was loaded anew while Settings was open");
+      said.push("two plugins with parts of their own were installed while Settings was open: it stayed on its page with what was typed");
+      await escape();
       for (const [id, kind] of [[MIC_IDS.holder, "composer"], [MIC_IDS.holder, "background"]] as const) {
         const a = await finished(id, kind, "answered");
         if (a["data-state"] !== "done") fail(`${id}'s ${kind} part couldn't ask: ${a["data-error"]}`);
