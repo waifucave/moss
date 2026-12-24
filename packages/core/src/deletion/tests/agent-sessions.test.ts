@@ -166,8 +166,9 @@ describe("what can't be removed is not said to be gone", () => {
     expect(left(w.home)).toEqual([uuid(1)]);
     fails = false;
     answers[1]!(true);
-    await waitFor(() => left(w.home).length === 0, "the files removed");
-    expect(await finishSessionDeletions({ home: w.home, ...w.deps.files })).toBe(0);
+    await waitFor(() => !existsSync(join(w.home, "transcripts", "deleting.json")), "nothing left to do at the next start");
+    expect(left(w.home)).toEqual([]);
+    expect(titles).toHaveLength(2);
   });
 });
 
