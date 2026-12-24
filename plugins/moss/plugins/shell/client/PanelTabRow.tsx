@@ -13,8 +13,9 @@
 //
 // The room decides (the row's own width, never the window's): a title is never cut below about six letters (`TAB_READABLE`); when the
 // tabs cannot all have that, every tab is its icon alone, with the name on hover and for a screen reader (`aria-label`). What the row keeps
-// free for the window's own buttons (Windows and Linux) is no room of the tabs', and + stays in view whatever the row holds.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+// free for the window's own buttons (Windows and Linux) is no room of the tabs', and + stays in view whatever the row holds. Tabs that don't fit even as
+// icons scroll: the one in front is always in view, clear of + and the signs, and a wheel turned up or down moves the row, as in the bar's strip.
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type WheelEvent } from "react";
 import { createPortal } from "react-dom";
 import { IconCollapse, IconExpand, IconFloat, IconOtherPanels, IconPlus } from "./icons";
 import type { PanelTabs, PanelTab } from "./panel-tabs";
@@ -60,6 +61,17 @@ export function roomOf(row: HTMLElement): number {
   const css = getComputedStyle(row);
   const pads = (parseFloat(css.paddingLeft) || 0) + (parseFloat(css.paddingRight) || 0);
   return row.clientWidth - Math.max(0, pads - PAD);
+}
+
+/** Scrolls the row, and nothing around it, until the tab in front stands clear of + and the signs (`ends` wide), which lie over the tabs at the row's end.
+ *  A tab wider than what is free shows its start. */
+export function revealFront(row: HTMLElement, ends: number): void {
+  const tab = row.querySelector<HTMLElement>(".cl-tab[data-selected]");
+  if (tab === null) return;
+  const css = getComputedStyle(row), r = row.getBoundingClientRect(), t = tab.getBoundingClientRect();
+  const from = r.left + (parseFloat(css.paddingLeft) || 0), to = r.left + row.clientWidth - (parseFloat(css.paddingRight) || 0) - ends - NEW_SLOT;
+  const by = t.left < from ? t.left - from : t.right > to ? Math.min(t.right - to, t.left - from) : 0;
+  if (Math.abs(by) >= 1) row.scrollLeft += by;
 }
 
 /** What the row draws for one tab: its name and its picture. */
@@ -133,6 +145,9 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
   const frontAt = picker ? count - 1 : model.tabs.findIndex((t) => t.id === model.front);
   const { icons } = layoutFor(room, count, frontAt, (onFull !== undefined ? FULL_SLOT : 0) + (onTools !== undefined ? TOOLS_SLOT : 0) + (float !== undefined ? FULL_SLOT : 0) + (onHide !== undefined ? FULL_SLOT : 0));
   const iconAt = (i: number) => icons.includes(i);
+  useLayoutEffect(() => { if (root.current !== null) revealFront(root.current, ends); }, [model.front, count, room, ends, icons.length]);
+  // A wheel that only turns up and down scrolls the row sideways (a trackpad's own sideways swipe is left alone).
+  const onWheel = (e: WheelEvent<HTMLDivElement>) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY; };
   const onKey = (e: KeyboardEvent<HTMLElement>, id: string) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     const at = model.tabs.findIndex((t) => t.id === id);
@@ -146,7 +161,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
   const looks = model.tabs.map((t) => look(t));
   const titles = looks.map((l) => l.title);
   return (
-    <div className="cl-panel-tabs" role="tablist" aria-label={S.panelTabs} data-panel-tab-row="" ref={root} style={{ "--cl-row-end": `${ends}px` } as CSSProperties}>
+    <div className="cl-panel-tabs" role="tablist" aria-label={S.panelTabs} data-panel-tab-row="" ref={root} onWheel={onWheel} style={{ "--cl-row-end": `${ends}px` } as CSSProperties}>
       {model.tabs.map((tab, i) => {
         const l = looks[i]!;
         const active = tab.id === model.front;

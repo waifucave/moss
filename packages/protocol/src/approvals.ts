@@ -169,7 +169,7 @@ export const CardMeta = z.object({
   away: ComputerName.optional(),
   session: SessionId.optional(),
   bot: BotId.optional(),
-  /** A plugin's card: whose. */
+  /** A plugin's card: whose. Absent on the OK (`plugin-ok`) of a connector alone: it has no files, so there is nothing of a plugin to name or review. */
   pluginId: AnyPluginId.optional(),
   /** The plugins whose own card this is, written by the core (never by a requester): the plugin whose tool's call
    *  raised it, in any session or bot's turn, and the plugin its bot's record says the bot was moved from. A plugin with

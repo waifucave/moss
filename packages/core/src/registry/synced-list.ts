@@ -68,7 +68,7 @@ export { SyncedListSchema, SyncedPluginSchema, type SyncedListFile, type SyncedP
 /** `local`'s switches, scopes and the rest, under `record`'s tree: where it comes from, its version and tree hash. */
 function withTreeOf(local: SyncedPlugin, record: SyncedPlugin): SyncedPlugin {
   const out: SyncedPlugin = { ...local };
-  for (const k of ["source", "version", "treeHash", "index", "npm", "by", "bot", "plugin", "wrappedFrom"] as const) {
+  for (const k of ["source", "version", "treeHash", "index", "npm", "by", "bot", "plugin", "wanted", "wrappedFrom"] as const) {
     if (record[k] === undefined) delete out[k];
     else (out as Record<string, unknown>)[k] = record[k];
   }
@@ -409,6 +409,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       ...(by !== undefined ? { by } : {}),
       ...(p.bot !== undefined ? { bot: p.bot } : {}),
       ...(p.plugin !== undefined ? { plugin: p.plugin } : {}),
+      ...(p.wanted !== undefined ? { wanted: p.wanted } : {}),
       ...(p.wrapped !== undefined ? { wrappedFrom: p.wrapped.from } : {}),
       ...(Object.keys(switches).length > 0 ? { switches } : {}),
       ...(Object.keys(scopes).length > 0 ? { scopes } : {}),
@@ -921,7 +922,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     };
     const by = v.by ?? "user-app";
     const asker = {
-      ...(v.bot !== undefined ? { bot: v.bot } : {}), ...(v.plugin !== undefined ? { plugin: v.plugin } : {}),
+      ...(v.bot !== undefined ? { bot: v.bot } : {}), ...(v.plugin !== undefined ? { plugin: v.plugin } : {}), ...(v.wanted !== undefined ? { wanted: v.wanted } : {}),
       // A wrapped plugin's OK card here says what it was made from, as on the computer that wrapped it.
       ...(v.wrappedFrom !== undefined ? { wrapped: { from: v.wrappedFrom } } : {}),
     };

@@ -200,6 +200,20 @@ fn an_answer_from_one_forgotten_meanwhile_brings_nothing_in() {
 }
 
 #[test]
+fn the_ones_that_came_through_one_stay_when_it_is_forgotten_here() {
+    let (studio, laptop, server, _) = four();
+    let p = Phone::paired_with(&[&studio]);
+    let ins = [both(&studio, &laptop), both(&laptop, &server), vec![studio.lets_in(&p.me)]].concat();
+    p.asks(&studio, says(&[&studio, &laptop, &server], ins.clone(), vec![]));
+    // Studio turned the phone away before anybody else told of it.
+    computers::forget(&p.storage, &studio.id()).unwrap();
+    group::forgotten(&p.storage, &studio.id()).unwrap();
+    let c = p.asks(&laptop, says(&[&laptop, &server], ins.clone(), vec![laptop.takes_out(&studio, &[&server, &p.me], &ins)]));
+    assert!(c.gone.is_empty() && c.added.is_empty());
+    assert_eq!(p.has(), ["Laptop", "Server"]);
+}
+
+#[test]
 fn a_long_list_is_taken_to_its_limit() {
     let studio = Device::new(1, "Studio", "desktop");
     let p = Phone::paired_with(&[&studio]);

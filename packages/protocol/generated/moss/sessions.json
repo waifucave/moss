@@ -6199,7 +6199,7 @@
       }
     },
     "session.addFolder": {
-      "doc": "Gives a coding session another folder of its environment's home to work in beside its own (`home/<Environment>/…`), from its next turn on.",
+      "doc": "Gives a coding session another folder of its environment's home to work in beside its own (`home/<Environment>/…`), from its next turn on. A paired phone's too, held to what `agent.start` holds a phone to.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -6246,7 +6246,7 @@
       }
     },
     "session.removeFolder": {
-      "doc": "Takes back a folder `session.addFolder` gave a coding session, from its next turn on. The folder itself is left as it is.",
+      "doc": "Takes back a folder `session.addFolder` gave a coding session, from its next turn on. The folder itself is left as it is. A paired phone's too.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [

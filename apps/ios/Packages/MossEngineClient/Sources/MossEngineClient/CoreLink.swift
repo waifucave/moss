@@ -18,6 +18,22 @@ public struct LinkComputer: Sendable, Hashable {
     public init(id: String, name: String, app: LinkApp, pairedAt: Int64) { self.id = id; self.name = name; self.app = app; self.pairedAt = pairedAt }
 }
 
+/// What the person's environments are now, as the one asked and the devices' signed statements say (`GroupChange`).
+public struct LinkGroup: Sendable, Equatable {
+    /// Every environment this core may link with.
+    public var environments: [LinkComputer]
+    /// This phone itself is out of the person's devices.
+    public var selfOut: Bool
+    public init(environments: [LinkComputer], selfOut: Bool = false) { self.environments = environments; self.selfOut = selfOut }
+}
+
+/// One of the phone's keys says that another is the same phone's (`SamePhone`).
+public struct LinkSamePhone: Sendable, Equatable {
+    public var publicKey: String
+    public var sig: String
+    public init(publicKey: String, sig: String) { self.publicKey = publicKey; self.sig = sig }
+}
+
 /// The link's state (`LinkState`).
 public enum LinkState: Sendable, Equatable { case connecting, up, down, unpaired, revoked, closed }
 
@@ -150,6 +166,10 @@ public protocol PairingLink: AnyObject, Sendable {
 /// One computer's link and client connection (`Connection`): the core's typed calls, already decoded.
 public protocol ConnectionLink: AnyObject, Sendable {
     func nextEvent() async -> LinkEvent?
+    /// The person's environments, asked of this one: from then on the core pairs with those that belong, and with none that is out.
+    func readEnvironments() async throws -> LinkGroup
+    /// Whether this environment took it that the other key is this phone too; false: it doesn't know that key yet.
+    func saySamePhone(_ other: LinkSamePhone) async throws -> Bool
     func fetchCard(_ id: String) async throws -> ShownCard
     /// Follows a conversation live (`session.attach`): the newest place in its log.
     func attach(session: String, since: UInt64?) async throws -> UInt64
@@ -198,7 +218,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func pendingQuestion(session: String) async throws -> AskQuestion?
     func answerQuestion(session: String, callId: String, answers: [String: String]) async throws
     func skipQuestion(session: String, callId: String) async throws
-    func backends() async throws -> [AgentBackend]
+    func backends(computer: String?) async throws -> [AgentBackend]
     func startOptions(backend: String, computer: String?) async throws -> BackendOptions
     func recentStart() async throws -> RecentStart
     func startSession(_ request: StartRequest) async throws -> String
@@ -288,6 +308,10 @@ public extension ConnectionLink {
 public protocol CoreLink: AnyObject, Sendable {
     func pairedComputers() throws -> [LinkComputer]
     var deviceName: String { get }
+    /// This core's own id on the link.
+    var deviceID: String { get }
+    /// Said with this core's key to an environment, over the link `first` proved: both are this phone's.
+    func samePhone(computerId: String, first: String) throws -> LinkSamePhone
     func sharePhonePairing(_ id: String) throws
     func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink
@@ -299,6 +323,8 @@ public protocol CoreLink: AnyObject, Sendable {
 }
 
 public extension ConnectionLink {
+    func readEnvironments() async throws -> LinkGroup { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func saySamePhone(_ other: LinkSamePhone) async throws -> Bool { false }
     func reach() -> LinkReach { state() == .up ? .up : .trying }
     func tryAgain() { networkChanged() }
     func inFront(_ front: Bool) {}
@@ -306,6 +332,8 @@ public extension ConnectionLink {
 }
 
 public extension CoreLink {
+    var deviceID: String { "" }
+    func samePhone(computerId: String, first: String) throws -> LinkSamePhone { throw LinkError.invalid("not offered") }
     func pairedByCode(_ qr: String) throws -> LinkComputer? { nil }
     func sharePhonePairing(_ id: String) throws {}
     func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer { throw PairingError.unreachable }

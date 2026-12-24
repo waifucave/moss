@@ -96,10 +96,10 @@ internal fun AccessCard(
 
     val button: @Composable (CardOption, Modifier) -> Unit = { option, m ->
         val quiet = option.kind == CardOption.Kind.deny
-        val press = { if (armed) onAnswer(option) }
+        val press = { if (armed && card.away == null) onAnswer(option) }
         val said = Modifier.semantics { contentDescription = option.label; stateDescription = if (quiet) "Refuses this request" else "Approves this request" }
         val label = Sealed.visible(option.label)
-        FilledTonalButton(press, m.then(said), enabled = !busy && armed, colors = answerColours(tint, first = option == first.firstOrNull(), quiet = quiet)) { Text(label) }
+        FilledTonalButton(press, m.then(said), enabled = !busy && armed && card.away == null, colors = answerColours(tint, first = option == first.firstOrNull(), quiet = quiet)) { Text(label) }
     }
 
     Column(modifier.fillMaxWidth().cardSurface(c).padding(14.dp).alpha(if (note == null || note == CardNote.failed) 1f else 0.75f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -120,6 +120,7 @@ internal fun AccessCard(
             OutlinedButton(onClick = onSettle, modifier = Modifier.fillMaxWidth()) { Text(if (note == CardNote.failed) "Try again" else "Dismiss", color = c.secondary) }
             return@Column
         }
+        CardAway(card)
         val toggle: @Composable () -> Unit = {
             if (rest.isNotEmpty()) TextButton(onClick = { more = !more }, contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("more-options").semantics { stateDescription = if (more) "Shown" else "Hidden" }) {
                 Text("More options", style = MossType.line, color = c.secondary)

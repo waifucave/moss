@@ -21,7 +21,7 @@ class CodingProjectsTest {
     @Test fun theProjectDraftUsesThePairedFolderAndOnlyEligibleLeads() = runTest {
         val fake = FakeEngineClient()
         val client = object : EngineClient by fake {
-            override suspend fun backends() = fake.backends() + AgentBackend("member", "Member only")
+            override suspend fun backends(computer: String?) = fake.backends(computer) + AgentBackend("member", "Member only")
             override suspend fun recentStart() = fake.recentStart().copy(roots = listOf("home/Other/code", "home/Studio/code"))
         }
         val home = NewSessionModel(client, "Studio").also { it.prompt = "Still drafting" }

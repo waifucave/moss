@@ -52,12 +52,12 @@ describe("what a tab shows", () => {
 
 async function sessions(allowed = true) {
   const tabs = new TerminalTabs();
-  const judged: { served: string; input: Record<string, unknown> }[] = [];
+  const judged: { served: string; as?: string; input: Record<string, unknown> }[] = [];
   const w = world = new World({
     terminals: { tabs, folder: async (p) => (p.startsWith("home/Studio") ? p.replace("home/Studio", "/Users/someone") : undefined) },
     pluginTools: {
       tools: async () => [], call: async (_s, c) => ({ content: [{ type: "text", text: `No tool named ${c.tool}` }], isError: true }),
-      judge: async (_s, _ctx, c) => { judged.push({ served: c.served, input: c.input }); return allowed ? { allowed: true } : { allowed: false, message: "Read was refused: a read rule of the person's covers that place." }; },
+      judge: async (_s, _ctx, c) => { judged.push({ served: c.served, ...(c.as === undefined ? {} : { as: c.as }), input: c.input }); return allowed ? { allowed: true } : { allowed: false, message: "Read was refused: a read rule of the person's covers that place." }; },
     },
   });
   const by = { kind: "user", device: "d".repeat(16), sentAt: w.clock.now() } as const;
@@ -77,7 +77,7 @@ describe("Terminal", () => {
     s.tabs.output({ terminalId: "t1", data: "$ bun test\r\n1 fail\r\n" });
     expect((await s.call(s.mine, { do: "list" })).text).toBe('- t1: "project1", open, opened in "home/Studio/project1"');
     expect(await s.call(s.mine, { do: "read" })).toEqual({ text: '"project1", open\n\n$ bun test\n1 fail', isError: false });
-    expect(s.judged).toEqual([{ served: "Read", input: { file_path: "/Users/someone/project1" } }]);
+    expect(s.judged).toEqual([{ served: "Read", as: "Terminal", input: { file_path: "/Users/someone/project1" } }]);
     // Another session doesn't see it.
     expect((await s.call(s.other, { do: "list" })).text).toContain("No terminal tab is open");
     expect((await s.call(s.other, { do: "read", tab: "t1" })).isError).toBe(true);

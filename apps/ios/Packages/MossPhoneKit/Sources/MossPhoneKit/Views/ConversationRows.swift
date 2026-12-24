@@ -203,6 +203,13 @@ struct ConversationRows: View, Equatable {
     let now: Int64?
     let day: Int
     let share: (ChatReplyFile, ChatMessage) -> Void
+    @Environment(SessionsListModel.self) private var sessions: SessionsListModel?
+
+    /// The person's messages here that have versions.
+    private var versions: [String: ChatVersions.Place] {
+        guard model.isChat, !model.isSideChat, let sessions else { return [:] }
+        return model.versions(ChatVersions.places(in: model.sessionID, sessions.sessions))
+    }
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
         a.room != nil && a.room === b.room && a.model === b.model && a.speaker == b.speaker && a.seenID == b.seenID && a.lastAnswer == b.lastAnswer
@@ -212,7 +219,7 @@ struct ConversationRows: View, Equatable {
     }
 
     var body: some View {
-        let chat = model.kind == .bot
+        let chat = model.kind == .bot, versions = versions
         VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
             ForEach(Array(block.rows.enumerated()), id: \.element.rowID) { i, m in
                 let prev = i > 0 ? block.rows[i - 1] : block.before
@@ -242,6 +249,7 @@ struct ConversationRows: View, Equatable {
                     }
                     #endif
                     .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen))
+                if let place = versions[m.id] { VersionsLine(place: place) { model.opens = .version($0, at: place.at, unsent: nil) } }
                 if m.id == lastAnswer, !m.text.isEmpty { CodeAnswerActions(message: m) }
             }
         }

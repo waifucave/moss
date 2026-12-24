@@ -283,6 +283,8 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var chat: Bool { get { chatMark == true } set { chatMark = newValue ? true : nil } }
     /// Absent on every other session, so a row that says nothing of chats is read as before.
     private var chatMark: Bool?
+    /// Another version of a chat, from a message the person wrote anew.
+    public var version: ChatVersion?
     /// The icon the person gave this session (a short id of the icon set, `session.icon`); `nil` shows the default pick.
     public var icon: String?
     /// The session's stored approval level as `session.list` serves it (a bare string; a chat session's is the internal "chat").
@@ -293,12 +295,12 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
                 title: String? = nil, status: SessionStatus, startedAt: Int64, updatedAt: Int64, backend: String? = nil,
                 model: String? = nil, root: String? = nil, branch: String? = nil, changes: Int? = nil,
                 needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil, pinned: Bool? = nil, icon: String? = nil, level: String? = nil,
-                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil, seen: Int64? = nil, chat: Bool = false) {
+                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil, seen: Int64? = nil, chat: Bool = false, version: ChatVersion? = nil) {
         self.id = id; self.kind = kind; self.bot = bot; self.parent = parent; self.computer = computer; self.title = title
         self.status = status; self.startedAt = startedAt; self.updatedAt = updatedAt; self.backend = backend
         self.model = model; self.root = root; self.branch = branch; self.changes = changes; self.needsYou = needsYou
         self.waiting = waiting; self.archived = archived; self.pinned = pinned; self.icon = icon; self.level = level
-        self.codingProject = codingProject; self.failure = failure; self.sideOf = sideOf; self.seen = seen; self.chat = chat
+        self.codingProject = codingProject; self.failure = failure; self.sideOf = sideOf; self.seen = seen; self.chat = chat; self.version = version
     }
 
     public var motion: SessionMotion { sessionMotion(status: status, waiting: waiting) }
@@ -337,7 +339,10 @@ public struct PairedHost: Identifiable, Hashable, Sendable {
     public var isActive: Bool
     /// Whether the phone can reach it now, when the client knows (nil: not known; no mark is drawn).
     public var reachable: Bool?
-    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false, reachable: Bool? = nil) {
+    /// One of the person's environments this phone has by one pairing with any of them: it leaves them all, never one.
+    public var joined: Bool
+    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false, reachable: Bool? = nil, joined: Bool = false) {
+        self.joined = joined
         self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.isActive = isActive; self.reachable = reachable
     }
 }
@@ -394,6 +399,8 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
 
 /// What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use).
 public enum EngineEvent: Hashable, Sendable {
+    /// The environments this phone has changed: one came in or went, or has another name.
+    case hostsChanged
     case activity(PhoneActivity)
     case answerFinished
     case botChanged(Bot)
@@ -564,6 +571,12 @@ public struct StartRequest: Hashable, Sendable {
         self.backend = backend; self.computer = computer; self.root = root; self.model = model; self.effort = effort
         self.projectName = projectName; self.chat = chat
     }
+}
+
+/// An environment said why it didn't do it, in words for the person.
+public struct EnvironmentRefused: Error, Equatable, Sendable {
+    public var words: String
+    public init(words: String) { self.words = words }
 }
 
 public enum StartError: Error, Equatable, Sendable {

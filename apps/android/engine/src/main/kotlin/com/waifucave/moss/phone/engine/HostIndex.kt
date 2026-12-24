@@ -65,6 +65,25 @@ data class HostIndex(
         return if (n > 0) "$name ${n + 1}" else name
     }
 
+    /** Whether another entry stands in the same store: environments this phone has by one pairing with any of them. */
+    fun shares(prefix: String): Boolean = slots.count { it.prefix == prefix } > 1
+
+    /** What a list of the person's environments changes here: the index with those that came in or have another name, and the entries that are out. */
+    data class Learned(val index: HostIndex, val gone: List<HostSlot>, val changed: Boolean)
+
+    /**
+     * Paired with one environment the phone has them all: [now] (id and name) are the ones that belong, as the store under [prefix] took them in. One
+     * that has an entry already, by whichever pairing, isn't added twice.
+     */
+    fun learned(prefix: String, now: List<Pair<String, String>>, deviceName: String, newId: () -> String): Learned {
+        if (slots.none { it.prefix == prefix }) return Learned(this, emptyList(), false)
+        val names = now.toMap()
+        val kept = slots.map { s -> names[s.environmentId]?.takeIf { s.prefix == prefix && it != s.name }?.let { s.copy(name = it) } ?: s }
+        val fresh = now.filter { (id, _) -> kept.none { it.environmentId == id } }.map { (id, name) -> HostSlot(newId(), prefix, name, deviceName, id) }
+        val gone = kept.filter { it.prefix == prefix && it.environmentId != null && it.environmentId !in names }
+        return Learned(copy(slots = kept + fresh), gone, fresh.isNotEmpty() || gone.isNotEmpty() || kept != slots)
+    }
+
     /**
      * Entries from before environments were named by id get theirs, and an environment that was paired twice becomes one entry:
      * the newest pairing, since it was made because the earlier one no longer served. [read] gives a slot's environment and when
@@ -93,7 +112,8 @@ data class HostIndex(
     fun withPairing(made: HostSlot): Pair<HostIndex, List<HostSlot>> {
         val earlier = slots.filter { it.id != made.id && made.environmentId != null && it.environmentId == made.environmentId }
         val slot = made.copy(id = earlier.lastOrNull()?.id ?: made.id)
-        return HostIndex(slots.filter { it.id != made.id && it !in earlier } + slot, slot.id) to earlier.filter { it.prefix != made.prefix }
+        return HostIndex(slots.filter { it.id != made.id && it !in earlier } + slot, slot.id) to
+            earlier.filter { old -> old.prefix != made.prefix && slots.none { it !in earlier && it.prefix == old.prefix } }
     }
 
     fun encode(): ByteArray {

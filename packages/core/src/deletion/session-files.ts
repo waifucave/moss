@@ -25,7 +25,7 @@ import { removeOwnFolder } from "../fence/live-folder";
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BotId, SessionId } from "@waifucave/moss-protocol";
-import { sessionScratchDir } from "../bots/paths";
+import { botPaths, sessionScratchDir } from "../bots/paths";
 import { meanwhilePath } from "../local-model/meanwhile";
 import { forgetReading, readingPaths } from "../local-model/reading";
 import { transcriptPaths } from "../agents/transcript";
@@ -33,6 +33,7 @@ import { agentRecordPath, beganSessions, readAgentRecord, removeAgentRecord, rem
 import { ContractError } from "../contracts/common";
 import { heldSteps, runHeldAsync, type HeldSteps } from "../platform/rename-retry";
 import { leftBehind, SAVED_ID } from "./agent-sessions";
+import { deletedHere } from "./tombstones";
 import { pointsDir } from "../sessions/work/points";
 import { sessionTmpDirPath } from "../agent/session-tmp";
 import { outdirPath } from "../sessions/outdir";
@@ -131,6 +132,9 @@ export function sessionSidePaths(home: string, s: DeletedSession): string[] {
   if (/^[A-Za-z0-9_-]{1,96}$/.test(s.id)) tryAdd(() => join(receivedRootOf(home), s.id));
   if (s.bot === undefined) tryAdd(() => chatFolderOf(home, s.id));
   if (s.bot === undefined) tryAdd(() => sessionScratchDir(home, { id: s.id }));
+  // A deleted bot's scratch folder, where its commands and its agents ran (its id is never given again, so it can be no other bot's).
+  const bot = s.bot;
+  if (bot !== undefined) tryAdd(() => { if (!deletedHere(home).bots.includes(bot)) throw new Error("the bot stays"); return botPaths(home, bot).scratch; });
   return paths;
 }
 

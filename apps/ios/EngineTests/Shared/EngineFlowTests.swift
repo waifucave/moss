@@ -83,6 +83,68 @@ class EngineFlowTests: XCTestCase {
         print("IW receipt end \(name)")
     }
 
+    /// A chat on the real engine: a folder given and taken back, a message written anew beside what was said, and the chat moved to another
+    /// environment, where it goes on.
+    @MainActor
+    private func chatGoesFurther(_ id: String, client: any EngineClient, harness: Harness) async throws {
+        func row(_ id: String) async -> SessionRow? { try? await client.sessions().first { $0.id == id } }
+        func said(_ id: String) async -> [ChatMessage] { ((try? await client.history(session: id, before: nil, limit: 60))?.messages ?? []).filter { $0.role == .user || $0.role == .agent } }
+        func say(_ text: String, in id: String) async throws {
+            let answers = await said(id).filter { $0.role == .agent }.count
+            try await client.send(session: id, text: text, clientMessageId: UUID().uuidString, images: [], files: [])
+            try await eventually("an answer to \(text)", seconds: 60) {
+                let there = await said(id).filter { $0.role == .agent }.count, now = await row(id)
+                return there > answers && now?.status == .idle
+            }
+        }
+        try await say("First question", in: id)
+
+        let folder = "home/Studio/project1"
+        _ = try await client.act(session: id, .folder(folder, on: true))
+        var box = try await client.messageBox(session: id)
+        XCTAssertEqual(box.folders, [folder])
+        _ = try await client.act(session: id, .folder(folder, on: false))
+        box = try await client.messageBox(session: id)
+        XCTAssertEqual(box.folders, [])
+        do { _ = try await client.act(session: id, .folder("home/Studio/nowhere", on: true)); XCTFail("there is no such folder") } catch is EnvironmentRefused {}
+        print("IW folders: given, taken back, and one that isn't there refused")
+
+        try await say("Second question", in: id)
+        let conversation = await said(id)
+        let second = try XCTUnwrap(conversation.last { $0.role == .user })
+        XCTAssertEqual(second.text, "Second question")
+        let at = try XCTUnwrap(EarlierShown.seq(ofMessage: second.id))
+        let made = try await client.act(session: id, .anew(at))
+        let version = try XCTUnwrap(made)
+        try await eventually("the version in the list") { await row(version)?.version?.from == id }
+        let versionRow = await row(version)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(versionRow?.version?.at), at, "what both have ends before the message")
+        XCTAssertEqual(versionRow?.chat, true)
+        let before = await said(version).map(\.text)
+        XCTAssertEqual(before.first, "First question")
+        XCTAssertFalse(before.contains("Second question"), "it has the conversation up to that message")
+        try await say("Second question, said better", in: version)
+        let first = await said(id).map(\.text)
+        XCTAssertTrue(first.contains("Second question") && !first.contains("Second question, said better"), "the chat it was written anew from stays as it was")
+        print("IW anew: a version up to the message, answered; the first one stays")
+
+        _ = try await harness.run("laptop")
+        try await eventually("Laptop among the environments", seconds: 60) { (try? await client.environmentStates())?.contains { $0.name == "Laptop" && $0.state == "online" } == true }
+        try await eventually("Laptop's agents", seconds: 60) { (try? await client.backends(on: "Laptop"))?.contains { $0.id == "moss-code" } == true }
+        let there = try await client.startSession(StartRequest(backend: "moss-code", computer: "Laptop", root: "", chat: true))
+        try await eventually("a chat begun on Laptop", seconds: 60) { await row(there)?.computer == "Laptop" }
+
+        _ = try await client.move(session: version, .begin(to: "Laptop", asks: false))
+        try await eventually("ready to move", seconds: 90) { (try? await client.moveStand(session: version))?.state == .ready }
+        _ = try await client.move(session: version, .go(take: []))
+        try await eventually("moved", seconds: 120) { (try? await client.moveStand(session: version))?.state == .done }
+        try await eventually("the chat on Laptop", seconds: 60) { await row(version)?.computer == "Laptop" }
+        let moved = await said(version).map(\.text)
+        XCTAssertTrue(moved.contains("First question") && moved.contains("Second question, said better"), "\(moved)")
+        try await say("And on Laptop", in: version)
+        print("IW move: the chat went to Laptop with what was said, and goes on there")
+    }
+
     @MainActor
     func testEndToEndOnTheRunnersEngine() async throws {
         guard ProcessInfo.processInfo.environment["MOSS_IW_ENGINE"] == "1" else { throw XCTSkip("no engine on this machine (MOSS_IW_ENGINE=1)") }
@@ -335,6 +397,7 @@ class EngineFlowTests: XCTestCase {
             let chatID = try await client.startSession(StartRequest(backend: "moss-code", computer: environment, root: "", chat: true))
             let withChat = try await client.sessions()
             XCTAssertEqual(withChat.first { $0.id == chatID }?.chat, true)
+            try await chatGoesFurther(chatID, client: client, harness: harness)
             let agents = try await client.backends()
             XCTAssertTrue(agents.contains { $0.id == "fake-agent" && $0.canOrchestrate })
             let projectID = try await client.startSession(StartRequest(backend: "fake-agent", computer: environment,

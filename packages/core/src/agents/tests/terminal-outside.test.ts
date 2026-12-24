@@ -9,7 +9,7 @@ import { reviewInputOf } from "../../approvals/request-reviewer";
 import type { ApprovalRequest } from "../../contracts/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import type { AgentSessionFacts } from "../bridge/tools";
-import { agentToolJudge } from "../plugin-reach";
+import { agentToolJudge, type AgentToolJudged } from "../plugin-reach";
 
 const FACTS: AgentSessionFacts = { id: "code_x", kind: "coding", backend: "moss-code", computer: "Studio", root: "/work/shop" };
 const LINE = "brew install jq && echo \"done\"";
@@ -72,6 +72,30 @@ describe("a terminal in the person's own shell", () => {
   test("a bot's agent has no such terminal, at any level", async () => {
     const j = at("automatic", "safe", { ...FACTS, id: "agent_x", kind: "agent", bot: "alpha" });
     expect(await j.open()).toMatchObject({ allowed: false, message: expect.stringContaining("only a coding session of the person's") });
+  });
+
+  test("a refusal names the tool the agent called, whatever it was judged as: by the person's no, and by the level", async () => {
+    const calls: Omit<AgentToolJudged, "callId">[] = [
+      { as: "Terminal", served: "Bash", input: { command: LINE }, outsideTab: { cwd: "/work/shop" } },
+      { as: "Panel", served: "mcp__web__WebFetch", input: { url: "https://example.com/" } },
+      { as: "Workspace", served: "mcp__moss__Workspace", input: { remove: ["/work/a"] }, removesWorktrees: ["/work/a"] },
+      { as: "Sessions", served: "mcp__moss__Sessions", input: { task: "Go." }, startsSession: { folder: "home/Studio/app", agent: "moss-code" } },
+      { as: "Routines", served: "mcp__moss__Routines", input: { instructions: "Look." }, makesRoutine: { name: "Hourly look", schedule: "every 1h", folder: "home/Studio/shop", agent: "moss-code" } },
+      { served: "Bash", input: { command: LINE }, outsideTab: { cwd: "/work/shop" } },
+    ];
+    for (const [level, why] of [["ask", "the person declined it"], ["read-only", "this environment's level doesn't allow it"]] as const) {
+      for (const c of calls) {
+        const clock = new FakeClock();
+        const broker = new MossApprovalBroker({ clock, levels: () => level, reviewer: async () => "unavailable" });
+        const off = broker.watch((e) => {
+          if (e.type !== "requested") return;
+          queueMicrotask(() => void broker.answer(e.card.id, { optionId: e.card.options.find((o) => o.kind === "deny")!.id, hash: e.card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(e.card.id)!, input: "click", at: clock.now() } }, { role: "app" }));
+        });
+        const judge = agentToolJudge(botApprovalCheck(broker, { levelOf: () => level, commandsSandboxed: true }));
+        expect(await judge(FACTS, { computer: "Studio", origin: "user", session: FACTS }, { ...c, callId: "c1" })).toEqual({ allowed: false, message: `${c.as ?? "Bash"} was refused: ${why}.` });
+        off();
+      }
+    }
   });
 
   test("the same command inside the sandbox is judged as before", async () => {

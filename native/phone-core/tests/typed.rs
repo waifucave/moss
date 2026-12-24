@@ -491,6 +491,21 @@ fn a_chat_is_told_from_a_session_in_a_folder() {
     assert!(!row(json!({ "chat": null })));
 }
 
+/// Another version of a chat names the first one, the one it is from and the place they part at; what isn't whole leaves a chat of its own.
+#[test]
+fn a_chats_version_says_where_it_comes_from() {
+    let row = |version: Value| {
+        engine::session_row(&json!({ "id": "chat2", "kind": "coding", "computer": "Studio", "status": "idle", "startedAt": 1, "updatedAt": 2, "chat": { "version": version } })).unwrap()
+    };
+    let v = row(json!({ "root": "chat1", "from": "chat1", "at": 6, "files": true })).version.unwrap();
+    assert_eq!((v.root.as_str(), v.from.as_str(), v.at, v.files), ("chat1", "chat1", 6, true));
+    assert!(!row(json!({ "root": "chat1", "from": "chat1", "at": 6 })).version.unwrap().files);
+    for bad in [json!(null), json!({}), json!({ "root": "chat1", "from": "chat1", "at": -1 }), json!({ "root": "../x", "from": "chat1", "at": 6 })] {
+        let r = row(bad);
+        assert!(r.chat && r.version.is_none());
+    }
+}
+
 #[test]
 fn malformed_membership_leaves_the_session_readable() {
     for project in [json!({"id":"bad id","name":"Store"}), json!({"id":"s1","name":" "}),

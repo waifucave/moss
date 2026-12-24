@@ -22,6 +22,8 @@ struct MessageQuote: Equatable {
 
 struct QuoteStrip: View {
     let text: String
+    /// A message is written anew, not answered.
+    var edits = false
     var close: (() -> Void)? = nil
 
     var body: some View {
@@ -31,12 +33,12 @@ struct QuoteStrip: View {
                 .fadesWhenLong(wrapLines: 2)
                 .padding(.leading, 10)
                 .overlay(alignment: .leading) { Capsule().fill(Theme.subtle).frame(width: 3) }
-                .accessibilityLabel("Replying to \(text)")
+                .accessibilityLabel(edits ? text : "Replying to \(text)")
             if let close {
                 Spacer(minLength: 0)
                 Button(action: close) {
                     MossGlyph(.dismiss, size: 21).frame(width: 44, height: 44).contentShape(.rect)
-                }.buttonStyle(.plain).accessibilityLabel("Cancel reply")
+                }.buttonStyle(.plain).accessibilityLabel(edits ? "Cancel edit" : "Cancel reply")
             }
         }
         .padding(.horizontal, 12).padding(.vertical, close == nil ? 8 : 3)
@@ -97,6 +99,44 @@ struct MessageActions: ViewModifier {
                     }
                     .tint(Theme.accent)
                 }
+        } else if model.isChat, message.role == .user, !words.isEmpty {
+            content
+                .contentShape(Rectangle())
+                .contextMenu {
+                    if model.canWriteAnew(message) { Button("Edit", moss: .edit) { model.writeAnew(message) } }
+                    Button("Copy", moss: .copy) { UIPasteboard.general.string = words }
+                }
+                .accessibilityActions { if model.canWriteAnew(message) { Button("Edit") { model.writeAnew(message) } } }
         } else { content }
+    }
+}
+
+/// Under a message with versions: which of them is shown, with an arrow to each side.
+struct VersionsLine: View {
+    let place: ChatVersions.Place
+    let open: (String) -> Void
+
+    private func arrow(_ glyph: MossIcon, _ name: String, _ to: Int) -> some View {
+        let there = place.ids.indices.contains(to)
+        return Button { open(place.ids[to]) } label: { MossGlyph(glyph, size: 18).frame(width: 44, height: 44).contentShape(.rect) }
+            .buttonStyle(.plain).disabled(!there).opacity(there ? 1 : 0.35).accessibilityLabel(name)
+    }
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            HStack(spacing: 0) {
+                arrow(.chevronLeft, "Version before", place.now - 1)
+                Text(verbatim: "\(place.now + 1) / \(place.ids.count)").font(.footnote).monospacedDigit()
+                    .accessibilityLabel("Version \(place.now + 1) of \(place.ids.count)")
+                arrow(.chevronRight, "Version after", place.now + 1)
+            }
+            if place.files {
+                Text("The files in this chat are as they are now, with what was changed after this message.")
+                    .font(.footnote).multilineTextAlignment(.trailing).padding(.leading, 44).padding(.bottom, 8)
+            }
+        }
+        .foregroundStyle(Theme.subtle)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("versions")
     }
 }

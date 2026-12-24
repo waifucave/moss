@@ -5,6 +5,7 @@
 import { ipcMain, WebContentsView, type BaseWindow, type IpcMainEvent, type KeyboardInputEvent, type MouseInputEvent, type MouseWheelInputEvent, type NativeImage, type Rectangle } from "electron";
 import { BROWSER_WEBRTC_POLICY, prepareViewportSession, VIEWPORT_PARTITION } from "./session";
 import type { OffscreenTab } from "./tab";
+import { ViewFrames } from "./view-frames";
 
 export const VIEWPORT_CHANNEL = "moss-browser-viewport";
 
@@ -31,9 +32,10 @@ export class Viewport {
   readonly view: WebContentsView;
   private tab: OffscreenTab | undefined;
   private parent: BaseWindow | undefined;
-  private seq = 0;
-  private readonly inFlight = new Set<number>();
-  private needFull = false;
+  private readonly frames = new ViewFrames(() => {
+    this.send("control", true);
+    this.tab?.contents.invalidate();
+  });
   private took = false;
   private dragData: unknown;
   private dragEntered = false;
@@ -42,7 +44,7 @@ export class Viewport {
   private touching = false;
   private touchChain: Promise<unknown> = Promise.resolve();
   private readonly onInput = (e: IpcMainEvent, ev: ViewportInput): void => { if (e.sender === this.view.webContents) this.input(ev); };
-  private readonly onAck = (e: IpcMainEvent, seq: number): void => { if (e.sender === this.view.webContents) this.inFlight.delete(seq); };
+  private readonly onAck = (e: IpcMainEvent, seq: number): void => { if (e.sender === this.view.webContents) this.frames.drew(seq); };
   private readonly onChord = (e: IpcMainEvent, chord: unknown): void => {
     if (e.sender === this.view.webContents && (chord === "new" || chord === "close" || chord === "next" || chord === "prev" || chord === "escape")) this.hooks.chord?.(chord);
   };
@@ -62,7 +64,9 @@ export class Viewport {
     wc.on("will-attach-webview", (e) => e.preventDefault());
     wc.setWindowOpenHandler(() => ({ action: "deny" }));
     wc.setWebRTCIPHandlingPolicy(BROWSER_WEBRTC_POLICY);
-    void this.view.webContents.loadFile(assets.html);
+    void wc.loadFile(assets.html).then(() => {
+      if (!wc.isDestroyed()) this.frames.loaded(this.tab !== undefined && !this.tab.closed);
+    }, () => undefined);
     ipcMain.on(`${VIEWPORT_CHANNEL}:input`, this.onInput);
     ipcMain.on(`${VIEWPORT_CHANNEL}:ack`, this.onAck);
     ipcMain.on(`${VIEWPORT_CHANNEL}:chord`, this.onChord);
@@ -78,13 +82,10 @@ export class Viewport {
     this.tab = tab;
     this.took = false;
     this.touching = false;
-    this.needFull = true;
-    this.inFlight.clear();
-    this.send("control", true);
     // The browser hands a drag to the viewport, which turns the person's moves into drag events (S7 §7.2: Electron
     // cancels a drag in an offscreen tab as soon as it starts).
     void tab.debugger.internal("Input.setInterceptDrags", { enabled: true }).catch(() => undefined);
-    tab.contents.invalidate();
+    this.frames.shown();
   }
 
   /** The browser view's frame moved, or the window it's in changed. */
@@ -121,28 +122,22 @@ export class Viewport {
   /** A frame the attached tab painted: its changed rectangle goes to the page; a full frame when it fell behind. */
   paint(tab: OffscreenTab, dirty: Rectangle, image: NativeImage): void {
     if (tab !== this.tab || image.isEmpty() || this.view.webContents.isDestroyed()) return;
-    // At most a few frames in flight: when the page falls behind, skip and send the next one whole.
-    if (this.inFlight.size > 3) {
-      this.needFull = true;
-      return;
-    }
+    const next = this.frames.next();
+    if (next === undefined) return;
     const { width: fullW, height: fullH } = image.getSize();
     let x = Math.max(0, Math.min(dirty.x, fullW));
     let y = Math.max(0, Math.min(dirty.y, fullH));
     let w = Math.max(0, Math.min(dirty.width, fullW - x));
     let h = Math.max(0, Math.min(dirty.height, fullH - y));
     let px: Buffer;
-    if (this.needFull || (x === 0 && y === 0 && w === fullW && h === fullH)) {
-      this.needFull = false;
+    if (next.whole || (x === 0 && y === 0 && w === fullW && h === fullH)) {
       x = 0; y = 0; w = fullW; h = fullH;
       px = image.toBitmap();
     } else {
       px = image.crop({ x, y, width: w, height: h }).toBitmap();
       if (px.length !== w * h * 4) { x = 0; y = 0; w = fullW; h = fullH; px = image.toBitmap(); }
     }
-    const seq = ++this.seq;
-    this.inFlight.add(seq);
-    this.view.webContents.send(`${VIEWPORT_CHANNEL}:frame`, { seq, fullW, fullH, x, y, w, h }, px);
+    this.view.webContents.send(`${VIEWPORT_CHANNEL}:frame`, { seq: next.seq, fullW, fullH, x, y, w, h }, px);
   }
 
   cursor(tab: OffscreenTab, type: string): void {

@@ -21,8 +21,8 @@ public final class NoEngineClient: EngineClient, @unchecked Sendable {
     public func cards() async throws -> [Card] { throw NoEngine() }
     public func answer(card: Card, option: CardOption, children: [String]) async throws { throw NoEngine() }
     public func shows(_ card: Card, in app: PhoneApp) async -> Bool { false }
-    public func backends() async throws -> [AgentBackend] { throw NoEngine() }
-    public func startOptions(backend: String) async throws -> BackendOptions { throw NoEngine() }
+    public func backends(on computer: String?) async throws -> [AgentBackend] { throw NoEngine() }
+    public func startOptions(backend: String, on computer: String?) async throws -> BackendOptions { throw NoEngine() }
     public func recentStart() async throws -> RecentStart { throw NoEngine() }
     public func startSession(_ request: StartRequest) async throws -> String { throw NoEngine() }
     public func composerOffers(session: String, kind: ConversationKind) async throws -> ComposerOffers { throw NoEngine() }
