@@ -5,11 +5,17 @@
 //   bun scripts/ci/local-model-e2e.ts <app's resources folder>
 //
 // On a runner only: it starts the model. Never on a person's computer.
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { cpus, totalmem } from "node:os";
 import { join } from "node:path";
 import { folderBytes } from "../local-model";
 import { check, dir, engineMemory, failures, home, prove, request, say, userHome, type Said } from "./local-model-harness";
+
+/** What the engine said of the bot's runtime: whether its conversation with the model began anew. */
+const log: string[] = [];
+const error = console.error;
+console.error = (...said: unknown[]) => { log.push(said.join(" ")); error(...said); };
+const begunAnew = (): number => log.filter((l) => /bot driver \S+: reopening:/.test(l)).length;
 
 await prove(async () => {
   const state = await request("setup.state", {});
@@ -30,8 +36,16 @@ await prove(async () => {
   check("follows the conversation", /\b(4|four)\b/i.test(thread.text), thread);
   const picture = readFileSync(join(import.meta.dir, "..", "..", "packages", "core", "test", "local-model", "note.png"));
   const { path } = await request("session.stageImage", { id: bot, mediaType: "image/png", dataBase64: picture.toString("base64") });
+  const before = begunAnew();
   const seen = await say(bot, "What does the note in this picture say? [Image #1]", [{ n: 1, path }]);
   check("reads a short text in a picture", /thursday/i.test(seen.text), seen);
+  check("the first picture a person sends doesn't begin the conversation anew", begunAnew() === before, log.slice(-20));
+  // As after a start of the engine, or without internet: the model knows the conversation from its last messages. (A new folder in the home does it.)
+  mkdirSync(join(home, "something-new"));
+  const again = await say(bot, "When is the meeting in this picture? [Image #1]", [{ n: 1, path }]);
+  check("reads a picture in a conversation begun anew", begunAnew() > before && /15[:.]30|3[:.]30/.test(again.text), { begunAnew: begunAnew() - before, ...again });
+  const what = await say(bot, "What does the note in this picture say? [Image #1]", [{ n: 1, path }]);
+  check("and the one after it", /thursday/i.test(what.text), what);
   const memoryMb = engineMemory();
 
   const code = await request("agent.start", { backend: "moss-code", computer: "Studio", root: "home/Studio/notes", prompt: "List the files in this folder." }).then((r) => r.session as string, (err: Error) => err);
@@ -49,7 +63,7 @@ await prove(async () => {
     else check("MOSS's agent answers in a folder", /shopping/i.test(text), all.filter((e) => e.type !== "user_message"));
   } else check("MOSS's agent starts", false, code.message);
 
-  const notes = [cold, fact, read, thread, seen].map((s) => s.notes.length);
+  const notes = [cold, fact, read, thread, seen, again, what].map((s) => s.notes.length);
   check("nothing is said about a connection", notes.every((n) => n === 0), notes);
   const kept = existsSync(join(home, "settings.json")) ? (JSON.parse(readFileSync(join(home, "settings.json"), "utf8")) as { provider?: { model?: string } }).provider?.model : undefined;
   check("the settings name no model until the person picks one", kept === undefined, kept);

@@ -57,7 +57,6 @@ async function measure(page, session, name) {
 // drawn around them (the owner, 2026-12-21), so the space between is not measured.
 async function checkPortrait(page, theme) {
   const clip = await page.evaluate(() => {
-    const bar = document.querySelector(".conversation__head").getBoundingClientRect();
     const capsule = document.querySelector(".conversation__capsule");
     const name = capsule.getBoundingClientRect();
     const pane = document.querySelector(".conversation");
@@ -69,7 +68,8 @@ async function checkPortrait(page, theme) {
     // The face's middle (its round edge lets the page show at the corners) and the capsule's inside.
     return [
       // The canvas is larger than the drawn body (room for its motion): its middle third is always the body.
-      { x: Math.round(face.left + face.width / 3), y: Math.round(Math.max(face.top + face.height / 3, bar.bottom + 1)), width: Math.round(face.width / 3), height: Math.round(face.top + face.height * 2 / 3 - Math.max(face.top + face.height / 3, bar.bottom + 1)) },
+      // (The bar over it has no ground of its own since 2026-12-24, and the portrait stands in it.)
+      { x: Math.round(face.left + face.width / 3), y: Math.round(face.top + face.height / 3), width: Math.round(face.width / 3), height: Math.round(face.height / 3) },
       { x: Math.round(name.left + 8), y: Math.round(name.top + 3), width: Math.round(name.width - 16), height: Math.round(name.height - 6) },
     ].filter((c) => c.width > 0 && c.height > 0);
   });

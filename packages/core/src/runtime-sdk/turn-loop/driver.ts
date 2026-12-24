@@ -307,6 +307,7 @@ export function botFileFence(fence: Pick<Fence, "forCaller">, home: string, os?:
 /** A session on the model MOSS runs itself (`local-model/`): a short prompt and a few tools in place of the harness's. Its
  *  transcript is never kept on disk: each runtime it opens starts from the last few messages of the conversation. */
 export interface SmallSession {
+  /** Asked for at each runtime it opens: what the conversation said before is in it. */
   prompt(ctx: BotSessionContext): string;
   /** The runtime's own tools it has, and their words. */
   tools: readonly string[];
@@ -314,8 +315,6 @@ export interface SmallSession {
   coreTools: ReadonlySet<string>;
   /** What stands in its message for a picture the person attached: the `n`th of it, the file at `path`. */
   picture(n: number, path: string): string;
-  /** What the conversation said before, for a runtime that just opened. */
-  earlier(ctx: BotSessionContext): string | undefined;
   /** How full its context may get before the next turn starts it anew, in tokens. */
   renewAt: number;
   /** A tool's result cut to what it can take; undefined: it fits. */
@@ -1060,12 +1059,11 @@ export class BotSessionDriver implements SessionDriver {
   readonly #door: TreeDoor | undefined;
   /** The device recorded as this session's attached computer that no computer here has: said once in the prompt. */
   #attachedLost: string | undefined;
-  /** The local model's driver: its runtime just opened (the next input is led by what was said before), or its context is nearly full. */
-  #smallFresh = false;
   /** What a runtime begun without a record of the conversation is given ahead of its next input; `told`: the person hears that its own is gone. */
   #keptOwed: { text: string; told: boolean } | undefined;
   /** This driver ran the conversation here before: its state was on the disk. */
   #ranBefore = false;
+  /** The local model's driver: its context is nearly full. */
   #smallFull = false;
 
   constructor(ctx: BotSessionContext, deps: BotDriverDeps) {
@@ -2297,7 +2295,7 @@ export class BotSessionDriver implements SessionDriver {
     const ctx = this.#ctx;
     const bot = ctx.current();
     const small = this.#d.small;
-    if (small !== undefined) { this.#state = { ...this.#readState(), backendSessionId: backendIdFor() }; this.#smallFresh = true; this.#smallFull = false; }
+    if (small !== undefined) { this.#state = { ...this.#readState(), backendSessionId: backendIdFor() }; this.#smallFull = false; }
     // The tasks the state says run were the last runtime's: they went with it (an engine that stopped or crashed, a reopen).
     this.#tasksCutOff();
     const state = this.#readState();
@@ -3221,8 +3219,6 @@ export class BotSessionDriver implements SessionDriver {
     // Background tasks a runtime that went away took with it (`#tasksCutOff`): said once, cleared when this turn's input
     // is in the conversation (an input the runtime never took leaves them to be said at the next turn).
     const cut = this.#readState().cut ?? [];
-    const earlier = this.#d.small !== undefined && this.#smallFresh ? this.#d.small.earlier(this.#ctx) : undefined;
-    this.#smallFresh = false;
     const kept = this.#keptOwed;
     if (kept?.told === true) {
       kept.told = false;
@@ -3235,7 +3231,6 @@ export class BotSessionDriver implements SessionDriver {
       ...(silent.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Tools not read again", text: toolsNotAnsweredNote(silent) }, this.#ctx.kind)]),
       ...notes.map((n) => formatTurnInput({ from: "note", label: n.label, text: n.text, by: { kind: "hook", pluginId: n.pluginId, hook: n.hook } }, this.#ctx.kind)),
       ...carried,
-      ...(earlier === undefined ? [] : [earlier]),
       ...(kept === undefined ? [] : [kept.text]),
     ];
     const own = this.#ownThread, before = own && this.#readState().ownThread !== true && this.#d.messages!.wayBefore(this.#ctx.sessionId);
