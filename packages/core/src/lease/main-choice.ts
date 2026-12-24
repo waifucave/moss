@@ -90,6 +90,9 @@ export class MainChoice {
   readonly #path: string;
   readonly #listeners = new Listeners<string | null>();
   #record: MainChoiceRecord | undefined;
+  /** The person's choice of this computer, while the drive still takes it. */
+  #coming: MainChoiceRecord | undefined;
+  #making: Promise<void> = Promise.resolve();
   #lastRunner: string | undefined;
   readonly #born: number;
 
@@ -187,25 +190,41 @@ export class MainChoice {
     return r !== undefined && this.current() === r.device;
   }
 
-  /** The user made this computer the main one (here, or by an answer this computer checked): told once the drive holds it. A drive that refuses it leaves
-   *  the choice as it was. */
-  async chooseSelf(at: number): Promise<MainChoiceRecord> {
-    const before = this.#record;
+  /** The user made this computer the main one (here, or by an answer this computer checked): followed and told once the drive holds it. Until then,
+   *  and when the drive refuses it, the choice is as it was (nothing starts the bots for a choice nobody has heard of). */
+  chooseSelf(at: number): Promise<MainChoiceRecord> {
+    const choosing = this.#choose(at);
+    this.#making = choosing.then(() => undefined, () => undefined);
+    return choosing;
+  }
+
+  async #choose(at: number): Promise<MainChoiceRecord> {
     // Later than any choice this computer knows, so its claim wins at every peer even within the same millisecond.
-    const mine: MainChoiceRecord = { device: this.#o.self, at: Math.max(Math.floor(at), (before?.at ?? 0) + 1), via: "user" };
-    this.#record = mine;
+    const mine: MainChoiceRecord = { device: this.#o.self, at: Math.max(Math.floor(at), (this.#newest()?.at ?? 0) + 1), via: "user" };
+    this.#coming = mine;
     try {
       await this.#write();
     } catch (err) {
-      if (this.#record === mine) {
-        this.#record = before;
+      if (this.#coming === mine) {
+        this.#coming = undefined;
         void this.#write();
       }
       throw err;
     }
-    this.#listeners.emit(this.current());
+    // (A later choice may have come meanwhile: it stands.)
+    if (this.#coming === mine) {
+      this.#coming = undefined;
+      this.#record = mine;
+      this.#listeners.emit(this.current());
+    }
     return mine;
   }
+
+  /** The choice this computer has, or the later one the drive still takes. */
+  #newest(): MainChoiceRecord | undefined { return this.#coming ?? this.#record; }
+
+  /** Resolves once the choice stands: at once, or when the drive has taken or refused the one being made. */
+  made(): Promise<void> { return this.#making; }
 
   /** Resolves once the drive holds the choice as it is now. */
   kept(): Promise<void> { return jsonFileKept(this.#path); }
@@ -216,7 +235,9 @@ export class MainChoice {
   acceptClaim(from: string, at: number): boolean {
     if (!Number.isFinite(at) || from === this.#o.self) return false;
     if (!this.#o.devices().some((d) => d.id === from && d.runsCore && d.revokedAt === undefined)) return false;
-    if (this.#record && (this.#record.at > at || (this.#record.at === at && !(from < this.#record.device)))) return false;
+    const newest = this.#newest();
+    if (newest && (newest.at > at || (newest.at === at && !(from < newest.device)))) return false;
+    this.#coming = undefined;
     this.#set({ device: from, at, via: "claim" });
     return true;
   }
@@ -234,7 +255,7 @@ export class MainChoice {
   }
 
   #write(): Promise<void> {
-    return writeJsonFile(this.#path, { ...(this.#record ?? {}), ...(this.#lastRunner === undefined ? {} : { lastRunner: this.#lastRunner }) });
+    return writeJsonFile(this.#path, { ...(this.#newest() ?? {}), ...(this.#lastRunner === undefined ? {} : { lastRunner: this.#lastRunner }) });
   }
 
   #set(r: MainChoiceRecord): void {

@@ -448,11 +448,11 @@ export class LeaseCoordinator {
    *  (`checkChooseSelf`), and nothing changes: not the lease, and not the main computer the others know. */
   async chooseSelf(): Promise<LeaseState> {
     await this.checkChooseSelf();
-    // The person's choice is no automatic start: it beats one, and is never settled by one.
-    this.#autoSince = undefined;
     // The computer that was the person's choice until now: if it is linked, it is taken to be running the bots.
     const before = this.choice.chosen() ? this.choice.current() : null;
     const rec = await this.choice.chooseSelf(this.#o.clock.now());
+    // The person's choice is no automatic start: it beats one, and is never settled by one.
+    this.#autoSince = undefined;
     for (const l of this.#o.transport.links()) if (l.up) this.#announceTo(l.peer, rec.at);
     // A hand-back to the main this computer had before (one chosen automatically, or by another computer) may be on its
     // way: it stops at once if it hasn't released yet (#handBackTo), and if it has, the lease is taken back below.
@@ -1013,6 +1013,7 @@ export class LeaseCoordinator {
         const link = await this.#o.transport.connect(main);
         const r = await link.request<{ ready?: boolean }>(LEASE_LINK.ready, { scope: this.lease.scopeId() }, { timeoutMs: 10_000 });
         if (!r?.ready) return;
+        await this.choice.made();
         // While it asked, the user may have made this computer the main (chooseSelf), or another computer: the bots
         // stay here unless `main` is still the main, so a choice made meanwhile never sends them away.
         if (this.choice.current() !== main || !this.lease.holds()) {

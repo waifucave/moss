@@ -192,14 +192,27 @@ test("the main environment chosen: told and followed once the drive has it; one 
   const asked = ended(choice.chooseSelf(10));
   await disk.held();
   await aWhile();
-  expect([asked.is, heard]).toEqual([undefined, []]);
+  // (Nothing here follows it either: the bots start for no choice that the others haven't been told of.)
+  expect([asked.is, heard, choice.current()]).toEqual([undefined, [], "a"]);
+  // Where the bots last ran is written meanwhile: the choice isn't lost by it.
+  choice.noteRunner("a");
   disk.go();
   await until(() => asked.is !== undefined);
+  await choice.kept();
   const next = temp();
   cpSync(home, next, { recursive: true });
   expect([asked.is, heard, start(next).current()]).toEqual(["done", ["b"], "b"]);
   choice.acceptClaim("a", 20);
   await choice.kept();
+  // A later one of another's while the drive still takes this one's: that one stands.
+  disk.hold();
+  const passed = ended(choice.chooseSelf(22));
+  await disk.held();
+  expect([choice.acceptClaim("a", 21), choice.acceptClaim("a", 24)]).toEqual([false, true]);
+  disk.go();
+  await until(() => passed.is !== undefined);
+  await choice.kept();
+  expect([choice.current(), choice.record()!.at]).toEqual(["a", 24]);
   disk.refuse();
   await expect(choice.chooseSelf(30)).rejects.toThrow(UNSAVED);
   expect(choice.current()).toBe("a");
