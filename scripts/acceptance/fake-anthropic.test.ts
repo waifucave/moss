@@ -267,3 +267,12 @@ test("the project provider uses both reports from this conversation before summa
     expect((await send(u(two), a(), u(one))).content[0]!.text).toBe("Both checks passed. The layout fits and the catalog loads.");
   } finally { fake.close(); }
 });
+
+test("ACCEPTANCE-SAY: a reply whose own words matter comes back word for word", async () => {
+  const fake = startFakeAnthropic({ key: "dummy-key", writePath: "/nonexistent/lane-int", writeContent: "x" });
+  const words = 'Run it:\n\n```sh\necho "a \\ b"\n```\n';
+  try {
+    const r = await fetch(`${fake.url}/v1/messages`, { method: "POST", headers: { "x-api-key": "dummy-key", "content-type": "application/json" }, body: JSON.stringify({ model: "claude-sonnet-5", max_tokens: 10, messages: [{ role: "user", content: [{ type: "text", text: `ACCEPTANCE-SAY ${JSON.stringify(words)}` }] }] }) });
+    expect(((await r.json()) as { content: unknown }).content).toEqual([{ type: "text", text: words }]);
+  } finally { fake.close(); }
+});
