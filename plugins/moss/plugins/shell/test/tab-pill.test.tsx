@@ -54,6 +54,28 @@ describe("a tab's floating copy and its close mark", () => {
   });
 });
 
+describe("a middle press on a tab", () => {
+  const middle = (el: Element) => fireEvent(el, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+
+  for (const row of ["session", "panel"] as const) {
+    test(`closes it in the ${row} row, in front or not, and does not select it`, () => {
+      const did: string[] = [];
+      render(<>{[true, false].map((on) => <TabPill key={String(on)} row={row} title={on ? "One" : "Two"} others={[]} selected={on} closeLabel="Close" onSelect={() => did.push("select")} onClose={() => did.push(on ? "One" : "Two")} />)}</>);
+      for (const pill of document.querySelectorAll("[data-pill]")) middle(pill.querySelector(".cl-tab__main")!);
+      expect(did).toEqual(["One", "Two"]);
+    });
+  }
+
+  test("a tab that has no close mark stays, and the other extra buttons close nothing", () => {
+    let closed = 0;
+    render(<><TabPill row="session" title="Alone" others={[]} selected closeLabel="Close" onSelect={() => {}} /><TabPill row="panel" title="Files" others={[]} selected closeLabel="Close" onSelect={() => {}} onClose={() => closed++} /></>);
+    const [alone, files] = [...document.querySelectorAll("[data-pill]")];
+    middle(alone!);
+    fireEvent(files!, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 2 }));
+    expect([closed, document.querySelectorAll("[data-pill]").length]).toEqual([0, 2]);
+  });
+});
+
 describe("a tab's name", () => {
   test("a long file name is cut in the middle: its start fades, its whole extension stays, the whole name on hover and for a screen reader", () => {
     render(<TabPill row="panel" title="Quarterly budget forecast 2026.xlsx" others={[]} selected={false} closeLabel="Close" onSelect={() => {}} />);

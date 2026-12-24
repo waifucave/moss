@@ -93,7 +93,7 @@ export interface TabPillProps {
   onClose?: () => void;
   tabIndex?: number;
   onKeyDown?: (e: KeyboardEvent<HTMLButtonElement>) => void;
-  /** The pill's own attributes: its key in the row (`data-tab`, `data-panel-tab`), drag and middle-press handlers. */
+  /** The pill's own attributes: its key in the row (`data-tab`, `data-panel-tab`) and its drag handlers. */
   outer?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, string | undefined>;
 }
 
@@ -166,6 +166,9 @@ export function TabPill({ row, title, others, selected, icon, lead, mark, compac
       onPointerMove={(e) => { if (onClosePart(e.target)) stop(); }}
       onPointerDown={() => { pressed.current = true; stop(); }}
       onPointerLeave={(e) => hide(e.relatedTarget)}
+      // A middle press closes the tab, in either row (its press-and-drag scroll mode is not wanted on a tab).
+      onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
+      onAuxClick={(e) => { if (e.button === 1 && onClose !== undefined) { e.preventDefault(); setFloat(null); onClose(); } }}
     >
       <button type="button" role="tab" className={cls("cl-tab__main", "cl-panel-tabs__select")} aria-selected={selected} aria-label={compact || lead === undefined ? title : undefined} tabIndex={tabIndex} title={title} onClick={onSelect} onKeyDown={onKeyDown}>
         {lead}

@@ -304,12 +304,24 @@ describe("the line and the handle (docs/brand.md)", () => {
     expect(decl(rules, ".cl-window__bar", "border-bottom")).toBe(LINE);
     expect(decl(tabsCss, ".cl-panel-tabs", "border-bottom")).toBe(LINE);
     expect(decl(rules, ".cl-window .cl-tab + .cl-tab::before", "content")).toBe("none");
-    // The open tab alone has a ground, a rim of the line's width and its close mark.
+    // The open tab alone has a ground, a rim of the line's width and, at rest, its close mark.
     const of = (prelude: string, property: string) => rules.find((r) => r.prelude === prelude)?.declarations.find((d) => d.property === property)?.value;
     const OPEN = ".cl-window .cl-tab:is([data-selected], [data-active], [data-on])";
     expect([of(OPEN, "background"), of(".cl-window .cl-tab", "background")]).toEqual(["var(--moss-color-control)", undefined]);
     expect(of(OPEN, "box-shadow")).toContain("inset 0 0 0 var(--moss-line-width)");
-    expect(of(".cl-window .cl-tab:not([data-selected], [data-active], [data-on]) .cl-tab__close", "visibility")).toBe("hidden");
+    expect(of(".cl-window .cl-tab:not([data-selected], [data-active], .cl-tab-float, :hover, :has(:focus-visible)) .cl-tab__close", "visibility")).toBe("hidden");
+  });
+
+  test("another tab's close mark comes under the pointer and with the keyboard's focus, never for a finger; a narrow tab's comes over its name, which fades before it, and moves nothing", () => {
+    const of = (prelude: string, property: string, context: string[] = []) => rules.find((r) => r.prelude === prelude && JSON.stringify(r.context) === JSON.stringify(context))?.declarations.find((d) => d.property === property)?.value;
+    // On touch the pointer's part is gone from the exception: only the keyboard's focus is left.
+    expect(of(".cl-window .cl-tab:not([data-selected], [data-active], .cl-tab-float, :has(:focus-visible)) .cl-tab__close", "visibility", ["@media (hover: none)"])).toBe("hidden");
+    // A narrow row: the mark's own width (20) and right margin (4) are given back by its left margin, whether it shows or not.
+    const TIGHT = ".cl-tabs__scroll[data-tight] > .cl-tab";
+    expect([of(".cl-tab__close", "width"), of(".cl-tab__close", "margin"), of(`${TIGHT} .cl-tab__close`, "margin-left")]).toEqual(["20px", "0 4px 0 2px", "-24px"]);
+    expect(of(`${TIGHT} .cl-tab__main`, "padding-right")).toBe("6px");
+    expect(of(`${TIGHT}:not(:hover, :focus-within) .cl-tab__close`, "visibility")).toBe("hidden");
+    expect(rules.filter((r) => r.prelude.startsWith(TIGHT) && /:hover|:focus/.test(r.prelude)).flatMap((r) => r.declarations.map((d) => d.property)).sort()).toEqual(["-webkit-mask-image", "mask-image", "visibility"]);
   });
 
   test("MOSS's window draws its tabs and its Settings from these sheets: this window's look hangs on .cl-window, and the shared rules keep their numbers", () => {
