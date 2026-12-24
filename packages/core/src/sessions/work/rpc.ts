@@ -260,7 +260,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       const { repo, counts } = state;
       const prs = deps.feed!.prsOf(deps.view(v.id) ?? v, repo);
       // One that is open already is the branch's: another can't be made beside it.
-      const canCreatePr = deps.pulls !== undefined && !prs.some((p) => p.state === "open" || p.state === "draft") && await couldCreatePr(at.path, repo) && await deps.pulls.signedIn();
+      const canCreatePr = deps.pulls !== undefined && !prs.some((p) => p.linked !== true && (p.state === "open" || p.state === "draft")) && await couldCreatePr(at.path, repo) && await deps.pulls.signedIn();
       return {
         label: (repo.branch ?? "HEAD").slice(0, 256), base: counts.base, repository: repositoryName(repo),
         added: counts.added, removed: counts.removed, files: counts.files, uncommitted: counts.uncommitted, prs, canCreatePr,
@@ -629,7 +629,7 @@ export function wireSessionWork(o: {
     },
   });
   const kept = (v: SessionView): KeptSession | undefined =>
-    v.computer.toLowerCase() === o.self().toLowerCase() || o.host.runsElsewhere(v.id) ? undefined : keptOf(v, o.host.workBranches(v.id));
+    v.computer.toLowerCase() === o.self().toLowerCase() || o.host.runsElsewhere(v.id) ? undefined : keptOf(v, o.host.workBranches(v.id), o.host.linkedPrs(v.id));
   const older = o.link === undefined ? undefined : askComputer({ transport: o.link.transport, registry: o.link.registry, self: o.self, branches: (id, b) => o.host.setWorkBranches(id, b) });
   const elsewhere: typeof older = older === undefined ? undefined : async (computer, id, call, params, phone, k) => {
     if (k !== undefined || o.act === undefined) return older(computer, id, call, params, phone, k);

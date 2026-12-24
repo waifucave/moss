@@ -26,7 +26,7 @@ beforeEach(async () => {
   status = new StatusBoard(chrome);
   winter = new ExtensionController(chrome, {
     notify: (method, params) => winterNotes.push({ method, params }),
-    onDriven: (n) => status.setDriven(n),
+    onDriven: (n) => status.setDriven(n, "winter"),
     foreignTab: (tabId) => sky.heldTab(tabId),
     foreignGroup: (groupId) => sky.ownsGroup(groupId),
     clock,
@@ -77,9 +77,9 @@ describe("what a second client may ask", () => {
     expect(await code(sky.handle("debugger.attach", { tabKey: mine }))).toBe("ok");
   });
 
-  test("its group says opensky, and keep() never puts a tab in the user's groups", async () => {
+  test("its group says OpenSky, and keep() never puts a tab in the user's groups", async () => {
     const mine = await openIn(sky, "o_1", "Book a table");
-    expect(chrome.groups_.get(chrome.tabs_.get(Number(mine))!.groupId)?.title).toBe("opensky · Book a table");
+    expect(chrome.groups_.get(chrome.tabs_.get(Number(mine))!.groupId)?.title).toBe("OpenSky · Book a table");
     expect(await code(sky.handle("tabs.keep", { tabKey: mine, group: "Work" }))).toBe("not_allowed");
     expect(await code(sky.handle("tabs.keep", { tabKey: mine }))).toBe("ok");
     // Kept: the user's now — opensky can no longer touch it, Winter can.
@@ -87,12 +87,12 @@ describe("what a second client may ask", () => {
     expect(await code(winter.handle("debugger.attach", { tabKey: mine }))).toBe("ok");
   });
 
-  test("its working pill names opensky", async () => {
+  test("its working pill is the one every agent has", async () => {
     const mine = await openIn(sky, "o_1");
     await sky.handle("debugger.attach", { tabKey: mine });
     await sky.handle("overlay", { tabKey: mine, active: true });
     const drawn = chrome.calls.filter((x) => x.api === "scripting.executeScript").at(-1)?.args[0] as { args: [{ label?: string }] };
-    expect(drawn.args[0].label).toContain("opensky is working");
+    expect(drawn.args[0]).toEqual({ active: true } as never);
   });
 });
 
@@ -220,7 +220,7 @@ describe("races (the review's findings)", () => {
     const skyTab = await openIn(sky, "o_1", "X");
     const skyGroup = chrome.tabs_.get(Number(skyTab))!.groupId;
     const winterTab = await openIn(winter, "s_1");
-    await winter.handle("tabs.keep", { tabKey: winterTab, group: "opensky · X" });
+    await winter.handle("tabs.keep", { tabKey: winterTab, group: "OpenSky · X" });
     const kept = chrome.tabs_.get(Number(winterTab))!;
     expect(kept.groupId).not.toBe(skyGroup);
     expect(kept.groupId).toBeGreaterThan(0);
@@ -256,30 +256,28 @@ describe("start order", () => {
 });
 
 describe("the toolbar's Stop", () => {
-  test("stops every client's driven tabs and names who is working", async () => {
+  test("stops every client's driven tabs and says how many", async () => {
     const skyTab = await openIn(sky, "o_1");
     await sky.handle("debugger.attach", { tabKey: skyTab });
     await sky.handle("overlay", { tabKey: skyTab, active: true });
     expect(status.drivenTabs()).toBe(1);
-    expect(status.drivers()).toBe("opensky");
     await winter.handle("debugger.attach", { tabKey: "101" });
     await winter.handle("overlay", { tabKey: "101", active: true });
     expect(status.drivenTabs()).toBe(2);
-    expect(status.drivers()).toBe("opensky and Winter");
     const title = chrome.calls.filter((c) => c.api === "action.setTitle").at(-1)?.args[0] as { title: string };
-    expect(title.title).toContain("Stop opensky and Winter");
+    expect(title.title).toBe("Stop: an agent is working in 2 tabs of this browser");
     chrome.clickAction();
     expect(skyNotes.filter((n) => n.method === "stop.pressed")).toEqual([{ method: "stop.pressed", params: { tabKey: skyTab } }]);
     expect(winterNotes.filter((n) => n.method === "stop.pressed")).toEqual([{ method: "stop.pressed", params: { tabKey: "101" } }]);
     await sky.handle("overlay", { tabKey: skyTab, active: false });
-    expect(status.drivers()).toBe("Winter");
+    expect(status.drivenTabs()).toBe(1);
   });
 });
 
 describe("its connection", () => {
   function connect(): { conn: HostConnection; link: ClientLink } {
-    const link = new ClientLink(OPENSKY_CLIENT.name);
-    const conn = new HostConnection(chrome, sky, link, { hostName: OPENSKY_HOST_NAME.store, instanceKey: "openskyInstanceId", peer: "opensky", features: SECOND_CLIENT_FEATURES, clock });
+    const link = new ClientLink();
+    const conn = new HostConnection(chrome, sky, link, { hostName: OPENSKY_HOST_NAME.store, instanceKey: "openskyInstanceId", peer: "OpenSky", features: SECOND_CLIENT_FEATURES, browser: "Chrome", clock });
     return { conn, link };
   }
 
@@ -291,7 +289,8 @@ describe("its connection", () => {
     const port = chrome.ports.at(-1) as FakePort;
     await port.deliver({ method: "host.status", params: { daemon: "connected" } });
     await flush();
-    const hello = port.sent.at(-1) as { params: { instanceId: string; features: string[] } };
+    const hello = port.sent.at(-1) as { params: { instanceId: string; features: string[]; browser?: string } };
+    expect(hello.params.browser).toBe("Chrome");
     // Offered only what it may use.
     expect(hello.params.features).toEqual(["cdp3", "mute", "group", "tabFacts"]);
     const stored = (await chrome.storage.local.get(["openskyInstanceId", "instanceId"])) as Record<string, unknown>;
@@ -314,7 +313,6 @@ describe("its connection", () => {
     await clock.advance(120_000);
     await flush();
     expect(chrome.calls.filter((c) => c.api === "runtime.connectNative").length).toBe(dials);
-    expect(link.sentence()).toContain("opensky");
   });
 
   test("a refusal from opensky's side names opensky, not Winter", async () => {
@@ -323,6 +321,6 @@ describe("its connection", () => {
     const port = chrome.ports.at(-1) as FakePort;
     await port.deliver({ method: "host.status", params: { daemon: "refused" } });
     await flush();
-    expect(link.sentence()).toBe("opensky refused the connection");
+    expect(link.get()).toEqual({ state: "refused", message: "OpenSky refused the connection" });
   });
 });

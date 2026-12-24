@@ -80,6 +80,8 @@ export interface SidebarSession {
   removed?: number;
   /** The other environments it can move to, by name: none for one that can't. */
   moveTo?: readonly string[];
+  /** The person's own, in no project: it can go into one. */
+  joins?: true;
   /** Its agent can go on from an answer in a session of its own. */
   branches?: true;
   /** A coding session: its conversation can be written to a file. */
@@ -220,9 +222,12 @@ export interface SidebarProps {
   /** A shift-click on a row: its session to a window of its own. */
   onOpenWindow?: (sessionId: string) => void;
   /** The rest of the account's menu: the language, the devices, the keys and sign-ins, the help pages, a word to the makers. */
-  accountLinks?: { onLanguage?: () => void; onDevices?: () => void; onKeys?: () => void; onHelp?: () => void; onFeedback?: () => void };
+  accountLinks?: { onLanguage?: () => void; onDevices?: () => void; onKeys?: () => void; onHelp?: () => void; onFeedback?: () => void; onApps?: () => void };
   /** What a row's menu does (its three dots, or a secondary click); a part left out has no row there. Deleting asks: the engine's sealed
    *  card names what goes and decides. */
+  /** What the last thing asked for in a row's menu came to, when it wasn't done. */
+  refused?: string;
+  onRefusedSeen?: () => void;
   sessionMenu?: {
     onWindow?: (id: string) => void;
     onOpenPr?: (id: string, url: string) => void;
@@ -235,6 +240,9 @@ export interface SidebarProps {
     programs?: () => Promise<readonly { id: string; name: string }[]>;
     /** Opens the page that moves a session to another environment. */
     onMove?: (id: string, title: string, to: string) => void;
+    /** Puts it into one of `projects`. */
+    onProject?: (id: string, project: string) => void;
+    projects?: readonly { id: string; name: string }[];
     /** Where its permissions are changed. */
     onLevel?: (id: string) => void;
     /** Goes on from its last answer in a session of its own. */

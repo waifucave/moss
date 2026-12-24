@@ -15,7 +15,6 @@ import { chatFileRefusal, chatReads, chatSendFile, freeInChat } from "../chat";
 import { MossFence } from "../../fence/fence";
 import { AgentManager } from "../manager";
 import { chatTools, MOSS_CODE_ID, MOSS_CODE_QUIRKS, MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
-import { SessionMoves } from "../moves";
 import { agentMethods } from "../rpc";
 import { mayTellPerson } from "../../notify/core-updates";
 import { besideCall, Besides } from "../beside";
@@ -598,14 +597,6 @@ describe("starting a chat", () => {
     // One that didn't start leaves no folder.
     expect(await why({})).not.toBe("");
     expect([...new Bun.Glob("*").scanSync({ cwd: join(w.userHome, ".moss-chats"), onlyFiles: false })]).toEqual([]);
-  });
-
-  test("it can't be moved to another environment yet", () => {
-    const moves = new SessionMoves({
-      host: { get: () => ({ id: "c1", kind: "coding", computer: "Studio", root: "home/Studio/.moss-chats/c1", status: "idle", chat: {} }), handing: () => undefined, keptHere: () => true },
-      agent: () => ({ movable: true, name: "MOSS" }),
-    } as unknown as ConstructorParameters<typeof SessionMoves>[0]);
-    expect(() => moves.start("c1", "Laptop", false)).toThrow("A chat can't be moved yet.");
   });
 
   test("its tools leave out plan mode, and on Windows the commands", () => {

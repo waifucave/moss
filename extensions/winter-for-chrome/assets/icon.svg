@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="OpenSky">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b6be4"/><stop offset="0.62" stop-color="#5aa6f8"/><stop offset="1" stop-color="#a9d6ff"/></linearGradient>
+    <clipPath id="edge"><rect width="128" height="128" rx="29"/></clipPath>
+  </defs>
+  <g clip-path="url(#edge)">
+    <rect width="128" height="128" fill="url(#sky)"/>
+    <path d="M-6 134V108c4-10 15-15 25-11 5-13 24-17 35-5 10-6 23-2 27 9 9-8 25-5 29 7 10-3 21 3 24 12v14z" fill="#fff" fill-opacity="0.55"/>
+    <path d="M41 24 41 90 57.5 75.5 68 100 80.5 94.6 70 70.5 92 69z" fill="#fff" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>
+  </g>
+</svg>

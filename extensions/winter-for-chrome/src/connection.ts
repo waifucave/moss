@@ -1,4 +1,4 @@
-// Winter for Chrome — the one native-messaging port to `winter-browser-host`, kept open while the browser runs (an open
+// OpenSky for Chrome — the one native-messaging port to `winter-browser-host`, kept open while the browser runs (an open
 // native port keeps an MV3 service worker alive, Chrome 105+), reconnected with a 1 s → 30 s backoff. The host relays
 // to Winter; it tells the extension how that link stands with `host.status`, and on `connected` the extension says
 // `hello` (its protocol, version and instance id) and is then driven by the daemon's requests.
@@ -39,6 +39,8 @@ export interface ConnectionOptions {
   instanceKey?: string;
   /** Who is at the other end, in what the user reads (default Winter). */
   peer?: string;
+  /** The browser's name, for an app that asks which one it is (left out where it doesn't). */
+  browser?: string;
   /** What `hello` offers (default `EXTENSION_FEATURES`, all of them). */
   features?: readonly string[];
   clock?: Clock;
@@ -198,7 +200,7 @@ export class HostConnection {
     this.helloId = id;
     this.post({
       jsonrpc: "2.0", id, method: "hello",
-      params: { protocol: EXTENSION_PROTOCOL, extensionVersion: this.chrome.extensionVersion, instanceId: await this.instance(), features: [...(this.opts.features ?? EXTENSION_FEATURES)] },
+      params: { protocol: EXTENSION_PROTOCOL, extensionVersion: this.chrome.extensionVersion, instanceId: await this.instance(), features: [...(this.opts.features ?? EXTENSION_FEATURES)], ...(this.opts.browser === undefined ? {} : { browser: this.opts.browser }) },
     });
   }
 

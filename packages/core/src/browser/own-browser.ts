@@ -18,7 +18,7 @@ import { writeOwnerOnly } from "../approvals/app-access";
 
 /** How far the version that speaks to MOSS is: `review` in the release before it is handed in, `published` once the owner has published it. */
 export type ExtensionStage = "none" | "review" | "published";
-export const EXTENSION_STAGE: ExtensionStage = "none";
+export const EXTENSION_STAGE: ExtensionStage = "review";
 /** Tests: `MOSS_CONNECT_BROWSER=1` is as if it were published. */
 export const extensionStage = (env: string | undefined): ExtensionStage => (env === "1" ? "published" : EXTENSION_STAGE);
 
