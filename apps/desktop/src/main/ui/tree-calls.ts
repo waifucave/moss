@@ -157,6 +157,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // Made for the person by the light model, nothing sent and nothing changed; it costs a little, so only a part that works on sessions asks.
   "session.pins": SESSION_READ,
   "session.nextMessages": { disposition: READ, needs: SESSIONS_WORK },
+  // Which plugins' panels the window shows: nothing comes back and nothing starts; those still waiting come up in that order.
+  "plugin.shown": { disposition: READ, needs: SESSIONS_WORK },
   "session.connectors": SESSION_READ,
   // What the session's message box can do: its agent's commands, whether a message joins the running turn, what still waits.
   "session.offers": SESSION_READ,

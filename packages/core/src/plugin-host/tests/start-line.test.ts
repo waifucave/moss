@@ -3,15 +3,15 @@ import { describe, expect, test } from "bun:test";
 import { HOLD_MS, roomOf, START_RANK, StartLine, WATCH_MS } from "../start-line";
 
 /** A computer by a clock of its own; `busy`: how full its processors are. */
-function world(processors: number, busy: () => number = () => 0.2) {
+function world(processors: number, busy: () => number = () => 0.2, openedLast?: (id: string) => number | undefined) {
   let t = 0, used = 0;
   const timers = new Set<{ at: number; fn: () => void }>();
-  const line = new StartLine({ processors, now: () => t, times: () => ({ busy: used, whole: t }), after: (ms, fn) => { const x = { at: t + ms, fn }; timers.add(x); return () => void timers.delete(x); } });
+  const line = new StartLine({ ...(openedLast === undefined ? {} : { openedLast }), processors, now: () => t, times: () => ({ busy: used, whole: t }), after: (ms, fn) => { const x = { at: t + ms, fn }; timers.add(x); return () => void timers.delete(x); } });
   const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   const begun: string[] = [], ends = new Map<string, () => void>();
   return {
     line, begun,
-    start: (id: string, rank: keyof typeof START_RANK = "moss") => line.run(id, START_RANK[rank], () => { begun.push(id); return new Promise<string>((r) => ends.set(id, () => r(id))); }),
+    start: (id: string, rank: keyof typeof START_RANK = "moss", plugin = id) => line.run(id, START_RANK[rank], () => { begun.push(id); return new Promise<string>((r) => ends.set(id, () => r(id))); }, plugin),
     end: async (id: string) => { ends.get(id)!(); await settle(); },
     pass: async (ms: number) => {
       const to = t + ms;
@@ -61,6 +61,28 @@ describe("the line plugins start in", () => {
     const w = world(2);
     for (const [id, rank] of [["first", "own"], ["adapter", "adapter"], ["editor", "own"], ["moss-1", "moss"], ["service", "service"], ["moss-2", "moss"], ["new", "added"]] as const) void w.start(id, rank);
     expect(w.line.waiting()).toEqual(["service", "new", "moss-1", "moss-2", "editor", "adapter"]);
+  });
+
+  test("what the window shows comes first: the open panels, then the list the person opened, also what joins the line later; no more at once for it", async () => {
+    const w = world(2);
+    for (const [id, rank] of [["first", "own"], ["service", "service"], ["figure", "moss"], ["office", "own"], ["media", "own"]] as const) void w.start(id, rank);
+    w.line.expect({ open: ["media"], listed: ["office", "mochi", "media"] });
+    void w.start("mochi", "own");
+    expect(w.line.waiting()).toEqual(["media", "office", "mochi", "service", "figure"]);
+    await w.pass(WATCH_MS * 2);
+    expect(w.begun).toEqual(["first"]);
+    await w.end("first");
+    expect(w.begun).toEqual(["first", "media"]);
+    // The list is closed again, the panel still open.
+    w.line.expect({ listed: [] });
+    expect(w.line.waiting()).toEqual(["service", "figure", "office", "mochi"]);
+  });
+
+  test("the few opened last go right after the services and what was just added; among the rest of one rank, the ones opened later first", () => {
+    const place: Record<string, number> = { mochi: 0, office: 1, media: 2, scene: 3, creative: 4, azure: 0 };
+    const w = world(2, undefined, (id) => place[id]);
+    for (const [id, rank] of [["first", "own"], ["alpha", "own"], ["creative", "own"], ["scene", "own"], ["media", "own"], ["office", "own"], ["figure", "moss"], ["azure", "adapter"], ["service", "service"], ["mochi", "own"]] as const) void w.start(id, rank);
+    expect(w.line.waiting()).toEqual(["service", "mochi", "office", "media", "figure", "scene", "creative", "alpha", "azure"]);
   });
 
   test("while something a person opened starts, nothing else in line begins; then the line goes on, also when that start takes long or fails", async () => {
