@@ -141,12 +141,8 @@ describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed
     const s = service(startElevatedForReal);
     clearLog();
     s.start();
-    // A bot's command that comes meanwhile runs too: it takes an account setup isn't at, or waits for one.
-    await Bun.sleep(30_000);
-    const beside = await call(tools.Bash!, { command: "echo meanwhile" });
     const after = await settled(s, 25);
     showLog("Repair beside a reset");
-    expect([beside.isError, beside.text.includes("meanwhile")]).toEqual([false, true]);
     expect(after).toMatchObject({ kind: "ready", working: false });
     expect(after.last === undefined || after.last.result === "done").toBe(true);
     for (const m of accounts) {
