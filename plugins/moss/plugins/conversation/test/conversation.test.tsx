@@ -92,6 +92,12 @@ describe("the view", () => {
     expect(screen.getByRole("log", { name: "Conversation with Alpha" })).toBeTruthy();
   });
 
+  test("a session of another environment that can't be reached now says where its conversation is", () => {
+    renderView({ items: [], environment: "Laptop", notHere: true });
+    expect(screen.getByText("This conversation is on Laptop, which can't be reached now. It shows here once Laptop is back.")).toBeTruthy();
+    expect(screen.queryByText("This is the start of your conversation with Alpha.")).toBeNull();
+  });
+
   test("a transcript not read yet draws no empty state: nothing until the host says it has read it", () => {
     const { rerenderWith } = renderView({ items: [], loaded: false });
     expect(screen.queryByText("This is the start of your conversation with Alpha.")).toBeNull();

@@ -1300,6 +1300,10 @@
                   "type": "boolean",
                   "const": true
                 },
+                "listed": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "turnTokens": {
                   "type": "integer",
                   "exclusiveMinimum": 0,
@@ -2116,6 +2120,10 @@
                 "maximum": 9007199254740991
               },
               "awake": {
+                "type": "boolean",
+                "const": true
+              },
+              "listed": {
                 "type": "boolean",
                 "const": true
               },
@@ -11380,6 +11388,10 @@
                 "maximum": 9007199254740991
               },
               "awake": {
+                "type": "boolean",
+                "const": true
+              },
+              "listed": {
                 "type": "boolean",
                 "const": true
               },
