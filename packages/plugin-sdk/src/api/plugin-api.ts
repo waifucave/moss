@@ -15,7 +15,7 @@
 import {
   type BotView, type Caller, type CardMeta, type CommandView, type ComputerView, type MossWindow, type DeviceView, type FileStat, type HostProcess,
   type HoldTarget, type HoldView, type InstallSource, type MemoryEntry, type PlanReading, type PluginState, type RoutineRunView, type RoutineView,
-  type Screenshot, type SessionView, type TabOwner, type TabView, type UsageRow, type Viewport, BUNDLED_ROOT_PLUGIN,
+  type BrowserPageReading, type BrowserPartWords, type BrowserPointArea, type Screenshot, type SessionView, type TabOwner, type TabView, type UsageRow, type Viewport, BUNDLED_ROOT_PLUGIN,
   topPluginIdOf, type ActivityState, type ActivityView, type DataKind, type PictureView, type PicturePublishMeta,
 } from "@waifucave/moss-protocol";
 
@@ -1042,6 +1042,9 @@ export interface BrowserApi {
   /** The person's explicit "Give back" of a tab they took over (the bot is told and goes on). A component's alone, like `show` and
    *  `hide`; it only lets go, it can never take a tab. */
   giveBack(tab: string): Promise<void>;
+  /** What the person points at in the page: its parts, or with `of` (a part's place in that list, or an area) the words of what they
+   *  chose. A component's alone, one call for each press of theirs; it only reads, and never a field's value. */
+  point(tab: string, of?: number | BrowserPointArea): Promise<BrowserPageReading | BrowserPartWords>;
   screenshot(tab: string, opts?: { format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<Screenshot>;
   /** Resolves with the DevTools method's own result, unwrapped. */
   cdp<R = unknown>(tab: string, method: string, params?: Record<string, unknown>, opts?: { viewport?: Viewport }): Promise<R>;
