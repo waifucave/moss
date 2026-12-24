@@ -332,11 +332,20 @@ jobs:
         env:
           ONLY_TESTS: ${{ inputs.only_tests }}
         run: |
-          sysctl -n machdep.cpu.brand_string hw.model
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import sys
+          t = sys.argv[1]
+          o = ['breakpoint set -n "-[AXAuditContrastDetectionManager _topColorsForImageData:optimized:]"']
+          for i in range(6):
+              o += ["continue", "thread backtrace -c 6", "expr -l objc -O -- (id)[NSString stringWithFormat:@\"round %d length %%lu optimized %%d\", (unsigned long)[(id)$x2 length], (int)$x3]" % i,
+                    "expr -l objc -- (void)[(id)$x2 writeToFile:@\"%s/pic-%d.bin\" atomically:YES]" % (t, i), "thread step-out", "expr -l objc -O -- (id)$x0"]
+          o += ["detach", "quit"]
+          open(t + "/look.lldb", "w").write("\n".join(o) + "\n")
+          PY
           ( set +e; busy=0; n=0; while sleep 3; do
               line="$(ps -Ao pid,pcpu,comm | awk '/RuntimeRoot.*testmanagerd/ {print $1, int($2); exit}')"
               if [ "$(echo "$line" | cut -d' ' -f2)" -gt 80 ] 2>/dev/null; then busy=$((busy+1)); else busy=0; fi
-              if [ "$busy" -ge 4 ] && [ "$n" -lt 2 ]; then n=$((n+1)); busy=0; echo "IW BUSY $n $(date -u +%T) $line"; heap "$(echo "$line" | cut -d' ' -f1)" -s > "$RUNNER_TEMP/heap-$n.txt" 2>&1; echo "IW BUSY $n read"; fi
+              if [ "$busy" -ge 4 ] && [ "$n" -lt 2 ]; then n=$((n+1)); busy=0; echo "IW BUSY $n $(date -u +%T) $line"; lldb -p "$(echo "$line" | cut -d' ' -f1)" --batch -s "$RUNNER_TEMP/look.lldb" > "$RUNNER_TEMP/heap-$n.txt" 2>&1; echo "IW BUSY $n read"; fi
             done ) &
           W=$!
           for n in 1 2 3 4; do
@@ -345,7 +354,9 @@ jobs:
             xcrun simctl shutdown "$SIM" || true; xcrun simctl bootstatus "$SIM" -b | tail -1 || true
           done
           sleep 20; kill $W || true
-          for f in "$RUNNER_TEMP"/heap-*.txt; do [ -f "$f" ] || continue; echo "=== $(basename "$f")"; head -60 "$f" | cut -c1-200; grep -i "UIDeviceRGBColor\|CGImage\|NSCountedSet\|CFData\|NSData" "$f" | head -20 | cut -c1-200; done
+          for f in "$RUNNER_TEMP"/heap-*.txt; do [ -f "$f" ] || continue; echo "=== $(basename "$f")"; head -c 30000 "$f" | cut -c1-260; done
+          for f in "$RUNNER_TEMP"/pic-*.bin; do [ -f "$f" ] || continue; echo "=== $(basename "$f") $(stat -f %z "$f") $(shasum "$f" | cut -c1-12)"; done
+          [ -f "$RUNNER_TEMP/pic-0.bin" ] && { echo "IW PIC"; gzip -9 -c "$RUNNER_TEMP/pic-0.bin" | base64 | fold -w 900 | head -400 | sed 's/^/IW @@P /'; }
           exit 0
           set -euo pipefail
           set -f
