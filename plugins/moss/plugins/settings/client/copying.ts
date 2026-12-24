@@ -2,7 +2,7 @@
 // (`library.space`): MOSS's settings and MOSS Code's say the same.
 import type { SettingsDevice } from "./types";
 
-export interface LibrarySpace { on: string; /** The files that lie on the main environment. */ files: number; waiting: { computer: string; files: number; noRoom?: true }[] }
+export interface LibrarySpace { on: string; /** The files that lie on the main environment. */ files: number; /** That one can't be reached now. */ away?: true; waiting: { computer: string; files: number; noRoom?: true; damaged?: number }[] }
 const AGAIN_MS = 10_000;
 
 /** Reads it while the devices are shown. The function returned ends that. An engine that keeps no files says nothing. */
@@ -13,13 +13,12 @@ export function watchCopying(call: (method: string, params: unknown) => Promise<
   return () => { live = false; if (timer !== undefined) clearTimeout(timer); };
 }
 
-/** Of one environment, by its name. */
-export function copyingOf(space: LibrarySpace | undefined, name: string): Pick<SettingsDevice, "copying"> {
-  const w = space?.waiting.find((x) => x.computer.toLowerCase() === name.toLowerCase());
-  return w === undefined ? {} : { copying: { files: w.files, to: space!.on, ...(w.noRoom === undefined ? {} : { noRoom: true as const }) } };
-}
-
-/** The files that lie on the main environment only: said before that role is handed on or it leaves (its row's buttons for that). */
-export function onlyOnMain(space: LibrarySpace | undefined, name: string): number {
-  return space?.on.toLowerCase() === name.toLowerCase() ? space.files : 0;
+/** Of one environment, by its name: what waits or is damaged there, and of the main one what lies only there. */
+export function filesOf(space: LibrarySpace | undefined, name: string): Pick<SettingsDevice, "copying" | "only"> {
+  if (space === undefined) return {};
+  const w = space.waiting.find((x) => x.computer.toLowerCase() === name.toLowerCase());
+  return {
+    ...(w === undefined ? {} : { copying: { files: w.files, to: space.on, ...(w.noRoom === undefined ? {} : { noRoom: true as const }), ...(w.damaged === undefined ? {} : { damaged: w.damaged }) } }),
+    ...(space.on.toLowerCase() === name.toLowerCase() ? { only: space.away === true ? "off" as const : space.files } : {}),
+  };
 }

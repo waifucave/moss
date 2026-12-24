@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { cssVariable, TOKENS } from "../client/tokens";
 import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./css";
@@ -68,6 +68,14 @@ describe("the shell stylesheet", () => {
     const positioned = positionedRules(css);
     expect(positioned.map((p) => p.selector).sort()).toEqual([...POSITIONED].sort());
     expect(positioned.filter((p) => p.escapes)).toEqual([]);
+  });
+
+  test("a page's box in the body takes no part in the layout, and nothing else in the window wears its name", () => {
+    const own = parseCss(css).filter((r) => r.prelude.includes("cl-window__page-box"));
+    expect(own.map((r) => [r.prelude, r.declarations.map((d) => `${d.property}: ${d.value}`)])).toEqual([[".cl-window__page-box", ["display: contents"]], [".cl-window__page-box[hidden]", ["display: none"]]]);
+    const client = join(import.meta.dir, "../client");
+    const wearing = readdirSync(client).filter((f) => f.endsWith(".tsx")).map((f) => [f, readFileSync(join(client, f), "utf8").split("cl-window__page-box").length - 1]).filter(([, n]) => n !== 0);
+    expect(wearing).toEqual([["Shell.tsx", 1]]);
   });
 
   test("animations stop for reduced motion", () => {

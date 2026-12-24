@@ -28,7 +28,7 @@ function capsOf(pluginId: string): ReadonlySet<string> {
 const verdict = (part: string, method: string, params?: unknown) => treeVerdict(capsOf(part), method, params);
 /** The devices page's calls that are the user's press (`devices.manage`); `device.pair.confirm` is not among them (it is never a page's: `NEVER`),
  *  and `device.relay.get` is a read. */
-const DEVICE_CALLS = ["device.pair.begin", "device.pair.join", "device.pair.cancel", "device.revoke", "main.set"] as const;
+const DEVICE_CALLS = ["device.pair.begin", "device.pair.join", "device.pair.cancel", "device.revoke", "device.leave", "device.addBack", "main.set"] as const;
 /** The relay's calls: their own capability, `devices.relay` (a relay sees which devices are online and can drop traffic), never `devices.manage`'s. */
 const RELAY_CALLS = ["device.relay.get", "device.relay.set"] as const;
 
@@ -705,6 +705,8 @@ const WORST: Record<string, Worst> = {
   "device.relay.set": "user's permission press", // which relay the links use: a relay sees which devices are online, never what they say; the person's own press, https only, applied at once
   "device.pair.cancel": "harmless change", // ends a pairing under way
   "device.revoke": "sealed card", // removing a device: the engine raises the sealed card, and `applied: false` comes back until the user answers it
+  "device.leave": "sealed card", // this environment leaving the person's devices: the engine's card, as a removal
+  "device.addBack": "sealed card", // a device this environment alone had removed comes back: the engine's card
   "main.set": "sealed card", // making a computer the main one: that computer's engine raises its sealed card, and `applied: false` comes back until the user answers it
   // The deletion lane: each ask raises the engine's sealed card (naming what goes and what stays); `applied: false` comes back until the user answers it.
   "session.delete": "sealed card",

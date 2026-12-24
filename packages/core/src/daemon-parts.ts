@@ -145,7 +145,7 @@ import { markUnread } from "./sessions/unread";
 import { agentMemoryDirs } from "./agents/agent-memory";
 import { MOSS_CODE_ID } from "./agents/moss-code/backend";
 import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node";
-import { deviceOfComputer, linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, peerAgentsOf } from "./links/bot-relay";
+import { deviceOfComputer, linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, outOfDevices, peerAgentsOf } from "./links/bot-relay";
 import { LinkOutbox } from "./links/outbox";
 import { leaseFence } from "./tree/fencing";
 import { mountPeerUserMessageDoor, peerSessionMethods, stagePictureHere } from "./bots/rpc";
@@ -1106,7 +1106,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         /** The person's other environments, by name. */
         const otherComputers = () => (links?.registry.list() ?? []).flatMap((d) => (d.revokedAt === undefined && d.runsCore && d.computer !== undefined && d.computer.toLowerCase() !== runner.self.toLowerCase() ? [d.computer] : []));
         const elsewhere = there = new KeptThere({
-          host: s.host, log, others: otherComputers, up: isUp, send: (computer, id, input, message) => s.bots.sendUserToSession(computer, id, input, message), settled: async (id) => moves?.settled(id), opened: (id) => moves?.opened(id),
+          host: s.host, log, others: otherComputers, up: isUp, out: (computer) => links != null && outOfDevices(links.registry, computer), send: (computer, id, input, message) => s.bots.sendUserToSession(computer, id, input, message), settled: async (id) => moves?.settled(id), opened: (id) => moves?.opened(id),
           fetch: async (computer, id) => { const device = links === null || links === undefined ? undefined : deviceOfComputer(links.registry, computer); if (device !== undefined) await records?.fetch(device, id); },
           ask: async (computer, call, params) => {
             if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment.");
@@ -1379,7 +1379,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const { manager } = agents, bots = input.bots === false ? undefined : input.bots, name = node?.registry;
       const made = projects = new Projects({
         home: input.mossHome, self: () => name?.self().name ?? side!.host.list()[0]?.computer ?? "", host: side.host, now: () => (links ? links.clock.now() : Date.now()), log: (line) => log(line),
-        ...(there === undefined ? {} : { open: (computer: string, session: string) => there!.open(computer, session) }),
+        ...(there === undefined ? {} : { open: (computer: string, session: string) => there!.open(computer, session) }), out: (computer) => links != null && outOfDevices(links.registry, computer),
         send: (session, m) => {
           const v = side!.host.get(session), now = links ? links.clock.now() : Date.now(), input = { text: m.text, clientMessageId: m.clientMessageId, sentAt: now, device: links?.key.id ?? "local" };
           return v !== undefined && side!.host.runsElsewhere(session) ? side!.bots.sendUserToSession(v.computer, session, input, { text: m.text, clientMessageId: m.clientMessageId, sentAt: now }) : side!.host.sendUser(session, input);
@@ -1406,7 +1406,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         self, picture: (p) => stagePictureHere({ home: input.mossHome, host: side!.host }, p), moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), over: arriving }),
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         kept: {
-          act: (raw, computer) => actHere({ host: side!.host, method: personMethods(input.handlers), ...(input.bots === false || input.bots?.composerModels === undefined ? {} : { models: input.bots.composerModels }), moves: () => moves, besides: () => besides, self: () => ({ name: self(), level: computers.self().level }), record: (id) => links.registry.get(id) }, raw, deviceOfComputer(links.registry, computer)),
+          act: (raw, computer) => actHere({ host: side!.host, method: personMethods(input.handlers), moves: () => moves, besides: () => besides, self: () => ({ name: self(), level: computers.self().level }), record: (id) => links.registry.get(id) }, raw, deviceOfComputer(links.registry, computer)),
           told: (from, raw): unknown => told.hear(from, raw), offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, changed: (raw) => { input.coreEvent?.({ ...ListChanged.parse(raw), ts: Date.now() }); return { ok: true }; }, begin: (raw) => arriving.begin(raw),
           file: (raw) => answerFile(namedFilesDeps({ ...fileDoor(), own: ownFolder(input).dir }, side!.host), raw),
           made: (raw) => answerMade({ home: input.mossHome, own: ownFolder(input).dir, keeps: (id) => side!.host.get(id)?.kind === "coding" && !side!.host.runsElsewhere(id) }, raw),
@@ -1424,7 +1424,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         worktree: { make: (root) => p.ask(self(), "worktree.make", { root }), drop: async (w) => { await p.ask(self(), "worktree.drop", { ...w }); } },
       });
       const moving = moves = new SessionMoves({
-        host: side!.host, ask: (computer, call, params) => p.ask(computer, call, params), unusedFor: (computer) => { const d = deviceOfComputer(links.registry, computer); return d === undefined ? Infinity : links.transport.unusedFor(d); }, log: (line) => log(line), switchTo: (id, to) => manager.moveSession(id, to),
+        host: side!.host, ask: (computer, call, params) => p.ask(computer, call, params), unusedFor: (computer) => { const d = deviceOfComputer(links.registry, computer); return d === undefined ? Infinity : links.transport.unusedFor(d); }, out: (computer) => outOfDevices(links.registry, computer), log: (line) => log(line), switchTo: (id, to) => manager.moveSession(id, to),
         self, record: manager, fork: async (sid) => (await mossSessions(input.mossHome).forkSession(sid)).sessionId,
         agent: (id) => { const a = manager.movable(id); return a === undefined ? undefined : { movable: a.backend === MOSS_CODE_ID, name: a.name, ...(a.folders === undefined ? {} : { folders: a.folders }), ...(a.agentSession === undefined ? {} : { agentSession: a.agentSession }) }; },
       });
@@ -1449,7 +1449,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           return (await peer.request<{ result?: unknown } | undefined>("peer.call", { method, params, as: { kind: "user", client: "app" }, role: "remote" }, { timeoutMs: 10_000 }))?.result;
         },
       });
-      const offPaired = links.registry.watch(() => everywhere?.refresh()), offBots = side!.bots.onEvent((e) => { if (e.type === "bot_changed" || e.type === "bot_removed") everywhere?.refresh(); });
+      const offPaired = links.registry.watch((c) => {
+        everywhere?.refresh();
+        // What waits for an environment that is out goes on here.
+        const gone = c.type === "revoked" ? named(c.id) : undefined;
+        if (gone !== undefined) moving.askAgain(gone);
+      }), offBots = side!.bots.onEvent((e) => { if (e.type === "bot_changed" || e.type === "bot_removed") everywhere?.refresh(); });
       // Routines aren't copied: each environment is asked for its own (links/one-door.ts), so the others hear when one changes, and what is
       // open here reads the list again when an environment comes or goes.
       const again = (): void => { for (const type of ["routines_changed", "code_routines_changed", "projects_changed"] as const) input.coreEvent?.({ type, ts: Date.now() }); };

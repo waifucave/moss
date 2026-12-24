@@ -378,21 +378,57 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const [renaming, setRenaming] = useState<string | undefined>(undefined);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [passing, setPassing] = useState(false);
+  /** The device that is about to leave or be removed, and which files that would put out of reach. */
+  const [asking, setAsking] = useState<{ id: string; files: string } | undefined>(undefined);
   const env = door?.environments.find((e) => e.computer === opened && !e.self);
   if (env !== undefined && door !== undefined) return <EnvironmentPage env={env} door={door} app={app} onBack={() => setOpened(undefined)} />;
   const rename = (d: SettingsDevice, name: string): void => {
     setRenaming(undefined);
     void door?.renameDevice(d.id, name).then((note) => setNotes((n) => ({ ...n, [d.id]: note ?? "" })), () => setNotes((n) => ({ ...n, [d.id]: S.choiceFailed(S.rename) })));
   };
+  // What a row offers: the main environment hands that role on, from any of them; this one leaves; any other device is removed.
+  const others = values.devices.filter((x) => x.kind === "computer" && !x.main && !x.removedHere);
+  const main = values.devices.find((x) => x.main);
+  const act = (d: SettingsDevice): void => { if (d.here) props.onLeave?.(); else props.onRemoveDevice?.(d.id); };
+  const filesOutOfReach = (d: SettingsDevice): string | undefined => {
+    if (d.main) return typeof d.only === "number" && d.only > 0 ? S.filesLeaveMain(d.only) : undefined;
+    if (d.copying !== undefined && d.copying.files > 0) return d.here ? S.filesLeave(d.copying.files, d.copying.to) : S.filesRemoved(d.copying.files, d.name, d.copying.to);
+    return !d.here && d.kind === "computer" && !d.online && main?.only !== undefined ? S.filesRemovedOff(d.name, main.name) : undefined;
+  };
+  // Asked first only when files are at stake; the card comes after it as ever.
+  const press = (d: SettingsDevice): void => { const files = filesOutOfReach(d); if (files === undefined) act(d); else setAsking({ id: d.id, files }); };
+  const devices = [...values.devices].sort((a, b) => Number(a.removedHere === true) - Number(b.removedHere === true));
   return (
     <>
       <Subhead title={S.devices} help={S.devicesDetail} />
       {values.botsRun && <p className="cl-settings__note" role="status">{values.botsRun}</p>}
-      {values.devices.map((d) => {
+      {devices.map((d) => {
+        if (d.removedHere) {
+          return (
+            <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], S.removedHere].join(" · ")}>
+              {props.onAddBack && <button type="button" className="cl-settings__button" aria-label={S.addBackFor(d.name)} onClick={() => props.onAddBack?.(d.id)}>{S.addBack}</button>}
+            </Row>
+          );
+        }
         const other = door?.environments.find((e) => e.computer === d.name && !e.self);
         return (
-          <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], ...(d.apps ?? []).map((a) => a === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words)), d.copying === undefined ? "" : S.copying(d.copying), notes[d.id] ?? ""].filter(Boolean).join(" · ")}>
-            {renaming === d.id ? <RenameField name={d.name} onKeep={(name) => rename(d, name)} onCancel={() => setRenaming(undefined)} /> : (
+          <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={d.main && passing ? [S.transferMainTo, d.only === undefined || d.only === 0 ? "" : S.filesHandedOn(d.only, d.name)].filter(Boolean).join(" ") : asking?.id === d.id ? asking.files : [S.kind[d.kind], ...(d.apps ?? []).map((a) => a === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words)), d.copying === undefined ? "" : S.copying(d.copying), notes[d.id] ?? ""].filter(Boolean).join(" · ")}>
+            {renaming === d.id ? <RenameField name={d.name} onKeep={(name) => rename(d, name)} onCancel={() => setRenaming(undefined)} /> : d.main && passing ? (
+              <span className="cl-settings__control" role="group" aria-label={S.transferMainTo} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setPassing(false); } }}>
+                {others.map((x, i) => (
+                  <button key={x.id} type="button" className="cl-settings__button" autoFocus={i === 0} disabled={!x.online && !x.here} aria-label={S.makeMain(x.name)} onClick={() => { setPassing(false); props.onMakeMain?.(x.id); }}>
+                    {x.name}
+                  </button>
+                ))}
+                <button type="button" className="cl-settings__button" onClick={() => setPassing(false)}>{S.cancel}</button>
+              </span>
+            ) : asking?.id === d.id ? (
+              <span className="cl-settings__control" role="group" aria-label={asking.files} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setAsking(undefined); } }}>
+                <button type="button" className="cl-settings__button" autoFocus aria-label={d.here ? S.leaveLabel : S.remove(d.name)} onClick={() => { setAsking(undefined); act(d); }}>{d.here ? S.leave : S.removeLabel}</button>
+                <button type="button" className="cl-settings__button" onClick={() => setAsking(undefined)}>{S.cancel}</button>
+              </span>
+            ) : (
               <>
                 {other !== undefined && environmentEntries(other, app).length > 0 && (
                   <button type="button" className="cl-settings__button" aria-label={S.environmentSettingsFor(d.name)} onClick={() => setOpened(d.name)}>
@@ -404,13 +440,18 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
                     {S.rename}
                   </button>
                 )}
-                {d.kind === "computer" && !d.main && props.onMakeMain && (
-                  <button type="button" className="cl-settings__button" aria-label={S.makeMain(d.name)} onClick={() => props.onMakeMain?.(d.id)}>
-                    {S.makeMainLabel}
+                {d.main && others.length > 0 && props.onMakeMain && (
+                  <button type="button" className="cl-settings__button" onClick={() => setPassing(true)}>
+                    {S.transferMain}
                   </button>
                 )}
-                {!d.here && props.onRemoveDevice && (
-                  <button type="button" className="cl-settings__button" aria-label={S.remove(d.name)} onClick={() => props.onRemoveDevice?.(d.id)}>
+                {d.here && !(d.main && others.length > 0) && values.devices.some((x) => !x.here && !x.removedHere) && props.onLeave && (
+                  <button type="button" className="cl-settings__button" aria-label={S.leaveLabel} onClick={() => press(d)}>
+                    {S.leave}
+                  </button>
+                )}
+                {!d.here && !d.main && props.onRemoveDevice && (
+                  <button type="button" className="cl-settings__button" aria-label={S.remove(d.name)} onClick={() => press(d)}>
                     {S.removeLabel}
                   </button>
                 )}

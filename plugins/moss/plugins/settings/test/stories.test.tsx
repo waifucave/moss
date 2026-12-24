@@ -19,7 +19,7 @@ test("the cards over Settings keep their own fields with the other stories besid
   const fields = (id: string) => [...container.querySelectorAll(`[data-story="${id}"] iframe[data-moss-sealed^="field:"]`)].map((f) => f.getAttribute("data-moss-sealed")!.slice(6));
   expect(Object.fromEntries(cards.map((s) => [s.id, fields(s.id)]))).toEqual({
     "settings/pairing-card-short": ["title", "what"], "settings/pairing-card-long": ["title", "what"],
-    "settings/card-main": ["title", "detail"], "settings/card-plugin": ["title", "source", "detail"], "settings/card-long": ["title", "source", "detail"],
+    "settings/card-main": ["title", "detail"], "settings/card-leave": ["title", "detail"], "settings/card-plugin": ["title", "source", "detail"], "settings/card-long": ["title", "source", "detail"],
   });
 });
 

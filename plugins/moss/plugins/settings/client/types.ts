@@ -70,8 +70,12 @@ export interface SettingsDevice {
   /** This device. */
   here?: boolean;
   main?: boolean;
-  /** So many sent files lie only there and are still being copied to the main environment, `to`. */
-  copying?: { files: number; to: string; noRoom?: true };
+  /** So many sent files lie only there and are still being copied to the main environment, `to`; `damaged`: so many can't be opened any more. */
+  copying?: { files: number; to: string; noRoom?: true; damaged?: number };
+  /** Of the main one: how many sent files lie there and nowhere else; `off`: it can't be asked now. */
+  only?: number | "off";
+  /** Only this environment had removed it, before the person's devices were one group: the others have it. */
+  removedHere?: boolean;
   /** Reached over its link now. */
   online?: boolean;
   /** When it was last seen over its link, in ms (shown when it is not online now). */
@@ -226,6 +230,10 @@ export interface SettingsModalProps {
   onRemoveDevice?: (id: string) => void;
   /** Ask to make a computer the main one: a sealed card too (§6.4). */
   onMakeMain?: (id: string) => void;
+  /** This environment leaves the person's devices. */
+  onLeave?: () => void;
+  /** A device removed on this environment alone comes back. */
+  onAddBack?: (id: string) => void;
   /** Pairing a device without an account (§8.1): the code this device shows with its expiry, then the step the engine's card is at. */
   pairing?: SettingsPairing;
   /** Which relay the links use (§8.3); undefined while it loads. */
@@ -290,6 +298,8 @@ export const PAGE_CHAT: { readonly [K in Exclude<Extract<keyof SettingsModalProp
   onRequestLevel: { setting: "computer.level" },
   onRemoveDevice: { action: "device.revoke" },
   onMakeMain: { action: "main.set" },
+  onLeave: { action: "device.leave" },
+  onAddBack: { action: "device.addBack" },
   onSetToolType: { setting: "coding.toolType" },
   onSetAttach: { setting: "computers.mode" },
   onSetRelay: { action: "device.relay.set" },

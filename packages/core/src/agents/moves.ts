@@ -99,6 +99,8 @@ export interface MovesOptions {
   fork(agentSession: string): Promise<string>;
   /** How long ago the person or an agent last used the link to `computer` (`links/use.ts`), in ms. */
   unusedFor?(computer: string): number;
+  /** Whether `computer` isn't one of the person's environments any more (it left or was removed, or this one was): nothing waits for it. */
+  out?(computer: string): boolean;
   packingMs?: number;
   /** The pause between two sessions handed over quietly. */
   betweenMs?: number;
@@ -397,11 +399,15 @@ export class SessionMoves {
     }
   }
 
+  #out(computer: string): boolean { return this.o.out?.(computer) === true; }
+  /** What is said of a project of which some sessions went. */
+  #half(m: Move, why: string, went: number): string { const out = this.#out(m.to); return halfWords(m, out ? outWords(m.to) : why, went, out); }
+
   #failed(m: Move, err: unknown): void {
     if (m.stop.signal.aborted) { m.state = { state: "stopped", computer: m.to }; return; }
-    const why = err instanceof ContractError ? err.message : "Something went wrong.";
+    const why = this.#out(m.to) ? outWords(m.to) : err instanceof ContractError ? err.message : "Something went wrong.";
     if (!(err instanceof ContractError)) this.o.log?.(`moves: ${err instanceof Error ? err.message : String(err)}`);
-    if (err instanceof Halfway) { m.state = { state: "failed", computer: m.to, why: why.slice(0, 500) }; return; }
+    if (err instanceof Halfway) { m.state = { state: "failed", computer: m.to, why: err.message.slice(0, 500) }; return; }
     m.state = { state: "failed", computer: m.to, why: `${why.slice(0, 380)} ${m.chat === true ? "The chat" : m.lead === true ? "The project" : "The session"} wasn't moved; it is still on ${m.from}.` };
   }
 
@@ -574,18 +580,18 @@ export class SessionMoves {
         // Something came for it while those before it went: it goes on here.
         if (host.length(part.id) !== lengths.get(part.id) || this.#cannot(host.get(part.id)!, true, true) !== undefined) {
           if (went === 0) throw refuse("It went on working while it was copied.");
-          throw new Halfway("refused", halfWords(m, `${named(part)} went on working meanwhile.`, went));
+          throw new Halfway("refused", this.#half(m, `${named(part)} went on working meanwhile.`, went));
         }
         const its = go.move!;
         delete go.move;
         try { await this.#handOver(part.id, over, its, heard, pack.spoke, -1, came); } catch (err) {
           if (went === 0) throw err;
-          throw new Halfway("refused", halfWords(m, err instanceof ContractError ? err.message : "Something went wrong.", went));
+          throw new Halfway("refused", this.#half(m, err instanceof ContractError ? err.message : "Something went wrong.", went));
         }
         if (host.handing(part.id) !== undefined) {
           // (The main session's own page says that it waits.)
           if (part.id === id) return;
-          throw new Halfway("computer_offline", halfWords(m, `${m.to} can't be reached now.`, went));
+          throw new Halfway("computer_offline", this.#half(m, `${m.to} can't be reached now.`, went));
         }
         went++;
         const b = tops.get(part.at.top);
@@ -732,19 +738,23 @@ export class SessionMoves {
     const h = host.handing(id);
     if (h === undefined) return host.keptHere(id) ? "here" : "there";
     const m = this.#moves.get(id);
-    let root: string | undefined;
+    let root: string | undefined, out = false;
     try {
       ({ root } = await this.o.ask<{ root?: string }>(h.to, "move.settle", { move: h.move, session: id }));
     } catch (err) {
-      this.o.log?.(`moves: ${id} waits for ${h.to}: ${err instanceof Error ? err.message : String(err)}`);
-      if (m !== undefined) m.state = { state: "waiting", computer: h.to };
-      // A link that comes back asks at once (`askAgain`); this is for one that was up before that computer could answer.
-      if (!this.#closed && !this.#later.has(id)) {
-        const t = setTimeout(() => { this.#later.delete(id); void this.settle(id); }, this.o.askAgainMs ?? 60_000);
-        t.unref?.();
-        this.#later.set(id, t);
+      out = this.#out(h.to);
+      // (Out of the person's environments, it never answers: the session goes on here.)
+      if (!out) {
+        this.o.log?.(`moves: ${id} waits for ${h.to}: ${err instanceof Error ? err.message : String(err)}`);
+        if (m !== undefined) m.state = { state: "waiting", computer: h.to };
+        // A link that comes back asks at once (`askAgain`); this is for one that was up before that computer could answer.
+        if (!this.#closed && !this.#later.has(id)) {
+          const t = setTimeout(() => { this.#later.delete(id); void this.settle(id); }, this.o.askAgainMs ?? 60_000);
+          t.unref?.();
+          this.#later.set(id, t);
+        }
+        return "waiting";
       }
-      return "waiting";
     }
     if (root !== undefined) {
       host.handOver(id, root);
@@ -758,10 +768,10 @@ export class SessionMoves {
     // Kept here again. The person may have gone on with a copy: then that is the one, and this is put away.
     const { copy, ended } = host.handing(id) ?? {};
     host.setHanding(id, undefined);
-    if (copy !== undefined) { host.organize(id, { archived: true, why: `${h.to} never took it, and you went on with its copy.` }); this.#moves.delete(id); }
+    if (copy !== undefined) { host.organize(id, { archived: true, why: `${out ? outWords(h.to).slice(0, -1) : `${h.to} never took it`}, and you went on with its copy.` }); this.#moves.delete(id); }
     else {
       // (While it is still being moved, the move itself says why.)
-      if (m !== undefined && m.state.state !== "moving") m.state = { state: "failed", computer: h.to, why: `${h.to} doesn't have it. The session wasn't moved; it is still on ${this.o.self()}.` };
+      if (m !== undefined && m.state.state !== "moving") m.state = { state: "failed", computer: h.to, why: `${out ? outWords(h.to) : `${h.to} doesn't have it.`} The session wasn't moved; it is still on ${this.o.self()}.` };
       if (ended !== true) record.reopen(id);
       await this.#again(id, h.notes);
     }
@@ -843,8 +853,9 @@ const insideOf = (p: Pick<Part, "at">): string => relative(p.at.top, p.at.path).
 const inTree = (tree: string, p: Pick<Part, "at">): string => (insideOf(p) === "" ? tree : `${tree}/${insideOf(p)}`);
 const named = (p: { title?: string | undefined }): string => JSON.stringify((p.title || "A session").slice(0, 120));
 const staysOf = (v: SessionView, why: Stays["why"], agent?: string): Stays => ({ session: v.id, ...(v.title === undefined ? {} : { title: v.title.slice(0, 400) }), environment: v.computer, why, ...(agent === undefined ? {} : { agent: agent.slice(0, 200) }) });
-const halfWords = (m: { from: string; to: string }, why: string, went: number): string =>
-  `${why.slice(0, 280)} ${went === 0 ? "The project" : `${went} of its sessions ${went === 1 ? "is" : "are"} on ${m.to} now, the rest`} is still on ${m.from}. Move it again to take ${went === 0 ? "it" : "the rest"}.`;
+const outWords = (computer: string): string => `${computer} isn't one of your environments any more.`;
+const halfWords = (m: { from: string; to: string }, why: string, went: number, out = false): string =>
+  `${why.slice(0, 280)} ${went === 0 ? "The project" : `${went} of its sessions ${went === 1 ? "is" : "are"} on ${m.to} now, the rest`} is still on ${m.from}.${out ? "" : ` Move it again to take ${went === 0 ? "it" : "the rest"}.`}`;
 const BY: Record<NamedBy, MoveThing["by"]> = { agent: "agent", person: "attached", wrote: "wrote", read: "read", words: "guess", command: "guess" };
 /** What the page lists to choose from. */
 function thingsOf(looked: Looked): MoveThing[] {

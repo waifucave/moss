@@ -124,7 +124,7 @@
       }
     },
     "device.list": {
-      "doc": "Every paired device, phones and browsers included, with its link.",
+      "doc": "Every device of the person's, phones and browsers included, with its link: the same list on each of their environments (§8.1).",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [
@@ -294,6 +294,261 @@
                 "isMain": {
                   "type": "boolean"
                 },
+                "isCaller": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "addedAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "lastSeenAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "answers": {
+                  "type": "object",
+                  "properties": {
+                    "held": {
+                      "type": "string",
+                      "enum": [
+                        "secure-enclave",
+                        "keystore",
+                        "keychain",
+                        "app-keychain",
+                        "tpm",
+                        "dpapi",
+                        "secret-service",
+                        "none"
+                      ]
+                    },
+                    "alg": {
+                      "type": "string",
+                      "enum": [
+                        "ed25519",
+                        "p256"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "held"
+                  ],
+                  "additionalProperties": false
+                },
+                "answersBy": {
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "program": {
+                        "type": "string",
+                        "enum": [
+                          "moss",
+                          "code",
+                          "host"
+                        ]
+                      },
+                      "held": {
+                        "type": "string",
+                        "enum": [
+                          "secure-enclave",
+                          "keystore",
+                          "keychain",
+                          "app-keychain",
+                          "tpm",
+                          "dpapi",
+                          "secret-service",
+                          "none"
+                        ]
+                      },
+                      "alg": {
+                        "type": "string",
+                        "enum": [
+                          "ed25519",
+                          "p256"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "program",
+                      "held"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind",
+                "runsCore",
+                "online",
+                "isThis",
+                "isMain",
+                "addedAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "removedHere": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]{16,64}$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "desktop",
+                    "server",
+                    "cloud",
+                    "phone",
+                    "browser"
+                  ]
+                },
+                "os": {
+                  "type": "string",
+                  "enum": [
+                    "macos",
+                    "windows",
+                    "linux",
+                    "ios",
+                    "android"
+                  ]
+                },
+                "runsCore": {
+                  "type": "boolean"
+                },
+                "computer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "hasDisplay": {
+                  "type": "boolean"
+                },
+                "app": {
+                  "type": "string",
+                  "enum": [
+                    "moss",
+                    "code"
+                  ]
+                },
+                "apps": {
+                  "maxItems": 2,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "moss",
+                      "code"
+                    ]
+                  }
+                },
+                "online": {
+                  "type": "boolean"
+                },
+                "link": {
+                  "type": "object",
+                  "properties": {
+                    "peer": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9]{16,64}$"
+                    },
+                    "up": {
+                      "type": "boolean"
+                    },
+                    "path": {
+                      "type": "string",
+                      "enum": [
+                        "lan",
+                        "direct",
+                        "relay"
+                      ]
+                    },
+                    "relay": {
+                      "type": "string",
+                      "maxLength": 128
+                    },
+                    "rttMs": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "since": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "features": {
+                      "maxItems": 64,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 64
+                      }
+                    }
+                  },
+                  "required": [
+                    "peer",
+                    "up"
+                  ],
+                  "additionalProperties": false
+                },
+                "keys": {
+                  "maxItems": 3,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "program": {
+                        "type": "string",
+                        "enum": [
+                          "moss",
+                          "code",
+                          "host"
+                        ]
+                      },
+                      "words": {
+                        "minItems": 4,
+                        "maxItems": 4,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 16
+                        }
+                      }
+                    },
+                    "required": [
+                      "program",
+                      "words"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "isThis": {
+                  "type": "boolean"
+                },
+                "isMain": {
+                  "type": "boolean"
+                },
+                "isCaller": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "addedAt": {
                   "type": "integer",
                   "minimum": 0,
@@ -396,6 +651,288 @@
         "additionalProperties": false
       }
     },
+    "device.environments": {
+      "doc": "The person's environments with what a paired phone needs to link with each of them: paired with one, it belongs to all, and each takes its link and checks its answers itself (§8.1).",
+      "owner": "H",
+      "direction": "to-daemon",
+      "roles": [
+        "remote"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "environments": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]{16,64}$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63
+                },
+                "os": {
+                  "type": "string",
+                  "enum": [
+                    "macos",
+                    "windows",
+                    "linux",
+                    "ios",
+                    "android"
+                  ]
+                },
+                "computer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "publicKey": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+                },
+                "relay": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "addrs": {
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "isThis": {
+                  "type": "boolean"
+                },
+                "isMain": {
+                  "type": "boolean"
+                },
+                "online": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "publicKey",
+                "addrs",
+                "isThis",
+                "isMain",
+                "online"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "statements": {
+            "type": "object",
+            "properties": {
+              "ins": {
+                "maxItems": 1024,
+                "type": "array",
+                "items": {}
+              },
+              "outs": {
+                "maxItems": 1024,
+                "type": "array",
+                "items": {}
+              },
+              "same": {
+                "maxItems": 1024,
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "ins",
+              "outs",
+              "same"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "environments",
+          "statements"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "device.samePhone": {
+      "doc": "A paired phone says that another of its keys here is its own too (`sig`: that key's, over this environment and both ids): one device in every list, removed and left as one. It lets no key in and gives none anything.",
+      "owner": "H",
+      "direction": "to-daemon",
+      "roles": [
+        "remote"
+      ],
+      "userOnly": true,
+      "change": "core",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "publicKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+          },
+          "sig": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+          }
+        },
+        "required": [
+          "publicKey",
+          "sig"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "device.leave": {
+      "doc": "This device leaves the person's devices: it is alone at once, and the others drop it as they hear of it. From a phone, the phone leaves. The main environment hands that role on first (`main.set`).",
+      "owner": "H",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "change": "sensitive",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "applied"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "boolean",
+                "const": false
+              },
+              "card": {
+                "type": "string",
+                "pattern": "^card_[A-Za-z0-9_-]{6,64}$"
+              }
+            },
+            "required": [
+              "applied",
+              "card"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "device.addBack": {
+      "doc": "Adds back a device that only this environment had removed, while the person's others kept it (`removedHere` of `device.list`).",
+      "owner": "H",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "userOnly": true,
+      "change": "sensitive",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{16,64}$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "applied"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "boolean",
+                "const": false
+              },
+              "card": {
+                "type": "string",
+                "pattern": "^card_[A-Za-z0-9_-]{6,64}$"
+              }
+            },
+            "required": [
+              "applied",
+              "card"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
     "device.rename": {
       "doc": "Renames a device; a computer keeps its old tree name as an alias (§9.1).",
       "owner": "H",
@@ -464,7 +1001,7 @@
       }
     },
     "device.revoke": {
-      "doc": "Revokes a device: its links are cut at once, and the person is told which keys and sign-ins that computer held (§8.1).",
+      "doc": "Removes a device from the person's devices, on every environment of theirs: its links are cut at once, one that is off hears it when it is back, and the person is told which keys and sign-ins that computer held (§8.1).",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [
@@ -1216,7 +1753,7 @@
       }
     },
     "main.set": {
-      "doc": "Chooses the main computer; a new cloud computer becomes main only after the user confirms (§6.4).",
+      "doc": "Chooses the main computer, from any environment: one confirmation where the person asked, none on the chosen one. A new cloud computer becomes main only after the user confirms (§6.4).",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [
@@ -3919,6 +4456,10 @@
               },
               "isMain": {
                 "type": "boolean"
+              },
+              "isCaller": {
+                "type": "boolean",
+                "const": true
               },
               "addedAt": {
                 "type": "integer",

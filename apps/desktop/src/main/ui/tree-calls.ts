@@ -326,6 +326,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "device.pair.join": press(DEVICES_MANAGE),
   "device.pair.cancel": press(DEVICES_MANAGE),
   "device.revoke": press(DEVICES_MANAGE),
+  // This environment leaving, and a device it alone had removed coming back: each on the engine's own card, as a removal is.
+  "device.leave": press(DEVICES_MANAGE),
+  "device.addBack": press(DEVICES_MANAGE),
   // A device's name, by the person's own press: a name is no grant, so no card (protocol/src/devices.ts, `change: "core"`).
   "device.rename": press(DEVICES_MANAGE),
   // Making a computer the main one (lane XC 5c): the person's own press asks, and the engine decides on its own sealed

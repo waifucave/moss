@@ -900,7 +900,7 @@
                 },
                 "files": {
                   "type": "integer",
-                  "exclusiveMinimum": 0,
+                  "minimum": 0,
                   "maximum": 9007199254740991
                 },
                 "bytes": {
@@ -910,6 +910,11 @@
                 "noRoom": {
                   "type": "boolean",
                   "const": true
+                },
+                "damaged": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [

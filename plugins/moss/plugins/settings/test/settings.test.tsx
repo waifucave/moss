@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { DEFAULT_SHARD } from "@waifucave/moss-plugin-sdk/ui";
-import { copyingOf, onlyOnMain } from "../client/copying";
+import { filesOf } from "../client/copying";
 import { LanguageChooser } from "../client/LanguageChooser";
 import { SECTIONS, SettingsModal, sectionsMatching } from "../client/SettingsModal";
 import type { SettingsModalProps } from "../client/types";
@@ -319,21 +319,94 @@ describe("the settings window", () => {
     expect(screen.getAllByRole("button", { name: /Remove One phone/ })).toHaveLength(1);
   });
 
-  test("devices: files that lie on one environment only are said on its row while they are copied; its buttons stay", () => {
-    setup({ section: "devices", onMakeMain: () => undefined, values: { ...VALUES, devices: [{ id: "d1", name: "Studio", kind: "computer", main: true, here: true }, { id: "d2", name: "Laptop", kind: "computer", ...copyingOf({ on: "Studio", files: 4, waiting: [{ computer: "laptop", files: 3 }] }, "Laptop") }] } });
-    expect(screen.getByText(/3 files are still being copied to Studio/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Make Laptop the main environment" }) as HTMLButtonElement).disabled).toBe(false);
-    const space = { on: "Studio", files: 4, waiting: [] };
-    expect([copyingOf(space, "Laptop"), copyingOf(undefined, "Laptop")]).toEqual([{}, {}]);
-    expect([onlyOnMain(space, "studio"), onlyOnMain(space, "Laptop"), onlyOnMain(undefined, "Studio")]).toEqual([4, 0, 0]);
+  test("devices: files that lie on one environment only, or are damaged there, are said on its row", () => {
+    const space = { on: "Studio", files: 4, waiting: [{ computer: "laptop", files: 3, damaged: 1 }, { computer: "Server", files: 0, damaged: 2 }] };
+    const studio = { id: "d1", name: "Studio", kind: "computer" as const, main: true, here: true }, laptop = { id: "d2", name: "Laptop", kind: "computer" as const, online: true }, server = { id: "d3", name: "Server", kind: "computer" as const, online: true };
+    setup({ section: "devices", values: { ...VALUES, devices: [studio, laptop, server].map((d) => ({ ...d, ...filesOf(space, d.name) })) } });
+    expect(screen.getByText(/3 sent files are still being copied to Studio · 1 sent file is damaged and can't be opened/)).toBeTruthy();
+    expect(screen.getByText(/Environment · 2 sent files are damaged and can't be opened/)).toBeTruthy();
+    expect([filesOf(space, "studio"), filesOf({ ...space, away: true }, "Studio"), filesOf(space, "iPhone"), filesOf(undefined, "Studio")]).toEqual([{ only: 4 }, { only: "off" }, {}, {}]);
+  });
+
+  test("devices: before the main role is handed on, the main one leaves, or one is removed, the files that would be out of reach are said; with none, nothing is asked", () => {
+    const studio = { id: "b", name: "Studio", kind: "computer" as const, online: true, main: true }, laptop = { id: "a", name: "Laptop", kind: "computer" as const, online: true }, phone = { id: "p", name: "iPhone", kind: "phone" as const };
+    const on = { onMakeMain: mock((_: string) => undefined), onLeave: mock(() => undefined), onRemoveDevice: mock((_: string) => undefined) };
+    const h = setup({ section: "devices", ...on, values: { ...VALUES, devices: [{ ...laptop, here: true }, { ...studio, only: 4 }, phone] } });
+    const shown = (devices: SettingsModalProps["values"]["devices"]) => h.rerender(<SettingsModal {...h.props} values={{ ...VALUES, devices }} />);
+    const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    press("Transfer main");
+    expect(screen.getByText(/4 sent files that lie only on Studio are copied there: leave Studio on until then/)).toBeTruthy();
+    press("Cancel");
+    shown([{ ...laptop, here: true }, { ...studio, online: false, only: "off" }, phone]);
+    press("Transfer main");
+    expect(screen.getByText(/Studio is off: sent files that lie only there can't be opened until it's back/)).toBeTruthy();
+    press("Cancel");
+    // The main one leaves: said first, then on to the card.
+    shown([{ ...studio, here: true, only: 1 }, phone]);
+    press("Leave your devices");
+    expect(screen.getByText(/1 sent file lies only here/)).toBeTruthy();
+    expect(on.onLeave).not.toHaveBeenCalled();
+    press("Leave your devices");
+    expect(on.onLeave).toHaveBeenCalledTimes(1);
+    // One with files still waiting is removed; Cancel leaves it.
+    shown([{ ...studio, here: true, only: 1 }, { ...laptop, copying: { files: 3, to: "Studio" } }, phone]);
+    press("Remove Laptop");
+    expect(screen.getByText(/3 sent files on Laptop aren't copied to Studio yet/)).toBeTruthy();
+    press("Cancel");
+    expect(on.onRemoveDevice).not.toHaveBeenCalled();
+    press("Remove Laptop"); press("Remove Laptop");
+    expect(on.onRemoveDevice.mock.calls).toEqual([["a"]]);
+    // One that is off can't be asked what it holds.
+    shown([{ ...studio, here: true, only: 1 }, { ...laptop, online: false }, phone]);
+    press("Remove Laptop");
+    expect(screen.getByText(/Laptop is off. Sent files it hasn't copied to Studio yet/)).toBeTruthy();
+    press("Cancel");
+    // Nothing at stake: straight to the card.
+    shown([{ ...studio, here: true, only: 0 }, laptop, phone]);
+    press("Remove Laptop"); press("Remove iPhone");
+    expect(on.onRemoveDevice.mock.calls).toEqual([["a"], ["a"], ["p"]]);
+  });
+
+  test("devices: each row offers what that device can do: leave, remove, or hand the main role on, from any environment", () => {
+    const names = () => [...document.querySelectorAll<HTMLElement>(".cl-settings__row[data-item]")].filter((r) => ["a", "b", "c", "p"].includes(r.dataset.item!)).map((r) => [r.dataset.item, [...r.querySelectorAll("button")].map((b) => b.textContent)]);
+    const studio = { id: "b", name: "Studio", kind: "computer" as const, online: true };
+    const laptop = { id: "a", name: "Laptop", kind: "computer" as const, online: true };
+    const server = { id: "c", name: "Server", kind: "computer" as const, lastSeen: 1 };
+    const phone = { id: "p", name: "iPhone", kind: "phone" as const, online: true };
+    const on = { onMakeMain: mock((_: string) => undefined), onLeave: mock(() => undefined), onAddBack: mock((_: string) => undefined) };
+    // From Laptop, with Studio the main one.
+    const h = setup({ section: "devices", ...on, values: { ...VALUES, devices: [{ ...laptop, here: true }, { ...studio, main: true }, server, phone] } });
+    expect(names()).toEqual([["a", ["Leave"]], ["b", ["Transfer main"]], ["c", ["Remove"]], ["p", ["Remove"]]]);
+    fireEvent.click(screen.getByRole("button", { name: "Leave your devices" }));
+    expect(on.onLeave).toHaveBeenCalledTimes(1);
+    // The person picks which one; one that is off can't be asked.
+    fireEvent.click(screen.getByRole("button", { name: "Transfer main" }));
+    expect((screen.getByRole("button", { name: "Make Server the main environment" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Make Laptop the main environment" }));
+    expect(on.onMakeMain).toHaveBeenCalledWith("a");
+    // From Studio itself: the same row, and no Leave.
+    h.rerender(<SettingsModal {...h.props} values={{ ...VALUES, devices: [{ ...studio, here: true, main: true }, laptop, server, phone] }} />);
+    expect(names()).toEqual([["b", ["Transfer main"]], ["a", ["Remove"]], ["c", ["Remove"]], ["p", ["Remove"]]]);
+    // Alone with a phone, the main one leaves like any other; alone, there is nothing to leave.
+    h.rerender(<SettingsModal {...h.props} values={{ ...VALUES, devices: [{ ...studio, here: true, main: true }, phone] }} />);
+    expect(names()).toEqual([["b", ["Leave"]], ["p", ["Remove"]]]);
+    h.rerender(<SettingsModal {...h.props} values={{ ...VALUES, devices: [{ ...studio, here: true, main: true }] }} />);
+    expect(names()).toEqual([["b", []]]);
+    // One this environment alone had removed: said so, last, with a way back.
+    h.rerender(<SettingsModal {...h.props} values={{ ...VALUES, devices: [{ ...server, removedHere: true }, { ...laptop, here: true }, { ...studio, main: true }] }} />);
+    expect(names()).toEqual([["a", ["Leave"]], ["b", ["Transfer main"]], ["c", ["Add back"]]]);
+    expect(screen.getByText("Environment · Removed here")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add Server back" }));
+    expect(on.onAddBack).toHaveBeenCalledWith("c");
   });
 
   test("devices: make another environment the main one, and pair a device by a code or by joining one", () => {
     const onMakeMain = mock((_id: string) => undefined);
     const onPairBegin = mock(() => undefined);
     const onPairJoin = mock((_c: string) => undefined);
-    const { rerender, props } = setup({ section: "devices", onMakeMain, onPairBegin, onPairJoin });
+    const { rerender, props } = setup({ section: "devices", onMakeMain, onPairBegin, onPairJoin, values: { ...VALUES, devices: VALUES.devices.map((d) => ({ ...d, online: true })) } });
     // Studio is the main one already; the phone can't be.
+    fireEvent.click(screen.getByRole("button", { name: "Transfer main" }));
     expect(screen.queryByRole("button", { name: "Make Studio the main environment" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Make iPhone the main environment" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Make Laptop the main environment" }));

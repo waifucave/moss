@@ -159,6 +159,7 @@ writeFileSync(join(layerOut, "layer.css"), [
   readFileSync(join(dirname(sdkUi), "choice-menu", "choice-menu.css"), "utf8"),
   readFileSync(join(dirname(sdkUi), "page", "page.css"), "utf8"),
   readFileSync(join(dirname(sdkUi), "window-over", "window-over.css"), "utf8"),
+  readFileSync(join(dirname(sdkUi), "over-waits.css"), "utf8"),
   readFileSync(join(dirname(sdkUi), "answers", "answers.css"), "utf8"),
   readFileSync(join(dirname(sdkUi), "move", "move.css"), "utf8"),
 ].join("\n"));

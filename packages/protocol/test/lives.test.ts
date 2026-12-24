@@ -41,7 +41,7 @@ describe("where a call's thing lives", () => {
         "nothing": 7,
         "settings": 10,
         "start": 9,
-        "told": 65,
+        "told": 66,
         "tree": 22,
         "work": 18,
       }
