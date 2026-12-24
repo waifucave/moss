@@ -410,7 +410,7 @@ import { botApprovalsFrom, botProviderFill } from "./runtime-sdk/turn-loop/provi
 import { ContractError } from "./contracts/common";
 import { agentHookSource, pluginHooks, type TurnHooks } from "./runtime-sdk/turn-loop/hooks";
 import { pluginHookSpawner } from "./runtime-sdk/turn-loop/plugin-hook-spawn";
-import { MCP_FIRST_LISTING_WAIT_MS, MCP_RELIST_DEBOUNCE_MS, PluginMcp, localMcpRunner, serversNamingSetting } from "./runtime-sdk/turn-loop/plugin-mcp";
+import { MCP_FIRST_LISTING_WAIT_MS, MCP_RELIST_DEBOUNCE_MS, PluginMcp, hostServersOf, localMcpRunner, serversNamingSetting } from "./runtime-sdk/turn-loop/plugin-mcp";
 import { agentBackendOf, agentToolJudge, lateAgentPlugins, type AgentPluginReachDeps } from "./agents/plugin-reach";
 import { NET_FETCH_CROSSES_PLUGIN_HOST, NET_FETCH_GAP } from "./contracts/plugin-host";
 import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
@@ -4240,6 +4240,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     registry: userRegistry(),
     // On Windows by the helpers' own thread: a program's start holds the thread it is made on.
     open: (argv) => { if (process.platform === "win32") void runHelper(argv, { timeoutMs: 60_000 }); else Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, detached: true }).unref(); },
+    wake: async () => { await pluginMcp?.askAgain(openskyPlugin); },
     changed: () => settingsListWire.settingsChanged(), connected: (yes) => { if (yes) browserChoice.connected(); }, log: (line) => console.error(line),
   });
   /** What the person can do when their own browser can't be used here, and the word that they have stopped using an app
@@ -5712,6 +5713,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // returns, already sees it.
         await botKeys?.refresh();
         await setup.refresh();
+        void pluginMcp?.askAgain(id).catch(() => undefined);
         mossServer?.coreEvent({ type: "plugin_auth_changed", id, auth });
       },
       // The person signed out: a default model on what the sign-in covered is replaced or taken away (setup-state.ts).
@@ -5807,6 +5809,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       http: httpMcp,
       signInNeeded: (id, name) => connectorSignIns.waits(id, name),
       tasks: () => connectorTasks, starts,
+      // (Names alone of its keys and sign-ins; a new value of one is told by its own event, below.)
+      besides: async (id) => JSON.stringify([host.settings.valuesOf(id), (await contractSecrets.list({ kind: "plugin", pluginId: id })).map((m) => m.ref.name).sort()]),
+      awake: (id) => id === openskyPlugin && ownBrowser.on,
       kept: keptListings(mossHome, () => registryMacKey(contractSecrets), (line) => console.error(`[plugins] ${line}`)),
       onIntroduced: ({ pluginId, info }) => void connectorIcons?.introduced(pluginId, info),
       onSignInNeeded: ({ pluginId, server, as }) => { if (as.kind === "session") connectorCards.offer(as.sessionId, pluginId, server); },
@@ -5837,7 +5842,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const connection = connectionSaid(said);
           if (connection !== undefined) ownBrowser.heard(connection, ask);
         },
-        gone: (sessions) => browserChoice.gone(sessions),
+        gone: (sessions) => { browserChoice.gone(sessions); ownBrowser.gone(); },
         answer: async (question, { as, session, icon }) => {
           const blocked = BlockedQuestion.safeParse(question);
           const busy = blocked.success ? undefined : BusyQuestion.safeParse(question);
@@ -5877,27 +5882,32 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // start again, once per half second at most: a page writing its other settings (up to 30 a minute) restarts
     // nothing, and a page can't change a setting a server names at all (`layerSet` refuses those).
     stopMcpSettings?.();
-    const relistDue = new Map<string, Set<string>>();
+    const relistDue = new Map<string, Set<string>>(), askDue = new Map<string, string[]>();
     let relistTimer: ReturnType<typeof setTimeout> | undefined;
     const offWatch = host.settings.watch((c) => {
-      const servers = serversNamingSetting(host.registry.get(c.pluginId)?.manifest, c.key);
-      if (servers.length === 0) return;
+      const manifest = host.registry.get(c.pluginId)?.manifest, own = hostServersOf(manifest), servers = serversNamingSetting(manifest, c.key);
+      // The plugin's own half may offer other tools by it: it is asked, and nothing of it starts again.
+      if (own.length > 0) askDue.set(c.pluginId, own);
+      else if (servers.length === 0) return;
       const due = relistDue.get(c.pluginId) ?? new Set<string>();
       for (const s of servers) due.add(s);
       relistDue.set(c.pluginId, due);
       // A turn the person sends before the gathering time ends waits for these servers too (`settled`).
-      pluginMcp?.expectRelist(c.pluginId, servers);
+      pluginMcp?.expectRelist(c.pluginId, [...own, ...servers]);
       relistTimer ??= setTimeout(() => {
         relistTimer = undefined;
-        const batch = [...relistDue];
+        const batch = [...relistDue], asks = [...askDue];
         relistDue.clear();
-        for (const [pluginId, names] of batch) void pluginMcp?.relist(pluginId, [...names]);
+        askDue.clear();
+        for (const [pluginId, names] of batch) if (names.size > 0) void pluginMcp?.relist(pluginId, [...names]);
+        for (const [pluginId, names] of asks) void pluginMcp?.askAgain(pluginId, names).catch(() => undefined);
       }, MCP_RELIST_DEBOUNCE_MS);
     });
     stopMcpSettings = () => {
       offWatch();
       for (const pluginId of relistDue.keys()) pluginMcp?.cancelExpected(pluginId);
       relistDue.clear();
+      askDue.clear();
       if (relistTimer !== undefined) clearTimeout(relistTimer);
       relistTimer = undefined;
     };
