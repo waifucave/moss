@@ -774,7 +774,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .conversation[data-floating] > .cl-title-tone { display: none; }
 .conversation[data-floating]:not(:has(.card)) > .conversation__head { background: none; backdrop-filter: none; box-shadow: none; will-change: auto; }
 /* What scrolls under the head, the message box and the row of pages goes soft and pales as under the system's own soft scroll edge: measured
-   on the iPad row by row (mock/DESIGN.md, "The soft edges"). Three blurs that fade in one after the other, then the page's colour. Chromium
+   on the iPad row by row (mock/DESIGN.md, "The soft edges"). Two blurs that fade in one after the other, then the page's colour. As few as
+   do: each picture of the bot's face, which moves over them, has every one of them drawn again. Chromium
    drops such a fade as soon as a parent clips to round corners, so the page clips nothing while a conversation shows (`.middle` below) and
    the edge wears the corners itself. */
 .soft-edge { --in: to top; --wide: 0.76; --pale: 0.5; position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none; }
@@ -786,9 +787,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 /* It reaches over the button to the end while that is there. */
 .conversation:has(> .jump:not([data-gone])) > .soft-edge--foot { height: calc(var(--cl-dock-height, 70px) + 50px); }
 .soft-edge > i, .soft-edge::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-.soft-edge > i:nth-child(1) { backdrop-filter: blur(1px); mask-image: linear-gradient(var(--in), transparent, rgb(0 0 0 / 55%) 10px, rgb(0 0 0 / 70%) 26px, rgb(0 0 0 / 80%) 48px, black 72px); }
-.soft-edge > i:nth-child(2) { backdrop-filter: blur(2.2px); mask-image: linear-gradient(var(--in), transparent 22px, rgb(0 0 0 / 56%) 54px, rgb(0 0 0 / 77%) 72px, rgb(0 0 0 / 84%) 90px); }
-.soft-edge > i:nth-child(3) { backdrop-filter: blur(16px); opacity: var(--wide); mask-image: linear-gradient(var(--in), transparent 8px, rgb(0 0 0 / 25%) 36px, rgb(0 0 0 / 58%) 60px, rgb(0 0 0 / 94%) 90px, black 110px); }
+.soft-edge > i:nth-child(1) { backdrop-filter: blur(1.8px); mask-image: linear-gradient(var(--in), transparent, rgb(0 0 0 / 48%) 10px, rgb(0 0 0 / 67%) 26px, rgb(0 0 0 / 87%) 48px, black 72px); }
+.soft-edge > i:nth-child(2) { backdrop-filter: blur(16px); opacity: var(--wide); mask-image: linear-gradient(var(--in), transparent 8px, rgb(0 0 0 / 25%) 36px, rgb(0 0 0 / 58%) 60px, rgb(0 0 0 / 94%) 90px, black 110px); }
 .soft-edge::after { opacity: var(--pale); background: linear-gradient(var(--in), transparent, color-mix(in srgb, var(--bg) 8%, transparent) 10px, color-mix(in srgb, var(--bg) 38%, transparent) 36px, color-mix(in srgb, var(--bg) 70%, transparent) 60px, color-mix(in srgb, var(--bg) 95%, transparent) 90px, var(--bg) 110px); }
 .conversation:has(.card) > .soft-edge, .messages[data-at-start] ~ .soft-edge--top, .messages[data-at-end] ~ .soft-edge--foot { display: none; }
 .conversation[data-floating] > .cl-conversation-edge { visibility: hidden; }

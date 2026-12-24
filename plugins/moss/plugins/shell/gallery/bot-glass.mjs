@@ -38,7 +38,7 @@ export async function checkBotGlass(page, name) {
       const edges = [".soft-edge--top", ".soft-edge--foot"].map((s) => {
         const el = document.querySelector(s), r = el.getBoundingClientRect();
         const layers = [...el.children].map((i) => getComputedStyle(i));
-        if (getComputedStyle(el).pointerEvents !== "none" || layers.length !== 3 || !layers.every((l) => l.backdropFilter.includes("blur(") && l.maskImage.includes("linear-gradient"))) throw new Error("Missing soft edge " + s);
+        if (getComputedStyle(el).pointerEvents !== "none" || layers.length !== 2 || !layers.every((l) => l.backdropFilter.includes("blur(") && l.maskImage.includes("linear-gradient"))) throw new Error("Missing soft edge " + s);
         if (Math.abs(r.left - pane.left) > 0.5 || Math.abs(r.right - pane.right) > 0.5) throw new Error("The soft edge doesn't reach both sides: " + s);
         return { top: r.top, bottom: r.bottom };
       });

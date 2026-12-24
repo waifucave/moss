@@ -524,7 +524,7 @@ function Beside({ since, messages, asker, askerName, accent, line }: { since: st
 }
 
 /** The soft edge of a conversation: what scrolls under it blurs a little more with each step (window.css). */
-export const SoftEdge = ({ at }: { at: "top" | "foot" }) => <div className={`soft-edge soft-edge--${at}`} aria-hidden="true"><i /><i /><i /></div>;
+export const SoftEdge = ({ at }: { at: "top" | "foot" }) => <div className={`soft-edge soft-edge--${at}`} aria-hidden="true"><i /><i /></div>;
 
 /** Older messages before the ones shown, each once (a message that came live while a page was read is not doubled). */
 export function merge(older: readonly Shown[], now: readonly Shown[]): Shown[] {

@@ -163,10 +163,10 @@ What scrolls under the face or the message box goes soft and pales as under Appl
 |---|---|
 | Top | from the page's top to 24 under the name (118) |
 | Foot | from the page's foot to 18 over the message box; while the button to the end shows, 43 higher |
-| Layers, each fading in from the inner side | blur 1 (all of it at 72), blur 2.2 (from 22, 84 % at 90), blur 16 at 76 % light and 62 % dark (from 8, all of it at 110), then the page's colour at 50 % light and 60 % dark (all of it at 110) |
+| Layers, each fading in from the inner side | blur 1.8 (48 % at 10, all of it at 72), blur 16 at 76 % light and 62 % dark (from 8, all of it at 110), then the page's colour at 50 % light and 60 % dark (all of it at 110) |
 | With less transparency or more contrast asked for | no blur, the page's plain colour |
 
-Two things to hold on to. No parent may clip to round corners (`overflow` with `border-radius`, or a round `clip-path`): Chromium then drops the fade and a hard line shows (seen in Chromium 156, on a bare page too), so the page doesn't clip while a conversation shows and the edges wear its corners. And no more than three blurs an edge: with six, frames were lost whenever the sidebar opened or the window was resized (on a 120 Hz screen up to every second one).
+Two things to hold on to. No parent may clip to round corners (`overflow` with `border-radius`, or a round `clip-path`): Chromium then drops the fade and a hard line shows (seen in Chromium 156, on a bare page too), so the page doesn't clip while a conversation shows and the edges wear its corners. And no more than two blurs an edge: the bot's face moves over them, and each of its pictures has every one drawn again (three cost a third more, and beside the two nobody sees them); with six, frames were lost whenever the sidebar opened or the window was resized (on a 120 Hz screen up to every second one).
 
 ## The button to the end (Mac, the owner's word, 2026-12-23; its height approved 2026-12-24)
 
