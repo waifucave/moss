@@ -91,6 +91,10 @@ The session keeps your choice.
 
 Under the steps that changed files stands a box with those files. **View changes** opens the changes panel at what these steps changed, as each edit was made. Switch it to **Session** for everything the session has changed so far. MOSS keeps the lines of an edit with the session, up to 64 KB an edit and 20 MB a session; past that the oldest go first, and the panel says so. Lines of a file that your read rules keep closed are not kept.
 
+The session's overview lists its pull requests: those of its own branch, and those its agent made elsewhere with `gh pr create`, marked **Linked by** and the agent's name. Press that mark to take one off the list; the pull request itself stays as it is.
+
+**Outputs**, in the side panel's **+**, holds the files the session made and showed you.
+
 ## The canvas
 
 MOSS Code's start page is a canvas of all your sessions, each one a block with its agent, its title, its model and one line saying what it's doing.
