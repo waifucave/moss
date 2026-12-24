@@ -285,6 +285,9 @@ export class OneGroup {
   /** The person confirmed a pairing with `device` (its record is in the registry, `opens` was called): this computer signs for it. */
   paired(device: string): Promise<void> {
     return this.#serial(async () => {
+      // This device left, or that one was removed, while the pairing was still being written down: there is nothing to sign, and whom it left stays noted.
+      const d = this.#o.registry.get(device);
+      if (d === undefined || d.revokedAt !== undefined) return;
       const s = this.#state();
       s.cut = s.cut.filter((x) => x !== device);
       if (s.parted) {

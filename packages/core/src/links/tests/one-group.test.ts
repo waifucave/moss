@@ -272,6 +272,24 @@ for (const service of [false, true]) {
       expect([said, linked(a, b), linked(b, a)]).toEqual([[], true, true]);
     }, 40_000);
 
+    test("a computer that left before the last step of its pairing ran, and is paired again with another member, is linked with every one", async () => {
+      const { ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
+      await pair(a, b);
+      await pair(a, c);
+      await allList([a, b, c], ["Studio", "Laptop", "Server"]);
+      await b.links.oneGroup!.leave();
+      await waitFor(() => listOf(b).length === 0 && [a, c].every((d) => !listOf(d).includes("Laptop")), "Laptop out");
+      // The pairing with Studio reaches its end only now (its writes took their time).
+      await b.links.oneGroup!.paired(idOf(a));
+      expect([a, c].map((d) => b.links.registry.toldAtDoor(idOf(d)))).toEqual([true, true]);
+      const said: string[] = [];
+      for (const d of [a, b, c]) stops.push(d.links.transport.onRevokedByPeer((peer) => said.push(`${d.name} by ${[a, b, c].find((x) => idOf(x) === peer)!.name}`)));
+      await pair(c, b);
+      await allList([a, b, c], ["Studio", "Laptop", "Server"]);
+      await waitFor(() => linked(a, b) && linked(b, a) && linked(b, c), "all linked again");
+      expect(said).toEqual([]);
+    }, 40_000);
+
     test("what a member says before this computer has signed for it is taken in once it has", async () => {
       const { net, hs, ds: [a, b] } = await start("Studio", "Laptop");
       const phone = await daemon(net, "Phone", { kind: "phone", ...(hs ? { hs } : {}) });
