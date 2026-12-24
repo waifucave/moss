@@ -54,6 +54,8 @@ export const MOSS_EXEMPT_PATHS: readonly string[] = [
   "releases/",
   "docs/RELEASE-NOTES-*.md",
   "docs/research/",
+  "docs/archive/research/", // the same reports, moved
+  "docs/archive/release-notes/", // the same notes, moved
   "spikes/",
   ".github/workflows/spike-*.yml",
 ];
