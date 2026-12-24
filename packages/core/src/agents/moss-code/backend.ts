@@ -536,7 +536,7 @@ export class MossCodeBackend implements AgentBackend {
     }, scripts, edits, usage.spent);
     const files = await this.#instructionFiles(spec);
     const wire = deps.wire?.(spec.sessionId) ?? {};
-    const proc = inMemoryAgent((write) => serveAcpAgent({
+    const agent = inMemoryAgent((write) => serveAcpAgent({
       query: (args) => midTurn.watch(query({ ...args, prompt: midTurn.prompts(args.prompt) } as typeof args)),
       options: options as unknown as Record<string, unknown>,
       agentInfo: { name: MOSS_CODE_ID, title: "MOSS's coding agent", version: SDK_VERSION },
@@ -544,6 +544,7 @@ export class MossCodeBackend implements AgentBackend {
       newId: () => randomUUID(),
       ...(deps.log ? { log: deps.log } : {}),
     }), usage.heard);
+    const proc: AgentProcess = { ...agent, stop: async () => { midTurn.end(); await agent.stop(); } };
     void proc.exited.then(() => abort.abort());
     const readOnly = spec.readOnly === true;
     const session = await AcpAgentSession.open({
@@ -623,7 +624,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "coordinating">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<void> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "coordinating">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
@@ -684,7 +685,7 @@ export class MossCodeBackend implements AgentBackend {
       timeout: Math.floor(2_147_483_647 / 1000),
       hooks: [async (input, _id, { signal }) => {
         const over = AbortSignal.any([signal, abort.signal]);
-        await spec.ownTurn?.((input as { prompt?: unknown }).prompt, over);
+        if ((await spec.ownTurn?.((input as { prompt?: unknown }).prompt, over)) === "over") return { decision: "block" as const, reason: "The session has ended." };
         return (await holdWhilePaused(gate, over)) ? {} : { decision: "block" as const, reason: PAUSED };
       }],
     }];
