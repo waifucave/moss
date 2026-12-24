@@ -43,6 +43,41 @@ class KeptFilesTest {
         following.join()
     }
 
+    /** A picture the person sent has its place before its small picture is here; that comes once and stays on this phone. */
+    @Test fun aSentPictureHasItsPlaceAndItsSmallPictureComesOnce() = runTest {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles); val sent = KeptFileSamples.conversation[0].files; val id = sent[0].file!!
+        fun kept() = KeptFiles(client, com.waifucave.moss.phone.vm.Fetches()).also { it.fetched = com.waifucave.moss.phone.client.FetchedFiles(cache.root) }
+        val first = kept()
+        assertEquals(listOf(true, false), sent.map(first::pictured))
+        first.look(sent[0]); first.look(sent[0])
+        assertEquals(setOf(id), first.small.keys)
+        val another = kept()
+        another.look(sent[0])
+        assertEquals("from this phone", setOf(id), another.small.keys)
+        assertEquals(listOf(id), client.smallAsked)
+        // Deleted for every device: it goes here too, and the card says so.
+        client.keptStates[id] = KeptFile(id, KeptFile.State.deleted)
+        another.ask(listOf(id))
+        assertEquals(emptySet<String>(), another.small.keys)
+        assertNull(another.fetched!!.small(id))
+        assertEquals(false, another.pictured(sent[0]))
+    }
+
+    @Test fun aSentPictureWithoutASmallOneKeepsTheSignOfAFile() = runTest {
+        for (why in listOf(null, java.io.IOException("off"))) {
+            val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles); val picture = KeptFileSamples.conversation[0].files[0]
+            client.smallPictures.clear(); client.smallFails = why
+            val kept = KeptFiles(client, com.waifucave.moss.phone.vm.Fetches())
+            kept.look(picture)
+            assertEquals(false, kept.pictured(picture))
+        }
+    }
+
+    @Test fun aPictureStandsAsLargeAsFitsInItsOwnShape() {
+        assertEquals(280f to 210f, com.waifucave.moss.phone.ui.pictureFits(com.waifucave.moss.phone.model.ChatReplyFile.Shown(1600, 1200)))
+        assertEquals(160f to 320f, com.waifucave.moss.phone.ui.pictureFits(com.waifucave.moss.phone.model.ChatReplyFile.Shown(600, 1200)))
+    }
+
     @Test fun aFileThatCouldNotBeFetchedSaysWhy() = runTest {
         val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
         val model = ConversationModel(ConversationModel.Source.OfBot(client.bots().first { it.id == "alpha" }), client)

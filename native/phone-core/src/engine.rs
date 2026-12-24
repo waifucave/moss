@@ -548,6 +548,9 @@ pub struct ReplyFile {
     pub preview: Option<String>,
     /// Its id in the library, when the library keeps it: `library_files` says whether it can be opened now.
     pub file: Option<String>,
+    /// How large a picture the person sent is shown, when its message says it: its place has that shape before `library_small` answers.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
 }
 
 /// A file's id in the library (`KeptFileId`).
@@ -585,6 +588,21 @@ pub async fn library_files(c: &impl Caller, ids: Vec<String>) -> Result<Vec<Kept
             Some(KeptFile { id, state, on: text(f, "on", 64).filter(|t| !t.is_empty()), size: int(f, "size").and_then(|n| u64::try_from(n).ok()) })
         })
         .collect())
+}
+
+/// A picture small enough to come beside its message: base64, within the engine's own cap.
+fn small_picture(v: &Value, key: &str) -> Option<String> {
+    raw_str(v, key).filter(|p| !p.is_empty() && p.len() <= 90_000 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')).map(str::to_string)
+}
+
+/// The small picture (base64 JPEG) of a kept picture, by its id; None when there is none, or it can't be had now.
+pub async fn library_small(c: &impl Caller, id: &str) -> Result<Option<String>, CoreError> {
+    if !kept_file_id(id) {
+        return Ok(None);
+    }
+    let r = c.call_json("library.small", json!({ "id": id })).await?;
+    answer_of(&r, "library.small")?;
+    Ok(small_picture(&r, "picture"))
 }
 
 /// One file of the library's list (`library.list`).
@@ -674,14 +692,19 @@ fn attachment_name(path: &str) -> String {
 
 /// What the person's message carried (`images`, then `files`, at most 20 together), by its name; `n` is only its place here.
 fn attached(v: &Value) -> Vec<ReplyFile> {
-    let of = |k: &str, picture: bool| arr(v, k).iter().filter_map(move |f| Some((attachment_name(raw_str(f, "path").filter(|t| !t.trim().is_empty())?), picture, raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string)))).collect::<Vec<_>>();
-    of("images", true)
-        .into_iter()
-        .chain(of("files", false))
-        .take(20)
-        .zip(1..)
-        .map(|((name, picture, file), n)| ReplyFile { n, name, picture, state: "attached".into(), size: None, preview: None, file })
-        .collect()
+    let side = |f: &Value, k: &str| int(f, k).and_then(|n| u32::try_from(n).ok()).filter(|n| (1..=1_000_000).contains(n));
+    let of = |k: &str, picture: bool| {
+        arr(v, k)
+            .iter()
+            .filter_map(move |f| {
+                let name = attachment_name(raw_str(f, "path").filter(|t| !t.trim().is_empty())?);
+                let (width, height) = side(f, "width").zip(side(f, "height")).unzip();
+                let file = raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string);
+                Some(ReplyFile { n: 0, name, picture, state: "attached".into(), size: None, preview: None, file, width, height })
+            })
+            .collect::<Vec<_>>()
+    };
+    of("images", true).into_iter().chain(of("files", false)).take(20).zip(1..).map(|(f, n)| ReplyFile { n, ..f }).collect()
 }
 
 /// A reply event's `files` entries (at most 20), each held only when it parses whole.
@@ -699,15 +722,16 @@ fn reply_files(v: &Value) -> Vec<ReplyFile> {
             if !["ok", "too_large", "unchecked", "missing", "refused"].contains(&state.as_str()) {
                 return None;
             }
-            let preview = raw_str(f, "preview").filter(|p| !p.is_empty() && p.len() <= 90_000 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')).map(str::to_string);
             Some(ReplyFile {
                 n,
                 name,
                 picture: raw_str(f, "kind") == Some("picture"),
                 state,
                 size: int(f, "size").and_then(|s| u64::try_from(s).ok()),
-                preview,
+                preview: small_picture(f, "preview"),
                 file: raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string),
+                width: None,
+                height: None,
             })
         })
         .collect()

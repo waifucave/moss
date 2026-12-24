@@ -1185,6 +1185,16 @@ public actor FakeEngineClient: EngineClient {
         keptAsked.append(ids)
         return ids.map { keptStates[$0] ?? KeptFile(id: $0, state: .none) }
     }
+    /// The small pictures of sent ones, by their id, and which were asked for.
+    public var smallPictures: [String: Data] = SampleData.smallPictures
+    public private(set) var smallAsked: [String] = []
+    private var smallFails = false
+    public func setSmall(_ id: String, _ picture: Data?, fails: Bool = false) { smallPictures[id] = picture; smallFails = fails }
+    public func smallPicture(_ id: String) async throws -> Data? {
+        smallAsked.append(id)
+        if smallFails { throw Failure("off") }
+        return smallPictures[id]
+    }
     /// Bytes a test stages for `replyFile`, keyed `"session#seq#n"`.
     public var replyFileBytes: [String: Data] = [:]
     public private(set) var replyFileRequests: [(session: String, seq: Int64, n: Int)] = []
