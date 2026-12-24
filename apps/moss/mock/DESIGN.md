@@ -91,8 +91,8 @@ The row at the foot (Chat, Routines, Files) is the iPad's and the iPhone's alone
 | | Mac | iPad and iPhone |
 |---|---|---|
 | Words | 15, lines 21 apart, a bot's and the person's alike | the system's body size (17) |
-| Room round them | 16 at the sides, 11 over and under | 16 and 13 |
-| A message of one line | 43 high | 46 high |
+| Room round them | 16 at the sides, 10 over and under | 16 and 13 |
+| A message of one line | 41 high | 46 high |
 | Between two | 4 from the same one, 16 from the other | the same |
 | Widest | 571 | 70 % of the page, 568 on an 11-inch iPad |
 
