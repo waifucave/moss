@@ -1,0 +1,206 @@
+// The cards of a coding session on the person's other environments: Laptop runs the session and judges its cards; Studio shows them and hands on
+// the answer its own app signed. Both sides are the real ones: the brokers, the card methods, the door between environments and the keys' check.
+import { describe, expect, test } from "bun:test";
+import { cardAnswerSigningInput, programAnswerKeyStatement, programCardAnswerSigningInput, type Caller, type Card, type MossRole, type SessionView } from "@waifucave/moss-protocol";
+import { approvalCoreEvents } from "../../src/approvals/core-events";
+import { cardMethods } from "../../src/approvals/card-methods";
+import { CardsEverywhere } from "../../src/approvals/cards-there";
+import { MossApprovalBroker } from "../../src/approvals/broker";
+import { deviceProofVerifier, type ApprovalRequest } from "../../src/contracts/approval-broker";
+import { ContractError } from "../../src/contracts/common";
+import { FakeClock } from "../../src/contracts/fakes/clock";
+import { FakeDeviceRegistry, makeFakeDevice, makeFakePhone, type FakeDevice } from "../../src/contracts/fakes/device-registry";
+import { toBase64 } from "../../src/identity/bytes";
+import { generateEd25519 } from "../../src/identity/keys";
+import { deviceOfConn, sendCoreEvent } from "../../src/ipc/core-events";
+import type { MossConn } from "../../src/ipc/moss";
+import { peerCall } from "../../src/links/peer-call";
+import { ProgramKeyTable } from "../../src/surfaces/program-keys";
+
+const S = "agent_abcdefghijkl", BOTS = "agent_mnopqrstuvwx";
+type Got = { type: string; card?: Card; id?: string; outcome?: string; option?: string; device?: string };
+const conn = (role: MossRole, caller: Caller): MossConn & { got: Got[] } => {
+  const got: Got[] = [];
+  return { role, caller, areas: new Set(["approvals"]), notify: (_m: string, p: { event?: Got } & Got) => void got.push(p.event ?? p), got } as unknown as MossConn & { got: Got[] };
+};
+const soon = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 1)); };
+
+const ask = (over: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
+  kind: "tool", session: S, origin: "user", computers: ["Laptop"], effect: "delete", tool: "Bash",
+  fields: { title: { type: "text", text: "Delete the old build?" }, command: { type: "code", code: "rm -r build" } }, ...over,
+} as ApprovalRequest);
+
+/** The sessions of one environment, as its host has them. */
+class Host {
+  views = new Map<string, SessionView>();
+  #fns = new Set<(v: SessionView) => void>();
+  constructor(readonly name: string) {}
+  put(id: string, computer = "Laptop", more: Partial<SessionView> = {}): void { const v = { id, kind: "coding", computer, status: "prompting", ...more } as unknown as SessionView; this.views.set(id, v); for (const fn of this.#fns) fn(v); }
+  get(id: string) { return this.views.get(id); }
+  keptHere(id: string): boolean { return this.views.get(id)?.computer === this.name; }
+  watch(fn: (v: SessionView) => void) { this.#fns.add(fn); return () => void this.#fns.delete(fn); }
+}
+
+async function two(o: { listed?: boolean } = {}) {
+  const clock = new FakeClock({ start: Date.now() });
+  const { registry: devices } = await FakeDeviceRegistry.create({ clock, name: "Laptop", computer: "Laptop" });
+  const studio = await makeFakeDevice(), phone = await makeFakePhone(), code = await makeFakeDevice();
+  await devices.add({ id: studio.id, name: "Studio", kind: "desktop", runsCore: true, computer: "Studio", publicKey: studio.publicKey, answerKey: { publicKey: code.publicKey, held: "none" } }, { via: "code" } as never);
+  await devices.add({ id: phone.id, name: "Phone", kind: "phone", runsCore: false, publicKey: phone.publicKey, answerKey: phone.answerKey }, { via: "code" } as never);
+  const programs = new ProgramKeyTable(), moss = generateEd25519();
+  const mossSigns = (s: string) => toBase64(moss.sign(new TextEncoder().encode(s)));
+  const registration = { device: studio.id, program: "moss" as const, publicKey: toBase64(moss.publicKey), held: "none" as const };
+  await programs.register({ ...registration, signature: mossSigns(programAnswerKeyStatement(registration)) });
+
+  const laptop = { host: new Host("Laptop"), broker: new MossApprovalBroker({ clock, verify: deviceProofVerifier(devices, programs), deviceKind: (id) => devices.get(id)?.kind }) };
+  const here = { host: new Host("Studio"), broker: new MossApprovalBroker({ clock, localDevice: studio.id }) };
+  laptop.host.put(S); laptop.host.put(BOTS, "Laptop", { bot: "mia" } as never);
+  if (o.listed !== false) here.host.put(S);
+  here.host.put(BOTS, "Laptop", { bot: "mia" } as never);
+  const there = new CardsEverywhere({ broker: laptop.broker }), shown = new CardsEverywhere({ broker: here.broker });
+  const link = { up: true, paired: true, calls: [] as string[] };
+  const doors = cardMethods(() => there);
+  const over = async <T>(run: () => T | Promise<T>): Promise<T> => { if (!link.up) throw new ContractError("offline", "the link is down"); return run(); };
+  there.join({ host: laptop.host as never, device: "laptop", up: () => (link.up ? ["Studio"] : []), paired: () => true, tell: () => over(() => shown.heard("Laptop")), call: () => Promise.reject(new Error("Studio keeps nothing")) });
+  shown.join({
+    host: here.host as never, device: studio.id, up: () => [], paired: () => link.paired, tell: async () => ({}),
+    // The door between environments itself, with Laptop's own check of what may be called and by whom.
+    call: (_c, method, params) => over(async () => {
+      link.calls.push(method);
+      return (await peerCall({ computer: () => "Laptop", devices: devices as never, ledger: { claim: () => true }, render: () => undefined, clock, dispatch: async (m, p, caller, role) => doors[m]!(conn(role, caller), p) },
+        { method, params, as: { kind: "user", client: "app" }, role: "remote" }, studio.id)).result;
+    }),
+  });
+  const app = conn("app", { kind: "user", client: "app" }), itsPhone = conn("remote", { kind: "user", client: "ios", device: phone.id });
+  approvalCoreEvents(shown, (event, opts) => sendCoreEvent({ connections: () => [app, itsPhone][Symbol.iterator](), now: () => 1 }, event, opts), () => 1);
+  const methods = cardMethods(() => shown);
+  const call = (c: MossConn, method: string, params: unknown) => methods[method]!(c, params) as Promise<never>;
+  const signed = async (card: Card, option: string, who: FakeDevice = code, device = studio.id) => {
+    const at = clock.now();
+    return { id: card.id, hash: card.hash, option, proof: { via: "device" as const, device, at, signature: toBase64(await who.sign(new TextEncoder().encode(cardAnswerSigningInput({ id: card.id, hash: card.hash, option, at })))) } };
+  };
+  const byMoss = (card: Card, option: string) => { const at = clock.now(); return { id: card.id, hash: card.hash, option, proof: { via: "device" as const, program: "moss" as const, device: studio.id, at, signature: mossSigns(programCardAnswerSigningInput({ program: "moss", id: card.id, hash: card.hash, option, at, children: [] })) } }; };
+  const raise = async (req: ApprovalRequest) => { const decided = laptop.broker.request(req); await soon(); return { card: laptop.broker.cards().at(-1)!, decided }; };
+  const list = async (c: MossConn = app) => ((await call(c, "card.list", {})) as { cards: Card[] }).cards.map((c) => c.id);
+  const yes = (card: Card) => card.options.find((x) => x.kind === "approve")!.id, no = (card: Card) => card.options.find((x) => x.kind === "deny")!.id;
+  return { clock, devices, studio, phone, code, laptop, here, there, shown, link, app, itsPhone, call, signed, byMoss, raise, list, yes, no };
+}
+
+describe("a coding session's card on the person's other environment", () => {
+  test("is shown there in its app, word for word, and closes there when it is answered where it was raised", async () => {
+    const w = await two();
+    const { card, decided } = await w.raise(ask());
+    expect(await w.list()).toEqual([card.id]);
+    expect(w.app.got.map((e) => [e.type, e.card])).toEqual([["card_requested", card]]);
+    expect(await w.laptop.broker.answer(card.id, { ...(await w.signed(card, w.no(card))), optionId: w.no(card) }, { role: "remote", device: w.studio.id })).toBe("accepted");
+    await soon();
+    expect(await decided).toMatchObject({ allowed: false });
+    expect(await w.list()).toEqual([]);
+    expect(w.app.got.at(-1)).toMatchObject({ type: "card_resolved", id: card.id, outcome: "denied", option: w.no(card) });
+    expect(await w.call(w.app, "card.get", { id: card.id })).toMatchObject({ card: { id: card.id }, outcome: "denied" });
+  });
+
+  for (const program of ["MOSS Code", "MOSS"] as const) {
+    test(`is answered from ${program} there: the environment that runs the session takes it, and the first answer closes it on both`, async () => {
+      const w = await two();
+      const { card, decided } = await w.raise(ask());
+      const answer = program === "MOSS" ? w.byMoss(card, w.yes(card)) : await w.signed(card, w.yes(card));
+      expect(await w.call(w.app, "card.answer", answer)).toEqual({ accepted: true } as never);
+      expect(await decided).toMatchObject({ allowed: true, by: "card" });
+      await soon();
+      expect([await w.list(), w.laptop.broker.cards()]).toEqual([[], []]);
+      expect(w.app.got.at(-1)).toMatchObject({ type: "card_resolved", id: card.id, outcome: "approved", device: w.studio.id });
+      expect(await w.call(w.app, "card.answer", await w.signed(card, w.no(card)))).toMatchObject({ accepted: false, reason: "the card was already answered, or its time ran out" });
+    });
+  }
+
+  test("a card raised before the session is listed there, or before the link, is shown once both are there", async () => {
+    const w = await two({ listed: false });
+    w.link.up = false;
+    const { card } = await w.raise(ask());
+    w.link.up = true;
+    w.there.up("Studio");
+    await soon();
+    expect(await w.list()).toEqual([]);
+    w.here.host.put(S);
+    expect(await w.list()).toEqual([card.id]);
+  });
+
+  test("with its environment away it stays, an answer says so, and what happened meanwhile shows when the link is back", async () => {
+    const w = await two();
+    const { card, decided } = await w.raise(ask());
+    w.link.up = false;
+    expect(await w.call(w.app, "card.answer", await w.signed(card, w.yes(card)))).toEqual({ accepted: false, reason: "Laptop can't be reached now, and this is answered there. Try again when it is back." } as never);
+    expect(await w.list()).toEqual([card.id]);
+    w.laptop.broker.withdrawSession(S);
+    expect(await decided).toMatchObject({ allowed: false });
+    w.link.up = true;
+    w.there.up("Studio");
+    await soon();
+    expect(await w.list()).toEqual([]);
+    expect(w.app.got.at(-1)).toMatchObject({ type: "card_resolved", outcome: "withdrawn" });
+  });
+
+  test("a card answered only where it runs isn't shown there, and an answer from there is refused", async () => {
+    const w = await two();
+    const { card } = await w.raise(ask({ computersOnly: { thisOnly: true } }));
+    expect(await w.list()).toEqual([]);
+    expect(await w.call(w.app, "card.answer", await w.signed(card, w.yes(card)))).toMatchObject({ accepted: false });
+    expect(w.laptop.broker.cards().length).toBe(1);
+  });
+
+  test("a card for computers is shown and answered on the other computer, and is on no phone there", async () => {
+    const w = await two();
+    const { card, decided } = await w.raise(ask({ computersOnly: {} }));
+    expect([await w.list(), await w.list(w.itsPhone), w.itsPhone.got]).toEqual([[card.id], [], []]);
+    expect(await w.call(w.app, "card.answer", await w.signed(card, w.yes(card)))).toEqual({ accepted: true } as never);
+    expect(await decided).toMatchObject({ allowed: true });
+  });
+
+  test("a device removed meanwhile counts for nothing", async () => {
+    const w = await two();
+    const { card } = await w.raise(ask());
+    await w.devices.revoke(w.studio.id);
+    expect(await w.call(w.app, "card.answer", await w.signed(card, w.yes(card)))).toMatchObject({ accepted: false, reason: "the answer's signature didn't check out" });
+    expect(await w.call(w.app, "card.answer", w.byMoss(card, w.yes(card)))).toMatchObject({ accepted: false });
+    expect(w.laptop.broker.cards().length).toBe(1);
+    w.link.paired = false;
+    w.shown.refresh();
+    expect(await w.list()).toEqual([]);
+  });
+
+  test("only this environment's own app answers, with its own key", async () => {
+    const w = await two();
+    const { card } = await w.raise(ask());
+    const good = await w.signed(card, w.yes(card));
+    for (const [who, c] of [["a phone", w.itsPhone], ["a terminal", conn("cli", { kind: "user", client: "cli" })], ["a bot's session", conn("cli", { kind: "session", sessionId: S } as never)]] as const) {
+      expect([who, await w.call(c, "card.answer", good)]).toEqual([who, { accepted: false, reason: "the answer can't come from here" }] as never);
+    }
+    const calls = w.link.calls.length;
+    expect(await w.call(w.app, "card.answer", { ...good, proof: { via: "sealed-frame", frame: "frame_1", input: "click", at: w.clock.now() } })).toMatchObject({ accepted: false });
+    expect(await w.call(w.app, "card.answer", await w.signed(card, w.yes(card), w.phone, w.phone.id))).toMatchObject({ accepted: false });
+    expect(w.link.calls.length).toBe(calls);
+    // Signed with another key, or for another option than the one sent: the environment that runs the session refuses it.
+    expect(await w.call(w.app, "card.answer", await w.signed(card, w.yes(card), w.phone))).toMatchObject({ accepted: false, reason: "the answer's signature didn't check out" });
+    expect(await w.call(w.app, "card.answer", { ...good, option: w.no(card) })).toMatchObject({ accepted: false });
+    expect(await w.list()).toEqual([card.id]);
+  });
+
+  test("a bot's agent's card stays where its bot is, and a card of no session isn't shown elsewhere", async () => {
+    const w = await two();
+    await w.raise(ask({ session: BOTS } as never));
+    await w.raise(ask({ session: undefined } as never));
+    expect([w.laptop.broker.cards().length, await w.list(), w.app.got]).toEqual([2, [], []]);
+  });
+
+  test("this environment's own cards are shown and answered as before", async () => {
+    const w = await two();
+    const decided = w.here.broker.request(ask({ computers: ["Studio"], session: "agent_owncdefghijk" } as never));
+    await soon();
+    const card = w.here.broker.cards()[0]!;
+    expect([await w.list(), await w.list(w.itsPhone)]).toEqual([[card.id], [card.id]]);
+    const { channel } = (await w.call(w.app, "card.frame", { id: card.id })) as unknown as { channel: string };
+    expect(await w.call(w.app, "card.answer", { id: card.id, hash: card.hash, option: w.no(card), proof: { via: "sealed-frame", frame: channel, input: "click", at: 1 } })).toEqual({ accepted: true } as never);
+    expect(await decided).toMatchObject({ allowed: false });
+  });
+});
