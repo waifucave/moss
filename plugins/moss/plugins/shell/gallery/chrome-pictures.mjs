@@ -78,11 +78,15 @@ async function checkPortrait(page, theme) {
     .messages > * { visibility: hidden }
     .messages { background: repeating-linear-gradient(90deg, black 0 3px, white 3px 6px) }
   ` });
+  // The stripes stand for messages that passed under the name. At the start of a conversation none has, and its glass has no blur there (window.css): the
+  // page is measured as anywhere else in it.
+  const atStart = await page.evaluate(() => { const log = document.querySelector(".messages"), was = log.hasAttribute("data-at-start"); log.removeAttribute("data-at-start"); return was; });
   const shot = async () => Promise.all(clip.map(async (c) => (await page.screenshot({ clip: c, animations: "disabled", caret: "hide" })).toString("base64")));
   const firsts = await shot();
   await style.evaluate(el => { el.textContent += ".messages { background-position: 3px 0 }"; });
   const seconds = await shot();
   await style.evaluate(el => el.remove());
+  if (atStart) await page.evaluate(() => document.querySelector(".messages").setAttribute("data-at-start", ""));
   let worst = 0;
   for (let k = 0; k < clip.length; k++) {
     const first = firsts[k], second = seconds[k];

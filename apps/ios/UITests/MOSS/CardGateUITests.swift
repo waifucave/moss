@@ -327,6 +327,22 @@ final class CardGateUITests: XCTestCase {
         XCTAssertTrue(bar.textViews.firstMatch.exists || bar.textFields.firstMatch.exists, "answered: the field is back")
     }
 
+    /// The conversation opened to write in, with a draft, while a card waits: the card has the field's place, whole and ready to be answered, and the draft
+    /// is in the field once it was.
+    func testACardIsReadyWhenTheConversationOpensToWriteIn() throws {
+        let app = launch(["-screen", "conversation", "-open", "alpha", "-focus", "-draft", "Could you also write up what changed this week"])
+        let deny = app.buttons["Deny"].firstMatch, allow = app.buttons["Allow"].firstMatch, bar = app.descendants(matching: .any)["chrome-composer"].firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 30))
+        sleep(4)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll up to the top'")).firstMatch.exists, "it is in sight whole")
+        XCTAssertTrue(allow.isEnabled); XCTAssertTrue(deny.isHittable)
+        deny.tap()
+        XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
+        sleep(1)
+        let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+        XCTAssertTrue((field.value as? String ?? "").hasPrefix("Could you also write up"), "the draft is there: \(field.value ?? "")")
+    }
+
     /// Reading further up: the keyboard takes nobody to the end. (In a chat no card waits in: a card has the field's place.)
     func testTheKeyboardLeavesWhoeverReadsFurtherUpWhereTheyAre() throws {
         let app = launch(["-screen", "conversation", "-open", "ember"])

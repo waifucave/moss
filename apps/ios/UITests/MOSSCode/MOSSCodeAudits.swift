@@ -16,57 +16,52 @@ final class MOSSCodeAudits: XCTestCase {
         }
     }
 
-    /// The list of sessions, and again from each place further down that brings a text into plain sight which wasn't before: what lies under the top bar
-    /// or the message field is only reported by the audit, so each text of the list must stand clear of both in one of the audited places.
+    /// The list of sessions, audited where it opens and again a page further down, by the finger, until each of its texts stood in plain sight in an
+    /// audited place: what lies under the top bar or the message field is only reported by the audit.
     private func auditList(_ screen: String, size: String?) throws {
-        // Several launches and audits in one row; each still has its own waits.
-        executionTimeAllowance = 600
         let args = try XCTUnwrap(AuditRunner.screensByApp[bundle]?.first { $0.0 == screen }?.1)
-        try AuditRunner.run(bundleID: bundle, screen: screen, size: size, in: self)
-        var (all, clear) = try look(args, size)
-        // The sample's sessions, as the list has them.
-        for row in ["c1", "c2", "c3", "c4", "c5", "c6", "c7"] {
-            let there = args + ["-scrollTo", row], seen = try look(there, size), new = seen.clear.subtracting(clear)
-            all.formUnion(seen.all)
-            guard !new.isEmpty else { continue }
-            print("IW LIST \(screen) \(size ?? "default"): from \(row), \(new.count) more in plain sight: \(new.sorted().joined(separator: " | "))")
-            try AuditRunner.run(bundleID: bundle, scene: ("\(screen)-from-\(row)", there), size: size, in: self)
+        var all = Set<String>(), clear = Set<String>(), places = 0
+        try AuditRunner.run(bundleID: bundle, scene: (screen, args), size: size, in: self) { app, pale in
+            places += 1
+            let here = try self.inSight(app), new = here.clear.filter { !pale.contains(AuditRunner.firstLine($0)) }.subtracting(clear)
+            all.formUnion(here.all)
             clear.formUnion(new)
+            print("IW LIST \(screen) \(size ?? "default") place \(places): \(new.count) more in plain sight: \(new.sorted().joined(separator: " | "))")
+            guard places < 10 else { return false }
+            // The card over the list is put away as a person does.
+            if here.card { app.descendants(matching: .any)["start-card"].buttons["Close"].firstMatch.tap(); return true }
+            guard !all.subtracting(clear).isEmpty else { return false }
+            let corner = app.coordinate(withNormalizedOffset: .zero), x = app.frame.midX
+            corner.withOffset(CGVector(dx: x, dy: here.open.upperBound - 8))
+                .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: x, dy: here.open.lowerBound + 40)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            AuditRunner.settle(app, name: "list", size: size)
+            return try self.inSight(app).places != here.places
         }
-        print("IW LIST \(screen) \(size ?? "default"): \(all.count) texts, \(all.intersection(clear).count) audited in plain sight")
+        print("IW LIST \(screen) \(size ?? "default"): \(all.count) texts, \(all.intersection(clear).count) audited in plain sight, \(places) places")
         XCTAssertGreaterThan(all.count, 7)
         XCTAssertEqual(all.subtracting(clear).sorted(), [], "never in plain sight in an audited place")
     }
 
-    /// The texts and buttons the list shows from there, and those of them wholly between the top bar and the fade over the message field.
-    private func look(_ args: [String], _ size: String?) throws -> (all: Set<String>, clear: Set<String>) {
-        let app = XCUIApplication(bundleIdentifier: bundle)
-        app.launchArguments = args + ["-stillMotion"] + (size.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
-        app.launch()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60))
-        defer { app.terminate() }
-        // As the audit waits: it must have the list where it stays.
-        AuditRunner.settle(app, name: "list", size: size)
-        let first = try inSight(app)
-        Thread.sleep(forTimeInterval: 3)
-        let then = try inSight(app)
-        XCTAssertEqual(first.clear, then.clear, "the list still moved: \(args)")
-        return then
-    }
-    private func inSight(_ app: XCUIApplication) throws -> (all: Set<String>, clear: Set<String>) {
+    private struct Sight { var all = Set<String>(), clear = Set<String>(), places = Set<String>(), card = false, open: ClosedRange<CGFloat> }
+    /// The texts and buttons of the list, those of them wholly between the top bar and the message field, and where each stands; of the card over it while
+    /// there is one.
+    private func inSight(_ app: XCUIApplication) throws -> Sight {
         let root = try app.snapshot(), nodes = AuditRunner.descendants(root)
         let bar = try XCTUnwrap(nodes.first { $0.elementType == .navigationBar }, "the top bar").frame
         let field = try XCTUnwrap(nodes.first { $0.identifier == "chrome-composer" }, "the message field").frame
-        var all = Set<String>(), clear = Set<String>(), stack: [XCUIElementSnapshot] = [root]
+        let card = nodes.first { $0.identifier == "start-card" }
+        let open = card.map { max(0, $0.frame.minY)...min(root.frame.maxY, $0.frame.maxY) } ?? bar.maxY...field.minY
+        var sight = Sight(card: card != nil, open: open), stack: [XCUIElementSnapshot] = [card ?? root]
         while let node = stack.popLast() {
             if node.elementType == .navigationBar || ["chrome-composer", "phone-tabs"].contains(node.identifier) { continue }
             stack.append(contentsOf: node.children)
             // (The page behind the open list stands past the screen's edge.)
             guard [.staticText, .button].contains(node.elementType), !node.label.isEmpty, !node.frame.isEmpty, node.frame.minX < root.frame.maxX - 1 else { continue }
-            all.insert(node.label)
-            if node.frame.minY >= bar.maxY, node.frame.maxY <= field.minY - AuditRunner.composerFadeHeight { clear.insert(node.label) }
+            sight.all.insert(node.label)
+            sight.places.insert("\(node.label) \(Int(node.frame.minY))")
+            if node.frame.minY >= open.lowerBound - 0.5, node.frame.maxY <= open.upperBound + 0.5 { sight.clear.insert(node.label) }
         }
-        return (all, clear)
+        return sight
     }
 
     func testDefaultSize_sessions() throws { try auditList("sessions", size: nil) }

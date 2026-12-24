@@ -83,6 +83,8 @@ export interface ScreenRemoteOptions {
   call: AsPerson;
   /** Puts what the person copied on B on this computer's clipboard; without it B is not told that this viewer takes any. */
   copy?: (clip: Clip) => Promise<void>;
+  /** How many live screens of other computers are watched here changed (stills don't count). */
+  watched?(count: number): void;
   now?: () => number;
   newId?: () => string;
   log?(line: string): void;
@@ -105,6 +107,7 @@ interface Session {
   /** B's own id for it (what its `screen.stop` takes). */
   remote: string;
   display: number;
+  stills: boolean;
   video: LinkStream;
   control: LinkStream | undefined;
   port: LinkStream | undefined;
@@ -229,10 +232,11 @@ export class ScreenRemote {
     }
     const id = this.newId();
     const s: Session = {
-      id, owner, viewer: randomBytes(16).toString("base64url"), viewerPlugin: a.viewerPlugin, computer: a.computer, device, remote, display: answer.data.display, video, control, port: undefined, held: [], heldBytes: 0, config: undefined, backlog: 0, needKey: false, asked: false,
+      id, owner, viewer: randomBytes(16).toString("base64url"), viewerPlugin: a.viewerPlugin, computer: a.computer, device, remote, display: answer.data.display, stills: answer.data.mode !== undefined, video, control, port: undefined, held: [], heldBytes: 0, config: undefined, backlog: 0, needKey: false, asked: false,
       attachTimer: undefined, offs: [], done: false, lines: new LineReader(SCREEN_CONTROL_LINE_MAX), clip: new ClipReader(), uplink: new FrameSplitter(UPLINK_PAYLOAD_MAX), split: new FrameSplitter(),
     };
     this.sessions.set(id, s);
+    this.tellWatched();
     s.offs.push(video.onData((bytes) => this.onVideoData(s, bytes)));
     s.offs.push(video.onEnd(() => this.finish(s, "B ended the stream", false, "stopped")));
     if (control !== undefined) {
@@ -540,11 +544,16 @@ export class ScreenRemote {
     }
   }
 
+  private tellWatched(): void {
+    this.o.watched?.([...this.sessions.values()].filter((s) => !s.stills).length);
+  }
+
   /** Ends a session: B stopped when `tellB`, the app's view told (an `ended` frame with `reason`, when there is one), every stream ended. */
   private finish(s: Session, why: string, tellB: boolean, reason: "stopped" | "failed" | undefined): void {
     if (s.done) return;
     s.done = true;
     this.sessions.delete(s.id);
+    this.tellWatched();
     if (s.attachTimer !== undefined) clearTimeout(s.attachTimer);
     for (const off of s.offs.splice(0)) off();
     const port = s.port;
