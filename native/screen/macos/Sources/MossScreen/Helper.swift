@@ -96,6 +96,7 @@ final class Helper: @unchecked Sendable {
             // A Mac whose only display sleeps may list none: it is woken for the list.
             if DisplayInfo.list().isEmpty { awake.ensureAwake() }
             send(event: ["ev": "displays", "displays": DisplayInfo.list().map { $0.json }])
+            readyEncoder()
         case "encoders":
             let list = H264Encoder.list().filter { $0.codec == "avc1" }
             send(event: ["ev": "encoders", "encoders": list.map { ["id": $0.id, "name": $0.name, "codec": $0.codec, "hardware": $0.hardware] as [String: Any] },
@@ -176,6 +177,18 @@ final class Helper: @unchecked Sendable {
 
     // MARK: stream
 
+    /// Somebody who lists the displays is about to look at one: the encoder's own start (the first one in a process is slow) is behind them by then.
+    /// The capture isn't touched before a watch: macOS may ask its question at one.
+    private func readyEncoder() {
+        guard !encoderReadied, let d = DisplayInfo.list().first else { return }
+        encoderReadied = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let (w, h) = OutputSize.fit(pixelWidth: d.pixelWidth, pixelHeight: d.pixelHeight, scale: nil, maxWidth: nil)
+            _ = try? H264Encoder(width: w, height: h, bitrate: Pacer.startKbps * 1000, fps: 60, encoderID: H264Encoder.list().first(where: { $0.codec == "avc1" && $0.hardware })?.id)
+        }
+    }
+    private var encoderReadied = false
+
     private func start(_ m: [String: Any]) {
         stopStream(reason: "restarted")
         // Without Screen Recording the capture is not started at all: ScreenCaptureKit's first call would raise macOS's prompt by
@@ -207,6 +220,7 @@ final class Helper: @unchecked Sendable {
         let (w, h) = OutputSize.fit(pixelWidth: d.pixelWidth, pixelHeight: d.pixelHeight, scale: JSONWire.number(m["scale"]), maxWidth: JSONWire.number(m["maxWidth"]).map { Int($0) })
         let startKbps = min(maxKbps, Pacer.startKbps)
         var enc: H264Encoder?
+        let began = nowMs()
         if !isStills {
             let hardwareId = H264Encoder.list().first(where: { $0.codec == "avc1" && $0.hardware })?.id
             let wantedEncoder = (m["encoderId"] as? String) ?? hardwareId
@@ -220,6 +234,7 @@ final class Helper: @unchecked Sendable {
                 return
             }
         }
+        let encoderMs = nowMs() - began
         let cap = ScreenCapture()
         lock.lock()
         encoder = enc
@@ -242,6 +257,7 @@ final class Helper: @unchecked Sendable {
         captureFps = isStills ? 2 : fps
         captureDisplay = d.id
         followFailure(of: cap)
+        let asked = nowMs()
         do {
             try begin(cap)
         } catch {
@@ -253,6 +269,7 @@ final class Helper: @unchecked Sendable {
         if displaySlept { nudge() }
         send(event: ["ev": "started", "display": Int(d.id), "width": w, "height": h, "scale": d.scale, "fps": isStills ? (rawFps ?? StillsPlan.defaultFps) : Double(fps),
                      "maxKbps": maxKbps, "window": window, "encoder": enc?.encoderID ?? "jpeg", "hardware": enc?.hardware ?? false,
+                     "encoderMs": Int(encoderMs), "captureMs": Int(nowMs() - asked),
                      "codec": isStills ? "jpeg" : "h264", "outputScale": Double(w) / Double(max(1, d.pixelWidth))])
         if isStills { startStillsTimer() } else { startRefineTimer() }
         startStatsTimer()

@@ -1013,7 +1013,7 @@ export class ScreenHost {
         // The sound ends with the stream it went with.
         this.soundKbps = 0;
         this.tuneSound();
-        this.opts.log?.(`capture started: ${Number(ev.width) || 0}x${Number(ev.height) || 0}, ${typeof ev.codec === "string" ? ev.codec.slice(0, 16) : "video"}, encoder ${typeof ev.encoder === "string" ? ev.encoder.slice(0, 100) : "not named"}${ev.hardware === true ? " (hardware)" : ""}`);
+        this.opts.log?.(`capture started: ${Number(ev.width) || 0}x${Number(ev.height) || 0}, ${typeof ev.codec === "string" ? ev.codec.slice(0, 16) : "video"}, encoder ${typeof ev.encoder === "string" ? ev.encoder.slice(0, 100) : "not named"}${ev.hardware === true ? " (hardware)" : ""}${typeof ev.encoderMs === "number" && typeof ev.captureMs === "number" ? `, the encoder in ${Math.round(ev.encoderMs)} ms, the system's capture in ${Math.round(ev.captureMs)} ms` : ""}`);
         return;
       }
       case "stats":

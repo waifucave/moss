@@ -14,6 +14,7 @@ export function ScreenPanel({ props, hooks }: ScreenEntryProps & { hooks?: Parti
     if (core === undefined || streams === undefined) return undefined;
     return {
       computers: async () => (await api.computers?.list?.() ?? []) as Environment[],
+      near: (computer) => { void Promise.resolve(core.call("screen.remote.displays", { computer })).catch(() => undefined); },
       start: (computer, display, h) => startSession({ core, streams, ...(api.plugin?.id !== undefined ? { plugin: api.plugin.id } : {}) }, computer, display, h),
     };
   }, [api, core]);

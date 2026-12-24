@@ -14,6 +14,8 @@ import type { Display, Environment, ScreenEntryProps } from "./types";
 export interface ScreenSources {
   /** The person's computers, with how each is reached (`computers.list`). */
   computers(): Promise<Environment[]>;
+  /** The pointer or the focus came to this computer's name: its capture program, which rests while nobody looks, starts now and not at the press. */
+  near?(computer: string): void;
   /** Watches that display, or, with none named, the only one; with none or several the answer is what the computer said of them. */
   start(computer: string, display: Display | undefined, hooks: SessionHooks): Promise<Started | Listed>;
 }
@@ -34,6 +36,8 @@ export interface ScreenViewProps {
   hooks?: Partial<SessionHooks>;
 }
 
+/** The capture program rests half a minute after its last use. */
+const NEAR_EVERY_MS = 20_000;
 const LIST_EVERY_MS = 10_000;
 const HIDDEN_KEYS = { position: "absolute", left: 0, top: 0, width: 2, height: 20, opacity: 0, border: 0, padding: 0, resize: "none", outline: "none", pointerEvents: "none" } as const;
 const label = (d: Display): string => `${d.main ? "Main display" : "Display"} ${d.width} by ${d.height}`;
@@ -63,6 +67,13 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
   const viewRef = useRef<SessionView | undefined>(undefined);
   const gone = useRef(false);
   const opening = useRef(false);
+  /** When each computer was last told that somebody is about to look. */
+  const told = useRef(new Map<string, number>());
+  const near = (name: string): void => {
+    if (sources?.near === undefined || Date.now() - (told.current.get(name) ?? 0) < NEAR_EVERY_MS) return;
+    told.current.set(name, Date.now());
+    sources.near(name);
+  };
 
   const listComputers = useCallback(() => {
     if (sources === undefined) return;
@@ -189,7 +200,7 @@ export function ScreenView({ sources, header = null, pick, onShown, floating = f
             <ul className="cl-screen__list" aria-label="Your environments">
               {computers.map((c) => (
                 <li key={c.name}>
-                  <button type="button" className="cl-screen__row" data-computer={c.name} disabled={starting || c.state !== "online" || !c.hasDisplay} onClick={() => void watch(c.name)}>
+                  <button type="button" className="cl-screen__row" data-computer={c.name} disabled={starting || c.state !== "online" || !c.hasDisplay} onPointerEnter={() => near(c.name)} onFocus={() => near(c.name)} onClick={() => void watch(c.name)}>
                     <span>{c.name}</span>
                     <span className="cl-screen__state">{c.state !== "online" ? "Off" : !c.hasDisplay ? "No display" : starting && computer === c.name ? "Opening…" : ""}</span>
                   </button>

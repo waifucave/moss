@@ -738,8 +738,13 @@ async function pageRows(alpha: Engine, beta: Engine): Promise<void> {
 /** From the press on the computer's name to a screen that moves: when the stream was there, when the decoder had its first packet, when the first picture
  *  stood, and from when on two seconds went by with no more than a fifth of a second between two pictures and none half a second in the decoder. */
 let seenLines = 0;
-async function look(name: string, page: string): Promise<void> {
+async function look(name: string, page: string, pointerThere = 0): Promise<void> {
   await cdp.evaluate(page, "Object.assign(window.__joined, { unread: true, presses: [], given: [], drawn: [], configured: [] }); true");
+  if (pointerThere > 0) {
+    const at = (await cdp.centerOf(page, "[data-computer=Beta]"))!;
+    for (const x of [at.x - 4, at.x]) await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y: at.y }, page);
+    await sleep(pointerThere);
+  }
   await press("Beta in the picker", "[data-computer=Beta]");
   await sleep(9_000);
   const s = (await cdp.evaluate(page, "(() => { const w = window.__joined; return { presses: w.presses, given: w.given, drawn: w.drawn, configured: w.configured }; })()")) as { presses: number[]; given: [number, number, number, string][]; drawn: [number, number][]; configured: number[] };
@@ -808,6 +813,9 @@ async function main(): Promise<void> {
       // The watched Mac's capture program goes to rest half a minute after the last use: how somebody who looks now and then finds it.
       await sleep(40_000);
       await look("after_a_rest", page);
+      // (The pointer reaches a name before it is pressed: here half a second.)
+      await sleep(40_000);
+      await look("after_a_rest_the_pointer_there_first", page, 500);
       // The app begun anew: its own processes start again, what the system keeps of them is still there.
       const app = children.find((c) => c.name === "app")!;
       cdp.close();
