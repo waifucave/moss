@@ -69,6 +69,8 @@ export const S = {
   nothingFound: "No results",
   nothingIn: (kind: string) => `No results in ${kind}`,
   stillLooking: "Still looking",
+  /** Environments that can't be asked now: what was said only there isn't among the results. */
+  notSearched: (names: readonly string[]) => `${names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`} can't be reached now, so what was said there may be missing.`,
   keyClose: "Close",
   keyKind: "Change type",
   keyFilters: "Filters",

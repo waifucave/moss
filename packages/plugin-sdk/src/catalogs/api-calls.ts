@@ -149,6 +149,8 @@ export const API_CALLS = {
   "browser.watch": { capability: "browser", where: "ui" }, "browser.onCdpEvent": { capability: "browser", where: "ui" },
   /** Components only: the person's explicit give-back of a tab they took over. */
   "browser.giveBack": { capability: "browser", where: "ui" },
+  /** Components only: what the person points at in the page, one call for each press of theirs. */
+  "browser.point": { capability: "browser", where: "ui" },
   /** Components only, of the bundled `moss` tree: what reaches a terminal the runtime derives from trusted events. */
   "terminal.open": { capability: "terminal", where: "ui" }, "terminal.input": { capability: "terminal", where: "ui" },
   "terminal.onData": { capability: "terminal", where: "ui" }, "terminal.resize": { capability: "terminal", where: "ui" },

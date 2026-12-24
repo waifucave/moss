@@ -18,7 +18,7 @@ import { homedir } from "node:os";
 import { z } from "zod";
 import { SIDE_CHATS_FEATURE, REPLY_FILE_SEND_MAX, STAGE_FILE_CHUNK_BYTES,
   BotId, MOSS_ERR, ComputerName, DEVICES_METHODS, ERR, FILE_REFERENCE_INVALID, IMAGE_REFERENCE_INVALID, SESSIONS_METHODS, SessionId, utf16,
-  type BotView, type Caller, type ChangeResult, type Level, type MemoryEntry, type MethodSpec, type SessionView, type UserMessageImageRef,
+  type BotView, type Caller, type ChangeResult, type Level, type MemoryEntry, type SessionView, type UserMessageImageRef,
 } from "@waifucave/moss-protocol";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import { openQuestionsOf } from "./open-questions";
@@ -246,19 +246,6 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     if ("refusal" in t) throw new ContractError(t.code, t.refusal);
     return t.target;
   };
-
-  /** A method the person uses on a session: one of a coding session another of their computers keeps is done there (sessions/kept-there.ts). */
-  const acts = <S extends MethodSpec>(spec: S, key: "id" | "session", here: (p: z.output<S["params"]>, ctx: MethodContext) => Promise<z.input<S["result"]>>): MethodHandler => handler(spec, async (p, ctx) => {
-    const id = (p as Record<string, unknown>)[key] as string;
-    const { caller } = ctx;
-    await there.settled(id);
-    const keeper = caller.kind === "user" ? there.acts(id) : undefined;
-    if (keeper === undefined) return here(p, ctx);
-    const phone = isPhoneCaller(caller);
-    // A phone is told what it may choose by its composer; that computer holds it to the same.
-    if (phone && spec.name === M.sessionSetConfig.name) requirePairedPhone(caller, deps.phoneMay, "change a session's mode");
-    return await there.act(keeper, { method: spec.name, params: p as Record<string, unknown>, ...(phone ? { phone: true as const } : {}) }) as z.input<S["result"]>;
-  });
 
   return {
     // A paired phone's file for a bot's conversation or a coding session (`session.stageFile`): chunks held aside, then placed where a
@@ -555,7 +542,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     // the latest turn failed, it began from the user's own message (by the turn's recorded origin), nothing since, once.
     // The caller names the session and nothing else; a side thread, an agent, a coding session and a conversation another
     // computer runs are refused. Images the message names must still be held in full.
-    [M.sessionResend.name]: acts(M.sessionResend, "session", async ({ session }, ctx) => {
+    [M.sessionResend.name]: handler(M.sessionResend, async ({ session }, ctx) => {
       const caller = requireUser(ctx, "try a turn again");
       refuseWhileUpdating(deps.updateGate);
       const v = reachable(session);
@@ -587,7 +574,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
 
     // The answer to a session's `AskUserQuestion` (§5.5): the user's, from any of their clients, or a plugin's that
     // shows the question (`conversation.post`); never a session's, so no bot answers its own or another's.
-    [M.sessionAnswer.name]: acts(M.sessionAnswer, "id", async ({ id, callId, answers, notes, skipped }, ctx) => {
+    [M.sessionAnswer.name]: handler(M.sessionAnswer, async ({ id, callId, answers, notes, skipped }, ctx) => {
       const caller = ctx.caller;
       if (caller.kind !== "user" && caller.kind !== "plugin") throw new MethodError(MOSS_ERR.NOT_THE_USER, "only the user, or a plugin showing the question, answers it");
       const v = reachable(id);
@@ -627,7 +614,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
-    [M.sessionInterrupt.name]: acts(M.sessionInterrupt, "id", async ({ id }, ctx) => {
+    [M.sessionInterrupt.name]: handler(M.sessionInterrupt, async ({ id }, ctx) => {
       requireUser(ctx, "interrupt a session");
       view(id);
       // The person's Stop: the stopped turn's messages don't start it again (`DurableSessionHost.interrupt`).
@@ -655,13 +642,13 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
-    [M.sessionKeepAwake.name]: acts(M.sessionKeepAwake, "id", async ({ id, on }, ctx) => {
+    [M.sessionKeepAwake.name]: handler(M.sessionKeepAwake, async ({ id, on }, ctx) => {
       requireUser(ctx, "keep the environment awake");
       host.setOwn(id, { awake: on });
       return { ok: true as const };
     }),
 
-    [M.sessionSetPlugin.name]: acts(M.sessionSetPlugin, "id", async ({ id, plugin, on }, ctx) => {
+    [M.sessionSetPlugin.name]: handler(M.sessionSetPlugin, async ({ id, plugin, on }, ctx) => {
       requireUser(ctx, "choose a session's plugins");
       if (view(id).kind !== "coding") throw new ContractError("refused", "Choose a coding session");
       host.setOwn(id, { plugin: { id: plugin, on } });
@@ -693,7 +680,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
-    [M.sessionSetModel.name]: acts(M.sessionSetModel, "id", async ({ id, model, effort }, ctx) => {
+    [M.sessionSetModel.name]: handler(M.sessionSetModel, async ({ id, model, effort }, ctx) => {
       requireUser(ctx, "switch a session's model");
       const v = view(id);
       if (v.kind === "bot") throw new ContractError("refused", "a bot's model is its user layer (bot.setUserLayer), which its conversation and side threads follow");
@@ -704,7 +691,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
-    [M.sessionSetLevel.name]: acts(M.sessionSetLevel, "id", async ({ id, level, confirmed }, ctx) => {
+    [M.sessionSetLevel.name]: handler(M.sessionSetLevel, async ({ id, level, confirmed }, ctx) => {
       requireUser(ctx, "choose a session's level");
       const v = view(id);
       // A bot, its side threads and its background agents use their computer's level; only a coding session has its own.
@@ -720,7 +707,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const, applies };
     }),
 
-    [M.sessionSetConfig.name]: acts(M.sessionSetConfig, "id", async ({ id, option, value }, ctx) => {
+    [M.sessionSetConfig.name]: handler(M.sessionSetConfig, async ({ id, option, value }, ctx) => {
       const caller = requireUser(ctx, "change a session's option");
       if (isPhoneCaller(caller)) {
         requirePairedPhone(caller, deps.phoneMay, "change a session's mode");
@@ -741,7 +728,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
-    [M.sessionCompact.name]: acts(M.sessionCompact, "id", async ({ id }, ctx) => {
+    [M.sessionCompact.name]: handler(M.sessionCompact, async ({ id }, ctx) => {
       requireUser(ctx, "compact a session");
       const outcome = await host.compact(id, "user");
       if (outcome === "unsupported") throw new ContractError("refused", "this session's agent compacts its own conversation");
@@ -751,7 +738,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
-    [M.sessionOffers.name]: acts(M.sessionOffers, "id", async ({ id }, ctx) => {
+    [M.sessionOffers.name]: handler(M.sessionOffers, async ({ id }, ctx) => {
       requireUser(ctx, "read what a session's message box can do");
       const v = view(id);
       if (v.kind !== "coding") throw new ContractError("refused", "only a coding session has these");
@@ -759,39 +746,39 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       // None beside a side chat.
       return { ...offers, ...(sideChats === true && v.sideOf === undefined ? { sideChats } : {}), waiting: host.waitingMessages(id).slice(0, 200) };
     }),
-    ...Object.fromEntries(([[M.sessionAddFolder, true], [M.sessionRemoveFolder, false]] as const).map(([m, on]) => [m.name, acts(m, "id", async ({ id, folder }, ctx) => {
+    ...Object.fromEntries(([[M.sessionAddFolder, true], [M.sessionRemoveFolder, false]] as const).map(([m, on]) => [m.name, handler(m, async ({ id, folder }, ctx) => {
       requireUser(ctx, "change a session's folders");
       if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session takes more folders");
       if (deps.setAgentFolder === undefined) throw new ContractError("refused", "this session can't take more folders");
       await deps.setAgentFolder(id, folder, on);
       return { ok: true as const };
     })])),
-    [M.sessionUnlinkPr.name]: acts(M.sessionUnlinkPr, "id", async ({ id, url }, ctx) => {
+    [M.sessionUnlinkPr.name]: handler(M.sessionUnlinkPr, async ({ id, url }, ctx) => {
       requireUser(ctx, "take a pull request off a session");
       const had = view(id).kind === "coding" ? host.linkedPrs(id) : [];
       if (!had.includes(url)) throw new ContractError("not_found", "That pull request isn't linked to this session.");
       host.setLinkedPrs(id, had.filter((u) => u !== url));
       return { ok: true as const };
     }),
-    [M.sessionSetStyle.name]: acts(M.sessionSetStyle, "id", async ({ id, style }, ctx) => {
+    [M.sessionSetStyle.name]: handler(M.sessionSetStyle, async ({ id, style }, ctx) => {
       requireUser(ctx, "change a session's answer style");
       if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session has an answer style");
       if (deps.setAgentStyle === undefined) throw new ContractError("refused", "this session has no answer style");
       await deps.setAgentStyle(id, style);
       return { ok: true as const };
     }),
-    [M.sessionSetCompactAt.name]: acts(M.sessionSetCompactAt, "id", async ({ id, size }, ctx) => {
+    [M.sessionSetCompactAt.name]: handler(M.sessionSetCompactAt, async ({ id, size }, ctx) => {
       requireUser(ctx, "change when a session's conversation is made short");
       if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session has this");
       if (deps.setAgentCompactAt === undefined) throw new ContractError("refused", "this session's agent decides that itself");
       await deps.setAgentCompactAt(id, size);
       return { ok: true as const };
     }),
-    [M.sessionTakeBack.name]: acts(M.sessionTakeBack, "id", async ({ id, seq }, ctx) => {
+    [M.sessionTakeBack.name]: handler(M.sessionTakeBack, async ({ id, seq }, ctx) => {
       requireUser(ctx, "take a message back");
       return host.takeBack(id, seq);
     }),
-    [M.sessionSendWaiting.name]: acts(M.sessionSendWaiting, "id", async ({ id, seq }, ctx) => {
+    [M.sessionSendWaiting.name]: handler(M.sessionSendWaiting, async ({ id, seq }, ctx) => {
       requireUser(ctx, "send a waiting message");
       await host.sendWaiting(id, seq);
       return { ok: true as const };

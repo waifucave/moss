@@ -2399,7 +2399,7 @@
       }
     },
     "session.search": {
-      "doc": "Finds the person's coding sessions by words said in them: the newest message of each that holds every word, the lately used sessions first. What a step printed and an agent's thinking are not searched. Nothing is kept on the disk.",
+      "doc": "Finds the person's coding sessions, on every environment of theirs, by words said in them: the newest message of each that holds every word, the lately used sessions first. What a step printed and an agent's thinking are not searched. Nothing is kept on the disk.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -2505,6 +2505,16 @@
           },
           "cut": {
             "type": "boolean"
+          },
+          "away": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 63,
+              "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+            }
           }
         },
         "required": [
@@ -9890,7 +9900,7 @@
       }
     },
     "routine.list": {
-      "doc": "The synced list of routines (§8.5).",
+      "doc": "The routines of every environment of the person's, each asked where it runs (§6.4, one door).",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -10029,6 +10039,16 @@
                 "state"
               ],
               "additionalProperties": false
+            }
+          },
+          "away": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 63,
+              "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
             }
           }
         },
@@ -10802,6 +10822,14 @@
               "applied": {
                 "type": "boolean",
                 "const": true
+              },
+              "later": {
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 256
+                }
               }
             },
             "required": [

@@ -1,0 +1,52 @@
+// Every call a person can make says where its thing lives (src/lives.ts), so none is left out of the one door by forgetting it.
+import { describe, expect, test } from "bun:test";
+import { carried, LIVES, LIVES_NAMES, MOSS_METHODS, OTHER_WAYS } from "../src/index";
+
+const PERSON = ["app", "cli", "remote", "layer"];
+const persons = [...MOSS_METHODS.values()].filter((m) => m.direction === "to-daemon" && m.roles.some((r) => PERSON.includes(r)));
+/** The params a call takes, of every shape it has. */
+const keysOf = (schema: unknown): string[] => {
+  const s = schema as { shape?: object; options?: unknown[]; def?: { options?: unknown[]; innerType?: unknown; in?: unknown; schema?: unknown } };
+  if (s.shape !== undefined) return Object.keys(s.shape);
+  return [...(s.options ?? s.def?.options ?? []), ...[s.def?.innerType, s.def?.in, s.def?.schema].filter((x) => x !== undefined)].flatMap(keysOf);
+};
+
+describe("where a call's thing lives", () => {
+  test("every call a person can make has one line, and no line is of a call that isn't there", () => {
+    expect(persons.map((m) => m.name).filter((n) => !LIVES.has(n))).toEqual([]);
+    expect([...LIVES.keys()].filter((n) => MOSS_METHODS.get(n) === undefined)).toEqual([]);
+    expect(LIVES_NAMES.filter((n, i) => LIVES_NAMES.indexOf(n) !== i)).toEqual([]);
+  });
+
+  test("the param a line names is one the call takes", () => {
+    expect([...LIVES].filter(([n, l]) => l.key !== undefined && !keysOf(MOSS_METHODS.get(n)!.params).includes(l.key)).map(([n, l]) => `${n}: ${l.key}`)).toEqual([]);
+  });
+
+  // The ways beside the door, by how many calls each still has: a number here goes down, and a way goes with its last one.
+  test("no call takes a way beside the door that isn't counted here", () => {
+    const n: Record<string, number> = {};
+    for (const l of LIVES.values()) { const way = l.by ?? l.older; if (way !== undefined) n[way] = (n[way] ?? 0) + 1; }
+    expect(Object.keys(n).sort()).toEqual(Object.keys(OTHER_WAYS).sort());
+    expect(n).toMatchInlineSnapshot(`
+      {
+        "cards": 5,
+        "copy": 9,
+        "end": 1,
+        "files": 6,
+        "library": 9,
+        "live": 20,
+        "main": 2,
+        "message": 2,
+        "move": 7,
+        "nothing": 7,
+        "project": 6,
+        "settings": 10,
+        "start": 8,
+        "told": 64,
+        "tree": 22,
+        "work": 18,
+      }
+    `);
+    expect([...LIVES.keys()].filter((m) => carried(m) !== undefined).length).toBe(54);
+  });
+});

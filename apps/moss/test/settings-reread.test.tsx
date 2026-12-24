@@ -63,7 +63,7 @@ test("the app icon picked from a chat is the one marked in the open Settings", a
 
 test("a routine paused from a chat shows paused in the open side panel", async () => {
   let paused = false;
-  bridge({ pictures: async () => [], routines: async () => [{ id: "r_morning", name: "Morning", schedule: "0 9 * * *", state: paused ? "paused" : "active", ...(paused ? { paused: true } : {}) }] });
+  bridge({ pictures: async () => [], routines: async () => ({ rows: [{ id: "r_morning", name: "Morning", schedule: "0 9 * * *", state: paused ? "paused" : "active", ...(paused ? { paused: true } : {}) }], away: [] }) });
   const bot = { id: "juniper", name: "Juniper" } as BotRow;
   const kept = new Map([["juniper", (await import("../../../plugins/moss/plugins/shell/client/panel-tabs")).fromKinds(["routines"])]]);
   const panel = (readAgain: number) => h(SidePanel, { bot, kept, readAgain, onClose: () => {} });

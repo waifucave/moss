@@ -1126,7 +1126,7 @@ export class BotService {
    * `bot.remove` does), then the archive's copy and everything kept by its id go for good (`deleteArchived`). Returns
    * every session of it, for what is kept beside each (driver state, runtime transcripts, staged images).
    */
-  async deleteBot(id: string, before?: (sessions: string[]) => void): Promise<string[]> {
+  async deleteBot(id: string, before?: (sessions: string[]) => void | Promise<void>): Promise<string[]> {
     const store = this.#need();
     const live = store.has(id) ? this.#o.host.list({ bot: id }).map((s) => s.id) : [];
     if (store.has(id)) await this.archiveBot(id);
@@ -1138,6 +1138,12 @@ export class BotService {
     const { pinned, others } = this.order();
     this.setOrder({ pinned: pinned.filter((x) => x !== id), ...(others === undefined ? {} : { others: others.filter((x) => x !== id) }) });
     return [...new Set([...live, ...archived])];
+  }
+
+  /** The ids of a bot's sessions here, listed or archived. */
+  sessionIdsOf(id: string): string[] {
+    const store = this.#records;
+    return [...new Set([...this.#o.host.list({ bot: id }).map((s) => s.id), ...(store?.archived().some((a) => a.id === id) ? store.archivedSessionIds(id) : [])])];
   }
 
   /** The name of a bot `deleteBot` can delete (a record, listed or archived), as the person sees it; undefined if none. */
