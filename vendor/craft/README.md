@@ -424,6 +424,8 @@ in, lines of words with their boxes back, "stop" at Cancel), and the plugin's ha
 text" not yet. The Scan tab of a signature (a photo that is cleaned) and "Enhance scanned file" work: the first queue is run by its
 owner, one job a pass (`tools/fill_sign/scan.rs`), the second takes one stage of one image a frame (`ScanCleanJob::steps`: read it,
 its edges, its paper, its specks, write it), so the card moves and Cancel takes hold also within one large page.
+The layer's own font, for pages with letters beyond Western European ones, is described (`FontDescriptor`, in
+`crates/engine/src/ocr/layer.rs`): without that macOS finds no word on such a page.
 
 Vector (`vectorcraft/patches/0007-quiet.patch`):
 
