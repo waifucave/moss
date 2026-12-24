@@ -130,7 +130,8 @@ async function answer(request: Request, env: Env, ctx: ExecutionContext, c: Conf
     const usage: Usage = heard.usage ?? { input: p.usual, output: tokensOf(heard.bytes) };
     const inputCost = costOf({ ...usage, output: 0 }, c.prices), outputCost = costOf({ input: 0, output: usage.output }, c.prices);
     const spent: Spent = { measured: heard.usage !== undefined, inputTokens: usage.input, inputCost, outputCost };
-    await Promise.all([own.settle(id, spent), all.settle(id, inputCost + outputCost, begun.first, { usage, measured: spent.measured, whole: heard.whole }, Date.now())]);
+    const first = await own.settle(id, spent);
+    await all.settle(id, inputCost + outputCost, first, { usage, measured: spent.measured, whole: heard.whole }, Date.now());
   };
 
   const given = new AbortController();
@@ -152,6 +153,11 @@ async function answer(request: Request, env: Env, ctx: ExecutionContext, c: Conf
     });
   } catch {
     clearTimeout(late);
+    // Given up by us: the upstream had the request all that time and may have read it. Not reached at all: nothing.
+    if (given.signal.aborted) {
+      await settle({ bytes: 0, whole: false });
+      return refusal(502, "upstream_error", "The model took too long to answer.");
+    }
     await nothingUsed(0);
     return refusal(502, "upstream_error", "The model can't be reached right now.");
   }

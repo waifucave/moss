@@ -14,7 +14,8 @@ Everything goes into the env file the other services use (`docs/services-deploy.
 2. Its prices, if they differ from the ones in `wrangler.jsonc`: `MOSS_CLOUD_PRICE_INPUT`, `_CACHED`, `_OUTPUT`, in dollars per million tokens. Everything is counted by them: too low, and the real bill is higher than the ceiling.
 3. `MOSS_CLOUD_STATUS_KEY`: `scripts/pinned-bun scripts/services/deploy.ts --generate MOSS_CLOUD_STATUS_KEY --out <new file>` makes one.
 4. `MOSS_CLOUD_ACCOUNTS` and `MOSS_CLOUD_OWNERS`: your own account's id (the user id in the sign-in project's list of users).
-5. The dry run, then the deploy. The account service goes first, since it hands out the tokens for this one:
+5. `MOSS_SUPABASE_SERVICE_ROLE_KEY`, if it isn't there yet: the sign-in project's service-role key, from its settings page, API section. **It is a secret** that can do everything in that project; only the account service gets it, to delete a person's sign-in when they delete their account. Without it no account can be deleted, and so nothing of theirs here either.
+6. The dry run, which names every setting that is missing, then the deploy. The account service goes first, since it hands out the tokens for this one:
 
    ```sh
    scripts/pinned-bun scripts/services/deploy.ts --env-file ~/moss-services.env --only accounts,cloud
@@ -22,7 +23,7 @@ Everything goes into the env file the other services use (`docs/services-deploy.
    ```
 
    The second shows the plan and asks for the typed confirmation, as for the other services. An ordinary deploy without `--only` never includes this one.
-6. A ceiling at the upstream too, where it has one (a spending limit, or a prepaid amount): the ceiling here counts what the upstream says it used, at the prices set here.
+7. A ceiling at the upstream too, where it has one (a spending limit, or a prepaid amount). This is the one no bill passes: the ceiling here counts what the upstream says it used, at the prices set here, and reckons a request that is still running by its size.
 
 ## The first test: is the input cached?
 

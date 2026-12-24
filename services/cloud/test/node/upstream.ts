@@ -15,6 +15,8 @@ export interface Plan {
   headers?: Record<string, string>;
   /** Before each piece. */
   pauseMs?: number;
+  /** Before the answer begins. */
+  waitMs?: number;
 }
 
 export interface Sent { url: string; headers: Record<string, string>; body: Record<string, unknown> }
@@ -65,7 +67,9 @@ export function createUpstream() {
       const headers: Record<string, string> = {};
       request.headers.forEach((v, k) => { headers[k] = v; });
       sent.push({ url: request.url, headers, body: (await request.json()) as Record<string, unknown> });
-      return answer(plans.shift() ?? {});
+      const plan = plans.shift() ?? {};
+      if (plan.waitMs !== undefined) await new Promise((r) => setTimeout(r, plan.waitMs));
+      return answer(plan);
     },
   };
 }

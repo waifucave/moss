@@ -61,7 +61,7 @@ Amounts are whole billionths of a dollar; the prices are settings. A person is n
 
 **A person's day** is `DAY_PER_PERSON`. A request begins while anything is left, so the last one may go over by itself; a turn in the middle of its tools may go on for `TURN_GRACE` more. A day begins at 00:00 UTC.
 
-**Everybody's month** is `MONTH_FOR_ALL`, and strict: a request begins only where its worst case still fits. **Everybody's day** is an even part of what is left of the month, `DAY_SPREAD` times: below 2 the month lasts to its last day even when every day is used up.
+**Everybody's month** is `MONTH_FOR_ALL`: a request begins only where its worst case, as reckoned by its size, still fits. One that turns out dearer than that can take the last requests of a month a little over. **Everybody's day** is an even part of what is left of the month, `DAY_SPREAD` times: below 2 the month lasts to its last day even when every day is used up.
 
 **When many come**, each has less rather than the first ones all of it: `SHARE_SPREAD` times an even part of the day's ceiling among today's people so far or yesterday's, whichever are more, never less than `DAY_PER_PERSON_LEAST`. `reduced` says so.
 

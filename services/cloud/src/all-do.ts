@@ -1,7 +1,8 @@
 // What everybody together used: the day's and the month's amounts, how many people came, and how the last answers were counted. No account is named here.
 //
-// The month's ceiling is strict: a request begins only where its worst case still fits, so a bill can't pass it whatever comes at the same moment. The day's
-// ceiling follows from what is left of the month (`dayCeiling`), so one busy day doesn't eat it.
+// A request begins only where its worst case as reckoned here still fits under the month's ceiling, so requests at the same moment never pass it together. The
+// reckoning is by size (a token for three bytes, 1,600 for a picture), so a request can turn out dearer than what was set aside for it and the last ones of a
+// month go a little over; the limit that no bill passes is the one at the upstream (README.md, step 7). The day's ceiling follows from what is left of the month (`dayCeiling`), so one busy day doesn't eat it.
 import { DurableObject } from "cloudflare:workers";
 
 import { keepDays, type Env } from "./env";

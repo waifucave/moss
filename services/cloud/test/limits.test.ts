@@ -142,7 +142,35 @@ describe("everybody together", () => {
   });
 });
 
+describe("how many people came", () => {
+  it("counts a person with their first answer of the day: a request that was refused before it doesn't, two at the same moment count once", async () => {
+    const s = service(), t = await accountToken({ account: uniqueAccount() }), u = await accountToken({ account: uniqueAccount() });
+    await plan({ status: 500 });
+    expect((await s.ask(t)).status).toBe(502);
+    expect((await s.status()).day).toMatchObject({ people: 0, requests: 0 });
+    await s.ask(t);
+    expect((await s.status()).day).toMatchObject({ people: 1, requests: 1 });
+    await s.ask(t);
+    await plan({ pauseMs: 5 }, { pauseMs: 5 });
+    await Promise.all([s.ask(u), s.ask(u)]);
+    expect((await s.status()).day).toMatchObject({ people: 2, requests: 4 });
+  });
+});
+
 describe("an answer that ends early", () => {
+  it("that hasn't begun when it is given up counts what it was asked, as reckoned; an upstream that isn't reached counts nothing", async () => {
+    const account = uniqueAccount(), s = service({ MAX_SECONDS: "1" }), t = await accountToken({ account });
+    await plan({ waitMs: 3_000 });
+    const r = await s.ask(t, chat("x".repeat(4_000)));
+    expect([r.status, errorOf(r).message]).toEqual([502, "The model took too long to answer."]);
+    expect(await spentBy(account)).toBeGreaterThanOrEqual(1_000 * 70);
+    expect((await s.status()).lastRequests).toMatchObject({ count: 1, withoutUsage: 1 });
+    const other = uniqueAccount(), away = service({ UPSTREAM_URL: "https://nobody.invalid/v1" });
+    expect((await away.ask(await accountToken({ account: other }))).status).toBeGreaterThanOrEqual(500);
+    expect(await spentBy(other)).toBe(0);
+    expect(await heldBy(account) + await heldBy(other)).toBe(0);
+  });
+
   it("is counted by what went through, never nothing: cut, failed on the way, or without a word on its use", async () => {
     for (const broken of [{ text: ["one two three", " four"], breaks: "cut" as const }, { text: ["one two three", " four"], breaks: "error-frame" as const, body: "what the person wrote" }, { text: ["one two three", " four"], usage: null }]) {
       const account = uniqueAccount(), s = service();
