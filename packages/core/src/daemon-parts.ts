@@ -104,7 +104,7 @@ import type { Clock } from "./contracts/clock";
 import { grantsInForce, type PluginRegistry } from "./contracts/plugin-registry";
 import { mayAnswerCards, mayStartSessions } from "./contracts/device-registry";
 import { startComputerNode, type ComputerNode, type ComputerNodeOptions } from "./computers/node";
-import { computerMethods } from "./computers/rpc";
+import { computerMethods, computersEvents } from "./computers/rpc";
 import { nodeParts, type SafetyReviewer } from "./computers/node-parts";
 import type { HolderNoticeAbout } from "./computers/fenced-executor";
 import type { EngineNoticeStore } from "./engine-notices/store";
@@ -695,6 +695,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (main) closers.push(followMain(n, main, links));
       // Lane J's computers methods for the app (`computer.*`, `hold.list`), over the node's registry.
       Object.assign(input.handlers, laneMethodHandlers(computerMethods({ registry: n.registry, ...(winPeer === undefined ? {} : { peerFolders: winPeer.roots }) })));
+      if (input.coreEvent) { const send = input.coreEvent; closers.push(computersEvents(n.registry, (e) => void send(e as CoreEventInput))); }
       broker = new MossApprovalBroker({
         clock: input.clock,
         // A computer the registry doesn't know is judged at read-only, failing closed as the agents' manager does.
@@ -1388,7 +1389,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const moving = moves = new SessionMoves({
         host: side!.host, ask: (computer, call, params) => p.ask(computer, call, params), unusedFor: (computer) => { const d = deviceOfComputer(links.registry, computer); return d === undefined ? Infinity : links.transport.unusedFor(d); }, log: (line) => log(line), switchTo: (id, to) => manager.moveSession(id, to),
         self, record: manager, fork: async (sid) => (await mossSessions(input.mossHome).forkSession(sid)).sessionId,
-        agent: (id) => { const a = manager.movable(id); return a === undefined ? undefined : { movable: a.backend === MOSS_CODE_ID, name: a.name, ...(a.agentSession === undefined ? {} : { agentSession: a.agentSession }) }; },
+        agent: (id) => { const a = manager.movable(id); return a === undefined ? undefined : { movable: a.backend === MOSS_CODE_ID, name: a.name, ...(a.folders === undefined ? {} : { folders: a.folders }), ...(a.agentSession === undefined ? {} : { agentSession: a.agentSession }) }; },
       });
       // What waited for another environment's word, or to tell its agent, when the engine stopped; and whenever one is back.
       const named = (device: string) => links.registry.get(device)?.computer;

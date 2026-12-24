@@ -9,7 +9,8 @@
 // * Another computer's level changes on that computer (§8.5): the registry sends a lowering there, and refuses a raise
 //   that carries no answer signed for that computer's own card.
 // * A peer's own `computer.setLevel` (its level, with no name) rides the link (peers.ts), never this door.
-import { COMPUTERS_METHODS, ERR, levelAbove, type ChangeResult } from "@waifucave/moss-protocol";
+import { COMPUTERS_EVENTS, COMPUTERS_METHODS, ERR, levelAbove, type ChangeResult } from "@waifucave/moss-protocol";
+import type { Unsubscribe } from "../contracts/common";
 import type { ComputerRegistry } from "../contracts/computer-registry";
 import { MethodError, handler, requireUser, type MethodContext, type MethodHandler } from "../rpc/handler";
 import { mountStatusSource } from "../mount/mount-status";
@@ -18,6 +19,14 @@ export interface ComputerMethodsDeps {
   registry: Pick<ComputerRegistry, "list" | "get" | "setLevel" | "rename" | "holds" | "userWorking">;
   /** A Windows holder's unchecked peer folders (peer-roots-windows.ts); elsewhere none. */
   peerFolders?: { unchecked(): readonly { path: string; why: string; at: number }[] | null; clearUnchecked(path: string): boolean };
+}
+
+/** The environments' events for the apps and the layers: one came, went or changed (its state, level or name), or left the tree. */
+export function computersEvents(registry: Pick<ComputerRegistry, "watch">, emit: (event: { type: string; ts: number; [key: string]: unknown }) => void, now: () => number = Date.now): Unsubscribe {
+  return registry.watch((c) => {
+    if (c.type === "computer") emit({ type: COMPUTERS_EVENTS.computerChanged.type, ts: now(), computer: c.computer });
+    else if (c.type === "removed") emit({ type: COMPUTERS_EVENTS.computerRemoved.type, ts: now(), name: c.name });
+  });
 }
 
 /** The user in their own terminal (§5.1): a raise there needs no card. */

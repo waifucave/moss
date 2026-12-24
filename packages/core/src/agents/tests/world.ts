@@ -54,6 +54,8 @@ export function fakeAdmissions(sandbox: "protected" | "none", modeFloor?: (level
 }
 
 export interface WorldOptions {
+  /** The scripted agent under another id (MOSS's own, for a chat). */
+  backendId?: string;
   /** `AgentManagerOptions.readRules` and `readRulesGap`: the person's read rules, and the notice for an agent outside the sandbox. */
   readRules?: AgentManagerOptions["readRules"];
   readRulesGap?: AgentManagerOptions["readRulesGap"];
@@ -225,10 +227,10 @@ export class World {
     const sock = socketPath(this.root);
     let manager!: AgentManager;
     this.backend = new AcpAgentBackend({
-      id: "fake", pluginId: "moss/agent-fake", quirks, clock: this.clock,
+      id: o.backendId ?? "fake", pluginId: "moss/agent-fake", quirks, clock: this.clock,
       command: { program: process.execPath, prefixArgs: [FAKE_AGENT_PATH, this.agent.config], acpArgs: ["acp"] },
       wire: (id) => manager.wire(id),
-      admissions: fakeAdmissions(o.sandbox ?? "protected", o.modeFloor),
+      admissions: { [o.backendId ?? "fake"]: fakeAdmissions(o.sandbox ?? "protected", o.modeFloor).fake },
       ...(o.modeConfirmMs === undefined ? {} : { modeConfirmMs: o.modeConfirmMs }),
       ...(o.place ? { place: o.place } : {}),
       ...(o.readOnlyMode ? { readOnlyMode: o.readOnlyMode } : {}), ...(o.selections ? { selections: o.selections } : {}),

@@ -148,13 +148,20 @@ export type ListChanged = z.infer<typeof ListChanged>;
 /** The keeper's side: the act on this computer's own method. */
 export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; models?: ComposerOffersDeps["models"]; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
   const { method, params, phone, by } = KeptAct.parse(raw);
+  const self = o.self?.();
+  // A phone this environment knows is judged here as if it were linked here: as itself, by every handler's own rule for it. (One it doesn't know yet, by
+  // what was already asked of it where it is linked and by the two rules below.)
+  const known = by === undefined ? undefined : o.record?.(by.device);
+  if (known !== undefined && (known.kind !== "phone" || known.revokedAt !== undefined)) throw new ContractError("refused", `This phone isn't one of your devices any more, so ${self?.name ?? "that environment"} takes nothing from it.`);
   // Its move, on from here: asked about to its end, when another computer keeps it.
-  if (isMoveCall(method) && phone === undefined) {
+  if (isMoveCall(method)) {
     const moves = o.moves?.();
     if (moves === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
     return moveCall(moves, method, params);
   }
-  if (isBesideCall(method) && phone === undefined) {
+  // (A phone branches in one way only: a chat's message written anew.)
+  if (phone === true && method === M.sessionBranch.name && typeof params["instead"] !== "number") throw new ContractError("refused", "A new session from an answer is made at one of your computers.");
+  if (isBesideCall(method)) {
     const besides = o.besides?.();
     if (besides === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
     return besideCall(besides, method, params);
@@ -162,15 +169,10 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   // (A project is its main session.)
   const lives = carried(method), one = lives !== undefined && lives.all === undefined && (lives.of === "session" || lives.of === "project"), id = one ? params[lives.key] : undefined;
   if (lives === undefined || (one && typeof id !== "string")) throw new ContractError("invalid", NOT_CARRIED);
-  const self = o.self?.();
   if (lives.writes === true && self?.level === "read-only") throw new ContractError("refused", `${self.name} is set to read only, so nothing is changed there from another environment.`);
   if (typeof id === "string" && (o.host.get(id)?.kind !== "coding" || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
   // What a phone can't press at the environment it is paired with, it can't press through it either.
   if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", "This is done on a computer.");
-  // A phone this environment knows is judged here as if it were linked here: as itself, by every handler's own rule for it. (One it doesn't know yet, by
-  // what was already asked of it where it is linked and by the two rules below.)
-  const known = by === undefined ? undefined : o.record?.(by.device);
-  if (known !== undefined && (known.kind !== "phone" || known.revokedAt !== undefined)) throw new ContractError("refused", `This phone isn't one of your devices any more, so ${self?.name ?? "that environment"} takes nothing from it.`);
   const as: Caller = by !== undefined && known !== undefined ? { kind: "user", client: by.client, device: by.device } : { kind: "user", client: "app" };
   const modes = typeof id === "string" && phone === true && known === undefined && o.models !== undefined ? composerModes((await o.models(id)).options) : [];
   if (phone === true && known === undefined && method === M.sessionSetConfig.name && !modes.some((m) => m.option === params["option"] && m.id === params["value"])) throw new ContractError("refused", "this mode isn't offered");

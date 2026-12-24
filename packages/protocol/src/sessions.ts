@@ -1221,34 +1221,34 @@ export const SESSIONS_METHODS = {
     doc: "Stages an image for a session's next message, on the computer that holds it, with the app's caps (§6.6 \"attachments\"): the media types the bytes must sniff as, and the size. `session.send` names it by the path given back; a client off this computer (a phone, lane I) names only images staged so, never a file of its own.",
   }),
   sessionMove: defineMethod({
-    name: "session.move", owner: "K", roles: ["app", "cli"], userOnly: true,
+    name: "session.move", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.move,
     params: z.object({ id: SessionId, computer: ComputerName, ask: z.boolean().optional() }), result: Ok,
     doc: "Gets a coding session ready to move to another of the person's environments, and answers at once; `session.moveStatus` says how it goes. Its agent first says, in a turn of its own, what it still needs (`ask: false`: its record's list alone). Nothing is copied before `session.moveGo`.",
   }),
   sessionMoveStatus: defineMethod({
-    name: "session.moveStatus", owner: "K", roles: ["app", "cli"], userOnly: true,
+    name: "session.moveStatus", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
     chat: "reads",
     params: SessionParams, result: MoveState.nullable(),
     doc: "How a session's move stands: getting ready, the list the person chooses from with where everything will lie, on its way, done, or why it wasn't moved. Null when none was begun.",
   }),
   sessionMoveGo: defineMethod({
-    name: "session.moveGo", owner: "K", roles: ["app", "cli"], userOnly: true,
+    name: "session.moveGo", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.move,
     params: z.object({ id: SessionId, take: z.array(utf16(4_096, 1)).max(1_000) }), result: Ok,
     doc: "Moves the session with the chosen things of its list (`MoveThing.id`). Its folder is copied, never changed; the session works on where it is until everything is there, and stays there when anything fails.",
   }),
   sessionMoveStop: defineMethod({
-    name: "session.moveStop", owner: "K", roles: ["app", "cli"], userOnly: true,
+    name: "session.moveStop", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.move,
     params: SessionParams, result: Ok,
     doc: "Gives a move up while it gets ready or copies: nothing is left on the other environment.",
   }),
   sessionMoveCopy: defineMethod({
-    name: "session.moveCopy", owner: "K", roles: ["app", "cli"], userOnly: true,
+    name: "session.moveCopy", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.move,
     params: SessionParams, result: z.object({ id: SessionId }),
-    doc: "While a moved session waits for an environment that can't be reached (`moveStatus` says `waiting`): a session of its own here, from everything this environment holds of it. The other one may have gone on with it.",
+    doc: "While a moved session waits for an environment that can't be reached (`moveStatus` says `waiting`): a session of its own here, from everything this environment holds of it. The other one may have gone on with it. Of a chat whose environment can't be reached: what was said, where that is here, in a chat of its own with an empty folder; its files stay where they are, and its agent is told.",
   }),
   sessionSideChat: defineMethod({
     name: "session.sideChat", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
@@ -1257,7 +1257,7 @@ export const SESSIONS_METHODS = {
     doc: "Opens a side chat beside a coding session, where that session runs: a session with `sideOf`, whose agent knows the conversation so far, reads what the session may read and changes nothing (`read-only`). Nothing of it reaches the session unless the person sends it. The first question comes after, as `session.send`.",
   }),
   sessionBranch: defineMethod({
-    name: "session.branch", owner: "K", roles: ["app", "cli"], userOnly: true,
+    name: "session.branch", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({
       id: SessionId,
@@ -1270,7 +1270,7 @@ export const SESSIONS_METHODS = {
       instead: z.number().int().nonnegative().optional(),
     }),
     result: z.object({ id: SessionId }),
-    doc: "A new coding session with the conversation up to an answer, where the session runs. The session itself stays as it is. With `instead`: another version of a chat, up to a message the person writes anew.",
+    doc: "A new coding session with the conversation up to an answer, where the session runs. The session itself stays as it is. With `instead`: another version of a chat, up to a message the person writes anew; that alone a paired phone may ask for.",
   }),
   sessionPutFile: defineMethod({
     name: "session.putFile", owner: "K", roles: ["app"], userOnly: true,

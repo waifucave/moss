@@ -1315,11 +1315,11 @@ export class AgentManager {
   }
 
   /** What a move needs to know of a coding session's agent: its own session's id, its backend. Undefined for one with no record. */
-  movable(id: string): { backend: string; name: string; agentSession?: string } | undefined {
+  movable(id: string): { backend: string; name: string; agentSession?: string; folders?: readonly string[] } | undefined {
     const view = this.#o.host.get(id);
     const read = view === undefined ? undefined : readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
     if (view?.backend === undefined || read?.kind !== "ok") return undefined;
-    return { backend: view.backend, name: (this.#o.backends().find((b) => b.id === view.backend) as { name?: string } | undefined)?.name ?? view.backend, ...(read.record.agentSessionId === undefined ? {} : { agentSession: read.record.agentSessionId }) };
+    return { backend: view.backend, name: (this.#o.backends().find((b) => b.id === view.backend) as { name?: string } | undefined)?.name ?? view.backend, ...(read.record.folders === undefined ? {} : { folders: read.record.folders }), ...(read.record.agentSessionId === undefined ? {} : { agentSession: read.record.agentSessionId }) };
   }
 
   /** The switch of a move (moves.ts), once everything lies on the other side: the idle session's agent is stopped where it runs,
@@ -1396,6 +1396,28 @@ export class AgentManager {
     const { agentSessionId: _was, heard: _said, fork: _fork, first: _first, ...rest } = read.record;
     writeAgentRecord(this.#o.home, { ...rest, sessionId: as, ...(agentSessionId === undefined ? {} : { agentSessionId }), ...o });
     if (agentSessionId !== undefined) this.#began(as, agentSessionId);
+  }
+
+  /** What a chat's copy stands on when only its words are here: a folder of its own, and an agent that begins with `first`. */
+  async chatOfWords(backend: string, as: string, first: (folder: string) => string): Promise<{ root: string; drop(): Promise<void> }> {
+    const userHome = this.#o.userHome ?? homedir();
+    const folder = await makeChatFolder({ mossHome: this.#o.home, userHome }, as);
+    const drop = async () => { this.dropRecord(as); await rm(folder, { recursive: true, force: true }); };
+    try {
+      const root = homeTreePath({ userHome: await realpath(userHome), computer: this.#o.computer, dir: folder });
+      if (root === undefined) throw new ContractError("refused", "This environment has no place for a chat's folder.");
+      const pluginId = this.#o.backends().find((b) => b.id === backend)?.pluginId;
+      await this.takeRecord(as, { backend, startedAt: this.#o.clock.now(), visual: true, ...(pluginId === undefined ? {} : { pluginId }) }, root);
+      this.firstWords(as, first(folder));
+      return { root, drop };
+    } catch (err) { await drop().catch(() => {}); throw err; }
+  }
+
+  /** What the agent of a session that isn't open is told with the next message it gets. */
+  firstWords(id: string, first: string): void {
+    const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
+    if (read.kind !== "ok") throw new ContractError("refused", "The session's record can't be read.");
+    writeAgentRecord(this.#o.home, { ...read.record, first });
   }
 
   newSessionId(): string { return `agent_${randomBytes(9).toString("base64url")}`; }
