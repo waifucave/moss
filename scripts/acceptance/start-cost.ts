@@ -133,12 +133,14 @@ async function one(name: string, seconds: number, session: boolean, profile = fa
   await ended?.();
   const of = [...watched.seen.values()];
   say(name, watched, seconds, [30, 60, 120].filter((x) => x <= seconds));
-  row(`${name}_plugins_running`, timed().flatMap((l) => { const m = /^(\S+) .*\[plugin-host\] (\S+) is running$/.exec(l), at = m === null ? NaN : (Date.parse(m[1]!) - began) / 1000; return at >= 0 ? [`${m![2]!} at ${at.toFixed(1)} s`] : []; }).join(", ") || "none");
+  const running = timed().flatMap((l) => { const m = /^(\S+) .*\[plugin-host\] (\S+) is running$/.exec(l), at = m === null ? NaN : (Date.parse(m[1]!) - began) / 1000; return at >= 0 ? [`${m![2]!} at ${at.toFixed(1)} s`] : []; });
+  row(`${name}_plugins_running`, running.join(", ") || "none");
   if (name === "next_start" && ENGINE === undefined) {
     const used = of.reduce((n, s) => n + usedBy(s, 30), 0), programs = of.filter((s) => /\/plugins\/opensky\//.test(s.words)).map(() => "OpenSky's program"),
       plugins = [...new Set([...of.filter((s) => s.name.startsWith("plugins ")).map((s) => s.name.slice(8)), ...programs])], tools = of.filter(isDeveloperTool);
     check("a_next_start_stays_small", used <= LIMIT_SECONDS, `${used.toFixed(1)} s of processor in 30 s, at most ${LIMIT_SECONDS}`);
     check("a_next_start_starts_no_plugin_to_ask_it", plugins.every((p) => p === "moss"), `started: ${plugins.join(", ") || "none"}`);
+    check("a_next_start_runs_no_trigger_without_a_routine", !running.some((x) => /^moss\/trigger-/.test(x)), "no routine is here");
     check("a_next_start_runs_no_developer_tool", tools.length === 0, `${tools.length} ran`);
   }
   if (session) {
