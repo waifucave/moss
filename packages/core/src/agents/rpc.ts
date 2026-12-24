@@ -11,6 +11,7 @@ import type { AgentBackend } from "../contracts/agent-backend";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { ContractError } from "../contracts/common";
 import { MethodError, toMethodError } from "../rpc/handler";
+import { asked as handedOn } from "../links/one-door";
 import { isPhoneCaller, requirePairedPhone } from "../rpc/phone-door";
 import { canOrchestrate } from "./projects";
 import type { AgentManager, AgentRequest } from "./manager";
@@ -290,7 +291,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       if (spec === SESSIONS_METHODS.sessionMove) { if (keeper === undefined) movedBy.delete(id); else movedBy.set(id, keeper); }
       const by = spec === SESSIONS_METHODS.sessionMoveStatus ? movedBy.get(id) ?? (mine.status(id) === null ? keeper : undefined) : keeper;
       if (by === undefined || there === undefined) return moveCall(mine, spec.name, raw);
-      return there.act(by, { method: spec.name, params: raw as Record<string, unknown>, ...(isPhoneCaller(ctx.caller) ? { phone: true as const } : {}) }).catch((err: unknown) => {
+      return there.act(by, handedOn(spec.name, raw, ctx.caller as Extract<Caller, { kind: "user" }>)).catch((err: unknown) => {
         if (keeper === undefined) return null;
         // That environment is away: what is here of a chat goes on in a copy.
         if (spec === SESSIONS_METHODS.sessionMoveCopy && err instanceof ContractError && err.code === "computer_offline" && o.session?.(id)?.chat !== undefined) return moveCall(mine, spec.name, raw);
@@ -312,7 +313,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       await o.moves?.()?.settled(id);
       const there = o.there?.(), keeper = there?.acts(id);
       if (there === undefined || keeper === undefined) return { id: (await besideCall(at, spec.name, raw)).id };
-      const made = await there.act(keeper, { method: spec.name, params: raw as Record<string, unknown>, ...(phone ? { phone: true as const } : {}) }).catch((err: unknown) => {
+      const made = await there.act(keeper, handedOn(spec.name, raw, ctx.caller)).catch((err: unknown) => {
         // An older MOSS there knows neither call.
         if (err instanceof ContractError && err.code === "invalid") throw new ContractError("refused", `MOSS on ${keeper} is too old for this. Update it, then try again.`);
         throw err;

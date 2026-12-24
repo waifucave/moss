@@ -29,7 +29,7 @@ import { ContractError } from "../contracts/common";
 import type { DeliveredInput, SessionRecord } from "../contracts/session-host";
 import type { HandedMeta, SessionHanding } from "../sessions/durable-host";
 import type { Lies, Looked, MoveHalves, Packed as PackedHalf, Piece } from "./move-halves";
-import { OlderPlace } from "./places";
+import { OlderPlace } from "./older-place";
 import type { Moved } from "../sessions/named-files";
 import type { HandedRecord } from "./records";
 import { PACKING_LABEL, packedOf, packingWords, recordOf, together, type MoveItem, type NamedBy, type Packed } from "./move-list";

@@ -774,8 +774,10 @@ export const SESSIONS_METHODS = {
       reading: z.boolean(),
       /** There are more words than are held at once: the least lately used sessions were not searched. */
       cut: z.boolean(),
+      /** The person's other environments that couldn't be asked now: what was said only there is not found. */
+      away: z.array(ComputerName).max(64).optional(),
     }),
-    doc: "Finds the person's coding sessions by words said in them: the newest message of each that holds every word, the lately used sessions first. What a step printed and an agent's thinking are not searched. Nothing is kept on the disk.",
+    doc: "Finds the person's coding sessions, on every environment of theirs, by words said in them: the newest message of each that holds every word, the lately used sessions first. What a step printed and an agent's thinking are not searched. Nothing is kept on the disk.",
   }),
   sessionAttach: defineMethod({
     name: "session.attach", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
@@ -1476,8 +1478,8 @@ export const SESSIONS_METHODS = {
   }),
   routineList: defineMethod({
     name: "routine.list", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "routines.read",
-    params: z.object({ bot: BotId.optional() }), result: z.object({ routines: z.array(RoutineView) }),
-    doc: "The synced list of routines (§8.5).",
+    params: z.object({ bot: BotId.optional() }), result: z.object({ routines: z.array(RoutineView), /** The person's other environments that couldn't be asked now: their routines are not in the list. */ away: z.array(ComputerName).max(64).optional() }),
+    doc: "The routines of every environment of the person's, each asked where it runs (§6.4, one door).",
   }),
   routineRuns: defineMethod({
     name: "routine.runs", owner: "D", roles: ["app", "cli", "remote", "layer"], capability: "routines.read",
