@@ -4292,7 +4292,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     on: () => settings?.talks?.enabled === true,
     computer: () => daemonParts?.node?.registry.self().name ?? "",
     session: (id) => daemonParts?.bots?.host.get(id),
-    elsewhere: (id) => daemonParts?.bots?.host.runsElsewhere(id) ?? false,
+    elsewhere: (id) => {
+      const side = daemonParts?.bots, view = side?.host.get(id);
+      return side !== undefined && view !== undefined && (side.host.runsElsewhere(id) || (view.kind === "bot" && view.bot !== undefined && !side.bots.botsRunHere().includes(view.bot)));
+    },
     mayTalk: (id) => grantsInForce(pluginHost?.registry.get(id)).includes("user.send"),
     send: (id, input) => {
       const side = daemonParts?.bots;

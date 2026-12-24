@@ -49,13 +49,26 @@ async function rpc(path: string) {
   };
 }
 
+/** What a plugin that listens does with a talk of its own: here it says what the row tells it, and keeps what it sees of the session. */
+const HOST_JS = `
+let api, open = [], seen = [];
+export function start(given) { api = given; api.talks.watch((t) => { open = t; for (const x of t) api.sessions.follow(x.session, (e) => { if (e.type === "user_message" || e.type === "turn_started") seen.push(e); }); }); }
+export const ui = {
+  open: () => open.map((t) => t.session),
+  say: (words) => api.talks.say(open[0].id, words),
+  seen: () => seen,
+};
+`;
+
 async function start(on: boolean) {
   const home = join(realpathSync(mkdtempSync(join(tmpdir(), "moss-talk-"))), "moss-home");
   const plugins = join(home, "run", "dev-bundled", "plugins");
   const engines = { moss: `^${PLUGIN_API_VERSION}` };
   for (const [id, capabilities] of [["voice", ["user.send"]], ["quiet", ["sessions.read"]]] as const) {
     mkdirSync(join(plugins, "moss", "plugins", id), { recursive: true });
-    writeFileSync(join(plugins, "moss", "plugins", id, "moss.json"), JSON.stringify({ manifest: 1, name: id, engines, capabilities }));
+    writeFileSync(join(plugins, "moss", "plugins", id, "moss.json"), JSON.stringify({ manifest: 1, name: id, engines, capabilities: [...capabilities, "sessions.read"].filter((c, i, all) => all.indexOf(c) === i), host: { entry: "host/index.js", runtime: "bun" } }));
+    mkdirSync(join(plugins, "moss", "plugins", id, "host"));
+    writeFileSync(join(plugins, "moss", "plugins", id, "host", "index.js"), HOST_JS);
   }
   writeFileSync(join(plugins, "moss", "moss.json"), JSON.stringify({ manifest: 1, id: "moss", name: "MOSS", version: "1.0.0", engines }));
   writeFileSync(join(home, "run", "dev-bundled", BUNDLED_MANIFEST_FILE), formatBundledManifest(measureBundledTree(plugins)));
@@ -80,8 +93,9 @@ async function start(on: boolean) {
     return Object.assign(c, { talks: () => c.heard.map((m) => m["params"] as { type?: string; talks?: { session: string }[] } | undefined).filter((p) => p?.type === "talks_changed").map((p) => p!.talks!.map((t) => t.session)) });
   };
   await until(() => daemon!.mossParts.bots() !== undefined);
-  daemon.mossParts.bots()!.host.open({ id: "s_talk", kind: "coding", computer: "Studio" }, new FakeSessionDriver());
-  return window;
+  const driver = new FakeSessionDriver();
+  daemon.mossParts.bots()!.host.open({ id: "s_talk", kind: "coding", computer: "Studio" }, driver);
+  return Object.assign(window, { driver });
 }
 const until = async (what: () => boolean): Promise<void> => { for (let i = 0; i < 2_000; i++) { if (what()) return; await Bun.sleep(5); } throw new Error(`it never came: ${what}`); };
 
@@ -100,6 +114,40 @@ darwinTest("a talk opens for a plugin that may send as the person, every window 
   app.close();
   await until(() => other.talks().length === 2);
   expect(other.talks()[1]).toEqual([]);
+});
+
+darwinTest("what the plugin hears the person say is the person's own message, spoken, with what they didn't hear; the plugin sees it come into the session as its turn, or as waiting for one", async () => {
+  const window = await start(true), app = await window();
+  let token: string | undefined;
+  for (let i = 0; i < 2_000 && token === undefined; i++) {
+    token = ((await app.request("layer.token", { pluginId: "moss/voice" }))["result"] as { token?: string } | undefined)?.token;
+    if (token === undefined) await Bun.sleep(5);
+  }
+  const page = await rpc(daemon!.socketPath);
+  await page.request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "layer", token, clientName: "test-layer", features: [], pluginId: "moss/voice" });
+  /** Its host half, as one of its parts calls it. */
+  const half = async <T>(name: string, args: unknown = {}): Promise<T> => {
+    const r = await page.request("plugin.layer.call", { call: "host.call", args: [name, args] });
+    if (r["error"] !== undefined) throw new Error((r["error"] as { message: string }).message);
+    return (r["result"] as { result: T }).result;
+  };
+  await half("open");
+  const { talk } = (await app.request("talk.open", { session: "s_talk", plugin: "moss/voice", window: "1" }))["result"] as { talk: { id: string } };
+  for (let i = 0; i < 400 && (await half<string[]>("open")).length === 0; i++) await Bun.sleep(5);
+  await half("say", { text: "Run the tests." });
+  await until(() => window.driver.turns.length === 1);
+  expect(window.driver.turns[0]).toMatchObject({ origin: "user", input: { from: "user", text: "Run the tests.", spoken: {} } });
+  // The agent is at it; what is said now waits for its turn.
+  await half("say", { text: "And then?", cut: { heard: "One.", unheard: " Two." } });
+  const seen = await half<Record<string, unknown>[]>("seen");
+  expect(seen.filter((e) => e.type === "user_message").map((e) => [e.text, e.disposition, e.spoken])).toEqual([["Run the tests.", "turn", {}], ["And then?", "queued", { cut: { heard: "One.", unheard: " Two." } }]]);
+  expect(seen.map((e) => e.type)).toEqual(["user_message", "turn_started", "user_message"]);
+  window.driver.end();
+  await until(() => window.driver.turns.length === 2);
+  expect(window.driver.turns[1]!.origin).toBe("user");
+  await app.request("talk.end", { id: talk.id });
+  await expect(half("say", { text: "Still there?" })).rejects.toThrow();
+  expect(window.driver.turns).toHaveLength(2);
 });
 
 darwinTest("until it is switched on, a talk is refused", async () => {
