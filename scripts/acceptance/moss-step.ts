@@ -259,9 +259,9 @@ interface UnitState {
 }
 
 /** MOSS's window through its DevTools port: its own page (`moss-app://app/`) and the sealed card frames in it. */
-class MossWindow {
+export class MossWindow {
   private session: string | undefined;
-  constructor(private readonly x: MossUnitCtx, readonly cdp: Cdp, private readonly log: string) {}
+  constructor(private readonly x: Pick<MossUnitCtx, "until" | "fail" | "readLog" | "why" | "logs">, readonly cdp: Cdp, private readonly log: string) {}
 
   /** The window's own page, once it has drawn. */
   async main(): Promise<string> {

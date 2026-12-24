@@ -40,8 +40,10 @@ enum class PermissionLevel(val id: String, val title: String, val detail: String
 
         const val CONFIRM_TITLE = "Switch to fully automatic?"
         const val CONFIRM_BODY = "This session will run commands and change files without asking; the fences around your folders and secrets still hold."
-        /** What stands over the levels, in the desktop's words. */
-        fun sheetTitle(chat: Boolean): String = "Approval level of this ${if (chat) "chat" else "session"}"
+        /** The question over the levels, and what its "Learn more" opens in place (the iPhone's words). */
+        fun question(chat: Boolean): String = "What may this ${if (chat) "chat" else "session"} do without asking?"
+        fun more(chat: Boolean): String =
+            "The level is this ${if (chat) "chat" else "session"}'s own: your other ${if (chat) "chats and " else ""}sessions keep theirs. Cards still come for what a level asks about."
         const val APPLIES_LATER = "Applies when this turn ends."
         const val UPDATE_LINE = "Update MOSS on the environment to change this here."
         const val CHANGE_FAILED = "That didn't work."

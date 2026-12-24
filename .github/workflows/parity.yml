@@ -6,6 +6,11 @@ name: parity
 # packages/core/test/platform-ci.json, runElsewhereFolders).
 on:
   workflow_call:
+    inputs:
+      # ci.yml, in a lane's own run: `no-mac` is every job but the macOS one, `mac` that one alone (it waits for the quick Linux jobs). Empty: all.
+      legs:
+        type: string
+        default: ""
   workflow_dispatch:
   push:
     branches: ["lane/l13-rows-**"]
@@ -17,6 +22,7 @@ permissions:
 jobs:
   windows-real-adapters:
     name: parity · windows (real agent adapters)
+    if: inputs.legs != 'mac'
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -44,6 +50,7 @@ jobs:
 
   windows-admin:
     name: parity · windows (admin)
+    if: inputs.legs != 'mac'
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -74,13 +81,14 @@ jobs:
   # `windows fence guard` itself, so a ci.yml run (a push to another branch, or a dispatch, which is not a push) skips this job.
   fence-e2e:
     name: parity · windows fence e2e (rows branches)
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/l13-rows-')
+    if: inputs.legs != 'mac' && github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/l13-rows-')
     uses: ./.github/workflows/windows-fence.yml
     with:
       only: e2e
 
   windows-user:
     name: parity · windows (standard user)
+    if: inputs.legs != 'mac'
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -107,6 +115,7 @@ jobs:
 
   windows-engine-home:
     name: parity · windows (engine from the home copy)
+    if: inputs.legs != 'mac'
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -221,6 +230,7 @@ jobs:
 
   linux:
     name: parity · linux
+    if: inputs.legs != 'mac'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -275,6 +285,7 @@ jobs:
   # namespaces). The main thread's waits are read from /proc while it runs (the engine is a child of the row's process).
   linux-loop:
     name: parity · linux (loop, ${{ matrix.engine }} engine)
+    if: inputs.legs != 'mac'
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     strategy:
@@ -319,6 +330,7 @@ jobs:
   # `ps -M`, and a hello with no answer after 2 s has one second of `sample` of the engine printed (the heaviest main-thread stack names the call).
   macos-loop:
     name: parity · macos (loop)
+    if: inputs.legs != 'no-mac'
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -354,6 +366,7 @@ jobs:
   # started directly by the same core calls `autostart enable|start|status` make, answers on its socket, and is stopped.
   linux-no-systemd:
     name: parity · linux (no systemd)
+    if: inputs.legs != 'mac'
     runs-on: ubuntu-24.04
     container: debian:trixie@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6
     timeout-minutes: 20

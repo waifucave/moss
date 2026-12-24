@@ -1357,13 +1357,18 @@ public actor CoreEngineClient: EngineClient {
     }
 
     /// The cards read again from the engine's list (after events were missed): each one no longer pending is resolved on the
-    /// screens, and each new one is drawn.
+    /// screens, and each new one is drawn. One held already is read again too: its environment may have gone or come back meanwhile.
     private func cardsAgain() async {
-        let before = Set(shelf.order)
+        let held = shelf.held, before = Set(shelf.order)
         guard let now = try? await cards() else { return }
         let listed = Set(now.map(\.id))
         for id in before.subtracting(listed).sorted() { emit(.cardResolved(id: id)) }
         for card in now where !before.contains(card.id) { emit(.cardRequested(card)) }
+        guard let c = try? await link() else { return }
+        for card in now {
+            guard let old = held[card.id], let s = try? await c.fetchCard(card.id), shelf.held[card.id]?.shown === old.shown, s.card != old.card else { continue }
+            emit(.cardRequested(shelf.issue(s)))
+        }
     }
 
     public func answer(card: Card, option: CardOption, children: [String]) async throws {

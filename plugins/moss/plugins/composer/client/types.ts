@@ -230,6 +230,8 @@ export interface ComposerProps {
   /** The bot's main conversation has a turn running: a message sent now interrupts it (spec §6.4). */
   running?: boolean;
   onStop?: () => void;
+  /** Over a background agent's transcript in the tasks, whose head stops it: no stop here, and the arrow stands also while there is nothing to send. */
+  task?: true;
   /** Set while no computer running the bot can be reached: the draft stays, sending waits (spec
    *  §6.4: sending needs a live connection). */
   asleep?: { reason: string };

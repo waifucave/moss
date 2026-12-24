@@ -229,7 +229,10 @@ final class ComposerShapeUITests: XCTestCase {
         XCTAssertEqual(shield.label, "Ask before risky actions")
         shield.tap()
         XCTAssertTrue(any(app, "composer-permission-sheet").waitForExistence(timeout: 5), "the shield opens the levels")
-        XCTAssertTrue(app.staticTexts["Approval level of this session"].waitForExistence(timeout: 5), "the desktop's words stand over the levels")
+        let more = app.buttons["permission-learn-more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "the sheet has a Learn more")
+        more.tap()
+        XCTAssertTrue(any(app, "permission-more").waitForExistence(timeout: 5), "Learn more opens a short note in place")
         let edits = app.buttons["permission-accept-edits"]
         XCTAssertTrue(edits.isHittable)
         edits.tap()

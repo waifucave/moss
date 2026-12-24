@@ -47,6 +47,8 @@ export interface CardRow {
   short?: true;
   /** It asks whether an app may be used: its page is a small card, so its frame starts low. */
   small?: true;
+  /** The environment that takes its answer, while it can't be reached from here. */
+  away?: string;
   /** In the conversation of the bot it belongs to, or in the window's own strip. */
   place: "conversation" | "strip";
 }

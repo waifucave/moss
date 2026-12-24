@@ -398,8 +398,8 @@ class CoreEngineClient(
                 val fresh: List<CardView>
                 synchronized(this) {
                     gone = issued.keys.filter { it !in now }
-                    // New, or the same id with other content (a new hash): either is shown afresh.
-                    fresh = e.cards.filter { v -> issued[v.id()]?.hash() != v.hash() }
+                    // New, or the same id and not the same card (another hash, or its environment went or came back): either is shown afresh.
+                    fresh = e.cards.filter { v -> CardsAgain.changed(issued[v.id()]?.let(::shownOf), shownOf(v)) }
                     issued.clear(); issued.putAll(now)
                 }
                 for (id in gone) events.tryEmit(EngineEvent.CardResolved(id))
@@ -528,6 +528,14 @@ class CoreEngineClient(
                 val v = try { io { conn.fetchCard(id) } } catch (e: CancellationException) { throw e } catch (e: Exception) { continue }
                 synchronized(this) { issued[id] = v }
                 events.tryEmit(EngineEvent.CardRequested(shownOf(v)))
+            }
+            // One held already is read again too: its environment may have gone or come back meanwhile.
+            for (id in plan.again) {
+                val old = synchronized(this) { issued[id] } ?: continue
+                val v = try { io { conn.fetchCard(id) } } catch (e: CancellationException) { throw e } catch (e: Exception) { continue }
+                if (!CardsAgain.changed(shownOf(old), shownOf(v))) continue
+                val still = synchronized(this) { (issued[id] === old).also { if (it) issued[id] = v } }
+                if (still) events.tryEmit(EngineEvent.CardRequested(shownOf(v)))
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             Log.w(tag, "re-reading the cards after missed events failed: ${e.javaClass.simpleName}")

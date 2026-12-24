@@ -94,6 +94,22 @@ describe("a lease does not hold the event loop while its record is flushed", () 
     expect(got.ok).toBe(false);
     expect(p.held.size).toBe(0);
   });
+  test("a command that comes while the sandbox's setup has the account waits for it and then runs", async () => {
+    const p = pool({ flushMs: 1 });
+    const setup = p.leases.tryLock(p.files.lock)!;
+    const pending = leasePoolAccount({ ...p.deps, leaseTimeoutMs: 30_000 }, p.leases, p.marker, "S-1-5-21-1");
+    await sleep(60);
+    expect(p.log).toEqual(["lock"]); // nothing read or written of an account setup works on
+    setup.release();
+    const got = await pending;
+    expect(got.ok).toBe(true);
+    if (got.ok) got.release();
+  });
+  test("with every account held for the whole wait, the command is told what may hold them, and that it can be tried again", async () => {
+    const p = pool({ flushMs: 1 });
+    p.leases.tryLock(p.files.lock);
+    expect(await leasePoolAccount(p.deps, p.leases, p.marker, "S-1-5-21-1")).toEqual({ ok: false, reason: "the sandbox pool is busy; each of its 1 accounts runs a command or is being made ready. Try again in a moment" });
+  });
   test("a member whose generation was already used is not written at all", async () => {
     const p = pool({ flushMs: 50, used: GEN });
     const got = await leasePoolAccount(p.deps, p.leases, p.marker, "S-1-5-21-1");

@@ -16,7 +16,7 @@ import { botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import { ELEVATION_DECLINED, FIRST_RUN_SAY, FirstRunService, realFirstRunFacts, startElevatedForReal } from "../../src/fence/win-first-run";
 import { forgetKeptWriteGrants, windowsDeps } from "../../src/fence/win-fenced";
-import { launcherProblem, srtWinArch } from "../../src/fence/win-sandbox";
+import { installMarkerPath, launcherProblem, parseInstallMarker, srtWinArch } from "../../src/fence/win-sandbox";
 import { currentUserSid } from "../../src/platform/win-pipe";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
 
@@ -128,5 +128,30 @@ describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed
     const b = await call(tools.Bash!, { command: "echo again" });
     expect(b.isError).toBe(false);
     expect(b.text).toContain("again");
+  }, 2_400_000);
+
+  test("Repair, pressed while an account's Startup folder is missing and others are being made new after their commands, leaves it ready, with each account's folder there and denied to it", async () => {
+    const accounts = parseInstallMarker(readFileSync(installMarkerPath(process.env.ProgramData ?? "C:\\ProgramData", sid), "utf8"))!.members;
+    const own = (principal: string) => join("C:\\Users", principal, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
+    // One that ran no command yet is without its folder; two others have just run one, so their reset starts now.
+    rmSync(own(accounts[3]!.principal), { recursive: true, force: true });
+    expect(existsSync(own(accounts[3]!.principal))).toBe(false);
+    expect((await call(tools.Bash!, { command: "whoami" })).isError).toBe(false);
+    expect((await call(tools.PowerShell!, { command: "[Environment]::UserName" })).isError).toBe(false);
+    const s = service(startElevatedForReal);
+    clearLog();
+    s.start();
+    const after = await settled(s, 25);
+    showLog("Repair beside a reset");
+    expect(after).toMatchObject({ kind: "ready", working: false });
+    expect(after.last === undefined || after.last.result === "done").toBe(true);
+    for (const m of accounts) {
+      const list = Bun.spawnSync(["icacls", own(m.principal)], { stdout: "pipe", stderr: "pipe" });
+      const lines = new TextDecoder().decode(list.stdout);
+      expect([m.principal, list.exitCode, lines.split(/\r?\n/).some((l) => l.includes(`${m.principal}:`) && l.includes("(OI)(CI)(N)"))]).toEqual([m.principal, 0, true]);
+    }
+    const b = await call(tools.Bash!, { command: "echo once more" });
+    expect(b.isError).toBe(false);
+    expect(b.text).toContain("once more");
   }, 2_400_000);
 });

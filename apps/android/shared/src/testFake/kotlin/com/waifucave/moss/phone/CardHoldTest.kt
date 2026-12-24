@@ -54,6 +54,13 @@ class CardHoldTest {
         assertEquals(stood, top(), 1f)
     }
 
+    @Test fun theAnswersOfACardWhoseEnvironmentIsThereCanBePressed() {
+        open(FakeEngineClient.Scenario.heldCard)
+        compose.mainClock.advanceTimeBy(5_000)
+        compose.onNodeWithContentDescription("Allow").assertIsEnabled()
+        compose.onNodeWithContentDescription("Deny").assertIsEnabled()
+    }
+
     @Test fun aCardSaysThatItsEnvironmentIsAway() {
         val c = open(FakeEngineClient.Scenario.cardAway)
         compose.onNodeWithTag("card-away", useUnmergedTree = true).assertExists()
