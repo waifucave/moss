@@ -206,7 +206,7 @@ struct ComposerView: View {
 
     private var composerBody: some View {
         // The 3× pill is 138 px high with 72 px margins. Open, its 300 px
-        // height comes from 18 + 22 + 12 + 44 + 4 pt, growing with the field.
+        // height comes from 18 + 22 + 14 + 44 + 2 pt, growing with the field.
         let resting: CGFloat = 46
         return fieldBody
         .padding(.vertical, (textSize.isAccessibilitySize || spoken) && !tall ? 6 : 0)
@@ -226,7 +226,7 @@ struct ComposerView: View {
         .background {
             if twoRow {
                 AboveKeyboard(isPresented: sliderOpen && offers.efforts.count > 1) {
-                    EffortOverlay(modelName: modelName ?? "Model", levels: offers.efforts, effort: offers.effort, note: model.changeNote,
+                    EffortOverlay(modelName: modelName ?? "Model", levels: offers.efforts, effort: offers.effort, note: model.changeNote, colour: ShardLibrary.shared.accent(for: design),
                                   composer: cardFrame, label: labelFrame,
                                   onCommit: { level in
                                       guard level != offers.effort else { return }
@@ -287,7 +287,7 @@ struct ComposerView: View {
     }
 
     private var fieldBody: some View {
-        VStack(alignment: .leading, spacing: tall ? 12 : 0) {
+        VStack(alignment: .leading, spacing: tall ? 14 : 0) {
             HStack(spacing: 8) {
                 if !tall, hasRows { attachmentMenu(slot: twoRow ? 44 : ComposerMetrics.iconSlot) }
                 composerField
@@ -314,7 +314,7 @@ struct ComposerView: View {
                 }
                 .padding(.leading, hasRows ? 2 : 10)
                 .padding(.trailing, 2)
-                .padding(.bottom, 4)
+                .padding(.bottom, 2)
             }
         }
     }

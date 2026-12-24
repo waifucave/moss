@@ -57,6 +57,18 @@ final class CodeLookTests: XCTestCase {
         XCTAssertEqual(more.width, 17.7, accuracy: 0.8)
     }
 
+    /// Seven levels on the bar as it stands on the reference's width: the stops 44.7 apart, the ends 24 from the bar's.
+    func testTheEffortsStopsStandEvenlyAndAFingerFindsTheNearest() {
+        let places = (0..<7).map { EffortSlider.place($0, of: 7, in: 316) }
+        XCTAssertEqual(places[0], 24)
+        XCTAssertEqual(places[6], 292)
+        XCTAssertEqual(places[1] - places[0], 44.7, accuracy: 0.1)
+        for (i, x) in places.enumerated() {
+            XCTAssertEqual(EffortSlider.value(at: x + 10, of: 7, in: 316).rounded(), Double(i))
+            XCTAssertEqual(EffortSlider.value(at: x - 10, of: 7, in: 316).rounded(), Double(i))
+        }
+    }
+
     func testSendsArrowReadsOnThePersonsColour() {
         XCTAssertEqual(CodeSendGlyph.arrow(on: UIColor(red: 0.93, green: 0.43, blue: 0.18, alpha: 1)), .white)
         XCTAssertEqual(CodeSendGlyph.arrow(on: UIColor(red: 0.96, green: 0.83, blue: 0.37, alpha: 1)), .black)

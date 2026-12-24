@@ -121,7 +121,7 @@ struct SessionsSidebar: View {
                                     selected = nil
                                     query = ""
                                 }
-                                Button("Add an environment", menu: .linkAdd, action: onAddEnvironment)
+                                Button("Add environment", menu: .linkAdd, action: onAddEnvironment)
                                 Button("Settings", menu: .gear, action: onSettings)
                                     .accessibilityIdentifier("rail-settings")
                             }

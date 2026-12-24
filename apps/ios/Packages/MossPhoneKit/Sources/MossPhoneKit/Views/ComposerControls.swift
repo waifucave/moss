@@ -187,40 +187,79 @@ struct PermissionButton: View {
 
 // MARK: The effort slider
 
-/// A stepped system slider supplies the ticks, thumb, tracking and VoiceOver
-/// adjustments. A drag previews each stop and sends only the final choice.
+/// One stop per level on a thick bar in the person's colour, a round knob at its end. The knob follows the finger and comes to rest on a
+/// stop; a press beside it goes there. A drag previews each stop and sends only the final choice. VoiceOver has the system's own slider.
 struct EffortSlider: View {
     let levels: [String]
     let selected: String?
+    let colour: Color
     let onChange: (String) -> Void
     let onCommit: (String) -> Void
-    @State private var tracking = false
-    @State private var pending: String?
+    static let bar: CGFloat = 48, knob: CGFloat = 40, stop: CGFloat = 12
+    @State private var finger: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func level(at value: Double, in levels: [String]) -> String? {
         guard !levels.isEmpty else { return nil }
         let bounded = min(max(value.rounded(), 0), Double(levels.count - 1))
         return levels[Int(bounded)]
     }
+    /// Where a stop stands on a bar this wide: the first and the last half the bar's height from its ends.
+    static func place(_ index: Int, of count: Int, in width: CGFloat) -> CGFloat {
+        bar / 2 + (width - bar) * CGFloat(index) / CGFloat(max(count - 1, 1))
+    }
+    /// The stop, and the way to the next one, a finger is at.
+    static func value(at x: CGFloat, of count: Int, in width: CGFloat) -> Double {
+        Double((x - bar / 2) / max(width - bar, 1)) * Double(count - 1)
+    }
 
     var body: some View {
         let index = levels.firstIndex(of: selected ?? "") ?? 0
-        Slider(value: Binding(get: { Double(index) }, set: { value in
-            guard let next = Self.level(at: value, in: levels) else { return }
-            pending = next
-            onChange(next)
-            if !tracking { onCommit(next) }
-        }), in: 0...Double(max(1, levels.count - 1)), step: 1, onEditingChanged: { active in
-            tracking = active
-            if !active, let pending, levels.contains(pending) { onCommit(pending) }
-            pending = nil
-        })
-        .accessibilityLabel("Effort")
-        .controlSize(.extraLarge)
-        .frame(minHeight: 48)
-        .tint(ShardLibrary.shared.accent(for: nil))
-        .accessibilityValue(selected.map(EffortWord.label) ?? "")
-        .accessibilityIdentifier("composer-effort-slider")
+        GeometryReader { geo in
+            let width = geo.size.width
+            let at = min(max(finger ?? Self.place(index, of: levels.count, in: width), Self.bar / 2), max(width - Self.bar / 2, Self.bar / 2))
+            ZStack(alignment: .leading) {
+                stops(in: width, colour: Color.primary.opacity(0.27))
+                Capsule().fill(colour).frame(width: at + Self.bar / 2, height: Self.bar)
+                stops(in: width, colour: Color.white.opacity(0.35)).mask(alignment: .leading) { Rectangle().frame(width: at) }
+                Circle().fill(.white).frame(width: Self.knob, height: Self.knob)
+                    .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+                    .position(x: at, y: Self.bar / 2)
+            }
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                finger = drag.location.x
+                guard let next = Self.level(at: Self.value(at: drag.location.x, of: levels.count, in: width), in: levels), next != selected else { return }
+                onChange(next)
+            }.onEnded { drag in
+                let next = Self.level(at: Self.value(at: drag.location.x, of: levels.count, in: width), in: levels)
+                withAnimation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.2)) { finger = nil }
+                guard let next else { return }
+                onChange(next)
+                onCommit(next)
+            })
+        }
+        .frame(height: Self.bar)
+        .environment(\.layoutDirection, .leftToRight)
+        .sensoryFeedback(.selection, trigger: index)
+        .accessibilityRepresentation {
+            Slider(value: Binding(get: { Double(index) }, set: { value in
+                guard let next = Self.level(at: value, in: levels), next != selected else { return }
+                onChange(next)
+                onCommit(next)
+            }), in: 0...Double(max(1, levels.count - 1)), step: 1)
+                .accessibilityLabel("Effort")
+                .accessibilityValue(selected.map(EffortWord.label) ?? "")
+                .accessibilityIdentifier("composer-effort-slider")
+        }
+    }
+
+    private func stops(in width: CGFloat, colour: Color) -> some View {
+        ZStack {
+            ForEach(levels.indices, id: \.self) { i in
+                Circle().fill(colour).frame(width: Self.stop, height: Self.stop).position(x: Self.place(i, of: levels.count, in: width), y: Self.bar / 2)
+            }
+        }
     }
 }
 
@@ -234,6 +273,8 @@ struct EffortOverlay: View {
     let effort: String?
     /// What a change during a turn says (when it takes effect).
     let note: String?
+    /// The person's colour (this window has none of the app's surroundings).
+    let colour: Color
     /// The composer's card and its label, in window points.
     let composer: CGRect
     let label: CGRect
@@ -260,7 +301,7 @@ struct EffortOverlay: View {
                     .scaleEffect(appeared || reduceMotion ? 1 : 0.75)
                     .position(appeared || reduceMotion || label.isEmpty ? CGPoint(x: card.midX, y: titleY) : CGPoint(x: label.midX, y: label.midY))
                 VStack(spacing: 8) {
-                    EffortSlider(levels: levels, selected: shown ?? effort, onChange: { shown = $0 }, onCommit: commit)
+                    EffortSlider(levels: levels, selected: shown ?? effort, colour: colour, onChange: { shown = $0 }, onCommit: commit)
                         .padding(12)
                         .glassEffect(.regular, in: .capsule)
                     if let line = noteLine {
@@ -296,7 +337,7 @@ struct EffortOverlay: View {
                  + Text((shown ?? effort).map { " " + EffortWord.label($0) } ?? "").foregroundStyle(Theme.subtle))
                     .font(.title2.weight(.medium))
                     .fadesWhenLong(alwaysFade: true)
-                MossGlyph(.chevronRight, size: 15).foregroundStyle(Theme.subtle)
+                MossGlyph(.chevronRight, size: 22, weight: 1.4).foregroundStyle(Theme.subtle)
             }
             .padding(.horizontal, 12).frame(minHeight: 44).contentShape(.rect)
         }
@@ -365,11 +406,11 @@ struct ModelEffortSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 Text(ComposerControls.modelSheetTitle)
-                MossGlyph(.chevronRight, size: 15).accessibilityHidden(true)
+                MossGlyph(.chevronRight, size: 22, weight: 1.5).accessibilityHidden(true)
             }
-                .font(.headline)
+                .font(.body.weight(.medium))
                 .padding(.top, 30).padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
             List {
@@ -386,12 +427,14 @@ struct ModelEffortSheet: View {
                             }
                         } label: {
                             HStack {
-                                Text("Model").foregroundStyle(Color.primary)
+                                Text("Model")
                                 Spacer()
-                                Text(group?.title ?? "").fadesWhenLong().foregroundStyle(.secondary)
-                                MossGlyph(.chevronsVertical, size: 14).foregroundStyle(.secondary)
+                                Text(group?.title ?? "").fadesWhenLong()
+                                MossGlyph(.chevronsVertical, size: 14, weight: 1.8)
                             }
+                            .foregroundStyle(Color.primary)
                         }
+                        .modifier(SheetRow())
                         .accessibilityLabel("Model")
                         .accessibilityValue(group?.title ?? "")
                         .accessibilityIdentifier("composer-sheet-model")
@@ -402,6 +445,7 @@ struct ModelEffortSheet: View {
                         })) {
                             ForEach(offers.efforts, id: \.self) { Text(EffortWord.label($0)).tag($0) }
                         }
+                        .modifier(SheetRow())
                         .accessibilityIdentifier("composer-sheet-effort")
                     }
                 }
@@ -413,6 +457,7 @@ struct ModelEffortSheet: View {
                         })) {
                             ForEach(g.speeds) { Text($0.label).tag($0.choice.id) }
                         }
+                        .modifier(SheetRow())
                         .accessibilityIdentifier("composer-sheet-speed")
                     }
                     .listRowBackground(Color.primary.opacity(0.06))
@@ -422,9 +467,8 @@ struct ModelEffortSheet: View {
                         .listRowBackground(Color.clear)
                 }
             }
-            // The grouped rows span 150 px at 3×. Let larger type grow them.
             .listStyle(.insetGrouped)
-            .environment(\.defaultMinListRowHeight, 50)
+            .contentMargins(.top, 18, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .pickerStyle(.menu)
             .tint(Theme.accent)
@@ -438,6 +482,13 @@ struct ModelEffortSheet: View {
     private var noteLine: String? {
         let lines = [EffortWord.costsMore(offers.effort) ? EffortWord.costsMoreLine : nil, model.changeNote].compactMap { $0 }
         return lines.isEmpty ? nil : lines.joined(separator: " ")
+    }
+}
+
+/// A row 50 points high, and higher for a larger text.
+private struct SheetRow: ViewModifier {
+    func body(content: Content) -> some View {
+        content.frame(minHeight: 50).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
     }
 }
 
