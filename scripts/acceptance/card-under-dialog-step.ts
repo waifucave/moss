@@ -49,12 +49,20 @@ export async function cardUnderDialogStep(ctx: UnderDialogCtx): Promise<string> 
       line: document.querySelector(${JSON.stringify(LINE)})?.textContent ?? null,
       over: [...document.querySelectorAll(".cl-window__dialog, .cl-over-ground")].map((e) => e.className + (e.hidden ? " aside" : " open")),
       current: [...document.querySelectorAll(".cl-sidebar [aria-current]")].map((e) => e.textContent.trim().slice(0, 40)),
-      question: document.querySelector(".cl-conv-question")?.dataset.state ?? null })`);
+      question: document.querySelector(".cl-conv-question")?.dataset.state ?? null,
+      typed: [...document.querySelectorAll(".cl-window__dialog input, .cl-over-ground input, .cl-over-ground textarea")].map((e) => e.value), at: document.activeElement?.id || document.activeElement?.className })`);
     const waiting = (await rpc.request<{ sessions: { id: string; needsYou?: unknown }[] }>("session.list", {}).catch(() => ({ sessions: [] }))).sessions.filter((s) => s.needsYou !== undefined).map((s) => `${s.id} ${JSON.stringify(s.needsYou)}`);
     return `the window: ${w?.value ?? "no shell"}; waiting: ${waiting.join(", ") || "none"}; ${ctx.appLog().split("\n").filter((l) => /card: |sealed: |router: /.test(l)).slice(-5).join(" | ")}`;
   };
   const press = async (what: string, selector: string, text?: string): Promise<string> => {
-    const at = await until(what, 30_000, () => find(selector, text), seen);
+    // A person presses what stands still: a window that is still filling grows, and what was measured a moment before is somewhere else then.
+    let last: At | undefined;
+    const at = await until(`${what}, standing still`, 30_000, async () => {
+      const now = await find(selector, text), was = last;
+      last = now;
+      if (now === undefined || was?.doc !== now.doc || Math.abs(was.x - now.x) >= 1 || Math.abs(was.y - now.y) >= 1) { await sleep(300); return undefined; }
+      return now;
+    }, seen);
     await cdp.click(at.doc, at.x, at.y);
     return at.doc;
   };
@@ -80,8 +88,15 @@ export async function cardUnderDialogStep(ctx: UnderDialogCtx): Promise<string> 
 
   try {
     const home = ctx.home ?? fail("this run gives no home");
-    const others = (await rpc.request<{ sessions: { id: string; kind?: string; needsYou?: { cards: number; questions: number } }[] }>("session.list", {})).sessions.filter((s) => (s.kind === "coding" || s.kind === "agent") && (s.needsYou?.cards ?? 0) + (s.needsYou?.questions ?? 0) > 0);
-    if (others.length > 0) fail(`a row before left ${others.map((s) => s.id).join(", ")} waiting for the person: the line would lead there`);
+    // The line leads to what has waited longest: a session a row before this one left waiting is ended first, and named in the report.
+    const waiting = async () => (await rpc.request<{ sessions: { id: string; kind?: string; needsYou?: { cards: number; questions: number } }[] }>("session.list", {})).sessions
+      .filter((s) => (s.kind === "coding" || s.kind === "agent") && (s.needsYou?.cards ?? 0) + (s.needsYou?.questions ?? 0) > 0).map((s) => s.id);
+    const left = await waiting();
+    for (const id of left) await rpc.request("session.stop", { id });
+    if (left.length > 0) {
+      await until("no session of an earlier row waiting", 30_000, async () => ((await waiting()).length === 0 ? true : undefined), seen);
+      done.push(`(ended first, left waiting by an earlier row: ${left.join(", ")})`);
+    }
     for (let i = 0; i < 2; i++) sessions.push(await ctx.startSession());
     const [here, asks] = sessions as [string, string];
     for (const id of sessions) await rests(id);
