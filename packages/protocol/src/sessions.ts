@@ -1535,12 +1535,12 @@ export const SESSIONS_METHODS = {
     doc: "A file MOSS's own window shows, for its main process: attached to a message, dragged out of the window, opened or shown in its folder. The same files and the same read rules as `bot.home` and `session.replyFileOpen`.",
   }),
   memoryList: defineMethod({
-    name: "memory.list", owner: "D", roles: ["app", "cli", "layer"], capability: "memory.read",
+    name: "memory.list", owner: "D", roles: ["app", "cli", "remote", "layer"], capability: "memory.read",
     params: z.object({ bot: BotId }), result: z.object({ entries: z.array(MemoryEntry) }),
     doc: "A bot's memory files: `MEMORY.md` and the files it links to (§6.5).",
   }),
   memoryRead: defineMethod({
-    name: "memory.read", owner: "D", roles: ["app", "cli", "layer"], capability: "memory.read",
+    name: "memory.read", owner: "D", roles: ["app", "cli", "remote", "layer"], capability: "memory.read",
     params: z.object({ bot: BotId, path: utf16(1024, 1) }), result: z.object({ text: z.string() }),
     doc: "One memory file.",
   }),

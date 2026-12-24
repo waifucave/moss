@@ -26,11 +26,11 @@ const aBot: Caller = { kind: "session", sessionId: "b_alpha", sessionKind: "bot"
 const aPlugin: Caller = { kind: "plugin", pluginId: "weather" };
 const theCli: Caller = { kind: "user", client: "cli" };
 
-async function setup(readRules?: () => string[]) {
+async function setup(readRules?: () => string[], phoneMay?: () => boolean) {
   const home = tempDir();
   const clock = new FakeClock();
   const b = await boot({ home, clock, plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
-  const methods = sessionsMethods({ home, ...(readRules ? { homeReads: { fence: new MossFence({ home, mossHome: home }), userHome: home, personReads: () => personReadRules({ user: readRules(), userHome: home, sdkHome: join(home, "sdk") }) } } : {}), computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000" });
+  const methods = sessionsMethods({ home, ...(phoneMay ? { phoneMay } : {}), ...(readRules ? { homeReads: { fence: new MossFence({ home, mossHome: home }), userHome: home, personReads: () => personReadRules({ user: readRules(), userHome: home, sdkHome: join(home, "sdk") }) } } : {}), computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000" });
   const call = async <S extends MethodSpec>(spec: S, params: unknown, caller: Caller = theUser, ctx: Partial<MethodContext> = {}): Promise<z.output<S["result"]>> =>
     spec.result.parse(await methods[spec.name]!(params, { caller, ...ctx })) as z.output<S["result"]>;
   const fails = async (spec: MethodSpec, params: unknown, caller: Caller = theUser): Promise<MethodError> => {
@@ -550,6 +550,24 @@ describe("the sessions area's methods", () => {
     expect((await fails(M.memoryRead, { bot: "alpha", path: "escape/alpha/bot.json" })).code).toBe(ERR.INVALID_PARAMS);
     expect((await fails(M.memoryRead, { bot: "alpha", path: "missing.md" })).code).toBe(ERR.NOT_FOUND);
     expect((await fails(M.memoryList, { bot: "nobody" })).code).toBe(ERR.NOT_FOUND);
+    await b.shutdown();
+  });
+
+  test("a phone reads a bot's memory, of the bots in its list, while it is paired", async () => {
+    let paired = true;
+    const { home, b, call, fails } = await setup(undefined, () => paired);
+    const dir = botPaths(home, "alpha").memory;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "a-note.md"), "A note.");
+    expect((await call(M.memoryList, { bot: "alpha" }, thePhone)).entries.map((e) => e.path)).toContain("a-note.md");
+    expect(await call(M.memoryRead, { bot: "alpha", path: "a-note.md" }, thePhone)).toEqual({ text: "A note." });
+    // One whose folder is still there, but which is in nobody's list.
+    mkdirSync(botPaths(home, "gone").memory, { recursive: true });
+    writeFileSync(join(botPaths(home, "gone").memory, "MEMORY.md"), "Old");
+    expect((await fails(M.memoryList, { bot: "gone" }, thePhone)).code).toBe(ERR.NOT_FOUND);
+    expect((await fails(M.memoryRead, { bot: "gone", path: "MEMORY.md" }, thePhone)).code).toBe(ERR.NOT_FOUND);
+    paired = false;
+    expect((await fails(M.memoryList, { bot: "alpha" }, thePhone)).message).toContain("isn't paired");
     await b.shutdown();
   });
 });

@@ -225,6 +225,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     await new Promise<void>((r) => setTimeout(r, 0));
     if (!(await host.settled(id))) throw new ContractError("failed", "Your answer couldn't be saved on this environment. Check its disk, then restart MOSS there.");
   };
+  /** What a phone reads of a bot is of one in its list (`bot.list`), and only while it is paired. */
+  const seenByPhone = (ctx: MethodContext, bot: string): void => {
+    if (ctx.caller.kind !== "user" || !isPhoneCaller(ctx.caller)) return;
+    requirePairedPhone(ctx.caller, deps.phoneMay, "read a bot's memory");
+    if (!bots.has(bot)) throw new ContractError("not_found", `no bot ${bot}`);
+  };
   /** A bot's conversation is only reachable while its bot is installed. */
   const reachable = (id: string): SessionView => {
     const v = view(id);
@@ -877,13 +883,15 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       }
     }),
 
-    [M.memoryList.name]: handler(M.memoryList, async ({ bot }): Promise<{ entries: MemoryEntry[] }> => {
+    // (A phone reads those of the bots it sees; what a bot remembers is changed at a computer.)
+    [M.memoryList.name]: handler(M.memoryList, async ({ bot }, ctx): Promise<{ entries: MemoryEntry[] }> => {
+      seenByPhone(ctx, bot);
       const dir = botPaths(deps.home, bot).memory;
       if (!bots.has(bot) && !existsSync(dir)) throw new ContractError("not_found", `no bot ${bot}`);
       return { entries: listMemory(dir) };
     }),
 
-    [M.memoryRead.name]: handler(M.memoryRead, async ({ bot, path }) => ({ text: readMemory(botPaths(deps.home, bot).memory, path) })),
+    [M.memoryRead.name]: handler(M.memoryRead, async ({ bot, path }, ctx) => { seenByPhone(ctx, bot); return { text: readMemory(botPaths(deps.home, bot).memory, path) }; }),
   };
 }
 
