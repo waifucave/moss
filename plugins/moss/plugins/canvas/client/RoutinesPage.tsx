@@ -80,7 +80,7 @@ export function RoutinesPage(p: RoutinesPageProps) {
           <button type="button" className="cv-projects__open" aria-expanded={unfolded} aria-label={S.showRuns(r.name)} aria-describedby={`routine-${r.id}`} onClick={() => setOpen((was) => { const next = new Set(was); if (!next.delete(key)) next.add(key); return next; })}>
             <span className="cv-routine__mark"><MossIcon name="routine" size={20} /></span>
             <span className="cv-projects__words" id={`routine-${r.id}`}>
-              <span className="cv-projects__name">{r.name}<small>{[scheduleWords(r.schedule), placeOf(r.root).name, r.computer !== p.here && !r.offline ? r.computer : ""].filter((x) => x !== "").join(" · ")}</small></span>
+              <span className="cv-projects__name">{r.name}<small>{[scheduleWords(r.schedule), placeOf(r.root).name, r.computer !== p.here && !r.offline ? r.computer : "", r.madeBy === undefined ? "" : S.routineMadeBy(r.madeBy.title)].filter((x) => x !== "").join(" · ")}</small></span>
               <span className="cv-projects__state">
                 {said?.key === key ? <span role="alert" data-bad="">{said.why}</span> : <>
                   {words !== "" && <span className="cv-projects__standing">{words}</span>}

@@ -323,7 +323,7 @@ import { APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_
 import { SecretPrompts } from "./settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
-import { confirmChange, managesSettings, settingsTools, type SettingsTools } from "./settings-list/bot-tools";
+import { managesSettings, settingsTools, type SettingsTools } from "./settings-list/bot-tools";
 import { readRuleMethods, readRules, setReadRule } from "./settings-list/reads";
 import { ProjectTexts, projectTextMethods } from "./agents/moss-code/project-texts";
 import { BRANCH_PREFIX, branchPrefixOf } from "./agents/places";
@@ -7183,7 +7183,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           proposals: () => proposals,
           // Its `Settings`: the default bot's own tools for them, with its cards; the levels, the secrets and `SettingsAction` stay the person's.
           settings: (session, turn) => { const deps = agentSettings(session, turn); return deps === undefined ? [] : settingsTools(deps); },
-          confirm: async (session, turn, title, rows, signal) => { const deps = agentSettings(session, turn); return deps !== undefined && await confirmChange(deps, title, rows, signal); },
           // MOSS's list, the project's and the person's additions to it, and the web plugin's own setting: what its WebFetch never reads.
           closedSite: (url, root) => {
             let more: unknown;

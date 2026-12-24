@@ -179,6 +179,8 @@ export interface RoutineEngineOptions {
   places?: { files: string; state: string };
   /** Why a file that reads as a routine isn't one of these; undefined: it is. */
   refuse?(routine: RoutineFile): string | undefined;
+  /** A file's level only ever lowers its runs' (the coding routines): one above the computer's waits for no OK, and none can be given. */
+  levelOnlyLowers?: true;
   /** Hears that a routine's time came while its run was going (`passedOver`). */
   passed?(id: string): void;
   /** Tells the engine when the computer wakes from sleep: it calls `onWake` then, and `start` subscribes to it (the
@@ -693,7 +695,7 @@ export class RoutineEngine {
     if (!this.#o.bots.has(f.bot)) return "bot-removed";
     if (f.routine.paused) return "paused";
     const want = f.routine.level;
-    if (want !== undefined && levelAbove(want, this.#o.computerLevel()) && !this.#hasOk(f, want)) return "waiting-for-ok";
+    if (this.#o.levelOnlyLowers !== true && want !== undefined && levelAbove(want, this.#o.computerLevel()) && !this.#hasOk(f, want)) return "waiting-for-ok";
     return "active";
   }
 
@@ -702,7 +704,7 @@ export class RoutineEngine {
     const want = f.routine.level;
     if (want === undefined) return computer;
     if (!levelAbove(want, computer)) return want;
-    return this.#hasOk(f, want) ? want : computer;
+    return this.#o.levelOnlyLowers !== true && this.#hasOk(f, want) ? want : computer;
   }
 
   #oksFile(): string {

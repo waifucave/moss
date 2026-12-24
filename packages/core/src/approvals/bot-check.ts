@@ -15,6 +15,7 @@
 // allows another. Resolving happens on the computer the session runs on: a session on another computer
 // (`localComputer` names this one) has its paths sent as given and marked unresolved, and the broker then asks every
 // time and never matches or saves a rule for them (the controller's ruling on #267).
+import { LEVEL_NAMES } from "../computers/call-cards";
 import { lstatSync, realpathSync } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -553,6 +554,9 @@ export interface OutsideTabContext { outsideTab?: { cwd: string } }
  *  the tree, the agent, and the model where one was named. */
 export interface StartsSession { folder: string; agent: string; model?: string }
 export interface StartsSessionContext { startsSession?: StartsSession }
+/** And makes or changes one of the person's coding routines (`Routines`): what its card shows beside the instructions, which are the call's own. */
+export interface MakesRoutine { name: string; /** It is there already. */ changes?: true; schedule: string; folder: string; agent: string; model?: string; /** The level its runs never go above. */ level?: Level }
+export interface MakesRoutineContext { makesRoutine?: MakesRoutine }
 /** And removes the worktrees of finished work (`Workspace`), by their paths. */
 export interface RemovesWorktreesContext { removesWorktrees?: readonly string[] }
 export const SESSION_START_TITLE = "Start a session";
@@ -864,6 +868,24 @@ export function botApprovalCheck(
       req.fields.source = { type: "rows", rows: [{ label: "Agent", value: said(starts.agent) }, ...(starts.model === undefined ? [] : [{ label: "Model", value: said(starts.model) }])] };
       const on = /^home\/([^/]+)/.exec(starts.folder)?.[1];
       req.words = { ...req.words, ask: `This coding session wants to start another session${on === undefined ? "" : ` on ${said(on)}`}`, labels: { ...req.words?.labels, what: "Good to know", detail: "What it is asked to do", host: "Folder", source: "Works with" }, said: ["title"] };
+      startsOn(req, on, ctx, opts.levelOf);
+      req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+      delete req.ruleKey;
+    }
+    const routine = (ctx as MakesRoutineContext).makesRoutine;
+    if (routine !== undefined) {
+      // As a session it starts: the level decides, and where that is a card, the card has the whole of it, each time.
+      const said = (s: string) => plainOf(s.toWellFormed()).slice(0, 4000);
+      req.fields.title = { type: "text", text: routine.changes ? "Change a routine" : "Make a routine" };
+      req.fields.what = { type: "text", text: "It starts a new session by itself at these times, with nobody asked first." };
+      req.fields.detail = { type: "code", code: shownCode(typeof input.instructions === "string" ? input.instructions : ""), language: "text" };
+      req.fields.host = { type: "code", code: said(routine.folder) };
+      req.fields.source = { type: "rows", rows: [
+        { label: "Routine", value: said(routine.name), name: true }, { label: "When", value: said(routine.schedule) }, { label: "Agent", value: said(routine.agent) }, ...(routine.model === undefined ? [] : [{ label: "Model", value: said(routine.model) }]),
+        ...(routine.level === undefined ? [] : [{ label: "Works at most at", value: LEVEL_NAMES[routine.level] }]),
+      ] };
+      const on = /^home\/([^/]+)/.exec(routine.folder)?.[1];
+      req.words = { ...req.words, ask: `This coding session wants to ${routine.changes ? "change" : "make"} a routine${on === undefined ? "" : ` on ${said(on)}`}`, labels: { ...req.words?.labels, what: "Good to know", detail: "What each run is told", host: "Folder", source: "The routine" }, said: ["title"] };
       startsOn(req, on, ctx, opts.levelOf);
       req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
       delete req.ruleKey;

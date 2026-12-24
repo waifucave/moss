@@ -2519,6 +2519,35 @@
                     "paused"
                   ]
                 },
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "read-only",
+                    "ask",
+                    "ask-risky",
+                    "accept-edits",
+                    "automatic"
+                  ]
+                },
+                "madeBy": {
+                  "type": "object",
+                  "properties": {
+                    "session": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9._:-]+$"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 300
+                    }
+                  },
+                  "required": [
+                    "session"
+                  ],
+                  "additionalProperties": false
+                },
                 "nextRunAt": {
                   "type": "integer",
                   "minimum": 0,
@@ -2712,6 +2741,35 @@
                   "paused"
                 ]
               },
+              "level": {
+                "type": "string",
+                "enum": [
+                  "read-only",
+                  "ask",
+                  "ask-risky",
+                  "accept-edits",
+                  "automatic"
+                ]
+              },
+              "madeBy": {
+                "type": "object",
+                "properties": {
+                  "session": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "additionalProperties": false
+              },
               "nextRunAt": {
                 "type": "integer",
                 "minimum": 0,
@@ -2868,7 +2926,7 @@
       }
     },
     "coderoutines.create": {
-      "doc": "Makes a coding routine on the environment whose folder it works in. Each run starts a coding session there, at that environment's own approval level.",
+      "doc": "Makes a coding routine on the environment whose folder it works in. Each run starts a coding session there, at that environment's own approval level, and never above the one `by` names.",
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
@@ -2921,6 +2979,32 @@
             "minLength": 1,
             "maxLength": 63,
             "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "by": {
+            "type": "object",
+            "properties": {
+              "session": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              "atMost": {
+                "type": "string",
+                "enum": [
+                  "read-only",
+                  "ask",
+                  "ask-risky",
+                  "accept-edits",
+                  "automatic"
+                ]
+              }
+            },
+            "required": [
+              "session",
+              "atMost"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -2990,6 +3074,35 @@
                   "active",
                   "paused"
                 ]
+              },
+              "level": {
+                "type": "string",
+                "enum": [
+                  "read-only",
+                  "ask",
+                  "ask-risky",
+                  "accept-edits",
+                  "automatic"
+                ]
+              },
+              "madeBy": {
+                "type": "object",
+                "properties": {
+                  "session": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "additionalProperties": false
               },
               "nextRunAt": {
                 "type": "integer",
@@ -3165,6 +3278,32 @@
               },
               "paused": {
                 "type": "boolean"
+              },
+              "by": {
+                "type": "object",
+                "properties": {
+                  "session": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "atMost": {
+                    "type": "string",
+                    "enum": [
+                      "read-only",
+                      "ask",
+                      "ask-risky",
+                      "accept-edits",
+                      "automatic"
+                    ]
+                  }
+                },
+                "required": [
+                  "session",
+                  "atMost"
+                ],
+                "additionalProperties": false
               }
             },
             "additionalProperties": false
@@ -3233,6 +3372,35 @@
                   "active",
                   "paused"
                 ]
+              },
+              "level": {
+                "type": "string",
+                "enum": [
+                  "read-only",
+                  "ask",
+                  "ask-risky",
+                  "accept-edits",
+                  "automatic"
+                ]
+              },
+              "madeBy": {
+                "type": "object",
+                "properties": {
+                  "session": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "session"
+                ],
+                "additionalProperties": false
               },
               "nextRunAt": {
                 "type": "integer",

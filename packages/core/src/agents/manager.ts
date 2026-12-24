@@ -96,7 +96,7 @@ import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement"
 import { inProcessBridgeServer } from "./bridge/in-process";
 import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlots, type SendSlots } from "./bridge/messenger";
 import { brakeRefusal, type ExchangeDepths } from "../sessions/exchange-depth";
-import type { StartsSession } from "../approvals/bot-check";
+import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
 import type { SessionProposals } from "../sessions/proposals";
 import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, namesUnlistedPaths } from "./paths";
@@ -201,8 +201,6 @@ export interface AgentManagerOptions {
   sessionWatches?(): Pick<SessionWatches, "watch" | "unwatch"> | undefined;
   /** `Settings`: the default bot's own tools for them, for this session and what started its turn. Without it none is offered it. */
   settings?(session: string, turn: SessionTurn): readonly CoreToolDef[];
-  /** Asks the person on a card of this session's, which says who wanted it where their own message didn't: `Routines` makes and changes none without. */
-  confirm?(session: string, turn: SessionTurn, title: string, rows: Record<string, string>, signal?: AbortSignal): Promise<boolean>;
   terminals?: {
     tabs: Pick<TerminalTabs, "list" | "read">; folder(treePath: string): Promise<string | undefined>;
     /** The tabs an agent opens itself (`computers/agent-terminals.ts`), and a folder of this disk as the tree names it. */
@@ -344,6 +342,8 @@ export interface StartedAgent { sessionId: string; transcript: string; /** A bot
 
 export interface AgentRequest {
   caller: AgentCaller;
+  /** A coding routine's run: the level it never works above (`CodeRoutineView.level`). */
+  atMost?: Level;
   projectName?: string;
   /** What the person says about that project, and its icon. */
   project?: ProjectDetails & { icon?: string };
@@ -1146,7 +1146,7 @@ export class AgentManager {
     const shellMode = req.chat === true ? undefined : backend.id === MOSS_CODE_ID || this.#o.group !== undefined ? (this.#o.shellMode === undefined ? undefined : newSessionShellMode(this.#o.shellMode())) : undefined;
     const attachedComputer = shellMode === "attached" && parent !== undefined ? this.#o.attachedOf?.(parent) : undefined;
     // Only a coding session has its own level; a bot's agent follows its bot and its computer, as ever.
-    const startLevel = bot === undefined ? startsAt(this.#o.levelOf?.(computer), req.by) : undefined;
+    const startLevel = bot === undefined ? startsAt(this.#o.levelOf?.(computer), req.by?.atMost ?? req.atMost) : undefined;
     const spec: SessionSpec = {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,
       ...(project ? { project } : {}),
@@ -1226,7 +1226,7 @@ export class AgentManager {
     const visual = req.visual === true && req.caller.kind === "user" ? { visual: true as const } : {};
     // A coding session's own approval level starts as its computer's now; that computer, which judges the agent's requests, is told.
     // A bot's agent has none.
-    const startLevel = bot === undefined ? startsAt(this.#o.levelOf?.(computer), req.by) : undefined;
+    const startLevel = bot === undefined ? startsAt(this.#o.levelOf?.(computer), req.by?.atMost ?? req.atMost) : undefined;
     const chosen = startLevel !== undefined && (LEVELS as readonly string[]).includes(startLevel) ? (startLevel as Level) : undefined;
     const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: req.backend, computer, root: req.root, startedAt, ...who, ...(lead ? { projectMember: true } : {}), ...(level === undefined ? {} : { level }), ...(chosen === undefined ? {} : { chosen }), ...definition, ...visual };
     const record: AgentRecordFile = {
@@ -3275,7 +3275,7 @@ export class AgentManager {
         }
         const signal = e.driver.currentSignal();
         if (this.#windowTools(e).some((t) => t.name === c.tool)) {
-          const judged = async (call: { served: string; input: Record<string, unknown>; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[] }) => {
+          const judged = async (call: { served: string; input: Record<string, unknown>; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[]; makesRoutine?: MakesRoutine }) => {
             const level = this.#routineLevelOf(e);
             return source.judge?.(this.#facts(e), {
               computer: e.computer, origin: e.driver.currentOrigin() ?? "agent", ...(level === undefined ? {} : { level }), ...(signal ? { signal } : {}), session: this.#facts(e),
@@ -3325,7 +3325,10 @@ export class AgentManager {
             : c.tool === ROUTINES.name
             ? await routinesCall(c.input, {
               readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", backend: e.backend.id, root: this.#o.host.get(e.id)?.root ?? `home/${e.computer}`,
-              ask: (call, params) => this.#o.sessionCalls!(call, params), confirm: (title, rows) => this.#o.confirm!(e.id, this.#turnOf(e), title, rows, signal),
+              ask: (call, params) => this.#o.sessionCalls!(call, params), by: { session: e.id, atMost: this.#routineLevelOf(e) ?? this.#levelOf(e) },
+              // By the level, as its own acts; with nothing to judge it, none is made.
+              may: async (instructions, makesRoutine) => (await judged({ served: `mcp__moss__${ROUTINES.name}`, input: { instructions }, makesRoutine }))
+                ?? { allowed: false, message: "The routine was refused: this environment has no approvals to judge it." },
             })
             : c.tool === SETTINGS.name
             ? await settingsCall(c.input, {
@@ -3425,7 +3428,7 @@ export class AgentManager {
 
   #windowTools(e: Entry): readonly BridgeToolDef[] {
     if (e.bot !== undefined || e.peer !== undefined || e.chat === true || projectLead(this.#o.host.get(e.id))) return [];
-    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE]), ...(this.#o.settings === undefined ? [] : [SETTINGS]), ...(this.#o.sessionCalls === undefined || this.#o.confirm === undefined ? [] : [ROUTINES])];
+    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE]), ...(this.#o.settings === undefined ? [] : [SETTINGS]), ...(this.#o.sessionCalls === undefined ? [] : [ROUTINES])];
   }
 
   /** What the bridge offers a session now: its own tools, the plugins' tools in its scope as they are this moment, and
@@ -3773,9 +3776,9 @@ export class AgentManager {
   }
 }
 
-/** The level a coding session begins at: its environment's, and never above that of the session whose agent starts it. */
-function startsAt(own: Level | undefined, by: StartedFor | undefined): Level | undefined {
-  return by === undefined ? own : peerLevel(by.atMost, own ?? "read-only");
+/** The level a coding session begins at: its environment's, and never above that of the session whose agent starts it, or made the routine it is a run of. */
+function startsAt(own: Level | undefined, atMost: Level | undefined): Level | undefined {
+  return atMost === undefined ? own : peerLevel(atMost, own ?? "read-only");
 }
 
 const EFFECTS: Record<string, ActionEffect> = {

@@ -2,10 +2,12 @@
 // their Routines page lists. No other clock: "in an hour" of the same work is a background command, whose end comes back by itself.
 //
 // * It lists them and reads one, with how its last runs went.
-// * **Making or changing one waits for the person's yes, at every level**: it goes on by itself, at its environment's own level, long after this
-//   session. The card has when, where, with what and the whole of what it is told. Pausing one needs none.
+// * **Making or changing one goes by the session's level**, as its other acts: fully automatic does it, the reviewer judges it where it judges, and a
+//   card has when, where, with what and the whole of what it is told. It goes on by itself long after this session, so it never works above the level
+//   of the session that made it, or changed what it does, whatever its environment's is later (`CodeRoutineBy`), and says whose it is.
 // * Removing one, starting a run and stopping one stay on their page.
-import type { CodeRoutineOpened, CodeRoutineView } from "@waifucave/moss-protocol";
+import { levelAbove, type CodeRoutineBy, type CodeRoutineOpened, type CodeRoutineView, type Level } from "@waifucave/moss-protocol";
+import type { MakesRoutine } from "../../approvals/bot-check";
 import type { BridgeToolDef } from "./tools";
 
 export const ROUTINES_CALLS = ["coderoutines.list", "coderoutines.get", "coderoutines.create", "coderoutines.edit"] as const;
@@ -19,7 +21,7 @@ export const ROUTINES: BridgeToolDef = {
   name: "Routines",
   description: [
     "The user's coding routines: instructions that start a new session of a coding agent by themselves at set times, on the environment whose folder they work in.",
-    "`list` them, `read` one with its last runs, `create` or `change` one (the user answers a card with all of it first), or `pause` one.",
+    "`list` them, `read` one with its last runs, `create` or `change` one, or `pause` one. One you make, or whose work you change, never works above this session's approval level.",
     "For work that should come back: every morning, every hour until something is done. A run knows nothing of this conversation, so write its instructions to stand on their own, with when it should tell the user or end.",
     "Only when the user wants it. Removing one and running it now are theirs, on the Routines page. To wait for something in this session, run a command in the background instead: its end comes to you.",
   ].join(" "),
@@ -46,7 +48,7 @@ const quoted = (text: string, max = 200) => JSON.stringify(text.length > max ? `
 const when = (at: number) => `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 const lineOf = (r: CodeRoutineView): string => `- ${[
   r.id, quoted(r.name), `on ${quoted(r.computer)}`, r.schedule, `in ${quoted(r.root)}`, `agent ${r.backend}`, r.offline === true ? "its environment can't be reached now" : r.state,
-  ...(r.running === undefined ? [] : [`running now in session ${r.running}`]), ...(r.nextRunAt === undefined || r.state === "paused" ? [] : [`next ${when(r.nextRunAt)}`]), ...(r.last === undefined ? [] : [`last ${when(r.last.startedAt)}, ${r.last.outcome}`]),
+  ...(r.level === undefined ? [] : [`works at ${r.level} at most`]), ...(r.madeBy === undefined ? [] : [`made by session ${r.madeBy.session}`]), ...(r.running === undefined ? [] : [`running now in session ${r.running}`]), ...(r.nextRunAt === undefined || r.state === "paused" ? [] : [`next ${when(r.nextRunAt)}`]), ...(r.last === undefined ? [] : [`last ${when(r.last.startedAt)}, ${r.last.outcome}`]),
 ].join(" · ")}`;
 
 export async function routinesCall(raw: unknown, o: {
@@ -54,7 +56,10 @@ export async function routinesCall(raw: unknown, o: {
   /** Its agent, and its folder in the tree: a routine's when it names none. */
   backend: string; root: string;
   ask(call: RoutinesCall, params: Record<string, unknown>): Promise<unknown>;
-  confirm(title: string, rows: Record<string, string>): Promise<boolean>;
+  /** This session and its level. */
+  by: CodeRoutineBy;
+  /** By that level, as its other acts. */
+  may(instructions: string, routine: MakesRoutine): Promise<{ allowed: true } | { allowed: false; message: string }>;
 }): Promise<{ text: string; isError: boolean }> {
   const input = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
   const no = (text: string) => ({ text, isError: true }), yes = (text: string) => ({ text, isError: false });
@@ -62,10 +67,8 @@ export async function routinesCall(raw: unknown, o: {
   const given = (...keys: string[]) => Object.fromEntries(keys.flatMap((k) => (words(k) === "" ? [] : [[k, words(k)]])));
   const doing = DOING.find((d) => d === input.do);
   if (doing === undefined) return no(`Routines takes do: ${DOING.join(", ")}.`);
-  const unasked = "The user didn't say yes, so nothing was made or changed.";
-  const rows = (r: { schedule: string; root: string; backend: string; model?: string | undefined; effort?: string | undefined }, told: string) => ({
-    When: r.schedule, Folder: r.root, Agent: [r.backend, r.model, r.effort].filter((x) => x !== undefined).join(", "), "What it is told": told, "Works at": `the level of ${/^home\/([^/]+)/.exec(r.root)?.[1] ?? "its environment"}`,
-  });
+  const shown = (r: { name: string; schedule: string; root: string; backend: string; model?: string | undefined }, level: Level | undefined): MakesRoutine =>
+    ({ name: r.name, schedule: r.schedule, folder: r.root, agent: r.backend, ...(r.model === undefined ? {} : { model: r.model }), ...(level === undefined ? {} : { level }) });
   try {
     if (doing === "list") {
       const { routines, away = [] } = await o.ask("coderoutines.list", {}) as { routines: CodeRoutineView[]; away?: string[] };
@@ -79,8 +82,9 @@ export async function routinesCall(raw: unknown, o: {
       if (words("name") === "" || words("schedule") === "" || told === "") return no("Name the name, the schedule and the instructions.");
       if (computer === undefined) return no("Name the folder as home/<environment>/…");
       const details = { name: words("name").replace(/\s+/g, " ").slice(0, 120), schedule: words("schedule"), instructions: told, backend: words("agent") || o.backend, root, ...given("model", "effort") };
-      if (!await o.confirm(`Make the routine ${quoted(details.name, 120)}?`, rows(details as never, told))) return no(unasked);
-      const { routine } = await o.ask("coderoutines.create", { computer, ...details }) as { routine: CodeRoutineView };
+      const may = await o.may(told, shown(details, o.by.atMost));
+      if (!may.allowed) return no(may.message);
+      const { routine } = await o.ask("coderoutines.create", { computer, ...details, by: o.by }) as { routine: CodeRoutineView };
       return yes(`Made.\n${lineOf(routine)}`);
     }
     const id = words("id");
@@ -99,8 +103,11 @@ export async function routinesCall(raw: unknown, o: {
     const patch: Record<string, unknown> = { ...given("name", "schedule", "instructions", "model", "effort"), ...(words("folder") === "" ? {} : { root: words("folder") }), ...(routine.state === "paused" ? { paused: false } : {}) };
     if (Object.keys(patch).length === 0) return no("Name what changes.");
     const next = { ...routine, ...patch } as CodeRoutineView;
-    if (!await o.confirm(`Change the routine ${quoted(routine.name, 120)}?`, { ...(next.name === routine.name ? {} : { "New name": next.name }), ...rows(next, told === "" ? instructions : told), ...(routine.state === "paused" ? { "From now on": "it runs again" } : {}) })) return no(unasked);
-    const { routine: after } = await o.ask("coderoutines.edit", { computer, id, patch }) as { routine: CodeRoutineView };
+    // (As the engine holds it: only what a run does ties it to this session's level.)
+    const does = ["instructions", "model", "effort", "root"].some((k) => k in patch), level = !does ? routine.level : routine.level === undefined || levelAbove(routine.level, o.by.atMost) ? o.by.atMost : routine.level;
+    const may = await o.may(told === "" ? instructions : told, { ...shown(next, level), changes: true });
+    if (!may.allowed) return no(may.message);
+    const { routine: after } = await o.ask("coderoutines.edit", { computer, id, patch: { ...patch, by: o.by } }) as { routine: CodeRoutineView };
     return yes(`Changed.\n${lineOf(after)}`);
   } catch (err) {
     return no(err instanceof Error ? err.message.slice(0, 500) : "That didn't work.");

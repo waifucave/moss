@@ -180,7 +180,6 @@ export interface AgentsOptions {
   workspace?: AgentManagerOptions["workspace"];
   settings?: AgentManagerOptions["settings"];
   sessionWatches?: AgentManagerOptions["sessionWatches"];
-  confirm?: AgentManagerOptions["confirm"];
   /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
   depths?: AgentManagerOptions["depths"];
   log?: (line: string) => void;
@@ -285,7 +284,6 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.workspace ? { workspace: o.workspace } : {}),
     ...(o.settings ? { settings: o.settings } : {}),
     ...(o.sessionWatches ? { sessionWatches: o.sessionWatches } : {}),
-    ...(o.confirm ? { confirm: o.confirm } : {}),
     ...(o.terminals ? { terminals: o.terminals } : {}),
     ...(o.panel ? { panel: o.panel } : {}),
     ...(o.depths ? { depths: o.depths } : {}),
