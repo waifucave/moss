@@ -21,7 +21,7 @@ const WORDS = {
   skip: "Skip for now",
   next: "Next",
   back: "Back",
-  noClaude: "Claude subscriptions can't be used here; an Anthropic Console sign-in (billed to your API account) can.",
+  noClaude: "Claude subscriptions can't be used here; an Anthropic API key can.",
   search: "Search providers",
   loading: "Looking for model providers…",
   none: "No model provider is installed. Add a model plugin from Plugins, then come back here.",
