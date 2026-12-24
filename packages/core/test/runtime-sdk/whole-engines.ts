@@ -11,7 +11,7 @@ import { startDaemon, type RunningDaemon } from "../../src/daemon";
 import { MemoryNetwork } from "../../src/links/memory-wire";
 import { ANTHROPIC_CREDENTIAL_SECRET_NAME } from "../../src/runtime-sdk/keychain";
 
-export interface Engine { daemon: RunningDaemon; app: Awaited<ReturnType<typeof appConn>>; stop(): Promise<void> }
+export interface Engine { daemon: RunningDaemon; /** The person's folder there; `work` is in it. */ userHome: string; app: Awaited<ReturnType<typeof appConn>>; stop(): Promise<void> }
 const running = new Set<Engine>();
 let root: string | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -94,7 +94,7 @@ export async function environment(name: string, net: MemoryNetwork, api: { url: 
     });
     await daemon.mossParts.ready;
     const app = await appConn(daemon.socketPath!, readFileSync(join(home, "run", "app.token"), "utf8"));
-    const e: Engine = { daemon, app, stop: async () => { running.delete(e); app.close(); await daemon.stop(); } };
+    const e: Engine = { daemon, userHome, app, stop: async () => { running.delete(e); app.close(); await daemon.stop(); } };
     running.add(e);
     return e;
   };
