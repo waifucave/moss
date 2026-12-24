@@ -1779,9 +1779,9 @@ export class DurableSessionHost implements SessionHost {
       s.pending = [];
       s.owed.clear();
     } else if (moving) {
-      // (Its notes go with the move, so none is said not to have been delivered.)
-      s.queue = [];
-      s.pending = [];
+      // (Its notes go with the move, so none is said not to have been delivered; all else is.)
+      s.pending = s.pending.filter((q) => q.input.from === "user");
+      this.#dropWaiting(s, `${s.meta.title ?? id} was moved to another environment`);
     } else this.#dropWaiting(s, `${s.meta.title ?? id} was stopped (${reason})`);
     // A bot that let go of its conversation (archived or removed: its sessions are stopped after) is told nothing: nothing may
     // start a turn in a conversation that is leaving.

@@ -541,6 +541,12 @@ export class SessionMoves {
         const { part, pack, there } = go;
         const heard = { label: `Moved to ${m.to}`, text: projectArrivedWords(m, group, part, there!, outside, take, part.id === id), later: true as const, ...(["stopped", "failed"].includes(host.get(part.id)?.status ?? "") ? { rests: true as const } : {}) };
         const came = movedOf(m, { outside: outside.list, ...(pack.lies === undefined ? {} : { lies: pack.lies }) }, { ...(outside.files === undefined ? {} : { files: outside.files }), ...(there!.lies === undefined ? {} : { lies: there!.lies }) }, host.length(part.id), folders);
+        // Something came for it while those before it went: it goes on here.
+        if (host.length(part.id) !== lengths.get(part.id) || this.#cannot(host.get(part.id)!, true, true) !== undefined) {
+          if (went === 0) throw refuse("It went on working while it was copied.");
+          halfway = true;
+          throw new Halfway("refused", halfWords(m, `${named(part)} went on working meanwhile.`, went));
+        }
         const its = go.move!;
         delete go.move;
         try { await this.#handOver(part.id, over, its, heard, pack.spoke, -1, came); } catch (err) {

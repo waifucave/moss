@@ -81,7 +81,7 @@ const MOVE_THINGS = [
 const MOVE_STANDS: [string, string, MoveStand | null][] = [
   ["start", "Before anything is asked", null],
   ["ready", "The list to choose from", { state: "ready", computer: "Studio", agent: "answered", note: "The page reads its pictures from that folder.", place: "home/Studio/projects/garden", worktree: true, size: 1_240_000_000, free: 382_000_000_000, things: MOVE_THINGS }],
-  ["chat", "A session with no folder", { state: "ready", computer: "Studio", agent: "unasked", size: 2_400_000, free: 382_000_000_000, things: MOVE_THINGS.slice(1, 3) }],
+  ["chat", "A session with no folder", { state: "ready", computer: "Studio", agent: "unasked", size: 2_400_000, free: 382_000_000_000, things: MOVE_THINGS.filter((t) => t.id === "b" || t.id === "c") }],
   ["whole-chat", "A chat, with folders added to it", { state: "ready", computer: "Studio", agent: "unasked", place: "home/Studio/chats/1", worktree: false, size: 2_400_000, free: 382_000_000_000, things: [] }],
   ["project", "A project, with two of its sessions staying", { state: "ready", computer: "Studio", agent: "unasked", place: "home/Studio/MOSS/garden", worktree: false, size: 1_240_000_000, free: 382_000_000_000, things: MOVE_THINGS.slice(1, 4),
     project: { sessions: 3, stays: [{ session: "s1", title: "Check the planting dates", environment: "Laptop", why: "program", agent: "Codex" }, { session: "s2", title: "Photos for the front page", environment: "Workshop", why: "elsewhere" }], folders: ["home/Laptop/Pictures/garden"] } }],
