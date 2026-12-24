@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { isCompiledBinary } from "../build-kind";
-import type { HelperReply, HelperRequest, ProfileRequest, ProfileResult } from "./win-profile-worker";
+import type { HelperReply, HelperRequest, HostKill, HostNews, HostRequest, ProfileRequest, ProfileResult } from "./win-profile-worker";
 
 export const COMPILED_PROFILE_WORKER_ENTRY = "./win-profile-worker.ts";
 
@@ -136,6 +136,67 @@ export function runHelper(argv: readonly string[], o: { env?: Record<string, str
     if (unsent !== undefined) unsent.push(request);
     else at.postMessage(request);
   });
+}
+
+// The plugin host processes: one worker of their own starts them and holds them for as long as they run, and goes a minute after
+// the last one ended (`runHelper` for why no program is started on the engine's main thread).
+let keeper: ProfileThread | undefined;
+let keeperIdle: ReturnType<typeof setTimeout> | undefined;
+let keeperUnsent: (HostRequest | HostKill)[] | undefined;
+let hostId = 0;
+const kept = new Map<number, (news: HostNews) => void>();
+
+function loseKeeper(worker: ProfileThread): void {
+  if (keeper !== worker) return;
+  keeper = undefined;
+  keeperUnsent = undefined;
+  clearTimeout(keeperIdle);
+  try { worker.terminate(); } catch { /* already stopped */ }
+  // Whoever has one ends its link, and a host process ends with its link.
+  for (const [host, tell] of [...kept]) { tell({ host, exited: true }); tell({ host, failed: "The Windows helper worker stopped." }); }
+}
+
+/** Starts a plugin host process off the main thread, and tells `on` what becomes of it: `pid` once it runs, or `failed` with the
+ *  reason; then its output's lines and its end (once; its last lines may come after it). */
+export function startBeside(o: Omit<HostRequest, "host">, on: { pid(pid: number): void; failed(why: string): void; line(line: string): void; exited(): void }): { kill(sig: "SIGTERM" | "SIGKILL"): void } {
+  clearTimeout(keeperIdle);
+  if (keeper === undefined) {
+    const made = keeper = new Worker(workerEntry(), { env: {} }) as ProfileThread;
+    keeperUnsent = [];
+    made.addEventListener("close", () => loseKeeper(made), { once: true });
+    made.onerror = (e: ErrorEvent) => { e.preventDefault(); loseKeeper(made); };
+    made.onmessage = (e: MessageEvent) => {
+      if (keeper !== made) return;
+      const m = e.data as HostNews | { ready: true };
+      if ("host" in m) return void kept.get(m.host)?.(m);
+      const first = keeperUnsent ?? [];
+      keeperUnsent = undefined;
+      for (const r of first) made.postMessage(r);
+    };
+  }
+  const at = keeper;
+  const host = ++hostId;
+  const send = (m: HostRequest | HostKill): void => {
+    if (keeper !== at) return;
+    if (keeperUnsent !== undefined) keeperUnsent.push(m);
+    else at.postMessage(m);
+  };
+  kept.set(host, (news) => {
+    if (!kept.has(host)) return;
+    if ("pid" in news) return on.pid(news.pid);
+    if ("line" in news) return on.line(news.line);
+    if ("exited" in news) return on.exited();
+    kept.delete(host);
+    if (kept.size === 0 && keeper === at) {
+      at.unref();
+      keeperIdle = setTimeout(() => loseKeeper(at), 60_000);
+      keeperIdle.unref();
+    }
+    if ("failed" in news) on.failed(news.failed);
+  });
+  at.ref();
+  send({ host, ...o });
+  return { kill: (sig) => { if (kept.has(host)) send({ host, kill: sig }); } };
 }
 
 // One outstanding open at a time. Never terminate the worker while it owns
