@@ -80,7 +80,7 @@ export const MAC_PARTS: readonly MacPart[] = [
   { id: "imessage", plugin: "moss/mac-messages", name: "iMessage", does: "send messages in your name", about: "Sends messages to people in your name, through Messages.", asks: asks(), finds: "messages sms text apple message send" },
   { id: "imessage-history", plugin: "moss/mac-message-history", name: "iMessage history", does: "read the messages kept on your Mac", about: "Reads the messages kept on your Mac.", switch: true,
     asks: "This switch lets MOSS Connect read your whole disk.",
-    more: "System Settings opens next, at Full Disk Access: switch on MOSS Connect there. The switch is for all your files; MOSS Connect reads the messages alone.",
+    more: "System Settings opens next, at Full Disk Access: switch on MOSS Connect there. The switch is for all your files; MOSS Connect reads only your messages.",
     finds: "messages sms text apple read chats conversation" },
   { id: "apple-reminders", plugin: "moss/mac-reminders", name: "Apple Reminders", does: "look up, add and finish your reminders", about: "Looks up, adds and finishes your reminders.", asks: asks("Allow Full Access"), finds: "tasks todo to-do list icloud" },
   { id: "apple-contacts", plugin: "moss/mac-contacts", name: "Apple Contacts", does: "look up and add people's numbers and addresses", about: "Looks up people's numbers and addresses, and adds new ones.", asks: asks(), finds: "address book people phone numbers google icloud" },

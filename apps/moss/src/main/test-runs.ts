@@ -1094,7 +1094,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             cardSetNow = wantCards;
             await sleep(1_500);
           }
-          if (only?.startsWith("sidebar")) {
+          if (only?.startsWith("sidebar") || only?.startsWith("connect")) {
             // A runner may ask for less transparency; the strip's pictures are of a computer that asks for nothing the scene doesn't say.
             const page = win.webContents.debugger;
             if (!page.isAttached()) page.attach("1.3");
