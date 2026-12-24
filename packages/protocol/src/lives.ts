@@ -75,7 +75,7 @@ const LINES: Lines = [
   // (Its terminals that hold a command. The one here that the window looks at comes first: what it says is told to that window, computers/shared-terminals.ts.
   // The shells the person opens themselves are found by their place, and name no session here.)
   [{ of: "session", key: "session", first: "copy" }, "terminal.join"],
-  [{ of: "session", key: "session", first: "press" }, "terminal.write terminal.close"],
+  [{ of: "session", key: "session", first: "press", writes: true }, "terminal.write terminal.close"],
   [{ of: "session", key: "session", writes: true }, "terminal.runLine"],
   [{ of: "session", key: "session", elseHere: true }, "models.list"],
   [{ of: "session", key: "id", elseHere: true }, "session.composerOffers session.connectors session.context"],

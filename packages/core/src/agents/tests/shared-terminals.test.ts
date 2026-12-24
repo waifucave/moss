@@ -52,7 +52,7 @@ function world(reply = REPLY) {
   const laptop: SharedTerminals = new SharedTerminals({ keeper: (id) => (id === S && knows ? "Studio" : undefined), keeps: () => false, act, up: () => [], tell: async () => ({}), show: (_id, tabs) => { views.Laptop = tabs; }, kept: () => undefined });
   const heard = new Map<MossConn, string>();
   const window = () => { const c = { connId: heard.size + 1, role: "app", caller: APP, follows: new Map() } as unknown as MossConn; heard.set(c, ""); return c; };
-  const here = appTerminals({ terminals: none, tabs: new TerminalTabs(), agent: () => undefined, shared: () => laptop, coreEvent: (e, o) => { for (const c of heard.keys()) if (o?.to?.(c)) heard.set(c, heard.get(c)! + (e as { data: string }).data); return 0; } });
+  const here = appTerminals({ terminals: none, tabs: new TerminalTabs(), agent: () => undefined, shared: () => laptop, coreEvent: (e, o) => { for (const c of heard.keys()) if (o?.to?.(c)) heard.set(c, heard.get(c)! + (e as unknown as { data: string }).data); return 0; } });
   const door = new OneDoor({ there: () => ({ acts: (id: string) => (id === S ? "Studio" : undefined), act, settled: async () => {}, others: () => ["Studio"], linked: () => link.up }) as never });
   const call = (conn: MossConn, method: string, params: Record<string, unknown>) => door.through(method, params, conn.caller, () => here.handlers[method]!(conn, params));
   return { link, views, agent, book, studio, laptop, heard, window, call, know: (on: boolean) => { knows = on; }, run: (conn: MossConn, at = AT, line = LINE) => call(conn, "terminal.runLine", { session: S, seq: 7, at, line }) as Promise<{ terminalId: string }> };

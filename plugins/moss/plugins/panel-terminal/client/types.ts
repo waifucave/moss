@@ -24,6 +24,8 @@ export interface TerminalPanelProps {
   active: string;
   /** The active terminal's output so far. */
   chunks: TerminalChunk[];
+  /** The terminal's environment, while it can't be reached. */
+  away?: string;
   /** When the person asked to type in it (ms): it takes the cursor, as if pressed. */
   typeAsk?: number;
   /** What the user typed, key by key, as the bytes a terminal sends (`\r` for Enter, `\x03` for Ctrl+C). */

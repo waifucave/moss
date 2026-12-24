@@ -54,7 +54,12 @@ export function TerminalTabs({ tabs, active, onSelect, onNew, onClose }: Termina
   );
 }
 
-export function TerminalPanel({ tabs, active, chunks, onInput, onPaste, onEvent, typeAsk, platform = currentPlatform() }: TerminalPanelProps) {
+/** The terminal's environment can't be reached: what stands there is how it was. */
+export function TerminalAway({ environment }: { environment: string }) {
+  return <p className="cl-term__hint" data-about="away" role="status">{S.away(environment)}</p>;
+}
+
+export function TerminalPanel({ tabs, active, chunks, away, onInput, onPaste, onEvent, typeAsk, platform = currentPlatform() }: TerminalPanelProps) {
   const screen = useRef<HTMLPreElement>(null);
   const hintId = useId();
   // How the person came here. (The browser draws its ring at the first key after a press too.)
@@ -128,6 +133,7 @@ export function TerminalPanel({ tabs, active, chunks, onInput, onPaste, onEvent,
           <span className="cl-term__cursor" aria-hidden="true" />
         )}
       </pre>
+      {away !== undefined && <TerminalAway environment={away} />}
       {tab?.pipes && <p className="cl-term__hint" data-about="console">{S.noConsole}</p>}
       <p className="cl-term__hint" id={hintId}>
         {S.leaveHint}
