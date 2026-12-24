@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AGENT_ERROR_CODES, AGENT_ERROR_DETAIL_MAX, agentErrorDetail, classifyResult, classifyThrown, codeForHttpStatus, runtimeFailureClass, sanitizeDetail } from "../../src/projector";
-import { CLASS_MESSAGE } from "../../src/projector/errors";
+import { CLASS_MESSAGE, NOT_OPENED_AGAIN, NOT_STARTED, RuntimeNeverUp } from "../../src/projector/errors";
 import type { AgentErrorCode } from "../../src/projector";
 import { accept, acceptError, assistantText, init, makeProjector, result } from "./harness";
 
@@ -56,6 +56,7 @@ describe("projector/errors: one distinct agent_error code per class", () => {
     ["AbortError", "aborted", "aborted"],
     ["ProcessError", "runtime exited", "process_death"],
     ["CLIConnectionError", "runtime exited before init", "process_death"],
+    ["RuntimeNeverUp", NOT_OPENED_AGAIN, "process_death"],
     ["ProtocolDecodeError", "bad frame", "protocol_decode"],
     ["WinterRpcError", "connection_closed", "connection_closed"],
     ["WinterRpcTimeoutError", "timed out", "connection_closed"],
@@ -73,6 +74,11 @@ describe("projector/errors: one distinct agent_error code per class", () => {
       expect(classifyThrown(err).code).toBe(code);
     });
   }
+
+  test("a runtime that never came up is said in one plain sentence, whatever it says itself", () => {
+    expect(classifyThrown(Object.assign(new RuntimeNeverUp(true), { reason: "locked by 42" })).message).toBe(NOT_OPENED_AGAIN);
+    expect(classifyThrown(new RuntimeNeverUp(false)).message).toBe(NOT_STARTED);
+  });
 
   test("classification is by error NAME, never instanceof — a duplicated module must not silently miss", () => {
     // The SDK's error classes come from the installed package; a bundled or duplicated copy makes

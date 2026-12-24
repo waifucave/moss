@@ -171,6 +171,12 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     try {
       await turn(two.host, w, id, 2, [call("Read", { file_path: join(folder, "plan.md") }), call("Read", { file_path: letter })].join("\n"));
       expect([back(api).includes("a plan"), back(api).includes("dear-aunt"), back(api).includes("outside this chat's folder")]).toEqual([true, false, true]);
+      // Opened again, it goes on by itself too once a command in the background has ended.
+      if (process.platform !== "win32") {
+        await turn(two.host, w, id, 3, call("Bash", { command: "sleep 1; echo one", run_in_background: true, description: "wait" }));
+        await waitFor(() => two.host.history(id).filter((r) => r.type === "turn_ended").length === 5, "the turn that hears of it");
+        expect([JSON.stringify(api.asked.at(-1)!.messages.at(-1)).includes("task-notification"), two.host.get(id)!.status]).toEqual([true, "idle"]);
+      }
     } finally { await two.manager.close(); }
   }, 60_000);
 

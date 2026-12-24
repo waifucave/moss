@@ -47,6 +47,11 @@ export interface DaemonAgentRecord {
   chosen?: Level;
   /** The agent's own session id, for `session/load` or `session/resume`. */
   agentSessionId?: string;
+  /** Whether the agent has said anything on that saved session (`heard.ts`): one it has is opened again, never replaced by an empty one.
+   *  Absent in a record from before 2026-12-24, and in one copied or moved here: the session's own record then says. */
+  heard?: boolean;
+  /** An older saved session of the conversation that its agent said it can't open: it isn't tried at every start (`heard.ts`, `placeTaken`). */
+  gaveUp?: string;
   /** A side chat or a session gone on from another (beside.ts), whose agent hasn't started yet: the saved session it begins as
    *  a copy of. Gone once it has one of its own (`agentSessionId`). */
   fork?: SessionFork;
@@ -135,6 +140,8 @@ export function readAgentRecordFully(home: string, sessionId: string, read: (pat
   // A name of any other shape is dropped, not trusted: the session then gets a new one.
   if (r.bridge !== undefined && !(typeof r.bridge === "string" && BRIDGE_NAME_RE.test(r.bridge))) delete r.bridge;
   if (r.visual !== undefined && r.visual !== true) delete r.visual;
+  if (r.heard !== undefined && typeof r.heard !== "boolean") delete r.heard;
+  if (r.gaveUp !== undefined && typeof r.gaveUp !== "string") delete r.gaveUp;
   return { kind: "ok", record: r as DaemonAgentRecord };
 }
 

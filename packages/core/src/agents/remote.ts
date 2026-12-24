@@ -93,6 +93,10 @@ const OpenParams = z.object({
   id: AgentId, backend: z.string().min(1).max(128), root: TreePath, projectMember: z.literal(true).optional(),
   bot: BotId.optional(), parent: SessionId.optional(), level: Level.optional(), chosen: Level.optional(),
   model: Model.optional(), effort: Model.optional(), reattach: z.string().min(1).max(256).optional(),
+  /** With `reattach`: the agent has said something on that saved session, so it is never replaced by an empty one. */
+  heard: z.boolean().optional(),
+  /** An older saved session of it to go back to first (`placeTaken`). */
+  back: z.string().min(1).max(256).optional(),
   /** On a re-open: the plugin whose backend ran it, which must still be the one (#233's review). */
   pluginId: z.string().min(1).max(256).optional(), visual: z.literal(true).optional(),
   /** What the person gave the session, which its opener keeps: more folders there, an answer style, where its conversation is made short. */
@@ -103,6 +107,8 @@ export type PeerOpen = Omit<z.infer<typeof OpenParams>, "paused" | "epoch" | "fe
 /** A asks before a bot's start is put to the person: is this agent here, and may it work in this folder (none: the bot's own work
  *  folder here). Read-only but for making that work folder; it opens nothing. */
 const LookParams = z.object({ backend: z.string().min(1).max(128), bot: BotId, root: z.string().min(1).max(4096).optional(), ...Fence });
+/** B asks A, which keeps the session, for the conversation as A keeps it: for an agent that goes on without its own record of it. */
+const KeptParams = z.object({ id: AgentId, after: z.string().min(1).max(256).optional(), ...Fence });
 const LookReply = z.object({ computer: z.string().min(1).max(256), root: TreePath, own: z.literal(true).optional() });
 const OptionsParams = z.object({ backend: z.string().min(1).max(128), ...Fence });
 /** How long A waits for either: an agent's own list command may run there. */
@@ -502,6 +508,13 @@ export class AgentPeers {
       return { paused: this.#pausedFor(from), epoch: this.epochFor(from) };
     }));
     // ---- A: agents this computer placed elsewhere ----
+    this.#offs.push(t.handle("agent.kept", async (raw, from) => {
+      guard(from);
+      const p = parse(KeptParams, raw, "agent.kept");
+      if (!this.#driverFrom(p.id, from)) throw new ContractError("not_found", `no agent ${p.id} of yours runs there`);
+      const text = this.#manager.keptOf(p.id, p.after);
+      return text === undefined ? {} : { text };
+    }));
     this.#offs.push(t.handle("agent.message", async (raw, from) => {
       guard(from);
       const p = parse(MessageParams, raw, "agent.message");
@@ -1005,6 +1018,12 @@ export class AgentPeers {
     this.#notify(device, "agent.late", { id });
   }
 
+  /** The conversation as the computer that keeps the session has it; undefined when it has none, or can't say (an older MOSS). */
+  async kept(device: string, id: string, after?: string): Promise<string | undefined> {
+    const r = await this.request<{ text?: unknown }>(device, "agent.kept", { id, ...(after === undefined ? {} : { after }) }).catch(() => undefined);
+    return typeof r?.text === "string" ? r.text.slice(0, MAX_PROMPT / 2) : undefined;
+  }
+
   #owes(device: string): boolean {
     return this.#stopsFor(device) || [...this.#drivers.values()].some((d) => d.device === device && d.interruptOutstanding);
   }
@@ -1268,7 +1287,8 @@ export class RemoteAgentDriver implements SessionDriver {
       ...(e.bot === undefined ? {} : { bot: e.bot }), ...(e.parent === undefined ? {} : { parent: e.parent }),
       ...(e.level === undefined ? {} : { level: e.level }), ...(e.daemon.chosen === undefined ? {} : { chosen: e.daemon.chosen }),
       ...(e.model === undefined ? {} : { model: e.model }), ...(e.effort === undefined ? {} : { effort: e.effort }),
-      ...(e.daemon.agentSessionId === undefined ? {} : { reattach: e.daemon.agentSessionId }),
+      ...(e.daemon.agentSessionId === undefined ? {} : { reattach: e.daemon.agentSessionId, heard: e.heard() === true }),
+      ...((back) => (back === undefined ? {} : { back }))(e.back()),
       ...(e.daemon.pluginId === undefined ? {} : { pluginId: e.daemon.pluginId }), ...(e.daemon.visual === true ? { visual: true } : {}),
       ...(e.daemon.folders === undefined ? {} : { folders: e.daemon.folders }), ...(e.daemon.style === undefined ? {} : { style: e.daemon.style }), ...(e.daemon.compactAt === undefined ? {} : { compactAt: e.daemon.compactAt }), ...(e.daemon.compactSize === undefined ? {} : { compactSize: e.daemon.compactSize }),
     });
