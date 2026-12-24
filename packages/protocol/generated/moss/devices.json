@@ -2910,7 +2910,8 @@
               "coderoutines.get",
               "coderoutines.do",
               "session.offer",
-              "session.cards"
+              "session.cards",
+              "list.changed"
             ]
           },
           "params": {

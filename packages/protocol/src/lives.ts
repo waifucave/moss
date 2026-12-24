@@ -35,6 +35,10 @@ export interface Lives {
   /** The param that names it. */
   key?: string;
   by?: OtherWay;
+  /** A list: every environment that can be asked now is asked, and their answers are one list (`links/one-door.ts` joins them). */
+  all?: true;
+  /** What a phone must be paired with an answer key for, in words: held to before the call goes anywhere. */
+  paired?: string;
   /** A read that is answered from what is known here while that environment is away or its MOSS too old. */
   elseHere?: true;
 }
@@ -42,7 +46,8 @@ export interface Lives {
 type Lines = readonly (readonly [Lives, string])[];
 const LINES: Lines = [
   // ---- a coding session: done where it is kept, through the one door ----
-  [{ of: "session", key: "id" }, "session.interrupt session.setModel session.setLevel session.setConfig session.compact session.answer session.offers session.takeBack session.sendWaiting session.addFolder session.removeFolder session.setStyle session.setCompactAt session.keepAwake session.setPlugin"],
+  [{ of: "session", key: "id" }, "session.interrupt session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.sendWaiting session.addFolder session.removeFolder session.setStyle session.setCompactAt session.keepAwake session.setPlugin"],
+  [{ of: "session", key: "id", paired: "change a session's mode" }, "session.setConfig"],
   [{ of: "session", key: "session" }, "session.resend"],
   [{ of: "session", key: "session", elseHere: true }, "models.list"],
   [{ of: "session", key: "id", elseHere: true }, "session.composerOffers session.connectors session.context"],
@@ -59,7 +64,7 @@ const LINES: Lines = [
   [{ of: "session", key: "id", by: "move" }, "session.move session.moveStatus session.moveGo session.moveStop session.moveCopy session.sideChat session.branch"],
   [{ of: "session", key: "id", by: "library" }, "session.delete"],
   [{ of: "session", key: "id", by: "nothing" }, "session.folderOpen session.connectorSignIn"],
-  [{ of: "session", by: "nothing" }, "session.search"],
+  [{ of: "session", all: true }, "session.search"],
   [{ of: "session", key: "id", by: "tree" }, "session.files"],
   // ---- starting one ----
   [{ of: "environment", key: "computer", by: "start" }, "agent.start agent.backends agent.options agent.folders agent.repositories agent.clone agent.cloneStatus agent.cloneStop"],
@@ -72,8 +77,12 @@ const LINES: Lines = [
   [{ of: "routine", key: "id", by: "project" }, "coderoutines.get coderoutines.edit coderoutines.delete coderoutines.runNow coderoutines.stop"],
   [{ of: "routine", key: "session", by: "project" }, "coderoutines.openRun"],
   [{ of: "routine", by: "project" }, "coderoutines.list"],
-  [{ of: "routine", key: "id", by: "nothing" }, "routine.runs routine.runNow routine.get routine.edit routine.webhookKey"],
-  [{ of: "routine", by: "nothing" }, "routine.list"],
+  // (A bot's routine: it runs on the environment whose folder holds its file.)
+  [{ of: "routine", all: true }, "routine.list"],
+  [{ of: "routine", key: "id" }, "routine.runs routine.webhookKey"],
+  [{ of: "routine", key: "id", paired: "run a routine now" }, "routine.runNow"],
+  [{ of: "routine", key: "id", paired: "read a routine's instructions" }, "routine.get"],
+  [{ of: "routine", key: "id", paired: "edit a routine" }, "routine.edit"],
   // ---- bots ----
   [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.remove bot.delete bot.restore bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
   [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.archived bot.summaries bot.order bot.setOrder bot.home bot.move.status memory.list memory.read"],
@@ -103,8 +112,8 @@ export const LIVES: ReadonlyMap<string, Lives> = new Map(LINES.flatMap(([lives, 
 /** The names as they stand above, doubles too. */
 export const LIVES_NAMES: readonly string[] = LINES.flatMap(([, names]) => names.split(" "));
 
-/** The calls the one door carries: done where their thing is kept, by nothing but their line. */
-export const carried = (method: string): (Lives & { key: string }) | undefined => {
+/** The calls the one door carries: done where their thing is kept, or asked of every environment, by nothing but their line. */
+export const carried = (method: string): (Lives & ({ key: string; all?: never } | { all: true; key?: never })) | undefined => {
   const l = LIVES.get(method);
-  return l === undefined || l.by !== undefined || l.of === "here" || l.key === undefined ? undefined : (l as Lives & { key: string });
+  return l === undefined || l.by !== undefined || l.of === "here" || (l.key === undefined && l.all !== true) ? undefined : (l as ReturnType<typeof carried>);
 };
