@@ -6,7 +6,7 @@ import { promptOf } from "../../agents/manager";
 import type { ApiCallContext } from "../../plugin-host/api/router";
 import type { MossConn } from "../../ipc/moss";
 import { talkApi, talkMethods } from "../doors";
-import { Talks } from "../service";
+import { runsElsewhere, Talks } from "../service";
 import { spokenLine } from "../spoken-line";
 
 const VOICE = "moss/voice";
@@ -15,11 +15,11 @@ const session = (id: string, more: Partial<SessionView> = {}): SessionView => ({
 function world(o: { on?: boolean; maxMs?: number } = {}) {
   const sessions = new Map<string, SessionView>([["s1", session("s1")], ["chat", session("chat", { chat: {} } as never)], ["b1", session("b1", { kind: "bot", bot: "alpha" })], ["far", session("far", { computer: "Laptop" })], ["t1", session("t1", { kind: "side-thread" })]]);
   const w = {
-    on: o.on ?? true, may: new Set([VOICE]), now: 1_000, sessions,
+    on: o.on ?? true, botsHere: ["alpha"], may: new Set([VOICE]), now: 1_000, sessions,
     sent: [] as { session: string; text: string; spoken: SpokenWords; device?: string }[], told: [] as string[][],
   };
   const talks = new Talks({
-    on: () => w.on, computer: () => "Studio", session: (id) => sessions.get(id), elsewhere: (id) => sessions.get(id)?.computer !== "Studio", mayTalk: (p) => w.may.has(p), now: () => w.now,
+    on: () => w.on, computer: () => "Studio", session: (id) => sessions.get(id), elsewhere: (id) => runsElsewhere(sessions.get(id), { runsElsewhere: (s) => sessions.get(s)?.computer !== "Studio", botsRunHere: () => w.botsHere }), mayTalk: (p) => w.may.has(p), now: () => w.now,
     send: async (s, { clientMessageId, ...input }) => { expect(clientMessageId).toStartWith("spoken-"); w.sent.push({ session: s, ...input }); return { seq: w.sent.length }; },
     ...(o.maxMs !== undefined ? { maxMs: o.maxMs } : {}),
   });
@@ -49,6 +49,17 @@ describe("a talk", () => {
     w.on = false;
     expect(() => w.open("s1")).toThrow("isn't switched on yet");
     expect(w.told).toEqual([]);
+  });
+
+  test("a bot that runs on another environment now is refused as a session there is, and a talk with it ends when it goes there", async () => {
+    const w = world(), talk = w.open("b1");
+    w.botsHere = [];
+    await expect(w.talks.say(VOICE, talk.id, { text: "Hi" })).rejects.toThrow("This talk is over.");
+    expect(w.sent).toEqual([]);
+    expect(w.talks.list()).toEqual([]);
+    expect(() => w.open("b1")).toThrow("For now you can talk with it there only.");
+    w.open("s1");
+    expect(w.talks.list()).toHaveLength(1);
   });
 
   test("another plugin, an old talk and an empty turn send nothing", async () => {

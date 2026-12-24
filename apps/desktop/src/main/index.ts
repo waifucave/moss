@@ -39,7 +39,7 @@ import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./relea
 import { Pair, type PairState } from "./pair/pair";
 import { mayLeave, quitQuestion, systemEnds, type QuitChoice } from "./pair/quit";
 import { appHello, devOverridesAllowed, pairEnv, readAppToken, readStartInfo } from "./pair/start";
-import { ENGINE_SAID, requestSendWith, requestTalk, requestUserSend } from "./ui/engine-send";
+import { endTalksWithSleep, ENGINE_SAID, requestSendWith, requestTalk, requestUserSend } from "./ui/engine-send";
 import { sentFiles } from "./ui/sent-with";
 import { daemonEndpoint, dial as dialDaemon, RpcCallError, type DaemonClient } from "./protocol/client";
 import { FileGrants, answersFor } from "./ui/file-grants";
@@ -538,10 +538,10 @@ async function ready(): Promise<void> {
   // lane H's ask). The daemon decides who takes them; on a wake this machine takes them back itself.
   powerMonitor.on("suspend", () => {
     windowPause.setSuspended(true);
-    endTalks({ sleep: true });
     if (!shuttingDown) void pair?.handOver().then((took) => log(`pair: main.handOver at suspend: ${took ? "ok" : "no"}`));
   });
   powerMonitor.on("resume", () => windowPause.setSuspended(false));
+  endTalksWithSleep(powerMonitor, () => endTalks({ sleep: true }));
   powerMonitor.on("lock-screen", () => windowPause.setScreenLocked(true));
   powerMonitor.on("unlock-screen", () => windowPause.setScreenLocked(false));
   if (process.platform === "darwin") {

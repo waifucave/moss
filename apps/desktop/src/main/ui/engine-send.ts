@@ -72,3 +72,10 @@ async function saying<T>(send: () => Promise<T>, log: (line: string) => void, ki
     throw err;
   }
 }
+
+/** A talk ends as this computer goes to sleep, and again as it wakes: the word before the sleep may not have got out, and a talk left open would cost money and
+ *  hold the microphone. */
+export function endTalksWithSleep(power: { on(event: "suspend" | "resume", fn: () => void): unknown }, end: () => void): void {
+  power.on("suspend", end);
+  power.on("resume", end);
+}

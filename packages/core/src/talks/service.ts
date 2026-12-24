@@ -24,6 +24,12 @@ export interface TalksDeps {
   maxMs?: number;
 }
 
+/** Whether another environment runs that session: its own runner, or, for a bot, the one the bots run on now. */
+export function runsElsewhere(view: SessionView | undefined, side: { runsElsewhere(id: string): boolean; botsRunHere(): readonly string[] }): boolean {
+  if (view === undefined) return false;
+  return side.runsElsewhere(view.id) || (view.kind === "bot" && view.bot !== undefined && !side.botsRunHere().includes(view.bot));
+}
+
 /** The most characters one spoken message has. */
 export const SPOKEN_MAX = 20_000;
 const CUT_MAX = 2_000;
@@ -119,6 +125,7 @@ export class Talks {
   #mine(plugin: string, id: string): Kept {
     this.look();
     this.#due();
+    if (this.#open !== undefined && this.o.elsewhere(this.#open.talk.session)) this.#over("moved");
     const t = this.#open;
     if (t === undefined || t.talk.id !== id || t.talk.plugin !== plugin) throw new ContractError("closed", "This talk is over.");
     return t;

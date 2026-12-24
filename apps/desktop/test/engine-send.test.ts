@@ -1,7 +1,7 @@
 // What reaches the composer when the engine refuses the user's words: an engine refusal with a sentence for the person arrives marked as
 // the engine's; the app's own refusals and every other failure do not.
 import { describe, expect, test } from "bun:test";
-import { ENGINE_SAID, engineSentence, requestSendWith, requestTalk, requestUserSend } from "../src/main/ui/engine-send";
+import { ENGINE_SAID, endTalksWithSleep, engineSentence, requestSendWith, requestTalk, requestUserSend } from "../src/main/ui/engine-send";
 import { LayerError } from "../src/main/ui/runtime";
 import { RpcCallError } from "../src/main/protocol/client";
 
@@ -72,6 +72,16 @@ test("a talk goes to the engine as it was asked for; one it refuses says why to 
   const said = "This session runs on Studio. For now you can talk with it there only.";
   await expect(requestTalk(refusing(-32000, said, "not_main"), p, (l) => lines.push(l), () => "RpcCallError")).rejects.toThrow(`${ENGINE_SAID}${said}`);
   expect(lines).toEqual(["send: the core refused talk.open (RpcCallError)"]);
+});
+
+test("a talk is ended as the computer goes to sleep, and again as it wakes", () => {
+  const heard = new Map<string, () => void>();
+  let ended = 0;
+  endTalksWithSleep({ on: (event, fn) => heard.set(event, fn) }, () => { ended++; });
+  heard.get("suspend")!();
+  expect(ended).toBe(1);
+  heard.get("resume")!();
+  expect(ended).toBe(2);
 });
 
 describe("files with the user's words to a coding session", () => {

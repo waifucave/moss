@@ -190,7 +190,7 @@ import { beforePluginsOpen, completePendingRemovals, PLUGIN_METHOD_NAMES, plugin
 import { refuseWhileUpdating } from "./bots/update-gate";
 import { TakeOver, takeOverMethods } from "./take-over/service";
 import { talkApi, talkMethods } from "./talks/doors";
-import { Talks } from "./talks/service";
+import { runsElsewhere, Talks } from "./talks/service";
 import { pluginsInstallApi } from "./plugin-host/api/install";
 import { modelApi } from "./plugin-host/api/model";
 import type { MethodContext, MethodHandler } from "./rpc/handler";
@@ -4298,8 +4298,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     computer: () => daemonParts?.node?.registry.self().name ?? "",
     session: (id) => daemonParts?.bots?.host.get(id),
     elsewhere: (id) => {
-      const side = daemonParts?.bots, view = side?.host.get(id);
-      return side !== undefined && view !== undefined && (side.host.runsElsewhere(id) || (view.kind === "bot" && view.bot !== undefined && !side.bots.botsRunHere().includes(view.bot)));
+      const side = daemonParts?.bots;
+      return side !== undefined && runsElsewhere(side.host.get(id), { runsElsewhere: (s) => side.host.runsElsewhere(s), botsRunHere: () => side.bots.botsRunHere() });
     },
     mayTalk: (id) => grantsInForce(pluginHost?.registry.get(id)).includes("user.send"),
     send: (id, input) => {
