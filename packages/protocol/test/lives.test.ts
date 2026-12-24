@@ -36,7 +36,7 @@ describe("where a call's thing lives", () => {
         "library": 9,
         "live": 20,
         "main": 2,
-        "message": 2,
+        "message": 1,
         "nothing": 7,
         "settings": 6,
         "start": 9,
@@ -45,6 +45,6 @@ describe("where a call's thing lives", () => {
         "work": 18,
       }
     `);
-    expect([...LIVES.keys()].filter((m) => carried(m) !== undefined).length).toBe(86);
+    expect([...LIVES.keys()].filter((m) => carried(m) !== undefined).length).toBe(87);
   });
 });

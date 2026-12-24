@@ -685,7 +685,7 @@ describe("a session moved", () => {
       await idle(w, id, 2, w.there.host);
       await following(w, id);
       const act = (method: string, params: Record<string, unknown>) => w.place.ask("Laptop", "session.act", { method, params }).then(() => "done", (e: Error) => e.message);
-      expect(await act("session.send", { id })).toBe("Laptop's MOSS is older, so this can't be done on it from here. Update MOSS there.");
+      expect(await act("session.attach", { id })).toBe("Laptop's MOSS is older, so this can't be done on it from here. Update MOSS there.");
       expect(await act("session.interrupt", { id: "agent_nobody" })).toBe("That session isn't here.");
       // Studio keeps none of it now: asked by Laptop, it does nothing.
       expect(await w.there.place.ask("Studio", "session.act", { method: "session.interrupt", params: { id } }).then(() => "done", (e: Error) => e.message)).toBe("That session isn't here.");

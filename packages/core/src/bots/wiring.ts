@@ -217,7 +217,7 @@ export interface BotSide {
   /** `SendMessage` and `ListAgents` for one bot's session (or an agent's, through the bridge), with K's agent rows. */
   tools(sessionId: string): CoreToolDef[];
   /** Lane D's sessions methods, with K's `setAgentModel`. */
-  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "there">> & { composer?: ComposerSources; deletion?: Pick<SessionDeletionMethodsDeps, "there" | "gone" | "placed" | "putAway"> }): Record<string, MethodHandler>;
+  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "there" | "sentThere">> & { composer?: ComposerSources; deletion?: Pick<SessionDeletionMethodsDeps, "there" | "gone" | "placed" | "putAway"> }): Record<string, MethodHandler>;
   /** The person deleted a session this computer keeps, on another of theirs (`deleteKeptHere`). */
   deleteKept(id: string): Promise<{ ok: true }>;
   /** Lets go of this environment's copies of sessions another one keeps (`PutAway`). */
@@ -615,7 +615,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         capabilitiesOf: (pluginId: string) => grantsInForce(o.registry.get(pluginId)),
         ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),
         ...(deps.stageLimits === undefined ? {} : { stageLimits: deps.stageLimits }),
-        ...(deps.there === undefined ? {} : { there: deps.there }),
+        ...(deps.there === undefined ? {} : { there: deps.there }), ...(deps.sentThere === undefined ? {} : { sentThere: deps.sentThere }),
         // Only what the folder tree calls `home/<Computer>/` (to name a file). Nothing is written there: the folder a phone's files for a
         // coding session go in is beside MOSS's own home (`receivedRootOf`), so a throwaway home never writes the person's real one.
         userHome: o.userHome ?? homedir(),

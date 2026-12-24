@@ -13,7 +13,7 @@ export type LivesWhere = "session" | "project" | "routine" | "bot" | "environmen
 export const OTHER_WAYS = {
   copy: "Read from the copy kept here, which follows where it lives; a session that is only listed gets its conversation when it is opened.",
   told: "Changed on whichever environment the person is at and told to the others: the newest change wins, also when one was off.",
-  message: "The person's message, peer.session.send, shared with the bots' conversations. Step 2.",
+  message: "The person's message, peer.session.send: only to a MOSS that is older.",
   end: "The session store's own way, link.session.stop: only to a MOSS that is older, and for what an agent ends (TaskStop).",
   work: "The folder and the tasks of a session, link.session.work: only to a MOSS that is older, and for an agent that runs there for a session kept here (step 8).",
   files: "A picture or a file taken to the session first, picture.put and file.put, or read from there, session.file. Step 2.",
@@ -66,8 +66,10 @@ const LINES: Lines = [
   [{ of: "session", key: "id", by: "copy" }, "session.get session.attach session.detach session.history session.openQuestions session.nextMessages"],
   [{ of: "session", by: "copy" }, "session.list session.links"],
   [{ of: "session", key: "id", by: "told" }, "session.read session.organize session.pin session.pins session.setIcon"],
-  [{ of: "session", key: "id", by: "message" }, "session.send"],
-  [{ of: "session", by: "message" }, "user.send"],
+  // (What is sent with it is looked at here first; then it goes as its device signed it, within the time a send may take: links/bot-relay.ts.)
+  [{ of: "session", key: "id", first: "press", older: "message" }, "session.send"],
+  // (A page of this app speaking for the person, which the engine hands to session.send.)
+  [{ of: "here" }, "user.send"],
   // (A talk: the microphone, the voice and what is open are this device's. The session may be any of the person's: what they say goes there as their message does.)
   [{ of: "here" }, "talk.open talk.end talk.list talk.allow"],
   [{ of: "session", key: "id", older: "end" }, "session.stop"],

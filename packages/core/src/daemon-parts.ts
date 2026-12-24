@@ -155,7 +155,7 @@ import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node"
 import { deviceOfComputer, linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, outOfDevices, peerAgentsOf } from "./links/bot-relay";
 import { LinkOutbox } from "./links/outbox";
 import { leaseFence } from "./tree/fencing";
-import { mountPeerUserMessageDoor, peerSessionMethods, stagePictureHere } from "./bots/rpc";
+import { mountPeerUserMessageDoor, peerSessionMethods, sentThere, stagePictureHere } from "./bots/rpc";
 import { replyFilesDepsFor, replyRefusal, type ReplyFilesWiring } from "./sessions/reply-files-deps";
 import type { SessionMeta } from "./sessions/durable-host";
 import { hostForSync } from "./daemon-session-sync";
@@ -562,6 +562,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     let replyRefusalOf: ((sessionId: string, realPath: string) => Promise<string | undefined>) | undefined;
     let moves: SessionMoves | undefined;
     let there: KeptThere | undefined;
+    /** The person's message as another of their environments brings it (bots/rpc.ts). */
+    let taken: ReturnType<typeof sentThere> | undefined;
     /** Tells the person's other environments that a list of this one's changed; nothing before the links are up. */
     let tellOthers: (event: ListChanged) => void = () => {};
     let records: SessionRecordSync | undefined;
@@ -1058,11 +1060,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           }));
           const peerMethods = peerSessionMethods({
             home: input.mossHome,
-            bots: s.bots, host: s.host, clock: input.clock, devices: links.registry, ...(s.routines ? { routines: s.routines } : {}),
+            bots: s.bots, host: s.host, clock: input.clock, devices: links.registry,
             ...(input.updateGate ? { updateGate: input.updateGate } : {}),
-            ...(links.main ? { computerOf: (device: string) => links.main!.computerOf(device) } : {}),
           });
           Object.assign(input.handlers, laneMethodHandlers(peerMethods));
+          taken = sentThere(peerMethods);
           // The person's message to a bot's conversation this computer runs, from the computer they sent it on.
           closers.push(mountPeerUserMessageDoor(links.transport, links.registry, peerMethods));
         }
@@ -1154,7 +1156,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         settlePlaced();
         closers.push(() => { if (placedAgain !== undefined) clearTimeout(placedAgain); });
         if (links) closers.push(links.transport.watch((v) => { const c = v.up ? links!.registry.get(v.peer)?.computer : undefined; if (c !== undefined) settlePlaced(c); }));
-        const made = s.methods({ localDevice: links?.key.id ?? "local", there: elsewhere,
+        const made = s.methods({ localDevice: links?.key.id ?? "local", there: elsewhere, ...(taken === undefined ? {} : { sentThere: taken }),
           deletion: { there: { up: isUp, out: (computer) => elsewhere.out(computer), delete: (computer, id) => elsewhere.delete(computer, id) }, gone: (ids) => { for (const id of ids) library.forget(id); }, placed, ...(putAway === undefined ? {} : { putAway: (ids: readonly string[], computer: string) => putAway!.put(ids, computer) }) },
           ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) });
         Object.assign(input.handlers, laneMethodHandlers(made));
