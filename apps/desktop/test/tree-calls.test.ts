@@ -581,7 +581,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "app.openSetup": { needs: ["app.settings"], gesture: true },
   "agent.options": { needs: ["sessions.start"], gesture: false },
   "agent.recent": { needs: ["sessions.start"], gesture: false },
-  ...Object.fromEntries(["plugin.list", "plugin.get", "plugin.ui", "plugin.index.list", "plugin.index.search", "plugin.auth.list", "plugin.dev.list", "plugin.grant.list", "command.list", "notify.mutes"].map((m) => [m, { needs: ["plugins.read"], gesture: false }])),
+  ...Object.fromEntries(["plugin.list", "plugin.get", "plugin.ui", "plugin.index.list", "plugin.index.search", "plugin.connector.list", "plugin.auth.list", "plugin.dev.list", "plugin.grant.list", "command.list", "notify.mutes"].map((m) => [m, { needs: ["plugins.read"], gesture: false }])),
   ...Object.fromEntries(["plugin.install", "plugin.remove", "plugin.update", "plugin.pin", "plugin.restart", "plugin.index.add", "plugin.index.remove", "plugin.auth.signIn", "plugin.auth.signOut", "plugin.dev.add", "plugin.dev.remove", "plugin.grant.remove", "plugin.setScope", "plugin.setComputers", "plugin.confirmAdult", "plugin.dev.renew", "notify.setMuted", "plugin.setEnabled"].map((m) => [m, { needs: ["plugins.manage"], gesture: true }])),
 };
 /** One active message action, as the part's own spot resolves it. */
@@ -676,6 +676,7 @@ const WORST: Record<string, Worst> = {
   "plugin.ui": "read",
   "plugin.index.list": "read",
   "plugin.index.search": "read",
+  "plugin.connector.list": "read",
   "models.list": "read",
   "plugin.setEnabled": "sealed card", // turning a found plugin on raises its OK card; turning an OK'd plugin back on (or off) is a gesture (accepted)
   "plugin.logs": "read", // its own file only, key-looking runs cut to "…"
@@ -1298,6 +1299,9 @@ describe("the Plugins page's calls as main sends them", () => {
     const pasted = page("plugin.install", { source: { from: "wrap", kind: "mcp-config", value: "{\"mcpServers\":{}}" } }, { tokens });
     await routeCall(pasted.r);
     expect(pasted.sent).toEqual([{ source: { from: "wrap", kind: "mcp-config", value: "{\"mcpServers\":{}}" } }]);
+    const listed = page("plugin.install", { source: { from: "wrap", kind: "mcp-url", value: "https://mcp.notes.example/mcp" }, connect: true, more: 1 }, { tokens });
+    await routeCall(listed.r);
+    expect(listed.sent).toEqual([{ source: { from: "wrap", kind: "mcp-url", value: "https://mcp.notes.example/mcp" }, connect: true }]);
     const npm = page("plugin.install", { source: { from: "npm", name: "moss-tarot", version: "1.0.0" } }, { tokens });
     await routeCall(npm.r);
     expect(npm.sent).toEqual([{ source: { from: "npm", name: "moss-tarot", version: "1.0.0" } }]);

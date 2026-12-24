@@ -35,7 +35,7 @@ export function PlanRing({ use, onOpen }: { use: PlanUse; onOpen: () => void }) 
 
 export function AccountMenu({ opener, name, use, onSettings, onUsage, onLanguage, onDevices, onKeys, onHelp, onFeedback, onClose }: { onLanguage?: () => void; onDevices?: () => void; onKeys?: () => void; onHelp?: () => void; onFeedback?: () => void; opener: RefObject<HTMLButtonElement | null>; name: string; use?: PlanUse; onSettings: () => void; onUsage?: () => void; onClose: () => void }) {
   const items: MenuItem[] = [
-    { id: "settings", label: S.settings, action: true, icon: <IconGear />, onPick: onSettings },
+    { id: "settings", label: S.settings, action: true, icon: <IconGear />, shortcut: /mac/i.test(navigator.platform) ? "⌘ ," : "Ctrl+,", onPick: onSettings },
     ...(onUsage === undefined ? [] : [{ id: "usage", label: S.usage, action: true, icon: <IconChart />, onPick: onUsage, ...(use === undefined ? {} : { value: planLine(use, Date.now()) }) }]),
     ...(onLanguage === undefined ? [] : [{ id: "language", label: S.language, action: true, icon: <IconLanguage />, onPick: onLanguage }]),
     ...(onHelp === undefined ? [] : [{ id: "help", label: S.help, action: true, icon: <IconHelp />, onPick: onHelp }]),

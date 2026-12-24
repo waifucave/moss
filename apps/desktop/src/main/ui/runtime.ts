@@ -1754,8 +1754,8 @@ export class UiRuntime {
     if (element.startsWith("field:")) {
       const value = card.fields[element.slice("field:".length)];
       if (value === undefined || typeof value !== "object") return undefined;
-      return fieldPage({ cardId: card.id, token, field: element.slice("field:".length), tokens, value: value as { type: "text"; text: string }, // A change of the person's own is asked by its title.
-        ...(card.kind === "change" && card.origin === "user" ? { titled: true } : {}) });
+      return fieldPage({ cardId: card.id, token, field: element.slice("field:".length), tokens, value: value as { type: "text"; text: string }, // Every card but a tool's asks with its title (a tool's asks in `summary`, and its title only names it).
+        ...(card.kind !== "tool" && card.kind !== "agent-permission" ? { titled: true } : {}) });
     }
     if (element.startsWith("button:")) {
       const option = card.options.find((o) => o.id === element.slice("button:".length));

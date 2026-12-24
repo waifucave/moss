@@ -62,6 +62,8 @@ export interface ComposerEntryProps {
   onOpenUsage?: () => void;
   /** Opens the plugins' page, at one of them when it is named (the shell's). */
   onOpenPlugins?: (id?: string) => void;
+  /** Over a background agent's transcript, in the tasks: the box alone, without what it runs in under it. */
+  task?: true;
   /** Words to begin with, in a box that is empty: a new number is a new ask. */
   fill?: { text: string; n: number };
   /** Opens the level's menu (the session's own menu asked for it): a new number is a new ask. */
@@ -878,7 +880,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             })),
           }
         : {})}
-      {...(computer && !beside
+      {...(computer && !beside && props.task !== true
         ? {
             level: {
               computer: computer.name,
@@ -893,8 +895,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             },
           }
         : {})}
-      {...(attached ? { attached } : {})}
-      {...(place && !beside && !lead ? { place } : {})}
+      {...(attached && props.task !== true ? { attached } : {})}
+      {...(place && !beside && !lead && props.task !== true ? { place } : {})}
       {...(full !== undefined && used !== undefined ? { context: {
         used, tokens: full.tokens, limit, ...(reach !== undefined ? { room: reach.room } : {}), ...(full.measured !== undefined ? { measured: full.measured } : {}), ...(full.at !== undefined ? { at: full.at } : {}),
         running: running && compacting !== "now", ...(full.fill !== undefined ? { fill: full.fill } : {}),
@@ -907,7 +909,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(folder && !beside && !lead ? { folder } : {})}
       {...(plugins ? { plugins } : {})}
       {...(folders !== undefined && !beside ? { onAddFolder: addFolder } : {})}
-      {...(lead ? { placeholder: S.placeholderLead(props.bot.name) } : session?.chat !== undefined ? { placeholder: S.placeholderChat } : slash ? { placeholder: S.placeholderCommands } : {})}
+      {...(props.task === true ? { placeholder: S.placeholderAgent } : lead ? { placeholder: S.placeholderLead(props.bot.name) } : session?.chat !== undefined ? { placeholder: S.placeholderChat } : slash ? { placeholder: S.placeholderCommands } : {})}
       {...(kind === "coding" && !lead && hint !== undefined && (session?.chat === undefined || hint === "compact") ? { hint } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session, insert }} fallback={standard} />

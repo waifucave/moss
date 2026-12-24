@@ -31,6 +31,12 @@ export const S = {
   loading: "Loading…",
   yours: "Your plugins",
   included: "Included",
+  popular: "Popular plugins",
+  popularKind: "Connector",
+  connect: "Connect",
+  connectName: (name: string) => `Connect ${name}`,
+  showAllPopular: "Show all popular plugins",
+  showFewerPopular: "Show fewer popular plugins",
   showAll: "Show all",
   showFewer: "Show fewer",
   /** The line under the few shown: the next ones by name, and how many more. */

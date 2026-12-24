@@ -84,7 +84,7 @@ function Some<T>({ items, few, row }: { items: readonly T[]; few: number; row: (
   return (
     <>
       <ul className="cl-session__list">{(all || left <= 0 ? items : items.slice(0, few)).map(row)}</ul>
-      {!all && left > 0 && <button type="button" className="cl-session__more" onClick={() => setAll(true)}>{S.showMore(left)}</button>}
+      {!all && left > 0 && <button type="button" className="cl-session__more" onClick={() => setAll(true)}>{S.showMore}</button>}
     </>
   );
 }
@@ -140,6 +140,13 @@ function PrMenu({ pr, onOpen, onCopy }: { pr: SessionPr; onOpen?: () => void; on
 /** A small switch at a row's end. */
 function Switch({ on, label, onSwitch }: { on: boolean; label: string; onSwitch: (on: boolean) => void }) {
   return <button type="button" role="switch" aria-checked={on} aria-label={label} className="cl-session__switch" onClick={() => onSwitch(!on)}><span className="cl-session__knob" /></button>;
+}
+
+/** A connector's own picture; its first letter when it has none, or none that loads. */
+function ConnectorTile({ name, picture }: { name: string; picture: string | undefined }) {
+  const [failed, setFailed] = useState<string | undefined>(undefined);
+  if (picture !== undefined && failed !== picture) return <img className="cl-session__tile" data-picture="" src={picture} alt="" onError={() => setFailed(picture)} />;
+  return <span className="cl-session__tile" aria-hidden="true">{[...name][0]?.toUpperCase()}</span>;
 }
 
 export function SessionView(props: SessionViewProps) {
@@ -239,7 +246,7 @@ export function SessionView(props: SessionViewProps) {
           <Some items={connectors.items} few={FEW} row={(c) => (
             <li key={c.plugin} className="cl-session__connector" data-off={c.off || undefined}>
               <button type="button" className="cl-session__row" onClick={() => connectors.onOpen?.(c.plugin)} title={c.name}>
-                <span className="cl-session__tile" aria-hidden="true">{[...c.name][0]?.toUpperCase()}</span>
+                <ConnectorTile name={c.name} picture={c.icon ? `/_icon/${encodeURIComponent(c.plugin)}` : undefined} />
                 <span className="cl-session__name">{c.name}</span>
                 {c.needSignIn && !c.off && !(c.canSignIn && connectors.onSignIn) && <span className="cl-session__meta" data-status="needs-you">{S.signIn}</span>}
               </button>
@@ -275,7 +282,7 @@ export function SessionView(props: SessionViewProps) {
           {outputs.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{outputs.problem}</p>}
           {outputs.more && outputs.onShowMore ? (
             <button type="button" className="cl-session__more" onClick={outputs.onShowMore}>
-              {S.showMore(outputs.more)}
+              {S.showMore}
             </button>
           ) : null}
         </Section>
@@ -342,7 +349,7 @@ export function SessionView(props: SessionViewProps) {
           <ul className="cl-session__list">
             {agents.slice(0, FEW_TASKS).map(task)}
           </ul>
-          {agents.length > FEW_TASKS && <button type="button" className="cl-session__more" onClick={openTasks}>{S.showMore(agents.length - FEW_TASKS)}</button>}
+          {agents.length > FEW_TASKS && <button type="button" className="cl-session__more" onClick={openTasks}>{S.showMore}</button>}
           {(props.finishedTasks ?? 0) > 0 && (
             <button type="button" className="cl-session__row" onClick={openTasks}>
               <IconTasks />

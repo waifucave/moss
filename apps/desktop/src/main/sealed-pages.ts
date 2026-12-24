@@ -143,13 +143,15 @@ function valueHtml(escaped: string): string {
 }
 
 /** A text field's HTML: its lines in a block that scrolls inside the part's size, in the part's own typography. */
-export function fieldPage(input: { cardId: string; token: string; field: string; value: SealedValue; tokens?: Readonly<Record<string, TokenValue>>; /** The card asks with its title: that is what is read first (`title`), and the sentence under it is a step quieter (`what`). */ titled?: boolean }): string {
+export function fieldPage(input: { cardId: string; token: string; field: string; value: SealedValue; tokens?: Readonly<Record<string, TokenValue>>; /** The card asks with its title: that is its question. */ titled?: boolean }): string {
   const drawn = readableValue(input.value);
-  const titled = input.titled === true;
+  const titled = input.titled === true, field = input.field;
   const body = drawn.type === "picture" ? pictureHtml(drawn) : ((value: SealedValue) => {
     const input = { value };
     if (input.value.type === "text") return `${titled ? TITLED_STYLE : ""}<p class="text">${esc(sealedEscape(input.value.text))}</p>`;
     if (input.value.type === "code") return `<pre class="code"><code>${esc(sealedEscape(input.value.code))}</code></pre>`;
+    // One sentence is a sentence, not a list of one.
+    if (input.value.type === "list" && field === "detail" && input.value.items.length === 1) return `<p class="text">${esc(sealedEscape(input.value.items[0]!))}</p>`;
     if (input.value.type === "list") return `<ul class="list">${input.value.items.map((i) => `<li>${esc(sealedEscape(i))}</li>`).join("")}</ul>`;
     return `<dl class="rows">${input.value.rows.map((r) => `<dt>${esc(sealedEscape(r.label))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
   })(drawn);

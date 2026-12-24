@@ -233,10 +233,30 @@ describe("the session column", () => {
     expect(screen.queryByText("Finish signing in in your browser.")).toBeNull();
   });
 
+  /** The pictures asked for from now on: this world serves none, so each has failed already when it is looked for. */
+  const picturesTried = () => {
+    const tried: string[] = [], set = HTMLImageElement.prototype.setAttribute;
+    HTMLImageElement.prototype.setAttribute = function (name: string, value: string) { if (name === "src" && !tried.includes(value)) tried.push(value); set.call(this, name, value); };
+    return { tried, stop: () => { HTMLImageElement.prototype.setAttribute = set; } };
+  };
+
+  test("a connector with a picture of its own shows it, its letter when it doesn't load", async () => {
+    const { tried, stop } = picturesTried();
+    mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />, SESSIONS, {
+      "session.connectors": () => ({ total: 2, needSignIn: 0, items: [{ plugin: "mcp-notes", name: "Notes", needSignIn: false, icon: true }, { plugin: "mcp-plain", name: "Plain", needSignIn: false }] }),
+    });
+    await act(() => settle());
+    stop();
+    const img = document.querySelector("img.cl-session__tile");
+    if (img !== null) fireEvent.error(img);
+    expect(tried).toEqual(["/_icon/mcp-notes"]);
+    expect([...document.querySelectorAll(".cl-session__connector .cl-session__tile")].map((t) => t.textContent)).toEqual(["N", "P"]);
+  });
+
   test("connectors lead to their plugin's page, the rest behind one press; outputs open, all of them behind one press, and one that is gone says so", async () => {
     const { routes, of } = mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />);
     await act(() => settle());
-    const [few, more] = screen.getAllByRole("button", { name: "Show 1 more" });
+    const [few, more] = screen.getAllByRole("button", { name: "Show more" });
     fireEvent.click(few!);
     fireEvent.click(screen.getByRole("button", { name: /Weather/ }));
     expect(routes).toEqual([{ route: "plugins", params: { id: "acme/w" } }]);
@@ -308,7 +328,7 @@ describe("the session column", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Lint/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Dev server/ }));
     const tasks = within(document.querySelector<HTMLElement>(".cl-session__section:last-child")!);
-    fireEvent.click(tasks.getByRole("button", { name: "Show 1 more" }));
+    fireEvent.click(tasks.getByRole("button", { name: "Show more" }));
     fireEvent.click(tasks.getByRole("button", { name: "1 finished 1 failed" }));
     expect([opened, panels]).toEqual([["sub-1"], ["tasks", "tasks", "tasks"]]);
   });
