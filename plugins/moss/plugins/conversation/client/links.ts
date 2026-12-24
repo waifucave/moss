@@ -7,6 +7,9 @@
 // Images: only an asset the host has already resolved loads (`blob:`, an inline `data:image/…`, or the
 // app's own `moss-asset:` scheme). Nothing in the conversation ever fetches from the web.
 
+// Files: in a coding session a link can name a file or a folder, by its path. That is never an address: it goes to the host's
+// `onOpenFile`, which finds it wherever it lies now (the engine's own door).
+
 const LINK_SCHEMES = new Set(["http:", "https:", "mailto:"]);
 
 /** The link's absolute URL when it may open, else undefined. */
@@ -24,6 +27,20 @@ export function safeLink(raw: string | undefined | null): string | undefined {
   if (!LINK_SCHEMES.has(url.protocol)) return undefined;
   if (url.protocol !== "mailto:" && url.hostname.length === 0) return undefined;
   return url.href;
+}
+
+/** The path a link names, as it is written, else undefined: whole (`/x`, `~/x`, `C:\\x`, `file:///x`) or of the session's folder. */
+export function filePathOf(raw: string | undefined | null): string | undefined {
+  const text = typeof raw === "string" ? raw.trim() : "";
+  if (text === "" || text.length > 4_096 || text.startsWith("#") || text.startsWith("//") || text.startsWith("?")) return undefined;
+  if (/^file:\/\/(?:localhost)?\//i.test(text) || /^[a-z]:[\\/]/i.test(text)) return text;
+  // (`shell.ts:12` is a file and a line, not an address of a scheme `shell.ts`.)
+  return /^[a-z][a-z0-9+.-]*:/i.test(text) && !/^[\w-]*\.[\w.-]+:\d+(?:[:-]\d+)?$/.test(text) ? undefined : text;
+}
+
+/** Code in a line that is one whole path on a disk: it opens like a link. A command, a pattern or a route isn't one. */
+export function wholePath(code: string): string | undefined {
+  return /^(?:~\/|\/(?:Users|home|root|private|tmp|var\/folders|Volumes|mnt|media|srv)\/|[A-Za-z]:\\)[^\n*<>{}|$]+$/.test(code) && !/\s-|\s$/.test(code) ? code : undefined;
 }
 
 /** Where a safe link goes, for the reader: an http(s) link's host (with a port if it has one), a mailto link's address. */

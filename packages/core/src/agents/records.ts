@@ -78,6 +78,7 @@ export interface DaemonAgentRecord {
 export const HandedRecord = z.object({
   backend: z.string().min(1).max(200), pluginId: z.string().max(200).optional(), definition: z.string().max(400).optional(), visual: z.literal(true).optional(),
   bridge: z.string().regex(/^moss_[0-9a-f]{16}$/).optional(), agentSessionId: z.string().regex(/^[\w-]{1,128}$/).optional(), startedAt: z.number().finite(),
+  projectMember: z.literal(true).optional(), rootWas: z.string().min(1).max(4096).optional(),
 });
 export type HandedRecord = z.infer<typeof HandedRecord>;
 

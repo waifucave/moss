@@ -35,6 +35,21 @@ test("the marks of a session show in its view, last a restart, and go again; a b
   expect(() => host.setOwn("s_bot", { awake: true })).toThrow("Choose a coding session");
 });
 
+test("what the person said no to, and the proposal that waits for them, are the session's over a restart; a branch has the no's alone", () => {
+  home = mkdtempSync(join(tmpdir(), "moss-marks-"));
+  const open = () => new DurableSessionHost({ home: home!, clock: new FakeClock(), computer: "Studio" } as never);
+  let host = open();
+  host.open({ id: "s_code", kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+  for (const key of ["a", "b", "a"]) host.refuseSuggestion("s_code", key);
+  host.setSuggestion("s_code", { key: "c", plugin: "mcp-c" });
+  host = open();
+  expect([host.refusedSuggestions("s_code"), host.suggestion("s_code"), host.suggestedBy("mcp-c")]).toEqual([["b", "a"], { key: "c", plugin: "mcp-c" }, ["s_code"]]);
+  host.duplicate("s_code", "s_branch", "Branch", { upTo: 0 });
+  expect([host.refusedSuggestions("s_branch"), host.suggestedBy("mcp-c")]).toEqual([["b", "a"], ["s_code"]]);
+  host.setSuggestion("s_code", undefined);
+  expect(open().suggestedBy("mcp-c")).toEqual([]);
+});
+
 test("a session is unread once its turn ended, and read again when the person writes in it; a member another session started never is", async () => {
   home = mkdtempSync(join(tmpdir(), "moss-marks-"));
   const host = new DurableSessionHost({ home, clock: new FakeClock(), computer: "Studio" } as never);
