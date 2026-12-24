@@ -331,6 +331,8 @@ public final class TabBarModel {
         case .sessionRemoved(let id):
             if storedIDs.contains(id) { storedIDs.removeAll { $0 == id }; persist() }
             iconOverride[id] = nil; iconConfirmed.remove(id)
+        // The app started before its link was up: the list is read now.
+        case .connection(.connected) where sessions.loadFailed: Task { await sessions.load(); reconcile() }
         default: break
         }
         for m in models.values { m.hears(event) }

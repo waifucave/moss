@@ -886,6 +886,7 @@ public struct MossCodeRoot: View {
             clearTheWay()
             let last = path.last?.id ?? lastOpened[paired.id] ?? (real ? UserDefaults.standard.string(forKey: DefaultsBarStore.lastSessionKey(paired.id)) : nil)
             guard let row = listedSessions.first(where: { $0.id == last }) ?? listedSessions.first else {
+                doors.stop(file)
                 doors.note = "Start a session first, then open the file again."
                 return true
             }

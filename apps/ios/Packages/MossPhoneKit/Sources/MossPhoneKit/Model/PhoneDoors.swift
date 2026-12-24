@@ -18,7 +18,7 @@ public enum PhoneDoor: Hashable, Sendable {
     case file(IncomingFile)
 }
 
-/// A file another app handed over, kept in the app's own temporary folder until it is in a message box.
+/// A file another app handed over: its name at once, and its copy at `url`, in the app's own temporary folder, once it has come (`FileFetch`).
 public struct IncomingFile: Identifiable, Hashable, Sendable {
     public let id: UUID
     public let url: URL
@@ -27,22 +27,48 @@ public struct IncomingFile: Identifiable, Hashable, Sendable {
 
     static let folder = FileManager.default.temporaryDirectory.appending(path: "handed-over", directoryHint: .isDirectory)
 
-    /// Takes it in. The copy the system made for the app is moved, any other file is copied. `nil`: a folder, or nothing that can be read.
-    static func take(_ given: URL, into folder: URL = folder) -> IncomingFile? {
+    init(named name: String, in folder: URL = folder) {
+        id = UUID()
+        url = folder.appending(path: id.uuidString, directoryHint: .isDirectory).appending(path: name, directoryHint: .notDirectory)
+    }
+}
+
+/// Fetches a copy of a file another app handed over. The person's own file is never written to or moved, wherever it is; one still in iCloud
+/// is fetched first, which can take long: it runs off the main thread, and can be stopped.
+final class FileFetch: @unchecked Sendable {
+    /// Where the system puts the copies it makes for this app.
+    static let inbox = URL.documentsDirectory.appending(path: "Inbox", directoryHint: .isDirectory)
+    private let coordinator = NSFileCoordinator()
+    /// Whether it came.
+    private(set) var came: Task<Bool, Never>!
+
+    init(_ given: URL, as file: IncomingFile, inbox: URL = inbox) {
+        came = Task { [coordinator] in
+            await withCheckedContinuation { done in
+                DispatchQueue.global(qos: .userInitiated).async { done.resume(returning: Self.copy(given, to: file.url, inbox: inbox, coordinator)) }
+            }
+        }
+    }
+    /// A copy that comes all the same is not used.
+    func stop() { coordinator.cancel() }
+
+    /// Made inside the access the system gives to the file. Only the copy the system made for this app (in the app's own Inbox) goes afterwards.
+    private static func copy(_ given: URL, to: URL, inbox: URL, _ coordinator: NSFileCoordinator) -> Bool {
         let scoped = given.startAccessingSecurityScopedResource()
         defer { if scoped { given.stopAccessingSecurityScopedResource() } }
         let files = FileManager.default
-        var isFolder: ObjCBool = false
-        guard files.fileExists(atPath: given.path, isDirectory: &isFolder), !isFolder.boolValue else { return nil }
-        let id = UUID()
-        let place = folder.appending(path: id.uuidString, directoryHint: .isDirectory)
-        let to = place.appending(path: given.lastPathComponent, directoryHint: .notDirectory)
-        do {
-            try files.createDirectory(at: place, withIntermediateDirectories: true)
-            let ours = given.deletingLastPathComponent().lastPathComponent == "Inbox"
-            if ours { try files.moveItem(at: given, to: to) } else { try files.copyItem(at: given, to: to) }
-        } catch { return nil }
-        return IncomingFile(id: id, url: to)
+        var taken = false
+        coordinator.coordinate(readingItemAt: given, error: nil) { there in
+            var isFolder: ObjCBool = false
+            guard files.fileExists(atPath: there.path, isDirectory: &isFolder), !isFolder.boolValue else { return }
+            do {
+                try files.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try files.copyItem(at: there, to: to)
+                taken = true
+            } catch {}
+        }
+        if taken, given.deletingLastPathComponent().resolvingSymlinksInPath().path == inbox.resolvingSymlinksInPath().path { try? files.removeItem(at: given) }
+        return taken
     }
 }
 
@@ -101,10 +127,17 @@ public struct IncomingFile: Identifiable, Hashable, Sendable {
     }
     func finish(_ asked: Asked) { waiting.removeAll { $0.id == asked.id } }
 
-    /// A file the system opened the app with.
-    func take(_ url: URL) {
-        if let file = IncomingFile.take(url) { open(.file(file)) } else { note = "That file couldn't be read." }
+    /// A file the system opened the app with. Its message box opens at once and shows it coming.
+    func take(_ url: URL, inbox: URL = FileFetch.inbox) {
+        let file = IncomingFile(named: url.lastPathComponent)
+        fetches[file.id] = FileFetch(url, as: file, inbox: inbox)
+        open(.file(file))
     }
+    @ObservationIgnored private var fetches: [UUID: FileFetch] = [:]
+    /// Whether the file is here, once that is known.
+    func came(_ file: IncomingFile) async -> Bool { await fetches[file.id]?.came.value ?? false }
+    /// The person doesn't want it any more, or it has no place to go.
+    func stop(_ file: IncomingFile) { fetches.removeValue(forKey: file.id)?.stop() }
 
     // MARK: Files on their way into a message box
 

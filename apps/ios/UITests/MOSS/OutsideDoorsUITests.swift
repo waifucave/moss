@@ -33,8 +33,14 @@ final class OutsideDoorsUITests: XCTestCase {
     func testAFileFromAnotherAppGoesToTheOpenBotAndOnToAnother() {
         let app = launch(["-screen", "home", "-scenario", "quiet", "-handedFile"])
         let change = app.buttons["handed-change"]
-        XCTAssertTrue(change.waitForExistence(timeout: 30))
-        XCTAssertTrue(app.buttons["Remove Notes.txt"].exists)
+        guard change.waitForExistence(timeout: 30) else {
+            // One line for the log, in pieces it does not cut: what stands there instead.
+            for kind in [app.alerts, app.buttons, app.staticTexts] {
+                for one in kind.allElementsBoundByIndex.prefix(25) { print("IW DOORS \(one.elementType.rawValue) '\(one.identifier)' '\(one.label.prefix(80))' \(one.frame)") }
+            }
+            return XCTFail("the file is not in the message box")
+        }
+        XCTAssertTrue(app.buttons["Remove Notes.txt"].waitForExistence(timeout: 10))
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "a file from another app"; shot.lifetime = .keepAlways
         add(shot)

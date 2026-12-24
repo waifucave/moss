@@ -45,9 +45,9 @@ public enum DoorRefusal: Error, Equatable, Sendable, CustomLocalizedStringResour
     }
 
     /// The system gives an intent about 30 seconds: the answer has to be in before.
-    public static let time: Duration = .seconds(22)
+    public nonisolated static let time: Duration = .seconds(22)
     /// Of them, for reaching the environment.
-    public static let reach: Duration = .seconds(8)
+    public nonisolated static let reach: Duration = .seconds(8)
     static let spoken = 600
 
     /// `bot`: none means MOSS, the bot that comes with the app. Says the bot's name with how it went.

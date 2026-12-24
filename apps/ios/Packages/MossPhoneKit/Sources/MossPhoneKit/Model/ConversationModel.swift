@@ -135,7 +135,7 @@ public final class ConversationModel {
     public var canPress: Bool { !gone && !isRunning && question == nil && !pressInFlight }
     /// What a press that didn't go says under the conversation.
     public static let pressNotSent = "Your choice wasn't sent."
-    public var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    public var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && coming.isEmpty }
     public var placeholder: String {
         switch source {
         case .bot(let b): return "Message \(b.name)"
@@ -906,26 +906,45 @@ public final class ConversationModel {
         }
     }
     private var handedOver: [(file: IncomingFile, path: String)] = []
-    /// The files other apps handed over that are in the box now: they are not sent yet, and may still go to another one.
+    /// Files from other apps on their way into the box: shown with a cross, and nothing is sent without them.
+    private(set) var coming: [IncomingFile] = []
+    /// The files other apps handed over that are for this box: they are not sent yet, and may still go to another one.
     var handed: [IncomingFile] {
         let there = Set(stagedFiles.map(\.path) + staged.map(\.path))
-        return handedOver.filter { there.contains($0.path) }.map(\.file)
+        return handedOver.filter { there.contains($0.path) }.map(\.file) + coming
     }
-    /// Puts a file another app handed over into the box: a picture as a picture where the box takes them, anything else as a file. It is not
-    /// sent. One the box doesn't take says why, as a picked one does.
-    func land(_ file: IncomingFile) async {
-        if offers == nil { offers = try? await client.composerOffers(session: sessionID, kind: kind) }
-        let before = Set(stagedFiles.map(\.path) + staged.map(\.path))
-        if file.isPicture, offers?.pictures == true, let data = Self.read(file.url, upTo: StagingLimits.maxFileBytes),
-           Int64(data.count) <= StagingLimits.maxFileBytes, let ready = try? PicturePrep.prepare(data) {
-            await stage(ready.data, thumbnail: ready.thumbnail)
-        } else {
-            await stageFile(at: file.url)
+    /// Puts files another app handed over into the box as they come: a picture as a picture where the box takes them, anything else as a file.
+    /// They are not sent. One that doesn't come, or that the box doesn't take, says so in one line.
+    func land(_ files: [IncomingFile], from doors: PhoneDoors = .shared) async {
+        coming += files
+        for file in files {
+            let came = await doors.came(file)
+            // Stopped, or sent on to another box meanwhile.
+            guard coming.contains(file) else { continue }
+            guard came else { coming.removeAll { $0 == file }; errorText = "\(file.name) didn't come. Try to open it again."; continue }
+            if offers == nil { offers = try? await client.composerOffers(session: sessionID, kind: kind) }
+            let before = Set(stagedFiles.map(\.path) + staged.map(\.path))
+            if file.isPicture, offers?.pictures == true, let data = Self.read(file.url, upTo: StagingLimits.maxFileBytes),
+               Int64(data.count) <= StagingLimits.maxFileBytes, let ready = try? PicturePrep.prepare(data) {
+                await stage(ready.data, thumbnail: ready.thumbnail)
+            } else {
+                await stageFile(at: file.url)
+            }
+            let wanted = coming.contains(file)
+            coming.removeAll { $0 == file }
+            guard let path = (stagedFiles.map(\.path) + staged.map(\.path)).first(where: { !before.contains($0) }) else { continue }
+            handedOver.append((file, path))
+            if !wanted { letGo([file]) }
         }
-        if let path = (stagedFiles.map(\.path) + staged.map(\.path)).first(where: { !before.contains($0) }) { handedOver.append((file, path)) }
+    }
+    /// The cross on one that is still coming.
+    func stopComing(_ file: IncomingFile, doors: PhoneDoors = .shared) {
+        coming.removeAll { $0 == file }
+        doors.stop(file)
     }
     /// They go to another box.
     func letGo(_ files: [IncomingFile]) {
+        coming.removeAll { files.contains($0) }
         let paths = Set(handedOver.filter { files.contains($0.file) }.map(\.path))
         handedOver.removeAll { paths.contains($0.path) }
         stagedFiles.removeAll { paths.contains($0.path) }

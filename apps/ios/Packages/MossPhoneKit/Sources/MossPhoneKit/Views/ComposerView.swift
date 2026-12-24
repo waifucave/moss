@@ -145,7 +145,7 @@ struct ComposerView: View {
                 WaitingMessages(messages: box.waiting, joins: box.joins, sendNow: { m in Task { await model.sendNow(m) } }, takeBack: { m in Task { await model.takeBack(m) } })
             }
             if !model.handed.isEmpty { HandedLine(model: model) }
-            if !model.staged.isEmpty || !model.stagedFiles.isEmpty { stagedStrip }
+            if !model.staged.isEmpty || !model.stagedFiles.isEmpty || !model.coming.isEmpty { stagedStrip }
             if case let rows = model.commandRows, !rows.isEmpty {
                 CommandList(rows: rows) { c in
                     let line = "/\(c.name) "
@@ -592,6 +592,7 @@ struct ComposerView: View {
     private var stagedStrip: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
+                ForEach(model.coming) { file in comingChip(file) }
                 ForEach(model.stagedFiles) { file in fileChip(file) }
                 ForEach(model.staged) { image in
                     ZStack(alignment: .topTrailing) {
@@ -611,6 +612,23 @@ struct ComposerView: View {
             .padding(.horizontal, 40)
         }
         .scrollIndicators(.hidden)
+    }
+
+    /// A file from another app that isn't here yet.
+    private func comingChip(_ file: IncomingFile) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().accessibilityHidden(true)
+            Text(file.name).font(.subheadline.weight(.semibold)).fadesWhenLong(wrapLines: 1)
+                .accessibilityLabel("\(file.name), on its way")
+            Button { model.stopComing(file) } label: {
+                MossGlyph(.close, size: 14).padding(4).foregroundStyle(Color(uiColor: .systemBackground)).background(Theme.inverse, in: Circle())
+                    .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+            }
+            .buttonStyle(.plain).accessibilityLabel("Stop \(file.name)")
+        }
+        .padding(.leading, 12).padding(.vertical, 2)
+        .glassEffect(.regular, in: .rect(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .contain)
     }
 
     private func fileChip(_ file: StagedFile) -> some View {

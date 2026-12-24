@@ -136,7 +136,7 @@ final class OutsideDoorsTests: XCTestCase {
     // MARK: The doors
 
     func testAPlaceReplacesAnEarlierOneAndComesBeforeTheFiles() throws {
-        let doors = PhoneDoors(), file = IncomingFile(id: UUID(), url: URL(filePath: "/tmp/a.txt"))
+        let doors = PhoneDoors(), file = IncomingFile(named: "a.txt")
         doors.open(.file(file))
         doors.open(.bot("alpha", host: nil))
         doors.open(.newMessage)
@@ -172,19 +172,47 @@ final class OutsideDoorsTests: XCTestCase {
         XCTAssertTrue(DoorList.all(store).isEmpty)
     }
 
+    func testSessionsAreReadOnceTheLinkIsUpWhenTheAppStartedBeforeIt() async {
+        let client = FakeEngineClient(scenario: .unreachable), sessions = SessionsListModel(client: client)
+        let bar = TabBarModel(client: client, sessions: sessions, store: MemoryBarStore(), computer: "Studio")
+        await bar.start()
+        XCTAssertTrue(sessions.loadFailed)
+        await client.setConnection(.connected)
+        for _ in 0..<400 where sessions.loadFailed { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(sessions.loadFailed)
+        XCTAssertFalse(sessions.sessions.isEmpty)
+        bar.stop()
+    }
+
     // MARK: Files
 
-    private func file(_ name: String, _ data: Data) throws -> IncomingFile {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "outside-doors-" + UUID().uuidString)
-        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
-        let inbox = folder.appending(path: "Inbox")
-        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
-        let url = inbox.appending(path: name)
+    private lazy var doors = PhoneDoors()
+    /// A folder of the test's own; it goes afterwards.
+    private func folder(_ name: String) throws -> URL {
+        let whole = FileManager.default.temporaryDirectory.appending(path: "outside-doors-" + UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: whole) }
+        let folder = whole.appending(path: name)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+    /// What the app is told of a file: the door it opened.
+    private func handed(_ url: URL, inbox: URL = FileFetch.inbox) throws -> IncomingFile {
+        doors.take(url, inbox: inbox)
+        let asked = try XCTUnwrap(doors.asked)
+        doors.finish(asked)
+        guard case .file(let file) = asked.door else { throw CocoaError(.fileNoSuchFile) }
+        addTeardownBlock { try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent()) }
+        XCTAssertEqual(file.name, url.lastPathComponent)
+        return file
+    }
+    private func file(_ name: String, _ data: Data) async throws -> IncomingFile {
+        let inbox = try folder("Inbox"), url = inbox.appending(path: name)
         try data.write(to: url)
-        let taken = try XCTUnwrap(IncomingFile.take(url, into: folder.appending(path: "taken")))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "the system's copy is taken, not left behind")
-        XCTAssertEqual(taken.name, name)
-        return taken
+        let file = try handed(url, inbox: inbox)
+        let came = await doors.came(file)
+        XCTAssertTrue(came)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "the system's copy for this app is not left behind")
+        return file
     }
     private func box(_ client: FakeEngineClient, _ id: String) async -> ConversationModel {
         let model = ConversationModel(source: .bot(SampleData.bots.first { $0.id == id }!), client: client)
@@ -193,11 +221,11 @@ final class OutsideDoorsTests: XCTestCase {
     }
 
     func testAFileLandsInTheBoxUnsentAndCanGoToAnotherOne() async throws {
-        let client = FakeEngineClient(scenario: .quiet), doors = PhoneDoors()
+        let client = FakeEngineClient(scenario: .quiet)
         let juniper = await box(client, "juniper"), pip = await box(client, "pip")
-        let notes = try file("Notes.txt", Data("Milk".utf8))
+        let notes = try await file("Notes.txt", Data("Milk".utf8))
         juniper.draft = "Words that stay"
-        await juniper.land(notes)
+        await juniper.land([notes], from: doors)
         XCTAssertNil(juniper.errorText)
         XCTAssertEqual(juniper.stagedFiles.map(\.name), ["Notes.txt"])
         XCTAssertEqual(juniper.handed, [notes])
@@ -210,7 +238,7 @@ final class OutsideDoorsTests: XCTestCase {
         XCTAssertEqual(juniper.draft, "Words that stay")
         XCTAssertEqual(doors.landing(in: "juniper"), 0)
         XCTAssertEqual(doors.landing(in: "pip"), 1)
-        for one in doors.takeLandings(in: "pip") { await pip.land(one) }
+        for one in doors.takeLandings(in: "pip") { await pip.land([one], from: doors) }
         XCTAssertEqual(doors.landing(in: "pip"), 0)
         XCTAssertEqual(pip.handed, [notes])
 
@@ -223,9 +251,9 @@ final class OutsideDoorsTests: XCTestCase {
     }
 
     func testTheSamePlaceChosenAgainChangesNothing() async throws {
-        let client = FakeEngineClient(scenario: .quiet), doors = PhoneDoors()
-        let juniper = await box(client, "juniper"), notes = try file("Notes.txt", Data("Milk".utf8))
-        await juniper.land(notes)
+        let client = FakeEngineClient(scenario: .quiet)
+        let juniper = await box(client, "juniper"), notes = try await file("Notes.txt", Data("Milk".utf8))
+        await juniper.land([notes], from: doors)
         doors.moving = .init(files: [notes], from: "juniper", bots: true) { juniper.letGo([notes]) }
         doors.moved(to: "juniper")
         XCTAssertNil(doors.moving)
@@ -234,12 +262,12 @@ final class OutsideDoorsTests: XCTestCase {
 
     func testAFileTooLargeIsRefusedWithItsLimit() async throws {
         let client = FakeEngineClient(scenario: .quiet), model = await box(client, "juniper")
-        let big = try file("Film.mov", Data())
+        let big = try await file("Film.mov", Data())
         // As large as it says, with nothing written: no 50 MB on the runner's disk.
         let handle = try FileHandle(forWritingTo: big.url)
         try handle.truncate(atOffset: UInt64(FakeEngineClient.fileLimit) + 1)
         try handle.close()
-        await model.land(big)
+        await model.land([big], from: doors)
         XCTAssertTrue(model.stagedFiles.isEmpty); XCTAssertTrue(model.handed.isEmpty)
         XCTAssertTrue(model.errorText?.hasPrefix("That file is too big. The limit is ") == true, model.errorText ?? "nothing said")
     }
@@ -247,19 +275,83 @@ final class OutsideDoorsTests: XCTestCase {
     func testAPictureLandsAsAPicture() async throws {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20)).image { $0.fill(CGRect(x: 0, y: 0, width: 20, height: 20)) }
         let client = FakeEngineClient(scenario: .quiet), model = await box(client, "juniper")
-        let shot = try file("Shot.png", try XCTUnwrap(image.pngData()))
-        await model.land(shot)
+        let shot = try await file("Shot.png", try XCTUnwrap(image.pngData()))
+        await model.land([shot], from: doors)
         XCTAssertEqual(model.staged.count, 1); XCTAssertTrue(model.stagedFiles.isEmpty)
         XCTAssertEqual(model.handed, [shot])
         // A name that says picture on something else is a file like any other.
-        await model.land(try file("Not one.png", Data("words".utf8)))
+        await model.land([try await file("Not one.png", Data("words".utf8))], from: doors)
         XCTAssertEqual(model.stagedFiles.map(\.name), ["Not one.png"])
     }
 
-    func testAFolderIsNotTaken() throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "outside-doors-" + UUID().uuidString)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        XCTAssertNil(IncomingFile.take(folder)); XCTAssertNil(IncomingFile.take(folder.appending(path: "none")))
+    func testTheOriginalIsUnchangedAfterSending() async throws {
+        // A folder of theirs may be called Inbox too.
+        let url = try folder("Inbox").appending(path: "Notes.txt")
+        try Data("Milk".utf8).write(to: url)
+        let written = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: url.path)
+        let client = FakeEngineClient(scenario: .quiet), model = await box(client, "juniper"), notes = try handed(url)
+        await model.land([notes], from: doors)
+        XCTAssertEqual(model.handed, [notes])
+        model.draft = "Read this"
+        let done = await model.send(), staged = await client.stagedFiles
+        XCTAssertTrue(done)
+        XCTAssertEqual(staged.count, 1)
+        XCTAssertEqual(try Data(contentsOf: url), Data("Milk".utf8))
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date, written)
+    }
+
+    /// Holds a file as an app that is still writing it does, until `free` is called: whoever reads it waits.
+    private func held(_ url: URL) async -> DispatchSemaphore {
+        let free = DispatchSemaphore(value: 0)
+        await withCheckedContinuation { holding in
+            DispatchQueue.global().async {
+                NSFileCoordinator().coordinate(writingItemAt: url, error: nil) { _ in holding.resume(); free.wait() }
+            }
+        }
+        return free
+    }
+    private func until(_ line: UInt = #line, _ done: () -> Bool) async {
+        for _ in 0..<400 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(done(), "not in time", line: line)
+    }
+
+    func testAFileOnItsWayIsShownAndNothingIsSentWithoutIt() async throws {
+        let url = try folder("Cloud").appending(path: "Notes.txt")
+        try Data("Milk".utf8).write(to: url)
+        let model = await box(FakeEngineClient(scenario: .quiet), "juniper"), free = await held(url), notes = try handed(url)
+        model.draft = "Read this"
+        let landing = Task { await model.land([notes], from: doors) }
+        await until { model.coming == [notes] }
+        XCTAssertFalse(model.canSend); XCTAssertEqual(model.handed, [notes])
+        free.signal()
+        await landing.value
+        XCTAssertTrue(model.coming.isEmpty); XCTAssertTrue(model.canSend)
+        XCTAssertEqual(model.stagedFiles.map(\.name), ["Notes.txt"])
+    }
+
+    func testAFileOnItsWayCanBeStopped() async throws {
+        let url = try folder("Cloud").appending(path: "Notes.txt")
+        try Data("Milk".utf8).write(to: url)
+        let model = await box(FakeEngineClient(scenario: .quiet), "juniper"), free = await held(url), notes = try handed(url)
+        model.draft = "Never mind"
+        let landing = Task { await model.land([notes], from: doors) }
+        await until { model.coming == [notes] }
+        model.stopComing(notes, doors: doors)
+        XCTAssertTrue(model.coming.isEmpty); XCTAssertTrue(model.canSend)
+        // Its wait ends though the file is still held.
+        await landing.value
+        free.signal()
+        XCTAssertTrue(model.stagedFiles.isEmpty); XCTAssertNil(model.errorText)
+    }
+
+    func testAFileThatDoesNotComeSaysSoInOneLine() async throws {
+        let model = await box(FakeEngineClient(scenario: .quiet), "juniper"), place = try folder("Cloud")
+        await model.land([try handed(place.appending(path: "Gone.pdf"))], from: doors)
+        XCTAssertEqual(model.errorText, "Gone.pdf didn't come. Try to open it again.")
+        XCTAssertTrue(model.coming.isEmpty); XCTAssertTrue(model.stagedFiles.isEmpty)
+        // A folder is no file.
+        await model.land([try handed(place)], from: doors)
+        XCTAssertEqual(model.errorText, "Cloud didn't come. Try to open it again.")
     }
 }

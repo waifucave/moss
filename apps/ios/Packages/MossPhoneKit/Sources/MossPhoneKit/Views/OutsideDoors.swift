@@ -125,7 +125,7 @@ struct TakesHandedFiles: ViewModifier {
         content.onChange(of: model.loaded && !model.initialLoadFailed ? PhoneDoors.shared.landing(in: model.subject) : 0, initial: true) { _, some in
             guard some > 0 else { return }
             let files = PhoneDoors.shared.takeLandings(in: model.subject)
-            Task { for file in files { await model.land(file) } }
+            Task { await model.land(files) }
         }
     }
 }
