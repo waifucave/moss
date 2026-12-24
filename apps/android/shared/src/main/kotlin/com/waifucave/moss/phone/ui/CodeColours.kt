@@ -84,9 +84,9 @@ internal object CodeColours {
 
     fun colour(kind: Kind, dark: Boolean, quiet: Color): Color = when (kind) {
         Kind.keyword -> if (dark) Color(0xFFB68ACD) else Color(0xFF7D3F98)
-        Kind.string -> if (dark) Color(0xFF9CC79B) else Color(0xFF2F6B3A)
+        Kind.string -> if (dark) Color(0xFFA9EA7B) else Color(0xFF376A14)
         Kind.number -> if (dark) Color(0xFF84D0D0) else Color(0xFF0B6B6B)
-        Kind.call -> if (dark) Color(0xFFD6C784) else Color(0xFF6F5A00)
+        Kind.call -> if (dark) Color(0xFF7CBCF8) else Color(0xFF1D5F9E)
         Kind.type -> if (dark) Color(0xFFDBB28B) else Color(0xFF8A5220)
         Kind.comment -> quiet
     }

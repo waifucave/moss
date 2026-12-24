@@ -85,9 +85,9 @@ enum CodeColours {
         }
         switch kind {
         case .keyword: return both(0x7D3F98, 0xB68ACD)
-        case .string: return both(0x2F6B3A, 0x9CC79B)
+        case .string: return both(0x376A14, 0xA9EA7B)
         case .number: return both(0x0B6B6B, 0x84D0D0)
-        case .call: return both(0x6F5A00, 0xD6C784)
+        case .call: return both(0x1D5F9E, 0x7CBCF8)
         case .type: return both(0x8A5220, 0xDBB28B)
         case .comment: return UIColor(Theme.subtle)
         }
