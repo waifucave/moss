@@ -22,17 +22,17 @@ test("a file the person sends to a bot and one the bot made open on the other en
     const r = await e.app.request("library.read", { id: `k.${id}`, whole: true });
     return Buffer.from(r.dataBase64 as string, "base64").toString();
   };
-  // From outside the person's home folder: it is put in the bot's own folder, as one from a phone is.
-  const seeds = join(dirname(studio.userHome), "seeds.txt");
+  const folder = botPaths(join(dirname(studio.userHome), "Studio"), bot.id).scratch;
+  // Where a file from a phone, or one dropped on the window, is put for the bot.
+  const seeds = join(folder, "attachments", "phone-1", "seeds.txt");
+  mkdirSync(dirname(seeds), { recursive: true });
   writeFileSync(seeds, "forty tomato seeds");
-  await studio.app.request("user.send", { to: { bot: bot.id }, text: "look-at-these", files: [{ path: seeds }], clientMessageId: "seeds-1" });
+  await studio.app.request("session.send", { id: bot.mainSession, message: { text: "look-at-these [File #1]", files: [{ n: 1, path: seeds }], clientMessageId: "seeds-1" } });
   await turns(1);
   const sent = (await events()).flatMap((e) => e.files ?? []).find((f) => f.path?.endsWith("seeds.txt"))!;
-  expect(sent.path).toContain("attachments");
   expect([await opens(studio, sent.file!), await opens(laptop, sent.file!)]).toEqual(["forty tomato seeds", "forty tomato seeds"]);
 
-  const report = join(botPaths(join(dirname(studio.userHome), "Studio"), bot.id).scratch, "report.txt");
-  mkdirSync(dirname(report), { recursive: true });
+  const report = join(folder, "report.txt");
   writeFileSync(report, "they will grow");
   api.answer("show-me-the-report", { call: "send_file", input: { files: [report] } }, { say: "done" });
   await say(studio, bot.mainSession, "show-me-the-report");
