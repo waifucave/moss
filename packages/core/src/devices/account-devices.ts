@@ -87,6 +87,8 @@ export interface RevokeOptions {
   /** Removes the member from the group with a quorum of its voters (links/group.ts `GroupKeeper.removeMember`); without
    *  it the removal is this device's signature alone (v1's rule, enough with two voters). */
   removeGroupMember?(group: string, member: string, device?: string): Promise<void>;
+  /** The person's devices as one group (links/one-group.ts): the removal is signed here before anything is cut, and passed on after. */
+  group?: { signRemoved(ids: readonly string[]): void; tellAll(): void };
 }
 
 export type RevokeStep = "account" | "hooks" | "push" | "handshake-account" | "handshake-pair" | "handshake-group";
@@ -104,9 +106,31 @@ export async function revokeDevice(o: RevokeOptions, id: string, reason?: string
   const entries = o.registry.phoneFamily(id).map((member) => ({
     id: member, pair: o.registry.pairWith(member), group: o.registry.group(), keys: o.registry.groupKeysOf(member),
   }));
+  o.group?.signRemoved(o.registry.phoneFamily(id));
   await o.registry.revoke(id, reason);
+  o.group?.tellAll();
   const outcomes = await Promise.all(entries.map((entry) => revokeServices(o, entry)));
   return { steps: outcomes.flatMap((outcome) => outcome.steps) };
+}
+
+/** How long a member leaves the removal at the group's record to the computer the person removed the device on, before it does it too. */
+export const GROUP_STEP_AFTER_MS = 10 * 60_000;
+
+/** The group took these devices out here (they were removed on another computer, or left): what this computer still has to tell the
+ *  handshake, its own pair with each at once, and the group's record only if the one that removed it hasn't by then. */
+export async function endAfterCut(o: RevokeOptions, ids: readonly string[], now: number): Promise<void> {
+  for (const id of ids) {
+    const pair = o.registry.pairs().filter((p) => p.peer === id).at(-1);
+    const group = o.registry.group();
+    const keys = o.registry.groupKeysOf(id);
+    const steps = [...(pair ? ["handshake-pair"] : []), ...(group && keys.length > 0 ? ["handshake-group"] : [])];
+    if (steps.length === 0) continue;
+    o.registry.addPendingRevoke({
+      device: id, steps, ...(pair ? { pair: pair.pairId } : {}),
+      ...(group && keys.length > 0 ? { group: { id: group.id, member: keys[0]!, ...(keys.length > 1 ? { others: keys.slice(1) } : {}) }, groupAfter: now + GROUP_STEP_AFTER_MS } : {}),
+    });
+    await runRevokeSteps(o, id);
+  }
 }
 
 async function revokeServices(o: RevokeOptions, { id, pair, group, keys }: {
@@ -169,7 +193,7 @@ async function runRevokeSteps(o: RevokeOptions, id: string): Promise<RevokeOutco
     });
   }
   const g = pending.group;
-  if (g) {
+  if (g && (pending.groupAfter === undefined || pending.groupAfter <= Date.now())) {
     await run("handshake-group", async () => {
       if (o.removeGroupMember) {
         for (const k of [g.member, ...(g.others ?? [])]) await o.removeGroupMember(g.id, k, id);

@@ -91,6 +91,7 @@ public struct AppLaunch {
             case "multiHost": l.scenario = .multiHost
             case "threeHosts": l.scenario = .threeHosts
             case "keptFiles": l.scenario = .keptFiles
+            case "joinedHosts": l.scenario = .joinedHosts
             default: break
             }
         }

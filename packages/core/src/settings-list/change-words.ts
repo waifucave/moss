@@ -13,7 +13,7 @@ export const ACTION_ASKS: Readonly<Record<Action, Asks>> = {
   "bot.records": "reads", "bot.order": "reads", "routine.list": "reads", "routine.get": "reads", "plugin.list": "reads", "plugin.index.search": "reads", "plugin.connector.list": "reads", "plugin.index.list": "reads", "plugin.grant.list": "reads",
   "plugin.dev.list": "reads", "point.active.list": "reads", "plugin.auth.list": "reads", "device.list": "reads", "device.relay.get": "reads", "tool.permissions": "reads", "notify.mutes": "reads",
   "reads.list": "reads", "cli.path.get": "reads", "coding.list": "reads", "coding.get": "reads",
-  "bot.delete": "engine", "session.delete": "engine", "home.erase": "engine", "account.delete": "engine", "device.revoke": "engine", "plugin.install": "engine", "plugin.remove": "engine",
+  "bot.delete": "engine", "session.delete": "engine", "home.erase": "engine", "account.delete": "engine", "device.revoke": "engine", "device.leave": "engine", "device.addBack": "engine", "plugin.install": "engine", "plugin.remove": "engine",
   "plugin.update": "engine", "plugin.confirmAdult": "engine", "plugin.dev.renew": "engine", "plugin.auth.signOut": "engine",
   "bot.create": "Make a new bot?",
   "bot.edit": "Change this bot?",

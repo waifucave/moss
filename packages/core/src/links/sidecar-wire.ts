@@ -725,9 +725,10 @@ export function followRegistry(wire: Pick<SidecarWire, "allow">, registry: Allow
   return registry.watch(sync);
 }
 
-type AllowSource = { self(): { id: string }; all(): { id: string; publicKey: string; revokedAt?: number }[] };
+type AllowSource = { self(): { id: string }; all(): { id: string; publicKey: string; revokedAt?: number }[]; toldAtDoor?(id: string): boolean };
 
-/** The registry's paired, unrevoked devices' keys, and its revoked ones'. */
+/** The registry's paired, unrevoked devices' keys, and its revoked ones'. A computer that is out of the person's devices as a group is
+ *  let as far as the transport's door, which gives it no link but tells it why (transport.ts, `#answerAtDoor`). */
 export function allowListsOf(registry: AllowSource): { keys: Bytes[]; revoked: Bytes[] } {
   const self = registry.self().id;
   const key = (d: { publicKey: string }) => fromBase64(d.publicKey);
@@ -735,8 +736,8 @@ export function allowListsOf(registry: AllowSource): { keys: Bytes[]; revoked: B
   const devices = registry.all().filter((d) => d.id !== self);
   // Only a strict Ed25519 key is let in (identity/ed25519-strict.ts); a revoked one stays shut out whatever its form.
   return {
-    keys: devices.filter((d) => d.revokedAt === undefined).map((d) => publicKeyFromBase64(d.publicKey)).filter(ok),
-    revoked: devices.filter((d) => d.revokedAt !== undefined).map(key).filter(ok),
+    keys: devices.filter((d) => d.revokedAt === undefined || registry.toldAtDoor?.(d.id) === true).map((d) => publicKeyFromBase64(d.publicKey)).filter(ok),
+    revoked: devices.filter((d) => d.revokedAt !== undefined && registry.toldAtDoor?.(d.id) !== true).map(key).filter(ok),
   };
 }
 

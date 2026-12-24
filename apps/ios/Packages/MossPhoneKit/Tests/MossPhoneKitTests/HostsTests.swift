@@ -186,6 +186,33 @@ final class HostsTests: XCTestCase {
         XCTAssertTrue(settings.environments.isEmpty)
     }
 
+    /// One pairing brought every environment, so the phone leaves them all: asked on the environment's own card, or by the phone when none answers.
+    func testAPhoneWithAllEnvironmentsByOnePairingLeavesThemTogether() async throws {
+        let client = FakeEngineClient(scenario: .joinedHosts)
+        let settings = SettingsModel(client: client, app: .moss, version: "1.0 (1)")
+        await settings.load()
+        XCTAssertEqual(settings.hosts.map(\.name), ["Studio", "Workstation"])
+        XCTAssertEqual(settings.hosts.map(\.joined), [true, true])
+        XCTAssertTrue(settings.leavesAll)
+        await settings.leave()
+        XCTAssertFalse(settings.confirmingUnpair)
+        XCTAssertNotNil(settings.host.raisedCard)
+        let asked = await client.hostCalls.map(\.0)
+        XCTAssertEqual(asked.last, "device.leave")
+        // Nothing answers: the phone asks, and forgets both.
+        await client.setHostConnection(id: "default", .unreachable(since: nil))
+        await settings.load()
+        await settings.leave()
+        XCTAssertTrue(settings.confirmingUnpair)
+        await settings.unpair()
+        XCTAssertTrue(settings.hosts.isEmpty)
+        XCTAssertNil(settings.computer)
+        // Paired one by one, each is still forgotten by itself.
+        let single = SettingsModel(client: FakeEngineClient(scenario: .multiHost), app: .moss, version: "1.0 (1)")
+        await single.load()
+        XCTAssertFalse(single.leavesAll)
+    }
+
     func testUnreachableHostShowsItsOwnStateWithoutAffectingTheOther() async {
         let client = FakeEngineClient(scenario: .multiHost)
         let downSince = SampleData.now - 3_600_000

@@ -476,6 +476,8 @@ data class PairedHost(
     val deviceName: String,
     val lastSeen: Long? = null,
     val isActive: Boolean = false,
+    /** One of the person's environments this phone has by one pairing with any of them: it leaves them all, never one. */
+    val joined: Boolean = false,
 )
 
 /** What a scanned code starts: the id of the pairing and the four words both screens show. */
@@ -506,6 +508,8 @@ sealed class EngineEvent {
     data object SecretPromptsChanged : EngineEvent()
     data object AnswerFinished : EngineEvent()
     data object DirectoryChanged : EngineEvent()
+    /** The environments this phone has changed: one came in or went, or has another name. */
+    data object HostsChanged : EngineEvent()
     data class SessionLink(val from: String, val to: String) : EngineEvent()
     data class Activity(val row: BotActivity) : EngineEvent()
     data class BotChanged(val bot: Bot) : EngineEvent()

@@ -318,12 +318,46 @@ describe("the settings window", () => {
     expect(screen.getAllByRole("button", { name: /Remove One phone/ })).toHaveLength(1);
   });
 
+  test("devices: each row offers what that device can do: leave, remove, or hand the main role on, from any environment", () => {
+    const names = () => [...document.querySelectorAll<HTMLElement>(".cl-settings__row[data-item]")].filter((r) => ["a", "b", "c", "p"].includes(r.dataset.item!)).map((r) => [r.dataset.item, [...r.querySelectorAll("button")].map((b) => b.textContent)]);
+    const studio = { id: "b", name: "Studio", kind: "computer" as const, online: true };
+    const laptop = { id: "a", name: "Laptop", kind: "computer" as const, online: true };
+    const server = { id: "c", name: "Server", kind: "computer" as const, lastSeen: 1 };
+    const phone = { id: "p", name: "iPhone", kind: "phone" as const, online: true };
+    const on = { onMakeMain: mock((_: string) => undefined), onLeave: mock(() => undefined), onAddBack: mock((_: string) => undefined) };
+    // From Laptop, with Studio the main one.
+    const h = setup({ section: "devices", ...on, values: { ...VALUES, devices: [{ ...laptop, here: true }, { ...studio, main: true }, server, phone] } });
+    expect(names()).toEqual([["a", ["Leave"]], ["b", ["Transfer main"]], ["c", ["Remove"]], ["p", ["Remove"]]]);
+    fireEvent.click(screen.getByRole("button", { name: "Leave your devices" }));
+    expect(on.onLeave).toHaveBeenCalledTimes(1);
+    // The person picks which one; one that is off can't be asked.
+    fireEvent.click(screen.getByRole("button", { name: "Transfer main" }));
+    expect((screen.getByRole("button", { name: "Make Server the main environment" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Make Laptop the main environment" }));
+    expect(on.onMakeMain).toHaveBeenCalledWith("a");
+    // From Studio itself: the same row, and no Leave.
+    h.rerender(<SettingsModal {...h.props} values={{ ...VALUES, devices: [{ ...studio, here: true, main: true }, laptop, server, phone] }} />);
+    expect(names()).toEqual([["b", ["Transfer main"]], ["a", ["Remove"]], ["c", ["Remove"]], ["p", ["Remove"]]]);
+    // Alone with a phone, the main one leaves like any other; alone, there is nothing to leave.
+    h.rerender(<SettingsModal {...h.props} values={{ ...VALUES, devices: [{ ...studio, here: true, main: true }, phone] }} />);
+    expect(names()).toEqual([["b", ["Leave"]], ["p", ["Remove"]]]);
+    h.rerender(<SettingsModal {...h.props} values={{ ...VALUES, devices: [{ ...studio, here: true, main: true }] }} />);
+    expect(names()).toEqual([["b", []]]);
+    // One this environment alone had removed: said so, last, with a way back.
+    h.rerender(<SettingsModal {...h.props} values={{ ...VALUES, devices: [{ ...server, removedHere: true }, { ...laptop, here: true }, { ...studio, main: true }] }} />);
+    expect(names()).toEqual([["a", ["Leave"]], ["b", ["Transfer main"]], ["c", ["Add back"]]]);
+    expect(screen.getByText("Environment · Removed here")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add Server back" }));
+    expect(on.onAddBack).toHaveBeenCalledWith("c");
+  });
+
   test("devices: make another environment the main one, and pair a device by a code or by joining one", () => {
     const onMakeMain = mock((_id: string) => undefined);
     const onPairBegin = mock(() => undefined);
     const onPairJoin = mock((_c: string) => undefined);
-    const { rerender, props } = setup({ section: "devices", onMakeMain, onPairBegin, onPairJoin });
+    const { rerender, props } = setup({ section: "devices", onMakeMain, onPairBegin, onPairJoin, values: { ...VALUES, devices: VALUES.devices.map((d) => ({ ...d, online: true })) } });
     // Studio is the main one already; the phone can't be.
+    fireEvent.click(screen.getByRole("button", { name: "Transfer main" }));
     expect(screen.queryByRole("button", { name: "Make Studio the main environment" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Make iPhone the main environment" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Make Laptop the main environment" }));
