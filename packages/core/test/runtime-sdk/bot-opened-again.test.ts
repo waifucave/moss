@@ -10,6 +10,7 @@ import type { TurnControl, TurnInput } from "../../src/contracts/session-host";
 import { NOT_OPENED_AGAIN } from "../../src/projector/errors";
 import { BotSessionDriver } from "../../src/runtime-sdk/turn-loop/driver";
 import { sessionKept } from "../../src/runtime-sdk/session-kept";
+import { holdSession } from "../helpers/held-session";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
 
 setDefaultTimeout(60_000);
@@ -54,7 +55,7 @@ describeWithEmbeddedRuntime("a bot's conversation held by another live process",
     const holder = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 2147483647);"], { stdout: "ignore", stderr: "ignore" });
     const log: string[] = [], again = driver(moss, log);
     try {
-      writeFileSync(kept!.replace(/\.jsonl$/, ".lock"), JSON.stringify({ pid: holder.pid, startTimeMs: Date.now() }));
+      holdSession(kept!, holder.pid);
       expect(await again.say("what did I say?")).toMatchObject({ reason: "failed", text: NOT_OPENED_AGAIN });
       expect(again.events.filter((e) => e.type === "agent_error").map((e) => e.message)).toEqual([NOT_OPENED_AGAIN]);
       expect(log.some((l) => l.includes("the runtime ended: runtime exited before init"))).toBe(true);

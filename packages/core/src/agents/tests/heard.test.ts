@@ -9,6 +9,7 @@ import { FakeSessionHost } from "../../contracts/fakes/session-host";
 import type { AgentBackend } from "../../contracts/agent-backend";
 import type { SessionRecord } from "../../contracts/session-host";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
+import { holdSession } from "../../../test/helpers/held-session";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
 import { AcpAgentBackend } from "../backend";
 import { bridgeMossParts } from "../bridge/handlers";
@@ -177,7 +178,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent whose saved session another liv
     let again: Awaited<ReturnType<typeof restarted>>;
     try {
       again = await restarted(w, id, code(() => w));
-      writeFileSync(kept()[0]!.replace(/\.jsonl$/, ".lock"), JSON.stringify({ pid: holder.pid, startTimeMs: Date.now() }));
+      holdSession(kept()[0]!, holder.pid);
       await send(again.host, id, "what did I say?");
       await waitFor(() => ends(again.host, id).length === 1, "the turn while it is held");
       expect(ends(again.host, id)[0]).toMatchObject({ reason: "failed", text: NOT_OPENED_AGAIN });
