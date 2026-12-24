@@ -227,6 +227,14 @@
   border-top: 1px solid var(--moss-color-hairline);
 }
 
+/* A card that came while someone is at another stands over them all (never under, where it would push them up), its line below it. */
+.cl-conv__stack > .cl-conv__unit[data-over] {
+  order: -1;
+  padding: 0 0 var(--moss-space-s);
+  border-top: 0;
+  border-bottom: 1px solid var(--moss-color-hairline);
+}
+
 /* The chain from a unit down to its card lets the card shrink to its share of the room: each is a column that may be shorter than its content. */
 /* Not everything has room: what is run stands first, then the warning; the reason and the rest give way (ApprovalMessage.tsx marks it). */
 .cl-conv-approval__body[data-tight] > [data-slot="preview"] { order: -2; }
