@@ -2,7 +2,9 @@
 // ask it again: `<home>/run/plugins/kept-listings.json`, in the engine's own run folder, signed with the registry's key under a tag of its own.
 //
 // * An answer counts for the same files alone: its key is the plugin, its version and installed tree (the hash of its files), the server's entry, what
-//   the plugin was granted, this engine's version and this environment. A plugin in a development folder, or with no tree hash, is never kept.
+//   the plugin was granted, this engine's version, this environment, and what a plugin offers its tools by besides its files: its settings, which keys and
+//   sign-ins it holds, and what this side tells its program that it takes. A plugin in a development folder, or with no tree hash, is never kept, nor is a
+//   program that isn't the plugin's own (`npx …`).
 // * It is what a plugin that doesn't run is listed by. Once the plugin runs, for whatever reason, it is asked, and its own answer stands
 //   (`PluginMcp`); a call to one of its tools waits for that.
 // * A file that fails its signature, its parse or its format holds nothing, and every plugin is asked as at a first start.
@@ -16,19 +18,27 @@ import { envelopeMac, envelopeMacMatches, type Envelope } from "../../registry/s
 import { CORE_VERSION } from "../../version";
 import type { McpToolDef } from "../../computers/mcp";
 
-const FILE = "kept-listings.json", TAG = "moss/plugin-mcp/kept-listings/1", FORMAT = 1;
+const FILE = "kept-listings.json", TAG = "moss/plugin-mcp/kept-listings/1", FORMAT = 2;
 /** A larger file is not read: the bundled plugins' listings are some hundred kilobytes. */
 const MAX_BYTES = 16 * 1024 * 1024;
 
 export interface KeptListing { tools: McpToolDef[]; instructions?: string; resources?: true }
 interface Held { plugin: string; key: string; listing: KeptListing }
 
-/** What an answer of this server is kept under; undefined for one that is never kept. */
-export function listingKey(registry: Pick<PluginRegistry, "get">, c: Contribution, environment: string, version: string = CORE_VERSION): string | undefined {
+/** Whether a server runs the plugin's own files: its host half, or a program of its folder (`${plugin}/…`, itself or as what a `bun` runs). */
+export function ownFiles(value: unknown): boolean {
+  const { type, command, args } = value as { type?: unknown; command?: unknown; args?: unknown };
+  const mine = (x: unknown): boolean => typeof x === "string" && x.startsWith("${plugin}/");
+  return type === "host" || (type === "stdio" && (mine(command) || (command === "bun" && Array.isArray(args) && mine(args[0]))));
+}
+
+/** What an answer of this server is kept under; undefined for one that is never kept. `besides`: what its tools depend on besides its files. */
+export function listingKey(registry: Pick<PluginRegistry, "get">, c: Contribution, environment: string, besides = "", version: string = CORE_VERSION): string | undefined {
+  if (!ownFiles(c.value)) return undefined;
   const record = registry.get(c.pluginId), topId = topPluginIdOf(c.pluginId), top = topId === c.pluginId ? record : registry.get(topId);
   const tree = record?.treeHash || top?.treeHash;
   if (record === undefined || record.dev === true || top?.dev === true || typeof tree !== "string" || tree === "") return undefined;
-  return createHash("sha256").update(JSON.stringify([FORMAT, version, environment, c.pluginId, record.version ?? null, tree, c.value, [...(record.granted ?? [])].sort()])).digest("hex");
+  return createHash("sha256").update(JSON.stringify([FORMAT, version, environment, c.pluginId, record.version ?? null, tree, c.value, [...(record.granted ?? [])].sort(), besides])).digest("hex");
 }
 
 export class KeptListings {

@@ -37,7 +37,7 @@ import { isAbsolute, join, relative } from "node:path";
 import { topPluginIdOf, type Caller } from "@waifucave/moss-protocol";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
 import { hostProcessFor, isCrashStop, type McpChannel, type PluginHost } from "../../contracts/plugin-host";
-import { listingKey, type KeptListings } from "./kept-listings";
+import { listingKey, ownFiles, type KeptListings } from "./kept-listings";
 import { START_RANK, type StartLine, type StartRank } from "../../plugin-host/start-line";
 import type { Contribution, PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { NAMESPACE_RE, parseInterpolation } from "@waifucave/moss-plugin-sdk";
@@ -104,6 +104,12 @@ export function serversNamingSetting(manifest: unknown, key: string): string[] {
     if (names) out.push(name);
   }
   return out;
+}
+
+/** The servers in a manifest that are the plugin's own half: it reads its settings itself, so any of them may decide which tools it has. */
+export function hostServersOf(manifest: unknown): string[] {
+  const servers = ((manifest as { contributes?: { mcpServers?: unknown } } | undefined)?.contributes?.mcpServers ?? {}) as Record<string, { type?: unknown } | null>;
+  return Object.keys(servers).filter((name) => servers[name]?.type === "host");
 }
 
 /** The longest server key. */
@@ -194,6 +200,8 @@ class ChannelClient {
   /** It says it has resources (`capabilities.resources`), on the channel open now or the last one. */
   resources = false;
   #channel: McpChannel | undefined;
+  /** Whether its server runs for it now, or is being started. */
+  get live(): boolean { return this.#opening !== undefined || (this.#channel !== undefined && !this.#channel.closed); }
   #opening: Promise<McpChannel> | undefined;
   #off: Unsubscribe | undefined;
   #next = 1;
@@ -438,6 +446,10 @@ export interface PluginMcpOptions {
   starts?: Pick<StartLine, "run" | "ask">;
   /** What the plugins last answered (`kept-listings.ts`): one that doesn't run is listed by it and isn't started for that. Without it each is asked. */
   kept?(): Promise<Pick<KeptListings, "get" | "put"> | undefined>;
+  /** What a plugin may offer its tools by besides its files: its settings, and which keys and sign-ins it holds (never a value of those). */
+  besides?(pluginId: string): Promise<string>;
+  /** Whether a plugin's program is to run though nobody calls it (OpenSky's, once the person connected their own browser to it). */
+  awake?(pluginId: string): boolean;
   /** The door to the plugins' remote `http` servers (`HttpMcpOpener`: each open is a session with the server, through
    *  the core's pinned fetch, to the url its OK named only). Left out, `http` entries aren't served here. */
   http?: Pick<PluginHost, "openMcp">;
@@ -593,6 +605,8 @@ export class PluginMcp {
   readonly #startingGaveUp = new Set<string>();
   /** Servers a call needs now: asked whatever is kept, and at once. */
   readonly #needed = new Set<string>();
+  /** Servers something was changed for that their tools may depend on: asked, and a turn waits for them. */
+  readonly #changedFor = new Set<string>();
   /** What each server's listing was answered for (`listingKey`). */
   readonly #listedFor = new Map<string, string>();
   /** The servers wanted when the first of them was listed: one that comes later was just added, and goes before the rest. */
@@ -1103,28 +1117,50 @@ export class PluginMcp {
     });
   }
 
+  /** What an answer of this server now counts for. */
+  async #keyFor(c: Contribution): Promise<string | undefined> {
+    const record = this.#o.registry.get(c.pluginId), access = (c.value as HostServerEntry).type === "stdio" && record !== undefined && isBundledMoss(record) ? this.#o.appAccess : undefined;
+    const besides = await this.#o.besides?.(c.pluginId).catch(() => undefined);
+    // (It can't be told what its tools depend on now: nothing is kept.)
+    if (this.#o.besides !== undefined && besides === undefined) return undefined;
+    return listingKey(this.#o.registry, c, this.#o.self(), JSON.stringify([besides ?? null, access === undefined ? null : [access.version, access.takes ?? null]]));
+  }
+
+  /** Whether nothing of a server runs, and nothing says it should: its plugin's host half rests, or its own program isn't started. */
+  #rests(key: string, c: Contribution): boolean {
+    if (this.#needed.has(key) || this.#relisting.has(key) || this.#failed.has(key) || this.#o.awake?.(c.pluginId) === true) return false;
+    return (c.value as HostServerEntry).type === "stdio" ? this.#clients.get(key)?.client.live !== true : this.#stateOf(c.pluginId) === "idle";
+  }
+
   /** Lists a server whose plugin doesn't run by what its files of now last answered, and starts nothing. False: it is to be asked. */
-  async #listKept(key: string, c: Contribution): Promise<boolean> {
-    if (this.#o.kept === undefined || (c.value as HostServerEntry).type !== "host") return false;
-    const asked = (): boolean => this.#needed.has(key) || this.#relisting.has(key) || this.#failed.has(key) || this.#stateOf(c.pluginId) !== "idle";
-    const by = listingKey(this.#o.registry, c, this.#o.self());
-    if (by === undefined || asked()) return false;
+  async #listKept(key: string, c: Contribution, by: string | undefined): Promise<boolean> {
+    if (this.#o.kept === undefined || by === undefined || !this.#rests(key, c)) return false;
     const now = this.#listed.get(key);
     if (now !== undefined && now.stopped === undefined && this.#listedFor.get(key) === by) return true;
     const kept = (await this.#o.kept().catch(() => undefined))?.get(key, by);
-    if (kept === undefined || asked()) return false;
-    let moved = false;
+    const wanted = this.#want.get(key);
+    if (kept === undefined || (wanted !== undefined && await this.#keyFor(wanted) !== by)) return false;
+    let started = false;
     await this.#onPublishTurn(() => {
-      const wanted = this.#want.get(key);
-      if (this.#closed || wanted === undefined) return;
-      if (moved = listingKey(this.#o.registry, wanted, this.#o.self()) !== by || asked()) return;
+      if (this.#closed || this.#want.get(key) === undefined || (started = !this.#rests(key, c))) return;
       const record = this.#o.registry.get(c.pluginId);
       this.#listed.set(key, { plugin: c.pluginId, bundled: record !== undefined && isBundledMoss(record), name: this.#nameOf(c), entry: c.value as HostServerEntry, ...kept, kept: true });
       this.#listedFor.set(key, by);
       this.#emitListing();
       this.#sayClashes();
     });
-    return !moved;
+    return !started;
+  }
+
+  /** Something its tools may depend on was changed (a setting, a key, a sign-in; the person connected their browser): each server of `pluginId` that is
+   *  listed by its own files is asked now, whatever is kept (`servers`: those named alone). Its channel stays: a call under way goes on. */
+  async askAgain(pluginId: string, servers?: readonly string[]): Promise<void> {
+    if (this.#closed) return;
+    await Promise.all([...this.#want].filter(([, c]) => c.pluginId === pluginId && (servers === undefined || servers.includes(this.#nameOf(c))) && ownFiles(c.value)).map(async ([key]) => {
+      this.#changedFor.add(key);
+      this.#needed.add(key);
+      try { await this.#listOne(key); } finally { this.#needed.delete(key); this.#changedFor.delete(key); this.#release(key); }
+    }));
   }
 
   #stateOf(pluginId: string): string | undefined {
@@ -1159,8 +1195,11 @@ export class PluginMcp {
         this.#againKeys.delete(key);
         const c = this.#want.get(key);
         if (c === undefined || this.#closed) return;
-        if (await this.#listKept(key, c)) continue;
-        const by = listingKey(this.#o.registry, c, this.#o.self());
+        const by = this.#o.kept === undefined ? undefined : await this.#keyFor(c);
+        if (await this.#listKept(key, c, by)) continue;
+        // Its program is started for this question alone, and let go once it answered.
+        const letGo = (): boolean => this.#o.awake?.(c.pluginId) !== true && (!this.#needed.has(key) || this.#changedFor.has(key));
+        const forThis = (c.value as HostServerEntry).type === "stdio" && by !== undefined && this.#clients.get(key)?.client.live !== true && letGo();
         try {
           let listed: Listed | undefined;
           let relisted = false;
@@ -1212,7 +1251,8 @@ export class PluginMcp {
               }
               this.#listed.set(key, published);
               this.#failed.delete(key);
-              this.#keep(key, c, by, published);
+              if (forThis && letGo()) { published.kept = true; this.#clients.get(key)?.client.close(); this.#clients.delete(key); }
+              void this.#keep(key, c, by, published);
               this.#emitListing();
               blocking("plugin MCP: tool clashes checked", () => this.#sayClashes());
               try { blocking("plugin MCP: onListed", () => onListed?.()); } catch { /* a listener never fails a listing */ }
@@ -1266,14 +1306,17 @@ export class PluginMcp {
     return task;
   }
 
-  /** Remembers what a plugin answered for the files it answered from, for the next start. */
-  #keep(key: string, c: Contribution, by: string | undefined, l: Listed): void {
-    // (Changed while it was asked: it is asked again, and that answer is kept.)
-    if (by === undefined || by !== listingKey(this.#o.registry, c, this.#o.self())) return void this.#listedFor.delete(key);
+  /** Remembers what a plugin answered for the files (and settings) it answered from, for the next start. */
+  async #keep(key: string, c: Contribution, by: string | undefined, l: Listed): Promise<void> {
+    if (by === undefined) return void this.#listedFor.delete(key);
     this.#listedFor.set(key, by);
-    if (this.#o.kept === undefined || l.entry.type !== "host") return;
     const answer = { tools: l.tools, ...(l.instructions === undefined ? {} : { instructions: l.instructions }), ...(l.resources === undefined ? {} : { resources: l.resources }) };
-    void this.#o.kept().then((kept) => { if (!this.#closed) kept?.put(key, c.pluginId, by, answer, (id) => this.#o.registry.get(id) !== undefined); }).catch(() => undefined);
+    try {
+      const kept = await this.#o.kept?.();
+      // (Changed while it was asked: it is asked again, and that answer is kept.)
+      if (this.#closed || await this.#keyFor(c) !== by) { if (this.#listedFor.get(key) === by) this.#listedFor.delete(key); return; }
+      kept?.put(key, c.pluginId, by, answer, (id) => this.#o.registry.get(id) !== undefined);
+    } catch { /* the next start asks it */ }
   }
 
   /** Tells the listing's watchers (each running session's tool list follows it), as a named step. */
@@ -1368,7 +1411,7 @@ export class PluginMcp {
     // A server that failed is not waited for (one that never answers would hold every turn), except while the user's own setting or
     // key is starting it: it failed because that was not set (`waits for the user to set …`), they have just set it, and a turn
     // sent now is theirs, offered its tools (`relist`).
-    const pending = [...this.#inflight].filter(([key]) => !this.#listed.has(key) && (!this.#failed.has(key) || this.#relisting.has(key))).map(([, p]) => p);
+    const pending = [...this.#inflight].filter(([key]) => this.#changedFor.has(key) || !this.#listed.has(key) && (!this.#failed.has(key) || this.#relisting.has(key))).map(([, p]) => p);
     for (const e of this.#expected.values()) pending.push(e.done);
     if (pending.length === 0) return;
     let timer: ReturnType<typeof setTimeout> | undefined;

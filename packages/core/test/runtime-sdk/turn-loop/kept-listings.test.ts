@@ -9,7 +9,7 @@ import { Listeners } from "../../../src/contracts/common";
 import type { HostedStatus, McpChannel } from "../../../src/contracts/plugin-host";
 import type { Contribution, RegistryChange } from "../../../src/contracts/plugin-registry";
 import { KeptListings } from "../../../src/runtime-sdk/turn-loop/kept-listings";
-import { PluginMcp } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
+import { hostServersOf, PluginMcp } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
 
 const homes: string[] = [];
 afterAll(() => { for (const d of homes) rmSync(d, { recursive: true, force: true }); });
@@ -17,45 +17,48 @@ const newHome = (): string => { const d = mkdtempSync(join(tmpdir(), "moss-kept-
 const BOT = { kind: "session", sessionId: "s1" } as unknown as Caller, KEY = new Uint8Array(32).fill(7);
 const until = async (what: string, ok: () => boolean): Promise<void> => { for (let i = 0; i < 300; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 10)); } throw new Error(`${what}: not in time`); };
 
-type Plugin = { tools: string[]; tree?: string; version?: string; granted?: string[]; dev?: true; fails?: true };
+type Plugin = { tools: string[]; tree?: string; version?: string; granted?: string[]; dev?: true; fails?: true; /** Its server is a program of its own, started so. */ program?: [string, ...string[]] };
 /** One start of the engine on `home`, with one plugin whose program is asleep until something starts it. */
-function started(home: string, plugin: Plugin, o: { self?: string; key?: Uint8Array } = {}) {
+function started(home: string, plugin: Plugin, o: { self?: string; key?: Uint8Array; /** Its settings and sign-ins. */ besides?: () => string; awake?: boolean } = {}) {
   const watchers = new Listeners<HostedStatus>(), changes = new Listeners<RegistryChange>(), woken: string[] = [], ran: string[] = [];
-  let state: HostedStatus["state"] = "idle";
+  let state: HostedStatus["state"] = "idle", running = 0;
   const set = (s: HostedStatus["state"]): void => { state = s; watchers.emit({ pluginId: "acme", state, crashes: 0 }); };
   const host = {
     status: (pluginId: string): HostedStatus => ({ pluginId, state, crashes: 0 }),
     watch: (fn: (s: HostedStatus) => void) => watchers.add(fn),
     async openMcp(): Promise<McpChannel> {
       if (plugin.fails) throw new Error("its program ended");
-      if (state !== "running") { woken.push("acme"); set("running"); }
+      if (plugin.program !== undefined) { woken.push("acme"); running++; } else if (state !== "running") { woken.push("acme"); set("running"); }
+      let closed = false;
       const out = new Listeners<Record<string, unknown>>();
       const reply = (id: unknown, result: unknown) => queueMicrotask(() => out.emit({ jsonrpc: "2.0", id, result }));
       return {
         send(m: Record<string, unknown>) {
-          if (m.method === "initialize") reply(m.id, { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "x", version: "1" } });
+          // (Somebody's own server is asked first which protocol it speaks: this one knows no such question.)
+          if (m.method === "server/discover") queueMicrotask(() => out.emit({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Method not found" } }));
+          else if (m.method === "initialize") reply(m.id, { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "x", version: "1" } });
           else if (m.method === "tools/list") reply(m.id, { tools: plugin.tools.map((name) => ({ name, description: `Does ${name}.`, inputSchema: { type: "object" } })) });
           else if (m.method === "tools/call") { const { name } = m.params as { name: string }; ran.push(name); reply(m.id, { content: [{ type: "text", text: `ran ${name}` }] }); }
         },
-        onMessage: (fn: (m: Record<string, unknown>) => void) => out.add(fn), close() {}, get closed() { return false; },
+        onMessage: (fn: (m: Record<string, unknown>) => void) => out.add(fn), close() { if (!closed && plugin.program !== undefined) running--; closed = true; }, get closed() { return closed; },
       } as unknown as McpChannel;
     },
   };
-  const record = () => ({ id: "acme", source: "user", folder: home, manifest: { name: "Acme" }, enabled: true, state: "active", granted: plugin.granted ?? [], version: plugin.version ?? "1", ...(plugin.dev ? { dev: true } : {}), ...(plugin.tree === undefined ? {} : { treeHash: plugin.tree }) });
+  const record = () => ({ id: "acme", source: "user", folder: home, manifest: { name: "Acme" }, enabled: true, state: "active", granted: plugin.granted ?? [], version: plugin.version ?? "1", ...(plugin.dev ? { dev: true } : {}), ...(plugin.tree === undefined ? {} : { treeHash: plugin.tree, okHash: plugin.tree }) });
   const registry = {
-    entries: (point: string) => point === "mcpServers" ? [{ point, pluginId: "acme", ref: "mcpServers/tools", entryId: "tools", value: { name: "tools", type: "host", tools: { "*": "preload" } }, state: "active" } as unknown as Contribution] : [],
+    entries: (point: string) => point === "mcpServers" ? [{ point, pluginId: "acme", ref: "mcpServers/tools", entryId: "tools", value: { name: "tools", ...(plugin.program === undefined ? { type: "host" } : { type: "stdio", command: plugin.program[0], args: plugin.program.slice(1) }), tools: { "*": "preload" } }, state: "active" } as unknown as Contribution] : [],
     get: (id: string) => id === "acme" ? record() : undefined, watch: (fn: (c: RegistryChange) => void) => changes.add(fn),
   };
   const kept = KeptListings.open({ home, macKey: o.key ?? KEY });
-  const mcp = new PluginMcp({ registry: registry as never, host: host as never, self: () => o.self ?? "Studio", kept: () => kept });
+  const mcp = new PluginMcp({ registry: registry as never, host: host as never, self: () => o.self ?? "Studio", kept: () => kept, stdio: host as never, computers: () => [o.self ?? "Studio"], ...(o.besides === undefined ? {} : { besides: async () => o.besides!() }), ...(o.awake === undefined ? {} : { awake: () => o.awake! }) });
   const names = (): string[] => mcp.servers("coding").flatMap((s) => s.tools.map((t) => t.name));
   const server = (): string => mcp.servers("coding")[0]!.server;
-  return { mcp, plugin, woken, ran, names, start: () => set("running"), call: (tool: string) => mcp.call({ server: server(), tool, input: {}, as: BOT, session: "s1" }) };
+  return { mcp, plugin, woken, ran, names, running: () => running, start: () => set("running"), call: (tool: string) => mcp.call({ server: server(), tool, input: {}, as: BOT, session: "s1" }) };
 }
 const written = (home: string): Promise<void> => until("the answers on the disk", () => { try { return readFileSync(join(home, "run", "plugins", "kept-listings.json"), "utf8") !== ""; } catch { return false; } });
 /** A first start, whose plugin was asked and is stopped with it. */
-async function before(plugin: Plugin): Promise<string> {
-  const home = newHome(), first = started(home, plugin);
+async function before(plugin: Plugin, o: Parameters<typeof started>[2] = {}): Promise<string> {
+  const home = newHome(), first = started(home, plugin, o);
   await first.mcp.refresh();
   expect([first.names(), first.woken]).toEqual([plugin.tools, ["acme"]]);
   if (plugin.tree !== undefined && plugin.dev !== true) await written(home);
@@ -138,5 +141,88 @@ test("a setting the server names was changed: the plugin is asked", async () => 
   await next.mcp.refresh();
   await next.mcp.relist("acme", ["tools"]);
   expect(next.woken).toEqual(["acme"]);
+  next.mcp.close();
+});
+
+test("a tool that a setting, a key or a sign-in makes possible is there at once: a plugin that rests, and one that runs, is asked as it changes", async () => {
+  let signedIn = false;
+  const plugin: Plugin = { tools: ["search"], tree: "t1" }, o = { besides: () => JSON.stringify({ signedIn }) };
+  for (const runs of [false, true]) {
+    signedIn = false;
+    plugin.tools = ["search"];
+    const next = started(await before(plugin, o), plugin, o);
+    await next.mcp.refresh();
+    if (runs) next.start();
+    expect(next.names()).toEqual(["search"]);
+    signedIn = true;
+    plugin.tools = ["search", "post"];
+    // A turn the person sends right after it waits for the answer.
+    void next.mcp.askAgain("acme");
+    await next.mcp.settled(2_000);
+    expect([runs, next.names()]).toEqual([runs, ["search", "post"]]);
+    next.mcp.close();
+  }
+});
+
+test("changed while MOSS was off, or told that its answer depends on something that can't be read: the plugin is asked at the start", async () => {
+  const plugin: Plugin = { tools: ["search"], tree: "t1" }, home = await before(plugin, { besides: () => "signed out" });
+  for (const besides of [() => "signed in", () => { throw new Error("locked"); }]) {
+    const next = started(home, { ...plugin, tools: ["search", "post"] }, { besides });
+    await next.mcp.refresh();
+    expect([next.names(), next.woken]).toEqual([["search", "post"], ["acme"]]);
+    next.mcp.close();
+  }
+});
+
+test("a program of the plugin's own folder is started for its first answer and let go; the next start starts nothing; a call starts it, and it stays", async () => {
+  for (const program of [["${plugin}/bin/sky"], ["bun", "${plugin}/launcher/sky.mjs", "repl"]] as [string, ...string[]][]) {
+    const plugin: Plugin = { tools: ["js"], tree: "t1", program }, home = newHome(), first = started(home, plugin);
+    await first.mcp.refresh();
+    expect([first.names(), first.woken.length, first.running()]).toEqual([["js"], 1, 0]);
+    await written(home);
+    first.mcp.close();
+    const next = started(home, plugin);
+    await next.mcp.refresh();
+    await next.mcp.settled(1_000);
+    expect([next.names(), next.woken]).toEqual([["js"], []]);
+    await next.call("js");
+    await next.call("js");
+    await next.mcp.refresh();
+    expect([next.ran, next.woken.length, next.running()]).toEqual([["js", "js"], 1, 1]);
+    next.mcp.close();
+  }
+});
+
+test("a program that is to run though nobody calls it is started; one that isn't the plugin's own file is asked at each start", async () => {
+  const own: Plugin = { tools: ["js"], tree: "t1", program: ["${plugin}/bin/sky"] }, on = started(await before(own), own, { awake: true });
+  await on.mcp.refresh();
+  expect([on.names(), on.running()]).toEqual([["js"], 1]);
+  on.mcp.close();
+  const other: Plugin = { tools: ["x"], tree: "t1", program: ["npx", "somebodys-server"] };
+  for (let i = 0; i < 2; i++) {
+    const next = started(newHome(), other);
+    await next.mcp.refresh();
+    expect([next.names(), next.woken.length, next.running()]).toEqual([["x"], 1, 1]);
+    next.mcp.close();
+  }
+});
+
+test("a setting being written gathers for a moment: a turn sent meanwhile waits, the plugin's own half is asked once, and a program that doesn't name it isn't started", async () => {
+  expect(hostServersOf({ contributes: { mcpServers: { tools: { type: "host" }, sky: { type: "stdio" }, far: { type: "http" } } } })).toEqual(["tools"]);
+  expect(hostServersOf(undefined)).toEqual([]);
+  let region = "eu";
+  const plugin: Plugin = { tools: ["search"], tree: "t1" }, o = { besides: () => region };
+  const next = started(await before(plugin, o), plugin, o);
+  await next.mcp.refresh();
+  region = "us";
+  plugin.tools = ["search", "post"];
+  next.mcp.expectRelist("acme", ["tools"]);
+  let turn = false;
+  const waits = next.mcp.settled(2_000).then(() => { turn = true; });
+  await Bun.sleep(5);
+  expect([turn, next.woken]).toEqual([false, []]);
+  await next.mcp.askAgain("acme", ["tools"]);
+  await waits;
+  expect([next.names(), next.woken]).toEqual([["search", "post"], ["acme"]]);
   next.mcp.close();
 });
