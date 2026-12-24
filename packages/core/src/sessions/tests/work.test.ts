@@ -4,10 +4,11 @@
 // CLI is a stand-in that gives recorded answers, never the real one.
 import { keepEditLines, stretch } from "../../diffs/edit-lines";
 import { afterAll, describe, expect, test } from "bun:test";
+import { FolderPoints } from "../work/points";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SessionView, SessionWork, SessionWorkCall } from "@waifucave/moss-protocol";
+import { SessionTask, type SessionView, type SessionWork, type SessionWorkCall } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import type { SessionRecord } from "../../contracts/session-host";
 import { backgroundOutputOf, reportingTasks } from "../../agents/moss-code/backend";
@@ -476,11 +477,29 @@ describe("the calls", () => {
     expect(s.h.work.get("s_code")!.branch).toBe("main");
   });
 
+  test("the files go back to before a message, never while an agent works in that folder", async () => {
+    const { dir } = clone();
+    const home = temp("home");
+    const points = new FolderPoints({ home, userHome: tmpdir().concat("-nobody"), now: () => 1 });
+    await points.keep("s_code", dir, "Rename it");
+    writeFileSync(join(dir, "a.txt"), "other\n");
+    const s = service({ dir, more: { points: () => points } });
+    const { points: [point] } = await s.call("session.points");
+    expect(point).toMatchObject({ text: "Rename it" });
+    const { now, files } = await s.call("session.pointLook", { point: point.id });
+    expect(files).toMatchObject([{ path: "a.txt", what: "changes" }]);
+    const busy = service({ dir, views: [view(), view({ id: "s_two", status: "prompting" })], more: { points: () => points } });
+    await expect(busy.call("session.goBack", { point: point.id, now })).rejects.toThrow("An agent is working in this folder");
+    expect(await s.call("session.goBack", { point: point.id, now })).toEqual({ files: 1 });
+    expect(readFileSync(join(dir, "a.txt"), "utf8")).toContain("line twenty");
+    expect(await service({}).call("session.points")).toEqual({ git: false, points: [] });
+  });
+
   test("only the person acts: a session, a bot's and a plugin's connection are refused each press", async () => {
     const { dir } = clone();
     const s = service({ dir });
     for (const caller of [{ kind: "session", sessionId: "s_code", sessionKind: "coding" }, { kind: "session", sessionId: "b_a", sessionKind: "bot", bot: "a" }, { kind: "plugin", pluginId: "acme/x" }, { kind: "peer", device: "d", asKind: "user" }]) {
-      for (const [m, p] of [["session.switchBranch", { branch: "main" }], ["session.createPr", {}], ["session.markSeen", { path: "a.txt", mark: "m", seen: true }], ["session.stopTask", {}], ["session.clearTasks", {}]] as const) await expect(s.call(m, p, { caller } as never)).rejects.toThrow("only the user");
+      for (const [m, p] of [["session.switchBranch", { branch: "main" }], ["session.createPr", {}], ["session.markSeen", { path: "a.txt", mark: "m", seen: true }], ["session.stopTask", {}], ["session.clearTasks", {}], ["session.points", {}], ["session.pointLook", { point: "p1" }], ["session.goBack", { point: "p1", now: "x" }]] as const) await expect(s.call(m, p, { caller } as never)).rejects.toThrow("only the user");
     }
     expect([git(dir, "branch", "--show-current"), s.gh.made().length]).toEqual(["fix", 0]);
   });
@@ -514,6 +533,18 @@ describe("the calls", () => {
     expect([ended, s.h.stopped]).toEqual([["cmd1"], ["s_child"]]);
     await s.call("session.clearTasks");
     expect((await s.call("session.tasks")).tasks.map((t: any) => t.id)).toEqual(["s_child"]);
+  });
+
+  test("a connector's work goes on when the agent's process ends, and an older window reads it as an ordinary command", async () => {
+    const s = service({ views: [view()] });
+    s.h.tasks.started("s_code", "connector-1", { kind: "command", connector: true, title: "Video studio", startedAt: 5, note: () => "1 of 3", stop: () => {} });
+    s.h.tasks.started("s_code", "cmd1", { kind: "command", title: "Build" });
+    expect(s.h.tasks.gone("s_code")).toEqual(["connector-1"]);
+    const all = await s.call("session.tasks");
+    expect(all.tasks.map((t: any) => [t.id, t.state])).toEqual([["connector-1", "running"], ["cmd1", "done"]]);
+    expect(all.tasks[0]).toEqual({ id: "connector-1", kind: "command", title: "Video studio", state: "running", startedAt: 5, failed: 0, canStop: true, connector: true, note: "1 of 3" });
+    const older = SessionTask.omit({ connector: true, note: true });
+    expect(older.parse(all.tasks[0])).toEqual({ id: "connector-1", kind: "command", title: "Video studio", state: "running", startedAt: 5, failed: 0, canStop: true });
   });
 
   test("what a command printed so far is read from its file, its end when it is long", async () => {

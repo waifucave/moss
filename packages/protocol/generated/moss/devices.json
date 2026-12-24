@@ -1936,7 +1936,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -2061,7 +2062,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -2959,7 +2961,10 @@
               "session.taskOutput",
               "session.stopTask",
               "session.clearTasks",
-              "session.servers"
+              "session.servers",
+              "session.points",
+              "session.pointLook",
+              "session.goBack"
             ]
           },
           "params": {
@@ -3303,6 +3308,10 @@
                     "path"
                   ]
                 }
+              },
+              "wait": {
+                "type": "boolean",
+                "const": true
               },
               "clientMessageId": {
                 "type": "string",

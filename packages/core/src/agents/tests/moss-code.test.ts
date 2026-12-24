@@ -108,6 +108,30 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect(opened).toEqual([true, false, true]);
   });
 
+  test("where the conversation is made short is the person's to choose: the next turn runs with it, and back with the usual", async () => {
+    const opened: (number | undefined)[] = [];
+    const w = make(spawn, { query: (args) => { opened.push(args.options.compactionThreshold); return sdkQuery(args); } });
+    const { sessionId } = await w.manager.start({
+      caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello", model: MODEL,
+    });
+    const ended = () => w.host.history(sessionId).filter((r) => r.type === "turn_ended").length;
+    const say = async (text: string) => {
+      const n = ended() + 1;
+      await w.host.sendUser(sessionId, { text, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+      await waitFor(() => ended() === n, text);
+    };
+    await waitFor(() => ended() === 1, "first turn");
+    const usual = (await w.manager.offers(sessionId)).compactAt!.usual;
+    await w.manager.setCompactAt(sessionId, 0.5);
+    expect((await w.manager.offers(sessionId)).compactAt).toEqual({ now: 0.5, usual });
+    await say("again");
+    await w.manager.setCompactAt(sessionId, null);
+    expect((await w.manager.offers(sessionId)).compactAt).toEqual({ now: usual, usual });
+    await say("once more");
+    expect(opened).toEqual([undefined, 0.5, undefined]);
+  });
+
   async function pluginChild(role: "session" | "lead" | "member") {
     const judged: string[] = [];
     const table = new InvocationTable();

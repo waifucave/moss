@@ -133,7 +133,7 @@ describe("the session panels' reads", () => {
   const view = (o: Partial<SessionView> = {}): SessionView => ({ id: "s_code", kind: "coding", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, model: "anthropic/claude-sonnet-5-5", root: "home/Studio/work", ...o }) as SessionView;
   const turn = (seq: number, contextTokens?: number): SessionRecord => ({ type: "turn_ended", seq, sessionId: "s_code", ts: seq, end: { reason: "end_turn", usage: { inputTokens: 100, outputTokens: 10, ...(contextTokens === undefined ? {} : { contextTokens }) } } }) as unknown as SessionRecord;
 
-  function methods(o: { view?: SessionView; awaiting?: string; records?: SessionRecord[]; folder?: string; home?: string; window?: number } = {}) {
+  function methods(o: { view?: SessionView; awaiting?: string; records?: SessionRecord[]; folder?: string; home?: string; window?: number; there?: unknown } = {}) {
     const records = o.records ?? [];
     return sessionPanelMethods({
       home: o.home ?? temp("home"),
@@ -144,8 +144,15 @@ describe("the session panels' reads", () => {
       localFolder: (root) => (o.folder !== undefined ? { path: o.folder } : { reason: `The session's folder is on Laptop (${root}).` }),
       contextWindowOf: () => o.window,
       connectorsOf: async () => ({ total: 3, needSignIn: 1 }),
+      ...(o.there === undefined ? {} : { connectorsThere: () => Promise.resolve(o.there) }),
     }) as Record<string, (params: unknown, ctx: unknown) => Promise<unknown>>;
   }
+
+  test("a session on another environment has that environment's connectors; one that waits for a sign-in says so with no button here, as its browser is there", async () => {
+    const m = methods({ there: { total: 1, needSignIn: 1, items: [{ plugin: "acme/issues", name: "Issues", needSignIn: true, canSignIn: true }, { plugin: "acme/files", name: "Files", needSignIn: false, off: true }] } });
+    expect(await m["session.connectors"]!({ id: "s_code" }, {})).toEqual({ total: 1, needSignIn: 1, items: [{ plugin: "acme/issues", name: "Issues", needSignIn: true }, { plugin: "acme/files", name: "Files", needSignIn: false, off: true }] });
+    expect(await methods()["session.connectors"]!({ id: "s_code" }, {})).toEqual({ total: 3, needSignIn: 1 });
+  });
 
   test("where the person's git writes files with other line ends (Git for Windows' own setting), only what they changed is a change, in a folder and in a worktree of it", async () => {
     const home = temp("crlf-home");
@@ -245,6 +252,23 @@ describe("the session panels' reads", () => {
     mkdirSync(join(dir, "folder"));
     expect(await methods({ home })["session.outputs"]!({ id: "s_code", limit: 2 }, USER)).toEqual({ items: [{ id: "data.csv", name: "data.csv", kind: "file" }, { id: "chart.png", name: "chart.png", kind: "image" }], more: 1 });
     expect(await methods({ home: temp("empty") })["session.outputs"]!({ id: "s_code" }, USER)).toEqual({ items: [], more: 0 });
+  });
+
+  test("session.context with kinds: what fills it, counted since the conversation was made short; what is unexplained is the rest", async () => {
+    let seq = 0;
+    const said = (text: string) => ({ type: "input", seq: seq++, sessionId: "s_code", ts: 1, disposition: "started", input: { from: "user", text } }) as unknown as SessionRecord;
+    const did = (event: Record<string, unknown>) => ({ type: "driver", seq: seq++, sessionId: "s_code", ts: 1, event }) as unknown as SessionRecord;
+    const ends = (tokens: number) => turn(seq++, tokens);
+    const read = async (records: SessionRecord[], v = view({ kind: "coding" })) => ((await methods({ view: v, records, window: 200_000 })["session.context"]!({ id: "s_code", kinds: true }, USER)) as { kinds?: unknown }).kinds;
+    const one = () => [said("m".repeat(400)), did({ type: "tool_call", id: "1", kind: "read", title: "Read", rawInput: "i".repeat(398) }), did({ type: "tool_call_update", id: "1", status: "completed", output: "o".repeat(3_600) }),
+      did({ type: "tool_call_update", id: "2", parentCallId: "9", status: "completed", output: "s".repeat(8_000) }), did({ type: "text", text: "a".repeat(800) })];
+    expect(await read([...one(), ends(5_000)])).toEqual({ messages: 100, answers: 200, tools: 999, rest: 3_701, summarized: false });
+    // Made short by MOSS, or by the agent itself, which shows as a much smaller context.
+    expect(await read([...one(), ends(5_000), did({ type: "compaction", phase: "ended" }), said("m".repeat(400)), ends(2_000)])).toEqual({ messages: 100, answers: 0, tools: 0, rest: 1_900, summarized: true });
+    expect(await read([...one(), ends(50_000), said("m".repeat(400)), ends(2_000)])).toEqual({ messages: 100, answers: 0, tools: 0, rest: 1_900, summarized: true });
+    // Never more than was measured, and nothing said after it.
+    expect(await read([...one(), ends(650), said("m".repeat(4_000))])).toMatchObject({ rest: expect.any(Number), messages: 50 });
+    expect(await read([...one(), ends(5_000)], view({ kind: "bot" as SessionView["kind"] }))).toBeUndefined();
   });
 
   test("session.context: the last measured turn against the model's window; a bot's is null without a window or a measured turn, a coding session's or an agent's says its agent reported none", async () => {

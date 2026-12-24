@@ -1020,6 +1020,11 @@ button.cl-conv-working__beside:hover {
   background: var(--moss-color-raised);
 }
 
+/* A card that asks no question has no strip: an empty one says nothing. */
+.cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head:not(:has(iframe)) {
+  display: none;
+}
+
 /* The lines a run of steps added and removed, before its chevron, and in the box under it. */
 .cl-conv-counts {
   display: inline-flex;

@@ -4,6 +4,7 @@
 // the page says to unzip it first and choose the folder.
 import { useState } from "react";
 import { useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { moveAmong } from "./Installed";
 import { S } from "./strings";
 import type { AddProps, AddSource, PickKind } from "./types";
 
@@ -36,16 +37,30 @@ export function Add(props: AddProps) {
         </p>
       )}
 
+      {props.signIns !== undefined && props.signIns.length > 0 && (
+        <ul className="cl-plugin-index__indexes" aria-label={S.signIns}>
+          {props.signIns.map((s) => (
+            <li key={`${s.id}#${s.index}`} className="cl-plugin-index__index" data-added-sign-in={s.state}>
+              <span className="cl-plugin-index__name">{s.state === "signed-in" ? S.signInReady(s.name) : s.state === "refreshing" ? S.signInRuns : S.signInNeeded(s.name)}</span>
+              {s.state !== "signed-in" && (
+                <button type="button" className={s.state === "refreshing" ? "cl-plugin-index__button" : "cl-plugin-index__install"} aria-label={S.signInName(s.name)} onClick={() => props.onSignIn?.(s)}>
+                  {S.signIn}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
       <section className="cl-plugin-index__section" aria-label={S.addFolder}>
         <h2 className="cl-plugin-index__subhead">{S.addFolder}</h2>
         <p className="cl-plugin-index__note">{S.addFolderDetail}</p>
-        <div className="cl-plugin-index__row" role="radiogroup" aria-label={S.addWhat}>
-          {PICKS.map((p) => (
-            <label key={p.kind} className="cl-plugin-index__choice">
-              <input type="radio" name="cl-plugin-index-pick" checked={pickKind === p.kind} onChange={() => setPickKind(p.kind)} />
-              {S.pickKinds[p.kind]}
-            </label>
-          ))}
+        <div className="cl-plugin-index__row">
+          <div className="cl-plugin-index__options cl-plugin-index__options--whole" role="radiogroup" aria-label={S.addWhat} onKeyDown={moveAmong}>
+            {PICKS.map((p) => (
+              <button key={p.kind} type="button" role="radio" aria-checked={pickKind === p.kind} className="cl-plugin-index__option" onClick={() => setPickKind(p.kind)}>{S.pickKinds[p.kind]}</button>
+            ))}
+          </div>
         </div>
         <div className="cl-plugin-index__row">
           <button type="button" className="cl-plugin-index__button" disabled={busy} onClick={() => props.onPick(pickKind, PICKS.find((p) => p.kind === pickKind)!.file ? "file" : "folder")}>

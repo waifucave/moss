@@ -18,6 +18,9 @@
 //   version; a 404 on a session means it ended, so the channel closes and the next use opens a new one. A failed
 //   request answers its id with an error (the reason, never the URL's secret parts), so the caller isn't left waiting.
 //   `close` ends the session (a DELETE, best effort) and aborts what is in flight.
+// * **A sign-in** (`agent/mcp/connector-sign-in.ts`): a server whose entry authorizes itself with no header of its own gets the
+//   person's sign-in as its bearer, renewed when it nears its end; a 401 renews it once and asks again, and one that only the
+//   person can help with answers the caller in a sentence. A server that takes a plain key goes on as it was.
 // * **Limits:** a message is at most `HTTP_MCP_MESSAGE_MAX` bytes; a longer answer fails its request.
 import { parseInterpolation, interpolate } from "@waifucave/moss-plugin-sdk";
 import type { Caller } from "@waifucave/moss-protocol";
@@ -25,6 +28,8 @@ import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { McpChannel, PluginHost } from "../contracts/plugin-host";
 import type { Contribution, PluginRegistry } from "../contracts/plugin-registry";
 import type { Secret } from "../contracts/secret-store";
+import type { ConnectorAuth, ConnectorSignIns } from "../agent/mcp/connector-sign-in";
+import { currentHeaders } from "../agent/mcp/current-protocol";
 import { localHostName, type PlatformFetch } from "../plugin-host/pinned-fetch";
 
 /** The most one message (a JSON answer, or one event's data) may hold. */
@@ -50,6 +55,8 @@ export interface HttpMcpOptions {
    *  address (`pinnedFetch(seam, { localNames: true })`). */
   fetch: PlatformFetch;
   localFetch: PlatformFetch;
+  /** The servers' OAuth sign-ins; without it a server that wants one is refused as before. */
+  signIns?: Pick<ConnectorSignIns, "auth">;
   log?(line: string): void;
 }
 
@@ -107,9 +114,13 @@ export class HttpMcpOpener implements Pick<PluginHost, "openMcp"> {
       throw new ContractError("refused", `${pluginId}'s MCP server ${server}: only https reaches a remote server (plain http only a local name such as localhost)`);
     }
     if (url.username !== "" || url.password !== "") throw new ContractError("refused", `${pluginId}'s MCP server ${server}: its url carries a user name or password`);
-    return new HttpChannel({ url, headers, fetch: local ? this.#o.localFetch : this.#o.fetch, label: `${pluginId}/${server}`, ...(this.#o.log ? { log: this.#o.log } : {}) });
+    const auth = this.#o.signIns?.auth(pluginId, server, url.toString(), headers);
+    return new HttpChannel({ url, headers, ...(auth === undefined ? {} : { auth }), fetch: local ? this.#o.localFetch : this.#o.fetch, label: `${pluginId}/${server}`, ...(this.#o.log ? { log: this.#o.log } : {}) });
   }
 }
+
+/** The request wasn't sent: the person has to sign in first, or their sign-in can't be renewed now. */
+class SignInFirst extends Error {}
 
 /** One session with a remote MCP server. */
 class HttpChannel implements McpChannel {
@@ -119,7 +130,7 @@ class HttpChannel implements McpChannel {
   #version: string | undefined;
   #closed = false;
 
-  constructor(private readonly o: { url: URL; headers: Record<string, string>; fetch: PlatformFetch; label: string; log?: (line: string) => void }) {}
+  constructor(private readonly o: { url: URL; headers: Record<string, string>; auth?: ConnectorAuth; fetch: PlatformFetch; label: string; log?: (line: string) => void }) {}
 
   get closed(): boolean {
     return this.#closed;
@@ -141,7 +152,12 @@ class HttpChannel implements McpChannel {
     for (const a of this.#inFlight) a.abort();
     this.#inFlight.clear();
     if (this.#session !== undefined) {
-      void this.o.fetch(this.o.url.toString(), { method: "DELETE", headers: this.#headers(false), redirect: "manual" }).catch(() => undefined);
+      const headers = this.#headers(false);
+      void (async () => {
+        const bearer = await this.o.auth?.token();
+        if (bearer !== undefined) headers.set("authorization", `Bearer ${bearer}`);
+        await this.o.fetch(this.o.url.toString(), { method: "DELETE", headers, redirect: "manual" });
+      })().catch(() => undefined);
     }
   }
 
@@ -180,7 +196,44 @@ class HttpChannel implements McpChannel {
     const abort = new AbortController();
     this.#inFlight.add(abort);
     try {
-      const res = await this.o.fetch(this.o.url.toString(), { method: "POST", headers: this.#headers(true), body: JSON.stringify(message), redirect: "manual", signal: abort.signal });
+      let bearer: string | undefined;
+      const ask = async (): Promise<Response> => {
+        try {
+          bearer = await this.o.auth?.token();
+        } catch (err) {
+          throw new SignInFirst(err instanceof Error ? err.message : "its sign-in is missing");
+        }
+        const headers = this.#headers(true);
+        for (const [k, v] of Object.entries(currentHeaders(message) ?? {})) headers.set(k, v);
+        if (bearer !== undefined) headers.set("authorization", `Bearer ${bearer}`);
+        return this.o.fetch(this.o.url.toString(), { method: "POST", headers, body: JSON.stringify(message), redirect: "manual", signal: abort.signal });
+      };
+      let res = await ask();
+      // Which protocol it speaks is asked before anybody signed in: a no to that alone says nothing yet, some servers greet and list for anybody.
+      const greeting = message.method === "server/discover" && bearer === undefined;
+      if (res.status === 401 && this.o.auth !== undefined && !greeting) {
+        const said = await this.o.auth.refused(bearer, res.headers.get("www-authenticate"));
+        if (said !== undefined) {
+          await res.body?.cancel().catch(() => undefined);
+          if (!said.retry) return this.#fail(message, said.why);
+          res = await ask();
+          // Refused with the newer one too: the person has to sign in again.
+          const again = res.status === 401 ? await this.o.auth.refused(bearer, res.headers.get("www-authenticate")) : undefined;
+          if (again !== undefined) {
+            await res.body?.cancel().catch(() => undefined);
+            return this.#fail(message, again.retry ? "the server refused the person's sign-in; try again later" : again.why);
+          }
+        }
+      }
+      if (res.status === 403 && this.o.auth !== undefined) {
+        const why = await this.o.auth.scopeMissing(res.headers.get("www-authenticate"));
+        if (why !== undefined) {
+          await res.body?.cancel().catch(() => undefined);
+          return this.#fail(message, why);
+        }
+      }
+      // Without a bearer it says nothing: some servers answer the handshake, or their list, to anybody.
+      if (res.ok && bearer !== undefined) this.o.auth?.accepted();
       const session = res.headers.get("mcp-session-id");
       if (session !== null && session !== "") this.#session = session;
       if (res.status === 202 || res.status === 204) return void (await res.body?.cancel().catch(() => undefined));
@@ -196,6 +249,9 @@ class HttpChannel implements McpChannel {
         return;
       }
       if (!res.ok) {
+        // A server of the current protocol says what is wrong in the body (an unknown method, a version it doesn't speak).
+        const said = currentHeaders(message) === undefined ? undefined : errorOf(await readCapped(res).catch(() => undefined));
+        if (said !== undefined) return this.#deliver({ jsonrpc: "2.0", id: message.id, error: said });
         await res.body?.cancel().catch(() => undefined);
         return this.#fail(message, res.status === 401 || res.status === 403 ? `the server refused the request (${res.status}): its key or sign-in is missing or wrong` : `the server answered ${res.status}`);
       }
@@ -213,6 +269,7 @@ class HttpChannel implements McpChannel {
       this.#deliver(parsed);
     } catch (err) {
       if (abort.signal.aborted) return;
+      if (err instanceof SignInFirst) return this.#fail(message, err.message);
       const name = err instanceof Error ? err.name : "";
       const code = (err as { code?: unknown } | null)?.code;
       this.#fail(message, name === "PinnedFetchRefused" ? (err as Error).message : `the server couldn't be reached${typeof code === "string" ? ` (${code})` : ""}`);
@@ -265,6 +322,16 @@ class HttpChannel implements McpChannel {
       }
     }
     flush();
+  }
+}
+
+/** The JSON-RPC error a refused request's body holds. */
+function errorOf(text: string | undefined): Record<string, unknown> | undefined {
+  try {
+    const m = JSON.parse(text ?? "") as unknown;
+    return isObject(m) && isObject(m.error) && typeof m.error.code === "number" ? m.error : undefined;
+  } catch {
+    return undefined;
   }
 }
 

@@ -98,6 +98,8 @@ export interface WrapOptions extends InstallTarget {
   now?: () => number;
   /** Where a pasted config's `env` and `headers` values go: the plugin's own secrets. */
   secrets?: Pick<SecretStore, "set" | "delete">;
+  /** The config's values hold `ASK` where a key goes, which the person types on the plugin's own page. */
+  asks?: boolean;
   /** The user's and MOSS's homes, for a pasted server's own files (`wrap-reads.ts`). Absent: none are opened. */
   homes?: WrapHomes;
 }
@@ -225,6 +227,9 @@ export const MCP_ARG_MAX = 16_384;
 /** The longest whole command line a pasted server keeps: its OK card shows it whole, split across lines (`cardLines`). */
 export const MCP_LINE_MAX = 32_768;
 
+/** Stands for a key in a config whose keys are asked for (`WrapOptions.asks`): the plugin has the secret's field, and nothing is stored in it. */
+export const ASK = "${ask}";
+
 interface RawServer {
   type?: unknown;
   command?: unknown;
@@ -272,16 +277,17 @@ function secretName(raw: string, prefix: string, used: Set<string>): string {
 }
 
 /** One server of a pasted config as a MOSS `mcpServers` entry, its `env` and `headers` values moved into secrets. */
-function pastedServer(raw: RawServer, secrets: Record<string, string>, settings: Record<string, unknown>): Record<string, unknown> {
+function pastedServer(raw: RawServer, secrets: Record<string, string>, settings: Record<string, unknown>, asks = false): Record<string, unknown> {
   const used = new Set(Object.keys(secrets));
   const move = (values: Record<string, string> | undefined, prefix: string, label: string): Record<string, string> | undefined => {
     if (values === undefined) return undefined;
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(values)) {
       const name = secretName(k, prefix, used);
-      secrets[name] = v;
+      if (!asks) secrets[name] = v;
+      else if (!v.includes(ASK)) throw new ContractError("invalid", "a config whose keys are asked for holds none");
       settings[name] = { type: "secret", title: `${label} ${k}` };
-      out[k] = `\${secret:${name}}`;
+      out[k] = asks ? v.replaceAll(ASK, `\${secret:${name}}`) : `\${secret:${name}}`;
     }
     return out;
   };
@@ -363,7 +369,7 @@ async function wrapMcpConfig(ctx: WrapCtx): Promise<WrapResult[]> {
   const built = Object.entries(servers).map(([name, raw]) => {
     const secrets: Record<string, string> = {};
     const settings: Record<string, unknown> = {};
-    const server = pastedServer(raw, secrets, settings);
+    const server = pastedServer(raw, secrets, settings, ctx.o.asks);
     // Its own script in the user's home (`node /Users/me/tools/server.js`): its folder is opened to it, read-only.
     const files = server.type === "stdio" && ctx.o.homes !== undefined
       ? wrapReads({ command: server.command as string, ...(Array.isArray(server.args) ? { args: server.args as string[] } : {}) }, ctx.o.homes)

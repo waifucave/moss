@@ -11,6 +11,9 @@ export const IconFolder = iconComponent("folder", 18, "cl-panel-icon");
 export const IconTasks = iconComponent("layers", 18, "cl-panel-icon");
 export const IconSideChat = iconComponent("chats", 18, "cl-panel-icon");
 export const IconBack = iconComponent("chevron-left", 16, "cl-panel-icon");
+/** The first row's buttons to the place before and the one after. */
+export const IconPlaceBack = iconComponent("chevron-left", 20, "cl-panel-icon");
+export const IconPlaceForward = iconComponent("chevron-right", 20, "cl-panel-icon");
 export const IconAgent = iconComponent("agent", 18, "cl-panel-icon");
 export const IconMore = iconComponent("more", 18, "cl-panel-icon");
 export const IconClose = iconComponent("close", 18, "cl-panel-icon");
@@ -24,7 +27,9 @@ export const IconMenuMark = iconComponent("chevron-down", 8, "cl-panel-toggle__m
 /** The "Other panels" button: more panels than the bar had room for (not the ⋯ of More). */
 export const IconOtherPanels = iconComponent("grid", 18, "cl-panel-icon");
 export const IconArchive = iconComponent("archive", 18, "cl-panel-icon");
-export const IconSidebar = iconComponent("sidebar", 18, "cl-panel-icon");
+/** The bell, the size of the app's own (apps/desktop/src/core/notices.ts), whose place it takes. */
+export const IconBell = iconComponent("bell", 20, "cl-panel-icon cl-bell__icon");
+export const IconSidebar = iconComponent("sidebar", 20, "cl-panel-icon");
 export const IconEdit = iconComponent("edit", 18, "cl-panel-icon");
 /** The bar's one panel button: the whole side panel, shown or hidden. */
 export const IconPanel = iconComponent("show-panel", 18, "cl-panel-icon");
@@ -35,6 +40,15 @@ export const IconPlus = iconComponent("plus", 14, "cl-tab__icon");
 export const IconStart = iconComponent("canvas", 16, "cl-tab__icon");
 /** A tab's close mark. */
 export const IconTabClose = iconComponent("close", 12, "cl-tab__icon");
+
+/** What the search window's rows are. */
+export const IconFindSession = iconComponent("code", 18, "cl-panel-icon");
+export const IconRoutine = iconComponent("routine", 18, "cl-panel-icon");
+export const IconProject = iconComponent("project", 18, "cl-panel-icon");
+export const IconAction = iconComponent("bolt", 18, "cl-panel-icon");
+export const IconGear = iconComponent("gear", 18, "cl-panel-icon");
+export const IconNewSession = iconComponent("plus", 18, "cl-panel-icon");
+export const IconApp = iconComponent("window", 18, "cl-panel-icon");
 
 export const IconScreen = iconComponent("monitor", 18, "cl-panel-icon");
 export const IconClock = iconComponent("clock", 18, "cl-panel-icon");

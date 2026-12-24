@@ -8,6 +8,7 @@
 //
 // `peerSessionMethods` is the receiving side of `peer.session.send` (devices.ts), for a computer that runs a bot the
 // user messaged from another device: the sending device's signature decides whether the turn is the user's (N3).
+import type { AgentOffers } from "../agents/manager";
 import { botSenderCheck, routineSenderCheck, sessionDeliveryCheck } from "../links/bot-relay";
 import type { RoutineEngine } from "../routines/engine";
 import { createHash } from "node:crypto";
@@ -44,6 +45,7 @@ import { FileStager, receivedRootOf, stageTargetOf, type StageLimits, type Stage
 import { refuseWhileUpdating, type UpdateGateLike } from "./update-gate";
 import type { BotService } from "./service";
 import { ANSWER_MESSAGE_ID_PREFIX, reservedMessageIdWords, type BotQuestions } from "./questions";
+import { CONNECTOR_CALL_PREFIX } from "../runtime-sdk/turn-loop/connector-tasks";
 import { fromPeer } from "../sessions/exchange-depth";
 import { composerModes, type ComposerOffersDeps } from "../sessions/composer-offers";
 import type { KeptAct } from "../sessions/kept-there";
@@ -89,7 +91,17 @@ export interface SessionsMethodsDeps {
   followedLevel?(id: string): Level | undefined;
   /** `session.setConfig` on an agent or coding session (`AgentManager.setOption`). */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
+  /** What a coding session's agent takes (`session.offers`, but for the waiting messages). */
+  agentOffers?(id: string): Promise<AgentOffers>;
+  /** `session.addFolder` (`on`) and `session.removeFolder`. */
+  setAgentFolder?(id: string, folder: string, on: boolean): Promise<void>;
+  /** `session.setStyle`. */
+  setAgentStyle?(id: string, style: string): Promise<void>;
+  /** `session.setCompactAt`. */
+  setAgentCompactAt?(id: string, at: number | null): Promise<void>;
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
+  /** The questions of connectors (`runtime-sdk/turn-loop/connector-tasks.ts`): undefined for a question that isn't one of theirs. */
+  connectorQuestion?(session: string, callId: string, given: { answers: Record<string, string>; skipped: boolean }): { ok: true } | { ok: false; code: "not_found" | "invalid"; message: string } | undefined;
   questions?: Pick<BotQuestions, "answer" | "canSkip" | "skip" | "openCard" | "settleOpen" | "wasSettled">;
   /** A plugin's capabilities in force (its OK's), for what it may hear of `session.links`; without it a plugin hears none. */
   capabilitiesOf?(pluginId: string): readonly string[];
@@ -401,7 +413,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionOpenQuestions.name]: handler(M.sessionOpenQuestions, async ({ id }) => {
       if (bots.awaitingConversation(id) && host.get(id) === undefined) return { open: [] };
       view(id);
-      return { open: openQuestionsOf(host.openQuestions(id), (callId) => deps.questions?.canSkip(id, callId) === true) };
+      return { open: openQuestionsOf(host.openQuestions(id), (callId) => (callId.startsWith(CONNECTOR_CALL_PREFIX) && deps.connectorQuestion !== undefined) || deps.questions?.canSkip(id, callId) === true) };
     }),
 
     [M.sessionHistory.name]: handler(M.sessionHistory, async ({ id, before, limit }, ctx) => {
@@ -535,7 +547,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         attached.commit();
         return { seq };
       }
-      const { seq } = await host.sendUser(id, input);
+      const { seq } = await host.sendUser(id, { ...input, ...(message.wait === true ? { wait: true as const } : {}) });
       attached.commit();
       return { seq };
     }),
@@ -582,6 +594,14 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       const v = reachable(id);
       // A bot's own question does not wait: it is an open card, and the answer (or the skip) becomes the person's message to the bot. Only the
       // person starts that turn, so a plugin that shows the question may not answer it, and nothing but a user connection (an app or a phone) may.
+      if (callId.startsWith(CONNECTOR_CALL_PREFIX) && deps.connectorQuestion !== undefined) {
+        requireUser(ctx, "answer a connector's question");
+        const said = deps.connectorQuestion(id, callId, { answers, skipped: skipped === true });
+        if (said !== undefined) {
+          if (!said.ok) throw new ContractError(said.code, said.message);
+          return { ok: true as const };
+        }
+      }
       const card = deps.questions?.openCard(id, callId);
       if (card !== undefined) {
         const user = requireUser(ctx, "answer or skip a bot's question");
@@ -718,6 +738,43 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (outcome === "unsupported") throw new ContractError("refused", "this session's agent compacts its own conversation");
       if (outcome === "failed") throw new ContractError("conflict", "the compaction failed; the conversation is as it was");
       if (outcome === "skipped") throw new ContractError("refused", "the session can't compact now: the bots are paused, or another environment runs it");
+      return { ok: true as const };
+    }),
+
+    [M.sessionOffers.name]: acts(M.sessionOffers, "id", async ({ id }, ctx) => {
+      requireUser(ctx, "read what a session's message box can do");
+      const v = view(id);
+      if (v.kind !== "coding") throw new ContractError("refused", "only a coding session has these");
+      return { ...(await deps.agentOffers?.(id) ?? { joins: false, compacts: false, commands: [] }), waiting: host.waitingMessages(id).slice(0, 200) };
+    }),
+    ...Object.fromEntries(([[M.sessionAddFolder, true], [M.sessionRemoveFolder, false]] as const).map(([m, on]) => [m.name, acts(m, "id", async ({ id, folder }, ctx) => {
+      requireUser(ctx, "change a session's folders");
+      if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session takes more folders");
+      if (deps.setAgentFolder === undefined) throw new ContractError("refused", "this session can't take more folders");
+      await deps.setAgentFolder(id, folder, on);
+      return { ok: true as const };
+    })])),
+    [M.sessionSetStyle.name]: acts(M.sessionSetStyle, "id", async ({ id, style }, ctx) => {
+      requireUser(ctx, "change a session's answer style");
+      if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session has an answer style");
+      if (deps.setAgentStyle === undefined) throw new ContractError("refused", "this session has no answer style");
+      await deps.setAgentStyle(id, style);
+      return { ok: true as const };
+    }),
+    [M.sessionSetCompactAt.name]: acts(M.sessionSetCompactAt, "id", async ({ id, at }, ctx) => {
+      requireUser(ctx, "change when a session's conversation is made short");
+      if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session has this");
+      if (deps.setAgentCompactAt === undefined) throw new ContractError("refused", "this session's agent decides that itself");
+      await deps.setAgentCompactAt(id, at);
+      return { ok: true as const };
+    }),
+    [M.sessionTakeBack.name]: acts(M.sessionTakeBack, "id", async ({ id, seq }, ctx) => {
+      requireUser(ctx, "take a message back");
+      return host.takeBack(id, seq);
+    }),
+    [M.sessionSendWaiting.name]: acts(M.sessionSendWaiting, "id", async ({ id, seq }, ctx) => {
+      requireUser(ctx, "send a waiting message");
+      await host.sendWaiting(id, seq);
       return { ok: true as const };
     }),
 
@@ -879,6 +936,7 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
         ...(images === undefined ? {} : { images }),
         ...(message.files === undefined ? {} : { files: message.files }),
         relayed: { by: relayedBy, signed },
+        ...(message.wait === true && v.kind !== "bot" ? { wait: true as const } : {}),
       });
       return { seq };
     }),

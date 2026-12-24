@@ -8,6 +8,7 @@
 // The roles and the capability are the other session reads' (`conversation.read`); the server applies them first. A
 // plugin's own connection (a `layer`) also needs `files` for `session.diff`, since the diff carries the folder's file
 // contents: the bundled diff panel's OK lists both, a third-party layer with `conversation.read` alone is refused.
+import { ContextKindsCount, type ContextKinds } from "./context-kinds";
 import { readdirSync, statSync } from "node:fs";
 import { lstat, readdir, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
@@ -28,6 +29,8 @@ export { DIFF_PLUGIN_CAPABILITY, phoneDiff } from "./work/rpc";
 /** How far back `session.context` looks for the last measured turn, in records. */
 export const CONTEXT_SCAN_RECORDS = 2_000;
 const CONTEXT_SCAN_STEP = 200;
+/** How far back the kinds are counted: what is older counts to the rest. */
+const KINDS_SCAN_RECORDS = 20_000;
 
 export interface SessionPanelDeps {
   access?: PanelAccess;
@@ -48,9 +51,11 @@ export interface SessionPanelDeps {
   /** A model tag's context window, when the catalog knows it. */
   contextWindowOf?(model: string): number | undefined;
   /** The plugin MCP servers a session gets, with whether each one's plugin waits for a sign-in. */
-  connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; off?: true }[] }>;
+  connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; off?: true }[] }>;
   /** The same read on the computer that keeps the session; none: it is kept here. */
   connectorsThere?(view: SessionView): Promise<unknown> | undefined;
+  /** Starts the browser sign-in of a session's connector; rejects with a sentence. */
+  signInConnector?(session: string, plugin: string): Promise<void>;
   /** What the person might write next (`next-messages.ts`); absent, none. */
   nextMessages?: Pick<NextMessages, "of">;
   /** Opens a file of this computer in its usual app, or shows it in its folder (`osOpen` unless given). */
@@ -78,6 +83,15 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
   };
   /** Such a conversation: no view here yet, but it is coming. */
   const waiting = (id: string): boolean => deps.view(id) === undefined && deps.awaiting?.(id) === true;
+  /** What fills a coding session's context by kind, read back from its end to where its conversation was last made short. */
+  const kindsOf = (id: string, length: number): ContextKinds | undefined => {
+    const count = new ContextKindsCount();
+    for (let end = length; end > 0 && length - end < KINDS_SCAN_RECORDS; end -= CONTEXT_SCAN_STEP) {
+      const start = Math.max(0, end - CONTEXT_SCAN_STEP);
+      for (const r of [...deps.history(id, { afterSeq: start - 1, limit: end - start })].reverse()) if (!count.read(r)) return count.result();
+    }
+    return count.result();
+  };
   return {
     [M.sessionFiles.name]: handler(M.sessionFiles, async ({ id, path, offset }, ctx) => {
       const caller = requireUser(ctx, "browse a session folder");
@@ -143,7 +157,7 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       return { messages: waiting(id) ? [] : await deps.nextMessages?.of(id) ?? [] };
     }),
 
-    [M.sessionContext.name]: handler(M.sessionContext, async ({ id }) => {
+    [M.sessionContext.name]: handler(M.sessionContext, async ({ id, kinds }) => {
       if (waiting(id)) return null;
       const v = viewOf(id);
       // An agent's context is what its agent reports: one that reports none is said to, whatever its model's window.
@@ -160,7 +174,10 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
           const e = events[i]!;
           if (e.type !== "turn_completed") continue;
           const tokens = e.contextTokens;
-          if (typeof tokens === "number" && Number.isInteger(tokens) && tokens > 0) return { used: Math.min(1, tokens / window), tokens, window };
+          if (typeof tokens === "number" && Number.isInteger(tokens) && tokens > 0) {
+            const parts = kinds && agent ? kindsOf(id, length) : undefined;
+            return { used: Math.min(1, tokens / window), tokens, window, ...(parts === undefined || parts.messages + parts.answers + parts.tools + parts.rest !== tokens ? {} : { kinds: parts }) };
+          }
         }
       }
       return unknown;
@@ -171,8 +188,20 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       const v = viewOf(id);
       // Away or older: what this environment knows.
       const there = await deps.connectorsThere?.(v)?.catch(() => undefined);
-      if (there !== undefined) return there as Awaited<ReturnType<NonNullable<SessionPanelDeps["connectorsOf"]>>>;
+      if (there !== undefined) {
+        // Its sign-in runs in that environment's browser, which a press here can't open: it stands as waiting, with no button.
+        const read = there as Awaited<ReturnType<NonNullable<SessionPanelDeps["connectorsOf"]>>>;
+        return read.items === undefined ? read : { ...read, items: read.items.map(({ canSignIn: _there, ...item }) => item) };
+      }
       return deps.connectorsOf === undefined ? { total: 0, needSignIn: 0 } : deps.connectorsOf(v);
+    }),
+
+    [M.sessionConnectorSignIn.name]: handler(M.sessionConnectorSignIn, async ({ id, plugin }, ctx) => {
+      requireUser(ctx, "sign in to a connector");
+      viewOf(id);
+      if (deps.signInConnector === undefined) throw new ContractError("refused", "MOSS's plugins aren't running yet. Try again in a moment.");
+      await deps.signInConnector(id, plugin);
+      return { ok: true as const };
     }),
   };
 }

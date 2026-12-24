@@ -18,6 +18,8 @@ const LABELS: Record<string, string> = {
   decline: "Decline",
   wait: "Wait",
   allow: "Allow",
+  later: "Not now",
+  "sign-in": "Sign in",
   always: "Always allow",
   session: "Allow until MOSS restarts",
   once: "Allow once",

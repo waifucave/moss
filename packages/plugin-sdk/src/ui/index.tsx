@@ -23,7 +23,7 @@ import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream,
 import type { SealedLook, UserSendMessage,
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
-import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk } from "./bridge";
+import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk, type WaitingSession } from "./bridge";
 import { EMPTY_STRINGS, translate } from "./strings";
 import type { BotFaceProps } from "./marks";
 export { AgentMark, SessionIdentity } from "./SessionIdentity";
@@ -1707,17 +1707,19 @@ export function useShellReport(): (report: { state: ShellState; apps: readonly S
 
 /** The window's shell only (the part in `app.root`): sessions in windows of their own. `ask` sends one ask to the app
  *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`);
- *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`). */
-export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean } {
+ *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`); `waiting`: there while
+ *  the shell draws that bell itself, with what it lists. */
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; waiting?: readonly WaitingSession[] } {
   const part = usePart();
   const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
   const [notices, setNotices] = useState(false);
+  const [waiting, setWaiting] = useState<readonly WaitingSession[] | undefined>(undefined);
   useLayerMessage((m) => {
-    if (m.type === "notices") setNotices(m.any);
+    if (m.type === "notices") { setNotices(m.any); setWaiting(m.waiting); }
     if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
-  return { ask, elsewhere, notices };
+  return { ask, elsewhere, notices, ...(waiting !== undefined ? { waiting } : {}) };
 }
 
 /** The user's own words, sent from inside the key press or click that sends them (lane B's `useUserSend`; the
@@ -2148,6 +2150,8 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
   const [box, setBox] = useState<{ width?: number; height?: number }>({});
   // The page itself leaves something out (a shortened preview): one flag beside its size.
   const [short, setShort] = useState(false);
+  // The page never said its size and the wait gave it a few lines: nobody knows that its words are whole.
+  const [guessed, setGuessed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const frame = useRef<HTMLIFrameElement | null>(null);
   // How the frame got its size, for a reading of a frame that took no room: the page said it, or the wait gave it a few lines.
@@ -2185,6 +2189,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
       // A reading of no size at all is no reading: the frame waits for the next one (or the fallback), never stays at nothing.
       if (kind === "button" && (width === 0 || height === 0)) return;
       byPage.current = true;
+      setGuessed(false);
       setShort(said.short === true);
       setBox((b) => (b.width === width && b.height === height ? b : { ...(width !== undefined ? { width } : {}), ...(height !== undefined ? { height } : {}) }));
     };
@@ -2196,7 +2201,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
   useEffect(() => {
     if (src === undefined || !loaded || box.height !== undefined) return;
     // A label button with no word of its size gets a width too (a frame with a height and no width is a button nobody can press).
-    const t = setTimeout(() => setBox((b) => (b.height !== undefined ? b : { ...b, height: Math.ceil(fontPx * 1.4 * (kind === "field" ? Math.min(lines ?? 3, 3) : 2)), ...(kind === "button" && b.width === undefined ? { width: Math.ceil(fontPx * 8) } : {}) })), 1200);
+    const t = setTimeout(() => { if (!byPage.current) setGuessed(true); setBox((b) => (b.height !== undefined ? b : { ...b, height: Math.ceil(fontPx * 1.4 * (kind === "field" ? Math.min(lines ?? 3, 3) : 2)), ...(kind === "button" && b.width === undefined ? { width: Math.ceil(fontPx * 8) } : {}) })); }, 1200);
     return () => clearTimeout(t);
   }, [src, loaded, box.height, kind, lines, fontPx]);
   const ready = src !== undefined && loaded && box.height !== undefined;
@@ -2205,7 +2210,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
     return () => onReady?.(true);
   }, [absent, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const cap = kind === "field" && lines !== undefined ? Math.ceil(lines * fontPx * 1.38) + 2 : undefined;
-  const cut = !absent && (short || (cap !== undefined && box.height !== undefined && box.height > cap));
+  const cut = !absent && (short || guessed || (cap !== undefined && box.height !== undefined && box.height > cap));
   useEffect(() => { onCut?.(cut); }, [cut]); // eslint-disable-line react-hooks/exhaustive-deps
   if (absent || src === undefined) return null;
   const style: CSSProperties = { border: "none", display: "block", colorScheme: "light dark" };

@@ -1520,6 +1520,226 @@
         "additionalProperties": false
       }
     },
+    "others.look": {
+      "doc": "Reads, once, the settings files Claude Code, Codex and OpenCode document for this person on this environment, and says what MOSS can take over. Keys are never in the answer.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "found": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "agent": {
+                  "type": "string",
+                  "enum": [
+                    "claude-code",
+                    "codex",
+                    "opencode"
+                  ]
+                },
+                "items": {
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "instructions",
+                          "connector",
+                          "rule",
+                          "skill"
+                        ]
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "about": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "asksForKey": {
+                        "type": "boolean",
+                        "const": true
+                      },
+                      "here": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "name"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "not": {
+                  "maxItems": 1000,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "deny",
+                          "ask",
+                          "other"
+                        ]
+                      },
+                      "what": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 400
+                      },
+                      "why": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 400
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "what",
+                      "why"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "mode": {
+                  "type": "object",
+                  "properties": {
+                    "was": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "near": {
+                      "type": "string",
+                      "enum": [
+                        "read-only",
+                        "ask",
+                        "ask-risky",
+                        "accept-edits",
+                        "automatic"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "was"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "agent",
+                "items",
+                "not"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "found"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "others.take": {
+      "doc": "Takes over the things with these ids, as `others.look` gave them. A connector and a skill each wait for a yes on a card of their own.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ids": {
+            "minItems": 1,
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "done": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "card": {
+                  "type": "string",
+                  "pattern": "^card_[A-Za-z0-9_-]{6,64}$"
+                },
+                "why": {
+                  "type": "string",
+                  "maxLength": 400
+                }
+              },
+              "required": [
+                "id",
+                "ok"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "done"
+        ],
+        "additionalProperties": false
+      }
+    },
     "computer.list": {
       "doc": "Every computer: its folders' owner, OS, display, agents, level and state (§9.1).",
       "owner": "J",
@@ -2145,7 +2365,8 @@
                           "bot-delete",
                           "home-erase",
                           "local-model",
-                          "default-model"
+                          "default-model",
+                          "connector-sign-in"
                         ]
                       },
                       "access": {
@@ -2270,7 +2491,8 @@
                           "bot-delete",
                           "home-erase",
                           "local-model",
-                          "default-model"
+                          "default-model",
+                          "connector-sign-in"
                         ]
                       },
                       "binds": {
@@ -2742,7 +2964,8 @@
                         "bot-delete",
                         "home-erase",
                         "local-model",
-                        "default-model"
+                        "default-model",
+                        "connector-sign-in"
                       ]
                     },
                     "access": {
@@ -2867,7 +3090,8 @@
                         "bot-delete",
                         "home-erase",
                         "local-model",
-                        "default-model"
+                        "default-model",
+                        "connector-sign-in"
                       ]
                     },
                     "binds": {
@@ -3695,7 +3919,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -3820,7 +4045,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -4380,7 +4606,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -4505,7 +4732,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -5059,7 +5287,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -5184,7 +5413,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -5736,7 +5966,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -5861,7 +6092,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -6414,7 +6646,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -6539,7 +6772,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -7058,7 +7292,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -7183,7 +7418,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -7702,7 +7938,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -7827,7 +8064,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -8420,7 +8658,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -8545,7 +8784,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -9100,7 +9340,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -9225,7 +9466,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -9912,7 +10154,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -10037,7 +10280,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -10620,7 +10864,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -10745,7 +10990,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -11313,7 +11559,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -11438,7 +11685,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -11967,7 +12215,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -12092,7 +12341,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -12648,7 +12898,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -12773,7 +13024,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -13285,7 +13537,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -13410,7 +13663,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -13919,7 +14173,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -14044,7 +14299,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -14559,7 +14815,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -14684,7 +14941,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -15246,7 +15504,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -15371,7 +15630,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -16122,7 +16382,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -16247,7 +16508,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -17142,7 +17404,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -17267,7 +17530,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -17799,7 +18063,8 @@
                           "bot-delete",
                           "home-erase",
                           "local-model",
-                          "default-model"
+                          "default-model",
+                          "connector-sign-in"
                         ]
                       },
                       "access": {
@@ -17924,7 +18189,8 @@
                           "bot-delete",
                           "home-erase",
                           "local-model",
-                          "default-model"
+                          "default-model",
+                          "connector-sign-in"
                         ]
                       },
                       "binds": {

@@ -18,6 +18,8 @@ import {
   APPROVAL_STATES,
   NO_INTERNET,
   NO_INTERNET_CARD,
+  CONNECTOR_CARD,
+  CONNECTOR_SIGN_IN,
   ACCESS_CARDS,
   APP_ACCESS,
   APP_ACCESS_KINDS,
@@ -69,7 +71,7 @@ const noop = () => undefined;
 
 // The cards pending and their sealed frames' words (an MCP Apps view draws nothing until the app serves them: the
 // SDK's AppView is empty, so the tool's text result shows).
-const runtime = mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"] } }, { titledCards: [NO_INTERNET_CARD] });
+const runtime = mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"], [CONNECTOR_CARD]: ["later", "sign-in"] } }, { titledCards: [NO_INTERNET_CARD] });
 
 const COMMON: Omit<ConversationViewProps, "items"> = {
   bot: BOT,
@@ -218,35 +220,46 @@ export const stories: Story[] = [
   },
   {
     id: "conversation/approval",
+    height: 640,
     title: "An approval waiting for the user",
     notes: "Every word inside the card is a sealed frame the core draws; the plugin only places them.",
     render: () => <View items={APPROVAL_PENDING} turn={{ running: true, phase: "waiting" }} />,
   },
   {
     id: "conversation/approval-states",
+    height: 640,
     title: "Approvals after the fact, and one with a deadline",
     notes: "Approved on the phone, denied, expired, withdrawn when a turn ended; a routine's card is denied after 10 minutes (the core's sealed expires field says when).",
     render: () => <View items={APPROVAL_STATES} />,
   },
   {
     id: "conversation/approval-kinds",
+    height: 640,
     title: "A plugin's confirm and a sign-in link",
     notes: "Lane B's confirm card names the asking plugin, its id and source in the sealed source field; the elicitation card seals the link's host and the link itself. One sealed button per option.",
     render: () => <View items={OTHER_CARDS} />,
   },
   {
     id: "conversation/no-internet",
+    height: 640,
     title: "No internet: Wait, or the local model",
     render: () => <View items={NO_INTERNET} />,
   },
   {
+    id: "conversation/connector-sign-in",
+    title: "A connector that waits for a sign-in",
+    render: () => <View items={CONNECTOR_SIGN_IN} />,
+  },
+  {
     id: "conversation/approval-app",
+    height: 640,
     title: "Whether a bot may use an app",
     notes: "The app's own icon, one question, Always allow; the other answers are behind More options.",
     render: () => <View items={APP_ACCESS} turn={{ running: true, phase: "waiting" }} />,
   },
   {
     id: "conversation/approval-app-kinds",
+    height: 640,
     title: "An app with no icon that can run commands, and the mouse and keyboard",
     render: () => <View items={APP_ACCESS_KINDS} turn={{ running: true, phase: "waiting" }} />,
   },

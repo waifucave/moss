@@ -8,6 +8,7 @@
 // daemon's credential store and nowhere else: never into a log line or an error message here.
 // The plugin manager lists every plugin but the app's own and turns one off or removes it; turning plugins on waits
 // for a normal start, where its OK is a sealed card.
+import type { WaitingRow } from "./waiting";
 import type { ModelListing, PluginAuthView, PluginSummary, PointView, SetupState } from "@waifucave/moss-protocol";
 import { SAFE_MODE_PLUGINS } from "./ui/model";
 import type { KeyTarget } from "./ui/tree-calls";
@@ -157,7 +158,10 @@ export interface PageDeps {
   /** The page the root should show now, and closing it. */
   page(): CorePage | null;
   noticesMayFloat?(): boolean;
-  /** The engine's notices were read: whether there are any (the shell leaves their bell room). */
+  /** The sessions that wait for the person (waiting.ts), the first rows of the bell's list, and going to one of them. */
+  waiting?(): readonly WaitingRow[];
+  openSession?(id: string): void;
+  /** The bell's list was read: whether it holds anything (the shell leaves the bell room). */
   noticesRead?(any: boolean): void;
   closePage(): void;
   /** The key the app's own key dialog is for (`ui.secret` from the Plugins page): a plugin and one of its secret
@@ -178,7 +182,7 @@ export interface PageDeps {
 }
 
 /** The calls the root's pages make, by name. Anything else is refused. */
-export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.step", "welcome.shard", "welcome.level", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
+export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.step", "welcome.shard", "welcome.level", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss", "notices.open"] as const;
 export type PageCall = (typeof PAGE_CALLS)[number];
 
 const ID_RE = /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/;
@@ -235,8 +239,15 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   if (name === "notices.list") {
     const answer = await client.request("notices.list", {});
     const list = (answer as { notices?: unknown } | undefined)?.notices;
-    if (Array.isArray(list)) deps.noticesRead?.(list.length > 0);
-    return answer;
+    const waiting = deps.waiting?.() ?? [];
+    if (Array.isArray(list)) deps.noticesRead?.(list.length + waiting.length > 0);
+    return waiting.length === 0 ? answer : { ...(answer as object), waiting };
+  }
+  // Only a session that is in the list now, never one the page names by itself.
+  if (name === "notices.open") {
+    const row = deps.waiting?.().find((w) => w.open === p.id);
+    if (row !== undefined) deps.openSession?.(row.open);
+    return { ok: row !== undefined };
   }
   if (name === "notices.seen" || name === "notices.dismiss") {
     const nid = typeof p.id === "string" && p.id.length > 0 && p.id.length <= 64 ? p.id : undefined;

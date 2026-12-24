@@ -18,6 +18,8 @@ import { APPEARANCE_KEYS, NOTIFICATION_KEYS, secretName, settingKey } from "./ke
 import { LanguageChooser } from "./LanguageChooser";
 import { SettingsCards } from "./SettingsCards";
 import { SettingsModal } from "./SettingsModal";
+import { SettingsRows } from "./SettingsRows";
+import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { S } from "./strings";
 import { IconToolType } from "./icons";
 import type { ExtraSection, KeyRow, Language, OneAtATimeView, RelayChoice, SettingsPairing, SettingsSection, SettingsValues, ToolAvailability, ToolPermission } from "./types";
@@ -44,6 +46,8 @@ export interface SettingsEntryProps {
   params?: { section?: string; item?: string };
   navigate?: (route: { route: string; params: Record<string, string> }) => void;
   close?: () => void;
+  /** The shell asks for the settings as rows (SettingsRows.tsx) instead of their page. */
+  onActions?: (actions: WindowAction[]) => void;
   /** How long a sign-in is waited for and how often the account is read meanwhile (the engine's 10 minutes and 2 seconds; a test's shorter ones). */
   accountTimers?: { waitMs?: number; pollMs?: number };
 }
@@ -142,7 +146,12 @@ async function load(core: CoreClient): Promise<Loaded> {
   };
 }
 
+/** Settings' page; or, for the window's search, only its rows. */
 export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
+  return props.onActions !== undefined ? <SettingsRows navigate={props.navigate} onActions={props.onActions} /> : <SettingsPage props={props} />;
+}
+
+function SettingsPage({ props }: { props: SettingsEntryProps }) {
   const api = usePluginApi();
   const core = useCore();
   const openLink = useOpenLink();
@@ -257,9 +266,9 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, [section]);
-  const keyCall = (id: string, method: "plugin.auth.signIn" | "plugin.auth.signOut", extra: Record<string, unknown> = {}): Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }> => {
+  const keyCall = (id: string, method: "plugin.auth.signIn" | "plugin.auth.signOut", extra: Record<string, unknown> = {}): Promise<{ state?: string; applied?: boolean }> => {
     const at = id.lastIndexOf("#");
-    return (core!.call as (m: string, p: unknown) => Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }>)(method, { id: id.slice(0, at), index: Number(id.slice(at + 1)), ...extra });
+    return (core!.call as (m: string, p: unknown) => Promise<{ state?: string; applied?: boolean }>)(method, { id: id.slice(0, at), index: Number(id.slice(at + 1)), ...extra });
   };
   const [own, setOwn] = useState<{ appearance?: SettingsValues["appearance"]; notifications?: SettingsValues["notifications"] }>({});
   // The controls pressed since the last read of the settings began: that read was asked before the press, so its answer holds the
@@ -338,7 +347,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       setAttachRev((n) => n + 1);
       // The rest (the theme, the plugins, the notifier's switches, the tools) once a burst has settled.
       clearTimeout(timer);
-      timer = setTimeout(() => { setRevision((n) => n + 1); setToolsRev((n) => n + 1); }, 300);
+      timer = setTimeout(() => { setRevision((n) => n + 1); setToolsRev((n) => n + 1); setKeysRev((n) => n + 1); }, 300);
     });
     return () => { clearTimeout(timer); off?.(); };
   }, [core]);
@@ -634,7 +643,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
               const at = id.lastIndexOf("#");
               return (core.call as (m: string, p: unknown) => Promise<unknown>)("ui.secret", { id: id.slice(0, at), index: Number(id.slice(at + 1)) }).then(() => { setKeysRev((n) => n + 1); return undefined; });
             },
-            onKeySignIn: (id: string) => keyCall(id, "plugin.auth.signIn").then((r) => { if (r.authorizeUrl) void openLink(r.authorizeUrl); setKeysRev((n) => n + 1); return r.state === "signed-in" ? S.keysSignedIn : S.finishSigningIn; }),
+            onKeySignIn: (id: string) => keyCall(id, "plugin.auth.signIn").then((r) => { setKeysRev((n) => n + 1); return r.state === "signed-in" ? S.keysSignedIn : S.finishSigningIn; }),
             onKeyRemove: (id: string) => keyCall(id, "plugin.auth.signOut").then(() => { setKeysRev((n) => n + 1); return S.keysCardNote; }),
           }
         : {})}

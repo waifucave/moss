@@ -419,6 +419,8 @@ export const APP_METHODS = {
         z.strictObject({ target: EntryRef }),
       ]),
       text: utf16(1_000_000),
+      /** To a coding session: it waits for the running turn's end (`UserMessageInput.wait`). */
+      wait: z.literal(true).optional(),
       /** Pictures the user made or chose (an annotated screenshot from the browser view's strip), base64. */
       images: z.array(z.object({ mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]), data: utf16(10_000_000, 1) })).max(4).optional(),
       /** Files the user chose or dropped, for a BOT's conversation only (§6, §8.5 "other attachments are passed as folder-tree

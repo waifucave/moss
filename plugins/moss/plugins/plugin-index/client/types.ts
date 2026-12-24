@@ -261,6 +261,13 @@ export type AddSource =
   | { from: "npm"; name: string; version?: string }
   | { from: "wrap"; kind: "mcp-config" | "mcp-url"; value: string };
 
+export interface AddedSignIn {
+  id: string;
+  index: number;
+  name: string;
+  state: string;
+}
+
 export interface AddProps {
   /** The item main's picker gave: its token and its name. */
   picked?: { kind: PickKind; token: string; name: string };
@@ -269,6 +276,9 @@ export interface AddProps {
   onFind: () => void;
   busy?: boolean;
   status?: DetailStatus;
+  /** What was just added and asks for a sign-in in the browser: offered here, where the person said yes. */
+  signIns?: AddedSignIn[];
+  onSignIn?: (s: AddedSignIn) => void;
   /** The development folders (`plugin.dev.list`), the one main's picker just gave, and what the page does with them. */
   devFolders?: DevRow[];
   devPicked?: { token: string; name: string };

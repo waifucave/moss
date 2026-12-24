@@ -439,6 +439,13 @@ connection.handle("app.show", async (params) => {
     if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send("moss:show", { bot });
     return { ok: true };
   }
+  // A page in the person's own browser (a connector's sign-in, after their yes): https only, and no window with it.
+  const page = what as { kind?: unknown; url?: unknown } | undefined;
+  if (page?.kind === "url") {
+    if (typeof page.url !== "string" || !URL.canParse(page.url) || new URL(page.url).protocol !== "https:") throw new Error("not a page MOSS opens");
+    if (!headless) await shell.openExternal(page.url);
+    return { ok: true };
+  }
   if (!headless) void openWindow();
   return { ok: true };
 });
