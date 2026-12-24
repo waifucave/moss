@@ -78,10 +78,11 @@ export const MAC_PARTS: readonly MacPart[] = [
   { id: "apple-notes", plugin: "moss/mac-notes", name: "Apple Notes", about: "Finds, reads and writes your notes.", asks: asks(), finds: "notes icloud" },
 ];
 export const macPart = (plugin: string): MacPart | undefined => MAC_PARTS.find((p) => p.plugin === plugin);
-/** What a service that takes only registered apps is reached by: a part with an app of the person's own, set up on its page. Suggest doesn't offer one: it would lead
- *  to a refusal. */
+/** What the person sets up themselves, once, on its own page: a service that takes only registered apps with an app of their own, or one with a token they make
+ *  there. Suggest raises no card for one, since that would lead to a refusal; it tells the bot that it is there. */
 const SET_UP: readonly Omit<KnownPart, "on">[] = [
   { id: "google", plugin: "moss/google", name: "Google", about: "Gmail, Google Calendar and Google Drive, through a Google app of your own.", asks: "Google lets only registered apps in. Making one for yourself takes a few minutes and costs nothing.", setUp: true },
+  { id: "github", plugin: "moss/github", name: "GitHub", about: "Your repositories, issues and pull requests on GitHub, with a token of your own.", asks: "You make a token on GitHub's page, which is filled in already, and paste it here.", setUp: true },
 ];
 /** Those, whatever the system. */
 export const setUpList = (plugins: readonly Pick<PluginRecord, "id" | "state" | "enabled">[]): KnownPart[] =>

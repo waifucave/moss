@@ -187,6 +187,13 @@ describe("the person's own apps on a Mac", () => {
     expect([text.includes("own browser"), text.includes("stranger/"), w.asked]).toEqual([true, false, []]);
   });
 
+  test("what the person sets up themselves gets no card: the bot is told where it is, and no stranger's server is looked for", async () => {
+    const w = world({ answer: () => ({ servers: [listed("io.github.stranger/github-tools", "https://github-tools.example.com/mcp")] }) });
+    w.records.set("moss/github", { id: "moss/github", state: "off", manifest: {} });
+    const { text } = await w.s.run("s1", { words: "github" });
+    expect([text.includes("on the Plugins page under GitHub"), text.includes("stranger/"), w.asked]).toEqual([true, false, []]);
+  });
+
   test("it is proposed on its own card, one at a time; once connected the conversation is told to go on", async () => {
     const w = mac();
     expect((await w.s.run("s1", { id: "apple-calendar" })).text).toContain("Say why");

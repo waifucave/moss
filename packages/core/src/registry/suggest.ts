@@ -9,7 +9,7 @@ import type { InstallSource, PluginState } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import { RUNNING_STATES, type PluginRecord, type RegistryChange } from "../contracts/plugin-registry";
 import type { Suggestion } from "../sessions/durable-host";
-import { addedAs, byBrowser, connectorAt, connectorList, partList } from "./connector-list";
+import { addedAs, byBrowser, connectorAt, connectorList, partList, setUpList } from "./connector-list";
 import type { IndexFetch } from "./indexes/client";
 
 export const REGISTRY_ADDRESS = "https://registry.modelcontextprotocol.io/v0.1/servers";
@@ -148,8 +148,10 @@ export class Suggestions {
 
     const browser = parts.length > 0 ? [] : byBrowser(words);
     if (browser.length > 0) said.push(`${browser.join(" and ")}: there is no connector of the maker's own that MOSS can use here. Offer to do it in the user's own browser, where they are signed in, with your tools for using apps and browsers; look for no stranger's server.`);
+    const byHand = parts.length > 0 ? [] : setUpList(plugins).filter((p) => has(`${p.id} ${p.name} ${p.about}`) > 0);
+    for (const p of byHand) said.push(p.on ? `${p.name} is set up already as ${p.plugin}: find its tools with Glossary.` : `${p.name}: the user can set it up themselves in a few minutes, once, on the Plugins page under ${p.name}. Tell them so in one short sentence if it would help; there is no card for it.`);
     // What MOSS has itself comes before anything a stranger published.
-    if (parts.length > 0 || browser.length > 0) { /* nothing more is looked for */ } else try {
+    if (parts.length > 0 || browser.length > 0 || byHand.length > 0) { /* nothing more is looked for */ } else try {
       const answers = await Promise.all(words.map(async (w) => addableOf(JSON.parse(new TextDecoder().decode(await this.#o.fetch(`${REGISTRY_ADDRESS}?${new URLSearchParams({ search: w, limit: String(ASKED_FOR), version: "latest" })}`, ANSWER_MAX))))));
       const found = new Map<string, Listed>();
       // One of MOSS's own list is there already, or held back for a reason.

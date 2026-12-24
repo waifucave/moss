@@ -1,8 +1,10 @@
 // The connectors MOSS knows by itself: what each entry has to say, and what is offered.
 import { PLUGINS_METHODS } from "@waifucave/moss-protocol";
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforePluginsOpen } from "../../plugin-host/registry-methods";
-import { byBrowser, CONNECTORS, connectorAt, connectorList, MAC_PARTS, partList } from "../connector-list";
+import { byBrowser, CONNECTORS, connectorAt, connectorList, MAC_PARTS, partList, setUpList } from "../connector-list";
 
 describe("the connectors MOSS knows", () => {
   test("each has the maker's https address and page, one sentence of what it is for, and the day the page was read; no two are the same", () => {
@@ -31,6 +33,15 @@ describe("the connectors MOSS knows", () => {
     const has = MAC_PARTS.slice(0, 3).map((p, i) => ({ id: p.plugin, state: i === 0 ? "running" : "off", enabled: i === 0 }) as never);
     expect(partList(has, "darwin").map((p) => [p.name, p.on])).toEqual([["Apple Calendar", true], ["Apple Mail", false], ["iMessage", false]]);
     expect([partList(has, "linux"), partList([], "darwin")]).toEqual([[], []]);
+  });
+
+  test("what the person sets up themselves is there on every system, with its page's steps", () => {
+    const has = ["moss/google", "moss/github"].map((id) => ({ id, state: "off", enabled: false }) as never);
+    expect(setUpList(has).map((p) => [p.name, p.setUp, p.on])).toEqual([["Google", true, false], ["GitHub", true, false]]);
+    for (const p of setUpList(has)) {
+      const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../../../plugins", ...p.plugin.replace("moss/", "moss/plugins/").split("/"), "moss.json"), "utf8")) as { guide: { url?: string }[]; enabledByDefault: boolean };
+      expect([p.id, m.enabledByDefault, new URL(m.guide[0]!.url!).protocol]).toEqual([p.id, false, "https:"]);
+    }
   });
 
   test("a service with no way in is named, for the person's own browser", () => {
