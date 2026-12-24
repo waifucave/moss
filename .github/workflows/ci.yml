@@ -2021,12 +2021,12 @@ jobs:
   #    own ladder (the installed platform package first).
   # One job, not four, so the macOS runners are taken once per change.
   #
-  # In three legs, so the core's macOS tests (11 minutes on one runner) take about four each: every leg runs a third of
-  # them (scripts/platform-tests.ts --shard), leg 1 adds the CLI's tests, the scripts' macOS tests and the compiled-binary
-  # proofs, legs 2 and 3 the link sidecar's build and tests (`parts` says which, `link` which of the link tests: scripts/ci/link-tests.ts). A leg whose parts this change doesn't take
-  # still installs and takes its third of the core's tests when the core changed.
+  # In five legs when the link's tests are in it: three take a third of the core's macOS tests each (11 minutes on one runner in all;
+  # scripts/platform-tests.ts --shard), leg 1 with the CLI's tests, the scripts' macOS tests and the compiled-binary proofs, leg 2 with the short link
+  # tests, leg 3 with the adapters; legs 4 and 5 have one long link test each and nothing beside it (`link`: scripts/ci/link-tests.ts). In three, a long one
+  # stood behind a third of the core's and leg 2 took 27 minutes. A leg whose parts this change doesn't take still installs.
   macos:
-    name: macOS (core, cli, scripts, verify, link) ${{ matrix.shard }}/${{ matrix.of }}
+    name: macOS (core, cli, scripts, verify, link) ${{ matrix.leg }}
     needs: [changes, typecheck, workspaces-pr, core-linux-own, scripts]
     # Not on a pull request: the lane runs it on its own Mac (the local gate); the merge queue runs it here.
     # (an own run: only when a changed file names macOS, or the compiled gates' own sources changed)
@@ -2037,9 +2037,9 @@ jobs:
       fail-fast: false
       matrix:
         # An own run without the link's tests takes everything in one leg (the first list): one Mac for about 20 minutes, not three for ten each.
-        include: ${{ fromJSON(contains(needs.changes.outputs.mac_off, 'macos-legs') && '[{"shard":1,"of":1,"parts":"cli scripts verify adapters helper"}]' || '[{"shard":1,"of":3,"parts":"cli scripts verify"},{"shard":2,"of":3,"parts":"link","link":"two-engines rest"},{"shard":3,"of":3,"parts":"link adapters helper","link":"back-soon"}]') }}
+        include: ${{ fromJSON(contains(needs.changes.outputs.mac_off, 'macos-legs') && '[{"leg":"1/1","core":"1/1","parts":"cli scripts verify adapters helper"}]' || '[{"leg":"1/5","core":"1/3","parts":"cli scripts verify"},{"leg":"2/5","core":"2/3","parts":"link","link":"rest"},{"leg":"3/5","core":"3/3","parts":"adapters helper"},{"leg":"4/5","parts":"link","link":"back-soon"},{"leg":"5/5","parts":"link","link":"two-engines"}]') }}
     env:
-      CORE: ${{ needs.changes.outputs.core == 'true' || github.event.inputs.only == 'macos' }}
+      CORE: ${{ matrix.core != '' && (needs.changes.outputs.core == 'true' || github.event.inputs.only == 'macos') }}
       # A run of `only: macos` may name the core's test files it is for (the `units` input): then those alone run.
       NAMED: ${{ github.event.inputs.only == 'macos' && github.event.inputs.units || '' }}
       CLI: ${{ needs.changes.outputs.cli == 'true' && contains(matrix.parts, 'cli') }}
@@ -2117,7 +2117,7 @@ jobs:
             if ! diff "$list" "$RUNNER_TEMP/found.txt"; then echo "::error::not a test file of the core that runs on a Mac (the lines marked <)"; exit 1; fi
             only=(--only-file "$list")
           fi
-          bun scripts/platform-tests.ts --root packages/core --cwd packages/core --darwin --shard ${{ matrix.shard }}/${{ matrix.of }} --timeout 20000 --slowest 10 ${only[@]+"${only[@]}"}
+          bun scripts/platform-tests.ts --root packages/core --cwd packages/core --darwin --shard ${{ matrix.core }} --timeout 20000 --slowest 10 ${only[@]+"${only[@]}"}
 
       # These two files normally run only in the Linux shards. Exercise the
       # real macOS temp-folder spellings with the same throwaway-home preload.

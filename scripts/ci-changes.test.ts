@@ -556,14 +556,14 @@ describe("CI for the lanes", () => {
   });
 
   test("the macOS job's legs deal the core's tests in thirds and between them run every part the one job ran", () => {
-    const legs = fullInclude(ci.jobs.macos!.strategy!.matrix!.include) as unknown as Array<{ shard: number; of: number; parts: string }>;
-    expect(legs.map((l) => [l.shard, l.of])).toEqual([[1, 3], [2, 3], [3, 3]]);
-    // (the link tests on two legs, each its own part of them: scripts/ci/link-tests.test.ts)
-    expect(legs.map((l) => l.parts)).toEqual(["cli scripts verify", "link", "link adapters helper"]);
+    const legs = fullInclude(ci.jobs.macos!.strategy!.matrix!.include) as unknown as Array<{ leg: string; core?: string; parts: string }>;
+    expect(legs.map((l) => [l.leg, l.core])).toEqual([["1/5", "1/3"], ["2/5", "2/3"], ["3/5", "3/3"], ["4/5", undefined], ["5/5", undefined]]);
+    // (the link tests on three legs, each its own part of them: scripts/ci/link-tests.test.ts)
+    expect(legs.map((l) => l.parts)).toEqual(["cli scripts verify", "link", "adapters helper", "link", "link"]);
     const run = JSON.stringify(ci.jobs.macos);
-    expect(run).toContain("--darwin --shard ${{ matrix.shard }}/${{ matrix.of }}");
-    // A step waits for its part of the parts, never for a leg's number, so the one leg of an own run (scripts/ci/mac-jobs.test.ts) runs every step the three do.
-    expect(run).not.toContain("matrix.shard ==");
+    expect(run).toContain("--darwin --shard ${{ matrix.core }}");
+    // A step waits for its part of the parts, never for a leg's number, so the one leg of an own run (scripts/ci/mac-jobs.test.ts) runs every step the five do.
+    expect(run).not.toMatch(/matrix\.(leg|core) ==/);
   });
   test("the real agent adapters' proof runs for the agent plugins and the agents' code, on Linux x64 and arm64 and in the macOS job, on GitHub only (never a pull request), and both gates wait for it", () => {
     expect(on(["plugins/moss/plugins/agent-codex/quirks.json"])).toContain("adapters");

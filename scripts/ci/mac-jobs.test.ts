@@ -74,7 +74,7 @@ describe("CI's own definition, a selection script or a lockfile", () => {
     const acceptance = own([CI], edited("name: acceptance · ${{ matrix.unit }}", "name: acceptance: ${{ matrix.unit }}".replace(": $", " - $")));
     expect(job(acceptance, "acceptance")!.macos).toBe(STANDING_MAC_UNITS.length);
     const macos = own([CI], edited("name: macOS (core, cli, scripts, verify, link)", "name: macOS (core, cli, scripts, verify and link)"));
-    expect(job(macos, "macos")!.macos).toBe(3);
+    expect(job(macos, "macos")!.macos).toBe(5);
   });
 
   test("what every job shares changed, or the texts can't be compared: every Mac job, as before", () => {
@@ -120,15 +120,17 @@ describe("CI's own definition, a selection script or a lockfile", () => {
 });
 
 describe("the Mac jobs beside the units", () => {
-  test("a core file that names macOS takes one Mac, and that one leg runs every part the three do but the link's", () => {
+  test("a core file that names macOS takes one Mac, and that one leg runs every part the five do but the link's", () => {
     const f = "packages/core/src/sessions/store.ts";
     const p = own([f], { head: { [f]: 'if (process.platform === "darwin") {}\n' } });
     expect(p.macos).toBe(1);
     const include = String((readWorkflow().jobs.macos as { strategy: { matrix: { include: string } } }).strategy.matrix.include);
-    const one = (JSON.parse(/&& '(\[[^']*\])'/.exec(include)![1]!) as Array<{ shard: number; of: number; parts: string }>);
-    expect(one.map((l) => [l.shard, l.of])).toEqual([[1, 1]]);
+    const one = (JSON.parse(/&& '(\[[^']*\])'/.exec(include)![1]!) as Array<{ core: string; parts: string }>);
+    expect(one.map((l) => l.core)).toEqual(["1/1"]);
     const parts = (l: Array<{ parts?: unknown }>) => [...new Set(l.flatMap((x) => String(x.parts).split(" ")))].sort();
     expect(parts(one)).toEqual(parts(fullInclude(include)).filter((x) => x !== "link"));
+    // In every other run the legs' shares of the core's tests are the whole, each once.
+    expect(fullInclude(include).flatMap((l) => (l.core === undefined ? [] : [l.core]))).toEqual(["1/3", "2/3", "3/3"]);
   });
 
   test("the machine's Mac leg runs for the app's own sources and a workspace file that names macOS, not for one that names Windows alone", () => {
@@ -154,7 +156,7 @@ test("no job or unit is lost: a full run takes every unit on Macs and on Linux, 
   const areas = Object.fromEntries(CI_AREA_NAMES.map((a) => [a, true])) as ReturnType<typeof areasFor>;
   const p = planFor(areas, ON_GITHUB, "merge_group");
   expect([job(p, "acceptance")!.macos, job(p, "acceptance-linux")!.checks]).toEqual([ON_GITHUB.length, ON_GITHUB.length]);
-  for (const [id, n] of [["machine", 2], ["sealed-core", 1], ["installers", 1], ["macos", 3], ["mount-tests", 1], ["acceptance-packaged", 1]] as const) expect([id, job(p, id)!.macos]).toEqual([id, n]);
+  for (const [id, n] of [["machine", 2], ["sealed-core", 1], ["installers", 1], ["macos", 5], ["mount-tests", 1], ["acceptance-packaged", 1]] as const) expect([id, job(p, id)!.macos]).toEqual([id, n]);
 });
 
 test("the run says what it left off the Macs, in one line", () => {
