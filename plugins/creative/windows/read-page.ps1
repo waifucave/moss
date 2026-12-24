@@ -2,7 +2,7 @@
 # which every Windows brings; one call, one process, asked through MOSS_READ:
 #   languages        the languages whose text recognition is installed, and the person's own among them, as JSON
 #   page [<code>]    a picture of a page on the input, its lines of words with their places on the output, as JSON
-# A word is [text, left, top, right, bottom] in the picture's own pixels; Windows does not say how sure it is of one.
+# A word is [text, left, top, right, bottom] in the picture's own pixels, upright also where the page lies slanted; Windows does not say how sure it is of one.
 $ErrorActionPreference = 'Stop'
 # The one module the script needs, by its place: looked for by name, PowerShell goes through every module on the computer first (17 s, each time).
 $PSModuleAutoLoadingPreference = 'None'
@@ -42,12 +42,18 @@ try {
   $transform.ScaledHeight = [uint32][Math]::Floor($decoder.PixelHeight * $scale)
   $bitmap = Await ($decoder.GetSoftwareBitmapAsync([Windows.Graphics.Imaging.BitmapPixelFormat]::Bgra8, [Windows.Graphics.Imaging.BitmapAlphaMode]::Premultiplied, $transform, [Windows.Graphics.Imaging.ExifOrientationMode]::IgnoreExifOrientation, [Windows.Graphics.Imaging.ColorManagementMode]::DoNotColorManage)) ([Windows.Graphics.Imaging.SoftwareBitmap])
   $found = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+  # Of a slanted page Windows gives the places as if it had been turned straight first: turned back around the picture's middle they lie on the words.
+  $turn = 0.0; if ($null -ne $found.TextAngle) { $turn = [double]$found.TextAngle * [Math]::PI / 180 }
+  $cos = [Math]::Cos($turn); $sin = [Math]::Sin($turn); $midX = $bitmap.PixelWidth / 2; $midY = $bitmap.PixelHeight / 2
   $lines = New-Object System.Collections.ArrayList
   foreach ($line in $found.Lines) {
     $words = New-Object System.Collections.ArrayList
     foreach ($word in $line.Words) {
       $r = $word.BoundingRect
-      [void]$words.Add(@($word.Text, ($r.X / $scale), ($r.Y / $scale), (($r.X + $r.Width) / $scale), (($r.Y + $r.Height) / $scale)))
+      $x = $r.X + $r.Width / 2 - $midX; $y = $r.Y + $r.Height / 2 - $midY
+      $atX = $midX + $x * $cos - $y * $sin; $atY = $midY + $x * $sin + $y * $cos
+      $halfX = ($r.Width * [Math]::Abs($cos) + $r.Height * [Math]::Abs($sin)) / 2; $halfY = ($r.Width * [Math]::Abs($sin) + $r.Height * [Math]::Abs($cos)) / 2
+      [void]$words.Add(@($word.Text, (($atX - $halfX) / $scale), (($atY - $halfY) / $scale), (($atX + $halfX) / $scale), (($atY + $halfY) / $scale)))
     }
     if ($words.Count) { [void]$lines.Add($words) }
   }
