@@ -59,7 +59,7 @@ row("their press connects it, an agent finds it, taking it back ends it, and a r
   mkdirSync(support, { recursive: true });
   const pages: string[][] = [], changes: boolean[] = [];
   const own = new OwnBrowser({
-    stage: "published", platform: process.platform, home: temp, mossHome, store: fileOwnBrowserStore(mossHome), run: async () => 1, open: (argv) => void pages.push(argv), connected: (yes) => void changes.push(yes),
+    stage: "published", platform: process.platform, home: temp, mossHome, store: fileOwnBrowserStore(mossHome), registry: { has: () => false, set: () => false, remove: () => {} }, open: (argv) => void pages.push(argv), connected: (yes) => void changes.push(yes),
     program: async () => ({ bun: process.execPath, script: join(RUNTIME_DIR, "src", "browser", "native-host.mjs"), socket }),
   });
   const entry = { point: "mcpServers", pluginId: "moss/opensky", ref: "mcpServers/opensky", entryId: "opensky", value: { type: "stdio", name: "opensky", command: "x", tools: { "*": "preload" } }, state: "active" };
