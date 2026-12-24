@@ -11,6 +11,7 @@
 // nothing here; a new list, how two answers of it are joined.
 // Only the person's own call is carried: a plugin's, a bot's or a paired computer's runs here, under its own rules.
 import { carried, MOSS_METHODS, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
+import { z } from "zod";
 import { toMethodError } from "../rpc/handler";
 import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-door";
 import { offersFromThere } from "../sessions/composer-offers";
@@ -26,6 +27,8 @@ export interface OneDoorOptions {
   phoneMay?: PhoneMay;
   /** Whether a bot's routine runs here (routines/engine.ts). */
   routineHere?(id: string): boolean;
+  /** Where the routines each environment last listed are kept, so they are shown while it is off (spec §8.5). */
+  routines?: { read(): unknown; write(lists: Record<string, unknown[]>): void };
   /** How long an environment is waited for in a list. */
   listMs?: number;
   log?(line: string): void;
@@ -34,7 +37,7 @@ export interface OneDoorOptions {
 /** An environment whose link is up and that doesn't answer in this time is named as away: a list is looked at while a person waits. */
 const LIST_MS = 5_000;
 
-type Routine = { id: string; state: string };
+type Routine = z.output<typeof M.routineList.result>["routines"][number];
 type Hit = { session: string; at: number };
 /** One list of an answer from here and those from the others, each with its environment. */
 const JOINED: Readonly<Record<string, (here: unknown, there: readonly { computer: string; answer: unknown }[], params: unknown) => Record<string, unknown>>> = {
@@ -68,8 +71,13 @@ const SHOWN: Readonly<Record<string, (answer: unknown, caller: User, phoneMay: P
 export class OneDoor {
   constructor(private readonly o: OneDoorOptions) {}
 
-  /** Which environment each routine runs on, as the last lists said. */
-  readonly #routines = new Map<string, string>();
+  /** The routines each environment last listed. */
+  #last: Record<string, Routine[]> | undefined;
+  #routines(): Record<string, Routine[]> {
+    if (this.#last !== undefined) return this.#last;
+    // (A file that can't be read is as none: the next answer writes it anew.)
+    try { return this.#last = Lists.parse(this.o.routines?.read() ?? {}); } catch { return this.#last = {}; }
+  }
 
   /** `here` runs the call's own handler on this environment. */
   async through(method: string, params: unknown, caller: Caller, here: () => Promise<unknown> | unknown): Promise<unknown> {
@@ -100,13 +108,27 @@ export class OneDoor {
   /** A routine isn't told to the others: the environments are asked for theirs, once for one nobody has named yet. */
   async #routineAt(there: There, id: string): Promise<string | undefined> {
     if (this.o.routineHere?.(id) !== false) return undefined;
-    if (!this.#routines.has(id)) await this.#others(there, { method: M.routineList.name, params: {} });
-    return this.#routines.get(id);
+    const at = () => there.others().find((c) => this.#routines()[c]?.some((r) => r.id === id && r.state !== "duplicate"));
+    if (at() === undefined) await this.#others(there, { method: M.routineList.name, params: {} });
+    return at();
   }
 
   async #all(there: There, method: string, params: unknown, caller: User, here: () => Promise<unknown> | unknown): Promise<unknown> {
-    const [own, others] = await Promise.all([here(), this.#others(there, asked(method, params, caller))]);
+    // (The whole list of routines, whichever bot is asked about: it is what is kept.)
+    const routines = method === M.routineList.name, call = asked(method, routines ? {} : params, caller);
+    const [own, others] = await Promise.all([here(), this.#others(there, call)]);
+    if (routines) {
+      const bot = (params as { bot?: string } | undefined)?.bot, lists = this.#routines();
+      others.answers = there.others().map((computer) => ({ computer, answer: { routines: (lists[computer] ?? []).filter((r) => bot === undefined || r.bot === bot) } }));
+    }
     return { ...JOINED[method]!(own, others.answers, params), ...(others.away.length === 0 ? {} : { away: others.away }) };
+  }
+
+  #keep(there: There, computer: string, routines: Routine[]): void {
+    const lists = this.#routines(), known = new Set(there.others());
+    if (JSON.stringify(lists[computer]) === JSON.stringify(routines)) return;
+    this.#last = { ...Object.fromEntries(Object.entries(lists).filter(([c]) => known.has(c))), [computer]: routines };
+    try { this.o.routines?.write(this.#last); } catch (err) { this.o.log?.(`[links] the routines of ${computer} weren't kept: ${err instanceof Error ? err.message.slice(0, 200) : "?"}`); }
   }
 
   /** What each of the other environments answers, and those that can't be asked now. */
@@ -118,7 +140,7 @@ export class OneDoor {
         if (!there.linked(computer)) throw new Error("no link");
         const answer = read.parse(await Promise.race([there.act(computer, call), new Promise((_, no) => { late = setTimeout(() => no(new Error("no answer in time")), this.o.listMs ?? LIST_MS); })]));
         answers.push({ computer, answer });
-        if (call.method === M.routineList.name) for (const r of (answer as { routines: Routine[] }).routines) if (r.state !== "duplicate") this.#routines.set(r.id, computer);
+        if (call.method === M.routineList.name) this.#keep(there, computer, (answer as { routines: Routine[] }).routines);
       } catch (err) {
         away.push(computer);
         if (there.linked(computer)) this.o.log?.(`[links] ${call.method} of ${computer}: ${err instanceof Error ? err.message.slice(0, 200) : "?"}`);
@@ -128,4 +150,5 @@ export class OneDoor {
   }
 }
 
+const Lists = z.record(z.string(), M.routineList.result.shape.routines);
 const asked = (method: string, params: unknown, caller: User): KeptAct => ({ method, params: (params ?? {}) as Record<string, unknown>, ...(isPhoneCaller(caller) ? { phone: true as const } : {}) });

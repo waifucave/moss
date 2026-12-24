@@ -321,6 +321,18 @@ async function botCardRows(both: Engine[]): Promise<void> {
     check("pressed_in_its_window_there", await w.pressApprove(card.id).then((said) => said === "accepted", (e) => { row("moss_press", why(e)); return false; }));
     check("the_bots_card_is_closed_on_both", await until("no card of the bot left", 30_000, async () => (await cards(main)).concat(await cards(other)).every((c) => c.id !== card.id)).then(() => true, () => false));
     check("the_bots_command_ran_where_it_runs", await until("what the command printed", 60_000, ran).then(() => true, async () => { row("bots_talk", (await talk()).slice(-4000)); return false; }));
+
+    // A routine of the bot's, whose file lies where the bots run: shown and started in the window of the other environment.
+    const folder = join(main.home, "routines", bot.id);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "the-tide.md"), "---\nid: r_thetide1\nname: \"The tide\"\ntriggers:\n  - schedule: \"every 24h\"\n---\nACCEPTANCE-TAG-THETIDE\n");
+    await until("the routine read where it lies", 30_000, async () => (await main.app.request<{ routines: { id: string }[] }>("routine.list", { bot: bot.id })).routines.some((r) => r.id === "r_thetide1"));
+    await w.click('button[aria-label$="screen and routines"]');
+    await w.click(".panel [data-panel-tab=routines] [role=tab]", "Routines");
+    const tide = '.panel [data-routine="r_thetide1"]';
+    check("a_bots_routine_is_shown_on_the_other_environment", await w.waitFor<string>("the routine's row", `document.querySelector(${J(tide)})?.textContent ?? null`, 30_000).then((t) => t.includes(`on ${main.name}`), (e) => { row("moss_routine", why(e)); return false; }));
+    await w.click(`${tide} [data-routine-run]`, "Run now");
+    check("run_now_pressed_there_runs_it_where_it_lies", await until("its run", 60_000, async () => (await main.app.request<{ runs: unknown[] }>("routine.runs", { id: "r_thetide1" })).runs.length > 0).then(() => true, () => false));
   } catch (e) {
     row("moss_window", (await window.documents().then((d) => d.map((x) => `${x.url.slice(0, 50)}: ${x.text.replace(/\s+/g, " ").slice(0, 500)}`).join("\n"), () => "(unread)")).slice(0, 3000));
     for (const l of logOf("moss").split("\n").slice(-15)) row("log_moss", l.slice(0, 300));
@@ -378,6 +390,14 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     if ((await until("the setup guide", 30_000, () => docWith("[data-moss-welcome=skip]")).catch(() => undefined)) !== undefined) await press("Skip for now", "[data-moss-welcome=skip]").catch(() => undefined);
     const there = await until("the session on Alpha", 60_000, async () => (await alpha.app.request<{ session: { computer: string } }>("session.get", { id: session })).session);
     check("begun_on_beta_it_is_listed_on_alpha", there.computer === "Beta", there.computer);
+    // Its words are only on Beta until it is opened: the search window finds them by asking there.
+    await rests();
+    await press("Search", ".cl-sidebar__actions li:nth-child(2) button");
+    const field = await until("the search field", 20_000, () => docWith(".cl-search__field"));
+    await cdp.send("Input.insertText", { text: "REPLY-OK BEGUNONBETA" }, field);
+    const hit = async (): Promise<boolean> => (await cdp.evaluate(field, `[...document.querySelectorAll(".cl-search__row[data-said]")].some((r) => r.textContent.includes("BEGUNONBETA"))`)) === true;
+    check("words_said_on_beta_are_found_here", await until("the words found", 30_000, hit).then(() => true, async () => { row("search_says", J(await alpha.app.request("session.search", { query: "REPLY-OK BEGUNONBETA" })).slice(0, 1500)); return false; }));
+    for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, field);
     for (const d of await cdp.documents()) await cdp.sessionRowCenter(d.session, session).catch(() => undefined);
     await press("the session's row", sessionRowSelector(session), 60_000);
     check("its_conversation_comes_when_it_is_opened", await until("the words from Beta", 30_000, () => says("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-BEGUNONBETA")).then(() => true, () => held().then(() => false)));

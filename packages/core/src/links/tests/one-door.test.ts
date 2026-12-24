@@ -78,9 +78,24 @@ describe("the one door", () => {
     expect(await press("routine.list", { bot: "alpha" }, APP, here)).toEqual({ routines: [routine("r_here", "Studio"), routine("r_far", "Laptop")], away: ["Attic", "Shed"] });
     went.length = 0;
     expect(await press("routine.runs", { id: "r_far" })).toEqual({ runs: [] });
-    expect(went).toEqual([["Laptop", { method: "routine.runs", params: { id: "r_far" } }]]);
+    expect(went.filter((x) => (x as [string, { method: string }])[1].method !== "routine.list")).toEqual([["Laptop", { method: "routine.runs", params: { id: "r_far" } }]]);
     expect(await press("routine.runs", { id: "r_here" })).toBe("here");
     expect(await press("routine.runs", { id: "r_nobodys" })).toBe("here");
+  });
+
+  test("a routine shows while its environment is off, as it last was, after a restart too, and a press says it can't be reached", async () => {
+    let kept: unknown;
+    const up = ["Laptop"], here = () => ({ routines: [] });
+    const start = () => new OneDoor({ listMs: 50, routineHere: () => false, routines: { read: () => kept, write: (v) => { kept = JSON.parse(JSON.stringify(v)); } }, there: () => ({
+      others: () => ["Laptop"], linked: (c: string) => up.includes(c), settled: async () => {}, acts: () => undefined,
+      act: async (_c: string, call: { method: string }, thing: string) => { if (up.length === 0) throw new ContractError("computer_offline", `Laptop can't be reached now, and this ${thing} is there.`); return call.method === "routine.list" ? { routines: [routine("r_far", "Laptop")] } : { runs: [] }; },
+    }) as never });
+    await start().through("routine.list", {}, APP, here);
+    up.length = 0;
+    const again = start();
+    expect(await again.through("routine.list", { bot: "alpha" }, APP, here)).toEqual({ routines: [routine("r_far", "Laptop")], away: ["Laptop"] });
+    expect(await again.through("routine.list", { bot: "bravo" }, APP, here)).toEqual({ routines: [], away: ["Laptop"] });
+    await expect(again.through("routine.runNow", { id: "r_far" }, APP, () => "here")).rejects.toThrow("Laptop can't be reached now, and this routine is there.");
   });
 
   test("a routine nobody listed yet is found by asking; a phone that isn't paired with a key changes none there", async () => {

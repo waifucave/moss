@@ -344,7 +344,7 @@ function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readA
           </li>
         )) : null}
       </ul>
-      {away.map((name) => <p key={name} className="routines__note" role="status" data-routines-away>{name} can't be reached now, so its routines aren't shown.</p>)}
+      {away.map((name) => <p key={name} className="routines__note" role="status" data-routines-away>{name} can't be reached now, so its routines may be missing or out of date.</p>)}
     </section>
   );
 }
