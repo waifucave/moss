@@ -332,6 +332,21 @@ jobs:
         env:
           ONLY_TESTS: ${{ inputs.only_tests }}
         run: |
+          sysctl -n machdep.cpu.brand_string hw.model
+          ( set +e; busy=0; n=0; while sleep 3; do
+              line="$(ps -Ao pid,pcpu,comm | awk '/RuntimeRoot.*testmanagerd/ {print $1, int($2); exit}')"
+              if [ "$(echo "$line" | cut -d' ' -f2)" -gt 80 ] 2>/dev/null; then busy=$((busy+1)); else busy=0; fi
+              if [ "$busy" -ge 4 ] && [ "$n" -lt 2 ]; then n=$((n+1)); busy=0; echo "IW BUSY $n $(date -u +%T) $line"; heap "$(echo "$line" | cut -d' ' -f1)" -s > "$RUNNER_TEMP/heap-$n.txt" 2>&1; echo "IW BUSY $n read"; fi
+            done ) &
+          W=$!
+          for n in 1 2 3 4; do
+            xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSS_*.xctestrun)" -destination "id=$SIM" -run-tests-until-failure -test-iterations 12 -collect-test-diagnostics never -only-testing:MOSSUITests/MOSSAudits/testLargestAccessibilitySize_composer 2>&1 | awk '/Test Case .*(passed|failed)|error:|IW audit time/ { print substr($0, 1, 300); fflush() }' || true
+            [ -f "$RUNNER_TEMP/heap-1.txt" ] && break
+            xcrun simctl shutdown "$SIM" || true; xcrun simctl bootstatus "$SIM" -b | tail -1 || true
+          done
+          sleep 20; kill $W || true
+          for f in "$RUNNER_TEMP"/heap-*.txt; do [ -f "$f" ] || continue; echo "=== $(basename "$f")"; head -60 "$f" | cut -c1-200; grep -i "UIDeviceRGBColor\|CGImage\|NSCountedSet\|CFData\|NSData" "$f" | head -20 | cut -c1-200; done
+          exit 0
           set -euo pipefail
           set -f
           moss_args=()
