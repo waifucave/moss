@@ -40,7 +40,7 @@ import { inProcessSandboxReady, notAvailableHere } from "../../agents/sandbox/in
 import { TASK_NOTIFICATION_FRAME } from "./input";
 import { coreToolsServer, type CoreToolDef } from "./servers";
 import { createHostPromptQueue, type HostPromptQueue } from "../prompt-queue";
-import { mossSessions } from "../sessions";
+import { sessionKept } from "../session-kept";
 import { subagentOf } from "../../agents/subagents";
 
 export const IN_PROCESS_BACKEND_ID = "moss";
@@ -493,10 +493,8 @@ class InProcessSession implements AgentSession {
     const { spec, deps } = this;
     // The root is the manager's to make, as for lane K's moss-code: a missing one is refused, never created here.
     if (!isDirectory(spec.root)) throw new ContractError("not_found", `the agent's root folder ${spec.root} isn't there`);
-    let resume = false;
-    if (spec.reattach !== undefined) {
-      try { await mossSessions(deps.home).getSessionInfo(spec.reattach.agentSessionId); resume = true; } catch { resume = false; }
-    }
+    const resume = spec.reattach !== undefined && await sessionKept(deps.home, spec.reattach.agentSessionId);
+    if (spec.reattach !== undefined && !resume) (spec as { begunAnew?: () => void }).begunAnew?.();
     await this.#launch(resume ? spec.reattach!.agentSessionId : undefined);
   }
 

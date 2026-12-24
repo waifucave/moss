@@ -162,6 +162,8 @@ export interface MossCodeDeps {
     withoutInternet(model: string, o: { session: string; asks: boolean }): Promise<"local" | "wait" | undefined>;
     /** The last messages of the session, for a runtime of the local model that just started. */
     earlier(sessionId: string): string | undefined;
+    /** The whole conversation as MOSS keeps it, for the session's own model when it first answers one the local model began. */
+    kept?(sessionId: string): string | undefined;
     meanwhile(sessionId: string): Meanwhile;
   };
   /** The delegating bot's pause switch (lane D's gate), the one the manager holds ACP agents with. */
@@ -353,6 +355,8 @@ export class MossCodeBackend implements AgentBackend {
     let ownId = spec.reattach?.agentSessionId;
     let full = false;
     let fresh = on === "local";
+    /** The session's own model has just begun one that the local model answered until now. */
+    let begun = false;
     /** The default was refused and another may be by now: the next turn starts on what the default is then. */
     let refused = false;
     /** The person's stop while a turn isn't at the runtime yet (its files read, the runtime started again): the turn ends there. */
@@ -383,7 +387,10 @@ export class MossCodeBackend implements AgentBackend {
       on = to;
       full = false;
       fresh = to === "local";
-      if (to === "own") ownId = next.agentSessionId;
+      if (to === "own") {
+        begun ||= ownId === undefined;
+        ownId = next.agentSessionId;
+      }
       attach(next);
       for (const [key, redo] of applied) {
         // A model, an effort or an option is the person's own model's: the local one takes none.
@@ -437,7 +444,13 @@ export class MossCodeBackend implements AgentBackend {
       if (own === undefined) return onOwn(input);
       const kept = own.meanwhile(spec.sessionId);
       if (on === "own") {
-        const end = await onOwn({ ...input, text: caughtUp(kept.list(), input.text) });
+        const whole = begun ? own.kept?.(spec.sessionId) : undefined;
+        const end = await onOwn({ ...input, text: whole === undefined ? caughtUp(kept.list(), input.text) : `${whole}\n\n${input.text}` });
+        // Until it has answered, the saved session is the local model's, which holds more.
+        if (begun && end.stopReason === "end_turn") {
+          begun = false;
+          spec.goesOnWith?.(ownId!);
+        }
         if (end.stopReason === "end_turn") kept.clear();
         return end;
       }
@@ -455,7 +468,7 @@ export class MossCodeBackend implements AgentBackend {
         if (prop === "prompt") return prompt;
         if (prop === "cancel") return () => { stopped = true; return current.cancel(); };
         // The one id the session is known by, whichever runtime answers now.
-        if (prop === "agentSessionId") return reportedId;
+        if (prop === "agentSessionId") return ownId ?? reportedId;
         if (prop === "onPermission") return (fn: Parameters<AcpAgentSession["onPermission"]>[0]) => { permission = fn; current.onPermission(fn); };
         if (prop === "onEvent") {
           return (fn: Parameters<AcpAgentSession["onEvent"]>[0]) => {
@@ -623,7 +636,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "coordinating">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "coordinating">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
@@ -895,7 +908,7 @@ export class MossCodeBackend implements AgentBackend {
           },
         });
       }
-      const q = run({ prompt: args.prompt, options: { ...opened(o), ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
+      const q = run({ prompt: args.prompt, options: { ...opened(o, spec.begunAnew), ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log);
       return onContext === undefined ? told : reportingContext(told, onContext, options.execTool === true ? scripts : undefined, onSpent);
@@ -906,13 +919,15 @@ export class MossCodeBackend implements AgentBackend {
 
 /** A session opened ahead of a first message that never came has an id and nothing written, which the runtime can't open again
  *  ("no session …"): it is begun under that id instead. One that was written, if only the person's words, is gone on from. */
-function opened(o: Options): Options {
+function opened(o: Options, begunAnew?: () => void): Options {
   const home = o.env?.["MOSS_HOME"];
   if (o.resume === undefined || home === undefined) return o;
   const projects = join(home, "projects");
   let kept: string[] = [];
-  try { kept = readdirSync(projects); } catch { /* none written yet */ }
+  // None written yet. A folder that can't be read just now says nothing: the start fails and is made again.
+  try { kept = readdirSync(projects); } catch (err) { if ((err as { code?: unknown }).code !== "ENOENT") throw err; }
   if (kept.some((key) => existsSync(join(projects, key, `${o.resume}.jsonl`)))) return o;
+  begunAnew?.();
   const { resume, ...fresh } = o;
   return { ...fresh, sessionId: resume };
 }
