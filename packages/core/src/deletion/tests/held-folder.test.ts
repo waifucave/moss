@@ -7,6 +7,7 @@ import { boot, removeTemps, tempDir } from "../../bots/tests/fixtures";
 import { botPaths } from "../../bots/paths";
 import { chatFolderOf } from "../../bots/staged-files";
 import { FakeClock } from "../../contracts/fakes/clock";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { CardOpener } from "../../devices/rpc";
 import { heldSteps } from "../../platform/rename-retry";
 import { deleteBot } from "../bot-rpc";
@@ -43,7 +44,7 @@ async function world() {
   const make = async (what: "chat" | "bot") => {
     let folder: string;
     if (what === "chat") {
-      b.host.open({ id: "agent_chat", kind: "coding", computer: "Studio", backend: "moss-code", root: "home/Studio/project" });
+      b.host.open({ id: "agent_chat", kind: "coding", computer: "Studio", backend: "moss-code", root: "home/Studio/project" }, new FakeSessionDriver());
       folder = chatFolderOf(home, "agent_chat");
       cleanups.push(() => { if (existsSync(folder)) throw new Error("the test left a chat's folder"); });
     } else {
