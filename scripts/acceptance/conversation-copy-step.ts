@@ -186,7 +186,8 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     // The first of it took the selection's place; the rest came behind it.
     const wanted = `${HALF.slice(0, FROM)}${typedOn}${HALF.slice(TO)}`;
     const typed = await inBox();
-    if (typed?.value !== wanted) fail(`of ${typedOn.length} characters typed while the window loaded anew the box has ${JSON.stringify(typed?.value)}, not ${JSON.stringify(wanted)}`);
+    if (typed === undefined) return fail("no message box stands in the window after it loaded anew");
+    if (typed.value !== wanted) fail(`of ${typedOn.length} characters typed while the window loaded anew the box has ${JSON.stringify(typed.value)}, not ${JSON.stringify(wanted)}`);
     if (!/🙂/u.test(typedOn) || !/é/u.test(typedOn)) fail(`too little was typed to have a face and a composed letter in it: ${typedOn}`);
     if (typed.files.join() !== FILES) fail(`the box has the files ${JSON.stringify(typed.files)} after the second window that loaded anew, not the one attached`);
     if (!typed.focused || typed.at.some((n) => n !== FROM + typedOn.length)) fail(`the cursor isn't behind the last of it: ${JSON.stringify(typed)}`);

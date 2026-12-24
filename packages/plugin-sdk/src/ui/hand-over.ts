@@ -133,7 +133,7 @@ export function follow(focus: (el: HTMLElement) => void): { /** False while the 
     if (noteOf(from) !== undefined) dropNote();
     if (keyboard) el?.focus({ preventScroll: true });
   };
-  globalThis.addEventListener?.("storage", (e) => { if (e.key === NOTE && e.newValue !== null) take(); });
-  globalThis.addEventListener?.("message", (e) => { if ((e.data === KEYBOARD || e.data === HERE) && e.source === globalThis.window?.parent) arrived(e.data === KEYBOARD); });
+  window.addEventListener("storage", (e) => { if (e.key === NOTE && e.newValue !== null) take(); });
+  window.addEventListener("message", (e) => { if ((e.data === KEYBOARD || e.data === HERE) && e.source === globalThis.window?.parent) arrived(e.data === KEYBOARD); });
   return { ready: () => { take(); return over || noteOf(from)?.composing !== true; }, arrived };
 }

@@ -342,9 +342,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // own press), shown as chips by the composer, and sent with the words. Outside a coding session anything that is not a
   // PNG, JPEG or WebP picture is refused with a line; what is over the size or count bounds always is.
   // They are there again when the window loads anew.
+  const held = useRef<HeldFile[]>([]);
   const came = useCarried<CarriedFile[]>(`composer.files:${props.session}`, () => held.current.flatMap(({ bytes: _, previewUrl: __, data, ...f }) => (data === undefined ? [] : [{ ...f, data }])));
-  const [heldFiles, setHeldFiles] = useState<HeldFile[]>(() => (came ?? []).map((f) => ({ ...f, bytes: Promise.resolve(f.data), ...(f.mediaType !== undefined ? { previewUrl: URL.createObjectURL(new Blob([f.data as Uint8Array<ArrayBuffer>], { type: f.mediaType })) } : {}) })));
-  const held = useRef<HeldFile[]>(heldFiles);
+  const [heldFiles, setHeldFiles] = useState<HeldFile[]>(() => (held.current = (came ?? []).map((f) => ({ ...f, bytes: Promise.resolve(f.data), ...(f.mediaType !== undefined ? { previewUrl: URL.createObjectURL(new Blob([f.data as Uint8Array<ArrayBuffer>], { type: f.mediaType })) } : {}) }))));
   useEffect(() => { for (const f of heldFiles) if (f.data === undefined) void f.bytes.then((b) => { f.data = b; }, () => undefined); }, [heldFiles]);
   usePreviewUrls(heldFiles.map((f) => f.previewUrl));
   const heldSeq = useRef(Math.max(0, ...heldFiles.map((f) => Number(f.id.split("-")[1]) || 0)));

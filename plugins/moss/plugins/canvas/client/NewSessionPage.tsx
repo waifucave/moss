@@ -108,8 +108,10 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [repositories, setRepositories] = useState<{ signedIn: boolean; repositories: readonly Repository[] } | undefined>();
   const [cloning, setCloning] = useState<{ id: string; repo: string; environment: string; step?: string; percent?: number } | undefined>();
   // There again when the window loads anew, each picture drawn from its own bytes.
-  const broughtFiles = useCarried<Omit<Attached, "preview">[]>("canvas.new.files", () => (attached.length === 0 ? undefined : attached.map(({ preview: _, ...a }) => a)));
+  const held = useRef<readonly Attached[]>([]);
+  const broughtFiles = useCarried<Omit<Attached, "preview">[]>("canvas.new.files", () => (held.current.length === 0 ? undefined : held.current.map(({ preview: _, ...a }) => a)));
   const [attached, setAttached] = useState<readonly Attached[]>(() => (broughtFiles ?? []).map((a) => ({ ...a, ...(a.mediaType !== undefined ? { preview: URL.createObjectURL(new Blob([a.data as Uint8Array<ArrayBuffer>], { type: a.mediaType })) } : {}) })));
+  held.current = attached;
   usePreviewUrls(attached.map((a) => a.preview));
   const [refusal, setRefusal] = useState<{ about?: Refusal["about"]; why: string } | undefined>();
   const [unsent, setUnsent] = useState<string | undefined>();
