@@ -5,8 +5,21 @@ import SwiftUI
 struct FormHeader: View {
     let title: String
     init(_ title: String) { self.title = title }
-    var body: some View { Text(title).font(.footnote).foregroundStyle(Theme.subtle).accessibilityAddTraits(.isHeader) }
+    var body: some View { Text(title).font(.footnote).foregroundStyle(Theme.subtle).accessibilityAddTraits(.isHeader).modifier(HeadingGround()) }
 }
+
+struct HeadingGround: ViewModifier {
+    @Environment(\.headingStays) private var stays
+    func body(content: Content) -> some View {
+        content.background {
+            if stays { GeometryReader { g in Color(uiColor: .systemBackground).frame(width: 2_000, height: g.size.height + 12).offset(x: -1_000, y: -6) }.accessibilityHidden(true) }
+        }
+    }
+}
+
+/// In a `PhoneList` a heading stays under the top bar while its rows go by: it brings the page's ground, or they would run through its letters.
+private struct HeadingStaysKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues { var headingStays: Bool { get { self[HeadingStaysKey.self] } set { self[HeadingStaysKey.self] = newValue } } }
 
 /// A button drawn in its own colours whether or not it is enabled (still disabled for touch and for VoiceOver, which
 /// says dimmed): the plain style fades a disabled label to a grey that fails the contrast audit.

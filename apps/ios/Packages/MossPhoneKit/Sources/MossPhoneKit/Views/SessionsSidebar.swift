@@ -248,6 +248,8 @@ struct SessionsSidebar: View {
                             sessionButton(row, waiting: waiting.contains(row.id))
                         }
                     }
+                    // The last row stands clear of the message field, as a conversation's end does.
+                    Color.clear.frame(height: ChatRhythm.endGap)
                 }
             }
         }

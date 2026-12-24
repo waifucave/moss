@@ -245,10 +245,12 @@ enum AuditRunner {
         return ScrollingBox(frame: box.frame, inner: descendants(box).filter { scrolls.contains($0.elementType) }.map(\.frame))
     }
 
-    /// The box to scroll for an element that isn't in plain view: the one that cuts it off, or the page's own when it lies behind the tabs.
+    /// The box to scroll for an element that isn't in plain view: the one that cuts it off, or the page's own when it lies behind the tabs or the top bar.
     static func hiding(_ element: XCUIElementSnapshot, within: [XCUIElementSnapshot], under bars: [XCUIElementSnapshot]) -> ScrollingBox? {
         if let box = boxCutting(element, within: within) { return box }
-        guard let tabs = bars.first(where: { $0.identifier == "phone-tabs" }), tabs.frame.intersects(element.frame), !within.contains(where: { $0.identifier == "phone-tabs" }),
+        guard bars.contains(where: { bar in
+            (bar.identifier == "phone-tabs" || bar.elementType == .navigationBar) && bar.frame.intersects(element.frame) && !within.contains { $0.identifier == bar.identifier && $0.frame == bar.frame }
+        }),
               let box = within.first(where: { scrolls.contains($0.elementType) }) else { return nil }
         return ScrollingBox(frame: box.frame, inner: descendants(box).filter { scrolls.contains($0.elementType) }.map(\.frame))
     }
@@ -320,15 +322,15 @@ enum AuditRunner {
         return nil
     }
 
-    /// Audits one screen. `next` is asked after each audit, with the texts whose contrast failed under a bar there: it goes to another place of the same
-    /// screen and says true, and that is audited too. Returns the texts that were scrolled into view to be measured (`IW AUDIT SCROLLED` in the log).
+    /// Audits one screen. `next` is told when the screen stands, before its audit (nil), and after each audit, with the texts whose contrast failed under a
+    /// bar there: it goes to another place of the same screen and says true, and that is audited too. Returns the texts that were scrolled into view to be measured (`IW AUDIT SCROLLED` in the log).
     @discardableResult
     static func run(bundleID: String, screen: String, size: String?, in test: XCTestCase) throws -> [String] {
         try run(bundleID: bundleID, scene: XCTUnwrap(screensByApp[bundleID]?.first { $0.0 == screen }), size: size, in: test)
     }
 
     @discardableResult
-    static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase, next: ((XCUIApplication, Set<String>) throws -> Bool)? = nil) throws -> [String] {
+    static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase, next: ((XCUIApplication, Set<String>?) throws -> Bool)? = nil) throws -> [String] {
         let screen = scene.0
         // The texts whose contrast failed under a bar, where the audit only says so.
         var underBars: Set<String> = []
@@ -464,6 +466,7 @@ enum AuditRunner {
                 }
                 return failures
             }
+            _ = try next?(app, nil)
             while true {
                 let failedOnce = try contrasts(types, evidence: true)
                 if !failedOnce.isEmpty {
@@ -515,6 +518,9 @@ enum AuditRunner {
                 }
                 guard let next, try next(app, underBars) else { break }
                 underBars = []
+                // The text-size check runs through every size, and the page then stands where the shortest one left it. What it finds is counted nowhere
+                // (above), so it is asked for where the screen opens only.
+                types.remove(.dynamicType)
                 settle(app, name: name, size: size)
                 elements = descendants(try app.snapshot())
             }
