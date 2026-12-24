@@ -500,9 +500,12 @@ describe("openPluginRegistry", () => {
     try {
       const { card } = await opened.registry.installed("tarot", "app");
       const shown = broker.cards().find((c) => c.id === card)!;
-      expect(shown.fields.title).toEqual({ type: "text", text: "Tarot" });
+      expect(shown.fields.title).toEqual({ type: "text", text: "Add this plugin?" });
       expect(shown.fields.source).toEqual({ type: "text", text: "It was found on disk." });
-      expect((shown.fields.what as { items: string[] }).items[0]).toBe("tarot is data only: files, no code.");
+      const items = (f: unknown) => (f as { items: string[] }).items;
+      expect(items(shown.fields.what).slice(0, 2)).toEqual(["Its name: Tarot", "It is files only and runs no code."]);
+      expect(items(shown.fields.what)).toContain("It was found on disk.");
+      expect(items(shown.fields.detail)[0]).toBe("tarot is data only: files, no code.");
       const frame = broker.frameChannel(card!)!;
       await broker.answer(card!, { optionId: "approve", hash: shown.hash, proof: { via: "sealed-frame", frame, input: "click", at: Date.now() }, ...((shown.children ?? []).some((c) => c.checked) ? { children: shown.children!.filter((c) => c.checked).map((c) => c.id) } : {}) }, { role: "app" });
       await Bun.sleep(5);

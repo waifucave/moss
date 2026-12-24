@@ -2321,7 +2321,8 @@ export function Card({ id, tokens, className, children }: CardElementProps) {
 function CardReview({ mount, cardId }: { mount: string; cardId: string }) {
   const meta = useApprovals().cards.find((c) => c.id === cardId);
   const [opened, setOpened] = useState<"idle" | "opening" | "no">("idle");
-  if (meta?.kind !== "plugin-ok" || rt().bridge.cardPage === undefined) return null;
+  // (A connector's OK names no plugin: it has no files to review.)
+  if (meta?.kind !== "plugin-ok" || meta.pluginId === undefined || rt().bridge.cardPage === undefined) return null;
   return (
     <button
       type="button"
