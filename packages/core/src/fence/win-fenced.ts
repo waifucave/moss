@@ -764,7 +764,7 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
     // Looked up at each command (the setting and a Git installed meanwhile apply without a restart): the command's start waits for `lookAtShells`.
     lookAtShells: () => lookAtShellsHere(mossHome),
     get shells() { return windowsShells(process.env, thereAtLastLook, process.platform === "win32" ? gitBashSourcesFor(mossHome) : undefined); },
-    leases: () => (store ??= createWindowsLockStore(leasesDir, { poolState: o.ownerSid !== null && o.programData !== null })),
+    leases: () => (store ??= createWindowsLockStore(leasesDir, { poolState: o.ownerSid !== null && o.programData !== null, closeBeside: true })),
     leasesDir,
     sddlOf,
     groupSid: () => sidOfAccountName(DCOM_GROUP),
