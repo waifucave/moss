@@ -63,7 +63,7 @@ describe("the one door", () => {
   test("a phone's call says it is a phone's; one that may not change a session here doesn't there", async () => {
     const may = setup();
     await may.press("session.setModel", { id: FAR }, PHONE);
-    expect(may.went).toEqual([["Laptop", { method: "session.setModel", params: { id: FAR }, phone: true }]]);
+    expect(may.went).toEqual([["Laptop", { method: "session.setModel", params: { id: FAR }, phone: true, by: { device: "phone", client: "ios" } }]]);
     const not = setup(undefined, false);
     await expect(not.press("session.setConfig", { id: FAR }, PHONE)).rejects.toBeInstanceOf(MethodError);
     expect(not.went).toEqual([]);
@@ -124,7 +124,7 @@ describe("the one door", () => {
     const answer = (method: string) => (method === "routine.list" ? { routines: [routine("r_far", "Laptop")] } : { session: "s_run0001" });
     const w = setup(answer, true, { others: ["Laptop"] });
     expect(await w.press("routine.runNow", { id: "r_far" }, PHONE)).toEqual({ session: "s_run0001" });
-    expect(w.went.at(-1)).toEqual(["Laptop", { method: "routine.runNow", params: { id: "r_far" }, phone: true }]);
+    expect(w.went.at(-1)).toEqual(["Laptop", { method: "routine.runNow", params: { id: "r_far" }, phone: true, by: { device: "phone", client: "ios" } }]);
     const not = setup(answer, false, { others: ["Laptop"] });
     for (const m of ["routine.runNow", "routine.get", "routine.edit"]) await expect(not.press(m, { bot: "alpha", id: "r_far" }, PHONE)).rejects.toBeInstanceOf(MethodError);
     expect(not.went.map((x) => (x as [string, { method: string }])[1].method)).toEqual(["routine.list"]);

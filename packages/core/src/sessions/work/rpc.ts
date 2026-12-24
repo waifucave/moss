@@ -427,7 +427,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     // Carried here from another of the person's environments: answered here, as that one's own reads were always answered.
     if (ctx.from !== undefined) {
       const { device, phone } = ctx.from;
-      return capped(call, await here[call](v, p as never, phone === true ? { phone: { client: "ios", device }, device } : { device }));
+      return capped(call, await here[call](v, p as never, phone === true ? { phone: { client: caller.kind === "user" && caller.client === "android" ? "android" : "ios", device: (caller.kind === "user" ? caller.device : undefined) ?? device }, device } : { device }));
     }
     const who: For = caller.kind === "user" && (caller.client === "ios" || caller.client === "android") ? { phone: { client: caller.client, ...(caller.device === undefined ? {} : { device: caller.device }) } } : {};
     const self = deps.self?.();
