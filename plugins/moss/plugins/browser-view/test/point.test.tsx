@@ -106,6 +106,14 @@ describe("choosing it in the panel", () => {
     expect(api.calls.slice(before).map((c) => [c.method, ...c.args.slice(1)])).toEqual([["point"], ["screenshot", { format: "png" }], ["point", 2]]);
   });
 
+  test("the stand-in browser holds back what the app holds back: a second acting call for one press", async () => {
+    const { api } = await mount();
+    fireEvent.click(document.body);
+    await api.cdp("p", "Page.getFrameTree");
+    expect(await api.cdp("p", "Runtime.evaluate", {}).then(() => "went", (e: Error) => e.message)).toBe("browser.cdp Runtime.evaluate goes only right after your own key press or click in this part");
+    await api.screenshot("p");
+  });
+
   test("a drag marks an area; Escape and the button let go without choosing", async () => {
     const { got } = await mount();
     await start();
