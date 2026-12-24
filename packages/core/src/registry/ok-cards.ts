@@ -47,12 +47,13 @@ export function cardLines(lines: readonly string[], max = CARD_LINE_MAX, most = 
 }
 
 /** The small card that connects something MOSS knows by itself, in the shape of every card: its picture and the question, one sentence of who wants
- *  it and what for, the one short line somebody must know before the press (`before`), Connect and Not now; all else is in its details. */
-export function connectCard(o: { row: string; name: string; does: string; before: string; more: string }, wish: Wish | undefined, computer?: string): MossApprovalRequest {
+ *  it and what for, the one short line somebody must know before the press (`before`), Connect and Not now; all else is in its details. `computer`: it is about that one's app; `home`: the one a
+ *  screen asks for its picture. */
+export function connectCard(o: { row: string; name: string; does: string; before: string; more: string }, wish: Wish | undefined, computer?: string, home?: string): MossApprovalRequest {
   // The bot is named by the name the person gave it; anybody else is named here.
   const named = wish?.bot !== undefined, why = describedAct(wish?.why);
   return {
-    kind: "plugin-ok", origin: "user", computers: computer === undefined ? [] : [computer], effect: "other", options: verbs("Connect", "Not now"),
+    kind: "plugin-ok", origin: "user", computers: computer !== undefined ? [computer] : home !== undefined ? [home] : [], effect: "other", options: verbs("Connect", "Not now"),
     ...(wish?.session === undefined ? {} : { session: wish.session }), ...(wish?.bot === undefined ? {} : { bot: wish.bot }),
     access: { kind: "app", row: o.row, name: o.name, title: `Connect ${o.name}?` },
     words: {
@@ -84,7 +85,7 @@ export type OkCardBroker = Pick<ApprovalBroker, "request" | "get">;
 /** `onApproved` runs on this computer when the user approves its OK card (on whichever of their clients answered it),
  *  after the registry has the answer: never for an OK record that arrives by sync. Lane J ticks the plugin's local MCP
  *  servers here with it (the controller's ruling: each computer keeps its own ticks; a synced copy isn't ticked). */
-export function brokerOkCards(broker: OkCardBroker, describe: (id: string) => OkText, onApproved?: (pluginId: string) => void, log?: (line: string) => void): OkCardRaiser {
+export function brokerOkCards(broker: OkCardBroker, describe: (id: string) => OkText, onApproved?: (pluginId: string) => void, log?: (line: string) => void, home?: () => string | undefined): OkCardRaiser {
   return {
     raise(req, answered, opts) {
       const text = describe(req.id);
@@ -113,7 +114,7 @@ export function brokerOkCards(broker: OkCardBroker, describe: (id: string) => Ok
           resolve(id);
         };
         // A connector alone is no plugin to the person: its card names none, so the apps show no inner name and offer no Review of its files.
-        const request: MossApprovalRequest = small !== undefined ? connectCard(small, wish) : {
+        const request: MossApprovalRequest = small !== undefined ? connectCard(small, wish, undefined, home?.()) : {
           kind: "plugin-ok", origin: "user", computers: [], effect: "other", ...(text.words?.service === true ? {} : { pluginId: req.id }), fields, words,
           // Its own ticks are part of the answer: Allow then, for the ticked ones.
           ...(req.children.length > 0 ? {} : { options: text.words?.service === true ? verbs("Connect", "Not now") : verbs("Turn on") }),

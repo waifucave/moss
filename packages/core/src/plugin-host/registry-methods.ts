@@ -284,6 +284,8 @@ export function pluginRegistryMethods(o: {
    *  the app waits for it. Absent until the daemon's broker is wired, when adding one from the app is refused. */
   openCard?: CardOpener;
   /** The kept picture of a connector whose server gave one (`connector-icons.ts`). */
+  /** The picture of one of the person's own apps, as this Mac has it (`part-pictures.ts`). */
+  partPicture?: (plugin: string) => string | undefined;
   connectorIcon?: (pluginId: string) => { folder: string; icon: string } | undefined;
   /** Raises the card of one of the person's own apps on this computer (`part-connect.ts`). */
   connectPart?: (plugin: string) => Promise<string>;
@@ -443,7 +445,7 @@ export function pluginRegistryMethods(o: {
       const partly = partlyRemovedIds(o.home, all);
       return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r, keptIcon(r.id)), partlyRemoved: true as const } : summaryOf(r, keptIcon(r.id)))), adultConfirmed: registry.adultConfirmed };
     }),
-    [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => { const parts = [...partList(registry.list()).map(({ finds: _, ...p }) => p), ...setUpList(registry.list())]; return { connectors: connectorList(registry.list()), ...(parts.length > 0 ? { parts } : {}) }; }),
+    [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => { const parts = [...partList(registry.list()).map(({ finds: _, ...p }) => { const picture = o.partPicture?.(p.plugin); return picture === undefined ? p : { ...p, picture }; }), ...setUpList(registry.list())]; return { connectors: connectorList(registry.list()), ...(parts.length > 0 ? { parts } : {}) }; }),
     [M.pluginGet.name]: handler(M.pluginGet, ({ id }) => {
       const r = must(id);
       const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id));

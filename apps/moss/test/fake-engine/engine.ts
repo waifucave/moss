@@ -22,6 +22,7 @@ import type { CardSet } from "../../src/main/render-marker";
 import { appCardsAt, connectCardsAt, askingCard, editBotCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
 import { partPicture } from "../../../../packages/core/src/plugin-host/part-pictures";
 import { MAC_PARTS } from "../../../../packages/core/src/registry/connector-list";
+import { CONNECTOR_PICTURES } from "../../../../packages/core/src/registry/connector-pictures";
 import { CONNECTOR_ROW } from "../../../../packages/core/src/registry/ok-words";
 import { FAKE_APP_ICONS, FakeSettings, listenerChoices } from "./settings";
 
@@ -764,6 +765,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       case "settings.icon":
         // The person's own apps on a Mac: their own pictures, where the pictures are drawn on one.
+        if (CONNECTOR_PICTURES[String(params.id).slice(CONNECTOR_ROW.length)] !== undefined) return { png: CONNECTOR_PICTURES[String(params.id).slice(CONNECTOR_ROW.length)] };
         if (String(params.id).startsWith(CONNECTOR_ROW)) return partPicture(MAC_PARTS.find((p) => `${CONNECTOR_ROW}${p.id}` === params.id)?.plugin ?? "", partIcons).then(() => ({ png: partIcons.read(String(params.id)) }));
         return { png: FAKE_APP_ICONS[String(params.id)] ?? null };
       case "settings.choices":

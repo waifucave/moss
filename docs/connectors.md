@@ -74,3 +74,8 @@ A bot offers these in the person's own signed-in browser instead, and looks for 
 
 * **WhatsApp**: Meta's server is for businesses. **Outlook** with a personal account: Microsoft's server signs in work and school accounts. **Discord**: a server answers at mcp.discord.com, but no page of Discord's says who may use it.
 * **Telegram** (https://telegram.org/tos/content-licensing) and **Spotify** forbid giving what comes through their interfaces to language models.
+
+## Pictures
+
+A service is shown with its maker's own small logo where the maker's page allows it for this use, else with its first letter: the files, their sources and what each page says are in
+`packages/core/src/registry/connector-pictures/THIRD-PARTY.md`.
