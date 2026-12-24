@@ -92,7 +92,7 @@ private struct PageList<Content: View>: View {
     let title: String
     @ViewBuilder let content: () -> Content
     var body: some View {
-        PhoneList(content: content)
+        CardList(content: content)
             .contentMargins(.top, 8, for: .scrollContent)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -200,7 +200,7 @@ struct ToolsTab: View {
                 }
             } else { ProgressView().frame(maxWidth: .infinity, minHeight: 44) }
         } header: { HelpHeader(title: "What each tool may do", help: toolsHelp) }
-        footer: { Text("Always allow runs a tool without asking, for every bot here.").foregroundStyle(Theme.subtle) }
+        footer: { Text("Always allow runs a tool without asking, for every bot here.").foregroundStyle(Theme.subtle).cardNote() }
         .task { await model.host.loadTools() }
     }
 }

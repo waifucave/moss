@@ -27,7 +27,7 @@ export function Person(props: { view: MossView; page?: "plugins" | "settings"; o
     <>
       <button type="button" ref={button} className={`rail-button person${props.page !== undefined || open ? " is-on" : ""}`} aria-label={said} title="Settings and plugins" aria-haspopup="dialog" aria-expanded={open} data-person onClick={() => setOpen((o) => !o)}>
         <span className="person__mark"><MossIcon name="account" size={22} /></span>
-        {unseen > 0 ? <span className="person__count" aria-hidden="true" data-notices-badge>{unseen > 99 ? "99+" : unseen}</span> : null}
+        <kbd className="key-hint" aria-hidden="true">,</kbd>
         {run?.state === "paused" ? <span className="person__bolt" aria-hidden="true" data-paused-mark><MossIcon name="bolt" size={12} /></span> : null}
       </button>
       {open ? (

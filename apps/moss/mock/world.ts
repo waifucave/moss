@@ -1,0 +1,286 @@
+// The mockup's sample data: the made-up engine of MOSS's own tests, with a longer conversation or two, behind the real seam the
+// window's main process uses (MossEngine). A bot answers what is written to it with words from here.
+import { MossEngine } from "../src/main/engine";
+import { daemonEndpoint, dial } from "../src/main/client";
+import { mossHello } from "../src/main/connection";
+import { SealedFrames } from "../src/main/sealed";
+import { settingsParams } from "../src/main/settings-calls";
+import type { Attached, Message, MossBridge, MossView, ShownFile } from "../src/shared/view";
+import { SAMPLE_CARDS } from "./cards";
+import { sampleFile } from "./files";
+import { startFakeEngine, type FakeEngine } from "../test/fake-engine/engine";
+import { components, PICTURES } from "./components";
+
+const MORE: Record<string, [who: "user" | "bot", text: string][]> = {
+  luna: [
+    ["user", "The hotel was the 2nd. I'll look for the other one."],
+    ["bot", "Thanks, the hotel is filed under **December 2**. That leaves one receipt."],
+    ["user", "What did we spend in all?"],
+    ["bot", "**$412.60** so far.\n\n| Kind | Receipts | Total |\n|---|---|---|\n| Travel | 5 | $238.10 |\n| Food | 7 | $131.50 |\n| Office | 2 | $43.00 |\n\nThe lines I add to the sheet:\n\n```csv\ndate,place,total\n2026-12-02,Hotel,182.40\n```"],
+  ],
+  juniper: [
+    ["user", "Which one would you take?"],
+    ["bot", "The 8:05. It is direct, and you are there before lunch."],
+    ["user", "Book it, please."],
+    ["bot", "It's held until six this evening. Shall I use the same card as last time?"],
+  ],
+  tansy: [
+    ["user", "Is there parking nearby?"],
+    ["bot", "Yes, a garage two streets away. It stays open until midnight."],
+    ["user", "What shall I cook tonight?"],
+    ["bot", "Something warm, I would say. It's cold out."],
+  ],
+};
+/** What the bots sent before that, for the search's tabs: hours ago, the words, the files (a picture, or a document's first page, by its file in mock/pictures). */
+const FOUND: Record<string, [hours: number, text: string, files: [name: string, picture?: string, page?: string][]][]> = {
+  luna: [
+    [75, "Here are this month's receipts, with a total for each week.", [["Receipts December.csv", undefined, "receipts"]]],
+    [50, "The hotel sent the invoice again: https://example.com/hotel/invoice-2041", []],
+    [26, "I scanned the two paper ones.", [["Paper receipts.pdf", undefined, "scan"]]],
+  ],
+  juniper: [
+    [122, "Three with a view of the water.", [["Harbour house.jpg", "harbour"], ["Dune cabin.jpg", "dunes"], ["Lighthouse room.jpg", "lighthouse"]]],
+    [98, "The [dune cabin](https://example.com/stays/dune-cabin) is free that weekend, and the train leaves at 9:12, see the [coast timetable](https://example.org/timetable/coast)", []],
+    [47, "Your tickets for the coast.", [["Train tickets.pdf", undefined, "ticket"]]],
+  ],
+  tansy: [[146, "Three covers for the trip album. The second one is my favourite.", [["Cover one.png", "cover-one"], ["Cover two.png", "cover-two"], ["Cover three.png", "cover-three"]]]],
+};
+/** A file with a long name in every bot's folder. */
+const LONG = "Everything we still have to buy before the weekend on the coast.md";
+const SAMPLES: [name: string, picture: string, kind: "image" | "file"][] = [["Lighthouse room.jpg", "lighthouse", "image"], ["Dune cabin.jpg", "dunes", "image"], ["Receipts December.csv", "receipts", "file"]];
+/** The bot the person sends pictures and files to; opening it also puts some in the message box (app.tsx). */
+const WITH_FILES = "wren";
+const small = async (picture: string): Promise<string> => Buffer.from(await Bun.file(`${import.meta.dir}/pictures/${picture}.jpg`).arrayBuffer()).toString("base64");
+/** The bot whose conversation has every component. */
+const ALL_OF_THEM = "fig";
+/** Replies to older messages, a reaction of the bot's, a corrected message and one taken back: minutes ago, whose, the words, and by its words the
+ *  message each answers. The engine says none of this yet: it is put on the messages as they go to the window. */
+const REPLIES = "ember";
+type Mark = { to?: string; toId?: string; reaction?: string; edited?: true; takenBack?: true };
+const TALK: [ago: number, from: "user" | "bot", text: string, mark?: Mark][] = [
+  [90, "user", "Can you book us the train to the coast on Friday?"],
+  [89, "bot", "Booked: the 9:40, coach 4, seats 31 and 32."],
+  [88, "bot", "Your dentist can also see you on Tuesday at 11."],
+  [86, "user", "Is one of the two by the window?", { to: "Booked: the 9:40, coach 4, seats 31 and 32." }],
+  [85, "bot", "Both are now: I changed them to seats 35 and 36.", { to: "Is one of the two by the window?", edited: true }],
+  [82, "user", "Tuesday works, thanks!", { to: "Your dentist can also see you on Tuesday at 11.", reaction: "👍" }],
+  [81, "bot", "It's on Wednesday then.", { takenBack: true }],
+  [80, "bot", "It's in your calendar."],
+  [78, "bot", "The 9:40 leaves from platform 3, not 5.", { to: "Both are now: I changed them to seats 35 and 36." }],
+];
+/** What a bot answers in a thread; every third stands beside it, in the chat. */
+const IN_THREAD = ["Yes, that stays as it is.", "I wrote it on the ticket too.", "By the way, it looks like rain on Friday. Take a jacket."];
+const ANSWERS = [
+  "Done. I'll keep an eye on it and tell you if anything changes.",
+  "Yes. Two things first:\n\n- The date is still open\n- I need the address\n\nThe rest is ready.",
+  "I looked it up: it's open until seven today.",
+];
+
+/** What a bot says it is doing, and how long each stands (ms). */
+const STEPS: [text: string, ms: number][] = [
+  ["Thinking", 2_200], ["Reading your calendar", 2_000], ["Looking up trains to the coast", 2_400], ["Comparing two timetables", 1_800],
+  ["Checking the weather for Friday", 2_400], ["Opening the booking page", 2_000], ["Working out what it costs in all", 10_000], ["Writing it up", 1_800],
+];
+/** The bots whose sample turn goes on and on, until they are written to. */
+const busy = new Set(["luna"]);
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; engine: MossEngine }> {
+  const fake = await startFakeEngine({ home, world: "strip", noCards: true, notices: [{ id: "n1", kind: "update", text: "A new version of MOSS is ready. It is put in when you restart.", first: Date.now() - 20 * 60_000, at: Date.now() - 20 * 60_000, count: 1, seen: false }], peerPid: () => process.pid });
+  for (const [bot, sent] of Object.entries(FOUND)) {
+    for (const [hours, text, files] of sent) {
+      const entries = await Promise.all(files.map(async ([name, picture, page], n) => ({ n, name, kind: picture !== undefined ? "picture" : "file", state: "ok", ...((picture ?? page) !== undefined ? { preview: Buffer.from(await Bun.file(`${import.meta.dir}/pictures/${picture ?? page}.jpg`).arrayBuffer()).toString("base64") } : {}) })));
+      fake.say(bot, { type: "assistant_message", text, ts: Date.now() - hours * 3_600_000, ...(entries.length > 0 ? { files: entries } : {}) });
+    }
+  }
+  for (const [bot, talk] of Object.entries(MORE)) {
+    for (const [who, text] of talk) fake.say(bot, who === "user" ? { type: "user_message", text, clientName: "MOSS" } : { type: "assistant_message", text });
+  }
+  // What the person sends with a message: one picture, several, files, and both.
+  const mine = async (text: string, images: string[], files: [name: string, page: string][] = []): Promise<void> => {
+    fake.say(WITH_FILES, { type: "user_message", text, clientName: "MOSS",
+      ...(images.length > 0 ? { images: await Promise.all(images.map(async (p) => ({ path: `/sample/${p}.jpg`, preview: await small(p) }))) } : {}),
+      ...(files.length > 0 ? { files: await Promise.all(files.map(async ([name, page]) => ({ path: `/sample/${name}`, preview: await small(page) }))) } : {}) });
+  };
+  const back = (text: string): void => { fake.say(WITH_FILES, { type: "assistant_message", text }); };
+  await mine("Is this the house we stayed in last year?", ["harbour"]);
+  back("Yes, the harbour house. You had the room on the left.");
+  await mine("Which of these should go on the cover?", ["cover-one", "cover-two", "cover-three"]);
+  back("The second. The night sky leaves room for a title.");
+  await mine("Here are the receipts for December.", [], [["Receipts December.csv", "receipts"], ["Paper receipts.pdf", "scan"]]);
+  back("Got them. Everything adds up to **$412.60**.");
+  await mine("And this one belongs to the trip.", ["dunes"], [["Train tickets.pdf", "ticket"]]);
+  back("Filed with the trip.");
+  // Every component a bot can put in a reply, in one conversation.
+  const shots = await Promise.all(PICTURES.map(async ([name, picture], i) => ({ n: i + 1, name, kind: "picture", state: "ok", preview: Buffer.from(await Bun.file(`${import.meta.dir}/pictures/${picture}.jpg`).arrayBuffer()).toString("base64") })));
+  const sheet = [{ n: 1, name: "Receipts December.csv", kind: "file", state: "ok" }];
+  for (const { text, files } of components) fake.say(ALL_OF_THEM, { type: "assistant_message", text, ...(files !== undefined ? { files: files === "pictures" ? shots : sheet } : {}) });
+  fake.say(ALL_OF_THEM, { type: "question_asked", callId: "ask_all", questions: [{ header: "Day", question: "Which day suits you?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday", description: "The later train" }] }] });
+  fake.say("tansy", { type: "question_asked", callId: "ask_dinner", questions: [{ header: "Dinner", question: "Which one shall I write the shopping list for?", multiSelect: false, options: [{ label: "Something quick" }, { label: "Use my leftovers" }, { label: "Vegetable curry with rice" }] }] });
+  for (const [ago, from, text] of TALK) fake.say(REPLIES, { type: from === "user" ? "user_message" : "assistant_message", text, ts: Date.now() - ago * 60_000 });
+  // Two questions at once: a card each.
+  fake.say("juniper", { type: "question_asked", callId: "ask_pair", questions: [
+    { header: "Trip", question: "Which day should I book the train for?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday" }] },
+    { header: "Seat", question: "Which seats do you want?", multiSelect: true, options: [{ label: "Window" }, { label: "Aisle" }, { label: "Table" }] },
+  ] });
+  const day = 3_600_000, coding = (id: string, bot: string, title: string, backend: string, status: string, ago: number) => ({ id, kind: "coding", bot, computer: "Studio", title, status, startedAt: Date.now() - ago - day, updatedAt: Date.now() - ago, backend });
+  fake.coding.sessions = [
+    coding("a1", "luna", "Read the receipts into one table", "claude-code", "prompting", 20_000),
+    coding("a2", "luna", "Check the totals against the bank", "codex", "idle", 40 * 60_000),
+    coding("a3", "juniper", "Watch the timetable for changes", "opencode", "prompting", 60_000),
+    coding("a4", "luna", "Tidy the scans folder", "opencode", "failed", 5 * day),
+  ];
+  const mark = async (id: string, name: string, color?: string) => ({ id, name, ...(color !== undefined ? { color } : {}), icon: { mediaType: "image/svg+xml", at: Date.now(), data: Buffer.from(await Bun.file(`${import.meta.dir}/../../../plugins/moss/plugins/agent-${id}/${id}.svg`).arrayBuffer()).toString("base64") } });
+  fake.coding.backends = await Promise.all([mark("claude-code", "Claude Code", "#D97757"), mark("codex", "Codex", "#484FF6"), mark("opencode", "OpenCode")]);
+  const client = await dial(daemonEndpoint(home));
+  if (client === undefined) throw new Error("the made-up engine doesn't answer");
+  await client.request("protocol.prove", { nonce: "mock" });
+  await client.request("protocol.hello", mossHello(fake.token, "0.124.0", 1));
+  const engine = new MossEngine(new SealedFrames("moss"));
+  client.onNotification((method, params) => engine.notification(method, params));
+  engine.setConnection("connected");
+  await engine.attach(client);
+  void (async () => {
+    for (let i = 0; busy.has("luna"); i++) {
+      const [text, ms] = STEPS[i % STEPS.length]!;
+      fake.hear("luna", { type: "turn_step", seq: 0, ts: Date.now(), text });
+      await wait(ms);
+    }
+  })();
+  return { fake, engine };
+}
+
+/** The window's bridge over that engine, as the main process wires it; what needs a real computer (a file dialog, a browser, the
+ *  microphone) does nothing here. */
+export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): MossBridge & { copyOf: (file: ShownFile) => Promise<string>; cardSaid: (id: string, what: string, words: string) => void } {
+  let turn = 0;
+  const attached = new Map<string, { path: string; preview?: string }>();
+  const handed = new Set<(bot: string, items: Attached[]) => void>();
+  /** Keeps a shown file for the next message, as main does with one that is picked. */
+  const keep = (file: ShownFile): Attached => {
+    const id = crypto.randomUUID(), plain = file.preview?.split(",").at(-1);
+    attached.set(id, { path: `/sample/${file.name}`, ...(plain !== undefined ? { preview: plain } : {}) });
+    return { id, name: file.name, kind: file.kind, ...(file.preview !== undefined ? { preview: file.preview } : {}) };
+  };
+  const homeText = (path: string): string | undefined => path === LONG ? "- Bread and coffee\n- Sunscreen\n- A map of the harbour\n"
+    : path === "Packing list.md" ? "# Packing list\n\n- Tickets\n- Rain jacket\n- Charger\n- The book for the train\n\nThe house has towels.\n" : undefined;
+  const copyOf = (file: ShownFile): Promise<string> => sampleFile(home, file, file.path === undefined ? undefined : homeText(file.path));
+  /** A bot that is stopped: its sample turn ends where it is. */
+  const quiet = (bot: string): void => {
+    turn++;
+    busy.delete(bot);
+    fake.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: engine.view().bots.find((b) => b.id === bot)?.name ?? bot, since: Date.now() });
+  };
+  const moodOf = (bot: string) => {
+    const name = engine.view().bots.find((b) => b.id === bot)?.name ?? bot;
+    return (state: "thinking" | "working" | "done", tool?: string): void => fake.feed.set({ subject: { kind: "bots", id: bot }, state, name, ...(tool !== undefined ? { tool } : {}), since: Date.now() });
+  };
+  const answerSoon = async (bot: string): Promise<void> => {
+    const mood = moodOf(bot);
+    const mine = ++turn;
+    busy.delete(bot);
+    await wait(500);
+    mood("thinking");
+    for (const [text, ms] of STEPS) {
+      if (turn !== mine) return;
+      fake.hear(bot, { type: "turn_step", seq: 0, ts: Date.now(), text });
+      await wait(ms);
+    }
+    fake.say(bot, { type: "assistant_message", text: ANSWERS[mine % ANSWERS.length]! });
+    mood("done");
+  };
+  const none = () => () => {};
+  const marks = new Map(TALK.flatMap(([, , text, mark]) => (mark !== undefined ? [[text, mark] as const] : []))), idOf = new Map<string, string>();
+  // What is said next and answers something, until it is heard; then by its id. And each bot's newest message of the person's.
+  const coming: { bot: string; text: string; mark: Mark }[] = [], byId = new Map<string, Mark>(), lastMine = new Map<string, string>();
+  const threads = new Map<string, number>();
+  /** Two answers in the thread, then one beside it, which closes it. */
+  const answerInThread = async (bot: string): Promise<void> => {
+    const mine = ++turn, n = (threads.get(bot) ?? 0) + 1;
+    threads.set(bot, n);
+    busy.delete(bot);
+    const mood = moodOf(bot);
+    await wait(700);
+    for (const step of ["Thinking", "Looking at the booking"]) {
+      if (turn !== mine) return;
+      mood("thinking");
+      fake.hear(bot, { type: "turn_step", seq: 0, ts: Date.now(), text: step });
+      await wait(1_500);
+    }
+    if (turn !== mine) return;
+    const text = IN_THREAD[(n - 1) % IN_THREAD.length]!;
+    if (n % 3 !== 0) coming.push({ bot, text, mark: { toId: lastMine.get(bot)! } });
+    fake.say(bot, { type: "assistant_message", text });
+    mood("done");
+  };
+  const marked = (bot: string, m: Message): Message => {
+    if (m.from === "user") lastMine.set(bot, m.id);
+    const at = `${bot}/${m.id}`, i = byId.has(at) ? -1 : coming.findIndex((c) => c.bot === bot && c.text === m.text);
+    if (i >= 0) byId.set(at, coming.splice(i, 1)[0]!.mark);
+    if (bot === REPLIES) idOf.set(m.text, m.id);
+    const { to, toId, ...said } = byId.get(at) ?? (bot === REPLIES ? marks.get(m.text) : undefined) ?? {}, id = toId ?? (to !== undefined ? idOf.get(to) : undefined);
+    return { ...m, ...said, ...(id !== undefined ? { replyTo: id } : {}) };
+  };
+  // What waits behind the bell: answered on its page, it is gone from the list.
+  const waiting = [...SAMPLE_CARDS], views = new Set<(v: MossView) => void>(), heights = new Set<(id: string, height: number, place?: "box") => void>();
+  const withCards = (v: MossView): MossView => ({ ...v, cards: waiting.map((c) => ({ id: c.id, bot: c.bot, kind: "permission", place: "conversation", title: c.title })) });
+  engine.onView((v) => { for (const fn of views) fn(withCards(v)); });
+  return {
+    view: async () => withCards(engine.view()), onView: (fn) => { views.add(fn); return () => views.delete(fn); }, showing: () => {}, pendingShow: async () => undefined, onShow: none,
+    conversation: async (bot, before) => { const page = await engine.conversation(bot, before); return "messages" in page ? { ...page, messages: page.messages.map((m) => marked(bot, m)) } : page; }, onMessage: (fn) => engine.onMessage((bot, m) => fn(bot, marked(bot, m))), onConversationReset: (fn) => engine.onConversationReset(fn),
+    copyOf,
+    handFile: async (bot, file) => { const item = keep(file); for (const fn of handed) fn(bot, [item]); },
+    onHanded: (fn) => { handed.add(fn); return () => handed.delete(fn); },
+    // A copy in the mockup's temporary folder opens, in whatever app this computer opens such a file with.
+    openShown: async (file, action) => { const path = await copyOf(file); return { ok: await Bun.spawn(["open", ...(action === "reveal" ? ["-R"] : []), path]).exited === 0 }; },
+    send: async (bot, text, images, files, about, replyTo) => {
+      if (replyTo !== undefined) coming.push({ bot, text, mark: { toId: replyTo } });
+      const those = (ids: readonly string[] | undefined) => (ids ?? []).flatMap((id) => attached.get(id) ?? []);
+      const along = about === undefined ? undefined : attached.get(keep(about).id);
+      const pictures = [...those(images), ...(along !== undefined && about!.kind === "image" ? [along] : [])], papers = [...those(files), ...(along !== undefined && about!.kind === "file" ? [along] : [])];
+      if (pictures.length + papers.length > 0) {
+        fake.say(bot, { type: "user_message", text, clientName: "MOSS", ...(pictures.length > 0 ? { images: pictures } : {}), ...(papers.length > 0 ? { files: papers } : {}) });
+        void answerSoon(bot);
+        return { ok: true };
+      }
+      const sent = await engine.send(bot, text, crypto.randomUUID());
+      if (sent.ok) void (replyTo !== undefined ? answerInThread(bot) : answerSoon(bot));
+      return sent;
+    },
+    // The plus attaches the same samples each time.
+    pickAttachments: async () => Promise.all(SAMPLES.map(async ([name, picture, kind]) => {
+      const id = crypto.randomUUID(), preview = await small(picture);
+      attached.set(id, { path: `/sample/${name}`, preview });
+      return { id, name, kind, preview: `data:image/jpeg;base64,${preview}` };
+    })), dropAttachments: async () => [], releaseAttachments: (ids) => { for (const id of ids) attached.delete(id); },
+    createBot: (name, model, face, effort, instructions) => engine.createBot(name, model, face, effort, instructions),
+    markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
+    routines: (bot) => engine.routines(bot), routineInstructions: (bot, id) => engine.routineInstructions(bot, id), runRoutine: (id) => engine.runRoutine(id), editRoutine: (bot, id, patch) => engine.editRoutine(bot, id, patch),
+    botHome: async (bot, path) => {
+      const text = homeText(path);
+      if (text !== undefined) return { text };
+      const home = await engine.botHome(bot, path);
+      return path === "" && "entries" in home ? { entries: [...home.entries, { name: "Packing list.md", folder: false }, { name: LONG, folder: false }] } : home;
+    }, memory: (bot) => engine.memory(bot), memoryFile: (bot, path) => engine.memoryFile(bot, path),
+    pictures: (bot) => engine.pictures(bot), openPicture: (id) => engine.openPicture(id), closePicture: (id) => engine.closePicture(id), onPictureFrame: none,
+    cardFrame: async (id, place) => `/card/${id}${place === undefined ? "" : `?${place}`}`, onCardHeight: (fn) => { heights.add(fn); return () => heights.delete(fn); },
+    cardSaid: (id: string, what: string, words: string) => {
+      if (what === "height") { const [height, place] = words.split(" "); for (const fn of heights) fn(id, Number(height), place === "box" ? "box" : undefined); }
+      else { const i = waiting.findIndex((c) => c.id === id); if (i >= 0) waiting.splice(i, 1); for (const fn of views) fn(withCards(engine.view())); }
+    }, onCardSaid: none, talk: () => {}, pictureInput: () => {},
+    plugins: () => engine.plugins(), setAvailability: (server, tool, to) => engine.setAvailability(server, tool, to), setPermission: (server, tool, to) => engine.setPermission(server, tool, to), addPlugin: async () => ({ ok: false, why: "The mockup adds no plugins." }),
+    settings: () => engine.settings(), settingsCall: (method, params) => engine.settingsCall(method, settingsParams(method, params)), botSettings: (bot) => engine.botSettings(bot), setBotSetting: (bot, plugin, key, value) => engine.setBotSetting(bot, plugin, key, value),
+    retryEngine: async () => {}, appearance: () => engine.appearance(), setAppearance: (theme) => engine.setAppearance(theme), appIcon: async () => "auto", setAppIcon: async () => true,
+    notifications: () => engine.notifications(), setNotification: (key, on) => engine.setNotification(key, on), setLevel: (computer, level) => engine.setLevel(computer, level), setAttachMode: (mode) => engine.setAttachMode(mode), setBotToolType: (bot, value) => engine.setBotToolType(bot, value),
+    submitSecret: async () => false, pairBegin: async () => ({ ok: false, why: "The mockup pairs nothing." }), pairJoin: async () => ({ ok: false, why: "The mockup pairs nothing." }), pairCancel: async () => true, removeDevice: async () => false,
+    signIn: async () => ({ ok: false, why: "The mockup signs in nowhere." }), signOut: async () => false, accountSignIn: async () => ({ ok: false, why: "The mockup signs in nowhere." }), accountSignOut: async () => ({ ok: false, why: "The mockup signs in nowhere." }),
+    botRecord: (id) => engine.botRecord(id), botInstructions: (id) => engine.botInstructions(id), editBot: (id, patch) => engine.editBot(id, patch), archiveBot: (id) => engine.archiveBot(id), archivedBots: () => engine.archivedBots(), restoreBot: (id) => engine.restoreBot(id),
+    deleteBot: async () => false, deleteConversation: async () => false, deleteAccount: async () => false, eraseEverything: async () => false,
+    retry: (bot) => engine.retry(bot), stop: async (bot) => { const said = await engine.stop(bot); quiet(bot); return said; }, answer: async (bot, call, answers, notes) => { const r = await engine.answerQuestion(bot, call, answers, notes); if (r.ok) void answerSoon(bot); return r; }, skipQuestion: (bot, call) => engine.answerQuestion(bot, call, {}, undefined, true),
+    showPlaces: async () => true, openLink: async () => true, codingSessions: (ids) => engine.codingSessions(ids), botAgents: (bot) => engine.botAgents(bot), openCodingSession: async () => false,
+    models: () => engine.models(), setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (model) => engine.setDefaultModel(model), skipSetup: () => engine.skipSetup(),
+    sandbox: () => engine.sandbox(), setUpSandbox: () => engine.sandbox(), screenGrants: () => engine.screenGrants(), askScreenGrants: () => engine.screenGrants(), cliPath: () => engine.cliPath(), setCliPath: () => engine.cliPath(),
+    version: () => engine.version(), relay: () => engine.relay(), setRelay: (choice) => engine.setRelay(choice), noticesSeen: (id) => engine.noticesSeen(id), noticesDismiss: (id) => engine.noticesDismiss(id),
+  };
+}

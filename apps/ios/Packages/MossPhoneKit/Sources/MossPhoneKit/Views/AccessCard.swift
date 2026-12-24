@@ -7,6 +7,8 @@ public struct AccessAbout: Hashable, Sendable {
     public var question: String
     /// What to know about the app ("This app can run commands."), and how far "Always allow" reaches.
     public var lines: [String]
+    /// What the bot wants to do with it, in one sentence; nil from an engine that doesn't say.
+    public var does: String?
     public var mark: Mark
     /// The app's first letter, on its tile.
     public var letter: String
@@ -28,7 +30,9 @@ public extension Card {
         if let reach = say?.always, !reach.isEmpty { lines.append(reach) }
         // No letter where the question asks something else about the person's browser ("Use MOSS's browser instead?"): the tile has its mark.
         let name = title.range(of: " to use ", options: .backwards).map { String(title[$0.upperBound...]) }
-        return AccessAbout(question: title, lines: lines, mark: AccessAbout.mark(row: accessRow, kind: access), letter: name.map { AccessAbout.letter(of: $0) } ?? "")
+        var does: String?
+        if case .text(let t)? = fields["what"], !t.isEmpty { does = t }
+        return AccessAbout(question: title, lines: lines, does: does, mark: AccessAbout.mark(row: accessRow, kind: access), letter: name.map { AccessAbout.letter(of: $0) } ?? "")
     }
 }
 
@@ -102,6 +106,8 @@ struct AccessCard: View {
     let onAnswer: (CardOption) -> Void
     let onSettle: () -> Void
     var accent: String?
+    /// Its question stands on it; false: over it, on the line it was opened from.
+    var titled = true
     @State private var pressed: Bool?
     /// It just moved as its other answers opened: the second tap of two never lands on an answer.
     @State private var moved = false
@@ -140,11 +146,11 @@ struct AccessCard: View {
             HStack(spacing: 12) {
                 AppMark(icon: icon, mark: about.mark, letter: about.letter)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Sealed.visible(about.question)).font(.headline).fixedSize(horizontal: false, vertical: true)
-                        .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
-                    ForEach(about.lines, id: \.self) { line in
-                        Text(Sealed.visible(line)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                    if titled {
+                        Text(Sealed.visible(about.question)).font(.headline).fixedSize(horizontal: false, vertical: true)
+                            .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
                     }
+                    if let does = about.does { Text(Sealed.visible(does)).font(.body).fixedSize(horizontal: false, vertical: true) } else { small }
                 }
             }
             if let note {
@@ -170,6 +176,7 @@ struct AccessCard: View {
                         ForEach(shown) { answer($0, filled: leads($0)) }
                     }
                 }
+                if more, about.does != nil { small }
                 if more { VStack(spacing: 8) { ForEach(rest) { answer($0, filled: false, wide: true) } } }
             }
         }
@@ -181,6 +188,15 @@ struct AccessCard: View {
             sayWhy = false
             guard waitReason != nil, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
             sayWhy = true
+        }
+    }
+
+    /// What to know about the app, and how far "Always allow" reaches: with the other answers, where the card says what the bot wants.
+    private var small: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(about.lines, id: \.self) { line in
+                Text(Sealed.visible(line)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

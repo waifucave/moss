@@ -1489,7 +1489,7 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     expect(sent).toEqual([{ bot: "juniper", text: "Tomorrow" }]);
     choices.unmount();
     const links = await draw(IDLE(), basic({ type: "links", items: [{ title: "Timetables", url: "https://example.org/train" }] }));
-    const row = links.container.querySelector(".basic-row")!;
+    const row = links.container.querySelector(".basic-session")!;
     expect(row.textContent).toContain("example.org");
     await realPress(row);
     expect(opened).toEqual(["https://example.org/train"]);
@@ -1525,8 +1525,8 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     sent = [];
     const r = await draw(IDLE(), basic({ type: "map", items: [{ title: "Hill", lat: 38, lon: -9 }, { title: "Beach", lat: 38.01, lon: -9 }] }));
     expect(r.container.querySelectorAll(".basic-map__pin")).toHaveLength(2);
-    await realPress(r.container.querySelectorAll(".basic-row")[1]!);
-    expect(r.container.querySelector(".basic-row[aria-pressed=true]")?.textContent).toContain("Beach");
+    await realPress(r.container.querySelectorAll(".basic-place__go")[1]!);
+    expect(r.container.querySelector(".basic-place__go[aria-pressed=true]")?.textContent).toContain("Beach");
     expect(r.container.querySelector(".basic-map img")).toBeNull();
     expect(sent).toEqual([]);
     r.unmount();

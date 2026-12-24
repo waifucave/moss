@@ -51,6 +51,8 @@ export interface CardRow {
   away?: string;
   /** In the conversation of the bot it belongs to, or in the window's own strip. */
   place: "conversation" | "strip";
+  /** Its question in a few words, for its line behind the bell; left out, the line says whose it is. */
+  title?: string;
 }
 
 /** One of the engine's notices (`notices.list`), as the window's list shows it: the sentence, where it is about as one plain
@@ -225,6 +227,10 @@ export interface Attachment {
   state?: string;
 }
 
+/** A file as the window shows it, and whose it is: one a bot or the person sent (`seq` and `n` where the engine knows it by them), or one in
+ *  the bot's own folder (`path`). */
+export interface ShownFile extends Attachment { bot: string; path?: string }
+
 /** One question a bot asked (`AskUserQuestion`): its words and its options, as plain data. */
 export interface QuestionView {
   question: string;
@@ -286,6 +292,11 @@ export interface Message {
   came?: true;
   /** It was there before this window followed the conversation: it stands, without coming in. */
   stood?: true;
+  /** The message it answers, when it is a reply to one (its id); the bot's reaction to it; whether its sender corrected it, or took it back. */
+  replyTo?: string;
+  reaction?: string;
+  edited?: true;
+  takenBack?: true;
 }
 
 export type MessageDelivery = { state: "queued" } | { state: "not_delivered"; why?: string };
@@ -459,7 +470,7 @@ export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | 
 /** What the window may ask MOSS's main process: a fixed list, never a generic call (preload.ts). */
 /** One thing picked or dropped for the composer: its name and id (never a path or bytes); `note` is one plain line to show
  *  (a picture over 10 MB goes as a file). */
-export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string }
+export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string; /** A small picture of it (a data URL), where there is one. */ preview?: string }
 
 /** What the main process asks the window to show: a bot's conversation, or the settings page (the app menu's Settings item). */
 export type ShowWhat = { bot: string } | { page: "settings"; section?: "menu-bar" };
@@ -507,7 +518,8 @@ export interface MossBridge {
   /** Sends the person's words to a bot, with the pictures and the files they picked (`pickAttachments`' and `dropAttachments`'
    *  ids, by kind); main takes it only right after their own key press or click. The engine's refusal of a file (too many,
    *  too big, a folder) comes back as its own plain sentence in `why`. */
-  send(bot: string, text: string, images?: readonly string[], files?: readonly string[]): Promise<{ ok: true } | { ok: false; why: string }>;
+  /** `about`: the file the person looks at while writing; it goes along as an attached one does. */
+  send(bot: string, text: string, images?: readonly string[], files?: readonly string[], about?: ShownFile, /** The message this answers. */ replyTo?: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 10 MB is a picture (at most
    *  4), anything else a file (at most 10); their names and the ids `send` takes. Never their bytes or paths in the window. */
   pickAttachments(): Promise<Attached[]>;
@@ -516,6 +528,11 @@ export interface MossBridge {
   dropAttachments(files: readonly File[]): Promise<Attached[]>;
   /** The person removed a chip, or its composer went away (they switched bots): main lets go of what it kept for these ids. */
   releaseAttachments(ids: readonly string[]): void;
+  /** Attaches a file the window shows to the message being written to a bot; it comes back through `onHanded`. */
+  handFile?(bot: string, file: ShownFile): Promise<void>;
+  onHanded?(fn: (bot: string, items: Attached[]) => void): () => void;
+  /** Opens a shown file in its own app, or shows it in its folder. */
+  openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean }>;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
   createBot(name: string, model?: string, face?: BotFace, effort?: string, /** What it should do, in the person's words; its instructions. */ instructions?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
   markRead(bot: string): void;
@@ -539,9 +556,10 @@ export interface MossBridge {
   closePicture(id: string): void;
   onPictureFrame(fn: (frame: PictureFrameView) => void): () => void;
   /** A card's sealed frame for this window: its single-use `moss-sealed://` URL, or undefined. */
-  cardFrame(cardId: string): Promise<string | undefined>;
+  /** `place`: a card can stand in the message box and behind the bell at once, each a page of its own. */
+  cardFrame(cardId: string, place?: "box"): Promise<string | undefined>;
   onCardPaint?(fn: (cardId: string) => void): () => void;
-  onCardHeight(fn: (cardId: string, height: number) => void): () => void;
+  onCardHeight(fn: (cardId: string, height: number, place?: "box") => void): () => void;
   /** Why a press on a card's button was refused, in plain words, to show beside the card. */
   onCardSaid(fn: (cardId: string, words: string) => void): () => void;
   /** The microphone button in `bot`'s conversation: held down and let go (main runs the voice plugin's talk command, for that bot alone). */
@@ -637,6 +655,8 @@ export interface MossBridge {
   openCodingSession?(id: string): Promise<boolean>;
   /** Those of these coding sessions the engine knows, as they are now; undefined when it doesn't answer. */
   codingSessions?(ids: readonly string[]): Promise<CodingSessionNow[] | undefined>;
+  /** The coding agents a bot started, as they are now, the last to move first; undefined when the engine doesn't answer. */
+  botAgents?(bot: string): Promise<CodingSessionNow[] | undefined>;
   showPlaces?(places: { title: string; lat: number; lon: number }[]): Promise<boolean>;
   streetTiles?(z: number, x: number, y: number): Promise<Record<string, string>>;
   /** A file a reply listed, by its entry (`seq` + `n` in this bot's conversation): open it, show it in its folder
@@ -690,12 +710,16 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   pendingShow: "none",
   onShow: "none",
   conversation: "none",
+  botAgents: "none",
   onMessage: "none",
   onConversationReset: "none",
   send: "none",
   pickAttachments: "none",
   dropAttachments: "none",
   releaseAttachments: "none",
+  handFile: "none",
+  onHanded: "none",
+  openShown: "none",
   createBot: "call",
   markRead: "none",
   placeBot: "none",

@@ -14,18 +14,19 @@ export const CARD_SHORT_HEIGHT = 120;
 export const CARD_SMALL_HEIGHT = 96;
 export const startHeight = (card: { small?: true; short?: true }): number => (card.small === true ? CARD_SMALL_HEIGHT : card.short === true ? CARD_SHORT_HEIGHT : CARD_DEFAULT_HEIGHT);
 
-export function CardFrame(props: { card: CardRow; room?: number; /** The frame's last known height: a card opened again draws at it (the engine reports a height only when it grows). */ height?: number }) {
+export function CardFrame(props: { card: CardRow; bare?: boolean; /** It stands in the message box, which has become it. */ boxed?: boolean; room?: number; /** The frame's last known height: a card opened again draws at it (the engine reports a height only when it grows). */ height?: number }) {
   const [src, setSrc] = useState<string | undefined>(undefined);
   const [painted, setPainted] = useState(false);
   const [measured, setMeasured] = useState(false);
   const [height, setHeight] = useState(props.height ?? startHeight(props.card));
   const [said, setSaid] = useState<string | undefined>(undefined);
+  const place = props.boxed === true ? "box" as const : undefined;
   useEffect(() => {
     let live = true;
-    void bridge().cardFrame(props.card.id).then((url) => { if (live) setSrc(url); });
+    void bridge().cardFrame(props.card.id, place).then((url) => { if (live) setSrc(url); });
     const offPaint = bridge().onCardPaint?.(id => { if (id === props.card.id) setPainted(true); });
-    const off = bridge().onCardHeight((id, h) => {
-      if (id === props.card.id) { setHeight(h); setMeasured(true); }
+    const off = bridge().onCardHeight((id, h, at) => {
+      if (id === props.card.id && at === place) { setHeight(h); setMeasured(true); }
     });
     // Why a press on it was refused (MOSS's main process says; the words are MOSS's or the engine's, shown as text).
     const offSaid = bridge().onCardSaid((id, words) => { if (id === props.card.id) setSaid(words.slice(0, 300)); });
@@ -39,8 +40,9 @@ export function CardFrame(props: { card: CardRow; room?: number; /** The frame's
   // the frame and let the sealed page scroll under its sticky actions.
   const fit = props.card.own ? Math.max(180, Math.min(456, Math.floor(props.room ?? 456)))
     : props.room === undefined ? height : Math.min(height, Math.max(CARD_DEFAULT_HEIGHT, Math.floor(props.room - ITEM_EXTRA)));
+  // Behind the bell it stands in the line it was opened from; the conversation under it stays as it is.
   return (
-    <div className="card" data-device-confirmation={props.card.own || undefined} data-card-painted={painted && measured || undefined} data-card={props.card.id} data-card-place={props.card.place}>
+    <div className={props.boxed === true ? "box-card" : props.bare === true ? "bell-card" : "card"} data-device-confirmation={props.card.own || undefined} data-card-painted={painted && measured || undefined} data-card={props.card.id} data-card-place={props.card.place}>
       {src !== undefined
         ? <iframe data-card-frame={props.card.id} src={src} aria-label="A card that needs you" style={{ height: fit }} />
         : <p className="card__wait">Opening the card…</p>}

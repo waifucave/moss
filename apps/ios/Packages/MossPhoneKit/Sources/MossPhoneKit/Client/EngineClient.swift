@@ -20,6 +20,8 @@ public protocol EngineClient: AnyObject, Sendable {
     /// The computer this phone is paired with; `nil` before the first pairing.
     var pairedComputer: PairedComputer? { get async }
     func joinSharedEnvironments() async
+    /// It keeps reactions, and which message a reply answers.
+    var keepsReplies: Bool { get }
 
     /// Pairing. `code` is the text of the QR the computer shows (`device.pair.begin`'s `qr`); the proposal holds the
     /// four words both screens show. `confirmPairing` is the person's yes when the words agree.
@@ -251,6 +253,7 @@ public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
 }
 
 public extension EngineClient {
+    var keepsReplies: Bool { false }
     func finishProject(session: String) async throws { throw SessionEditUnavailable() }
     func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws { throw MessageBoxNotOffered() }
     func messageBox(session: String) async throws -> MessageBox { throw MessageBoxNotOffered() }

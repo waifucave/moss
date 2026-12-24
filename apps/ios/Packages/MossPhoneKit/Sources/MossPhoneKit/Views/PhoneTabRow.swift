@@ -53,7 +53,44 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: PhoneTabStrip, context: Context) -> CGSize? {
-        CGSize(width: min(proposal.width ?? 252, 252), height: 44)
+        let whole: CGFloat = items.count < 4 ? 252 : CGFloat(items.count) * 68
+        return CGSize(width: min(proposal.width ?? whole, whole), height: 44)
+    }
+}
+
+/// The same strip with words in the icons' place, for the tabs inside a sheet: thin and faint at rest, stronger under the capsule.
+struct WordTabRow<Choice: Hashable>: UIViewRepresentable {
+    @Binding var selection: Choice
+    let items: [(Choice, String)]
+    /// A finger or the pointer went down on the row, the chosen tab's included.
+    var pressed: (() -> Void)? = nil
+    @Environment(\.displayScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeUIView(context: Context) -> PhoneTabStrip {
+        PhoneTabStrip(titles: items.map(\.1), scrub: PhoneTabScrub(), resting: CGSize(width: 78, height: 41))
+    }
+    func updateUIView(_ strip: PhoneTabStrip, context: Context) {
+        strip.choose = { selection = items[$0].0 }
+        strip.pressed = pressed
+        strip.reduceMotion = reduceMotion || Motion.stillForTests
+        if strip.renderedScale != scale {
+            for (index, item) in items.enumerated() {
+                strip.setIcon(index, outline: word(item.1, .regular), filled: word(item.1, .semibold))
+            }
+            strip.renderedScale = scale
+        }
+        if let index = items.firstIndex(where: { $0.0 == selection }) { strip.select(index) }
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: PhoneTabStrip, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 440, height: 44)
+    }
+    private func word(_ text: String, _ weight: UIFont.Weight) -> UIImage {
+        let words = NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 15, weight: weight), .foregroundColor: UIColor.black])
+        let size = words.size(), format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        return UIGraphicsImageRenderer(size: CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up)), format: format)
+            .image { _ in words.draw(at: .zero) }.withRenderingMode(.alwaysTemplate)
     }
 }
 
@@ -61,12 +98,13 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
 /// version of just the parts of the icons inside its edge.
 final class PhoneTabStrip: UIView {
     var choose: ((Int) -> Void)?
+    var pressed: (() -> Void)?
     var reduceMotion = false
     var renderedScheme: ColorScheme?
     var renderedScale: CGFloat?
     var renderedDesign: ShardDesign?
 
-    private static let restingSize = CGSize(width: 66, height: 41)
+    private let restingSize: CGSize
     private let buttons: [UIButton]
     private let filledIcons: [UIImageView]
     private let outlines = UIView()
@@ -80,8 +118,9 @@ final class PhoneTabStrip: UIView {
     private var startX: CGFloat = 0
     private var hold: Task<Void, Never>?
 
-    init(titles: [String], scrub: PhoneTabScrub) {
+    init(titles: [String], scrub: PhoneTabScrub, resting: CGSize = CGSize(width: 66, height: 41)) {
         self.scrub = scrub
+        restingSize = resting
         buttons = titles.map { title in
             let button = UIButton(type: .custom)
             button.tintColor = .label
@@ -139,7 +178,7 @@ final class PhoneTabStrip: UIView {
             // The inverse of the moving capsule hides the thin outlines
             // beneath the magnified artwork, including at the lens edge.
             let size = CGSize(width: bounds.width * 2, height: bounds.height * 2)
-            let rest = Self.restingSize
+            let rest = restingSize
             let hole = CGRect(x: (size.width - rest.width) / 2, y: (size.height - rest.height) / 2,
                               width: rest.width, height: rest.height)
             cutout.image = UIGraphicsImageRenderer(size: size).image { context in
@@ -167,7 +206,7 @@ final class PhoneTabStrip: UIView {
     }
 
     private func place(at x: CGFloat, lifted: Bool) {
-        let rest = Self.restingSize
+        let rest = restingSize
         let slot = buttons[selected].bounds.width
         let width = min(rest.width, slot)
         // The lens stretches between slots and relaxes over each icon.
@@ -213,6 +252,7 @@ final class PhoneTabStrip: UIView {
     }
 
     @objc private func track(_ press: UILongPressGestureRecognizer) {
+        if press.state == .began { pressed?() }
         let point = press.location(in: self)
         guard let nearest = buttons.indices.min(by: {
             abs(buttons[$0].center.x - point.x) < abs(buttons[$1].center.x - point.x)
@@ -391,6 +431,8 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if !keyboard {
                         PhoneTabRow(selection: $selection, items: items, shardChoice: shardChoice, scrub: scrub)
+                            // Other tabs, another strip.
+                            .id(items.map(\.1))
                             .overlay(alignment: .top) { PhoneTabName(scrub: scrub, items: items) }
                             .padding(.bottom, clearance)
                     }
@@ -398,7 +440,8 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                 .frame(width: page.size.width, height: page.size.height, alignment: .bottom)
         }
         .ignoresSafeArea(.container, edges: .bottom)
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            guard AttachedKeyboard.bringsKeys(note) else { return }
             scrub.hover = nil
             keyboard = true
         }

@@ -145,6 +145,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     skipQuestion: (bot, callId) => ipcRenderer.invoke("moss:skip-question", { bot, callId }),
     stop: (bot) => ipcRenderer.invoke("moss:stop", { bot }),
     codingSessions: ids => ipcRenderer.invoke("moss:coding-sessions", { ids }),
+    botAgents: bot => ipcRenderer.invoke("moss:bot-agents", { bot }),
     openCodingSession: id => ipcRenderer.invoke("moss:open-coding-session", { id }),
     showPlaces: places => ipcRenderer.invoke("moss:show-places", { places }),
     streetTiles: (z, x, y) => ipcRenderer.invoke("moss:street-tiles", { z, x, y }),

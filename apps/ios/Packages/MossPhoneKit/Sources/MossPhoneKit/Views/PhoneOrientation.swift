@@ -36,4 +36,26 @@ import UIKit
 /// What UIKit asks which ways the app may be held. The app with alerts has a delegate of its own that is one of these.
 open class PhoneAppDelegate: NSObject, UIApplicationDelegate {
     public func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask { PhoneOrientation.allowed }
+
+    #if DEBUG
+    /// For the design: `-dots unified` or `-dots minimal` asks iPadOS for that style of the window's own buttons.
+    public func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        configuration.delegateClass = DotsSceneDelegate.self
+        return configuration
+    }
+    #endif
 }
+
+#if DEBUG
+final class DotsSceneDelegate: NSObject, UIWindowSceneDelegate {
+    func preferredWindowingControlStyle(for windowScene: UIWindowScene) -> UIWindowScene.WindowingControlStyle {
+        let args = ProcessInfo.processInfo.arguments
+        switch args.firstIndex(of: "-dots").flatMap({ $0 + 1 < args.count ? args[$0 + 1] : nil }) {
+        case "unified": return .unified
+        case "minimal": return .minimal
+        default: return .automatic
+        }
+    }
+}
+#endif

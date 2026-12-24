@@ -1,0 +1,266 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// A bubble that can be held: which one it is, and what of it is quoted and copied.
+struct HeldPiece: Equatable {
+    let key: String
+    let words: String
+    var outgoing = false
+    /// The other side's reaction to it.
+    var theirs: String?
+}
+private struct HeldPieceKey: EnvironmentKey { static let defaultValue: HeldPiece? = nil }
+private struct HeldMessageKey: EnvironmentKey { static let defaultValue = "" }
+private struct HoldsInKey: EnvironmentKey { static let defaultValue: ConversationModel? = nil }
+extension EnvironmentValues {
+    var heldPiece: HeldPiece? { get { self[HeldPieceKey.self] } set { self[HeldPieceKey.self] = newValue } }
+    /// The message the bubble is of.
+    var heldMessage: String { get { self[HeldMessageKey.self] } set { self[HeldMessageKey.self] = newValue } }
+    /// The conversation whose messages can be held; nil where they can't.
+    var holdsIn: ConversationModel? { get { self[HoldsInKey.self] } set { self[HoldsInKey.self] = newValue } }
+}
+
+extension View {
+    /// A long press lifts it over the darkened page, with the reactions over it and what can be done with it under it.
+    func holds() -> some View { Holds(content: self) }
+}
+
+struct Holds<Content: View>: View {
+    let content: Content
+    @Environment(\.heldMessage) private var message
+    @Environment(\.heldPiece) private var piece
+    @Environment(\.holdsIn) private var model
+    @Environment(\.self) private var values
+    @State private var place = ViewPlace()
+    @State private var held: CGRect?
+    @State private var selecting = false
+
+    var body: some View {
+        if let piece, let model, !piece.words.isEmpty {
+            let reaction = model.reactions[piece.key], threads = model.keepsReplies
+            content
+                // Lifted, it is drawn over the page; its place stays.
+                .opacity(held == nil ? 1 : 0)
+                // The finger that held it presses nothing in it as it lets go.
+                .disabled(held != nil)
+                .alignmentGuide(.bubbleMiddle) { $0[VerticalAlignment.center] }
+                .background { PlaceReader(place: place) }
+                .gesture(HoldPress { press() })
+                .overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) {
+                    HStack(spacing: -4) {
+                        if let theirs = piece.theirs { ReactionMark(emoji: theirs, yours: false) }
+                        if let reaction { ReactionMark(emoji: reaction).onTapGesture { react(nil, piece, model) }.transition(.scale(scale: 0.4).combined(with: .opacity)) }
+                    }
+                    .offset(x: piece.outgoing ? -8 : 8, y: 14)
+                }
+                .padding(.bottom, reaction == nil && piece.theirs == nil ? 0 : 16)
+                .accessibilityAction(named: "Copy") { copy(piece) }
+                .sheet(isPresented: $selecting) { SelectText(words: piece.words) }
+                .background {
+                    AboveKeyboard(isPresented: held != nil) {
+                        if let held {
+                            HeldMessage(frame: held, outgoing: piece.outgoing, threads: threads, chosen: reaction,
+                                        react: { react(reaction == $0 ? nil : $0, piece, model) },
+                                        reply: { if threads { model.open(threadOf: message, answer: true, lifted: $0) } else { model.reply = MessageQuote(piece.words) } },
+                                        copy: { copy(piece) }, select: { selecting = true }, gone: { self.held = nil }) {
+                                content.environment(\.self, values).environment(\.holdsIn, nil)
+                            }
+                        }
+                    }
+                }
+        } else { content }
+    }
+
+    private func press() {
+        guard held == nil, let frame = place.frame else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        held = frame
+    }
+    private func react(_ emoji: String?, _ piece: HeldPiece, _ model: ConversationModel) {
+        withAnimation(values.accessibilityReduceMotion ? nil : .snappy(duration: 0.3, extraBounce: 0.2)) { model.reactions[piece.key] = emoji }
+    }
+    private func copy(_ piece: HeldPiece) { UIPasteboard.general.setItems([piece.outgoing ? [UTType.utf8PlainText.identifier: piece.words] : Markdown.copied(piece.words)]) }
+}
+
+/// Where a view stands in the window, asked for only when it is needed.
+@MainActor final class ViewPlace {
+    weak var view: UIView?
+    var frame: CGRect? { view.flatMap { $0.window == nil ? nil : $0.convert($0.bounds, to: nil) } }
+}
+struct PlaceReader: UIViewRepresentable {
+    let place: ViewPlace
+    func makeUIView(context: Context) -> UIView { let v = UIView(); v.isUserInteractionEnabled = false; place.view = v; return v }
+    func updateUIView(_ view: UIView, context: Context) { place.view = view }
+}
+
+/// A hold; a finger that scrolls or pulls is none.
+private struct HoldPress: UIGestureRecognizerRepresentable {
+    let began: () -> Void
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { !(other is UIPanGestureRecognizer) }
+    }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let r = UILongPressGestureRecognizer()
+        r.minimumPressDuration = 0.35; r.allowableMovement = 8; r.delegate = context.coordinator
+        return r
+    }
+    func handleUIGestureRecognizerAction(_ r: UILongPressGestureRecognizer, context: Context) { if r.state == .began { began() } }
+}
+
+/// The reaction a message has, on its lower outer corner.
+private struct ReactionMark: View {
+    let emoji: String
+    var yours = true
+    var body: some View {
+        Text(emoji).font(.system(size: 15)).frame(width: 30, height: 26)
+            .background(Theme.cardGround, in: Capsule()).overlay { Capsule().strokeBorder(BubbleRim.colour, lineWidth: 1) }
+            .overlay { Capsule().stroke(Color(uiColor: .systemBackground), lineWidth: 2).padding(-1) }
+            .accessibilityLabel((yours ? "Your reaction: " : "Its reaction: ") + emoji).accessibilityAddTraits(yours ? .isButton : [])
+    }
+}
+
+/// The page darkened, the message over it where it stood (moved only as far as the rest needs room), the reactions over it and its menu under it.
+private struct HeldMessage<Bubble: View>: View {
+    let frame: CGRect
+    let outgoing: Bool
+    /// Threads and reactions are kept; without them there are no reactions over it.
+    let threads: Bool
+    let chosen: String?
+    let react: (String) -> Void
+    /// How far down it was moved: the thread takes it from there.
+    let reply: (CGFloat) -> Void
+    let copy: () -> Void
+    let select: () -> Void
+    let gone: () -> Void
+    @ViewBuilder let bubble: () -> Bubble
+    @State private var up = false
+    @State private var picking = false
+    /// The thread has it now.
+    @State private var over = false
+    /// How high the emoji keys stand.
+    @State private var keys: CGFloat = 0
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    static var emojis: [String] { ["❤️", "👍", "👎", "😂", "‼️", "✅"] }
+    private let bar = CGSize(width: 308, height: 50), menu = CGSize(width: 230, height: 148), gap: CGFloat = 10
+
+    var body: some View {
+        GeometryReader { g in
+            let safe = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first?.safeAreaInsets }.first ?? .zero
+            let top = max(safe.top, 12) + 8, foot = g.size.height - max(safe.bottom, 12) - 8
+            let room = foot - top - bar.height - menu.height - 2 * gap
+            let scale = min(1, max(0.2, room / frame.height)), size = CGSize(width: frame.width * scale, height: frame.height * scale)
+            let rest = min(max(frame.minY, top + bar.height + gap), foot - menu.height - gap - size.height)
+            // While an emoji is chosen the message stands alone, over the keys.
+            let y = picking && keys > 0 ? min(rest, g.size.height - keys - 16 - size.height) : rest
+            let x = outgoing ? frame.maxX - size.width : frame.minX
+            let side = { (w: CGFloat) in min(max(outgoing ? frame.maxX - w : frame.minX, 8), g.size.width - w - 8) }
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(up ? (scheme == .dark ? 0.48 : 0.28) : 0).contentShape(.rect).onTapGesture { close() }
+                    .accessibilityLabel("Close").accessibilityAddTraits(.isButton)
+                bubble().frame(width: frame.width, height: frame.height).allowsHitTesting(false).opacity(over ? 0 : 1)
+                    .scaleEffect(up ? scale : 1, anchor: .topLeading)
+                    .offset(x: up ? x : frame.minX, y: up ? y : frame.minY)
+                if threads {
+                    reactions.frame(width: bar.width, height: bar.height)
+                        .scaleEffect(up ? 1 : 0.5, anchor: outgoing ? .bottomTrailing : .bottomLeading).opacity(up && !picking ? 1 : 0)
+                        .offset(x: side(bar.width), y: y - gap - bar.height)
+                }
+                actions(moved: y - frame.minY).frame(width: menu.width, height: menu.height)
+                    .scaleEffect(up ? 1 : 0.5, anchor: outgoing ? .topTrailing : .topLeading).opacity(up && !picking ? 1 : 0)
+                    .offset(x: side(menu.width), y: y + size.height + gap)
+                if picking { EmojiKeys { e in react(e); close() }.frame(width: 1, height: 1).opacity(0.02) }
+            }
+        }
+        .onAppear { withAnimation(still ? nil : .spring(duration: 0.36, bounce: 0.22)) { up = true } }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard picking, let to = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            withAnimation(still ? nil : .smooth(duration: 0.25)) { keys = max(0, UIScreen.main.bounds.height - to.minY) }
+        }
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { close() }
+    }
+
+    private var reactions: some View {
+        HStack(spacing: 0) {
+            ForEach(Self.emojis, id: \.self) { e in
+                Button { react(e); close() } label: {
+                    Text(e).font(.system(size: 27)).frame(width: 42, height: 42)
+                        .background { if chosen == e { Circle().fill(Color.primary.opacity(0.14)) } }.contentShape(.circle)
+                }
+                .buttonStyle(.plain).hoverEffect(.lift)
+                .accessibilityAddTraits(chosen == e ? .isSelected : [])
+            }
+            Button { withAnimation(.smooth(duration: 0.25)) { picking = true } } label: { MossGlyph(.smile, size: 24).foregroundStyle(Theme.subtle).frame(width: 42, height: 42).contentShape(.circle) }
+                .buttonStyle(.plain).hoverEffect(.lift).accessibilityLabel("Another reaction")
+        }
+        .padding(.horizontal, 7).frame(height: bar.height)
+        .glassEffect(.regular.interactive(), in: .capsule)
+    }
+
+    private func actions(moved: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            action("Reply", .reply) { reply(moved); if threads { Task { await ThreadFlight.ready(); over = true; close() } } else { close() } }
+            action("Copy", .copy) { copy(); close() }
+            action("Select Text", .textCursor) { close(); select() }
+        }
+        .padding(.vertical, 8)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26, style: .continuous))
+    }
+    private func action(_ title: String, _ icon: MossIcon, _ act: @escaping () -> Void) -> some View {
+        Button { act() } label: {
+            HStack(spacing: 14) { MossGlyph(icon, size: 21).frame(width: 24); Text(title).font(.body); Spacer(minLength: 0) }
+                .foregroundStyle(Color.primary).padding(.horizontal, 22).frame(height: 44).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func close() {
+        picking = false
+        guard !still else { gone(); return }
+        withAnimation(.smooth(duration: 0.2), completionCriteria: .logicallyComplete) { up = false } completion: { gone() }
+    }
+}
+
+/// A message's words on a page of their own, where any part of them can be selected.
+private struct SelectText: View {
+    let words: String
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(verbatim: words).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding()
+            }
+            .navigationTitle("Select Text")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .tint(Theme.accent)
+    }
+}
+
+/// The system's emoji keys, for a reaction of the person's own choice.
+private struct EmojiKeys: UIViewRepresentable {
+    let chosen: (String) -> Void
+    final class Field: UITextField {
+        override var textInputMode: UITextInputMode? { UITextInputMode.activeInputModes.first { $0.primaryLanguage == "emoji" } ?? super.textInputMode }
+        override var textInputContextIdentifier: String? { "" }
+    }
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var chosen: (String) -> Void = { _ in }
+        func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString s: String) -> Bool {
+            if let c = s.first, c.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation || $0.value == 0xFE0F }) { chosen(String(c)) }
+            return false
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> Field {
+        let f = Field(); f.delegate = context.coordinator; f.tintColor = .clear
+        DispatchQueue.main.async { f.window?.makeKey(); f.becomeFirstResponder() }
+        return f
+    }
+    func updateUIView(_ f: Field, context: Context) { context.coordinator.chosen = chosen }
+}

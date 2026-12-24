@@ -66,8 +66,8 @@ final class BasicReplyTests: XCTestCase {
         }
     }
 
-    /// The options stand one under the other, all as wide as the widest; where there is no room a long one keeps the height its lines need.
-    @MainActor func testTheOptionsAreOneColumnOfOneWidth() {
+    /// A choice has a set width: a short option is a finger high, a long one takes the lines it needs.
+    @MainActor func testALongOptionTakesMoreLines() {
         func size<V: View>(_ view: V, _ width: CGFloat) -> CGSize {
             UIHostingController(rootView: view.environment(\.dynamicTypeSize, .large)).sizeThatFits(in: CGSize(width: width, height: 2000))
         }
@@ -76,17 +76,12 @@ final class BasicReplyTests: XCTestCase {
         }
         let short = "Before lunch", long = "Vegetable curry with rice, and enough left for lunch"
         XCTAssertGreaterThanOrEqual(size(option(short), 260).height, 44)
-        let both = size(OneWidth { option("Soup"); option(short) }, 1000)
-        XCTAssertEqual(both.width, size(OneWidth { option(short) }, 1000).width, accuracy: 0.5)
-        XCTAssertEqual(both.height, 2 * size(OneWidth { option(short) }, 1000).height + 6, accuracy: 0.5)
-        let narrow = size(OneWidth { option(long) }, 260)
-        XCTAssertLessThanOrEqual(narrow.width, 260)
+        let narrow = size(option(long), ChoiceStyle.width - 2 * ChoiceStyle.inset)
+        XCTAssertLessThanOrEqual(narrow.width, ChoiceStyle.width - 2 * ChoiceStyle.inset)
         XCTAssertGreaterThan(narrow.height, 60)
-        XCTAssertEqual(size(OneWidth { option(short); option(long) }, 260).height, narrow.height + size(option(short), 260).height + 6, accuracy: 1)
     }
 
-    /// The words hold 4.5 to 1 on every ground they stand on: an option that waits, one under the finger, the one that was taken and
-    /// one that can't be pressed now. An option is told from the bubble's ground, and a taken one from the others.
+    /// The words hold 4.5 to 1 on every ground they stand on: an option that waits, one under the finger and the one that was taken. An option is told from the bubble's ground, and a taken one from the others.
     @MainActor func testAnOptionsWordsAreReadOnItsGround() {
         for dark in [false, true] {
             let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
@@ -98,7 +93,6 @@ final class BasicReplyTests: XCTestCase {
             let option = over(bubble, ChoiceStyle.fill), taken = over(bubble, ChoiceStyle.taken)
             XCTAssertGreaterThanOrEqual(ratio(ink, taken), 4.5, "dark \(dark)")
             XCTAssertGreaterThanOrEqual(ratio(ink, option), 4.5, "dark \(dark)")
-            XCTAssertGreaterThanOrEqual(ratio(over(option, ChoiceStyle.waits), option), 4.5, "dark \(dark)")
             XCTAssertGreaterThan(abs(option - bubble), 0.05, "dark \(dark)")
             XCTAssertGreaterThan(abs(taken - option), 0.05, "dark \(dark)")
         }

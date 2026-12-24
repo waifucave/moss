@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct MessageQuote: Equatable {
     let excerpt: String
@@ -46,25 +45,31 @@ struct QuoteStrip: View {
     }
 }
 
+/// The middle of a message's own bubbles: without the line over them, the word or a reaction under them.
+extension VerticalAlignment {
+    private enum BubbleMiddle: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d[VerticalAlignment.center] } }
+    static let bubbleMiddle = VerticalAlignment(BubbleMiddle.self)
+}
+
 struct MessageActions: ViewModifier {
     let message: ChatMessage
     let model: ConversationModel
     @State private var offset: CGFloat = 0
     @State private var crossed = false
-    @State private var selecting = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var words: String {
         if message.text.isEmpty { return message.file?.name ?? message.files.first?.name ?? "" }
         return message.role == .user ? MessageQuote.split(message.text).body : message.text
     }
-    private func reply() { model.reply = MessageQuote(words) }
+    /// In its thread, where the environment keeps threads; else with its words over the answer.
+    private func reply() { if model.keepsReplies { model.open(threadOf: message.id, answer: true) } else { model.reply = MessageQuote(words) } }
 
     func body(content: Content) -> some View {
         if model.kind == .bot, [.user, .bot, .agent].contains(message.role), !words.isEmpty {
             content
                 .offset(x: reduceMotion ? 0 : offset)
-                .background(alignment: .trailing) {
+                .background(alignment: .init(horizontal: .trailing, vertical: .bubbleMiddle)) {
                     MossGlyph(.reply, size: 20)
                         .foregroundStyle(crossed ? Color.primary : Theme.subtle)
                         .opacity(min(1, -offset / 48)).accessibilityHidden(true)
@@ -81,24 +86,8 @@ struct MessageActions: ViewModifier {
                     crossed = false
                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { offset = 0 }
                 }))
-                .contextMenu {
-                    Button("Reply", moss: .reply, action: reply)
-                    Button("Copy", moss: .copy) { UIPasteboard.general.setItems([message.role == .user ? [UTType.utf8PlainText.identifier: words] : Markdown.copied(words)]) }
-                    Button("Select Text", moss: .textCursor) { selecting = true }
-                }
+                .environment(\.holdsIn, model).environment(\.heldMessage, message.id)
                 .accessibilityAction(named: "Reply") { reply() }
-                .sheet(isPresented: $selecting) {
-                    NavigationStack {
-                        ScrollView {
-                            Text(verbatim: words).textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading).padding()
-                        }
-                        .navigationTitle("Select Text")
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { selecting = false } } }
-                    }
-                    .tint(Theme.accent)
-                }
         } else if model.isChat, message.role == .user, !words.isEmpty {
             content
                 .contentShape(Rectangle())

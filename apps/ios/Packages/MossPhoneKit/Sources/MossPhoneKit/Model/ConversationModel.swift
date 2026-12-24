@@ -72,6 +72,49 @@ public final class ConversationModel {
     public private(set) var question: AskQuestion?
     public private(set) var staged: [StagedImage] = []
     public private(set) var stagedFiles: [StagedFile] = []
+    /// The environment keeps reactions and what answers what. Without it neither is offered: a reply is a message with the words it answers.
+    var keepsReplies: Bool { client.keepsReplies }
+    /// The person's reactions, by bubble. The design only: no engine keeps them yet.
+    var reactions: [String: String] = [:]
+    /// The replies sent from here: which message each answers. The thread that is open, by its first message, and the message that is
+    /// being answered (none: the thread's last). The design only.
+    private(set) var replies: [String: String] = [:]
+    private(set) var openThread: String?
+    private(set) var answering: String?
+    /// Opens the thread a message is in; `answer`: to write a reply to that message.
+    func open(threadOf id: String, answer: Bool = false, lifted: CGFloat = 0) {
+        threadCloses = false
+        flight.lifted = (id, lifted)
+        openThread = RowBlocks.root(of: id, in: RowBlocks.read(messages, replies: replies).links)
+        answering = answer ? id : nil
+    }
+    /// Asks it to close: its messages go back to their places first (`ThreadOver`), then it is gone.
+    func closeThread() { if openThread != nil { threadCloses = true }; answering = nil }
+    func threadGone() { openThread = nil; threadCloses = false; answering = nil; flight.inThread = []; flight.linesAway = [] }
+    private(set) var threadCloses = false
+    /// Where the chat's messages stand, and which of them are in the thread now.
+    let flight = ThreadFlight()
+    /// Whether the newest message is the bot's and stands beside the open thread: the chat goes on.
+    var saidBeside: Bool {
+        guard let openThread, let last = messages.last, last.role != .user else { return false }
+        return RowBlocks.root(of: last.id, in: RowBlocks.read(messages, replies: replies).links) != openThread
+    }
+    /// The open thread's messages, in order, and what was picked in its questions.
+    var thread: (messages: [ChatMessage], given: [String: [QuestionAnswer]]) {
+        guard let openThread else { return ([], [:]) }
+        let read = RowBlocks.read(messages, replies: replies)
+        return (read.messages.filter { RowBlocks.root(of: $0.id, in: read.links) == openThread }, read.given)
+    }
+    /// What is attached, as it was picked here, by its staged path: a press on it shows it. Gone once it is sent or taken out.
+    @ObservationIgnored private var copies: [String: URL] = [:]
+    public func copy(of staged: String) -> URL? { copies[staged] }
+    private func keepCopy(_ data: Data, named name: String, of staged: String) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "attached-\(UUID().uuidString)")
+        let url = folder.appending(path: (name as NSString).lastPathComponent)
+        guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil, (try? data.write(to: url)) != nil else { return }
+        copies[staged] = url
+    }
+    private func dropCopy(_ staged: String) { if let url = copies.removeValue(forKey: staged) { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) } }
     public private(set) var isInterrupting = false
     /// The tab this conversation's bot or session has open on the computer, when there is one to watch: the Browser button.
     public private(set) var browserTab: ViewableTab?
@@ -155,7 +198,7 @@ public final class ConversationModel {
             case .session(let s): page = try await client.history(session: s.id, before: nil, limit: 60)
             }
             sessionID = page.session
-            held = AgentReport.named(withHeard(page.messages))
+            held = shown(withHeard(page.messages))
             hasEarlier = page.hasMore
             errorText = nil
         } catch {
@@ -171,13 +214,16 @@ public final class ConversationModel {
     /// Fetches a file of a message, to open it: one a reply listed (by the message's own `seq` and the entry's `n`), or one the person attached
     /// (by its id in the library); the computer checks it again. One the library keeps is got once.
     public func fetchReplyFile(_ file: ChatReplyFile, in message: ChatMessage) async -> URL? {
+        await Self.fetch(file, in: message, session: sessionID, kept: keptFiles)
+    }
+    static func fetch(_ file: ChatReplyFile, in message: ChatMessage, session: String, kept: KeptFiles) async -> URL? {
         guard let seq = message.id.split(separator: "#").last.flatMap(String.init).flatMap(Int64.init) else { return nil }
         let at: FileAt
         if file.state == "attached" {
             guard let id = file.file else { return nil }
-            at = .attached(session: sessionID, seq: seq, file: id)
-        } else { at = .reply(session: sessionID, seq: seq, n: file.n) }
-        return await keptFiles.fetch(KeptFiles.key(file, message), kept: file.file != nil, name: file.name, at: at)
+            at = .attached(session: session, seq: seq, file: id)
+        } else { at = .reply(session: session, seq: seq, n: file.n) }
+        return await kept.fetch(KeptFiles.key(file, message), kept: file.file != nil, name: file.name, at: at)
     }
 
     /// `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are.
@@ -190,7 +236,7 @@ public final class ConversationModel {
             case .session(let s): page = try await client.history(session: s.id, before: first.at, limit: 60)
             }
             arriving()
-            held = AgentReport.named(page.messages + held)
+            held = shown(page.messages + held)
             hasEarlier = page.hasMore
         } catch { errorText = Self.unreachable }
     }
@@ -384,6 +430,9 @@ public final class ConversationModel {
     @ObservationIgnored private var comingEnded = false
     private static func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
 
+    /// What the conversation shows. A bot's chat leaves out what only the bot is told; a started agent is there as its session's card.
+    private func shown(_ all: [ChatMessage]) -> [ChatMessage] { kind == .bot ? all.filter { !$0.forBot } : AgentReport.named(all) }
+
     /// A message that comes while the person is here: where its first bubbles stand already, it takes their place.
     private func hear(_ message: ChatMessage) {
         var m = message
@@ -393,7 +442,7 @@ public final class ConversationModel {
             if m.role == .bot { came(&m, after: i.map { held[$0] }) } else { m.cameAt = Self.uptime(); movedAt = Self.uptime() }
         }
         if let i { m.row = held[i].rowID; held[i] = m } else { held.append(m) }
-        held = AgentReport.named(held)
+        held = shown(held)
         // The answer never waits for the bubble's words.
         if m.role == .bot, isRunning { think { $0.step(nil, at: $1) } }
     }
@@ -477,7 +526,7 @@ public final class ConversationModel {
                 case .session(let s): page = try await client.history(session: s.id, before: nil, limit: 60)
                 }
                 sessionID = page.session
-                held = AgentReport.named(withComing(withHeard(page.messages)))
+                held = shown(withComing(withHeard(page.messages)))
                 hasEarlier = page.hasMore
             } catch {
                 // Kept as it is; the next sign reads it again.
@@ -511,19 +560,34 @@ public final class ConversationModel {
             }
         }
         showAll()
+        // What is written while a bot's question waits is its answer. Pictures, files and a quote can't go in one: they are a message.
+        if kind == .bot, let asked = question, staged.isEmpty, stagedFiles.isEmpty, reply == nil, openThread == nil {
+            let taken = draft
+            guard await answerQuestion(QuestionRun.answers(to: asked, words: body), to: asked) else { return false }
+            if draft == taken { draft = "" } else if draft.hasPrefix(taken) { draft.removeFirst(taken.count) }
+            return true
+        }
         let sent = draft
         let quoted = reply
         let text = quoted?.attaching(to: body) ?? body
         let id = failedSend?.text == text ? failedSend!.id : makeID()
+        let inThread = openThread != nil
+        if inThread, let to = answering ?? thread.messages.last?.id { replies[id] = to }
         sending += 1
         do {
             let images = staged.map(\.path), files = stagedFiles.map(\.path)
             if waits { try await client.sendWaiting(session: sessionID, text: text, clientMessageId: id, images: images, files: files) }
             else { try await client.send(session: sessionID, text: text, clientMessageId: id, images: images, files: files) }
             if reply == quoted { reply = nil }
+            answering = nil
+            #if DEBUG
+            // The sample's bots answer in a thread.
+            if inThread, let sample = client as? FakeEngineClient { Task { [sessionID] in await sample.answerInThread(session: sessionID, to: id) } }
+            #endif
             if draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { draft = "" }
             // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.
             else if draft.hasPrefix(sent) { draft.removeFirst(sent.count) }
+            (staged.map(\.path) + stagedFiles.map(\.path)).forEach(dropCopy)
             staged = []; stagedFiles = []
             errorText = nil
             failedSend = nil
@@ -847,7 +911,11 @@ public final class ConversationModel {
         }
     }
     public func stage(_ data: Data, thumbnail: Data) async {
-        do { staged.append(StagedImage(path: try await client.stageImage(session: sessionID, data: data), thumbnail: thumbnail)) }
+        do {
+            let image = StagedImage(path: try await client.stageImage(session: sessionID, data: data), thumbnail: thumbnail)
+            keepCopy(data, named: "Picture.jpg", of: image.path)
+            staged.append(image)
+        }
         catch { errorText = "That picture couldn't be added." }
     }
     /// A picked file: refused with a plain line when it is over the limit, before any of it is read or sent.
@@ -863,13 +931,17 @@ public final class ConversationModel {
             errorText = "That file is too big. The limit is \(ByteCountFormatter.string(fromByteCount: limit, countStyle: .file))."
             return
         }
-        do { stagedFiles.append(try await client.stageFile(session: sessionID, name: name, data: d)); errorText = nil }
+        do {
+            let file = try await client.stageFile(session: sessionID, name: name, data: d)
+            keepCopy(d, named: name, of: file.path)
+            stagedFiles.append(file); errorText = nil
+        }
         catch let e as FileTooLarge { errorText = "That file is too big. The limit is \(ByteCountFormatter.string(fromByteCount: e.limit, countStyle: .file))." }
         catch let e as TooManyFiles { errorText = "A message can carry \(e.limit) files." }
         catch { errorText = "That file couldn't be added." }
     }
-    public func unstageFile(_ file: StagedFile) { stagedFiles.removeAll { $0 == file } }
-    public func unstage(_ image: StagedImage) { staged.removeAll { $0 == image } }
+    public func unstageFile(_ file: StagedFile) { dropCopy(file.path); stagedFiles.removeAll { $0 == file } }
+    public func unstage(_ image: StagedImage) { dropCopy(image.path); staged.removeAll { $0 == image } }
     /// Answers `asked`, the question the person saw. Refused when another question has taken its place (a press during the
     /// switch answers nothing): an answer only ever goes to the question it was chosen for.
     public func answerQuestion(_ answers: [String: String], to asked: AskQuestion) async -> Bool {
