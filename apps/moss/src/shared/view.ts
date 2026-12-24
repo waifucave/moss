@@ -544,9 +544,10 @@ export interface MossBridge {
   closePicture(id: string): void;
   onPictureFrame(fn: (frame: PictureFrameView) => void): () => void;
   /** A card's sealed frame for this window: its single-use `moss-sealed://` URL, or undefined. */
-  cardFrame(cardId: string): Promise<string | undefined>;
+  /** `place`: a card can stand in the message box and behind the bell at once, each a page of its own. */
+  cardFrame(cardId: string, place?: "box"): Promise<string | undefined>;
   onCardPaint?(fn: (cardId: string) => void): () => void;
-  onCardHeight(fn: (cardId: string, height: number) => void): () => void;
+  onCardHeight(fn: (cardId: string, height: number, place?: "box") => void): () => void;
   /** Why a press on a card's button was refused, in plain words, to show beside the card. */
   onCardSaid(fn: (cardId: string, words: string) => void): () => void;
   /** The microphone button in `bot`'s conversation: held down and let go (main runs the voice plugin's talk command, for that bot alone). */

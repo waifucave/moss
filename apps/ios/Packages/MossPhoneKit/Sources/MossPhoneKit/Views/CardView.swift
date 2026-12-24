@@ -38,6 +38,8 @@ public struct CardView: View {
     func inTheBox() -> Self { var copy = self; copy.boxed = true; return copy }
     /// "Show everything": the fields the sentence already says, and a title it stands for.
     @State private var everything = false
+    /// Details opened or closed by a press.
+    @State private var pressedDetails: Bool?
     /// The buttons still wait after the moment every new card has: then it says why (`AccessCard` does the same).
     @State private var sayWhy = false
     @Environment(\.nowMs) private var nowOverride
@@ -101,16 +103,12 @@ public struct CardView: View {
                     if case .text(let t)? = card.fields[name] { cutText(t, name: name, limit: Card.Cut.text).font(.body).foregroundStyle(Color.primary) }
                 }
             }
-            ForEach(card.bodyFields, id: \.self) { name in
-                if let value = card.shown(name) { field(name, value, open: opened.contains(name)) }
+            // What it is done to stands on the card, everything else behind Details.
+            ForEach(actedOn, id: \.self) { name in
+                if let value = card.shown(name) { field(name, value, open: opened.contains(name), labelled: false) }
             }
+            if hasDetails { details }
             if let kids = card.children, !kids.isEmpty { checkboxes(kids) }
-            if everything {
-                ForEach(behind, id: \.self) { name in
-                    if let value = card.shown(name) { field(name, value, open: true) }
-                }
-            }
-            footer
             if let note {
                 VStack(alignment: .leading, spacing: 8) {
                     Label(note.text, moss: note == .failed ? .alert : .timeout)
@@ -128,6 +126,50 @@ public struct CardView: View {
                     Label(why, moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
                 answers
+            }
+        }
+    }
+
+    private var rest: [String] { card.bodyFields.filter { !actedOn.contains($0) && card.shown($0) != nil } }
+    /// The command to run, or the one file or folder to change: without it the sentence says too little to answer. Only on a card for a tool:
+    /// elsewhere a field of that name is something longer (a bot's instructions).
+    private var actedOn: [String] {
+        guard card.kind == "tool" || card.kind == "agent-permission" else { return [] }
+        return card.bodyFields.filter { name in
+            if name == "command" { return true }
+            guard name == "paths" else { return false }
+            if case .list(let all)? = card.shown(name) { return all.count == 1 }
+            return true
+        }
+    }
+    private var hasDetails: Bool { !rest.isEmpty || !behind.isEmpty || card.footerComputer != nil || expiryLine != nil }
+    /// Something is cut short and has to be opened before the card can be allowed: then the details stand open from the start.
+    private var detailsShown: Bool { pressedDetails ?? !card.cutFields.subtracting([Card.childrenField] + actedOn).isEmpty }
+    /// A pill that opens what the card knows beside its question: its fields, where it runs, how long it stands.
+    @ViewBuilder private var details: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { let open = !detailsShown; withAnimation(.smooth(duration: 0.3)) { pressedDetails = open } } label: {
+                HStack(spacing: 4) { Text("Details").font(.subheadline); MossGlyph(detailsShown ? .chevronUp : .chevronDown, size: 14) }
+                    .foregroundStyle(Theme.subtle)
+                    .padding(.leading, 12).padding(.trailing, 9).frame(minHeight: 30)
+                    .background(Theme.softButton, in: Capsule())
+                    .contentShape(Rectangle().inset(by: -7))
+            }
+            .buttonStyle(.plain).hoverEffect(.highlight)
+            .accessibilityValue(detailsShown ? "Open" : "Closed").accessibilityIdentifier("details")
+            if detailsShown {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(rest, id: \.self) { name in
+                        if let value = card.shown(name) { field(name, value, open: opened.contains(name), labelled: name != "detail") }
+                    }
+                    if everything {
+                        ForEach(behind, id: \.self) { name in
+                            if let value = card.shown(name) { field(name, value, open: true) }
+                        }
+                    }
+                    footer
+                }
+                .transition(.opacity)
             }
         }
     }
@@ -174,8 +216,8 @@ public struct CardView: View {
         }
     }
 
-    @ViewBuilder private func field(_ name: String, _ value: SealedValue, open: Bool) -> some View {
-        labelled(name) {
+    @ViewBuilder private func field(_ name: String, _ value: SealedValue, open: Bool, labelled heading: Bool = true) -> some View {
+        labelled(heading ? name : nil) {
             switch value {
             case .text(let t): cutText(t, name: name, limit: Card.Cut.text, open: open).font(.callout)
             // Words that came as code (a task, instructions) read as words.
@@ -300,9 +342,9 @@ public struct CardView: View {
         }
     }
 
-    private func labelled<C: View>(_ name: String, @ViewBuilder _ content: () -> C) -> some View {
+    private func labelled<C: View>(_ name: String?, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(Sealed.visible(card.label(name))).font(.caption).foregroundStyle(Theme.subtle)
+            if let name { Text(Sealed.visible(card.label(name))).font(.caption).foregroundStyle(Theme.subtle) }
             content()
         }
     }

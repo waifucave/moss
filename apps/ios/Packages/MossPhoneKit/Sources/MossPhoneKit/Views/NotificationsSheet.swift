@@ -49,7 +49,7 @@ struct NotificationsSheet: View {
             }
             .navigationTitle("Notifications")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(action: onDone) { MossGlyph(.close, size: 22) }.accessibilityLabel("Close") } }
         }
         .task { cards.start(); await notices.openedList() }
         .onChange(of: notices.unseen) { _, now in if now > 0 { Task { await notices.openedList() } } }

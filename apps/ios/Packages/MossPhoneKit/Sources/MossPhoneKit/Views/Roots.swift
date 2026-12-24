@@ -60,6 +60,7 @@ public struct AppLaunch {
             case "botLimit": l.scenario = .botLimit
             case "questionSwitch": l.scenario = .questionSwitch
             case "pluginOK": l.scenario = .pluginOK
+            case "cardKinds": l.scenario = .cardKinds
             case "browserTab": l.scenario = .browserTab
             case "visualReply": l.scenario = .visualReply
             case "cardColours": l.scenario = .cardColours

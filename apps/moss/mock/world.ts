@@ -223,7 +223,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     return { ...m, ...said, ...(id !== undefined ? { replyTo: id } : {}) };
   };
   // What waits behind the bell: answered on its page, it is gone from the list.
-  const waiting = [...SAMPLE_CARDS], views = new Set<(v: MossView) => void>(), heights = new Set<(id: string, height: number) => void>();
+  const waiting = [...SAMPLE_CARDS], views = new Set<(v: MossView) => void>(), heights = new Set<(id: string, height: number, place?: "box") => void>();
   const withCards = (v: MossView): MossView => ({ ...v, cards: waiting.map((c) => ({ id: c.id, bot: c.bot, kind: "permission", place: "conversation", title: c.title })) });
   engine.onView((v) => { for (const fn of views) fn(withCards(v)); });
   return {
@@ -264,9 +264,9 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
       return path === "" && "entries" in home ? { entries: [...home.entries, { name: "Packing list.md", folder: false }, { name: LONG, folder: false }] } : home;
     }, memory: (bot) => engine.memory(bot), memoryFile: (bot, path) => engine.memoryFile(bot, path),
     pictures: (bot) => engine.pictures(bot), openPicture: (id) => engine.openPicture(id), closePicture: (id) => engine.closePicture(id), onPictureFrame: none,
-    cardFrame: async (id) => `/card/${id}`, onCardHeight: (fn) => { heights.add(fn); return () => heights.delete(fn); },
+    cardFrame: async (id, place) => `/card/${id}${place === undefined ? "" : `?${place}`}`, onCardHeight: (fn) => { heights.add(fn); return () => heights.delete(fn); },
     cardSaid: (id: string, what: string, words: string) => {
-      if (what === "height") for (const fn of heights) fn(id, Number(words));
+      if (what === "height") { const [height, place] = words.split(" "); for (const fn of heights) fn(id, Number(height), place === "box" ? "box" : undefined); }
       else { const i = waiting.findIndex((c) => c.id === id); if (i >= 0) waiting.splice(i, 1); for (const fn of views) fn(withCards(engine.view())); }
     }, onCardSaid: none, talk: () => {}, pictureInput: () => {},
     plugins: () => engine.plugins(), setAvailability: (server, tool, to) => engine.setAvailability(server, tool, to), setPermission: (server, tool, to) => engine.setPermission(server, tool, to), addPlugin: async () => ({ ok: false, why: "The mockup adds no plugins." }),

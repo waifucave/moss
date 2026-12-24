@@ -20,12 +20,13 @@ export function CardFrame(props: { card: CardRow; bare?: boolean; /** It stands 
   const [measured, setMeasured] = useState(false);
   const [height, setHeight] = useState(props.height ?? startHeight(props.card));
   const [said, setSaid] = useState<string | undefined>(undefined);
+  const place = props.boxed === true ? "box" as const : undefined;
   useEffect(() => {
     let live = true;
-    void bridge().cardFrame(props.card.id).then((url) => { if (live) setSrc(url); });
+    void bridge().cardFrame(props.card.id, place).then((url) => { if (live) setSrc(url); });
     const offPaint = bridge().onCardPaint?.(id => { if (id === props.card.id) setPainted(true); });
-    const off = bridge().onCardHeight((id, h) => {
-      if (id === props.card.id) { setHeight(h); setMeasured(true); }
+    const off = bridge().onCardHeight((id, h, at) => {
+      if (id === props.card.id && at === place) { setHeight(h); setMeasured(true); }
     });
     // Why a press on it was refused (MOSS's main process says; the words are MOSS's or the engine's, shown as text).
     const offSaid = bridge().onCardSaid((id, words) => { if (id === props.card.id) setSaid(words.slice(0, 300)); });

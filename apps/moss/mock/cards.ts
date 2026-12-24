@@ -16,14 +16,19 @@ p { margin: 0; } h1 { margin: 0 0 -8px; font-size: 15px; font-weight: 600; }
 pre { margin: 0; padding: 9px 12px; border-radius: 15px; corner-shape: superellipse(1.65); background: color-mix(in srgb, var(--text) 6%, transparent); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; } dt { color: var(--muted); } dd { margin: 0; text-align: end; }
 div { display: grid; gap: 6px; } div[data-two] { grid-template-columns: 1fr 1fr; }
+section { display: grid; gap: 12px; } dl[hidden] { display: none; }
+button.more, button.more:hover { justify-self: start; display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 9px 0 12px; border-radius: 14px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--muted); font-size: 13px; } button.more:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.more svg { transition: rotate 0.2s; } .more[aria-expanded="true"] svg { rotate: 180deg; }
 button { height: 36px; border: 0; border-radius: 18px; background: color-mix(in srgb, ${c.colour} 24%, transparent); color: var(--text); font: inherit; cursor: pointer; }
 button:hover { background: color-mix(in srgb, ${c.colour} 34%, transparent); }
-button:last-child { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--muted); } button:last-child:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
+div > button:last-child { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--muted); } div > button:last-child:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
 </style>
-<main><script>if (frameElement?.closest(".box-card")) document.write(${JSON.stringify(`<h1>${said(c.title)}</h1>`)})</script><p>${said(c.line)}</p>${c.code === undefined ? "" : `<pre>${said(c.code)}</pre>`}${c.rows === undefined ? "" : `<dl>${c.rows.map(([a, b]) => `<dt>${said(a)}</dt><dd>${said(b)}</dd>`).join("")}</dl>`}
+<main><script>if (frameElement?.closest(".box-card")) document.write(${JSON.stringify(`<h1>${said(c.title)}</h1>`)})</script><p>${said(c.line)}</p>${c.code === undefined ? "" : `<pre>${said(c.code)}</pre>`}${c.rows === undefined ? "" : `<section><button type="button" class="more" aria-expanded="false">Details<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg></button><dl hidden>${c.rows.map(([a, b]) => `<dt>${said(a)}</dt><dd>${said(b)}</dd>`).join("")}</dl></section>`}
 <div${c.answers.length === 2 ? " data-two" : ""}>${c.answers.map((a) => `<button type="button">${said(a)}</button>`).join("")}</div></main>
 <script>
 const main = document.querySelector("main"), tell = (what, body) => fetch(location.pathname + "/" + what, { method: "POST", body });
-new ResizeObserver(() => tell("height", String(Math.ceil(main.getBoundingClientRect().height)))).observe(main);
-for (const b of document.querySelectorAll("button")) b.onclick = () => tell("answer", b.textContent);
+new ResizeObserver(() => tell("height", Math.ceil(main.getBoundingClientRect().height) + " " + location.search.slice(1))).observe(main);
+const more = document.querySelector(".more");
+if (more) more.onclick = () => { const open = more.getAttribute("aria-expanded") !== "true"; more.setAttribute("aria-expanded", String(open)); more.nextElementSibling.hidden = !open; };
+for (const b of document.querySelectorAll("button:not(.more)")) b.onclick = () => tell("answer", b.textContent);
 </script>`;

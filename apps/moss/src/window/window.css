@@ -772,6 +772,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .conversation:has(.card) > .soft-edge, .messages[data-at-start] ~ .soft-edge--top, .messages[data-at-end] ~ .soft-edge--foot { display: none; }
 .conversation[data-floating] > .cl-conversation-edge { visibility: hidden; }
 .conversation[data-floating] > .composer { z-index: 2; }
+/* A tall permission card reaches the open notifications: they lie over it. */
+.conversation[data-floating] > .conversation__head:has(.bell__list) { z-index: 3; }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) { .soft-edge > i:nth-child(n) { backdrop-filter: none; } .soft-edge::after { opacity: 1; background: var(--bg); } }
 .conversation__who { margin-top: 4px; }
 .conversation__capsule { margin-top: -10px; padding: 6px 16px; line-height: 22px; min-width: 0; }

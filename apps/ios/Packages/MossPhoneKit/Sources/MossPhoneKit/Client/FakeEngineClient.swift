@@ -60,6 +60,8 @@ public actor FakeEngineClient: EngineClient {
         case appAccessAll
         /// Paired; a card of a kind, fields, shapes and an answer this phone has never heard of, at the foot of Alpha's conversation.
         case inventedCard
+        /// Paired; one card of each kind a bot can bring up, one after the other (`-kind N`: that one alone).
+        case cardKinds
         /// Paired; a change another bot wanted, at the foot of Alpha's conversation, and a plugin's OK card it wanted (no bot's, MOSS Code's).
         case wantedBy
         /// Paired; a card with nine files and a long reason waits: both cut, its buttons wait until both are opened.
@@ -372,6 +374,10 @@ public actor FakeEngineClient: EngineClient {
         case .appAccess, .appAccessAll:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = scenario == .appAccess ? [SampleData.accessCards[0]] : SampleData.accessCards
+        case .cardKinds:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            let one = UserDefaults.standard.object(forKey: "kind") == nil ? nil : UserDefaults.standard.integer(forKey: "kind")
+            cardList = SampleData.cardKinds.enumerated().filter { one == nil || $0.offset == one }.map(\.element)
         case .inventedCard:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.inventedCard]

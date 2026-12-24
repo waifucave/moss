@@ -5,7 +5,7 @@ const over = process.argv.includes("--over");
 const box = () => document.querySelector(".composer__box");
 const bot = () => document.querySelector('[data-bot-row][aria-current], [data-bot-row][aria-pressed="true"], [data-bot-row][aria-selected="true"], [data-bot-row].is-on')?.getAttribute("data-bot-row");
 // A dialog, a menu or another page lies over the box: the page draws its own box again until it is free.
-const covered = (b, r) => { const on = r.width > 0 ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null; const away = on === null || !b.contains(on); document.documentElement.toggleAttribute("data-glass", !away); return away; };
+const covered = (b, r) => { const on = r.width > 0 ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null; const list = document.querySelector(".bell__list")?.getBoundingClientRect(), away = on === null || !b.contains(on) || (list !== undefined && list.left < r.right && list.bottom > r.top); document.documentElement.toggleAttribute("data-glass", !away); return away; };
 let last = "", smallBox = false;
 const look = () => {
   const b = box();
