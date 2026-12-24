@@ -34,9 +34,10 @@ export interface FakeBrowser extends BrowserApi {
 const sameOwner = (a: TabOwner, b: TabOwner): boolean =>
   a.kind === "bot" ? b.kind === "bot" && a.bot === b.bot : a.kind === "session" ? b.kind === "session" && a.session === b.session : a.kind === "plugin" ? b.kind === "plugin" && a.plugin === b.plugin : b.kind === "user";
 
-/** Why the app would hold a call of the panel's back, or undefined. The tests set the app's own rule here (test/press-rule.ts): one press of the
- *  person's lets one acting call through. The gallery, where nobody presses, has none. */
-export const appRule: { refuses?: (call: string, args: unknown[], shown: (tab: string) => boolean) => string | undefined } = {};
+/** Why the app would hold a call of the panel's back, or undefined: its own rule, which the tests' preload sets (apps/desktop/test/press-rule.ts).
+ *  One press of the person's lets one acting call through. The gallery, where nobody presses, has none. */
+const appRule = (): ((call: string, args: unknown[], shown: (tab: string) => boolean) => string | undefined) | undefined =>
+  (globalThis as { mossPressRule?: (call: string, args: unknown[], shown: (tab: string) => boolean) => string | undefined }).mossPressRule;
 
 export function fakeBrowser(initial: TabView[] = [], opts: { shows?: boolean } = {}): FakeBrowser {
   const shows = opts.shows ?? true;
@@ -50,7 +51,7 @@ export function fakeBrowser(initial: TabView[] = [], opts: { shows?: boolean } =
   const history: FakeBrowser["history"] = {};
 
   const record = (method: string, args: unknown[], failKey = method) => {
-    const held = method === "watch" ? undefined : appRule.refuses?.(`browser.${method}`, args, (id) => bound === id);
+    const held = method === "watch" ? undefined : appRule()?.(`browser.${method}`, args, (id) => bound === id);
     if (held !== undefined) throw new Error(held);
     calls.push({ method, args });
     const message = failures.get(failKey);
