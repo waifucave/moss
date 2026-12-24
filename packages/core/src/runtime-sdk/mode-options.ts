@@ -353,6 +353,8 @@ export interface MossOptionsInput {
   hooks?: Options["hooks"];
   /** The shell the runtime's command hooks run in (`hook-shell.ts`: Windows, from runtime 0.0.105). */
   hookShellPath?: string;
+  /** The git the runtime runs for its own questions (`platform/git-program.ts`); left out, the PATH's. */
+  gitProgram?: string;
   /**
    * P8d-8 (D30): the MOSS leg's own advisor target model, ALREADY RESOLVED by the caller
    * (`session-driver.ts`'s `optionsFor`, from `mossOptionsFromSettings(settings()).advisorModel ??
@@ -1692,6 +1694,7 @@ export function buildMossOptions(input: MossOptionsInput): Options {
   if (input.spawn.spawnClaudeCodeProcess) options.spawnClaudeCodeProcess = input.spawn.spawnClaudeCodeProcess;
   // Not in `Options` before runtime 0.0.105: the caller names it only for a runtime that takes it.
   if (input.hookShellPath !== undefined) (options as Options & { hookShellPath?: string }).hookShellPath = input.hookShellPath;
+  if (input.gitProgram !== undefined) (options as Options & { gitProgram?: string }).gitProgram = input.gitProgram;
   // WS-20 (§0.1 Spawn boundary): the MOSS leg's `Options.model` is the BARE modelId, split from
   // the tag once, right here — the moss-test double is the one exception, passed through WHOLE
   // (it is not a tag at all, and splitting it would strip its own "winter-test/" identity).

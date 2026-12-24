@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { gitProgram } from "../platform/git-program";
 
 export interface ActiveWorktree {
   name: string;
@@ -16,7 +17,7 @@ interface GitResult {
 }
 
 function git(args: string[], cwd: string): GitResult {
-  const p = Bun.spawnSync(["git", "-C", cwd, ...args]);
+  const p = Bun.spawnSync([gitProgram(), "-C", cwd, ...args]);
   return { code: p.exitCode ?? 0, stdout: p.stdout.toString(), stderr: p.stderr.toString() };
 }
 

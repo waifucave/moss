@@ -4,16 +4,21 @@
 // The log is NDJSON, one `SessionRecord` per line, in `seq` order from 0, append-only. The file is the truth: the host
 // keeps only each record's byte offset in memory and reads records back on demand, a page at a time, so a bot's one
 // long conversation (§6.3) never has to fit in memory. Each append opens, writes and closes the file, so nothing stays
-// open between records (a temp home can always be removed, on Windows too). The records that must survive a power
-// cut (inputs, turn boundaries, status changes) are flushed to the drive itself before the host acts on them
-// (durable-io.ts), and the folder too when the append created the file.
+// open between records (a temp home can always be removed, on Windows too).
 //
+// * **Written at once, flushed beside the main thread.** An append is in the file when it returns, in order. The records
+//   that must survive a power cut (inputs, turn boundaries, status changes) are then flushed to the drive itself
+//   (durable-io.ts), and the folder too when the append created the file, without holding the engine: on Windows a flush
+//   can wait for seconds. One flush carries every record written before it began. `told` says how many records may be
+//   told of: all before the first that still waits for its flush. The host lets nothing out of a record past it, to a
+//   client, an agent, another environment or as an answer (`DurableSessionHost`, `#out`).
 // * **Appends land at the log's known end.** Each record is written at the byte offset after the last good one, never
 //   in append mode, so a write that failed part way (a full disk) can't put the next record after half of one; the
 //   half is cut back off at once, and if even that fails, the next record overwrites it. A log is appended to only
 //   after it was loaded, so a new session never writes after an old log's lines.
 // * **A failed flush makes the log read-only** for the rest of the process: what the drive holds is unknown then, and
-//   the next start's load is the one that can tell.
+//   the next start's load is the one that can tell. The records that waited for it leave the log's memory: nobody was
+//   told of them.
 // * **No record is larger than `MAX_RECORD_BYTES`**: the host refuses a larger input to its sender, and cuts a larger
 //   runtime event's long fields before recording (`shrinkRecord`).
 // * **Loading repairs, and cuts only the tail.** A last line with no newline is a write that never finished, and is
@@ -25,10 +30,11 @@
 //   than the cap to load.
 import { randomBytes } from "node:crypto";
 import {
-  closeSync, constants, copyFileSync, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readSync, renameSync, rmSync, writeSync,
+  close, closeSync, constants, copyFileSync, existsSync, fstatSync, fsync, ftruncateSync, mkdirSync, openSync, readSync, renameSync, rmSync, writeSync,
 } from "node:fs";
 import { dirname } from "node:path";
 import type { SessionRecord } from "../contracts/session-host";
+import { fsWriteIo } from "../file-writes";
 import { syncDir, syncFile } from "./durable-io";
 
 /** The largest line a log holds, its newline included: room for the longest message the protocol takes (1,000,000
@@ -53,11 +59,26 @@ export interface LogLoadResult {
 /** The file calls an append makes, so a test can fail one part way. */
 export interface AppendIo {
   writeSync(fd: number, buffer: Buffer, offset: number, length: number, position: number): number;
-  syncFile(fd: number): void;
   ftruncateSync(fd: number, length: number): void;
 }
 
-const FS_IO: AppendIo = { writeSync: (fd, b, o, l, p) => writeSync(fd, b, o, l, p), syncFile, ftruncateSync };
+const FS_IO: AppendIo = { writeSync: (fd, b, o, l, p) => writeSync(fd, b, o, l, p), ftruncateSync };
+
+/** Flushes an open log to the drive itself, off the main thread. macOS: only `syncFile` has the drive's own cache written out too (a few ms, on
+ *  the main thread as ever). `path`: the log's, for a test that holds or fails one. */
+export type LogFlush = (fd: number, path: string) => Promise<void>;
+const flushFd: LogFlush = async (fd) => {
+  if (process.platform === "darwin") return syncFile(fd);
+  await new Promise<void>((ok, fail) => fsync(fd, (err) => { if (err) fail(err); else ok(); }));
+};
+let flushOf = flushFd;
+/** A test's own flush; undefined puts the real one back. */
+export function logFlushForTests(fn?: LogFlush): void { flushOf = fn ?? flushFd; }
+/** The flushes under way in this process. */
+const underWay = new Set<Promise<void>>();
+/** Resolves once the flushes under way now have ended (`contracts/fakes/clock.ts`, `flush`); undefined when none is, or while a test holds them itself. */
+export function logFlushesForTests(): Promise<unknown> | undefined { return underWay.size === 0 || flushOf !== flushFd ? undefined : Promise.all(underWay); }
+const closeLater = (fd: number): Promise<void> => new Promise((done) => close(fd, () => done()));
 
 /** A failed flush: the log takes no more records in this process. */
 export class FlushError extends Error {}
@@ -69,9 +90,9 @@ export class RecordTooLargeError extends Error {
   }
 }
 
-/** Writes one whole line at byte `size`, the end of the file's good part, flushed when `durable`. A failed write is
- *  cut back to `size` before the error goes up; a failed flush is a `FlushError`. */
-export function appendLine(fd: number, line: Buffer, size: number, durable: boolean, io: AppendIo = FS_IO): void {
+/** Writes one whole line at byte `size`, the end of the file's good part. A failed write is cut back to `size` before
+ *  the error goes up. */
+export function appendLine(fd: number, line: Buffer, size: number, io: AppendIo = FS_IO): void {
   let written = 0;
   try {
     while (written < line.length) written += io.writeSync(fd, line, written, line.length - written, size + written);
@@ -82,12 +103,6 @@ export function appendLine(fd: number, line: Buffer, size: number, durable: bool
       // The next append writes at `size` over it, and a load drops what is left as a torn line.
     }
     throw err;
-  }
-  if (!durable) return;
-  try {
-    io.syncFile(fd);
-  } catch (err) {
-    throw new FlushError(`the drive didn't confirm the write: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -103,6 +118,14 @@ export class SessionLogFile {
   #broken: string | undefined;
   /** The records appended or read most recently, least recent first. */
   readonly #recent = new Map<number, SessionRecord>();
+  /** The records that still wait for their flush, by seq, oldest first. */
+  #unflushed: number[] = [];
+  /** The open file the next flush takes, while one is asked for. */
+  #fd: number | undefined;
+  #flushing = false;
+  #newFolders = false;
+  /** Told after each flush: `told` has moved. With an error, the log is `broken` and holds only what was told. */
+  flushed: ((err?: FlushError) => void) | undefined;
 
   constructor(path: string, sessionId: string, warn: (message: string) => void = () => {}) {
     this.path = path;
@@ -112,6 +135,11 @@ export class SessionLogFile {
 
   get length(): number {
     return this.#offsets.length;
+  }
+
+  /** How many records may be told of: all before the first that still waits for its flush. */
+  get told(): number {
+    return this.#unflushed[0] ?? this.#offsets.length;
   }
 
   /** Why the log takes no more records, after a failed flush. */
@@ -236,7 +264,7 @@ export class SessionLogFile {
           ? Buffer.from(`${JSON.stringify({ type: "driver", event: { type: LOST_EVENT_TYPE }, seq, sessionId: this.#sessionId, ts: lostTs })}\n`, "utf8")
           : this.#bytes(this.#offsets[seq]!, ends[seq]! + 1);
         offsets.push(size);
-        appendLine(out, line, size, false);
+        appendLine(out, line, size);
         size += line.length;
       }
       syncFile(out);
@@ -268,10 +296,12 @@ export class SessionLogFile {
     }
     this.#offsets.length = to;
     this.#size = size;
+    this.#unflushed = this.#unflushed.filter((seq) => seq < to);
     for (const seq of [...this.#recent.keys()]) if (seq >= to) this.#recent.delete(seq);
   }
 
-  /** Appends one record, whose `seq` must be the log's length. `durable` flushes it to the drive before returning. */
+  /** Appends one record, whose `seq` must be the log's length: it is in the file when this returns. `durable` has it flushed to the drive
+   *  too, beside the main thread: `told` passes it once it is. */
   append(record: SessionRecord, opts: { durable: boolean }): void {
     if (!this.#loaded) throw new Error(`session ${this.#sessionId}: its log is appended to before it was loaded`);
     if (this.#broken !== undefined) throw new Error(`session ${this.#sessionId}: its log takes no more records: ${this.#broken}`);
@@ -280,23 +310,67 @@ export class SessionLogFile {
     if (line.length > MAX_RECORD_BYTES) throw new RecordTooLargeError(line.length, record.seq);
     const creating = !this.#exists;
     if (creating) mkdirSync(dirname(this.path), { recursive: true });
-    const fd = openSync(this.path, constants.O_WRONLY | constants.O_CREAT, 0o600);
+    // One the next flush has open already takes this line too.
+    const fd = this.#fd ?? openSync(this.path, constants.O_WRONLY | constants.O_CREAT, 0o600);
+    const flush = opts.durable || creating;
     try {
-      appendLine(fd, line, this.#size, opts.durable || creating);
+      appendLine(fd, line, this.#size);
     } catch (err) {
-      if (err instanceof FlushError) this.#broken = err.message;
+      if (this.#fd === undefined) closeSync(fd);
       throw err;
-    } finally {
-      closeSync(fd);
     }
-    if (creating) {
-      this.#exists = true;
-      syncDir(dirname(this.path));
-      syncDir(dirname(dirname(this.path)));
-    }
+    if (creating) this.#exists = this.#newFolders = true;
+    if (flush) this.#unflushed.push(record.seq);
     this.#offsets.push(this.#size);
     this.#size += line.length;
     this.#remember(record);
+    if (flush) this.#flushSoon(fd);
+    else if (this.#fd === undefined) closeSync(fd);
+  }
+
+  /** Asks for a flush of all written so far, and of what is still written in this step of the engine. */
+  #flushSoon(fd: number): void {
+    this.#fd = fd;
+    if (this.#flushing) return;
+    this.#flushing = true;
+    const going = this.#flush();
+    underWay.add(going);
+    void going.finally(() => underWay.delete(going));
+  }
+
+  async #flush(): Promise<void> {
+    await Promise.resolve(); // what this step of the engine still writes goes with it
+    while (this.#fd !== undefined) {
+      const fd = this.#fd;
+      this.#fd = undefined;
+      const upTo = this.#offsets.length;
+      const folders = this.#newFolders;
+      this.#newFolders = false;
+      let failed: FlushError | undefined;
+      try {
+        await flushOf(fd, this.path);
+        if (folders) for (const dir of [dirname(this.path), dirname(dirname(this.path))]) await fsWriteIo.flush!(dir, "folder");
+      } catch (err) {
+        failed = new FlushError(`the drive didn't confirm the write: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      await closeLater(fd);
+      if (failed !== undefined) {
+        this.#broken = failed.message;
+        this.#forgetFrom(this.told);
+        if (this.#fd !== undefined) { const open = this.#fd; this.#fd = undefined; await closeLater(open); }
+      } else while (this.#unflushed.length > 0 && this.#unflushed[0]! < upTo) this.#unflushed.shift();
+      this.flushed?.(failed); // (what this writes goes in the next round)
+    }
+    this.#flushing = false;
+  }
+
+  /** Lets go of the records from `seq` on, which nobody was told of: what the file holds of them is the next load's to say. */
+  #forgetFrom(seq: number): void {
+    this.#unflushed = [];
+    if (seq >= this.#offsets.length) return;
+    this.#size = this.#offsets[seq]!;
+    this.#offsets.length = seq;
+    for (const s of [...this.#recent.keys()]) if (s >= seq) this.#recent.delete(s);
   }
 
   /** Records `from` up to (not including) `to`, in order. */

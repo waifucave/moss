@@ -1311,7 +1311,7 @@ describe("a file the conversation of a moved session names", () => {
   /** Names a file on `host` as an agent's `send_file` there does, by the path as it is there; answers its entry. */
   const shows = (host: DurableSessionHost, id: string, computer: string, written: string) => {
     host.recordReplyFiles(id, [{ n: 1, written, name: written.split("/").at(-1)!, kind: "file", state: "ok" }]);
-    return { seq: host.length(id) - 1, n: 1, computer };
+    return { seq: host.head(id) - 1, n: 1, computer };
   };
   const press = (w: W, side: "Studio" | "Laptop", id: string, name: object, action = "open", from: "app" | "phone" = "app") => (side === "Studio" ? w.press : w.there.press)("session.replyFileOpen", { id, ...name, action }, from);
   /** Moved from Studio to Laptop, with files named before and after. `also`: what is there and named before it goes. */
@@ -1410,7 +1410,7 @@ describe("a file the conversation of a moved session names", () => {
     const { w, id, entry, before } = await set();
     put(w.p.b.userHome, { "MOSS/project1/made.txt": "made on Laptop" });
     const made = shows(w.there.host, id, "Laptop", join(realpathSync(w.p.b.userHome), "MOSS/project1/made.txt"));
-    await waitFor(() => w.host.length(id) === w.there.host.length(id), "Studio's copy");
+    await waitFor(() => w.host.length(id) === w.there.host.head(id), "Studio's copy");
     expect(await press(w, "Studio", id, entry(made))).toEqual({ name: "made.txt", exists: true, size: 14, on: "Laptop" });
     expect([w.box.opened.at(-1)![0], readFileSync(w.box.opened.at(-1)![2], "utf8")]).toEqual(["Studio", "made on Laptop"]);
     await press(w, "Studio", id, entry(before.left));

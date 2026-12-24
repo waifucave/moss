@@ -343,7 +343,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
       started: new Map(), results: new Map(), resultDelivered: new Set(),
     };
     let log: SessionRecord[] = [];
-    try { log = o.host.history(sessionId, { afterSeq: Math.max(-1, o.host.length(sessionId) - LOG_SCAN - 1) }); } catch { log = []; }
+    try { log = o.host.history(sessionId, { afterSeq: Math.max(-1, o.host.length(sessionId) - LOG_SCAN - 1), written: true }); } catch { log = []; }
     for (const r of log) {
       if (isCopiedRecord(r)) continue; // another computer's copy is never this computer's ask, answer, grant or run
       if (r.type === "input") {

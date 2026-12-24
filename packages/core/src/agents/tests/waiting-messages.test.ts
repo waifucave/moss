@@ -53,9 +53,9 @@ test("a message told to wait goes as the next turn, though the agent would take 
 test("a waiting message taken back never runs, and its words come back", async () => {
   const { w, host, id, say, wake, idle, prompts } = await working({});
   const { seq } = await say("delete the old branch", true);
-  expect(host.takeBack(id, seq)).toEqual({ text: "delete the old branch" });
+  expect(await host.takeBack(id, seq)).toEqual({ text: "delete the old branch" });
   expect(host.waitingMessages(id)).toEqual([]);
-  expect(() => host.takeBack(id, seq)).toThrow("isn't waiting any more");
+  await expect(host.takeBack(id, seq)).rejects.toThrow("isn't waiting any more");
   wake();
   await idle();
   await flush();

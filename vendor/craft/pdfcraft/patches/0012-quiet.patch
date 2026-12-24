@@ -112,6 +112,943 @@ index 8ad3b5a..3e72ff3 100644
      craft::ui::shell::embed::install(&cc.egui_ctx, spec, &pdfcraft_ui_egui::fonts::ui_fonts(lang))
          .map(drop)
          .map_err(|error| format!("the runtime could not be installed: {error}"))
+diff --git a/crates/engine/src/camera_clean.rs b/crates/engine/src/camera_clean.rs
+index d1768a2..b89e58c 100644
+--- a/crates/engine/src/camera_clean.rs
++++ b/crates/engine/src/camera_clean.rs
+@@ -8,6 +8,8 @@
+ //! block's bright end (the paper, not the ink), smoothed into a continuous map and divided out.
+ //! Pure Rust and deterministic.
+ 
++mod around;
++
+ /// The strongest a level can be.
+ pub const MAX_LEVEL: u8 = 100;
+ /// The level from which [`clean`] also drops isolated specks.
+@@ -70,7 +72,7 @@ pub fn apply(rgb: &[u8], width: u32, height: u32, look: Look, level: u8) -> Opti
+             let even = clean(rgb, width, height, 50)?;
+             let t = 0.45 + 0.4 * level.min(MAX_LEVEL) as f32 / MAX_LEVEL as f32;
+             let mut grey: Vec<u8> = even.as_chunks::<3>().0.iter().map(|p| if (lum(p) as f32 / 255.0) < t { 0 } else { 255 }).collect();
+-            despeckle(&mut grey, 1, w, h);
++            despeckle(&mut grey, None, 1, w, h);
+             Pixels::Grey(grey)
+         }
+     })
+@@ -105,18 +107,36 @@ pub fn clean_samples(px: &[u8], n: usize, width: u32, height: u32, how: CleanUp)
+     }
+     let level = how.level.min(MAX_LEVEL);
+     let mut out = px.to_vec();
+-    if how.edge_shadows {
+-        even_edges(&mut out, n, w, h);
+-    }
+-    if level > 0 {
+-        out = even_out(&out, n, w, h, level);
+-    }
+-    if how.despeckle {
+-        despeckle(&mut out, n, w, h);
++    let mut around = None;
++    for pass in 0..PASSES {
++        clean_pass(&mut out, &mut around, n, w, h, CleanUp { level, ..how }, pass);
+     }
+     Some(out)
+ }
+ 
++/// The passes of [`clean_samples`], one after another.
++pub(crate) const PASSES: usize = 4;
++
++/// Which pixels lie around the sheet and stay as they are; `None` when it fills the picture.
++pub(crate) type Around = Option<Vec<bool>>;
++
++/// One pass of [`clean_samples`] over samples whose number fits `n`, `w` and `h`: what lies around the sheet, the
++/// edges, the paper, the specks. `around` is the first one's answer for the others.
++pub(crate) fn clean_pass(px: &mut Vec<u8>, around: &mut Around, n: usize, w: usize, h: usize, how: CleanUp, pass: usize) {
++    match pass {
++        0 if how.edge_shadows || how.level > 0 => *around = around::of(px, n, w, h),
++        1 if how.edge_shadows => even_edges(px, around.as_deref(), n, w, h),
++        2 if how.level > 0 => *px = even_out(px, around.as_deref(), n, w, h, how.level),
++        3 if how.despeckle => despeckle(px, around.as_deref(), n, w, h),
++        _ => {}
++    }
++}
++
++/// Whether pixel `p` is the sheet's.
++fn on_the_sheet(around: Option<&[bool]>, p: usize) -> bool {
++    around.and_then(|a| a.get(p)).is_none_or(|out| !out)
++}
++
+ /// The share of the width (and of the height) at each side where [`even_edges`] works.
+ const EDGE_BAND: f32 = 0.2;
+ /// The most [`even_edges`] lightens a line by; a darker line (a scanner's black border, a
+@@ -129,7 +149,7 @@ const MAX_EDGE_GAIN: f32 = 3.0;
+ /// percentile, so the text across it doesn't count), and is lightened to the brightest paper of
+ /// that band. The block grid of [`background`] is too coarse for such a narrow shadow: its
+ /// blocks borrow the brighter paper next to them.
+-fn even_edges(px: &mut [u8], n: usize, w: usize, h: usize) {
++fn even_edges(px: &mut [u8], around: Option<&[bool]>, n: usize, w: usize, h: usize) {
+     for vertical in [true, false] {
+         // Columns: lines across the width, each running down the height; rows the other way.
+         let (lines, along) = if vertical { (w, h) } else { (h, w) };
+@@ -145,7 +165,12 @@ fn even_edges(px: &mut [u8], n: usize, w: usize, h: usize) {
+         let mut hist = [[0u32; 256]; 3];
+         for (line, slot) in level.iter_mut().enumerate().filter(|(line, _)| measured(*line)) {
+             hist.iter_mut().for_each(|hh| hh.fill(0));
++            let mut on_sheet = 0usize;
+             for i in 0..along {
++                if !on_the_sheet(around, at(line, i)) {
++                    continue;
++                }
++                on_sheet += 1;
+                 let p = at(line, i) * n;
+                 for (c, hh) in hist.iter_mut().enumerate().take(n) {
+                     if let Some(v) = px.get(p + c)
+@@ -155,7 +180,11 @@ fn even_edges(px: &mut [u8], n: usize, w: usize, h: usize) {
+                     }
+                 }
+             }
+-            let want = (along as f32 * 0.9) as u32;
++            // A line with next to nothing of the sheet says nothing of its paper.
++            if on_sheet * 20 < along {
++                continue;
++            }
++            let want = (on_sheet as f32 * 0.9) as u32;
+             *slot = Some(std::array::from_fn(|c| {
+                 let mut seen = 0;
+                 let v = hist.get(c).and_then(|hh| {
+@@ -183,11 +212,24 @@ fn even_edges(px: &mut [u8], n: usize, w: usize, h: usize) {
+             .collect();
+         // Each side's band, and the lines its paper is measured on (the band and a few beyond).
+         for (shadowed, measured) in [(0..band, 0..reach), (lines - band..lines, lines.saturating_sub(reach)..lines)] {
++            // Where the picture ends in what lies around the sheet, no shadow of its edge falls on the sheet.
++            let (first, step) = if shadowed.start == 0 { (0, -1isize) } else { (lines - 1, 1) };
++            if (0..along).filter(|&i| on_the_sheet(around, at(first, i))).count() * 2 < along {
++                continue;
++            }
+             // The brightest paper there: what the shadow is lightened to.
+             let paper: [f32; 3] =
+                 std::array::from_fn(|c| measured.clone().filter_map(|l| smooth.get(l).copied().flatten()).map(|v| v[c]).fold(0.0, f32::max));
+-            for line in shadowed {
++            // From the middle to the picture's edge, up to where the paper ends: a jump is no shadow, and the lines at it
++            // came out as bright stripes.
++            let ahead = (lines / 250).max(3) as isize;
++            let outwards: Box<dyn Iterator<Item = usize>> = if step < 0 { Box::new(shadowed.rev()) } else { Box::new(shadowed) };
++            for line in outwards {
+                 let Some(own) = smooth.get(line).copied().flatten() else { continue };
++                let next = line.checked_add_signed(step * ahead).and_then(|l| smooth.get(l).copied().flatten());
++                if next.is_some_and(|next| own.iter().zip(next).any(|(a, b)| (a - b).abs() > 0.08)) {
++                    break;
++                }
+                 let gain: [f32; 3] = std::array::from_fn(|c| {
+                     let g = paper[c] / own[c].max(1e-3);
+                     if (1.0..=MAX_EDGE_GAIN).contains(&g) { g } else { 1.0 }
+@@ -196,6 +238,9 @@ fn even_edges(px: &mut [u8], n: usize, w: usize, h: usize) {
+                     continue;
+                 }
+                 for i in 0..along {
++                    if !on_the_sheet(around, at(line, i)) {
++                        continue;
++                    }
+                     let p = at(line, i) * n;
+                     for (c, g) in gain.iter().enumerate().take(n) {
+                         if let Some(v) = px.get_mut(p + c) {
+@@ -210,15 +255,19 @@ fn even_edges(px: &mut [u8], n: usize, w: usize, h: usize) {
+ 
+ /// The lighting evened out and the contrast raised at `level` (1–100); `px` holds `w` × `h`
+ /// pixels of `n` components.
+-fn even_out(px: &[u8], n: usize, w: usize, h: usize, level: u8) -> Vec<u8> {
++fn even_out(px: &[u8], around: Option<&[bool]>, n: usize, w: usize, h: usize, level: u8) -> Vec<u8> {
+     let k = level as f32 / MAX_LEVEL as f32;
+-    let background = background(px, n, w, h);
++    let background = background(px, around, n, w, h);
+     // Lighting is evened out fully from half strength on; contrast keeps growing to the top.
+     let flatten = (2.0 * k).min(1.0);
+     let white = 1.0 - 0.12 * k; // what reaches white
+     let black = 0.30 * k; // what reaches black
+     let mut out = Vec::with_capacity(px.len());
+     for (i, p) in px.chunks_exact(n).enumerate() {
++        if !on_the_sheet(around, i) {
++            out.extend_from_slice(p);
++            continue;
++        }
+         let (x, y) = (i % w, i / w);
+         let bg = background.at(x, y);
+         for (c, &v) in p.iter().enumerate() {
+@@ -268,17 +317,21 @@ impl Background {
+ /// Estimate the paper's illumination: per block, the 90th percentile of each of the `n` channels
+ /// (bright paper, not dark ink); blocks that are mostly ink borrow from their neighbours; then
+ /// smoothed. Channels past `n` stay white.
+-fn background(px: &[u8], n: usize, w: usize, h: usize) -> Background {
++fn background(px: &[u8], around: Option<&[bool]>, n: usize, w: usize, h: usize) -> Background {
+     let block = (w.min(h) / 16).clamp(8, 128);
+     let (cols, rows) = (w.div_ceil(block), h.div_ceil(block));
+-    let mut cells = Vec::with_capacity(cols * rows);
++    let mut found: Vec<Option<[f32; 3]>> = Vec::with_capacity(cols * rows);
+     let mut hist = [[0u32; 256]; 3];
+     for by in 0..rows {
+         for bx in 0..cols {
+             hist.iter_mut().for_each(|hh| hh.fill(0));
+-            let mut count = 0u32;
++            let (mut count, mut all) = (0u32, 0u32);
+             for y in by * block..((by + 1) * block).min(h) {
+                 for x in bx * block..((bx + 1) * block).min(w) {
++                    all += 1;
++                    if !on_the_sheet(around, y * w + x) {
++                        continue;
++                    }
+                     if let Some(p) = px.get((y * w + x) * n..(y * w + x) * n + n) {
+                         for (c, &v) in p.iter().enumerate() {
+                             if let Some(slot) = hist.get_mut(c).and_then(|hh| hh.get_mut(v as usize)) {
+@@ -289,8 +342,13 @@ fn background(px: &[u8], n: usize, w: usize, h: usize) -> Background {
+                     }
+                 }
+             }
++            // Next to nothing of the sheet is in it: the blocks beside it say what the light there is.
++            if count * 10 < all {
++                found.push(None);
++                continue;
++            }
+             let want = (count as f32 * 0.9) as u32;
+-            cells.push(std::array::from_fn(|c| {
++            found.push(Some(std::array::from_fn(|c| {
+                 let mut seen = 0;
+                 let v = hist.get(c).and_then(|hh| {
+                     hh.iter().position(|&count| {
+@@ -299,9 +357,10 @@ fn background(px: &[u8], n: usize, w: usize, h: usize) -> Background {
+                     })
+                 });
+                 v.unwrap_or(255) as f32 / 255.0
+-            }));
++            })));
+         }
+     }
++    let cells = filled(found, cols, rows);
+     // A block darker than its neighbourhood's paper is mostly ink, a stamp or a picture: take
+     // the brighter of itself and the 75th percentile of the 5 × 5 blocks around it (so a
+     // coloured area up to about half that neighbourhood isn't taken for paper), then smooth.
+@@ -345,9 +404,28 @@ fn background(px: &[u8], n: usize, w: usize, h: usize) -> Background {
+     Background { cols, rows, block: block as f32, cells }
+ }
+ 
++/// The blocks, those without an own value given the mean of the ones beside them, outwards from the sheet.
++fn filled(mut cells: Vec<Option<[f32; 3]>>, cols: usize, rows: usize) -> Vec<[f32; 3]> {
++    while cells.iter().any(Option::is_none) && cells.iter().any(Option::is_some) {
++        cells = (0..cells.len())
++            .map(|i| {
++                if let Some(own) = cells.get(i).copied().flatten() {
++                    return Some(own);
++                }
++                let (x, y) = (i % cols, i / cols);
++                let beside = (y.saturating_sub(1)..=(y + 1).min(rows - 1))
++                    .flat_map(|y| (x.saturating_sub(1)..=(x + 1).min(cols - 1)).map(move |x| y * cols + x));
++                let near: Vec<[f32; 3]> = beside.filter_map(|b| cells.get(b).copied().flatten()).collect();
++                (!near.is_empty()).then(|| std::array::from_fn(|c| near.iter().map(|v| v[c]).sum::<f32>() / near.len() as f32))
++            })
++            .collect();
++    }
++    cells.into_iter().map(|c| c.unwrap_or([1.0; 3])).collect()
++}
++
+ /// Lighten dark pixels with at most one dark neighbour (specks), in place; `px` holds `w` × `h`
+ /// pixels of `n` components (1 or 3).
+-fn despeckle(px: &mut [u8], n: usize, w: usize, h: usize) {
++fn despeckle(px: &mut [u8], around: Option<&[bool]>, n: usize, w: usize, h: usize) {
+     let lum = |p: &[u8]| match p {
+         [r, g, b] => (*r as u32 * 299 + *g as u32 * 587 + *b as u32 * 114) / 1000,
+         [v, ..] => *v as u32,
+@@ -359,7 +437,7 @@ fn despeckle(px: &mut [u8], n: usize, w: usize, h: usize) {
+     };
+     for y in 0..h as isize {
+         for x in 0..w as isize {
+-            if !is_dark(x, y) {
++            if !is_dark(x, y) || !on_the_sheet(around, y as usize * w + x as usize) {
+                 continue;
+             }
+             let neighbours =
+diff --git a/crates/engine/src/camera_clean/around.rs b/crates/engine/src/camera_clean/around.rs
+new file mode 100644
+index 0000000..4a7fd4c
+--- /dev/null
++++ b/crates/engine/src/camera_clean/around.rs
+@@ -0,0 +1,253 @@
++//! MOSS: what lies around the sheet in a scan or a photo: the table it lies on, a copier's black border, a printed
++//! picture that runs to the page's edge. It is no paper, so the clean-up neither measures the paper on it nor changes
++//! it: taken for shadowed paper it came out in streaks and blotches.
++//!
++//! The picture is looked at in cells, each its brightest colour and that of the cells around it, so print doesn't
++//! count. From the picture's border the cells are followed up to a steep edge. An area found so that is darker than
++//! the paper beyond its edge lies around the sheet; a shadow has no such edge, or none beyond which it is brighter
++//! everywhere. Its pixels are then marked up to the sheet.
++
++/// How many cells the shorter side has.
++const CELLS: usize = 160;
++/// The share of the paper's brightness by which the cells on both sides of a cell differ where it is a steep edge.
++const EDGE: f32 = 0.15;
++/// The share by which the sheet beyond the edge has to differ.
++const BEYOND: f32 = 0.12;
++/// How many cells an edge and the look at the cells around each take from an area.
++const RIM: u32 = 6;
++
++type Colour = [u8; 3];
++
++struct Cells {
++    /// The side of a cell in pixels.
++    size: usize,
++    cols: usize,
++    rows: usize,
++    colour: Vec<Colour>,
++    /// The paper's brightness: what nine in ten cells don't reach.
++    paper: f32,
++}
++
++fn ninth_tenth(hist: &[u32; 256], count: u32) -> u8 {
++    let want = (count as f32 * 0.9) as u32;
++    let mut seen = 0;
++    let at = hist.iter().position(|&n| {
++        seen += n;
++        seen > want
++    });
++    at.unwrap_or(255) as u8
++}
++
++fn light(c: Colour) -> f32 {
++    (c[0] as f32 + c[1] as f32 + c[2] as f32) / 3.0
++}
++
++fn apart(a: Colour, b: Colour) -> f32 {
++    a.iter().zip(b).map(|(x, y)| x.abs_diff(y)).max().unwrap_or(0) as f32
++}
++
++/// The brightness nine in ten of `cells` don't reach.
++fn bright(mut values: Vec<f32>) -> f32 {
++    values.sort_by(f32::total_cmp);
++    values.get(values.len() * 9 / 10).copied().unwrap_or(0.0)
++}
++
++impl Cells {
++    fn of(px: &[u8], n: usize, w: usize, h: usize) -> Cells {
++        let size = (w.min(h) / CELLS).max(1);
++        let (cols, rows) = (w.div_ceil(size), h.div_ceil(size));
++        let mut colour: Vec<Colour> = Vec::with_capacity(cols * rows);
++        for cy in 0..rows {
++            for cx in 0..cols {
++                let mut hist = [[0u32; 256]; 3];
++                let mut count = 0;
++                for y in cy * size..((cy + 1) * size).min(h) {
++                    let (from, to) = ((y * w + cx * size) * n, (y * w + ((cx + 1) * size).min(w)) * n);
++                    for p in px.get(from..to).unwrap_or_default().chunks_exact(n) {
++                        for (hh, &v) in hist.iter_mut().zip(p) {
++                            hh[v as usize] += 1;
++                        }
++                        count += 1;
++                    }
++                }
++                // Grey has one channel: it stands for all three.
++                colour.push(std::array::from_fn(|c| ninth_tenth(&hist[c.min(n - 1)], count)));
++            }
++        }
++        let mut cells = Cells { size, cols, rows, colour, paper: 0.0 };
++        cells.colour = cells.brightest(1, 0);
++        cells.colour = cells.brightest(0, 1);
++        cells.paper = bright(cells.colour.iter().map(|&c| light(c)).collect());
++        cells
++    }
++
++    /// Each cell the brightest of itself and the two on either side of it along `(dx, dy)`.
++    fn brightest(&self, dx: isize, dy: isize) -> Vec<Colour> {
++        (0..self.colour.len())
++            .map(|a| {
++                let mut most = self.colour[a];
++                for k in [-2, -1, 1, 2] {
++                    if let Some(b) = self.beside(a, k * dx, k * dy) {
++                        most = std::array::from_fn(|c| most[c].max(self.colour[b][c]));
++                    }
++                }
++                most
++            })
++            .collect()
++    }
++
++    /// The cell `dx`, `dy` further, unless the picture ends before it.
++    fn beside(&self, a: usize, dx: isize, dy: isize) -> Option<usize> {
++        let x = (a % self.cols).checked_add_signed(dx).filter(|&x| x < self.cols)?;
++        let y = (a / self.cols).checked_add_signed(dy).filter(|&y| y < self.rows)?;
++        Some(y * self.cols + x)
++    }
++
++    /// The same, or the last one before the picture ends.
++    fn toward(&self, a: usize, dx: isize, dy: isize) -> usize {
++        let x = (a % self.cols).saturating_add_signed(dx).min(self.cols - 1);
++        let y = (a / self.cols).saturating_add_signed(dy).min(self.rows - 1);
++        y * self.cols + x
++    }
++
++    fn four(&self, a: usize) -> impl Iterator<Item = ((isize, isize), usize)> + '_ {
++        [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().filter_map(move |d| Some((d, self.beside(a, d.0, d.1)?)))
++    }
++
++    fn on_the_border(&self, a: usize) -> bool {
++        let (x, y) = (a % self.cols, a / self.cols);
++        x == 0 || y == 0 || x == self.cols - 1 || y == self.rows - 1
++    }
++
++    /// Whether the picture changes steeply at the cell.
++    fn on_an_edge(&self, a: usize) -> bool {
++        [(2, 0), (0, 2)]
++            .into_iter()
++            .any(|(dx, dy)| apart(self.colour[self.toward(a, -dx, -dy)], self.colour[self.toward(a, dx, dy)]) > EDGE * self.paper)
++    }
++
++    /// The cells that hang together with `start` among those not yet `taken`, which they then are.
++    fn area(&self, start: usize, taken: &mut [bool]) -> Vec<usize> {
++        taken[start] = true;
++        let mut cells = vec![start];
++        let mut k = 0;
++        while let Some(&a) = cells.get(k) {
++            k += 1;
++            for (_, b) in self.four(a) {
++                if !std::mem::replace(&mut taken[b], true) {
++                    cells.push(b);
++                }
++            }
++        }
++        cells
++    }
++
++    /// Whether the area `cells` lies around the sheet: darker than the paper, and the sheet begins beyond most of its rim.
++    fn is_around(&self, cells: &[usize]) -> bool {
++        if bright(cells.iter().map(|&a| light(self.colour[a])).collect()) >= 0.9 * self.paper {
++            return false;
++        }
++        let mut own = vec![false; self.colour.len()];
++        for &a in cells {
++            own[a] = true;
++        }
++        let (mut rim, mut sheet) = (0usize, 0usize);
++        for &a in cells {
++            for ((dx, dy), b) in self.four(a) {
++                if own[b] {
++                    continue;
++                }
++                let (here, beyond) = (self.colour[a], self.colour[self.toward(a, 7 * dx, 7 * dy)]);
++                rim += 1;
++                sheet += usize::from(light(beyond) > light(here) && apart(beyond, here) >= BEYOND * self.paper);
++            }
++        }
++        rim > 0 && sheet * 10 >= rim * 7
++    }
++
++    /// The pixels of a cell, a row of them at a time.
++    fn pixels(&self, a: usize, w: usize, h: usize) -> impl Iterator<Item = std::ops::Range<usize>> + use<> {
++        let (x, y, size) = (a % self.cols * self.size, a / self.cols * self.size, self.size);
++        (y..(y + size).min(h)).map(move |y| y * w + x..y * w + (x + size).min(w))
++    }
++}
++
++/// Which of the `w` × `h` pixels (of `n` components, 1 or 3) lie around the sheet; `None` when it fills the picture.
++pub(super) fn of(px: &[u8], n: usize, w: usize, h: usize) -> Option<Vec<bool>> {
++    let cells = Cells::of(px, n, w, h);
++    let all = cells.colour.len();
++    let mut taken: Vec<bool> = (0..all).map(|a| cells.on_an_edge(a)).collect();
++    // For each cell of the areas around the sheet, and then for those next to them: the cell it is reached from, and how far off.
++    let mut from: Vec<Option<(usize, u32)>> = vec![None; all];
++    let mut queue = Vec::new();
++    for start in 0..all {
++        if taken[start] || !cells.on_the_border(start) {
++            continue;
++        }
++        let area = cells.area(start, &mut taken);
++        if cells.is_around(&area) {
++            for &a in &area {
++                from[a] = Some((a, 0));
++            }
++            queue.extend(area);
++        }
++    }
++    if queue.is_empty() {
++        return None;
++    }
++    let mut mask = vec![false; w * h];
++    let mut mostly = vec![false; all];
++    let mut k = 0;
++    while let Some(&a) = queue.get(k) {
++        k += 1;
++        let Some((origin, steps)) = from[a] else { continue };
++        if steps == 0 {
++            for row in cells.pixels(a, w, h) {
++                mask[row].fill(true);
++            }
++        } else {
++            // Its pixels like the area, and near the area those nearer to it in colour than to the sheet.
++            let way = |to: usize, at: usize| (to as isize - at as isize).signum() * 8;
++            let beyond = cells.toward(origin, way(a % cells.cols, origin % cells.cols), way(a / cells.cols, origin / cells.cols));
++            let (own, sheet) = (cells.colour[origin], cells.colour[beyond]);
++            let (mut marked, mut count) = (0usize, 0usize);
++            for row in cells.pixels(a, w, h) {
++                for p in row {
++                    let v: Colour = std::array::from_fn(|c| px.get(p * n + c.min(n - 1)).copied().unwrap_or(0));
++                    let like = v.iter().zip(own).all(|(&v, o)| v as f32 <= o as f32 + 0.05 * cells.paper);
++                    let over: u32 = v.iter().zip(own).map(|(&v, o)| v.saturating_sub(o) as u32).sum();
++                    let under: u32 = v.iter().zip(sheet).map(|(&v, s)| v.abs_diff(s) as u32).sum();
++                    count += 1;
++                    if like || (steps <= RIM && over < under) {
++                        mask[p] = true;
++                        marked += 1;
++                    }
++                }
++            }
++            if marked * 2 < count {
++                continue;
++            }
++        }
++        mostly[a] = true;
++        for (_, b) in cells.four(a) {
++            if from[b].is_none() {
++                from[b] = Some((origin, steps + 1));
++                queue.push(b);
++            }
++        }
++    }
++    // What it encloses and is no paper (a part of a printed picture) stays as it is too.
++    let mut taken = mostly;
++    for start in 0..all {
++        if taken[start] {
++            continue;
++        }
++        let part = cells.area(start, &mut taken);
++        if part.len() * 50 < all || bright(part.iter().map(|&a| light(cells.colour[a])).collect()) < 0.75 * cells.paper {
++            for row in part.iter().flat_map(|&a| cells.pixels(a, w, h)) {
++                mask[row].fill(true);
++            }
++        }
++    }
++    Some(mask)
++}
+diff --git a/crates/engine/src/ocr.rs b/crates/engine/src/ocr.rs
+index b2a4717..70f0c0f 100644
+--- a/crates/engine/src/ocr.rs
++++ b/crates/engine/src/ocr.rs
+@@ -270,6 +270,28 @@ pub fn install(ocr: Ocr) -> Arc<dyn Recognizer> {
+     ocrs
+ }
+ 
++/// MOSS: the page the web build stands in reads the pages itself (the computer's own text recognition). From then on
++/// reading counts as available and nobody asks for model files. The pages go to that reader (the interface's
++/// `ocr_web`), never to this stand-in.
++pub fn install_outside() {
++    struct Outside;
++    impl Recognizer for Outside {
++        fn id(&self) -> &'static str {
++            "system"
++        }
++        fn available(&self) -> bool {
++            true
++        }
++        fn languages(&self) -> Vec<(String, String)> {
++            Vec::new()
++        }
++        fn recognize(&self, _: &OcrImage, _: &pdfcraft_ocr::RecognizeOptions) -> Result<Vec<Line>, OcrError> {
++            Err(OcrError::Recognize("the computer's text recognition doesn't answer".into()))
++        }
++    }
++    ENGINES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(|| EngineCache { ocrs: None }).ocrs = Some(Arc::new(Outside));
++}
++
+ /// Whether an ocrs recogniser has been loaded (from the model files, or by [`install`]).
+ fn ocrs_loaded() -> bool {
+     ENGINES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|c| c.ocrs.is_some())
+diff --git a/crates/engine/src/ocr/layer.rs b/crates/engine/src/ocr/layer.rs
+index ec2bac5..f44d82e 100644
+--- a/crates/engine/src/ocr/layer.rs
++++ b/crates/engine/src/ocr/layer.rs
+@@ -91,6 +91,18 @@ pub(crate) fn add_text(doc: &mut Document, page: usize, words: &[PlacedWord]) ->
+         font.set(b"CharProcs".to_vec(), Object::Dict(procs));
+         font.set(b"Resources".to_vec(), Object::Dict(Dict::new()));
+         font.set(b"ToUnicode".to_vec(), Object::Ref(map));
++        // MOSS: macOS (Preview, Spotlight) finds no word in a Type 3 font that isn't described.
++        let mut described = Dict::new();
++        described.set(b"Type".to_vec(), Object::name("FontDescriptor"));
++        described.set(b"FontName".to_vec(), Object::name("PdfCraftOCR"));
++        described.set(b"Flags".to_vec(), Object::Int(4));
++        described.set(b"FontBBox".to_vec(), Object::Array(vec![0.into(), (-200).into(), 1000.into(), 800.into()]));
++        described.set(b"ItalicAngle".to_vec(), Object::Int(0));
++        described.set(b"Ascent".to_vec(), Object::Int(800));
++        described.set(b"Descent".to_vec(), Object::Int(-200));
++        described.set(b"CapHeight".to_vec(), Object::Int(800));
++        described.set(b"StemV".to_vec(), Object::Int(0));
++        font.set(b"FontDescriptor".to_vec(), Object::Ref(doc.add(Object::Dict(described))));
+         fonts.set(name.as_bytes().to_vec(), Object::Ref(doc.add(Object::Dict(font))));
+         names.push(name);
+     }
+diff --git a/crates/engine/src/scan_clean.rs b/crates/engine/src/scan_clean.rs
+index cef7538..1c33b3f 100644
+--- a/crates/engine/src/scan_clean.rs
++++ b/crates/engine/src/scan_clean.rs
+@@ -20,7 +20,7 @@
+ 
+ use pdfcraft_cos::{ObjRef, Object, Stream};
+ 
+-use crate::camera_clean::{CleanUp, MAX_LEVEL, clean_samples};
++use crate::camera_clean::{self, CleanUp, MAX_LEVEL};
+ use crate::edit::check_permission;
+ use crate::{DocId, Edit, EditError, Session, guard, optimize};
+ 
+@@ -225,71 +225,186 @@ impl ScanCleanJob {
+     }
+ 
+     fn work(self, progress: &mut dyn FnMut(usize, usize) -> bool) -> Result<ScanCleaned, EditError> {
+-        let ScanCleanJob { cos, targets, settings, generation, mut report } = self;
+-        let total = targets.len();
+-        let mut images = Vec::new();
+-        let mut changed_pages: Vec<usize> = Vec::new();
+-        // One decoding allowance for the whole run, sized by the file.
+-        let mut budget = pdfcraft_cos::ImageBudget::new(&cos);
+-        for (done, target) in targets.into_iter().enumerate() {
+-            if !progress(done, total) {
++        let mut steps = self.steps();
++        while !steps.is_done() {
++            // Asked before each image, not before each of its stages.
++            if steps.at.is_none() && !progress(steps.done, steps.total) {
+                 return Err(EditError::Cancelled);
+             }
+-            let mut skip = |reason: String| report.skipped.push(SkippedImage { pages: target.pages.clone(), name: target.name.clone(), reason });
+-            match clean_image(&cos, target.object, settings, &mut budget) {
+-                Ok(Some(stream)) => {
+-                    images.push((target.object, stream));
+-                    changed_pages.extend(target.pages.iter().copied());
++            steps.step();
++        }
++        Ok(steps.finish())
++    }
++
++    /// The same work in steps, for an owner without threads (a web page): it takes one a frame, so the page keeps
++    /// answering and the run can be cancelled between two steps, also within one large image.
++    pub fn steps(self) -> ScanCleanSteps {
++        let ScanCleanJob { cos, targets, settings, generation, report } = self;
++        // One decoding allowance for the whole run, sized by the file.
++        let budget = pdfcraft_cos::ImageBudget::new(&cos);
++        let total = targets.len();
++        ScanCleanSteps {
++            cos,
++            targets: targets.into_iter(),
++            total,
++            done: 0,
++            at: None,
++            settings,
++            generation,
++            report,
++            images: Vec::new(),
++            changed_pages: Vec::new(),
++            budget,
++        }
++    }
++}
++
++/// The steps one image takes: read it, the passes over it, write it.
++const STAGES: usize = camera_clean::PASSES + 2;
++
++/// A clean-up that is under way ([`ScanCleanJob::steps`]): one stage of one image a step, so that a page of a large
++/// scan, which takes seconds, is not one long step.
++pub struct ScanCleanSteps {
++    cos: pdfcraft_cos::Document,
++    targets: std::vec::IntoIter<Target>,
++    total: usize,
++    done: usize,
++    /// The image that is being cleaned and how many of its stages are behind it.
++    at: Option<(Target, Cleaning, usize)>,
++    settings: ScanCleanSettings,
++    generation: u64,
++    report: ScanCleanReport,
++    images: Vec<(ObjRef, Stream)>,
++    changed_pages: Vec<usize>,
++    budget: pdfcraft_cos::ImageBudget,
++}
++
++impl ScanCleanSteps {
++    /// How many images are behind it, and how many there are.
++    pub fn progress(&self) -> (usize, usize) {
++        (self.done, self.total)
++    }
++
++    /// The share of the whole work that is behind it.
++    pub fn share(&self) -> f32 {
++        let stage = self.at.as_ref().map_or(0, |a| a.2);
++        if self.total == 0 { 1.0 } else { (self.done * STAGES + stage) as f32 / (self.total * STAGES) as f32 }
++    }
++
++    /// Whether every image had its turn.
++    pub fn is_done(&self) -> bool {
++        self.done >= self.total
++    }
++
++    /// The next stage: of the image under way, else the first of the next one.
++    pub fn step(&mut self) {
++        let outcome = match self.at.take() {
++            None => {
++                let Some(target) = self.targets.next() else { return };
++                match Cleaning::read(&self.cos, target.object, self.settings, &mut self.budget) {
++                    Ok(Some(cleaning)) => {
++                        self.at = Some((target, cleaning, 1));
++                        return;
++                    }
++                    Ok(None) => (target, Ok(None)),
++                    Err(reason) => (target, Err(reason)),
+                 }
+-                Ok(None) => skip("it is already clean: nothing changes at these settings".into()),
+-                Err(reason) => skip(reason),
+             }
+-        }
++            Some((target, mut cleaning, stage)) if stage <= camera_clean::PASSES => {
++                cleaning.pass(stage - 1);
++                self.at = Some((target, cleaning, stage + 1));
++                return;
++            }
++            Some((target, cleaning, _)) => {
++                let written = cleaning.write(&self.cos, target.object);
++                (target, written)
++            }
++        };
++        self.done += 1;
++        let (target, reason) = match outcome {
++            (target, Ok(Some(stream))) => {
++                self.images.push((target.object, stream));
++                self.changed_pages.extend(target.pages.iter().copied());
++                return;
++            }
++            (target, Ok(None)) => (target, "it is already clean: nothing changes at these settings".into()),
++            (target, Err(reason)) => (target, reason),
++        };
++        self.report.skipped.push(SkippedImage { pages: target.pages, name: target.name, reason });
++    }
++
++    /// The cleaned images and what was done.
++    pub fn finish(self) -> ScanCleaned {
++        let ScanCleanSteps { generation, mut report, images, mut changed_pages, .. } = self;
+         changed_pages.sort_unstable();
+         changed_pages.dedup();
+         report.images = images.len();
+         report.pages = changed_pages;
+         report.skipped.sort_by_key(|s| s.pages.first().copied());
+-        Ok(ScanCleaned { images, generation, report })
++        ScanCleaned { images, generation, report }
+     }
+ }
+ 
+-/// Image `object` cleaned with `settings`: the new stream, `None` when nothing changes, or why it
+-/// can't be cleaned.
+-fn clean_image(
+-    cos: &pdfcraft_cos::Document,
+-    object: ObjRef,
+-    settings: ScanCleanSettings,
+-    budget: &mut pdfcraft_cos::ImageBudget,
+-) -> Result<Option<Stream>, String> {
+-    let obj = cos.get(object);
+-    let Object::Stream(s) = &*obj else { return Err("it is not an image".into()) };
+-    if s.dict.name(b"Subtype") != Some(b"Image") {
+-        return Err("it is not an image".into());
++/// One image on its way through the clean-up.
++struct Cleaning {
++    samples: optimize::Samples,
++    /// The samples as cleaned so far.
++    data: Vec<u8>,
++    around: camera_clean::Around,
++    how: CleanUp,
++}
++
++impl Cleaning {
++    /// Image `object`, read; `None` when these settings change nothing, or why it can't be cleaned.
++    fn read(
++        cos: &pdfcraft_cos::Document,
++        object: ObjRef,
++        settings: ScanCleanSettings,
++        budget: &mut pdfcraft_cos::ImageBudget,
++    ) -> Result<Option<Cleaning>, String> {
++        let obj = cos.get(object);
++        let Object::Stream(s) = &*obj else { return Err("it is not an image".into()) };
++        if s.dict.name(b"Subtype") != Some(b"Image") {
++            return Err("it is not an image".into());
++        }
++        // A colour-key mask names sample values to leave unpainted: cleaned samples would match others.
++        if matches!(s.dict.get(b"Mask").map(|m| cos.resolve(m)).as_deref(), Some(Object::Array(_))) {
++            return Err("it has a colour-key mask, which cleaning would change".into());
++        }
++        let samples = optimize::decode_samples(cos, s, budget).map_err(|e| e.to_string())?;
++        let how = if samples.bilevel {
++            if !settings.despeckle {
++                return Err("it is black and white, which only Despeckle changes, and Despeckle is off".into());
++            }
++            CleanUp { level: 0, edge_shadows: false, despeckle: true }
++        } else {
++            if !settings.changes_something() {
++                return Ok(None);
++            }
++            CleanUp { level: settings.level.min(MAX_LEVEL), edge_shadows: settings.edge_shadows, despeckle: settings.despeckle }
++        };
++        let (n, w, h) = (if samples.bilevel { 1 } else { samples.components }, samples.width as usize, samples.height as usize);
++        if !(n == 1 || n == 3) || w == 0 || h == 0 || w.checked_mul(h).and_then(|p| p.checked_mul(n)) != Some(samples.data.len()) {
++            return Err("its samples don't match its size".into());
++        }
++        Ok(Some(Cleaning { data: samples.data.clone(), around: None, samples, how }))
+     }
+-    // A colour-key mask names sample values to leave unpainted: cleaned samples would match others.
+-    if matches!(s.dict.get(b"Mask").map(|m| cos.resolve(m)).as_deref(), Some(Object::Array(_))) {
+-        return Err("it has a colour-key mask, which cleaning would change".into());
++
++    fn pass(&mut self, pass: usize) {
++        let n = if self.samples.bilevel { 1 } else { self.samples.components };
++        camera_clean::clean_pass(&mut self.data, &mut self.around, n, self.samples.width as usize, self.samples.height as usize, self.how, pass);
+     }
+-    let samples = optimize::decode_samples(cos, s, budget).map_err(|e| e.to_string())?;
+-    let cleaned = if samples.bilevel {
+-        if !settings.despeckle {
+-            return Err("it is black and white, which only Despeckle changes, and Despeckle is off".into());
+-        }
+-        clean_samples(&samples.data, 1, samples.width, samples.height, CleanUp { level: 0, edge_shadows: false, despeckle: true })
+-    } else {
+-        if !settings.changes_something() {
++
++    /// The new stream, `None` when nothing changed, or why it can't be written back.
++    fn write(self, cos: &pdfcraft_cos::Document, object: ObjRef) -> Result<Option<Stream>, String> {
++        if self.data == self.samples.data {
+             return Ok(None);
+         }
+-        let how = CleanUp { level: settings.level, edge_shadows: settings.edge_shadows, despeckle: settings.despeckle };
+-        clean_samples(&samples.data, samples.components, samples.width, samples.height, how)
+-    }
+-    .ok_or("its samples don't match its size")?;
+-    if cleaned == samples.data {
+-        return Ok(None);
++        let obj = cos.get(object);
++        let Object::Stream(s) = &*obj else { return Err("it is not an image".into()) };
++        let cleaned = optimize::Samples { data: self.data, ..self.samples };
++        optimize::encode_samples(s, &cleaned, QUALITY).map(Some).ok_or_else(|| "it could not be written back".into())
+     }
+-    let cleaned = optimize::Samples { data: cleaned, ..samples };
+-    optimize::encode_samples(s, &cleaned, QUALITY).map(Some).ok_or_else(|| "it could not be written back".into())
+ }
+ 
+ /// [`Edit::EnhanceScan`]: put the cleaned images in place. Each object must still be an image.
+diff --git a/crates/engine/src/scan_clean/tests.rs b/crates/engine/src/scan_clean/tests.rs
+index e58ab3e..74a0697 100644
+--- a/crates/engine/src/scan_clean/tests.rs
++++ b/crates/engine/src/scan_clean/tests.rs
+@@ -461,3 +461,118 @@ fn only_the_chosen_pages_scan_is_cleaned() {
+         assert_eq!(s.get(id).unwrap().can_undo(), Some("Enhance scanned file"));
+     }
+ }
++
++/// MOSS: the panel cleans a stage of an image a frame; what comes out is what the run in one go gives.
++#[test]
++fn quiet_a_clean_up_in_steps_is_the_clean_up_in_one_go() {
++    let (mut whole, a) = open(grey_scan());
++    let report = whole.enhance_scanned_pages(a, &[], ScanCleanSettings::at(70)).unwrap();
++    let (mut stepped, b) = open(grey_scan());
++    let mut steps = stepped.scan_clean_job(b, &[], ScanCleanSettings::at(70)).unwrap().steps();
++    let mut shares = vec![steps.share()];
++    while !steps.is_done() {
++        assert_eq!(steps.progress(), (0, 1));
++        steps.step();
++        shares.push(steps.share());
++    }
++    assert_eq!(shares, [0, 1, 2, 3, 4, 5, 6].map(|s| s as f32 / 6.0), "read, the sheet, edges, paper, specks, written");
++    let cleaned = steps.finish();
++    assert_eq!(stepped.apply_scan_clean(b, cleaned).unwrap(), report);
++    assert_eq!(report.images, 1);
++    assert_eq!(samples(&stepped, b).data, samples(&whole, a).data);
++}
++
++/// MOSS: words beyond Western European letters stand in a font of the layer's own; described, macOS finds them too.
++#[test]
++fn quiet_the_font_of_recognized_words_is_described() {
++    let mut doc = pdfcraft_cos::Document::open(Arc::new(grey_scan())).unwrap();
++    let word = pdfcraft_ocr::PlacedWord {
++        text: "庭の会".into(),
++        origin: [10.0, 10.0],
++        across: [60.0, 0.0],
++        up: [0.0, 20.0],
++        confidence: None,
++        source: "".into(),
++    };
++    crate::ocr::layer::add_text(&mut doc, 0, &[word]).unwrap();
++    let page = pdfcraft_model::pages(&doc).swap_remove(0);
++    let part = |of: &pdfcraft_cos::Dict, key: &[u8]| of.get(key).map(|o| doc.resolve(o)).and_then(|o| o.as_dict().cloned()).unwrap();
++    let font = part(&part(&part(&page.dict, b"Resources"), b"Font"), b"PCOcr0");
++    assert_eq!(font.name(b"Subtype"), Some(&b"Type3"[..]));
++    assert_eq!(part(&font, b"FontDescriptor").name(b"Type"), Some(&b"FontDescriptor"[..]));
++}
++
++/// MOSS: a slanted sheet on a table of the colour `table`, lit unevenly; and what is well on the sheet.
++fn sheet_on_a_table(table: [f32; 3]) -> (Vec<u8>, impl Fn(usize, usize) -> bool) {
++    let (w, h) = (W as f32, H as f32);
++    let inside = move |x: f32, y: f32| {
++        let (dx, dy) = (x - w / 2.0, y - h / 2.0);
++        let (u, v) = (dx + 0.05 * dy, dy - 0.05 * dx);
++        (u.abs() - 0.38 * w).max(v.abs() - 0.4 * h)
++    };
++    let mut px = Vec::with_capacity(W * H * 3);
++    for y in 0..H {
++        for x in 0..W {
++            let light = 1.0 - 0.25 * (x as f32 / w) - 0.1 * (y as f32 / h);
++            let row = (90..310).contains(&y) && y % 20 < 4 && (80..220).contains(&x) && x % 9 != 0;
++            let grain = 0.04 * (y as f32 / 4.0).sin();
++            let sheet = (0.5 - inside(x as f32, y as f32)).clamp(0.0, 1.0);
++            for c in table {
++                let paper = if row { 0.12 } else { 0.94 };
++                let v = (paper * sheet + (c + grain) * (1.0 - sheet)) * light;
++                px.push((v * 255.0).round().clamp(0.0, 255.0) as u8);
++            }
++        }
++    }
++    (px, move |x, y| inside(x as f32, y as f32) < -2.0)
++}
++
++/// MOSS: the sheet comes out white and the table as it was; no stripe where the slanted sheet begins, no white corner.
++#[test]
++fn quiet_what_lies_around_the_sheet_stays_as_it_is() {
++    use crate::camera_clean::clean_samples;
++    for table in [[0.29, 0.27, 0.24], [0.62, 0.48, 0.33]] {
++        let (px, on_sheet) = sheet_on_a_table(table);
++        let out = clean_samples(&px, 3, W as u32, H as u32, CleanUp { level: 58, edge_shadows: true, despeckle: false }).unwrap();
++        let mut around = 0;
++        for y in 0..H {
++            for x in 0..W {
++                let at = (y * W + x) * 3;
++                let (was, is) = (&px[at..at + 3], &out[at..at + 3]);
++                let row = (88..312).contains(&y) && (78..222).contains(&x);
++                if on_sheet(x, y) {
++                    assert!(row || is.iter().all(|&v| v >= 235), "paper at {x}, {y}: {was:?} became {is:?} on {table:?}");
++                } else if x < 25 || y < 25 || x >= W - 25 || y >= H - 25 {
++                    around += 1;
++                    assert_eq!(was, is, "the table at {x}, {y}");
++                }
++            }
++        }
++        assert!(around > 10_000, "{around}");
++        assert!(out[(161 * W + 130) * 3] < 60, "the print went");
++    }
++}
++
++/// MOSS: a dark picture printed to the page's edge keeps its colours.
++#[test]
++fn quiet_a_printed_picture_at_the_edge_keeps_its_colours() {
++    let mut px = Vec::with_capacity(W * H * 3);
++    for y in 0..H {
++        for x in 0..W {
++            let disc = (x as f32 - 200.0).hypot(y as f32 - 50.0) < 30.0;
++            px.extend(if disc {
++                [200u8, 150, 60]
++            } else if y < 110 {
++                [40, 60 + (y / 4) as u8, 90]
++            } else {
++                [240, 238, 232]
++            });
++        }
++    }
++    let out = crate::camera_clean::clean_samples(&px, 3, W as u32, H as u32, CleanUp { level: 58, edge_shadows: true, despeckle: true }).unwrap();
++    let at = |x: usize, y: usize| (y * W + x) * 3..(y * W + x) * 3 + 3;
++    for (x, y) in [(3, 3), (296, 3), (150, 20), (150, 90), (200, 50), (200, 70)] {
++        assert_eq!(out[at(x, y)], px[at(x, y)], "at {x}, {y}");
++    }
++    assert!(out[at(150, 250)].iter().all(|&v| v >= 250), "the paper stayed grey");
++}
 diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
 index 6c787d8..127a01a 100644
 --- a/crates/ui-egui/src/app.rs
@@ -487,26 +1424,6 @@ index b489a0a..a3e1e97 100644
          })
      }
  
-diff --git a/crates/ui-egui/src/dialogs/signature.rs b/crates/ui-egui/src/dialogs/signature.rs
-index b58f22c..774e5b5 100644
---- a/crates/ui-egui/src/dialogs/signature.rs
-+++ b/crates/ui-egui/src/dialogs/signature.rs
-@@ -31,9 +31,13 @@ pub(crate) fn open(app: &mut PdfCraftApp, initials: bool, editing: bool) {
-         None => {}
-     }
-     draft.editing = editing;
--    let tab = scan::tab(app.host.clone(), app.wake.clone());
-     // PLAN: assumed `dialogs::host::open<D: StackDialog>(app: &mut PdfCraftApp, dialog: D) -> DialogId` (pdf-hub-w2).
--    crate::dialogs::host::open(app, SignaturePadDialog::new(draft).scan(tab));
-+    let mut pad = SignaturePadDialog::new(draft);
-+    // MOSS: a photo of a signature is cleaned in a job a web page doesn't run yet: typed, drawn and a picture as it is.
-+    if !crate::quiet::left_out("signature.scan") {
-+        pad = pad.scan(scan::tab(app.host.clone(), app.wake.clone()));
-+    }
-+    crate::dialogs::host::open(app, pad);
- }
- 
- /// The pad's answer: Apply stores the slot and selects its Fill & Sign tool; Cancel changes nothing.
 diff --git a/crates/ui-egui/src/fonts.rs b/crates/ui-egui/src/fonts.rs
 index 6fcbe11..80d875f 100644
 --- a/crates/ui-egui/src/fonts.rs
@@ -799,7 +1716,7 @@ new file mode 100644
 index 0000000..51d2fa2
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,1237 @@
+@@ -0,0 +1,1261 @@
 +//! MOSS: PDF in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble at what
 +//! is selected, and the pages, the comments and the other side panels, the tools and the options as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -934,10 +1851,34 @@ index 0000000..51d2fa2
 +
 +// ---- before a frame ----
 +
-+/// What the panel doesn't offer yet: its work waits in a queue that a web page doesn't run, or for reading models that are
-+/// not in the build.
++thread_local! {
++    /// What the computer's own text recognition reads, by code and name, once the host page has said so. None: it has none.
++    pub(crate) static READER: RefCell<Option<Vec<(String, String)>>> = const { RefCell::new(None) };
++    /// When the page that is being read went to it, on the window's clock.
++    pub(crate) static READING_SINCE: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
++}
++
++/// Whether the computer has a text recognition of its own.
++pub(crate) fn reads() -> bool {
++    READER.with_borrow(Option::is_some)
++}
++
++/// Whether the page that is being read has taken longer than a page does.
++pub(crate) fn reads_slowly(now: f64) -> bool {
++    let since = READING_SINCE.get().unwrap_or(now);
++    READING_SINCE.set(Some(since));
++    reads() && now - since > 3.0
++}
++
++/// What MOSS's panel does not offer. Text recognition is the computer's own (macOS): where it has none, the button isn't there.
++/// Other files than the open document are never read, and the review of recognized words is not there yet.
 +pub(crate) fn left_out(id: &str) -> bool {
-+    parts::hosted() && matches!(id, "ocr.recognize" | "ocr.recognize_batch" | "ocr.correct" | "ocr.enhance" | "signature.scan")
++    parts::hosted()
++        && match id {
++            "ocr.recognize" => !reads(),
++            "ocr.recognize_batch" | "ocr.correct" => true,
++            _ => false,
++        }
 +}
 +
 +/// Whether shortcuts are written with the Mac's signs.
@@ -2042,7 +2983,7 @@ new file mode 100644
 index 0000000..cdb2512
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,246 @@
+@@ -0,0 +1,315 @@
 +//! MOSS: PDF in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -2281,13 +3222,82 @@ index 0000000..cdb2512
 +    p.app().select_tool(&ctx, "scan");
 +    p.frames(6);
 +    assert!(p.h.query_all_by_label_contains("Enhance camera image").next().is_some(), "the card of the scans does not show");
-+    for name in ["In this file", "In multiple files", "Enhance scanned file", "Correct recognized text"] {
++    for name in ["In this file", "In multiple files", "Correct recognized text"] {
 +        assert!(p.h.query_all_by_label_contains(name).next().is_none(), "{name} is still offered");
 +    }
-+    for id in ["ocr.recognize", "ocr.recognize_batch", "ocr.correct", "ocr.enhance"] {
++    for id in ["ocr.recognize", "ocr.recognize_batch", "ocr.correct"] {
 +        let spec = pdfcraft_engine::commands::command(id).unwrap();
 +        assert!(!p.app().command_enabled(spec), "{id} still runs");
 +    }
++}
++
++/// Three pages, each a scan of its own.
++fn scans() -> Vec<u8> {
++    let files: Vec<(String, Vec<u8>)> = (0..3u32)
++        .map(|i| {
++            let img = image::GrayImage::from_fn(300, 400, |x, y| {
++                let light = 0.55 + 0.45 * (x as f32 / 60.0).min(1.0);
++                let ink = if (60 + i * 9..360).contains(&y) && (y - 60) % 40 < 6 && (60..240).contains(&x) { 0.12 } else { 0.78 };
++                image::Luma([(ink * light * 255.0) as u8])
++            });
++            let mut png = Vec::new();
++            img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
++            (format!("{i}.png"), png)
++        })
++        .collect();
++    pdfcraft_engine::Session::new().create_from_images(&files).unwrap().to_vec()
++}
++
++#[test]
++fn scans_are_enhanced_one_a_frame_and_cancel_leaves_the_document_alone() {
++    let mut p = Panel::new(1286.0);
++    let ctx = p.h.ctx.clone();
++    p.app().open_bytes(&ctx, "scan.pdf", None, scans()).unwrap();
++    p.frames(4);
++    let id = p.app().active_ids().unwrap().1;
++    p.app().start_scan_clean(&ctx);
++    p.frames(1);
++    assert!(p.app().scan_clean_run.is_some(), "one frame did the whole document");
++    p.app().cancel_scan_clean();
++    p.frames(3);
++    assert!(p.app().scan_clean_run.is_none(), "it goes on after Cancel");
++    assert_eq!(p.app().session.get(id).unwrap().can_undo(), None, "a cancelled run changed the document");
++    p.app().start_scan_clean(&ctx);
++    let mut seen = Vec::new();
++    while let Some(run) = p.app().scan_clean_run.as_ref() {
++        seen.push(run.progress.read());
++        assert!(seen.len() < 60, "it never ends: {seen:?}");
++        p.frames(1);
++    }
++    seen.dedup();
++    // One step of the harness can hold two passes of the app, so the count may skip one; it never does all three at once.
++    assert!(seen.len() >= 3 && seen.first() == Some(&(0, 3)) && seen.last() == Some(&(3, 3)), "{seen:?}");
++    assert!(seen.is_sorted(), "it counts back: {seen:?}");
++    let doc = p.app().session.get(id).unwrap();
++    assert_eq!((doc.undo_depth(), doc.info.pages.len()), (1, 3), "one step back brings the scans back");
++}
++
++#[test]
++fn with_the_computers_own_reader_text_recognition_is_offered() {
++    crate::quiet::READER.set(Some(vec![("de-DE".into(), "German".into()), ("ja-JP".into(), "Japanese".into())]));
++    let mut p = Panel::new(1286.0);
++    let ctx = p.h.ctx.clone();
++    p.app().select_tool(&ctx, "scan");
++    p.frames(6);
++    assert!(p.h.query_all_by_label_contains("In this file").next().is_some(), "the scans' card does not offer it");
++    for name in ["In multiple files", "Correct recognized text"] {
++        assert!(p.h.query_all_by_label_contains(name).next().is_none(), "{name} is offered");
++    }
++    p.run("ocr.recognize");
++    assert!(p.h.query_all_by_label_contains("Document language").next().is_some(), "the dialog does not ask for the language");
++    assert!(p.h.query_all_by_label_contains("Current page (1)").next().is_some(), "the dialog names another page than the current one");
++    for name in ["Engine", "Combine engines", "Output folder", "Skip files that already have text"] {
++        assert!(p.h.query_all_by_label_contains(name).next().is_none(), "the dialog asks for {name}");
++    }
++    // The editor's own first language is none of this reader's: it finds the page's languages itself until one is chosen.
++    assert_eq!(p.app().ocr_draft.settings().language, "auto");
++    p.app().ocr_draft.language = "ja-JP".into();
++    assert_eq!(p.app().ocr_draft.settings().language, "ja-JP");
 +}
 diff --git a/crates/ui-egui/src/tools/camera_ui.rs b/crates/ui-egui/src/tools/camera_ui.rs
 index 5060a9b..e002fd6 100644
@@ -2445,6 +3455,45 @@ index 8928e6b..f04d2f8 100644
          action = Some(ImageAction::Recognize(page));
      }
      let _ = Divider::horizontal().show(ui);
+diff --git a/crates/ui-egui/src/tools/fill_sign/scan.rs b/crates/ui-egui/src/tools/fill_sign/scan.rs
+index 82dfee1..9fcd9ce 100644
+--- a/crates/ui-egui/src/tools/fill_sign/scan.rs
++++ b/crates/ui-egui/src/tools/fill_sign/scan.rs
+@@ -283,7 +283,7 @@ impl ScanTabState {
+ 
+         Text::new(tl!(
+             "Sign a sheet of white paper and take a photo of it in bright, even light (use the flash). Choose the photo or drop it here: PdfCraft finds the signature and removes the paper."
+-        ))
++        ).replace("PdfCraft", "PDF"))
+         .shade(Shade::Muted)
+         .show(ui);
+         let (mut choose, mut turn) = (false, None);
+@@ -335,7 +335,7 @@ impl ScanTabState {
+         let size = scan.photo.size();
+         let (pw, ph) = (f64::from(size[0].max(1)), f64::from(size[1].max(1)));
+         let width = ui.available_width();
+-        let room = ui.allocate_space(egui::vec2(width, width * (ph / pw).min(0.6) as f32)).1;
++        let room = ui.allocate_space(egui::vec2(width, width * (ph / pw).min(0.4) as f32)).1;
+         let source = PhotoSource { photo: &scan.photo, version: scan.version };
+         let crop = crop_of(scan.frame);
+         let bounds = DocRect::new(0.0, 0.0, pw, ph);
+@@ -394,7 +394,15 @@ pub(crate) fn tab(host: Arc<Host>, wake: Wake) -> impl FnMut(&mut egui::Ui, &mut
+     let queue = JobQueue::new(host.jobs_shared().clone(), wake, QueueOptions::default());
+     let mut state = ScanTabState { host, scan: None, preview: None, shown: None, pick: None, queue, request: 0, view: unfitted(), error: None };
+     move |ui, draft, event| match event {
+-        craft::review::ui::ScanEvent::Show(dropped) => state.show(ui, draft, dropped),
++        craft::review::ui::ScanEvent::Show(dropped) => {
++            // MOSS: as wide as the other tabs, so the photo, the ink and the cleaned signature are in sight together.
++            ui.set_max_width(ui.available_width().min(420.0));
++            state.show(ui, draft, dropped);
++            // MOSS: a web page has no lanes, so the queue's owner runs the waiting scan at the end of a pass; its wake asks
++            // for the pass that takes the answer.
++            #[cfg(target_arch = "wasm32")]
++            state.queue.run_inline(1);
++        }
+         craft::review::ui::ScanEvent::Clear => {
+             if let Some(id) = state.pick.take() {
+                 state.host.files().forget(id);
 diff --git a/crates/ui-egui/src/tools/object_ui.rs b/crates/ui-egui/src/tools/object_ui.rs
 index 131a924..11a3504 100644
 --- a/crates/ui-egui/src/tools/object_ui.rs
@@ -2476,17 +3525,421 @@ index 112fae8..0dcb81a 100644
          self.notify_fmt("This document hides the toolbars and panels. Press {key} to show them.", &[("key", &key)]);
      }
 diff --git a/crates/ui-egui/src/workflows/ocr_ui.rs b/crates/ui-egui/src/workflows/ocr_ui.rs
-index 3b43427..baa8f9c 100644
+index 3b43427..88b0251 100644
 --- a/crates/ui-egui/src/workflows/ocr_ui.rs
 +++ b/crates/ui-egui/src/workflows/ocr_ui.rs
-@@ -569,6 +569,10 @@ impl PdfCraftApp {
+@@ -87,12 +87,28 @@ impl Default for OcrDraft {
+     }
+ }
+ 
++/// Whether `code` is a language the dialog offers. MOSS: with the computer's own reader those are its languages.
++fn offered(code: &str) -> bool {
++    crate::quiet::READER.with_borrow(|own| match own {
++        Some(own) => own.iter().any(|l| l.0 == code),
++        None => LANGUAGES.iter().any(|l| l.0 == code),
++    })
++}
++
++/// MOSS: the computer's own reader finds the languages of a page itself unless one is chosen.
++const AUTOMATIC: &str = "auto";
++
+ impl OcrDraft {
++    /// The language to read in: the chosen one, or MOSS's automatic when it is none of the reader's.
++    fn language_read(&self) -> String {
++        if crate::quiet::reads() && !offered(&self.language) { AUTOMATIC.into() } else { self.language.clone() }
++    }
++
+     /// The recognition settings these choices make.
+     pub fn settings(&self) -> OcrSettings {
+         OcrSettings {
+             dpi: self.dpi as f32,
+-            language: self.language.clone(),
++            language: self.language_read(),
+             engine: self.engine,
+             strategy: self.strategy,
+             auto_rotate: self.auto_rotate,
+@@ -110,7 +126,7 @@ impl OcrDraft {
+     /// Restore from the preferences JSON (`ocr` object); unknown or malformed values keep the
+     /// defaults, like every other restored setting.
+     pub fn apply_pref(&mut self, v: &serde_json::Value) {
+-        if let Some(l) = v["language"].as_str().filter(|l| LANGUAGES.iter().any(|x| x.0 == *l)) {
++        if let Some(l) = v["language"].as_str().filter(|l| offered(l) || *l == AUTOMATIC) {
+             self.language = l.to_string();
+         }
+         if let Some(e) = v["engine"].as_str() {
+@@ -279,7 +295,7 @@ fn engine_unavailable_text(engine: EngineChoice) -> Option<String> {
+ fn fields_from(d: &OcrDraft, count: usize) -> DialogFields {
+     let mut f = DialogFields::new();
+     f.set("pages", PageRangeOptions::field_value(&page_range_of(d, count)));
+-    f.set("language", d.language.clone());
++    f.set("language", d.language_read());
+     f.set("engine", d.engine.name().to_string());
+     f.set("strategy", strategy_id(d.strategy).to_string());
+     f.set("output_mode", d.output_mode.name().to_string());
+@@ -312,7 +328,7 @@ fn draft_from(d: &mut OcrDraft, fields: &DialogFields, count: usize) {
+             _ => {}
+         }
+     }
+-    if let Some(l) = fields.text("language").filter(|l| LANGUAGES.iter().any(|x| x.0 == *l)) {
++    if let Some(l) = fields.text("language").filter(|l| offered(l) || *l == AUTOMATIC) {
+         d.language = l.to_string();
+     }
+     if let Some(e) = fields.text("engine") {
+@@ -347,13 +363,18 @@ fn draft_from(d: &mut OcrDraft, fields: &DialogFields, count: usize) {
+ }
+ 
+ /// The Recognize Text dialog over `fields`, in a document of `count` pages whose current page is
+-/// `current` (1-based): the pages, the settings, the skip options and the output folder, with the
++/// `current` (from 0): the pages, the settings, the skip options and the output folder, with the
+ /// engine notice under them and OK off while the chosen engine cannot run.
+ fn recognize_dialog(fields: &mut DialogFields, count: usize, current: usize) -> ParamDialog<'_> {
+     let engine = EngineChoice::parse(fields.text("engine").unwrap_or_default());
+     let reason = engine_unavailable_text(engine);
+ 
+-    let languages = LANGUAGES.iter().map(|(code, name)| ((*code).to_string(), tl!(*name).into())).collect();
++    let languages: Vec<(String, Label)> = crate::quiet::READER.with_borrow(|own| match own {
++        Some(own) => std::iter::once((AUTOMATIC.to_string(), tl!("Automatic").into()))
++            .chain(own.iter().map(|(code, name)| (code.clone(), Label::from(name.clone()))))
++            .collect(),
++        None => LANGUAGES.iter().map(|(code, name)| ((*code).to_string(), tl!(*name).into())).collect(),
++    });
+     let engine_names = |choice: EngineChoice| match choice {
+         EngineChoice::Auto => tl!("Automatic"),
+         EngineChoice::Ocrs => tl!("Built-in"),
+@@ -395,7 +416,7 @@ fn recognize_dialog(fields: &mut DialogFields, count: usize, current: usize) ->
+         }
+     };
+ 
+-    let params = vec![
++    let mut params = vec![
+         PageRangeOptions::param("pages", tl!("Pages"), count, current, PageRangeChoices::CurrentFromTo),
+         Param::section(tl!("Settings")),
+         Param::new("language", tl!("Document language"), ParamKind::choice(languages, None)),
+@@ -452,6 +473,11 @@ fn recognize_dialog(fields: &mut DialogFields, count: usize, current: usize) ->
+         }),
+     ];
+ 
++    // MOSS: one reader, one open document: nothing to choose between engines, and no other files to skip or write.
++    if crate::quiet::reads() {
++        params.retain(|p| !["engine", "strategy", "skip_text_files", "output_folder"].contains(&p.key.as_str()));
++    }
++
+     // The web build has no model files: it downloads the models the first time they're needed.
+     #[cfg(target_arch = "wasm32")]
+     let download_notice =
+@@ -496,7 +522,8 @@ impl PdfCraftApp {
+             return;
+         }
+         let count = self.session.get(id).map_or(1, |d| d.info.pages.len().max(1));
+-        let current = self.views[vi].current() + 1;
++        // MOSS: from 0, as the page choice counts (it named the page after the current one).
++        let current = self.views[vi].current();
+         let fields = fields_from(&self.ocr_draft, count);
+         let dialog = HostedParamDialog::new(ctx, "ocr.recognize", fields, move |f| recognize_dialog(f, count, current)).held_ok();
+         // PLAN: assumed `crate::dialogs::host::open(app: &mut PdfCraftApp, dialog: HostedParamDialog)` from pdf-dialogs-w4.
+@@ -569,6 +596,10 @@ impl PdfCraftApp {
      /// is one undoable step, "Recognize text", and is not run again for that page after Undo.
      /// Without an engine the page waits for one (see [`Self::await_ocr_models`]).
      pub(crate) fn auto_ocr_scanned_page(&mut self, ctx: &egui::Context) {
-+        // MOSS: nothing here reads a scan yet, so nothing starts by itself either.
++        // MOSS: a computer without a text recognition of its own reads no scan, so nothing starts by itself either.
 +        if crate::quiet::left_out("ocr.recognize") {
 +            return;
 +        }
          let Some(scan) = self.scan_to_read() else { return };
          // the engine this run will use, not always the built-in one
          let mut settings = self.ocr_draft.settings();
+@@ -904,6 +935,7 @@ impl PdfCraftApp {
+     /// The web build: advance the pages being read in Web Workers.
+     #[cfg(target_arch = "wasm32")]
+     fn pump_web_ocr(&mut self, ctx: &egui::Context) {
++        crate::ocr_web::ask_outside(self.wake.clone());
+         self.start_waiting_web_batch();
+         if self.views.iter().any(|v| !v.auto_ocr_awaiting_models.is_empty())
+             && pdfcraft_engine::ocr::engine_unavailable_reason(EngineChoice::Ocrs).is_none()
+@@ -993,10 +1025,15 @@ impl PdfCraftApp {
+         let finished = self.ocr_runs.try_recv().map(|f| f.result);
+         let Some(result) = finished else {
+             if !automatic && let Some((done, total)) = count.take_change() {
+-                let label = crate::i18n::fmt(
++                let mut label = crate::i18n::fmt(
+                     tl!("Recognizing text… page {d} of {t}"),
+                     &[("d", &(done + 1).min(total.max(1)).to_string()), ("t", &total.max(1).to_string())],
+                 );
++                // MOSS: macOS prepares its reader at the first use, for up to a minute.
++                if done == 0 && crate::quiet::reads_slowly(ctx.input(|i| i.time)) {
++                    label.push_str("\n");
++                    label.push_str(tl!("The first time takes up to a minute."));
++                }
+                 notices::set_progress(self, ProgressKey::Ocr, ProgressNotice { label, fraction: ocr_fraction(done, total), cancellable: true });
+             }
+             return;
+@@ -1004,6 +1041,7 @@ impl PdfCraftApp {
+         if !automatic {
+             notices::end_progress(self, ProgressKey::Ocr);
+         }
++        crate::quiet::READING_SINCE.set(None);
+         self.ocr_run = None;
+         self.land_ocr(ctx, doc, guard, auto, editable, result);
+     }
+diff --git a/crates/ui-egui/src/workflows/ocr_web.rs b/crates/ui-egui/src/workflows/ocr_web.rs
+index dc3f930..fc0cd45 100644
+--- a/crates/ui-egui/src/workflows/ocr_web.rs
++++ b/crates/ui-egui/src/workflows/ocr_web.rs
+@@ -110,6 +110,47 @@ async fn fetch(name: &str) -> Result<js_sys::Uint8Array, String> {
+     Ok(bytes)
+ }
+ 
++// ---- MOSS: the computer's own reader ------------------------------------------------------------
++
++/// What the host page offers as `mossReader` (plugins/creative/client/reader.ts), if it does.
++fn outside() -> Option<JsValue> {
++    let reader = field(&js_sys::global(), "mossReader");
++    reader.is_object().then_some(reader)
++}
++
++fn call(on: &JsValue, name: &str) -> Option<JsValue> {
++    field(on, name).dyn_into::<js_sys::Function>().ok()?.call0(on).ok()
++}
++
++/// Asks the host page once what its reader reads. Until it answers, and where the computer has no text recognition,
++/// Recognize Text is not offered ([`crate::quiet::left_out`]).
++pub fn ask_outside(wake: craft::host::Wake) {
++    thread_local! {
++        static ASKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++    }
++    if ASKED.get() {
++        return;
++    }
++    let Some(promise) = outside().and_then(|r| call(&r, "about")).and_then(|p| p.dyn_into::<js_sys::Promise>().ok()) else { return };
++    ASKED.set(true);
++    wasm_bindgen_futures::spawn_local(async move {
++        let Ok(said) = wasm_bindgen_futures::JsFuture::from(promise).await else { return };
++        let Ok(listed) = field(&said, "languages").dyn_into::<js_sys::Array>() else { return };
++        let languages: Vec<(String, String)> = listed
++            .iter()
++            .filter_map(|l| {
++                let l = l.dyn_into::<js_sys::Array>().ok()?;
++                Some((l.get(0).as_string()?, l.get(1).as_string()?))
++            })
++            .collect();
++        if !languages.is_empty() {
++            pdfcraft_engine::ocr::install_outside();
++            crate::quiet::READER.set(Some(languages));
++            wake.wake();
++        }
++    });
++}
++
+ // ---- The workers ------------------------------------------------------------------------------
+ 
+ enum Slot {
+@@ -133,7 +174,7 @@ enum Event {
+ struct Member {
+     worker: web_sys::Worker,
+     slot: Slot,
+-    _on_message: Closure<dyn FnMut(web_sys::MessageEvent)>,
++    _on_message: Closure<dyn FnMut(JsValue)>,
+     _on_error: Closure<dyn FnMut(JsValue)>,
+ }
+ 
+@@ -178,7 +219,11 @@ impl Event {
+             Some("ready") => Event::Ready,
+             Some("loaded") => Event::Loaded,
+             Some("lines") => match id {
+-                Some(id) => Event::Lines(id, pdfcraft_engine::ocr::lines_from_json(&text("lines"), "ocrs").map_err(|e| e.to_string())),
++                Some(id) => Event::Lines(
++                    id,
++                    pdfcraft_engine::ocr::lines_from_json(&text("lines"), if crate::quiet::reads() { "system" } else { "ocrs" })
++                        .map_err(|e| e.to_string()),
++                ),
+                 None => Event::Failed(None, "a result without its page".into()),
+             },
+             Some("failed") => Event::Failed(id, text("error")),
+@@ -193,6 +238,11 @@ impl Pool {
+     fn start(ctx: &egui::Context) -> Pool {
+         let t = now();
+         let mut pool = Pool { members: Vec::new(), events: Rc::new(RefCell::new(Vec::new())), started: t, last_used: t, runs: Router::default() };
++        // MOSS: the host page's reader takes pages and answers as a worker does; it needs no models.
++        if let Some(port) = outside().filter(|_| crate::quiet::reads()).and_then(|r| call(&r, "open")) {
++            pool.join(0, port.unchecked_into(), Slot::Idle, ctx);
++            return pool;
++        }
+         let url = web_sys::window()
+             .and_then(|w| w.document())
+             .and_then(|d| d.query_selector(WORKER_META).ok().flatten())
+@@ -202,23 +252,37 @@ impl Pool {
+         options.set_type(web_sys::WorkerType::Module);
+         for i in 0..worker_count() {
+             let Ok(worker) = web_sys::Worker::new_with_options(&url, &options) else { break };
+-            let (events, ctx2) = (pool.events.clone(), ctx.clone());
+-            let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |e: web_sys::MessageEvent| {
+-                events.borrow_mut().push((i, Event::parse(&e.data())));
+-                ctx2.request_repaint();
+-            });
+-            let (events, ctx2) = (pool.events.clone(), ctx.clone());
+-            let on_error = Closure::<dyn FnMut(JsValue)>::new(move |_| {
+-                events.borrow_mut().push((i, Event::Died));
+-                ctx2.request_repaint();
+-            });
+-            worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+-            worker.set_onerror(Some(on_error.as_ref().unchecked_ref()));
+-            pool.members.push(Member { worker, slot: Slot::Starting, _on_message: on_message, _on_error: on_error });
++            pool.join(i, worker, Slot::Starting, ctx);
+         }
+         pool
+     }
+ 
++    fn join(&mut self, i: usize, worker: web_sys::Worker, slot: Slot, ctx: &egui::Context) {
++        let (events, ctx2) = (self.events.clone(), ctx.clone());
++        // (The host page's reader answers with a plain object, so only its `data` is read.)
++        let on_message = Closure::<dyn FnMut(JsValue)>::new(move |e: JsValue| {
++            events.borrow_mut().push((i, Event::parse(&field(&e, "data"))));
++            ctx2.request_repaint();
++        });
++        let (events, ctx2) = (self.events.clone(), ctx.clone());
++        let on_error = Closure::<dyn FnMut(JsValue)>::new(move |_| {
++            events.borrow_mut().push((i, Event::Died));
++            ctx2.request_repaint();
++        });
++        worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
++        worker.set_onerror(Some(on_error.as_ref().unchecked_ref()));
++        self.members.push(Member { worker, slot, _on_message: on_message, _on_error: on_error });
++    }
++
++    /// MOSS: Cancel ends what the computer's reader is at, not only the wait for it.
++    fn stop_reading(&self) {
++        if crate::quiet::reads() {
++            for m in self.members.iter().filter(|m| matches!(m.slot, Slot::Busy(_))) {
++                let _ = m.worker.post_message(&message(&[("type", &"stop".into())]));
++            }
++        }
++    }
++
+     /// Whether any worker is, or may yet be, able to read pages.
+     fn usable(&self) -> bool {
+         self.members.iter().any(|m| !matches!(m.slot, Slot::Dead))
+@@ -298,7 +362,7 @@ impl Pool {
+ 
+     /// Hand `shot` to worker `i` for the run reading into `inbox`; its id, or `None` if it
+     /// couldn't be sent.
+-    fn send(&mut self, i: usize, image: &OcrImage, inbox: &Inbox<Result<Vec<Line>, String>>) -> Option<u64> {
++    fn send(&mut self, i: usize, image: &OcrImage, language: &str, inbox: &Inbox<Result<Vec<Line>, String>>) -> Option<u64> {
+         let m = self.members.get_mut(i)?;
+         let id = self.runs.send(inbox, |id| {
+             let pixels = js_sys::Uint8Array::from(image.rgba());
+@@ -308,6 +372,7 @@ impl Pool {
+                 ("width", &image.width().into()),
+                 ("height", &image.height().into()),
+                 ("pixels", &pixels),
++                ("language", &language.into()),
+             ]);
+             // The pixels move to the worker rather than being copied again.
+             m.worker.post_message_with_transfer(&msg, &js_sys::Array::of1(&pixels.buffer())).is_ok()
+@@ -389,6 +454,7 @@ impl Pages {
+                 }
+             }
+             if cancel {
++                pool.stop_reading();
+                 return Some(self.finish());
+             }
+             let worker = pool.idle();
+@@ -401,7 +467,7 @@ impl Pages {
+                     }
+                     Some(Ok(mut shot)) => {
+                         let order = self.take_order();
+-                        match worker.zip(shot.image()).and_then(|(i, image)| pool.send(i, image, &self.inbox)) {
++                        match worker.zip(shot.image()).and_then(|(i, image)| pool.send(i, image, &self.steps.settings().language, &self.inbox)) {
+                             Some(id) => {
+                                 // The worker has its own copy; drop this one.
+                                 shot.take_image();
+diff --git a/crates/ui-egui/src/workflows/scan_clean_ui.rs b/crates/ui-egui/src/workflows/scan_clean_ui.rs
+index f4d35d2..7babe39 100644
+--- a/crates/ui-egui/src/workflows/scan_clean_ui.rs
++++ b/crates/ui-egui/src/workflows/scan_clean_ui.rs
+@@ -34,6 +34,12 @@ pub struct ScanCleanRun {
+     pub progress: Arc<JobCount>,
+ }
+ 
++thread_local! {
++    /// MOSS: the run in MOSS's panel, a web page without threads: stepped here, a stage of one image a frame, so the
++    /// page keeps answering, the card moves and Cancel takes hold also within one large page.
++    static STEPS: std::cell::RefCell<Option<pdfcraft_engine::scan_clean::ScanCleanSteps>> = const { std::cell::RefCell::new(None) };
++}
++
+ /// The settings the dialog's fields hold; a field that is absent keeps `base`'s value.
+ fn settings_from(fields: &DialogFields, base: ScanCleanSettings) -> ScanCleanSettings {
+     let max = f64::from(pdfcraft_engine::camera_clean::MAX_LEVEL);
+@@ -158,17 +164,22 @@ impl PdfCraftApp {
+         };
+         let progress = Arc::new(JobCount::default());
+         progress.set(0, job.total());
+-        let (count, wake) = (progress.clone(), self.wake.clone());
+-        self.scan_cleans.submit(id, Default::default(), move |_| {
+-            pdfcraft_engine::guard(|| {
+-                job.run(|done, total| {
+-                    count.set(done, total);
+-                    wake.wake();
+-                    !count.cancelled()
++        if crate::moss_quiet::hosted() {
++            STEPS.set(Some(job.steps()));
++            self.wake.wake();
++        } else {
++            let (count, wake) = (progress.clone(), self.wake.clone());
++            self.scan_cleans.submit(id, Default::default(), move |_| {
++                pdfcraft_engine::guard(|| {
++                    job.run(|done, total| {
++                        count.set(done, total);
++                        wake.wake();
++                        !count.cancelled()
++                    })
+                 })
+-            })
+-            .unwrap_or_else(|message| Err(EditError::Invalid(message)))
+-        });
++                .unwrap_or_else(|message| Err(EditError::Invalid(message)))
++            });
++        }
+         self.scan_clean_run = Some(ScanCleanRun { doc: id, progress });
+         self.post_scan_clean_progress();
+     }
+@@ -193,12 +204,14 @@ impl PdfCraftApp {
+                 &[("d", &(done + 1).min(total.max(1)).to_string()), ("t", &total.max(1).to_string())],
+             )
+         };
+-        let fraction = if total == 0 { 1.0 } else { done.min(total) as f32 / total as f32 };
++        let counted = if total == 0 { 1.0 } else { done.min(total) as f32 / total as f32 };
++        let fraction = STEPS.with_borrow(|steps| steps.as_ref().map_or(counted, |s| s.share()));
+         notices::set_progress(self, ProgressKey::ScanClean, ProgressNotice { label, fraction, cancellable: !cancelling });
+     }
+ 
+     /// Show progress; apply the result once the job is done.
+     pub(crate) fn poll_scan_clean(&mut self) {
++        self.step_scan_clean();
+         let Some(run) = self.scan_clean_run.as_ref() else { return };
+         let progress = run.progress.clone();
+         let Some(finished) = self.scan_cleans.try_recv() else {
+@@ -212,6 +225,24 @@ impl PdfCraftApp {
+         self.land_scan_clean(finished.key, finished.result);
+     }
+ 
++    /// MOSS: the next stage of a run in MOSS's panel, or its result once there is none left or it was cancelled.
++    fn step_scan_clean(&mut self) {
++        let Some(mut steps) = STEPS.take() else { return };
++        let Some(run) = self.scan_clean_run.as_ref() else { return };
++        let (doc, cancelled) = (run.doc, run.progress.cancelled());
++        if !cancelled && !steps.is_done() {
++            steps.step();
++            let (done, total) = steps.progress();
++            run.progress.set(done, total);
++            STEPS.set(Some(steps));
++            self.wake.wake();
++            return;
++        }
++        notices::end_progress(self, ProgressKey::ScanClean);
++        self.scan_clean_run = None;
++        self.land_scan_clean(doc, if cancelled { Err(EditError::Cancelled) } else { Ok(steps.finish()) });
++    }
++
+     /// Applies a finished clean-up to `doc` as one undoable step and says what it did.
+     pub(crate) fn land_scan_clean(&mut self, doc: DocId, result: Result<ScanCleaned, EditError>) {
+         match result.and_then(|cleaned| self.session.apply_scan_clean(doc, cleaned)) {

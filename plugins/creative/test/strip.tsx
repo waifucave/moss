@@ -18,6 +18,6 @@ export function mountStrip(id: string, canvas: HTMLCanvasElement, name: string, 
   }
   const app = appById(id)!;
   createRoot(at).render(<CreativeToolbar app={app} canvas={canvas} appearance={appearance}
-    view={{ fetched: "ready", size: app.size, editor: "ready", dirty: false, name }}
-    ctl={{ open: nothing, save: nothing, saveAs: nothing, history: async (action) => { await (globalThis as unknown as Record<string, { execute(id: string, params: object): unknown }>)[id]?.execute(`edit.${action}`, {}); } }} />);
+    view={{ fetched: "ready", size: app.size, editor: "ready", dirty: false, name, target: { kind: "path", path: name } }}
+    ctl={{ open: nothing, save: nothing, saveAs: nothing, rename: nothing, history: async (action) => { await (globalThis as unknown as Record<string, { execute(id: string, params: object): unknown }>)[id]?.execute(`edit.${action}`, {}); } }} />);
 }

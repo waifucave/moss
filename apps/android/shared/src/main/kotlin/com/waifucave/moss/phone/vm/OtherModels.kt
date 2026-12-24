@@ -178,7 +178,15 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
         effort = m.defaultEffort ?: m.efforts.firstOrNull()
     }
 
-    /** Starts it; returns the new session's id, or null with `errorText` set. */
+    /** It was started on an environment that can't be reached now: what the person is told, and its id. It opens once it is in the list. */
+    var note by mutableStateOf<String?>(null)
+        private set
+    var made: String? = null
+        private set
+    /** The person has read it: what they wrote stays. */
+    fun noted() { note = null; made = null }
+
+    /** Starts it; returns the new session's id, or null with `errorText` or `note` set. */
     suspend fun start(): String? {
         if (!canStart) return null
         starting = true
@@ -194,6 +202,7 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
                 StartError.notInstalled -> "That agent isn't installed on $place."
             }
         } catch (e: EnvironmentRefused) { errorText = e.words
+        } catch (e: StartedElsewhere) { errorText = null; note = e.words; made = e.session
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             errorText = if (creatingProject) "The environment didn’t confirm the start. Check Projects before trying again."
                 else if (environment != null) "Can't reach $place. Nothing was started." else "Can't reach your environment. Nothing was started."

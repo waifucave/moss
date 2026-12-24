@@ -118,6 +118,8 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
     const box2 = await press("the composer", ".cl-agent-tab[data-place=main] .cl-composer textarea");
     const wrote = async () => String(await cdp.evaluate(box2, "document.querySelector('.cl-agent-tab[data-place=main] .cl-composer textarea')?.value ?? ''"));
     const before = await wrote();
+    // The press left the caret where it landed in the words; a person going on writes at their end.
+    if ((await cdp.evaluate(box2, "(() => { const t = document.querySelector('.cl-agent-tab[data-place=main] .cl-composer textarea'); t?.setSelectionRange(t.value.length, t.value.length); return document.activeElement === t && t !== null; })()")) !== true) fail("the press on the composer did not give it the focus");
     await say(`ACCEPTANCE-CALL Panel ${JSON.stringify({ do: "show", what: "page", url })}`);
     // The person goes on writing while the page comes: every letter lands in the box. It comes beside the terminal they look at, with a sign.
     const signed = async () => (await seen("[...document.querySelectorAll('[data-panel-tab]')].some((t) => t.querySelector('.cl-panel-tabs__news') !== null)")).length > 0;
@@ -130,7 +132,7 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
       await sleep(100);
       if (await signed()) since++;
     }
-    if ((await wrote()).replace(before, "") !== letters) fail(`the box has ${JSON.stringify((await wrote()).slice(-80))} of ${letters.length} letters`);
+    if ((await wrote()) !== before + letters) fail(`the box has ${JSON.stringify((await wrote()).slice(-80))}, not ${JSON.stringify(before)} and the ${letters.length} letters after it`);
     if (!(await screen()).includes("painted it green") || (await seen("document.querySelector('[data-panel-tab] [aria-selected=true]')?.textContent.includes('Colour')")).length === 0) fail("the page took the place of the terminal the person looked at");
     await picture(ctx, "agent-page-beside");
     await press("the page's tab", "[data-panel-tab]:has(.cl-panel-tabs__news) [role=tab]");

@@ -10,7 +10,7 @@
 // * A key is named by the entry's `secret` (a `custom` entry by its handler); the core reads it from `tokens`, and the
 //   plugin never sees it: it exists only in the request the core sends, and every response header echoing it is gone.
 // * `secrets.get` answers only a plugin the core put in a process of its own (`hostProcessFor` from the install
-//   record), and only for a secret its own `auth` entries name.
+//   record), and only for a secret its own manifest names: an `auth` entry's, or a `secret` among its settings, which the person typed.
 import type { ApiHandlers } from "../../plugin-host/api/router";
 import { pinnedConnect, pinnedFetch, PinnedFetchRefused } from "../../plugin-host/pinned-fetch";
 import { SOCKET_LIMITS } from "../../plugin-host/socket-wire";
@@ -196,7 +196,7 @@ function keyedInit(init: RequestInit | undefined): KeyedFetchInit {
  * They serve every plugin, a third party's as a bundled one's (spec §5.4; B's fence and network rules, 2f and 2g,
  * hold its processes to its own hosts too): a plugin's fetch reaches only its declared hosts, with only its own keys
  * (a third party's are its own items, which the user stored for it; never a provider slot, `keychain-tokens.ts`), and
- * `secrets.get` reads only its own `auth` entries' secrets, in a process of its own. The keyless `network:public` path
+ * `secrets.get` reads only the secrets its own `auth` entries and settings name, in a process of its own. The keyless `network:public` path
  * is any plugin's that holds the capability (granted after its OK card's warning line; the owner, 2026-11-15).
  */
 export function modelPluginApiHandlers(opts: ModelPluginApiOptions): ApiHandlers {
@@ -348,8 +348,9 @@ export function modelPluginApiHandlers(opts: ModelPluginApiOptions): ApiHandlers
       // B's gate already holds it to a process of the plugin's own; said again here, where the secret is read.
       if (ctx.process !== "own") throw new ContractError("refused", "secrets.get exists only in a process of the plugin's own (spec §5.2)");
       const [name] = args as [string];
-      const entry = authEntriesOf(ctx.record).get(name);
-      if (entry === undefined || entry.secret !== name) throw new ContractError("refused", `${ctx.record.id} has no secret ${JSON.stringify(name)}`);
+      const settings = ctx.record.manifest?.settings;
+      const typed = typeof name === "string" && settings !== undefined && Object.hasOwn(settings, name) && settings[name]?.type === "secret";
+      if (!typed && authEntriesOf(ctx.record).get(name)?.secret !== name) throw new ContractError("refused", `${ctx.record.id} has no secret ${JSON.stringify(name)}`);
       return opts.secret(ctx.record.id, name);
     },
   };

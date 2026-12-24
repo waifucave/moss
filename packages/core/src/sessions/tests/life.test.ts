@@ -372,6 +372,7 @@ describe("calls that never ended", () => {
     d.emit({ type: "tool_call", callId: "c2", name: "Bash", argsJson: "{\"command\":\"deploy\"}" });
     // The daemon dies here: no close, no turn end.
     const again = hostOn(home, clock);
+    await flush();
     const records = again.host.history("b_alpha");
     expect(driverEvents(records, "tool_result").slice(1)).toEqual([{ type: "tool_result", callId: "c2", output: interruptedCallOutput(), isError: true, interrupted: true }]);
     expect(records.at(-2)).toMatchObject({ type: "turn_ended", end: { reason: "interrupted" } });
@@ -400,6 +401,7 @@ describe("calls that never ended", () => {
     // The daemon dies here.
     const again = hostOn(home, clock);
     const d2 = codeSession(again.host);
+    await flush();
     let records = again.host.history("s_code");
     expect(driverEvents(records, "tool_result")).toEqual([interrupted("t2")]);
     expect(records.at(-2)).toMatchObject({ type: "turn_ended", end: { reason: "interrupted" } });
@@ -554,6 +556,7 @@ describe("calls that never ended", () => {
     await flush();
     expect(sd.turns).toHaveLength(0);
     expect(studio.catchUp("b_alpha")).toBe(1);
+    await flush();
     const records = studio.history("b_alpha");
     expect(driverEvents(records, "tool_result").at(-1)).toEqual({ type: "tool_result", callId: "b", output: interruptedCallOutput("Laptop"), isError: true, interrupted: true });
     expect(records.at(-1)).toMatchObject({ type: "turn_ended", end: { reason: "interrupted" } });

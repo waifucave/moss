@@ -19,7 +19,7 @@ import { downloadNameFolder } from "../../packages/core/src/plugin-downloads/pat
 import { thisPlatform } from "../../packages/core/src/registry/core";
 import { callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
-import { showsInLibrary } from "./library-step";
+import { renamesInLibrary, showsInLibrary } from "./library-step";
 import { pressSaveKey, savedByKey } from "./save-key";
 
 export const CREATIVE_PDF_STEP = "creative: the PDF panel's bundled editor starts with no press and no download; a .pdf opened from the Files preview's \"Open in PDF\"; the coding session's bot rotates a page (CreativeExecute), saves in place (CreativeSave) and the .pdf on disk is still a PDF and changed; CreativeScreenshot answers a picture";
@@ -31,6 +31,7 @@ export const CREATIVE_PREVIEW_STEP = "creative: the Files panel's preview of a .
 export const CREATIVE_CLOSE_STEP = "creative: a panel with an edited document asks the shell's \"Close X? It has changes that aren't saved\" when closed; after a save it doesn't (no stale question); each panel closed and opened again starts its editor again";
 export const CREATIVE_KEY_STEP = "creative: the person's own save key (Cmd+S on macOS, Ctrl+S elsewhere, real key presses) in PDF and in Vector writes the change: closed, opened again, and the change is in the file; the same with Shift, which asks for a place and leaves the first file as it was; Vector asks for its place the first time and then no more, and never writes over the .svg it opened";
 export const CREATIVE_STROKE_STEP = "creative: a stroke drawn by hand with a pause in it, the button held, goes where the hand went in PDF and in Vector: every point the saved file holds is on the way it was given, none anywhere else";
+export const CREATIVE_READ_STEP = "creative: a scanned page with no text of its own in PDF: Recognize Text has the computer's own text recognition read it (macOS, Windows, or Tesseract on a Linux that has it), its words are selected with the mouse and highlighted, and a PDF reader that isn't the editor's (macOS's own, else Mozilla's) finds them, accents included, in the file that was saved; the file opens again (GitHub's Mac has no neural engine, so the preparation a person's Mac makes at the first page isn't in this row); on a Linux without Tesseract the command isn't offered";
 export const CREATIVE_DESIGN_STEP = "creative: the Design panel's bundled editor started; a REST .json opened by the bot (a save in place refused, the file byte-identical) and saved as a .figcraft beside it, a shape added (CreativeExecute) and saved in place (CreativeSave): the file on disk changed, no unsaved dot, and it re-opens holding the shape";
 export const CREATIVE_DESIGN_FIG_STEP = "creative: a .fig opened in Design is never saved in place: the bot's CreativeSave to its own path (and with none) is refused with \"a .fig is opened as a copy; save as .figcraft, or export a .fig under another name\" and the file is byte-identical, while a Save as .figcraft beside it is written";
 export const CREATIVE_DESIGN_OPEN_STEP = "creative: the Files panel offers \"Open in Design\" for a .fig (a way in, never a preview of the plugin's), and pressing it opens the .fig in the Design panel as a copy";
@@ -47,7 +48,8 @@ export const CREATIVE_LIBRARY_BACKUP_STEP = "creative: a bot's LibraryBackup wri
 export const CREATIVE_LIBRARY_RESTART_STEP = "creative: the library survives an app restart: the backup is kept in the plugin's data folder, the app is quit and started again, the backup file is still there, and the Photo library panel opened holds the photos added by name and the edit again";
 export const CREATIVE_LIBRARY_BROKEN_STEP = "creative: a kept backup that is not a zip: after an app restart the Photo library panel says plainly that the library could not be brought back, LibraryStatus says the restore failed, and the backup file's bytes are unchanged";
 export const CREATIVE_VIEW_STEP = "creative: the library shows a .pdf and an .eps a session made beside its list, each in its editor and unchanged on disk";
-export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
+export const CREATIVE_LIBRARY_NAME_STEP = "creative: a .pdf of the person's own, open beside the library's list with a change that isn't saved, gets another name in its editor: the page, the list, the disk and a later opening go by it, the change stays and is saved there; a name that is taken is said and changes nothing";
+export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
 
 /** What a save of a REST .json opened in Design says (the plugin's `JSON_READ_ONLY`). */
 export const JSON_SENTENCE = "a .json is opened read-only; save as .figcraft";
@@ -660,12 +662,32 @@ export async function creativeViewStep(ctx: ExampleCtx): Promise<string> {
   return guard("view", async () => {
     need();
     const session = (await ensureCodingSession(ctx, { withFile: true })) ?? fail("no coding session");
+    // Back to the session however it went: the rows after this one begin there.
+    const back = () => toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
     const said = await showsInLibrary(ctx, session, PLUGIN_ID, [
       { name: "Made-plan.pdf", bytes: onePagePdf("LIBRARY PDF"), view: "[data-creative-view=pdfcraft]" },
       { name: "Made-mark.eps", bytes: smallEps(), view: "[data-creative-view=vectorcraft]" },
-    ]);
+    ]).catch(async (e: unknown) => { await back().catch(() => undefined); throw e; });
     out(`library ${said}`);
-    await toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+    await back();
+    return `creative ${osName()}: ${said}`;
+  })();
+}
+
+/** A PDF of the person's own renamed in its editor on the library's page. */
+export async function creativeLibraryNameStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("library-name", async () => {
+    need();
+    const session = (await ensureCodingSession(ctx, { withFile: true })) ?? fail("no coding session");
+    // Back to the session however it went: the rows after this one begin there.
+    const back = () => toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+    const said = await renamesInLibrary(ctx, {
+      plugin: PLUGIN_ID, app: "pdfcraft", name: "Plan one", to: "Plan für alle", taken: "Plan taken", ext: "pdf", bytes: onePagePdf("LIBRARY NAME"),
+      edit: 'window.pdfcraft.execute("page.insert_blank", {})', has: (b) => new TextDecoder("latin1").decode(b.subarray(0, 5)) === "%PDF-",
+    }).catch(async (e: unknown) => { await back().catch(() => undefined); throw e; });
+    out(`library ${said}`);
+    await back();
     return `creative ${osName()}: ${said}`;
   })();
 }
@@ -837,6 +859,159 @@ export async function creativeStrokeStep(ctx: ExampleCtx): Promise<string> {
     if (drawn.length !== 1) fail(`Vector: one stroke was drawn and the file has ${drawn.length} new lines`);
     judge(VECTOR, drawn[0]!.points);
     return `creative ${osName()}: a stroke with a 5 s pause in it is in the file as it was drawn: PDF (${ink.length} points) and Vector (one path)`;
+  })();
+}
+
+/** A page photographed on a table and nothing else in the file: no word of it is text. */
+async function scannedPdf(ctx: ExampleCtx, heading: string, lines: readonly string[]): Promise<{ bytes: Uint8Array; /** Where the heading and the last line begin, in points from the page's left. */ from: { first: number; last: number }; /** From the heading's first letter to the last line's last, in shares of the page: how far a line goes is the system's font. */ drag: { x: number; y: number }[] }> {
+  const made = await inLayer<string>(ctx, `(() => {
+    const c = Object.assign(document.createElement("canvas"), { width: 1240, height: 1604 }), g = c.getContext("2d");
+    g.fillStyle = "#4a443d"; g.fillRect(0, 0, c.width, c.height);
+    g.translate(120, 150); g.rotate(-0.035);
+    g.fillStyle = "#f1eee6"; g.fillRect(0, 30, 1000, 1330);
+    g.fillStyle = "#26241f"; g.font = "bold 58px sans-serif"; g.fillText(${JSON.stringify(heading)}, 80, 160);
+    g.font = "32px sans-serif";
+    ${JSON.stringify(lines)}.forEach((line, i) => g.fillText(line, 80, 270 + i * 64));
+    // The middle of the letters' height, as the page is turned.
+    const at = (x, y) => (120 + x * Math.cos(0.035) + y * Math.sin(0.035)) * 612 / 1240, down = 258 + ${lines.length - 1} * 64;
+    const spot = (x, y) => ({ x: at(x, y) / 612, y: (150 - x * Math.sin(0.035) + y * Math.cos(0.035)) / 1604 });
+    return JSON.stringify({ jpeg: c.toDataURL("image/jpeg", 0.9).split(",")[1], from: { first: at(80, 140), last: at(80, down) }, drag: [spot(90, 140), spot(76 + g.measureText(${JSON.stringify(lines.at(-1)!)}).width, down)] });
+  })()`);
+  const scan = JSON.parse(made?.value ?? fail("no picture of the page")) as { jpeg: string; from: { first: number; last: number }; drag: { x: number; y: number }[] };
+  const jpeg = Buffer.from(scan.jpeg, "base64");
+  const draw = "q 612 0 0 792 0 0 cm /Scan Do Q";
+  const objects = [
+    Buffer.from("<< /Type /Catalog /Pages 2 0 R >>"),
+    Buffer.from("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+    Buffer.from("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /XObject << /Scan 5 0 R >> >> >>"),
+    Buffer.from(`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`),
+    Buffer.concat([Buffer.from(`<< /Type /XObject /Subtype /Image /Width 1240 /Height 1604 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`), jpeg, Buffer.from("\nendstream")]),
+  ];
+  const parts: Buffer[] = [Buffer.from("%PDF-1.7\n")];
+  const offsets: number[] = [];
+  const at = () => parts.reduce((n, b) => n + b.length, 0);
+  objects.forEach((o, i) => { offsets.push(at()); parts.push(Buffer.from(`${i + 1} 0 obj\n`), o, Buffer.from("\nendobj\n")); });
+  const xref = at();
+  parts.push(Buffer.from(`xref\n0 6\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`));
+  return { bytes: new Uint8Array(Buffer.concat(parts)), from: scan.from, drag: scan.drag };
+}
+
+/** Where each piece of text on the file's first page begins, in points from the page's left: a word, or a line whose words stand close. */
+async function wordsFrom(file: string): Promise<{ word: string; from: number }[]> {
+  const { getDocumentProxy } = await import("../../packages/core/node_modules/unpdf");
+  const page = await (await getDocumentProxy(new Uint8Array(readFileSync(file)))).getPage(1);
+  return ((await page.getTextContent()).items as { str?: string; transform?: number[] }[]).flatMap((i) => (i.str?.trim() ? [{ word: i.str.trim(), from: i.transform?.[4] ?? NaN }] : []));
+}
+
+/** A page of the PDF in sight, in points of the window: `at(x, y)` is a place on it by shares of its width and height. */
+async function pagePlace(ctx: ExampleCtx): Promise<{ session: string; canvas: string; at(x: number, y: number): { x: number; y: number } }> {
+  // Asked in the page itself, once the canvas has kept its size: while a tool's card is open a panel that fills a narrow window steps
+  // back beside the conversation, so what a tool says of the page's place holds only until its card closes.
+  let canvas = "";
+  let since = Date.now();
+  return until("the page in sight, the panel at rest", 30_000, async () => {
+    const now = await canvasPlace(ctx);
+    if (now === undefined) return undefined;
+    if (now.value !== canvas) [canvas, since] = [now.value, Date.now()];
+    if (Date.now() - since < 1_500) return undefined;
+    // The editor answers on a frame, and draws one when the pointer moves.
+    const said = String(await ctx.cdp.evaluate(now.session, `(async () => {
+      const c = document.querySelector('${PDF.root} canvas'), r = c.getBoundingClientRect();
+      const wake = setInterval(() => c.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: r.x + 5, clientY: r.y + 5, pointerType: "mouse" })), 50);
+      try { return JSON.stringify(await Promise.race([window.pdfcraft.request("ui.state"), new Promise((_, no) => setTimeout(() => no(new Error("no answer")), 5000))])); } finally { clearInterval(wake); }
+    })()`).catch(() => ""));
+    const page = /"pages_on_screen":\s*\[\s*\{[^}]*?"rect":\s*\[([^\]]+)\]/.exec(said)?.[1]?.split(",").map(Number);
+    if (page?.length !== 4 || page[2]! - page[0]! < 200) return undefined;
+    if ((await canvasPlace(ctx))?.value !== canvas) return undefined;
+    const [x0, y0] = canvas.split(" ").map(Number) as [number, number];
+    return { session: now.session, canvas, at: (x: number, y: number) => ({ x: x0 + page[0]! + (page[2]! - page[0]!) * x, y: y0 + page[1]! + (page[3]! - page[1]!) * y }) };
+  });
+}
+
+/** Where the PDF canvas is: left, top, width and height. */
+const canvasPlace = (ctx: ExampleCtx): Promise<{ session: string; value: string } | undefined> =>
+  inLayer<string>(ctx, `(() => { const r = document.querySelector('${PDF.root} canvas')?.getBoundingClientRect(); return r && r.width > 0 ? [r.x, r.y, r.width, r.height].join(" ") : ""; })()`);
+
+/** What a PDF reader that isn't the editor's finds as text in a file: macOS's own on a Mac, Mozilla's elsewhere. */
+async function readsAsText(file: string): Promise<string> {
+  if (process.platform !== "darwin") {
+    const { extractText } = await import("../../packages/core/node_modules/unpdf");
+    return (await extractText(new Uint8Array(readFileSync(file)), { mergePages: true })).text.replace(/\s+/g, " ").trim();
+  }
+  const r = spawnSync("xcrun", ["swift", "-e", `import PDFKit; print(PDFDocument(url: URL(fileURLWithPath: "${file}"))?.string ?? "")`], { encoding: "utf8", timeout: 170_000 });
+  if (r.status !== 0) fail(`macOS's PDF reader: ${(r.stderr ?? "").slice(-300)}`);
+  return r.stdout.replace(/\s+/g, " ").trim();
+}
+
+/** Row: Recognize Text in the PDF panel is the computer's own text recognition (plugins/creative/host/read.ts).
+ *  What it does NOT prove: a Mac with a neural engine, which a person's has and GitHub's virtual one hasn't. There macOS prepares its reader at the
+ *  first page, for up to a minute, and has to keep that in the plugin's own folder (`programIn`); without that folder it read no page on a real Mac
+ *  while this row's Mac read them all. That case is tried by hand, in a copy of MOSS on a real Mac. */
+export async function creativeReadStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("read", async () => {
+    const file = join(need(), "Scan.pdf");
+    const [heading, words] = ["Größere Äpfel für Müller", ["The gate stays open until eight in summer.", "Seeds are shared on the first Sunday."]];
+    await editorUp(ctx, PDF);
+    const scan = await scannedPdf(ctx, heading, words);
+    writeFileSync(file, scan.bytes);
+    const open = async () => {
+      const opened = await tool(ctx, "CreativeOpen", { path: await treePath(ctx, "Scan.pdf"), app: "pdf", discard: true });
+      if (!opened.text.startsWith("Opened")) fail(`CreativeOpen Scan.pdf: ${opened.text.slice(0, 200)}`);
+      await named(ctx, PDF, "Scan.pdf");
+    };
+    await open();
+    const ask = () => tool(ctx, "CreativeExecute", { app: "pdf", command: "ocr.recognize" }, true);
+    if (process.platform === "linux" && Bun.which("tesseract") === null) {
+      await sleep(5_000);
+      const said = await ask();
+      out(`read offered=${!said.isError} said=${said.text.slice(0, 160)}`);
+      if (!said.isError) fail("Recognize Text is offered where the computer has no text recognition of its own");
+      return `creative ${osName()}: Recognize Text isn't offered, as this computer has no text recognition of its own`;
+    }
+    const before = await readsAsText(file);
+    out(`read before=${JSON.stringify(before)}`);
+    if (before !== "") fail(`the scan already holds text: ${before.slice(0, 100)}`);
+    // The panel's reader says a moment after the editor is up what it reads; the command is there from then on.
+    await until("Recognize Text offered", 60_000, async () => ((await ask()).isError ? undefined : true));
+    const from = Date.now();
+    await until("the dialog's Recognize text", 20_000, async () => ((await tool(ctx, "CreativeRequest", { app: "pdf", method: "ui.dialog.confirm", params: { dialog: "top" } }, true)).isError ? undefined : true));
+    await until("the words on the page", 180_000, async () => ((await dirtyDot(ctx, PDF)) ? true : undefined));
+    out(`read took_ms=${Date.now() - from}`);
+    // The words are text now: selected with the mouse from the heading to the last line, and highlighted.
+    await tool(ctx, "CreativeExecute", { app: "pdf", command: "view.select_tool" });
+    const page = await pagePlace(ctx);
+    const mouse = (type: string, x: number, y: number, buttons: number) => ctx.cdp.send("Input.dispatchMouseEvent", { type, ...page.at(x, y), button: type === "mouseMoved" && buttons === 0 ? "none" : "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1 }, page.session);
+    const [start, end] = [scan.drag[0]!, scan.drag[1]!];
+    await mouse("mouseMoved", start.x, start.y, 0);
+    await sleep(200);
+    await mouse("mousePressed", start.x, start.y, 1);
+    for (let i = 1; i <= 10; i++) {
+      await sleep(40);
+      await mouse("mouseMoved", start.x + ((end.x - start.x) * i) / 10, start.y + ((end.y - start.y) * i) / 10, 1);
+    }
+    await sleep(200);
+    await mouse("mouseReleased", end.x, end.y, 0);
+    const after = (await canvasPlace(ctx))?.value;
+    if (after !== page.canvas) fail(`the panel changed its place during the drag: ${page.canvas}, then ${after}`);
+    // As a person does: once the selection is seen.
+    await sleep(1_000);
+    await tool(ctx, "CreativeExecute", { app: "pdf", command: "comment.highlight" });
+    const saved = await tool(ctx, "CreativeSave", { app: "pdf" });
+    if (!saved.text.startsWith("Saved")) fail(`CreativeSave: ${saved.text.slice(0, 200)}`);
+    const text = await readsAsText(file);
+    const quads = /\/QuadPoints\s*\[([^\]]*)\]/.exec(new TextDecoder("latin1").decode(bytesOf(file)))?.[1]?.trim().split(/\s+/).length ?? 0;
+    out(`read after=${JSON.stringify(text.slice(0, 300))} highlighted_boxes=${quads / 8}`);
+    // Tesseract, looking for English and German at once, takes the capital Ä for an A: that is its own reading, not MOSS's. The other three it has to find.
+    const wanted = process.platform === "linux" ? ["Größere", "für Müller", ...words] : [heading, ...words];
+    for (const line of wanted) if (!text.includes(line)) fail(`the saved file doesn't hold ${JSON.stringify(line)}; a PDF reader finds ${JSON.stringify(text.slice(0, 300))}`);
+    // The words lie on their picture, also on this slanted page: a reader may give the places as if the page were straight, here 6 to 8 points off.
+    const places = await wordsFrom(file), [first, last] = [places.find((p) => p.word.startsWith("Größere")), places.find((p) => p.word.startsWith("Seeds"))];
+    out(`read places first=${first?.from.toFixed(1)} (drawn at ${scan.from.first.toFixed(1)}) last=${last?.from.toFixed(1)} (drawn at ${scan.from.last.toFixed(1)})`);
+    if (first === undefined || last === undefined || Math.abs(first.from - scan.from.first) > 3 || Math.abs(last.from - scan.from.last) > 3) fail(`the recognized words don't lie on their picture: ${first?.word} at ${first?.from} and ${last?.word} at ${last?.from}, drawn at ${scan.from.first.toFixed(1)} and ${scan.from.last.toFixed(1)}`);
+    if (quads < 16) fail("the recognized words could not be selected: the highlight covers no two lines");
+    await open();
+    return `creative ${osName()}: the computer read the scanned page, its words were selected and highlighted, and the saved file holds them: ${text.slice(0, 120)}`;
   })();
 }
 

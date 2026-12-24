@@ -172,6 +172,9 @@ export class PluginSettings {
     return slot !== undefined && Object.hasOwn(slot, key) ? slot[key] : field.default;
   }
 
+  /** All its values as they are kept, no secret among them: what a plugin may do its work by. */
+  valuesOf(pluginId: string): PluginSettingValues { return this.#o.backend.read(pluginId); }
+
   /** Sets (or with `null`/undefined resets) a value; `secret` fields are refused (the user's go through `setByUser`). */
   set(pluginId: string, key: string, value: unknown, bot?: string): void {
     const field = this.field(pluginId, key);
