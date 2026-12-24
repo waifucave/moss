@@ -55,6 +55,8 @@ export interface SidebarEntryProps {
 }
 
 const HELP = "https://moss.waifucave.com/docs/";
+/** The page about the phone apps: which there are and how a phone is paired. */
+const APPS = `${HELP}phones/`;
 const FEEDBACK = "https://github.com/waifucave/moss/issues";
 const PLAN_MS = 300_000;
 
@@ -510,7 +512,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       {...(props.onClose ? { canCloseAgent: (id: string) => props.route.route === "agent" && props.route.params.session === id, onCloseAgent: (id: string) => void Promise.resolve(props.onClose?.(id)).catch(() => undefined) } : {})}
       onOpenSettings={() => go({ kind: "settings" })}
       onOpenUsage={() => settingsAt("moss/usage#settings")}
-      accountLinks={{ onLanguage: () => settingsAt("languages"), onDevices: () => settingsAt("devices"), onKeys: () => settingsAt("keys"), onHelp: () => void openLink(HELP).catch(() => false), onFeedback: () => void openLink(FEEDBACK).catch(() => false) }}
+      accountLinks={{ onLanguage: () => settingsAt("languages"), onDevices: () => settingsAt("devices"), onKeys: () => settingsAt("keys"), onHelp: () => void openLink(HELP).catch(() => false), onFeedback: () => void openLink(FEEDBACK).catch(() => false), onApps: () => void openLink(APPS).catch(() => false) }}
       {...(plan !== undefined ? { plan } : {})}
       onOutputs={() => props.navigate({ route: "library", params: { title: S.outputs } })}
       onPlugins={() => go({ kind: "plugins" })}

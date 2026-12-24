@@ -147,6 +147,8 @@ export const SessionPullRequest = z.object({
   /** The lines it adds and removes. */
   added: z.number().int().nonnegative().optional(),
   removed: z.number().int().nonnegative().optional(),
+  /** Not from the session's own branch: its agent made it with a command of its own. `session.unlinkPr` takes the link away. */
+  linked: z.literal(true).optional(),
 });
 export type SessionPullRequest = z.infer<typeof SessionPullRequest>;
 /** How many of a session's pull requests its view carries, the newest first. */
@@ -897,6 +899,12 @@ export const SESSIONS_METHODS = {
     result: z.object({ tab: TabView }),
     doc: "The person opens an address in a coding session's browser, on the computer that runs it: in a new tab of the session's, or in the one named. Only http and https. The session is told, so its agent reads the page again; the person sees it as a live picture.",
   }),
+  sessionUnlinkPr: defineMethod({
+    name: "session.unlinkPr", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, url: utf16(500, 1) }), result: Ok,
+    doc: "Takes a pull request the session's agent made elsewhere (`linked`) out of the session's own. The pull request itself is left as it is.",
+  }),
   sessionStopTask: defineMethod({
     name: "session.stopTask", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
@@ -988,6 +996,8 @@ export const SESSIONS_METHODS = {
       sideChats: z.literal(true).optional(),
       /** The folders it works in beside its own, as tree paths; absent: it can't be given any. */
       folders: z.array(TreePath).max(20).optional(),
+      /** `session.changeFolder` works on it. */
+      changesFolder: z.literal(true).optional(),
       /** The answer style it has, and those there are; absent: none can be chosen. */
       style: z.object({ now: utf16(128, 1), list: z.array(z.object({ name: utf16(128, 1), description: Text })).max(100) }).optional(),
       /** The size its agent lets the conversation reach before it makes it short: the one chosen (null: its own place, `auto`) and those to
@@ -1011,6 +1021,12 @@ export const SESSIONS_METHODS = {
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, folder: TreePath }), result: Ok,
     doc: "Takes back a folder `session.addFolder` gave a coding session, from its next turn on. The folder itself is left as it is.",
+  }),
+  sessionChangeFolder: defineMethod({
+    name: "session.changeFolder", owner: "D", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, folder: TreePath }), result: Ok,
+    doc: "A coding session goes on in another folder of its environment's home (`home/<Environment>/…`), from its next turn on, with its conversation: only while it rests, and only where `session.offers` says `changesFolder`. The old folder is left as it is.",
   }),
   sessionSetStyle: defineMethod({
     name: "session.setStyle", owner: "D", roles: ["app", "cli"], userOnly: true,

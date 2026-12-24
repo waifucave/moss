@@ -117,6 +117,7 @@ export const S = {
     browser: "Browser",
     files: "Files",
     "side-chat": "Side chat",
+    outputs: "Outputs",
     tasks: "Background tasks",
     agent: "Agent",
     members: "Sessions",

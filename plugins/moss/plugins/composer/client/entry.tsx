@@ -232,6 +232,8 @@ interface Offers {
   compactAt?: { size: number | null; auto: Place; sizes: Place[] };
   /** Its folders beside its own; absent where it can't be given any. */
   folders?: string[];
+  /** `session.changeFolder` works on it. */
+  changesFolder?: true;
   style?: { now: string; list: { name: string; description: string }[] };
   commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[];
   waiting: { seq: number; text: string; images: number; files: number }[];
@@ -542,13 +544,13 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // ones it has are taken back in the same menu.
   const folders = offers?.folders;
   const runsHere = computer?.link === "self";
-  const [looking, setLooking] = useState<{ list?: FolderList; word: string } | undefined>(undefined);
+  const [looking, setLooking] = useState<{ list?: FolderList; word: string; /** The one it goes on in, not one more. */ change?: true } | undefined>(undefined);
   useEffect(() => { setLooking(undefined); }, [props.session]);
-  const adds = (p: Promise<unknown> | undefined): void => {
-    p?.then((got) => { const name = (got as { name?: string } | undefined)?.name; if (name !== undefined) said("add-dir", S.folderAdded(name)); }, (err: unknown) => said("add-dir", refusalText(err), true)).finally(again);
+  const adds = (p: Promise<unknown> | undefined, change?: true): void => {
+    p?.then((got) => { const name = (got as { name?: string } | undefined)?.name; if (name !== undefined) said("add-dir", change ? S.folderChanged(name) : S.folderAdded(name)); }, (err: unknown) => said("add-dir", refusalText(err), true)).finally(again);
   };
-  const look = (at?: string): void => {
-    setLooking({ word: "" });
+  const look = (at?: string, change?: true): void => {
+    setLooking({ word: "", ...(change ? { change } : {}) });
     core?.call("agent.folders", { computer: where!, for: "session.addFolder", ...(at !== undefined ? { at } : {}) }).then((r: FolderList & { refused?: { why: string } }) => {
       if (r.refused !== undefined) throw new Error(r.refused.why);
       setLooking((was) => (was === undefined ? was : { ...was, list: r }));
@@ -559,12 +561,17 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     if (runsHere) adds(core?.call("session.addFolder", { id: props.session }));
     else look();
   };
-  const give = (f: { token: string }) => () => { setLooking(undefined); adds(core?.call("session.addFolder", { id: props.session, folder: f.token })); };
+  const changeFolder = () => {
+    setSlashResult(undefined);
+    if (runsHere) adds(core?.call("session.changeFolder", { id: props.session }), true);
+    else look(undefined, true);
+  };
+  const give = (f: { token: string }) => () => { setLooking(undefined); adds(core?.call(looking?.change ? "session.changeFolder" : "session.addFolder", { id: props.session, folder: f.token }), looking?.change); };
   const list = looking?.list;
   const folderMenu: ComposerFolders | undefined = looking && {
-    environment: where!, word: looking.word, onWord: (word) => setLooking({ ...looking, word }), onClose: () => setLooking(undefined),
-    ...(list?.folder !== undefined ? { name: list.folder.name, onAdd: give(list.folder), onUp: () => look(list.up) } : {}),
-    inside: list?.folders.map((f) => ({ name: f.name, onOpen: () => look(f.token) })),
+    environment: where!, ...(looking.change ? { change: true } : {}), word: looking.word, onWord: (word) => setLooking({ ...looking, word }), onClose: () => setLooking(undefined),
+    ...(list?.folder !== undefined ? { name: list.folder.name, onAdd: give(list.folder), onUp: () => look(list.up, looking.change) } : {}),
+    inside: list?.folders.map((f) => ({ name: f.name, onOpen: () => look(f.token, looking.change) })),
     recent: (list?.recent ?? []).map((f) => ({ name: f.name, ...(f.branch !== undefined ? { branch: f.branch } : {}), onAdd: give(f) })),
   };
   // The files before an earlier message: which there are is read as a turn begins and ends and as the menu opens, what one does before the person says yes.
@@ -940,6 +947,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(folder && !beside && !lead ? { folder } : {})}
       {...(plugins ? { plugins } : {})}
       {...(folders !== undefined && !beside ? { onAddFolder: addFolder } : {})}
+      {...(offers?.changesFolder === true && !beside ? { onChangeFolder: changeFolder } : {})}
       {...(props.task === true ? { placeholder: S.placeholderAgent } : lead ? { placeholder: S.placeholderLead(props.bot.name) } : session?.chat !== undefined ? { placeholder: S.placeholderChat } : slash ? { placeholder: S.placeholderCommands } : {})}
       {...(kind === "coding" && !lead && hint !== undefined && (session?.chat === undefined || hint === "compact") ? { hint } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (

@@ -534,6 +534,8 @@ export const DEVICES_METHODS = {
         title: utf16(200).optional(),
         /** The branches its turns ended on, as the receiver told them before. */
         branches: z.array(utf16(256, 1)).max(SESSION_WORK_BRANCHES_MAX),
+        /** The pull requests its agent made itself, as the keeper found them. */
+        linked: z.array(utf16(500, 1)).max(50).optional(),
       }).optional(),
     }),
     /** `branches`: of a kept session, the branches its turns ended on, for the keeper to keep. */

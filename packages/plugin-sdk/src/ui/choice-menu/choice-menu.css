@@ -62,8 +62,15 @@
 
 .cl-menu__section + .cl-menu__section {
   margin-top: 5px;
-  padding-top: 5px;
-  border-top: var(--moss-line-width) solid var(--cl-menu-line);
+}
+
+/* The line between two parts goes from where the rows' words begin to where their values end. */
+.cl-menu__section + .cl-menu__section::before {
+  content: "";
+  display: block;
+  height: var(--moss-line-width);
+  margin: 0 10px 5px;
+  background: var(--cl-menu-line);
 }
 
 .cl-menu__title,
@@ -217,8 +224,14 @@
 .cl-menu[data-foot] > .cl-menu__scroll + .cl-menu__section {
   flex: none;
   margin-top: 5px;
-  padding-top: 5px;
-  border-top: var(--moss-line-width) solid var(--cl-menu-line);
+}
+
+.cl-menu[data-foot] > .cl-menu__scroll + .cl-menu__section::before {
+  content: "";
+  display: block;
+  height: var(--moss-line-width);
+  margin: 0 10px 5px;
+  background: var(--cl-menu-line);
 }
 
 /* One that scrolls whole (a small window) does so too, by a veil of its own ground: its rim stays sharp. Without more below there is none. */

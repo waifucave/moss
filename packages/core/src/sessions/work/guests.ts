@@ -17,9 +17,11 @@ export interface KeptSession {
   startedAt: number;
   title?: string;
   branches: readonly string[];
+  /** The pull requests its agent made itself. */
+  linked?: readonly string[];
 }
 
-interface Guest { view: SessionView; device: string; branches: readonly string[] }
+interface Guest { view: SessionView; device: string; branches: readonly string[]; linked: readonly string[] }
 
 export class GuestSessions {
   readonly #guests = new Map<string, Guest>();
@@ -36,7 +38,7 @@ export class GuestSessions {
     } as SessionView;
     this.#guests.delete(id);
     // A branch this computer told of since the keeper last heard stays.
-    this.#guests.set(id, { view, device, branches: had?.device === device && had.branches.length > 0 ? had.branches : kept.branches });
+    this.#guests.set(id, { view, device, branches: had?.device === device && had.branches.length > 0 ? had.branches : kept.branches, linked: kept.linked ?? [] });
     while (this.#guests.size > GUESTS_MAX) this.#guests.delete(this.#guests.keys().next().value!);
     this.#changed.emit(view);
     return view;
@@ -55,6 +57,9 @@ export class GuestSessions {
       tap: (fn) => host.tap(fn),
       setWork: (id, work: SessionWork | undefined) => { if (!this.#guests.has(id)) host.setWork(id, work); },
       workBranches: (id) => this.#guests.get(id)?.branches ?? host.workBranches(id),
+      // (Found by its keeper, which has its conversation.)
+      linkedPrs: (id) => this.#guests.get(id)?.linked ?? host.linkedPrs(id),
+      setLinkedPrs: (id, urls) => { if (!this.#guests.has(id)) host.setLinkedPrs(id, urls); },
       setWorkBranches: (id, branches) => {
         const g = this.#guests.get(id);
         if (g === undefined) host.setWorkBranches(id, branches);

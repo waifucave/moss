@@ -1255,6 +1255,26 @@ describe("the shell", () => {
     expect(screen.getByRole("button", { name: "unfolded 1" })).toBeTruthy();
   });
 
+  test("what the session made has a tab of its own: the panel's page says how many files, and the library's page shows them for this session; without the library there is none", async () => {
+    const route = { route: { route: "agent", params: { session: "code-1" } } };
+    COMPONENTS.MadeStub = ({ props }) => <div data-stub="made">{JSON.stringify(props)}</div>;
+    const { core } = await mount(route, [entry("library", "main", "MadeStub", { id: "library", key: "library" })], SESSIONS, undefined, {}, { "library.list": () => ({ items: Array.from({ length: 8 }, (_, n) => ({ id: `o.code-1.${n}` })), more: false, asking: false }) });
+    const asked = () => core.calls.filter((c) => c.method === "library.list").map((c) => c.params);
+    expect(asked()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle());
+    const row = document.querySelector<HTMLElement>('[data-panel-option="outputs"]')!;
+    expect([row.textContent, asked()]).toEqual(["Outputs8", [{ session: "code-1", limit: 100 }]]);
+    fireEvent.click(row);
+    await act(() => settle());
+    expect(JSON.parse(document.querySelector("[data-stub=made]")!.textContent!)).toMatchObject({ session: "code-1" });
+    cleanup();
+    await mount(route);
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle());
+    expect(document.querySelector('[data-panel-option="outputs"]')).toBeNull();
+  });
+
   test("a card in a session this window doesn't show holds nothing", async () => {
     const { approvals } = await mount({ route: { route: "settings", params: {} }, under: { route: "agent", params: { session: "code-1" } } });
     act(() => approvals.set([card("c-other", { session: "code-0" })]));

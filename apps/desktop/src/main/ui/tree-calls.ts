@@ -176,6 +176,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // stopped or cleared (`sessions.work`). A file marked as seen is only the person's place: a reader of the session may.
   "session.switchBranch": press(SESSIONS_WORK),
   "session.createPr": press(SESSIONS_WORK),
+  "session.unlinkPr": press(SESSIONS_WORK),
   // "Sign in" on a connector of the session: the engine starts it and has main open the page; the part never sees the address.
   "session.connectorSignIn": press(SESSIONS_WORK),
   "session.stopTask": press(SESSIONS_WORK),
@@ -190,6 +191,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.setCompactAt": press(SESSIONS_WORK),
   // The folder's files back to before one of their messages, after the box showed what that does.
   "session.goBack": press(SESSIONS_WORK),
+  // And the one it goes on in instead of its own.
+  "session.changeFolder": press(SESSIONS_WORK),
   "session.removeFolder": press(SESSIONS_WORK),
   "session.clearTasks": press(SESSIONS_WORK),
   // The person's own list: a session renamed, pinned, archived or taken back.
@@ -278,6 +281,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // The setup guide again, from Settings (MOSS Code has no other door on Windows and Linux): the person's press, from a holder of
   // `app.settings`. It opens the app's own core page; the part is told nothing.
   "app.openSetup": { ...press(APP_SETTINGS), chat: NOT_A_SETTING.opens },
+  // "What's new" after an update (`news.ts`): whether there is any, and its release's page opened in the person's browser on their press.
+  "app.news": read("shell.control"),
+  "app.openNews": { ...press("shell.control"), chat: NOT_A_SETTING.opens },
   "agent.options": read(SESSIONS_START),
   "agent.recent": read(SESSIONS_START),
   "plugin.logs": read("logs.read"),
@@ -642,6 +648,8 @@ export interface TreeRoute {
   openKey?(target: KeyTarget): Promise<boolean>;
   /** Opens the setup guide (the core page "welcome") over the window: `app.openSetup`, the person's press in Settings. */
   openGuide?(): Promise<void>;
+  /** What the last update changed (`app.news`, `app.openNews`): the release's page, and that the person has looked. */
+  news?: { page(): string | undefined; looked(): void };
   /** Main's own question before a raise to Fully automatic from Settings (`settings.set`): a native dialog the page can't draw
    *  or answer. True on the person's yes. Absent: such a raise is refused. */
   confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string }): Promise<boolean>;
@@ -841,12 +849,20 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   }
   if (r.method === "session.export") return sessionExport(r, c.windowId);
   if (r.method === "session.startOver") return startOver(r, c.windowId);
-  if (r.method === "session.addFolder") return addFolder(r, part, c.windowId);
+  if (r.method === "session.addFolder" || r.method === "session.changeFolder") return folderFor(r, part, c.windowId);
   if (r.method === "agent.recent") return agentRecent(r);
   if (r.method === "app.openIn") return openIn(r, part, has);
   if (r.method === "app.openSetup") {
     if (r.openGuide === undefined) throw r.refuse("this app has no setup guide to open");
     await r.openGuide();
+    return { opened: true };
+  }
+  if (r.method === "app.news") return { any: r.news?.page() !== undefined };
+  if (r.method === "app.openNews") {
+    const page = r.news?.page();
+    if (page === undefined || r.openLink === undefined) throw r.refuse("there is nothing new to show");
+    r.openLink(page);
+    r.news!.looked();
     return { opened: true };
   }
   if (r.method === "account.signIn") return accountSignIn(r, part);
@@ -1177,22 +1193,22 @@ export async function startParams(r: TreeRoute, c: TreeCaller, raw: Record<strin
   };
 }
 
-/** `session.addFolder` from a part names its session: the folder is the person's pick in main's own dialog, asked for here inside the one
+/** `session.addFolder` or `session.changeFolder` from a part names its session: the folder is the person's pick in main's own dialog, asked for here inside the one
  *  press, and only its name goes back. It is a folder of this environment's home, as a new session's is. For a session that runs on
  *  another environment it is one of that one's, as the token `agent.folders` gave this part for it. */
-async function addFolder(r: TreeRoute, part: string, windowId: number): Promise<{ name: string } | { cancelled: true }> {
+async function folderFor(r: TreeRoute, part: string, windowId: number): Promise<{ name: string } | { cancelled: true }> {
   const p = obj(r.params);
-  if (typeof p.id !== "string" || p.id === "" || Object.keys(p).some((k) => k !== "id" && k !== "folder")) throw r.refuse("adding a folder names its session only: the person picks the folder");
+  if (typeof p.id !== "string" || p.id === "" || Object.keys(p).some((k) => k !== "id" && k !== "folder")) throw r.refuse("a folder for a session names the session only: the person picks the folder");
   if (p.folder !== undefined) {
     const root = r.tokens?.redeem(p.folder, part, "session.addFolder");
     if (root === undefined) throw r.refuse("the person picks the folder: choose it again");
-    await r.request("session.addFolder", { id: p.id, folder: root });
+    await r.request(r.method, { id: p.id, folder: root });
     return { name: pickedName(root) };
   }
   if (r.pick === undefined) throw r.refuse("this app has no picker for a part");
   const path = await r.pick(windowId, "folder", undefined, "session.addFolder");
   if (path === undefined) return { cancelled: true };
-  await r.request("session.addFolder", { id: p.id, folder: await folderHere(r, path) });
+  await r.request(r.method, { id: p.id, folder: await folderHere(r, path) });
   return { name: pickedName(path) };
 }
 
