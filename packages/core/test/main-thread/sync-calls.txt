@@ -1006,6 +1006,7 @@ fence/win-home-registry.ts | spawnSync | 1 | NOT YET JUDGED (LS)
 fence/win-home-registry.ts | statSync | 1 | NOT YET JUDGED (LS)
 fence/win-home-registry.ts | writeFileSync | 3 | NOT YET JUDGED (LS)
 fence/win-home-registry.ts | writeSync | 2 | NOT YET JUDGED (LS)
+fence/win-marks.ts | ffi CloseHandle | 2 | kept sync: closes the handle of a named object in memory (a mutex); no file, folder or other process is waited for
 fence/win-ports-notice.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 fence/win-project-rules.ts | lstatSync | 2 | NOT YET JUDGED (LS)
 fence/win-project-rules.ts | readFileSync | 1 | NOT YET JUDGED (LS)
