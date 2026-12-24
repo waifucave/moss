@@ -18,17 +18,23 @@ on:
     types: [checks_requested]
   workflow_dispatch:
     inputs:
+      keep:
+        description: "true: a newer run of this workflow on the branch does not end this one"
+        type: boolean
+        default: false
       write_verification_metadata:
         description: "Write apps/android/gradle/verification-metadata.xml (sha256 of every dependency this run resolves) and upload it"
         type: boolean
         default: false
+
+run-name: ${{ inputs.keep && 'Android engine · kept' || '' }}
 
 permissions:
   contents: read
   packages: read
 
 concurrency:
-  group: android-engine-${{ github.ref }}
+  group: android-engine-${{ github.ref }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:

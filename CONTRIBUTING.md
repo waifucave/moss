@@ -74,8 +74,9 @@ the last build. On macOS both sign what they build with MOSS's team's certificat
 checks and the dev Keychain items rely on; without one, run an engine from the checkout on a throwaway
 home instead (below).
 
-MOSS itself, `apps/moss`, builds with `bun run build` in its folder; `bun run dist` there packages it
-alone, unpublished.
+`dev:app` runs MOSS Code only. MOSS itself, `apps/moss`, has no command that runs it from source yet:
+`bun run build` in its folder builds it, `bun test` there tests its window without opening one, and
+`bun run dist` packages it alone, unpublished. Don't start that package: it is a distribution build (below).
 
 Commands worth having to hand while you develop: `plugin list`, `plugin validate <folder>`,
 `plugin dev <folder>`, `autostart status` and `--version`.

@@ -54,7 +54,7 @@ on:
         default: false
       # A push to a lane's branch ends its older own runs (.github/workflows/push-ends-older.yml); this one goes on.
       keep:
-        description: "true: a newer push to the branch does not end this own run (started for this very head on purpose)"
+        description: "true: neither a newer push to the branch nor a newer run ends this one (started for this very head on purpose)"
         type: boolean
         default: false
       # The old build of the upgrade pair (`only: acceptance-upgrade`): a commit or tag after the rename; the default is the job's own.
@@ -81,8 +81,10 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('CI · {0} · {
 # that is no longer the tip's when it ends, at most one at a time per integration branch. A re-run (a failed job tried again, attempt 2
 # on) has a group of its own, one per run: it neither takes the waiting place of the branch's newer run nor cancels it, and nothing
 # newer cancels it (2026-12-12: a re-run of an older run's job took that place, and the tip's waiting run was cancelled).
+# A lane's own run has its head in the group's name: a push joins the group of the head before it (push-ends-older.yml), which ends that run at once and with
+# no machine, and the new head's run never stands behind the old one's. A run started with `keep` has a group to itself.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}-${{ github.event.inputs.only }}${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}-${{ github.event.inputs.only }}${{ github.event.inputs.only == 'all' && github.event.inputs.scope == 'own' && format('-own-{0}', github.sha) || '' }}${{ github.event.inputs.keep == 'true' && format('-kept-{0}', github.run_id) || '' }}${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name != 'merge_group' && github.event_name != 'push' }}
 
 # A-M1: the `@waifucave` scope (the agent SDK's packages, `@waifucave/moss-*`, `@waifucave/mochi2d` and the owner's
@@ -4003,7 +4005,9 @@ jobs:
   # and the merge queue.
   lane-gate:
     name: lane gate
-    if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    # (Ended by a newer run: nobody reads this verdict, and asking for a machine to give it kept the newer one waiting behind this run. It then reads
+    # "cancelled", never "skipped".)
+    if: ${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     # (the last five count only in an own run: there a Linux job the queue adds can be the lane's own check; see "Every job passed")
     needs: [changes, names, machine, sealed-core, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard, cli-linux, mount-tests, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
     runs-on: ubuntu-24.04
@@ -4257,7 +4261,8 @@ jobs:
   # thread may stand still, so a change that stops it for seconds on Windows doesn't land.
   gate:
     name: gate
-    if: always()
+    # (Always for a pull request and the merge queue, which wait for this verdict: a cancelled job is not green. A run by hand as the lane gate.)
+    if: ${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}
     needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard, parity, cli-linux, cli-windows, mount-tests, acceptance, acceptance-packaged, acceptance-linux, acceptance-linux-packaged, computers-windows, computers-windows-packaged]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
