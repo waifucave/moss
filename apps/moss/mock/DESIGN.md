@@ -6,7 +6,18 @@ The owner, 2026-12-24: "ok we are done with moss bot apps for now. can you get b
 
 **What this branch is.** Not drawings: the look is made in the real code. The iPhone and the iPad are the real app on sample data (`MossPhoneKit`, `FakeEngineClient`), the Mac is the real window (`apps/moss/src/window`) with a sample bridge (`apps/moss/mock`). Building it means joining this branch with the integration branch and giving it the engine's side, not writing the look again. Where the code and this page differ, the code on this branch is what the owner looked at.
 
-**To see it.** Mac: `bun run mock/serve.ts` in `apps/moss`, then `http://127.0.0.1:4178`. iPhone and iPad: the MOSS scheme in the simulator with `-screen conversation -open ember` (replies, reactions), `-open luna` (every reply component), `-open alpha -scenario cardKinds` (all permission cards), `-withNotices` (the bell).
+**To see it.** Nothing of it is left running. From the root of the checkout, sample data only, no installed app and no home of one is touched:
+
+- The Mac's page: `cd apps/moss && ../../scripts/pinned-bun run mock/serve.ts`, then `http://127.0.0.1:4178` (the window alone, for measuring: `/app?look=light` or `dark`). A change in a style sheet or a component shows after a reload; one in `mock/*.ts` or `src/main` needs the server started again, which also brings back answered cards.
+- The window with Apple's glass, while that server runs: build the add-on and open it with an Electron 45.2.3 unpacked anywhere (`$E` below; the zip is in Electron's download cache, `~/Library/Caches/electron`):
+
+  ```sh
+  cd apps/moss
+  G="$(mktemp -d)"
+  xcrun clang++ -std=c++17 -fobjc-arc -O2 -arch arm64 -mmacosx-version-min=14.0 -shared -undefined dynamic_lookup -framework AppKit -framework QuartzCore -o "$G/glass.node" mock/glass/glass.mm
+  GLASS_ADDON="$G/glass.node" GLASS_DATA="$G/data" "$E/Electron.app/Contents/MacOS/Electron" mock/glass/main.cjs -ApplePersistenceIgnoreState YES --dark
+  ```
+- The iPhone and the iPad: in `apps/ios`, `../../scripts/heavy xcodebuild -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=<a simulator>" -derivedDataPath <a folder> -skipMacroValidation CODE_SIGNING_ALLOWED=NO TARGETED_DEVICE_FAMILY=1,2 build`, then `xcrun simctl install` and `xcrun simctl launch <a simulator> com.waifucave.moss.ios` with `-screen conversation -open ember` (replies, reactions), `-open luna` (every reply component), `-open alpha -scenario cardKinds` (all permission cards), `-withNotices` (the bell), `-settingsTab more` (the blocks), or `-screen settings`; `-keyboard none` for no attached keyboard. The owner looked at them on an iPhone 18 Pro (dark) and an 11-inch iPad Pro (light), iOS 27.2.
 
 **The order that makes sense**
 
