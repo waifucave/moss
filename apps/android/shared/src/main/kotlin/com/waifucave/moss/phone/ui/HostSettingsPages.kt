@@ -244,13 +244,16 @@ private fun DevicesTab(model: SettingsModel, now: Long, open: (HostPage) -> Unit
     if (model.host.devices.any { it.isCaller }) HelpHeader("Your devices", "Your devices are one group: pair a new one with any of them and all have it. A device you remove, or that leaves, is out on all of them. The main environment runs your bots. Each change asks you on a card first.")
     else HelpHeader("Paired devices", "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first.")
     SettingsGroup {
-        model.host.devices.forEach { d -> PageRow(d.name, deviceLine(d, now, apps = false), whole = true, value = if (d.isMain) "Main" else if (d.isCaller) "This device" else "", tag = "settings-device-${d.id}") { open(HostPage.Device(d.id)) } }
+        model.host.devices.forEach { d -> PageRow(d.name, deviceLine(d, now, apps = false, paired = d.isTwin(model.host.devices)), whole = true, value = if (d.isMain) "Main" else if (d.isCaller) "This device" else "", tag = "settings-device-${d.id}") { open(HostPage.Device(d.id)) } }
     }
 }
 
 /** What it is and whether it is on; its own page (`apps`) names the apps it has too. */
-private fun deviceLine(d: HostDevice, now: Long, apps: Boolean = true): String =
+private fun deviceLine(d: HostDevice, now: Long, apps: Boolean = true,
+                       /** When it was paired, where two of one name have to be told apart. */
+                       paired: Boolean = false): String =
     (listOf(d.kind.name) + (if (apps) d.apps else emptyList()).map { if (it == PhoneApp.moss) "MOSS" else "MOSS Code" } +
+        listOfNotNull(d.added?.takeIf { paired }?.let { "Paired " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it)) }) +
         if (d.online) "Online now" else d.lastSeen?.let { "Last seen " + TimeText.divider(it, now) } ?: "Not seen yet").joinToString(" · ")
 
 // The pages behind the rows
@@ -445,7 +448,7 @@ private fun DevicePage(id: String, model: SettingsModel, now: Long) {
                 modifier = Modifier.weight(1f).testTag("settings-device-name").semantics { contentDescription = "Name" })
             if (dirty) TextButton(onClick = ::save, modifier = Modifier.testTag("settings-device-save")) { Text("Save", style = MossType.line, color = c.text) }
         }
-        HostNote(deviceLine(device, now) + if (device.isMain) " · Main" else "")
+        HostNote(deviceLine(device, now, paired = device.isTwin(model.host.devices)) + if (device.isMain) " · Main" else "")
     }
     val offers = device.offers(host.devices)
     if (offers.isEmpty()) return HostNote(host.notes["device:$id"], Modifier.padding(horizontal = 16.dp))

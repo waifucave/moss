@@ -397,8 +397,10 @@ public struct CardsScreen: View {
                 // In the order they came: a new card joins at the end and never moves the list under the person's finger.
                 ForEach(model.cards.filter { only == nil || $0.id == only }) { card in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(who(card)).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, 6)
-                            .accessibilityAddTraits(.isHeader)
+                        if let over = card.bot == nil && card.session == nil ? model.place(of: card) : who(card) {
+                            Text(over).font(.footnote).foregroundStyle(Theme.subtle).padding(.leading, 6)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                         CardView(card: card, in: model, accent: accent(card))
                     }
                 }

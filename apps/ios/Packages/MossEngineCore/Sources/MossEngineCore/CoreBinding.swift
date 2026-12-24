@@ -77,11 +77,20 @@ final class CoreLinkImpl: CoreLink, @unchecked Sendable {
     func samePhone(computerId: String, first: String) throws -> LinkSamePhone {
         do { let s = try core.samePhone(computerId: computerId, first: first); return LinkSamePhone(publicKey: s.publicKey, sig: s.sig) } catch { throw linkError(error) }
     }
+    func replacedBy(computerId: String, new: String) throws -> LinkSamePhone {
+        do { let s = try core.replacedBy(computerId: computerId, new: new); return LinkSamePhone(publicKey: s.publicKey, sig: s.sig) } catch { throw linkError(error) }
+    }
+    func keepReplaced(computerId: String, _ said: LinkSamePhone) throws {
+        do { try core.keepReplaced(computerId: computerId, said: SamePhone(publicKey: said.publicKey, sig: said.sig)) } catch { throw linkError(error) }
+    }
     func pairedComputers() throws -> [LinkComputer] {
         do { return try core.pairedComputers().map(\.link) } catch { throw linkError(error) }
     }
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink {
         try await mapped { PairingImpl(try await core.beginPairing(qr: qr, app: app == .moss ? .moss : .code)) }
+    }
+    func pairAgain(qr: String, app: LinkApp) async throws -> PairingLink {
+        try await mapped { PairingImpl(try await core.pairAgain(qr: qr, app: app == .moss ? .moss : .code)) }
     }
     func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink {
         try await mapped { ConnectionImpl(try await core.connect(computerId: computerId, options: ConnectOptions(clientName: clientName, areas: areas, callTimeoutMs: 30_000))) }
@@ -505,6 +514,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func saySamePhone(_ other: LinkSamePhone) async throws -> Bool {
         try await mapped { try await c.saySamePhone(other: SamePhone(publicKey: other.publicKey, sig: other.sig)) }
     }
+    func sayReplaced() async throws { try await mapped { try await c.sayReplaced() } }
     func environmentStates() async throws -> [CodeEnvironment] {
         let json = try await mapped { try await c.call(method: "computer.list", paramsJson: "{}") }
         return try JSONDecoder().decode(Computers.self, from: Data(json.utf8)).computers

@@ -54,6 +54,8 @@ fn the_statements_are_signed_over_the_engines_bytes() {
     same_as("same", same_bytes(&s.signed.key, s.signed.stay, &s.phones));
     let id = |k: &str| of("samePhone")[k].as_str().unwrap().to_string();
     same_as("samePhone", same_phone_bytes(&id("to"), &id("caller"), &id("other")));
+    let id = |k: &str| of("replacesPhone")[k].as_str().unwrap().to_string();
+    same_as("replacesPhone", moss_phone_core::group::replaces_phone_bytes(&id("to"), &id("caller"), &id("old")));
     // Every statement of the file is taken as signed.
     let all = |kind: &str| v["cases"].as_array().unwrap().iter().flat_map(|c| c["set"][kind].as_array().cloned().unwrap_or_default()).collect::<Vec<_>>();
     assert!(all("ins").iter().all(|s| read_in(s).is_some()) && all("outs").iter().all(|s| read_out(s).is_some()));

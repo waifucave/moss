@@ -592,7 +592,7 @@ fun NeedsYouScreen(model: CardsModel, who: (Card) -> String, only: String? = nul
                     }
                     items(model.cards.filter { only == null || it.id == only }, key = { it.id }) { card -> // in arrival order: a new card comes in at the end
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            GroupHeading(who(card), Modifier.padding(start = 6.dp))
+                            (if (card.bot == null && card.session == null) model.place(card) else who(card))?.let { GroupHeading(it, Modifier.padding(start = 6.dp)) }
                             CardView(card, card.id in model.answering, model.note(card),
                                 onAnswer = { o -> scope.launch { model.answer(card, o) } },
                                 onSettle = { if (model.note(card) == CardNote.failed) model.clearFailure(card) else model.dismiss(card) },
