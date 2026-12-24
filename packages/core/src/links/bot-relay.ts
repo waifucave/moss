@@ -70,6 +70,12 @@ export function deviceOfComputer(registry: Pick<FileDeviceRegistry, "list">, com
   return registry.list().find((d) => d.runsCore && d.computer?.toLowerCase() === lower)?.id;
 }
 
+/** Whether the environment of this name was one of the person's and isn't any more. */
+export function outOfDevices(registry: Pick<FileDeviceRegistry, "list" | "all">, computer: string): boolean {
+  const lower = computer.toLowerCase();
+  return deviceOfComputer(registry, computer) === undefined && registry.all().some((d) => d.runsCore && d.revokedAt !== undefined && d.computer?.toLowerCase() === lower);
+}
+
 /** The link's own legs of a delivery and a stop, for the outbox (links/outbox.ts): one try each, the codes as the link
  *  or the receiver gave them, a computer that isn't paired refused. `self`: this computer's tree name. */
 export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect">; registry: Pick<FileDeviceRegistry, "list">; self: () => string; timeoutMs?: number }): DeliverySender {

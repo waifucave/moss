@@ -30,6 +30,8 @@ export type KeptAct = z.infer<typeof KeptAct>;
 /** A session that has just begun there is listed here a moment later. */
 const LIST_WAIT_MS = 3_000;
 const awayWords = (computer: string, thing: string): string => `${computer} can't be reached now${thing === "environment" ? "" : `, and this ${thing} is there`}. Try again when it is back.`;
+/** The same for one that isn't among the person's devices any more: nothing brings it back but a new pairing. */
+const outWords = (computer: string, thing: string): string => `${computer} isn't one of your environments any more${thing === "environment" ? "" : `, and this ${thing} is there`}.`;
 
 /** What the keeper of a session is asked over the link (`agents/places.ts`). */
 export type ThereCall = "session.act" | "session.file" | "session.made" | "session.delete" | "picture.put" | "file.put";
@@ -51,6 +53,8 @@ export interface KeptThereOptions {
   /** The person's other environments, by name, and whether one's link is up. */
   others?(): string[];
   up?(computer: string): boolean;
+  /** Whether it was one of the person's environments and isn't any more. */
+  out?(computer: string): boolean;
   log?(line: string): void;
 }
 
@@ -121,7 +125,7 @@ export class KeptThere {
 
   /** The act done on `computer`, or a sentence saying it can't be reached. */
   act(computer: string, act: KeptAct, thing = "session"): Promise<unknown> {
-    return this.ask(computer, "session.act", act).catch((err: unknown) => { throw err instanceof ContractError && err.code === "computer_offline" ? new ContractError("computer_offline", awayWords(computer, thing)) : err; });
+    return this.ask(computer, "session.act", act).catch((err: unknown) => { throw err instanceof ContractError && err.code === "computer_offline" ? new ContractError("computer_offline", (this.o.out?.(computer) === true ? outWords : awayWords)(computer, thing)) : err; });
   }
 
   /** The person's message to a session `computer` runs. */

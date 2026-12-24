@@ -37,6 +37,8 @@ test("each thing goes by its own call; an environment that is away is said in a 
   ]);
   const act = { method: "session.setModel", params: { id: "c_there" } };
   expect(await why(part(async () => { throw new ContractError("computer_offline", "Laptop can't be reached now."); }).act("Laptop", act))).toBe("Laptop can't be reached now, and this session is there. Try again when it is back.");
+  const out = new KeptThere({ host, send: async () => ({ seq: 3 }), ask: async () => { throw new ContractError("computer_offline", "Laptop can't be reached now."); }, out: () => true });
+  expect(await why(out.act("Laptop", act))).toBe("Laptop isn't one of your environments any more, and this session is there.");
   expect(await why(part(async () => { throw new ContractError("refused", "The model isn't there."); }).act("Laptop", act))).toBe("The model isn't there.");
 });
 
