@@ -8,7 +8,7 @@
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1, in the standard-user job's rows part (scripts/ci/windows-fence/standard-user.ps1).
 // Lines start `[lb]` (never `[e2e]`: the interactive pass counts `[e2e] … -> ok` lines as commands that ran). It writes dummy
 // text only, in folders of its own at the account's home, and removes them after.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
@@ -19,8 +19,11 @@ import { botSandbox } from "../../src/runtime-sdk/turn-loop/driver";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import { windowsGrantsSettled } from "../../src/fence/win-fenced";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
+import { partRows } from "./win-parts";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
+/** This run's part of the rows (win-parts.ts says which). */
+const test = partRows("loopback");
 const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
 const moss = join(home, ".moss-lb");
 const caller = (bot: string) => ({ kind: "session", sessionId: `lb-${bot}`, sessionKind: "bot", bot }) as Extract<Caller, { kind: "session" }>;

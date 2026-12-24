@@ -155,6 +155,8 @@ describe("a fork between two environments, end to end", () => {
     }
     await waitFor("the laptop's records at the end of the studio's log", () => texts(studio).includes("two"));
     await waitFor("one log on both", () => laptop.head("b_alpha") === studio.head("b_alpha"));
+    // (Each shows a copy once its drive holds it; until then what the laptop set aside stands in its place.)
+    await Promise.all([laptop, studio].map((h) => h.settled("b_alpha")));
 
     // The studio's log: its own, then the laptop's behind the note, marked late; history only.
     expect(texts(studio)).toEqual(busy ? ["one", "three", "four", "note:Earlier on Laptop", "two"] : ["one", "three", "note:Earlier on Laptop", "two"]);
@@ -190,6 +192,7 @@ describe("a fork between two environments, end to end", () => {
     // The studio's next turn goes out live, overlapping the laptop's last record.
     await w.turn(studio, "Studio", "four", 4);
     await waitFor("one log on both", () => texts(studio).includes("two") && laptop.head("b_alpha") === studio.head("b_alpha"));
+    await Promise.all([laptop, studio].map((h) => h.settled("b_alpha")));
     await waitFor("the studio's own turn there too", () => texts(laptop).includes("four"));
     // Whichever came first (the catch-up's compare or the live push's), the laptop's "two" stands after the note, late.
     const t = texts(studio);
@@ -215,6 +218,7 @@ describe("a fork between two environments, end to end", () => {
     w.heard();
     await w.meet();
     await waitFor("one log on both", () => texts(studio).includes("two") && laptop.head("b_alpha") === studio.head("b_alpha"));
+    await Promise.all([laptop, studio].map((h) => h.settled("b_alpha")));
     // The run set aside starts right after the shared grant, not at it.
     expect(laptop.earlier("b_alpha")[0]).toMatchObject({ fromSeq: forkAt });
     // One grant on each: the shared one; no late copy of it.
