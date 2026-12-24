@@ -1,28 +1,21 @@
 #!/bin/bash
-# Beside a run of the audits: when one screen's audit takes longer than it ever does, says what MOSS's process in the simulator does then.
+# Beside a run of the audits: a picture of the screen at each audit, and when one takes longer than it ever does, what the test tool that
+# checks it and MOSS itself do then. After that the run is ended, so that its log is kept.
 # sample-slow-audit.sh <log being written> <folder for the samples>
 log="$1"; out="$2"; mkdir -p "$out"
-seen=0; n=0
-app() { pgrep -f 'MOSS\.app/MOSS( |$)' | head -1; }
-main_thread() { awk '/^Call graph:/ { on = 1 } on && /Thread_/ { t++; if (t == 2) exit } on { print "SAMPLE " substr($0, 1, 230) }' "$1" | head -90; }
-while sleep 1; do
-  [ -f "$log" ] || continue
-  asked=$(grep -aE '^IW AUDIT com\.' "$log" | wc -l | tr -d ' ')
-  done_=$(grep -aE '^IW audit time ' "$log" | wc -l | tr -d ' ')
-  if [ "$asked" != "$seen" ]; then seen=$asked; at=$(date +%s); was=$done_; took=0; fi
-  [ "${at:-0}" -gt 0 ] && [ "$done_" = "$was" ] || continue
-  for_=$(( $(date +%s) - at ))
-  if { [ "$took" = 0 ] && [ "$for_" -ge 9 ]; } || { [ "$took" = 1 ] && [ "$for_" -ge 60 ]; }; then
-    took=$((took + 1)); n=$((n + 1)); pid=$(app)
-    echo "SAMPLE == audit $asked runs for $for_ s, MOSS is pid ${pid:-gone}: $(grep -aE '^IW AUDIT com\.' "$log" | tail -1 | cut -c1-90)"
-    [ -n "$pid" ] || continue
-    for i in 1 2 3; do
-      echo "SAMPLE -- $i, $(date -u +%H:%M:%S), cpu, state, time: $(ps -o %cpu=,state=,time= -p "$pid")"
-      sample "$pid" 2 -file "$out/$n-$i-moss.txt" > /dev/null 2>&1 && main_thread "$out/$n-$i-moss.txt"
-      sleep 1
-    done
-    runner=$(pgrep -f 'MOSSUITests-Runner\.app/MOSSUITests-Runner' | head -1)
-    [ -n "$runner" ] && sample "$runner" 1 -file "$out/$n-runner.txt" > /dev/null 2>&1
-    ps -Ao %cpu,comm -r | head -12 | sed 's/^/SAMPLE cpu /'
+seen=0
+main() { awk '/^Call graph:/ { on = 1 } /^Total number/ { on = 0 } on { print "SAMPLE " substr($0, 1, 220) }' "$1" | head -"$2"; }
+while sleep 0.5; do
+  asked=$(grep -acE '^IW AUDIT com\.' "$log"); over=$(grep -acE '^IW audit time ' "$log")
+  if [ "$asked" != "$seen" ]; then
+    seen=$asked; at=$(date +%s); was=$over; xcrun simctl io "$SIM" screenshot "$out/$asked.png" > /dev/null 2>&1
   fi
+  [ "$seen" -gt 0 ] && [ "$over" = "$was" ] && [ $(( $(date +%s) - at )) -ge 9 ] || continue
+  tool=$(pgrep -x testmanagerd | while read -r p; do ps -o %cpu=,pid= -p "$p"; done | sort -rn | awk 'NR == 1 { print $2 }'); pid=$(pgrep -f 'MOSS\.app/MOSS( |$)' | head -1)
+  echo "SAMPLE == audit $asked hangs: $(grep -aE '^IW AUDIT com\.' "$log" | tail -1 | cut -c1-90)"
+  for p in "$tool" "$pid"; do echo "SAMPLE -- $(ps -o %cpu=,state=,comm= -p "$p" | sed 's|/private.*/||')"; done
+  sample "$tool" 1 -file "$out/tool.txt" > /dev/null 2>&1; main "$out/tool.txt" 160
+  sample "$pid" 1 -file "$out/moss.txt" > /dev/null 2>&1; main "$out/moss.txt" 25
+  xcrun simctl io "$SIM" screenshot "$out/hang.png" > /dev/null 2>&1
+  pkill -9 xcodebuild; exit 0
 done
