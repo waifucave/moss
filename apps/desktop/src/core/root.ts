@@ -202,15 +202,32 @@ function reloadIn(item: { mount: string; url: string; ref: string; name?: string
     if (late && !loaded) { overdue = true; return; }
     swapped = true;
     if (rendered.get(item.mount) === drawn) rendered.delete(item.mount);
+    // Somebody in one of the core's cards stays there. Otherwise the new one takes the keyboard first, with the words of a field being typed in, while the old
+    // one still stands (the SDK's hand-over.ts): keys sent to a frame that has no field to give them to would be lost.
+    if (!old.some((f) => f === document.activeElement) && document.activeElement !== document.body) {
+      change();
+      return frame.contentWindow?.postMessage("moss:here", "*");
+    }
+    frame.inert = false;
+    frame.style.pointerEvents = "none";
+    const taken = (e?: MessageEvent) => {
+      if (e !== undefined && (e.source !== frame.contentWindow || e.data !== "moss:taken")) return;
+      window.removeEventListener("message", taken);
+      clearTimeout(limit);
+      // Loaded again meanwhile: the one after it has its own change.
+      if (!frame.isConnected) return;
+      if (document.activeElement !== frame) frame.focus();
+      change();
+    };
+    const limit = setTimeout(() => taken(), 1_000);
+    window.addEventListener("message", taken);
+    frame.contentWindow?.postMessage("moss:keyboard", "*");
+  };
+  const change = () => {
     frame.style.opacity = "";
+    frame.style.pointerEvents = "";
     frame.inert = false;
     delete frame.dataset.mossPending;
-    // The keyboard goes over before the old one is gone, or it would be nobody's.
-    // Only if the old one had it, or nobody: somebody in one of the core's cards stays there. Its field takes the focus at this word (the SDK's hand-over.ts).
-    if (old.some((f) => f === document.activeElement) || document.activeElement === document.body) {
-      frame.focus();
-      frame.contentWindow?.postMessage("moss:keyboard", "*");
-    } else frame.contentWindow?.postMessage("moss:here", "*");
     if (stage.querySelector("iframe[data-moss-pending]") === null) stage.style.cursor = "";
     for (const f of old) f.remove();
   };

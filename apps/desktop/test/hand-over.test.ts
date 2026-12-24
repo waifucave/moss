@@ -4,7 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeEach, expect, test } from "bun:test";
 
 GlobalRegistrator.register();
-const { follow, GIVEN_UP_MS, HERE, KEYBOARD, leave, leavingDoc } = await import("../../../packages/plugin-sdk/src/ui/hand-over");
+const { follow, GIVEN_UP_MS, HERE, KEYBOARD, leave, leavingDoc, TAKEN } = await import("../../../packages/plugin-sdk/src/ui/hand-over");
 const realParent = Object.getOwnPropertyDescriptor(window, "parent");
 afterAll(async () => {
   if (realParent !== undefined) Object.defineProperty(window, "parent", realParent);
@@ -20,15 +20,17 @@ const key = (k: string, more: KeyboardEventInit = {}) => { const e = new Keyboar
 /** As an input does it: at the cursor, over what is selected. */
 const type = (text: string) => { const f = box(), at = f.selectionStart; f.value = f.value.slice(0, at) + text + f.value.slice(f.selectionEnd); f.setSelectionRange(at + text.length, at + text.length); f.dispatchEvent(new Event("input", { bubbles: true })); };
 /** The documents beside this one, in the window's root. */
-const beside = (...docs: object[]) => { Object.defineProperty(window, "parent", { configurable: true, value: Object.assign({ length: docs.length }, docs) }); };
+const beside = (...docs: object[]) => { Object.defineProperty(window, "parent", { configurable: true, value: Object.assign({ length: docs.length, postMessage: (m: unknown) => answers.push(m) }, docs) }); };
+/** What the new document answers the root. */
+let answers: unknown[] = [];
 const word = (data: string, source: unknown = window.parent) => { const e = new Event("message"); Object.assign(e, { data, source }); window.dispatchEvent(e); };
 /** The new document in the old one's place: its part read the words before the last ones came. */
 const anew = () => { document.body.innerHTML = PAGE("Half a sen"); return box(); };
 const forget = () => { delete (globalThis as { __mossLeaving?: string }).__mossLeaving; document.body.inert = false; };
 let n = 0, from = "";
-beforeEach(() => { sessionStorage.clear(); forget(); document.body.innerHTML = PAGE("Half a sen"); from = `old-${++n}`; beside({ __mossLeaving: from }); });
+beforeEach(() => { answers = []; sessionStorage.clear(); forget(); document.body.innerHTML = PAGE("Half a sen"); from = `old-${++n}`; beside({ __mossLeaving: from }); });
 
-test("typed during the change, with an emoji and a composed letter: in order, exactly once, the cursor in the middle; then the note is gone", () => {
+test("typed during the change, with an emoji and a composed letter: in order, exactly once, the cursor in the middle; then the note is gone", async () => {
   box().focus();
   box().setSelectionRange(4, 4);
   leave(from);
@@ -47,11 +49,14 @@ test("typed during the change, with an emoji and a composed letter: in order, ex
   const f = follow((el) => focused.push(el));
   expect(f.ready()).toBe(true);
   expect([now.value, now.selectionStart, now.selectionEnd, document.activeElement === now]).toEqual(["Half1🙂é2 a sen", 9, 9, false]);
-  // The last one, in the last moment.
-  sessionStorage.setItem(NOTE, JSON.stringify({ ...note(), value: "Half1🙂é23 a sen", start: 10, end: 10 }));
+  // Asked to take the keyboard in the middle of the typing: not between two letters, one may be on its way to the old field, but just after the next.
   word(KEYBOARD, {});
-  expect(document.activeElement === now).toBe(false);
   word(KEYBOARD);
+  await Bun.sleep(60);
+  expect([document.activeElement === now, answers]).toEqual([false, []]);
+  sessionStorage.setItem(NOTE, JSON.stringify({ ...note(), value: "Half1🙂é23 a sen", start: 10, end: 10, at: Date.now() }));
+  await Bun.sleep(60);
+  expect(answers).toEqual([TAKEN]);
   expect([now.value, now.selectionStart, document.activeElement === now, focused.at(-1) === now, note()]).toEqual(["Half1🙂é23 a sen", 10, true, true, null]);
   expect(heard).toEqual(["Half1🙂é2 a sen", "Half1🙂é23 a sen"]);
   // Nothing comes a second time.
@@ -59,6 +64,28 @@ test("typed during the change, with an emoji and a composed letter: in order, ex
   word(KEYBOARD);
   f.arrived(true);
   expect(now.value).toBe("");
+});
+
+test("the keyboard is taken at once in a pause, and never while a letter is being put together", async () => {
+  box().focus();
+  leave(from);
+  const now = anew();
+  follow(() => undefined);
+  const put = (more: object) => sessionStorage.setItem(NOTE, JSON.stringify({ ...note(), ...more }));
+  put({ composing: true, value: "Half a sen´", at: Date.now() - 5_000 });
+  word(KEYBOARD);
+  await Bun.sleep(60);
+  expect([now.value, answers]).toEqual(["Half a sen", []]);
+  put({ composing: undefined, value: "Half a sené" });
+  await Bun.sleep(60);
+  expect([now.value, document.activeElement === now, answers, note()]).toEqual(["Half a sené", true, [TAKEN], null]);
+});
+
+test("with nobody typing there is nothing to take: the root hears so at once", () => {
+  document.body.innerHTML = `<button>x</button>`;
+  follow(() => undefined);
+  word(KEYBOARD);
+  expect(answers).toEqual([TAKEN]);
 });
 
 test("a selection stays one", () => {

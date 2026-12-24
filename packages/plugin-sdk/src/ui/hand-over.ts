@@ -1,14 +1,18 @@
 // A window's document that loads again (a plugin put in, switched on or off) stands on the screen until the new one has drawn all of itself. Whoever is typing
 // goes on typing meanwhile: the field they are in, if it is one of those that go on (`data-moss-types-on`, its name: the message box, the start page's box),
-// stays alive in the old document, and only that; each change of it is written as a note in the window's session storage, which the new document follows while it
-// is still unseen: the words, where the cursor stands and what is selected. When it becomes the window its field there has the focus, and the note is gone.
+// stays alive in the old document, and only that; each change of it is written as a note in the window's session storage: the words, where the cursor stands and
+// what is selected. Before the change the root gives the new document the word, and it takes the note over into its own field and the focus with it, in one go:
+// just after a letter or in a pause, so none is on its way to the old field then. Only when it says it has them does the root make the change.
 //
 // The note never outlives the change: the new document removes it as it becomes the window, with the keyboard or without; the old one does if the change doesn't
 // come about; and one whose document isn't beside this one any more counts for nothing and is removed where it is found. For the app's own parts only.
 
 const NOTE = "moss.typing";
-/** What the window's root says to the new frame as it makes the change: it is the window now, and whether the keyboard came with it (apps/desktop/src/core/root.ts). */
-export const HERE = "moss:here", KEYBOARD = "moss:keyboard";
+/** Between the window's root (apps/desktop/src/core/root.ts) and the new frame. The root: the change is made, the keyboard stays elsewhere; or: take the keyboard,
+ *  the change waits for you. The frame: I have it (or there is no field to give it to). */
+export const HERE = "moss:here", KEYBOARD = "moss:keyboard", TAKEN = "moss:taken";
+/** No letter for this long is a pause. */
+const PAUSE_MS = 600;
 /** The old document has waited this long: the change doesn't come about (main's own limit is 5 s). */
 export const GIVEN_UP_MS = 30_000;
 /** The name of a field that goes on. Only for one whose words the window keeps anyway (`useKept`): a field that may hold a secret never has it. */
@@ -24,6 +28,8 @@ interface Typing {
   end: number;
   dir: "forward" | "backward" | "none";
   scroll: number;
+  /** When the last letter came; 0 before any. */
+  at: number;
   /** Letters are being put together (an input method): the document must not change under them. */
   composing?: true;
 }
@@ -72,17 +78,18 @@ export function leave(self: string, last?: Element | null): void {
     for (const other of el.parentElement.children) if (other !== el) (other as HTMLElement).inert = true;
   }
   const name = field.getAttribute(TYPES_ON) ?? "";
-  let composing = false, over = false;
+  let composing = false, over = false, at = 0;
   const write = (): void => {
     if (over) return;
     const note: Typing = {
-      doc: self, name, value: field.value, start: field.selectionStart, end: field.selectionEnd, dir: field.selectionDirection, scroll: field.scrollTop,
+      doc: self, name, value: field.value, start: field.selectionStart, end: field.selectionEnd, dir: field.selectionDirection, scroll: field.scrollTop, at,
       ...(composing ? { composing: true as const } : {}),
     };
     try { globalThis.sessionStorage?.setItem(NOTE, JSON.stringify(note)); } catch { /* no storage: the new document has the words as they were */ }
   };
   const end = (): void => { over = true; dropNote(); };
-  for (const type of ["input", "keyup", "select", "scroll"]) field.addEventListener(type, write);
+  field.addEventListener("input", () => { at = Date.now(); write(); });
+  for (const type of ["keyup", "select", "scroll"]) field.addEventListener(type, write);
   document.addEventListener("selectionchange", write);
   field.addEventListener("compositionstart", () => { composing = true; write(); });
   field.addEventListener("compositionend", () => { composing = false; write(); });
@@ -133,7 +140,30 @@ export function follow(focus: (el: HTMLElement) => void): { /** False while the 
     if (noteOf(from) !== undefined) dropNote();
     if (keyboard) el?.focus({ preventScroll: true });
   };
-  window.addEventListener("storage", (e) => { if (e.key === NOTE && e.newValue !== null) take(); });
-  window.addEventListener("message", (e) => { if ((e.data === KEYBOARD || e.data === HERE) && e.source === globalThis.window?.parent) arrived(e.data === KEYBOARD); });
-  return { ready: () => { take(); return over || noteOf(from)?.composing !== true; }, arrived };
+  /** Asked to take the keyboard: again and again until the moment is right and the field has the focus (the root gives up waiting after a second). */
+  const takeOver = (before?: number): void => {
+    if (over) return;
+    from ??= leavingDoc()?.__mossLeaving;
+    const n = noteOf(from);
+    const answer = () => window.parent.postMessage(TAKEN, "*");
+    if (n === undefined || named(n.name) === undefined) { arrived(false); return answer(); }
+    const seen = before ?? n.at;
+    if (n.composing !== true && (n.at !== seen || Date.now() - n.at > PAUSE_MS)) {
+      const el = take();
+      el?.focus({ preventScroll: true });
+      if (el !== undefined && document.activeElement === el) {
+        over = true;
+        dropNote();
+        return answer();
+      }
+    }
+    setTimeout(() => takeOver(seen), 4);
+  };
+  window.addEventListener("message", (e) => {
+    if (e.source !== globalThis.window?.parent) return;
+    if (e.data === HERE) arrived(false);
+    if (e.data === KEYBOARD) takeOver();
+  });
+  // While letters are being put together over there, nothing is moved here.
+  return { ready: () => { from ??= leavingDoc()?.__mossLeaving; if (over || noteOf(from)?.composing === true) return over; take(); return true; }, arrived };
 }

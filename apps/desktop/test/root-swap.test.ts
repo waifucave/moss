@@ -36,39 +36,47 @@ test("the old document stays until the new one has drawn, a second load takes th
   expect(frames()).toEqual(["first inert", "second unseen inert"]);
   again("third");
   expect(frames()).toEqual(["first inert", "third unseen inert"]);
+  /** What the root said to a frame on its way, and that frame's answer. */
+  const said: unknown[] = [];
+  const coming = () => {
+    const f = document.querySelector<HTMLIFrameElement>("#moss-stage iframe[data-moss-pending]")!, inner = { postMessage: (m: unknown) => said.push(m) };
+    Object.defineProperty(f, "contentWindow", { configurable: true, value: inner });
+    return { frame: f, has: (source: unknown = inner) => { const e = new Event("message"); Object.assign(e, { data: "moss:taken", source }); window.dispatchEvent(e); } };
+  };
+  // It takes the keyboard before the old one goes: only at its own word, or after a second without it.
+  const third = coming();
   tell({ type: "child-drawn", child: "m-1" });
-  expect(frames()).toEqual(["third"]);
-  // Nobody had the keyboard, so it has it now: from here on it makes itself inert (its own document does, all but a field being typed in).
-  expect((document.activeElement as HTMLIFrameElement).src).toBe("about:blank?third");
-  // Overdue: not before it has loaded (it would be a blank page).
+  expect([frames(), said, third.frame.style.pointerEvents]).toEqual([["first inert", "third unseen"], ["moss:keyboard"], "none"]);
+  third.has({});
+  expect(frames()).toEqual(["first inert", "third unseen"]);
+  third.has();
+  expect([frames(), third.frame.style.pointerEvents, document.activeElement === third.frame]).toEqual([["third"], "", true]);
+  // Overdue: not before it has loaded (it would be a blank page). (The one with the keyboard makes itself inert, all but a field being typed in: its own document does.)
   again("fourth");
+  coming();
   tell({ type: "child-drawn", child: "m-1", late: true });
   expect(frames()).toEqual(["third", "fourth unseen inert"]);
   document.querySelector("#moss-stage iframe[data-moss-pending]")!.dispatchEvent(new Event("load"));
+  expect(frames()).toEqual(["third", "fourth unseen"]);
+  await new Promise((r) => setTimeout(r, 1_100));
   expect(frames()).toEqual(["fourth"]);
-  // The person types in it: it goes on taking keys, and the keyboard goes to the one that comes.
-  const typed = document.querySelector<HTMLIFrameElement>("#moss-stage iframe")!;
-  typed.focus();
-  Object.defineProperty(document, "activeElement", { configurable: true, get: () => typed });
+  // Loaded again while one is being given the keyboard: that one goes, the next has a change of its own.
   again("fifth");
-  expect(frames()).toEqual(["fourth", "fifth unseen inert"]);
-  let focused = false;
-  const said: unknown[] = [];
-  const next = document.querySelector<HTMLIFrameElement>("#moss-stage iframe[data-moss-pending]")!;
-  next.focus = () => { focused = typed.isConnected; };
-  Object.defineProperty(next, "contentWindow", { configurable: true, value: { postMessage: (m: unknown) => said.push(m) } });
+  const fifth = coming();
   tell({ type: "child-drawn", child: "m-1" });
-  delete (document as { activeElement?: unknown }).activeElement;
-  expect([frames(), focused, said]).toEqual([["fifth"], true, ["moss:keyboard"]]);
-  // The person is somewhere else (one of the core's cards): the keyboard stays there.
+  again("sixth");
+  fifth.has();
+  expect(frames()).toEqual(["fourth", "sixth unseen inert"]);
+  const sixth = coming();
+  tell({ type: "child-drawn", child: "m-1" });
+  sixth.has();
+  expect(frames()).toEqual(["sixth"]);
+  // The person is somewhere else (one of the core's cards): the keyboard stays there, and the change waits for nothing.
   const card = document.body.appendChild(document.createElement("button"));
   card.focus();
-  again("sixth");
-  expect(frames()).toEqual(["fifth inert", "sixth unseen inert"]);
-  const other = document.querySelector<HTMLIFrameElement>("#moss-stage iframe[data-moss-pending]")!;
-  let taken = false;
-  other.focus = () => { taken = true; };
-  Object.defineProperty(other, "contentWindow", { configurable: true, value: { postMessage: (m: unknown) => said.push(m) } });
+  again("seventh");
+  expect(frames()).toEqual(["sixth inert", "seventh unseen inert"]);
+  coming();
   tell({ type: "child-drawn", child: "m-1" });
-  expect([frames(), taken, document.activeElement === card, said.at(-1)]).toEqual([["sixth"], false, true, "moss:here"]);
+  expect([frames(), document.activeElement === card, said.at(-1)]).toEqual([["seventh"], true, "moss:here"]);
 });
