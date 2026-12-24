@@ -1386,7 +1386,7 @@ function wireBridge(): void {
     if (!Array.isArray(a.ids) || a.ids.length > 64 || !a.ids.every(sessionKey)) return undefined;
     return engine.codingSessions(a.ids);
   });
-  handle("moss:bot-agents", (_w, a) => (typeof a.bot === "string" && a.bot.length <= 200 ? engine.botAgents(a.bot) : undefined));
+  handle("moss:bot-agents", (_w, a) => (a.bot === undefined || (typeof a.bot === "string" && a.bot.length <= 200) ? engine.botAgents(a.bot) : undefined));
   handle("moss:open-coding-session", (w, a) => {
     if (!sessionKey(a.id) || !personPressed(w) || headless) return false;
     return engine.openCodingSession(a.id);
