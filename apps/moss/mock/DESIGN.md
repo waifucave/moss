@@ -299,6 +299,31 @@ To build: on the Mac the card is the engine's sealed page, whose press check rea
 
 Where a file's type stands under its name (the cards in the chat, the Library) the name goes without it: "Release notes" over "PDF". Its whole name stays where the type isn't said: too large, not found, the message box with its size, the file's own page in the sidebar. Tests that look for "Release notes.pdf" on a card.
 
-What a card shows (the owner, 2026-12-24): its question, the sentence, and a "Details" pill (a soft grey capsule with an arrow, 30 high, 28 on the Mac) that opens the rest in place: whom to, the subject, the risk, the environment, how long it stands. The same behind the bell. Two things stay out of it: the command to run and the one file or folder to change (without them the sentence says too little to answer), and a plugin's checkboxes, which are part of the answer. A card with something cut short, which has to be read before Allow, opens with its details shown. The small card about an app has none. The kinds, one after the other: the iPhone's `-scenario cardKinds` (`-kind N` one alone), in the engine's own words. To build: the Mac's sealed page; the engine's sentences should name the thing where only the details do now ("Delete this bot?", "Remove this device from your devices?", "Turn on this plugin?", "Change this setting?").
+What a card shows (the owner, 2026-12-24): its question, the sentence, and a "Details" pill (a soft grey capsule with an arrow, 30 high, 28 on the Mac) that opens the rest in place: whom to, the subject, the risk, the environment, how long it stands. The same behind the bell. Two things stay out of it: the command to run and the one file or folder to change (without them the sentence says too little to answer), and a plugin's checkboxes, which are part of the answer. A card with something cut short, which has to be read before Allow, opens with its details shown. The small card about an app has none. The kinds, one after the other: the iPhone's `-scenario cardKinds` (`-kind N` one alone), in the engine's own words. To build: the Mac's sealed page; the words, below.
+
+The words of every card (the owner: "the title line is something short, the next line in text size says what will it do"): a title of two to five words that ends with a question mark, and one sentence that begins with who asks, says what will happen and names the thing. No path, no fine print and no "the one named below" in either. What "Always" would keep, warnings and the long explanations stand in the details; on the small card about an app, with its other answers. The answers: Allow, Always allow, Deny for a permission; for anything else the act itself (Send, Delete, Remove, Change, Make, Turn on) and its refusal (Keep, Don't). Not said by the owner in so many words, told as done: the answers, and "Always" in the details.
+
+| Card | Title | Sentence |
+|---|---|---|
+| a command | Run a command? | Alpha wants to delete the old build folder. |
+| one outside the sandbox | Run a command outside the sandbox? | Alpha wants to update what Homebrew installed on Studio. |
+| a file | Change a file? | Alpha wants to write your packing list. |
+| a folder for its commands | Change a folder? | Alpha wants its commands to write in your Documents folder. |
+| a website | Use a website? | Alpha wants to click and type on example.com. |
+| a plugin's tool | Use Notes? | Alpha wants to add a note called Pasta. |
+| a coding agent | Start OpenCode? | Alpha wants it to write a short poem about cooking pasta. |
+| an app | Use TextEdit? | Alpha wants to use this app on Studio. |
+| the mouse and keyboard | Use your mouse and keyboard? | Alpha wants to move the pointer and type on Studio. |
+| a secret | Send a saved secret? | Alpha wants to send your secret mail to this address. |
+| a plugin | Turn on a plugin? | Alpha wants to turn on Notes, which adds notes and keeps them. |
+| a bot | Make a new bot? / Delete a bot? | Alpha wants to make Scout, a bot that finds things. / Alpha wants to delete Fern for good. It can't be undone. |
+| a setting | Change a setting? | Alpha wants to change Appearance to Dark. |
+| a routine's level | Let a routine do more? | Alpha wants Morning to run fully automatic. |
+| a device | Remove a device? | Studio wants to remove Old phone from your devices. |
+| no internet | Use the local model? | There's no internet. LFM3-VL 2B answers until it's back. |
+
+To build: `approvals/card-words.ts` and each card's own maker (70 in `test/approvals/engine-cards.json`). What a command, a file change or a tool call is for comes from the bot itself (its call's own description): the card has to show that it is the bot's word, and the command, the file or the address stands under it as it is, whatever the sentence says; with no description the engine's own sentence ("Alpha wants to run this command on Studio.").
 
 The notifications panel on the iPhone and the iPad closes with a cross at its left, as Settings does, no "Done".
+
+Every pill on a permission card (the answers, Details) is Apple's continuous one: the system's own on the iPhone and the iPad (measured), the outline of a one-line message on the Mac (`outline` in `conversation/corners.ts`). To build: the engine's sealed page needs that outline too.

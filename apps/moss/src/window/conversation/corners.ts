@@ -12,7 +12,7 @@ export function corner(width: number, height: number, radius = RADIUS): { reach:
 }
 
 /** One side of Apple's corner: how far it reaches, and its two handles, for the room that side has (half the bubble's). */
-function side(room: number, r: number): [reach: number, far: number, near: number] {
+export function side(room: number, r: number): [reach: number, far: number, near: number] {
   const t = Math.min(1, Math.max(0, (room / r - 1) / 0.528665));
   return [Math.min(room, 1.528665 * r), (0.96 + 0.12849 * t) * r, (0.82 + 0.048407 * t) * r];
 }

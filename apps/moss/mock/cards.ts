@@ -1,5 +1,6 @@
 // What waits for the person in the mockup, and each one's page: in the app the engine makes that page and MOSS's main process serves it
 // sealed. Here it is a plain page of ours with the same place and room.
+import { outline, side } from "../src/window/conversation/corners";
 export interface SampleCard { id: string; bot: string; title: string; line: string; code?: string; rows?: [string, string][]; answers: string[]; colour: string }
 export const SAMPLE_CARDS: SampleCard[] = [
   { id: "card-build", bot: "pip", title: "Run a command?", line: "Pip wants to clear the old build folder.", code: "rm -rf build/", rows: [["Risk", "Deletes a folder"], ["Environment", "Studio"]], answers: ["Allow", "Always allow", "Deny"], colour: "#E07050" },
@@ -28,6 +29,13 @@ div > button:last-child { background: color-mix(in srgb, var(--text) 10%, transp
 <script>
 const main = document.querySelector("main"), tell = (what, body) => fetch(location.pathname + "/" + what, { method: "POST", body });
 new ResizeObserver(() => tell("height", Math.ceil(main.getBoundingClientRect().height) + " " + location.search.slice(1))).observe(main);
+// Every button is Apple's continuous pill, as a message of one line is.
+${side}
+${outline}
+if (CSS.supports("border-shape", "shape(from 0px 0px, line to 1px 1px, close)")) {
+  const sizes = new ResizeObserver((all) => { for (const { target } of all) if (target.offsetHeight > 0) target.style.borderShape = outline(target.offsetWidth, target.offsetHeight); });
+  for (const b of document.querySelectorAll("button")) sizes.observe(b);
+}
 const more = document.querySelector(".more");
 if (more) more.onclick = () => { const open = more.getAttribute("aria-expanded") !== "true"; more.setAttribute("aria-expanded", String(open)); more.nextElementSibling.hidden = !open; };
 for (const b of document.querySelectorAll("button:not(.more)")) b.onclick = () => tell("answer", b.textContent);

@@ -142,7 +142,7 @@ public struct CardView: View {
             return true
         }
     }
-    private var hasDetails: Bool { !rest.isEmpty || !behind.isEmpty || card.footerComputer != nil || expiryLine != nil }
+    private var hasDetails: Bool { !rest.isEmpty || !behind.isEmpty || card.always != nil || card.footerComputer != nil || expiryLine != nil }
     /// Something is cut short and has to be opened before the card can be allowed: then the details stand open from the start.
     private var detailsShown: Bool { pressedDetails ?? !card.cutFields.subtracting([Card.childrenField] + actedOn).isEmpty }
     /// A pill that opens what the card knows beside its question: its fields, where it runs, how long it stands.
@@ -167,6 +167,8 @@ public struct CardView: View {
                             if let value = card.shown(name) { field(name, value, open: true) }
                         }
                     }
+                    // What "Always" would keep.
+                    if let always = card.always { Text(Sealed.visible(always)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
                     footer
                 }
                 .transition(.opacity)
@@ -205,11 +207,6 @@ public struct CardView: View {
                         .disabled(busy || !ready(option) || (!quiet && unopened > 0))
                         .accessibilityLabel(option.rememberAlways ? "\(option.label), and remember" : option.label)
                         .accessibilityHint(option.kind == .approve ? "Approves this request" : quiet ? "Refuses this request" : "Answers this request")
-                        // What "Always" keeps belongs to that answer: one plain line right under it.
-                        if option.rememberAlways, let always = card.always {
-                            Text(Sealed.visible(always)).font(.footnote).foregroundStyle(Theme.subtle)
-                                .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 2).padding(.bottom, 2)
-                        }
                     }
                 }
             }

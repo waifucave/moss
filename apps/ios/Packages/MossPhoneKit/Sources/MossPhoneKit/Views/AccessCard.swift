@@ -7,6 +7,8 @@ public struct AccessAbout: Hashable, Sendable {
     public var question: String
     /// What to know about the app ("This app can run commands."), and how far "Always allow" reaches.
     public var lines: [String]
+    /// What the bot wants to do with it, in one sentence; nil from an engine that doesn't say.
+    public var does: String?
     public var mark: Mark
     /// The app's first letter, on its tile.
     public var letter: String
@@ -26,8 +28,10 @@ public extension Card {
         var lines: [String] = []
         if case .text(let t)? = fields["reason"], !t.isEmpty { lines.append(t) }
         if let reach = say?.always, !reach.isEmpty { lines.append(reach) }
-        let name = title.range(of: " to use ", options: .backwards).map { String(title[$0.upperBound...]) } ?? title
-        return AccessAbout(question: title, lines: lines, mark: AccessAbout.mark(row: accessRow, kind: access), letter: AccessAbout.letter(of: name))
+        let name = title.range(of: " to use ", options: .backwards).map { String(title[$0.upperBound...]) } ?? (title.hasPrefix("Use ") ? String(title.dropFirst(4)) : title)
+        var does: String?
+        if case .text(let t)? = fields["what"], !t.isEmpty { does = t }
+        return AccessAbout(question: title, lines: lines, does: does, mark: AccessAbout.mark(row: accessRow, kind: access), letter: AccessAbout.letter(of: name))
     }
 }
 
@@ -124,9 +128,7 @@ struct AccessCard: View {
                         Text(Sealed.visible(about.question)).font(.headline).fixedSize(horizontal: false, vertical: true)
                             .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
                     }
-                    ForEach(about.lines, id: \.self) { line in
-                        Text(Sealed.visible(line)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
-                    }
+                    if let does = about.does { Text(Sealed.visible(does)).font(.body).fixedSize(horizontal: false, vertical: true) } else { small }
                 }
             }
             if let note {
@@ -155,6 +157,7 @@ struct AccessCard: View {
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                     ForEach(shown) { answer($0, filled: $0.kind == .approve) }
                 }
+                if more, about.does != nil { small }
                 if more { VStack(spacing: 8) { ForEach(rest) { answer($0, filled: false, wide: true) } } }
             }
         }
@@ -166,6 +169,15 @@ struct AccessCard: View {
             sayWhy = false
             guard waitReason != nil, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
             sayWhy = true
+        }
+    }
+
+    /// What to know about the app, and how far "Always allow" reaches: with the other answers, where the card says what the bot wants.
+    private var small: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(about.lines, id: \.self) { line in
+                Text(Sealed.visible(line)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

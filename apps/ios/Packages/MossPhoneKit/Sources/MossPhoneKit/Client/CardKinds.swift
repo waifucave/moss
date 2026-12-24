@@ -1,7 +1,7 @@
 import Foundation
 
-/// One card of each kind a bot can bring up, in the engine's own words (`packages/core/test/approvals/engine-cards.json`): the `cardKinds`
-/// scenario shows them one after the other, `-kind N` one alone.
+/// One card of each kind a bot can bring up: the engine's own cards (`packages/core/test/approvals/engine-cards.json`) with the words the
+/// owner asked for, a short title and one sentence that says what happens and names the thing. The `cardKinds` scenario shows them one after the other, `-kind N` one alone.
 extension SampleData {
     static let cardKinds: [Card] = {
         let all = (try? JSONSerialization.jsonObject(with: Data(kindsJSON.utf8))) as? [[String: Any]] ?? []
@@ -25,11 +25,11 @@ extension SampleData {
         "fields": {
         "title": {
         "type": "text",
-        "text": "Run a command"
+        "text": "Run a command?"
         },
         "what": {
         "type": "text",
-        "text": "Bash"
+        "text": "Alpha wants to delete the old build folder."
         },
         "command": {
         "type": "code",
@@ -79,7 +79,7 @@ extension SampleData {
         {
         "id": "approve",
         "kind": "approve",
-        "label": "Approve"
+        "label": "Allow"
         },
         {
         "id": "always",
@@ -94,7 +94,7 @@ extension SampleData {
         }
         ],
         "say": {
-        "ask": "Alpha wants to run a command on Studio",
+        "ask": "Run a command?",
         "labels": {
         "title": "Request",
         "what": "Tool",
@@ -108,8 +108,7 @@ extension SampleData {
         "said": [
         "computer",
         "rule",
-        "title",
-        "what"
+        "title"
         ]
         },
         "hash": "0000000000000000000000000000000000000000000000000000000000000001"
@@ -129,11 +128,11 @@ extension SampleData {
         "fields": {
         "title": {
         "type": "text",
-        "text": "Run a command"
+        "text": "Run a command outside the sandbox?"
         },
         "what": {
-        "type": "code",
-        "code": "Alpha wants to run a command outside the sandbox"
+        "type": "text",
+        "text": "Alpha wants to update what Homebrew installed on Studio."
         },
         "command": {
         "type": "code",
@@ -153,7 +152,7 @@ extension SampleData {
         {
         "id": "approve",
         "kind": "approve",
-        "label": "Approve"
+        "label": "Allow"
         },
         {
         "id": "deny",
@@ -162,7 +161,7 @@ extension SampleData {
         }
         ],
         "say": {
-        "ask": "Alpha wants to run a command outside the sandbox",
+        "ask": "Run a command outside the sandbox?",
         "labels": {
         "title": "Request",
         "what": "Tool",
@@ -171,8 +170,7 @@ extension SampleData {
         "reason": "Why"
         },
         "said": [
-        "title",
-        "what"
+        "title"
         ]
         },
         "hash": "0000000000000000000000000000000000000000000000000000000000000002"
@@ -192,11 +190,11 @@ extension SampleData {
         "fields": {
         "title": {
         "type": "text",
-        "text": "Change files"
+        "text": "Change a file?"
         },
         "what": {
         "type": "text",
-        "text": "Write"
+        "text": "Alpha wants to write your packing list."
         },
         "paths": {
         "type": "code",
@@ -215,12 +213,12 @@ extension SampleData {
         {
         "id": "once",
         "kind": "approve",
-        "label": "Just this change"
+        "label": "Just this file"
         },
         {
         "id": "folder",
         "kind": "approve",
-        "label": "Let its file tools change files in …/ada/Documents"
+        "label": "Any file in Documents"
         },
         {
         "id": "deny",
@@ -229,7 +227,7 @@ extension SampleData {
         }
         ],
         "say": {
-        "ask": "Alpha wants to change a file on Studio",
+        "ask": "Change a file?",
         "labels": {
         "title": "Request",
         "what": "Tool",
@@ -239,8 +237,7 @@ extension SampleData {
         },
         "said": [
         "computer",
-        "title",
-        "what"
+        "title"
         ]
         },
         "hash": "0000000000000000000000000000000000000000000000000000000000000003"
@@ -260,7 +257,7 @@ extension SampleData {
         "fields": {
         "title": {
         "type": "text",
-        "text": "Give shell commands write access"
+        "text": "Change a folder?"
         },
         "reason": {
         "type": "code",
@@ -275,8 +272,8 @@ extension SampleData {
         "code": "Studio"
         },
         "what": {
-        "type": "code",
-        "code": "Alpha wants write access to /Users/ada/Documents for shell commands"
+        "type": "text",
+        "text": "Alpha wants its commands to write in your Documents folder."
         },
         "rule": {
         "type": "rows",
@@ -304,7 +301,7 @@ extension SampleData {
         {
         "id": "approve",
         "kind": "approve",
-        "label": "Approve"
+        "label": "Allow"
         },
         {
         "id": "always",
@@ -319,7 +316,7 @@ extension SampleData {
         }
         ],
         "say": {
-        "ask": "Alpha wants write access to /Users/ada/Documents for shell commands",
+        "ask": "Change a folder?",
         "labels": {
         "title": "Request",
         "reason": "Why",
@@ -331,8 +328,7 @@ extension SampleData {
         "always": "Always: Alpha may let its commands change …/ada/Documents on Studio",
         "said": [
         "rule",
-        "title",
-        "what"
+        "title"
         ]
         },
         "hash": "0000000000000000000000000000000000000000000000000000000000000004"
@@ -353,11 +349,11 @@ extension SampleData {
         "fields": {
         "title": {
         "type": "text",
-        "text": "Use the screen"
+        "text": "Use a website?"
         },
         "what": {
-        "type": "code",
-        "code": "Browser: click and type on example.com"
+        "type": "text",
+        "text": "Alpha wants to click and type on example.com."
         },
         "detail": {
         "type": "code",
@@ -367,10 +363,6 @@ extension SampleData {
         "computer": {
         "type": "code",
         "code": "Studio"
-        },
-        "command": {
-        "type": "code",
-        "code": "Click an element the page showed"
         },
         "rule": {
         "type": "rows",
@@ -398,7 +390,7 @@ extension SampleData {
         {
         "id": "approve",
         "kind": "approve",
-        "label": "Approve"
+        "label": "Allow"
         },
         {
         "id": "always",
@@ -413,7 +405,7 @@ extension SampleData {
         }
         ],
         "say": {
-        "ask": "Alpha wants to click and type on example.com on Studio",
+        "ask": "Use a website?",
         "labels": {
         "title": "Request",
         "what": "Tool",
@@ -426,8 +418,7 @@ extension SampleData {
         "said": [
         "computer",
         "rule",
-        "title",
-        "what"
+        "title"
         ]
         },
         "hash": "0000000000000000000000000000000000000000000000000000000000000005"
@@ -447,11 +438,11 @@ extension SampleData {
         "fields": {
         "title": {
         "type": "text",
-        "text": "Use a tool"
+        "text": "Use Notes?"
         },
         "what": {
-        "type": "code",
-        "code": "mcp__notes__add"
+        "type": "text",
+        "text": "Alpha wants to add a note called Pasta."
         },
         "detail": {
         "type": "code",
@@ -482,13 +473,17 @@ extension SampleData {
         "value": "Studio"
         }
         ]
+        },
+        "more": {
+        "type": "code",
+        "code": "mcp__notes__add"
         }
         },
         "options": [
         {
         "id": "approve",
         "kind": "approve",
-        "label": "Approve"
+        "label": "Allow"
         },
         {
         "id": "always",
@@ -503,13 +498,14 @@ extension SampleData {
         }
         ],
         "say": {
-        "ask": "Alpha wants to use a tool on Studio",
+        "ask": "Use Notes?",
         "labels": {
         "title": "Request",
         "what": "Tool",
         "detail": "What it is given",
         "computer": "Environment",
-        "rule": "What Always keeps"
+        "rule": "What Always keeps",
+        "more": "Tool"
         },
         "always": "Always: Alpha may use add from notes on Studio, whatever it is given",
         "said": [
@@ -535,11 +531,11 @@ extension SampleData {
         "fields": {
         "title": {
         "type": "text",
-        "text": "Start an agent"
+        "text": "Start OpenCode?"
         },
         "what": {
         "type": "text",
-        "text": "A coding agent works outside MOSS's sandbox."
+        "text": "Alpha wants it to write a short poem about cooking pasta."
         },
         "detail": {
         "type": "code",
@@ -570,13 +566,17 @@ extension SampleData {
         "value": "Studio"
         }
         ]
+        },
+        "more": {
+        "type": "text",
+        "text": "A coding agent works outside MOSS's sandbox."
         }
         },
         "options": [
         {
         "id": "approve",
         "kind": "approve",
-        "label": "Approve"
+        "label": "Allow"
         },
         {
         "id": "always",
@@ -591,13 +591,14 @@ extension SampleData {
         }
         ],
         "say": {
-        "ask": "Alpha wants to start OpenCode on Studio",
+        "ask": "Start OpenCode?",
         "labels": {
         "title": "Request",
         "what": "Good to know",
         "detail": "What it is asked to do",
         "computer": "Environment",
-        "rule": "What Always keeps"
+        "rule": "What Always keeps",
+        "more": "Good to know"
         },
         "always": "Always: Alpha may start OpenCode on Studio",
         "said": [
@@ -629,7 +630,11 @@ extension SampleData {
         },
         "title": {
         "type": "text",
-        "text": "Allow Alpha to use TextEdit?"
+        "text": "Use TextEdit?"
+        },
+        "what": {
+        "type": "text",
+        "text": "Alpha wants to use this app on Studio."
         }
         },
         "options": [
@@ -658,7 +663,7 @@ extension SampleData {
         }
         ],
         "say": {
-        "ask": "Allow Alpha to use TextEdit?",
+        "ask": "Use TextEdit?",
         "labels": {
         "computer": "Environment",
         "title": "Request"
@@ -686,7 +691,7 @@ extension SampleData {
         "fields": {
         "title": {
         "type": "text",
-        "text": "Send a saved secret to this address?"
+        "text": "Send a saved secret?"
         },
         "detail": {
         "type": "rows",
@@ -700,22 +705,26 @@ extension SampleData {
         "command": {
         "type": "code",
         "code": "https://example.com/in"
+        },
+        "what": {
+        "type": "text",
+        "text": "Alpha wants to send your secret mail to this address."
         }
         },
         "options": [
         {
         "id": "approve",
         "kind": "approve",
-        "label": "Approve"
+        "label": "Send"
         },
         {
         "id": "deny",
         "kind": "deny",
-        "label": "Deny"
+        "label": "Don't send"
         }
         ],
         "say": {
-        "ask": "Alpha wants to send a saved secret to a web address on Studio",
+        "ask": "Send a saved secret?",
         "labels": {
         "title": "Request",
         "detail": "Which secret",
@@ -738,14 +747,11 @@ extension SampleData {
         "fields": {
         "title": {
         "type": "text",
-        "text": "Turn on this plugin?"
+        "text": "Turn on a plugin?"
         },
         "what": {
-        "type": "list",
-        "items": [
-        "It adds a tool: Add a note.",
-        "It reads and keeps its own data."
-        ]
+        "type": "text",
+        "text": "Alpha wants to turn on Notes, which adds notes and keeps them."
         },
         "source": {
         "type": "text",
@@ -756,9 +762,16 @@ extension SampleData {
         "rows": [
         {
         "label": "Wanted by",
-        "value": "The bot Luna",
+        "value": "The bot Alpha",
         "name": true
         }
+        ]
+        },
+        "more": {
+        "type": "list",
+        "items": [
+        "It adds a tool: Add a note.",
+        "It reads and keeps its own data."
         ]
         }
         },
@@ -766,21 +779,22 @@ extension SampleData {
         {
         "id": "approve",
         "kind": "approve",
-        "label": "Approve"
+        "label": "Turn on"
         },
         {
         "id": "deny",
         "kind": "deny",
-        "label": "Deny"
+        "label": "Don't"
         }
         ],
         "say": {
-        "ask": "Turn on this plugin?",
+        "ask": "Turn on a plugin?",
         "labels": {
         "title": "Request",
         "what": "What it asks",
         "source": "From",
-        "reason": "Why"
+        "reason": "Why",
+        "more": "Good to know"
         },
         "said": [
         "title"
@@ -806,7 +820,7 @@ extension SampleData {
         },
         "what": {
         "type": "text",
-        "text": "A bot of yours wants to make a new bot. A yes makes it, with these instructions and one conversation of its own; the bot that made it can then change its instructions."
+        "text": "Alpha wants to make Scout, a bot that finds things."
         },
         "source": {
         "type": "code",
@@ -833,18 +847,22 @@ extension SampleData {
         "type": "code",
         "code": "Find things.",
         "language": "markdown"
+        },
+        "more": {
+        "type": "text",
+        "text": "A bot of yours wants to make a new bot. A yes makes it, with these instructions and one conversation of its own; the bot that made it can then change its instructions."
         }
         },
         "options": [
         {
         "id": "approve",
         "kind": "approve",
-        "label": "Approve"
+        "label": "Make"
         },
         {
         "id": "deny",
         "kind": "deny",
-        "label": "Deny"
+        "label": "Don't"
         }
         ],
         "say": {
@@ -854,7 +872,8 @@ extension SampleData {
         "what": "What it asks",
         "source": "Asked by",
         "detail": "The new bot",
-        "command": "Its instructions"
+        "command": "Its instructions",
+        "more": "Good to know"
         },
         "said": [
         "title"
@@ -878,7 +897,7 @@ extension SampleData {
         "fields": {
         "title": {
         "type": "text",
-        "text": "Change this setting?"
+        "text": "Change a setting?"
         },
         "detail": {
         "type": "rows",
@@ -910,26 +929,30 @@ extension SampleData {
         "rows": [
         {
         "label": "Wanted by",
-        "value": "The bot Luna",
+        "value": "The bot Alpha",
         "name": true
         }
         ]
+        },
+        "what": {
+        "type": "text",
+        "text": "Alpha wants to change Appearance to Dark."
         }
         },
         "options": [
         {
         "id": "approve",
         "kind": "approve",
-        "label": "Approve"
+        "label": "Change"
         },
         {
         "id": "deny",
         "kind": "deny",
-        "label": "Deny"
+        "label": "Don't"
         }
         ],
         "say": {
-        "ask": "Change this setting?",
+        "ask": "Change a setting?",
         "labels": {
         "title": "Request",
         "detail": "Details",
@@ -952,11 +975,11 @@ extension SampleData {
         "fields": {
         "title": {
         "type": "text",
-        "text": "Delete this bot?"
+        "text": "Delete a bot?"
         },
         "what": {
         "type": "text",
-        "text": "This deletes the bot from this environment for good. It can't be undone. Archive keeps it instead."
+        "text": "Alpha wants to delete Fern for good. It can't be undone."
         },
         "detail": {
         "type": "rows",
@@ -976,31 +999,36 @@ extension SampleData {
         "rows": [
         {
         "label": "Wanted by",
-        "value": "The bot Luna",
+        "value": "The bot Alpha",
         "name": true
         }
         ]
+        },
+        "more": {
+        "type": "text",
+        "text": "This deletes the bot from this environment for good. It can't be undone. Archive keeps it instead."
         }
         },
         "options": [
         {
         "id": "approve",
         "kind": "approve",
-        "label": "Approve"
+        "label": "Delete"
         },
         {
         "id": "deny",
         "kind": "deny",
-        "label": "Deny"
+        "label": "Keep"
         }
         ],
         "say": {
-        "ask": "Delete this bot?",
+        "ask": "Delete a bot?",
         "labels": {
         "title": "Request",
         "what": "What it asks",
         "detail": "Details",
-        "reason": "Why"
+        "reason": "Why",
+        "more": "Good to know"
         },
         "said": [
         "title"
@@ -1025,11 +1053,11 @@ extension SampleData {
         "fields": {
         "title": {
         "type": "text",
-        "text": "Let a routine run at a higher level?"
+        "text": "Let a routine do more?"
         },
         "what": {
         "type": "text",
-        "text": "The routine named below asks to run at automatic."
+        "text": "Alpha wants Morning to run fully automatic."
         },
         "detail": {
         "type": "rows",
@@ -1055,7 +1083,7 @@ extension SampleData {
         {
         "id": "approve",
         "kind": "approve",
-        "label": "Approve"
+        "label": "Allow"
         },
         {
         "id": "deny",
@@ -1064,7 +1092,7 @@ extension SampleData {
         }
         ],
         "say": {
-        "ask": "Let a routine run at a higher level?",
+        "ask": "Let a routine do more?",
         "labels": {
         "title": "Request",
         "what": "What it asks",
@@ -1090,18 +1118,18 @@ extension SampleData {
         "fields": {
         "title": {
         "type": "text",
-        "text": "Remove this device from your devices?"
+        "text": "Remove a device?"
         },
         "what": {
         "type": "text",
-        "text": "Another of your devices asks to revoke the device named below."
+        "text": "Studio wants to remove Old phone from your devices."
         },
         "detail": {
         "type": "rows",
         "rows": [
         {
         "label": "The device to remove",
-        "value": "Thief",
+        "value": "Old phone",
         "name": true
         },
         {
@@ -1116,16 +1144,16 @@ extension SampleData {
         {
         "id": "approve",
         "kind": "approve",
-        "label": "Approve"
+        "label": "Remove"
         },
         {
         "id": "deny",
         "kind": "deny",
-        "label": "Deny"
+        "label": "Keep"
         }
         ],
         "say": {
-        "ask": "Remove this device from your devices?",
+        "ask": "Remove a device?",
         "labels": {
         "title": "Request",
         "what": "What it asks",
@@ -1155,11 +1183,11 @@ extension SampleData {
         "fields": {
         "title": {
         "type": "text",
-        "text": "No internet. Use the local model instead?"
+        "text": "Use the local model?"
         },
         "what": {
         "type": "text",
-        "text": "LFM3-VL 2B answers until the connection is back."
+        "text": "There's no internet. LFM3-VL 2B answers until it's back."
         }
         },
         "options": [
@@ -1175,7 +1203,7 @@ extension SampleData {
         }
         ],
         "say": {
-        "ask": "No internet. Use the local model instead?",
+        "ask": "Use the local model?",
         "labels": {
         "title": "Request",
         "what": "What it asks"
