@@ -13,6 +13,7 @@ function context(fish: FakeFish, seen: { auth?: string | false }[] = []): VoiceC
     signal: new AbortController().signal,
     api: {
       net: {
+        socket: () => Promise.reject(new Error("no socket in this test")),
         fetch: (url, init = {}, opts = {}) => {
           seen.push(opts);
           const headers = new Headers(init.headers);
@@ -50,7 +51,7 @@ describe("MOSS Voice's provider entry (speak) and the core's voices entry (liste
     expect(await ready({}, context(fish))).toMatchObject({ ready: true });
     const noKey: VoiceContext = {
       signal: new AbortController().signal,
-      api: { net: { fetch: async () => { throw Object.assign(new Error("no key"), { code: "no_credential" }); } } },
+      api: { net: { socket: () => Promise.reject(new Error("no socket in this test")), fetch: async () => { throw Object.assign(new Error("no key"), { code: "no_credential" }); } } },
     };
     expect(await ready({}, noKey)).toEqual({ ready: false, needs: "key", why: "add your Fish Audio key in Settings first", languages: expect.arrayContaining(["de", "en"]) });
     // A key Fish refuses is said before anything is spoken into it; Fish being down isn't the person's doing.
