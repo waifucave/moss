@@ -71,7 +71,7 @@
 # `acceptance-windows` job in .github/workflows/ci.yml). `--only computers-windows` runs the `computers` unit alone with both engines on one Windows
 # runner (lane XC, owed item 7), likewise. `--only win-peer-probe` runs the Windows peer folder's probe alone (lane XC,
 # docs/windows-peer-folder.md §5 test 0). `--only acceptance-upgrade` runs the upgrade pair from source alone (scripts/acceptance/upgrade.ts,
-# one macOS job of up to 25 minutes); `--from <rev>` names its old build (default: ci.yml's, try 31). Nothing else starts that job.
+# two macOS jobs of up to 25 minutes: from the installed MOSS, and from the branch to itself); `--from <rev>` names the first's old build (default: ci.yml's). Nothing else starts that job.
 # `run` defaults to the newest run of this branch's HEAD commit. `--only acceptance` runs just the acceptance units (and the names and
 # layout checks), to run them again after a fix. What a lane reads is `lane gate`: every job but the Windows ones, plus the acceptance
 # run (a red Windows job shows in the table and does not fail the lane gate). The gate prints its scope: which areas ran and which were
