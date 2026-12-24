@@ -1066,10 +1066,10 @@ describe("a file the conversation of a moved session names", () => {
   test("an old path in a reply's words opens where the thing is now, with the line it points at or its spaces as a link has them; a folder is shown, and one that stayed is said", async () => {
     const { w, id, at } = await set(({ w, id, at }) => {
       put(w.root, { "docs/plan b.md": "the plan" });
-      for (const written of [`${at("project1", "docs/plan b.md")}:12`, "docs/plan b.md", at("project1", "docs"), at("Downloads")]) shows(w.host, id, "Studio", written);
+      for (const written of [`${at("project1", "docs/plan b.md")}:12`, "docs/plan b.md", "~/project1/docs/plan b.md", at("project1", "docs"), at("Downloads")]) shows(w.host, id, "Studio", written);
     });
     const now = (p: string) => join(realpathSync(w.p.b.userHome), "MOSS/project1", p), plan = { name: "plan b.md", exists: true, size: 8 };
-    for (const path of [`${at("project1", "docs/plan b.md")}:12`, `${at("project1", "docs/plan%20b.md")}:12`, `file://${at("project1", "docs/plan%20b.md")}:12`, "docs/plan%20b.md"]) {
+    for (const path of [`${at("project1", "docs/plan b.md")}:12`, `${at("project1", "docs/plan%20b.md")}:12`, `file://${at("project1", "docs/plan%20b.md")}:12`, "docs/plan%20b.md", `${at("project1", "docs/plan b.md")}#L12`, "~/project1/docs/plan b.md"]) {
       expect([path, await press(w, "Laptop", id, { path })]).toEqual([path, plan]);
       expect(w.box.opened.at(-1)).toEqual(["Laptop", "opened", now("docs/plan b.md")]);
     }
