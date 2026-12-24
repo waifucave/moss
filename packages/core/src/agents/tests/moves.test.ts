@@ -1533,6 +1533,10 @@ describe("what a moved session made", () => {
     expect(await w.press("library.read", { id: `o.${id}.plan.docx` })).toEqual({ name: "plan.docx", size: 8 });
     expect(await w.press("library.read", { id: `o.${id}.plan.docx`, whole: true })).toEqual({ name: "plan.docx", size: 8, dataBase64: Buffer.from("PK\u0003\u0004plan").toString("base64") });
     expect(await w.press("library.read", { id: `o.${id}.film.docx`, whole: true })).toEqual({ name: "film.docx", size: 65 * 1024 * 1024, why: "film.docx is too large to show here. Open it instead." });
+    // A phone reads any of them, whatever its size, in pieces its link carries, and goes on from where it stopped.
+    const piece = 512 * 1024, last = 65 * 1024 * 1024 - 100;
+    const at = async (offset: number) => { const r = await w.press("library.read", { id: `o.${id}.film.docx`, whole: true, offset, piece }) as { size: number; dataBase64: string; next?: number }; return [r.size, Buffer.from(r.dataBase64, "base64").length, r.next]; };
+    expect([await at(0), await at(last)]).toEqual([[65 * 1024 * 1024, piece, piece], [65 * 1024 * 1024, 100, undefined]]);
   });
 
   test("another environment has a session deleted only where it is kept, and not where the level is read only; a path is no output's name", async () => {

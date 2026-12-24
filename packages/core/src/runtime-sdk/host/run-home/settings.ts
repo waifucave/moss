@@ -43,6 +43,7 @@ import { ALL_AUTH_VARIABLES, isExecutionIndirectionVariable, NEVER_INJECTED_AUTH
 import type { RunHomeBuildContext } from "./build";
 import { escapeRulePath, fsRootAnchored, type RunHomeBrand } from "./types";
 import { isHomeOrAbove, isWithin, projectWalk, readAdmittedFile } from "./walk";
+import { gitProgram } from "../../../platform/git-program";
 
 const PRIVATE_FILE = 0o600;
 
@@ -358,7 +359,7 @@ function lstatKind(path: string): "link" | "missing" | "other" {
  * "untracked" is git's word about that index, never proof of where the file came from. It closes the
  * ordinary case — a local file committed to the repository — not every delivery.
  */
-export async function localTierShippedByRepository(root: string, dirName: string, git = "git"): Promise<boolean> {
+export async function localTierShippedByRepository(root: string, dirName: string, git = gitProgram()): Promise<boolean> {
   const dotDir = join(root, dirName);
   const file = join(dotDir, LOCAL_SETTINGS_FILE);
   if (lstatKind(dotDir) !== "other" || lstatKind(file) !== "other") return true;

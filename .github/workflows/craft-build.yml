@@ -219,6 +219,8 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq libxkbcommon-dev libwayland-dev libx11-dev libxrandr-dev libxi-dev libgl1-mesa-dev libgtk-3-dev
           cargo test -p pdfcraft-ui-egui --lib quiet
+          # The cleaning of a scan in steps, beside the maker's own tests of it.
+          cargo test -p pdfcraft-engine --lib -- quiet scan_clean camera_clean
       - name: Slides' MOSS patch tests (the Quiet style)
         if: env.EDITOR_ID == 'deckcraft'
         working-directory: .craft-work/deckcraft

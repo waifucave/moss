@@ -468,7 +468,7 @@ struct DevicesTab: View {
     var body: some View {
         Section {
             ForEach(model.host.devices) { d in
-                PageRow(page: .device(d.id), title: d.name, line: Self.line(d, now: now, apps: false), whole: true, value: d.isMain ? "Main" : d.isCaller ? "This device" : "", id: "settings-device-\(d.id)")
+                PageRow(page: .device(d.id), title: d.name, line: Self.line(d, now: now, apps: false, paired: d.isTwin(in: model.host.devices)), whole: true, value: d.isMain ? "Main" : d.isCaller ? "This device" : "", id: "settings-device-\(d.id)")
             }
         } header: {
             if model.host.devices.contains(where: \.isCaller) {
@@ -479,9 +479,11 @@ struct DevicesTab: View {
         }
     }
     /// What it is and whether it is on; its own page (`apps`) names the apps it has too.
-    static func line(_ d: HostDevice, now: Int64, apps: Bool = true) -> String {
+    /// `paired`: when it was paired, where two of one name have to be told apart.
+    static func line(_ d: HostDevice, now: Int64, apps: Bool = true, paired: Bool = false) -> String {
+        let since = paired ? d.added.map { ["Paired " + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .shortened)] } ?? [] : []
         let seen = d.online ? "Online now" : d.lastSeen.map { "Last seen " + TimeText.divider(at: $0, now: now) } ?? "Not seen yet"
-        return ([d.kind.rawValue] + (apps ? d.apps : []).map { $0 == .moss ? "MOSS" : "MOSS Code" } + [seen]).joined(separator: " · ")
+        return ([d.kind.rawValue] + (apps ? d.apps : []).map { $0 == .moss ? "MOSS" : "MOSS Code" } + since + [seen]).joined(separator: " · ")
     }
 }
 
@@ -508,7 +510,7 @@ struct DevicePage: View {
                                 .accessibilityIdentifier("settings-device-save")
                         }
                     }
-                    Text(DevicesTab.line(device, now: now) + (device.isMain ? " · Main" : "")).font(.footnote).foregroundStyle(Theme.subtle)
+                    Text(DevicesTab.line(device, now: now, paired: device.isTwin(in: model.host.devices)) + (device.isMain ? " · Main" : "")).font(.footnote).foregroundStyle(Theme.subtle)
                 } header: { FormHeader("Name") }
                 let offers = device.offers(in: host.devices), busy = host.busy.contains("device:" + id)
                 Section {

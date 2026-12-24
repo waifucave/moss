@@ -185,6 +185,7 @@ test("a session is put into a project and taken out again: it keeps what it is a
   const id = await own(a, "catalog");
   a.host.organize(id, { pinned: true });
   await a.w.manager.setLevel(id, "ask");
+  await a.host.settled(id);
   const { project: _p, updatedAt: _u, ...before } = a.host.get(id)!, had = a.host.length(id);
   await a.call("projects.moveSession", { session: id, project });
   expect(a.host.get(id)).toMatchObject({ project: { id: project, name: "Shop" } });

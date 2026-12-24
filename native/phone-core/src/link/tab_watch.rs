@@ -36,6 +36,7 @@ use super::{tab_input, Inner, Session, DIAL_TIMEOUT, HELLO_TIMEOUT};
 use super::tab_input::{parse_replies, InputQueue, TabInput, LINE_MAX};
 use crate::{
     cbor::Cbor,
+    engine::{watchable, whose},
     error::CoreError,
     names::computers_words,
     net::{self, RESET_NOT_FOUND},
@@ -261,6 +262,8 @@ struct Item {
 pub(super) struct WatchShared {
     stream: String,
     tab: String,
+    /// The environment the tab is on; None: the one this phone is linked to.
+    on: Option<String>,
     /// The computer's stream for this watch was taken (once).
     taken: AtomicBool,
     /// The app stopped, or the watch ended: readers and the app's waits stop.
@@ -291,7 +294,7 @@ struct AckState {
 }
 
 impl WatchShared {
-    fn new(stream: String, tab: String) -> (Arc<Self>, oneshot::Receiver<()>) {
+    fn new(stream: String, tab: String, on: Option<String>) -> (Arc<Self>, oneshot::Receiver<()>) {
         let (tx, rx) = mpsc::channel(QUEUE_FRAMES);
         let (stop_tx, stop_rx) = watch::channel(false);
         let (out, out_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -299,6 +302,7 @@ impl WatchShared {
         let w = Arc::new(WatchShared {
             stream,
             tab,
+            on,
             taken: AtomicBool::new(false),
             stop_tx,
             stop_rx,
@@ -469,7 +473,6 @@ impl Drop for CallGuard {
 /// after its answer), unless disarmed.
 struct StopOnDrop {
     s: Arc<Session>,
-    tab: String,
     shared: Arc<WatchShared>,
     armed: bool,
 }
@@ -480,7 +483,7 @@ impl Drop for StopOnDrop {
             // The watch never came to be held: its entry goes too, so the tab can be watched again and a late stream
             // finds nobody to claim it.
             release_watch(&self.s.watches, &self.shared);
-            stop_call(self.s.clone(), std::mem::take(&mut self.tab));
+            stop_call(self.s.clone(), &self.shared);
         }
     }
 }
@@ -492,9 +495,10 @@ fn release_watch(book: &WatchBook, shared: &WatchShared) {
 }
 
 /// `browser.stream` with `on: false`, best effort, on the core's runtime.
-fn stop_call(s: Arc<Session>, tab: String) {
+fn stop_call(s: Arc<Session>, w: &WatchShared) {
+    let params = whose(json!({ "id": w.tab, "on": false }), w.on.as_deref());
     crate::runtime::handle().spawn(async move {
-        let _ = s.request("browser.stream", json!({ "id": tab, "on": false }), Some(STOP_CALL)).await;
+        let _ = s.request("browser.stream", params, Some(STOP_CALL)).await;
     });
 }
 
@@ -505,9 +509,13 @@ fn stop_call(s: Arc<Session>, tab: String) {
 impl Inner {
     /// Starts watching a tab (`browser.stream`, H.264 or JPEG, never VP8) and waits for the computer's stream.
     /// `stills`: whole pictures only, for a phone that can't decode the video.
-    pub(super) async fn watch_tab(self: &Arc<Self>, tab: &str, max_kbps: Option<u32>, stills: bool) -> Result<Arc<TabWatch>, CoreError> {
+    pub(super) async fn watch_tab(self: &Arc<Self>, tab: &str, max_kbps: Option<u32>, stills: bool, on: Option<String>) -> Result<Arc<TabWatch>, CoreError> {
         if tab.is_empty() || tab.encode_utf16().count() > 128 || tab.chars().any(unshown) {
             return Err(CoreError::invalid("not a tab's id"));
+        }
+        // An older MOSS would show a page of its own: whose they are is asked first.
+        if on.is_some() {
+            watchable(&**self, on.as_deref()).await?;
         }
         let s = self.session(DIAL_TIMEOUT + HELLO_TIMEOUT).await?;
         let call = CallGuard::new(&s);
@@ -515,16 +523,17 @@ impl Inner {
         if let Some(k) = max_kbps {
             params["maxKbps"] = json!(k.clamp(50, 50_000));
         }
+        let params = whose(params, on.as_deref());
         let t = self.options.call_timeout_ms;
         let answer = s.request("browser.stream", params, (t > 0).then(|| Duration::from_millis(t))).await?;
         let stream = answer.get("stream").and_then(Value::as_str).filter(|x| !x.is_empty() && x.encode_utf16().count() <= 128 && !x.chars().any(unshown)).ok_or_else(|| CoreError::protocol("browser.stream answered no stream"))?.to_string();
-        let (shared, arrived) = WatchShared::new(stream.clone(), tab.to_string());
+        let (shared, arrived) = WatchShared::new(stream.clone(), tab.to_string(), on);
         shared.path.lock().unwrap_or_else(PoisonError::into_inner).merge(PathNote::from_json(&answer));
         // A second watch of a tab already held here is refused without stopping the first (the computer answers a
         // second call for the same tab and device with the same stream).
         s.watches.register(&shared)?;
         drop(call);
-        let mut guard = StopOnDrop { s: s.clone(), tab: tab.to_string(), shared: shared.clone(), armed: true };
+        let mut guard = StopOnDrop { s: s.clone(), shared: shared.clone(), armed: true };
         let arrived = tokio::time::timeout(ARRIVE_MAX, arrived).await;
         if !matches!(arrived, Ok(Ok(()))) {
             // The guard, dropped here, unregisters it and tells the computer to stop.
@@ -566,7 +575,7 @@ impl Inner {
         }
         if broken {
             let _ = recv.stop(VarInt::from_u32(RESET_ABORTED));
-            stop_call(s.clone(), w.tab.clone());
+            stop_call(s.clone(), &w);
         }
         // The watch is over: the computer gives the tab back by itself, and the input stream ends.
         w.drop_input();
@@ -747,7 +756,7 @@ impl TabWatch {
             if shared.held.swap(true, Ordering::AcqRel) {
                 return Ok(());
             }
-            let r = session.request("browser.take", json!({ "id": shared.tab, "stream": shared.stream }), Some(TAKE_CALL)).await;
+            let r = session.request("browser.take", whose(json!({ "id": shared.tab, "stream": shared.stream }), shared.on.as_deref()), Some(TAKE_CALL)).await;
             let taken = match r {
                 Ok(v) if v.is_object() && v.get("ok").and_then(Value::as_bool) != Some(false) => Ok(()),
                 Ok(_) => Err(CoreError::refused("the computer didn't let this phone take the tab")),
@@ -769,8 +778,7 @@ impl TabWatch {
                 }
                 Err(e) => {
                     shared.held.store(false, Ordering::Release);
-                    let tab = shared.tab.clone();
-                    let _ = session.request("browser.giveBack", json!({ "id": tab }), Some(TAKE_CALL)).await;
+                    let _ = session.request("browser.giveBack", whose(json!({ "id": shared.tab }), shared.on.as_deref()), Some(TAKE_CALL)).await;
                     Err(e)
                 }
             }
@@ -790,7 +798,7 @@ impl TabWatch {
             if let Some(q) = q {
                 q.finish().await;
             }
-            session.request("browser.giveBack", json!({ "id": shared.tab }), Some(TAKE_CALL)).await.map(|_| ())
+            session.request("browser.giveBack", whose(json!({ "id": shared.tab }), shared.on.as_deref()), Some(TAKE_CALL)).await.map(|_| ())
         })
         .await
     }
@@ -816,7 +824,7 @@ impl TabWatch {
         self.shared.stop();
         self.session.watches.remove(&self.shared.stream);
         if !over {
-            stop_call(self.session.clone(), self.shared.tab.clone());
+            stop_call(self.session.clone(), &self.shared);
         }
     }
 }
@@ -951,7 +959,7 @@ mod tests {
 
     // The book and the app's side, without a link: a watch registered, claimed once, frames handed out, acks in order.
     fn watch_for_test() -> (Arc<WatchShared>, WatchBook, tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>) {
-        let (w, _arrived) = WatchShared::new("bs_1".into(), "tab1".into());
+        let (w, _arrived) = WatchShared::new("bs_1".into(), "tab1".into(), None);
         let book = WatchBook::default();
         book.register(&w).unwrap();
         let out = w.acks.lock().unwrap().out_rx.take().unwrap();
@@ -969,7 +977,7 @@ mod tests {
         // The same stream a second time is refused.
         assert!(book.claim("bs_1", "tab1").await.is_none());
         // A second watch of the same tab is refused.
-        let (w2, _a) = WatchShared::new("bs_2".into(), "tab1".into());
+        let (w2, _a) = WatchShared::new("bs_2".into(), "tab1".into(), None);
         assert!(book.register(&w2).is_err());
         drop(w);
     }
@@ -981,7 +989,7 @@ mod tests {
         assert!(w.stopped());
         // Nobody claims its stream any more, and the tab can be watched again.
         assert!(book.claim("bs_1", "tab1").await.is_none());
-        let (w2, _a) = WatchShared::new("bs_2".into(), "tab1".into());
+        let (w2, _a) = WatchShared::new("bs_2".into(), "tab1".into(), None);
         assert!(book.register(&w2).is_ok());
     }
 
@@ -992,7 +1000,7 @@ mod tests {
         let b = book.clone();
         let early = tokio::spawn(async move { b.claim("bs_9", "tab9").await.is_some() });
         tokio::time::sleep(Duration::from_millis(50)).await;
-        let (w, _a) = WatchShared::new("bs_9".into(), "tab9".into());
+        let (w, _a) = WatchShared::new("bs_9".into(), "tab9".into(), None);
         book.register(&w).unwrap();
         assert!(early.await.unwrap());
         // With the call over, an unknown stream is nobody's at once.

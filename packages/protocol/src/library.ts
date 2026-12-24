@@ -56,7 +56,7 @@ export type LibraryItem = z.infer<typeof LibraryItem>;
 const only = { owner: "D", roles: ["app"], userOnly: true } as const;
 export const LIBRARY_METHODS = {
   libraryList: defineMethod({
-    name: "library.list", ...only, chat: NOT_A_SETTING.session,
+    name: "library.list", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,
     params: z.object({
       /** Words of the name, in any order. */
       query: utf16(200).optional(), kinds: z.array(LibraryKind).max(LIBRARY_KINDS.length).optional(),
@@ -77,11 +77,13 @@ export const LIBRARY_METHODS = {
     doc: "A small preview of one file of the library: a small picture (base64 JPEG), or a text's first lines. Neither when there is none.",
   }),
   libraryRead: defineMethod({
-    name: "library.read", ...only, chat: NOT_A_SETTING.session,
+    name: "library.read", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,
     params: z.object({
-      id: LibraryId, /** Of a picture, video or sound, or with `whole`: from this byte on. */ offset: z.number().int().min(0).max(LIBRARY_VIEW_MAX).optional(),
+      id: LibraryId, /** Of a picture, video or sound, or with `whole`: from this byte on. */ offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
       /** The file's bytes whatever its kind, for a viewer that knows it. */
       whole: z.literal(true).optional(),
+      /** With `whole`: at most so many bytes in one answer, for a phone, whose link carries less at once; a file is then read whatever its size. */
+      piece: z.number().int().min(1).max(LIBRARY_PIECE).optional(),
     }),
     result: z.object({
       name: utf16(255, 1), size: z.number().int().nonnegative().optional(),

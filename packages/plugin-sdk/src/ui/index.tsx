@@ -6,6 +6,7 @@
 // the layer's root; E-M2 the themes' sheets, strings (`useT`) and layouts. Sealed cards (`<Card>`, `useApprovals`,
 // E-M3), MCP Apps (`<AppView>`, E-M3) and the plugin API in layers (`usePluginApi`, with lane B's host side) are
 // placeholders that draw nothing and never fail, so components written against the declarations already run.
+import { follow, leave } from "./hand-over";
 import { EVENT_AREAS } from "./event-areas";
 import { BackendNamesReader } from "./backend-names";
 import {
@@ -93,6 +94,8 @@ interface Runtime {
   cards: readonly CardMeta[];
   /** How long a frame stays away from the screen before it sleeps (§5.5). */
   sleepAfterMs: number;
+  /** Whether this layer's document has drawn all it shows first (`useDrawing`): how many of its parts still wait, whether it was said, and the word on its way. */
+  drawn: { waiting: number; told: boolean; timer?: ReturnType<typeof setTimeout> };
 }
 
 /** A frame away from the screen this long sleeps (§5.5: "a layer hidden for a while sleeps"). */
@@ -121,6 +124,7 @@ export function configureLayer(input: { bridge: LayerBridge; modules?: Record<st
     questions: [],
     cards: [],
     sleepAfterMs: input.sleepAfterMs ?? SLEEP_AFTER_MS,
+    drawn: { waiting: 0, told: false },
   };
   runtime = r;
   input.bridge.onMessage((m) => {
@@ -135,6 +139,7 @@ export function configureLayer(input: { bridge: LayerBridge; modules?: Record<st
       }
     }
     if (m.type === "focus-returned") restoreFocus();
+    if (m.type === "leaving") leave(KEPT_DOC, lastFocused);
     if (m.type === "questions") r.questions = m.questions;
     if (m.type === "api-event") {
       const e = m.params as { type?: unknown; card?: CardMeta; id?: unknown; outcome?: unknown } | undefined;
@@ -181,8 +186,13 @@ function trackFocus(): void {
   document.addEventListener("focusin", (e) => {
     if (e.target instanceof Element && e.target !== document.body) lastFocused = e.target;
   });
-  window.addEventListener("focus", () => queueMicrotask(restoreFocus));
+  window.addEventListener("focus", () => {
+    typing?.arrived(true);
+    queueMicrotask(restoreFocus);
+  });
+  typing = follow((el) => { lastFocused = el; });
 }
+let typing: ReturnType<typeof follow> | undefined;
 function restoreFocus(): void {
   if (typeof document === "undefined") return;
   const active = document.activeElement;
@@ -312,21 +322,19 @@ function EntryView({ part, component, props, stopped }: { part: Part; component:
   );
 }
 
-/** What in this document still waits for what it shows first, and whether the document has said that nothing does. */
-let drawing = 0;
-let drawnTold = false;
-let drawnTimer: ReturnType<typeof setTimeout> | undefined;
 /** What is there makes the next ask (a spot's answer mounts a part, which reads its session): only when nothing has waited this long is it all drawn. */
 const DRAWN_SETTLE_MS = 60;
-function tellDrawn(): void {
-  if (drawnTold || drawing > 0) return;
-  clearTimeout(drawnTimer);
-  drawnTimer = setTimeout(() => {
+function tellDrawn(r: Runtime): void {
+  const d = r.drawn;
+  if (d.told || d.waiting > 0) return;
+  clearTimeout(d.timer);
+  d.timer = setTimeout(() => {
     // It is there: said once it is on the picture too, two frames on (or, where the browser gives this document none, a moment later).
     const say = () => {
-      if (drawnTold || drawing > 0) return;
-      drawnTold = true;
-      runtime?.bridge.reportDrawn?.();
+      if (d.told || d.waiting > 0) return;
+      if (typing?.ready() === false) return void setTimeout(say, 100);
+      d.told = true;
+      r.bridge.reportDrawn?.();
     };
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(say));
     setTimeout(say, MEASURE_FALLBACK_MS);
@@ -339,11 +347,13 @@ function tellDrawn(): void {
  *  plugin's frame wait for themselves. */
 export function useDrawing(waiting: boolean): void {
   useLayoutEffect(() => {
-    if (!waiting) return;
-    drawing++;
+    // The layer it began in (none in a part drawn with no layer around it): a later one, in a test's process, has its own count.
+    const r = runtime;
+    if (!waiting || r === undefined) return;
+    r.drawn.waiting++;
     return () => {
-      drawing--;
-      tellDrawn();
+      r.drawn.waiting--;
+      tellDrawn(r);
     };
   }, [waiting]);
 }
@@ -386,7 +396,7 @@ export function LayerRoot({ info }: { info: MountInfo }) {
     });
   }, [info.pluginId, mod, r]);
   useDrawing(mod === undefined && r.load !== undefined);
-  useEffect(() => tellDrawn(), []);
+  useEffect(() => tellDrawn(r), [r]);
   useLayoutEffect(() => {
     const style = document.documentElement.style;
     for (const [k, v] of Object.entries(tokenStyle(tokens))) style.setProperty(k, v);
@@ -555,6 +565,12 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
         }
         // An older ask: the newer one's answer has the places now (the core kept the newer's and let the rest go).
         if (mine !== latest.current) return;
+        // This very ask has the document loaded anew: as with the asks refused then (below), what shows stays. Drawn here, the new part would be a tall
+        // empty box: this document can't frame it.
+        if (v.loadsAnew === true) {
+          if (shownFor.current !== asked) setView(undefined);
+          return;
+        }
         tries.current = 0;
         answered.current = v.items.map((i) => i.mount);
         shownFor.current = asked;

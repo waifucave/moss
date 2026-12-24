@@ -3,6 +3,14 @@ import Foundation
 
 /// Files the library keeps, as a bot's conversation shows them.
 extension SampleData {
+    static let libraryItems: [LibraryItem] = [
+        LibraryItem(id: "k." + keptFiles[0].id, name: "Trip plan.pdf", kind: "document", at: now - 50_000, size: 1_240_000, on: "Studio", of: "Alpha", kept: [keptFiles[0].id]),
+        LibraryItem(id: "k." + keptFiles[3].id, name: "Harbour.jpg", kind: "picture", at: now - 60_000, size: 2_310_000, on: "Studio", of: "Alpha", attached: true, kept: [keptFiles[3].id]),
+        LibraryItem(id: "k." + keptFiles[1].id, name: "Photos.zip", kind: "file", at: now - 3_600_000, size: 48_000_000, on: "Laptop", off: true, of: "Alpha", kept: [keptFiles[1].id]),
+        LibraryItem(id: "o.c1.Budget 2027.xlsx", name: "Budget 2027.xlsx", kind: "sheet", at: now - 86_400_000, size: 91_000, on: "Studio", of: "Plan the year"),
+        LibraryItem(id: "o.c2.Walkthrough.mp4", name: "Walkthrough.mp4", kind: "video", at: now - 2 * 86_400_000, size: 1_400_000_000, on: "Studio", of: "Fix the login"),
+        LibraryItem(id: "o.c3.Notes from the call.md", name: "Notes from the call.md", kind: "document", at: now - 9 * 86_400_000, size: 5_200, on: "Laptop", of: "Call with the harbour office"),
+    ]
     static let keptFiles: [KeptFile] = [
         KeptFile(id: "file_" + String(repeating: "a", count: 32), state: .ready, on: "Studio", size: 1_240_000),
         KeptFile(id: "file_" + String(repeating: "b", count: 32), state: .away, on: "Laptop"),

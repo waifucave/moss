@@ -3,6 +3,7 @@ package com.waifucave.moss.phone.client
 import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.ChatReplyFile
 import com.waifucave.moss.phone.model.KeptFile
+import com.waifucave.moss.phone.model.LibraryItem
 import com.waifucave.moss.phone.model.MessageRole
 
 /** Files the library keeps, as a bot's conversation shows them. */
@@ -13,6 +14,14 @@ object KeptFileSamples {
         KeptFile("file_" + "c".repeat(32), KeptFile.State.deleted),
         KeptFile("file_" + "d".repeat(32), KeptFile.State.ready, "Studio", 2_310_000),
         KeptFile("file_" + "e".repeat(32), KeptFile.State.ready, "Laptop", 18_400),
+    )
+    val library = listOf(
+        LibraryItem("k." + files[0].id, "Trip plan.pdf", "document", SampleData.now - 50_000, 1_240_000, "Studio", of = "Alpha", kept = listOf(files[0].id)),
+        LibraryItem("k." + files[3].id, "Harbour.jpg", "picture", SampleData.now - 60_000, 2_310_000, "Studio", of = "Alpha", attached = true, kept = listOf(files[3].id)),
+        LibraryItem("k." + files[1].id, "Photos.zip", "file", SampleData.now - 3_600_000, 48_000_000, "Laptop", off = true, of = "Alpha", kept = listOf(files[1].id)),
+        LibraryItem("o.c1.Budget 2027.xlsx", "Budget 2027.xlsx", "sheet", SampleData.now - 86_400_000, 91_000, "Studio", of = "Plan the year"),
+        LibraryItem("o.c2.Walkthrough.mp4", "Walkthrough.mp4", "video", SampleData.now - 2 * 86_400_000L, 1_400_000_000, "Studio", of = "Fix the login"),
+        LibraryItem("o.c3.Notes from the call.md", "Notes from the call.md", "document", SampleData.now - 9 * 86_400_000L, 5_200, "Laptop", of = "Call with the harbour office"),
     )
     val conversation = listOf(
         ChatMessage("s_alpha#1", MessageRole.user, "Send me the plan, the photos and last month's list. These are the ones from before. [Image #1] [File #1]", SampleData.now - 60_000, files = listOf(

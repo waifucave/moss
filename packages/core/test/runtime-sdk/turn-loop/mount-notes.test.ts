@@ -10,6 +10,7 @@ import type { BotSessionContext, EffectiveBot } from "../../../src/bots/service"
 import { botPaths } from "../../../src/bots/paths";
 import type { SessionMounts } from "../../../src/mount/manager";
 import { BotSessionDriver, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
+import { runtimeGit } from "../../../src/platform/git-program";
 import { NO_HOOKS, type TurnHooks } from "../../../src/runtime-sdk/turn-loop/hooks";
 
 function driver(mounts: SessionMounts, mountWrites?: BotDriverDeps["mountWrites"], extra: Partial<BotDriverDeps> = {}) {
@@ -36,7 +37,7 @@ const turnControl = () => ({
 }) as never;
 
 test("lane XC: a per-command sandbox the deps give reaches the runtime's spawn (its answer from a fresh copy of the session's settings) and ends with the session; none given: the runtime's spawn is the base one", async () => {
-  const opened: { sandbox?: unknown; spawnClaudeCodeProcess?: (o: unknown) => unknown }[] = [];
+  const opened: { gitProgram?: string; sandbox?: unknown; spawnClaudeCodeProcess?: (o: unknown) => unknown }[] = [];
   const query = ((args: { options: never }) => { opened.push(args.options); throw new Error("no runtime in this test"); }) as never;
   const spawned: unknown[][] = [];
   const spawn = ((...a: unknown[]) => { spawned.push(a); return {} as never; }) as never;
@@ -49,6 +50,8 @@ test("lane XC: a per-command sandbox the deps give reaches the runtime's spawn (
   };
   const { d, ctx } = driver(fakeMounts().m, undefined, { query, spawn, commandSandbox, sandbox: () => ({ enabled: true, filesystem: { allowWrite: [], denyWrite: [], denyRead: ["/x"] } }) });
   await d.turn({ from: "user", text: "hi", device: "d_1", sentAt: Date.now(), clientMessageId: "m1" } as never, turnControl()).catch(() => {});
+  // The runtime asks MOSS's own git its questions, not whatever `git` is by name.
+  expect(opened[0]!.gitProgram).toBe(runtimeGit().gitProgram);
   expect(hooks).toHaveLength(1);
   expect(hooks[0]!.session).toEqual({ id: "b_luna", scratch: ctx.paths.scratch, bot: "luna", stop: expect.any(Function) }); // the socket disk reads the bot and stops its commands through these
   const a = hooks[0]!.base(), b = hooks[0]!.base();

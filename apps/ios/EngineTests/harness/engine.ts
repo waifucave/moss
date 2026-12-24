@@ -119,6 +119,9 @@ const contractSecrets = new MossSecretStore({ home, values: new KeychainValues(m
 async function boot(): Promise<void> {
   daemon = await startDaemon({
     home, secrets: new FileSecretStore(join(home, "secrets.json")), contractSecrets, agentProvider: null, appPeer: "none",
+    // The runner stands still for seconds at a time while a simulator or an emulator starts, and this harness with it: a real engine's 15 s would end
+    // it, with nobody here to start it again. (That limit is held by packages/core/test/ipc/moss-connections.test.ts; an answer later than it is said.)
+    heartbeatTimeoutMs: 60_000,
     links: {
       ...(net ? { wire: (k: { publicKey: Uint8Array }) => net.endpoint(k.publicKey) } : { binary: BIN, sidecar: { relay: RELAY, n0Lookup: false, bind: BIND } }),
       handshake: null, publicTime: null,
@@ -145,7 +148,15 @@ async function boot(): Promise<void> {
 // The engine's own app connection, as the app reaches its socket.
 let app: { request(method: string, params?: unknown): Promise<Record<string, unknown>>; close(): void };
 const heard: Record<string, unknown>[] = [];
+/** The app's answers to `app.ping`: two of them further apart than a real engine waits are said, so a hang isn't taken for a slow runner. */
+let answered = 0;
+const pinged = (): void => {
+  const t = Date.now(), apart = t - answered;
+  if (answered !== 0 && apart > 15_000) console.log(`[iw-engine] SLOW PING: ${(apart / 1_000).toFixed(1)} s from one answer to app.ping to the next, until ${new Date(t).toISOString()}; a real engine ends its app after 15 s`);
+  answered = t;
+};
 async function connectApp(): Promise<void> {
+  answered = 0;
   const decoder = new LineDecoder();
   const pending = new Map<number, (m: Record<string, unknown>) => void>();
   let next = 1;
@@ -155,6 +166,7 @@ async function connectApp(): Promise<void> {
     data(_s: unknown, chunk: Uint8Array) {
       for (const l of decoder.push(chunk)) {
         const m = JSON.parse(l) as Record<string, unknown>;
+        if (m.method === "app.ping") pinged();
         if (typeof m.method === "string" && m.id !== undefined) writer.enqueue(encodeLine({ jsonrpc: "2.0", id: m.id, result: {} }));
         else if (typeof m.id === "number") { pending.get(m.id)?.(m); pending.delete(m.id); } else heard.push(m);
       }
@@ -209,7 +221,7 @@ const wordsNow = (): string[] | undefined => {
 
 const decisions = new Map<string, Promise<unknown>>();
 let halted = false;
-let laptop: { stop(): Promise<void> } | undefined;
+let laptop: Awaited<ReturnType<typeof startLaptop>> | undefined;
 async function run(cmd: Record<string, unknown>): Promise<unknown> {
   switch (cmd.cmd) {
     case "begin": {
@@ -238,6 +250,10 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       // A second environment of the person's, paired with this one.
       laptop ??= await startLaptop({ port: CONTROL_PORT + 10, log, begin: () => ok("device.pair.begin", {}), confirm: async (pairingId: string) => run({ cmd: "confirm", pairingId, words: await run({ cmd: "words" }) }) });
       return true;
+    case "onLaptop":
+      // One of these commands (`run`) at that environment.
+      if (laptop === undefined) throw new Error("no Laptop yet");
+      return laptop.ask({ ...cmd, id: 1, cmd: cmd.run });
     case "waitDevice":
       await until("the phone in the device list", async () => (await ok<{ devices: { id: string }[] }>("device.list", {})).devices.some((d) => d.id === cmd.device), 20_000);
       return true;

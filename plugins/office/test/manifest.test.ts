@@ -63,13 +63,13 @@ describe("the Office manifest", () => {
       const d = m.downloads[app.id]!;
       expect(d.size).toBe(app.size);
       expect(d.unpack).toBe("zip");
-      expect(d.url).toBe(`https://github.com/waifucave/moss-craft/releases/download/v1.5.0/${app.id}-${app.version}-web.zip`);
+      expect(d.url).toBe(`https://github.com/waifucave/moss-craft/releases/download/v1.6.0/${app.id}-${app.version}-web.zip`);
       expect(d.root).toBeUndefined();
       expect(d.sha256).toMatch(/^[0-9a-f]{64}$/);
     }
     expect(m.downloads.gridcraft).toBeUndefined();
-    expect(m.downloads.deckcraft!.sha256).toBe("075bbd9cb57b975a53b1c9abcd087909d19684228de0eb08e4e4494939846ddc");
-    expect(m.downloads.wordcraft!.sha256).toBe("df08c2cdbe147632cf5bbabcfdef5848c5521ec29c1b94632855eb925ac37ffb");
+    expect(m.downloads.deckcraft!.sha256).toBe("cc02d08cb593d9fb507a64cda68166f7ea5fcf7169f468ceaf09662e057fe351");
+    expect(m.downloads.wordcraft!.sha256).toBe("abb81b57ca4c93ec15991cfea1344580c121ea7b654959fa3f15e21943611418");
   });
 
   test("the command-line programs: one per app and platform, the release's own asset pinned by its size and sha256, a root folder, the platform named", () => {

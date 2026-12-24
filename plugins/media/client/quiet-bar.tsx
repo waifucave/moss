@@ -12,6 +12,7 @@ export interface MediaActions {
   importPicked(): unknown;
   save(): unknown;
   saveAs(): unknown;
+  rename(name: string): unknown;
   history(action: "undo" | "redo"): unknown;
   about(): unknown;
 }
@@ -39,6 +40,7 @@ export function QuietBar({ app, view, act, canvas, appearance, children }: { app
         dirty={view.dirty}
         ready={view.editor === "ready" && view.busy === undefined && view.sheet === undefined}
         state={state}
+        {...(view.target?.kind === "path" ? { rename: (name: string) => act.rename(name) } : {})}
         menu={[
           [
             { id: "open", label: "Open…", run: () => act.open() },

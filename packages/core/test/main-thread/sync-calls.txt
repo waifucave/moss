@@ -1281,6 +1281,9 @@ platform/caller-probe.ts | ffi NtQueryInformationFile | 1 | NOT YET JUDGED (LS)
 platform/caller-probe.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 platform/caller-probe.ts | readlinkSync | 3 | NOT YET JUDGED (LS)
 platform/daemon-children.ts | ffi waitpid | 1 | NOT YET JUDGED (LS)
+platform/git-program.ts | Bun.which | 1 | kept sync: the first git of the PATH, at most once a minute; starting git looks there each time anyway
+platform/git-program.ts | accessSync | 1 | kept sync: whether git lies in one of the Mac's own developer folders, a look at most once a minute; never a folder of the person's
+platform/git-program.ts | readlinkSync | 1 | kept sync: the link that names the chosen developer folder, on the system's own disk, at most once a minute
 platform/image-identity.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 platform/image-identity.ts | readlinkSync | 3 | NOT YET JUDGED (LS)
 platform/image-identity.ts | statSync | 2 | NOT YET JUDGED (LS)

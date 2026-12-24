@@ -240,5 +240,11 @@ final class HostSettingsTests: XCTestCase {
         let phone = HostDevice(id: "p", name: "My phone", kind: .phone, apps: [.moss, .code], online: true, isCaller: true)
         XCTAssertEqual(DevicesTab.line(phone, now: 0, apps: false), "Phone · Online now")
         XCTAssertEqual(DevicesTab.line(phone, now: 0), "Phone · MOSS · MOSS Code · Online now")
+        // Two of one name are told apart by when each was paired.
+        var before = phone
+        before.id = "q"; before.isCaller = false; before.online = false; before.added = 1_797_000_000_000
+        XCTAssertFalse(phone.isTwin(in: [phone])); XCTAssertTrue(before.isTwin(in: [phone, before]))
+        let line = DevicesTab.line(before, now: 0, apps: false, paired: true)
+        XCTAssertTrue(line.hasPrefix("Phone · Paired ") && line.hasSuffix(" · Not seen yet") && line.contains("2026"), line)
     }
 }

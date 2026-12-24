@@ -111,11 +111,17 @@ class CardsModel(
         return null
     }
 
+    /** The environment asking, named when this phone has more than one. */
+    private var asking by mutableStateOf<String?>(null)
+    /** What a card that is no bot's and no session's stands under: its environment, where there is more than one. */
+    fun place(card: Card): String? = asking?.let { card.computer ?: it }
+
     suspend fun load() {
         try {
             val all = client.cards()
             val next = all.filter { client.shows(it, app) }
             show(next, rearm = next.filter { n -> cards.any { it.id == n.id && it.hash != n.hash } }.map { it.id }.toSet())
+            asking = client.hosts().takeIf { it.size > 1 }?.firstOrNull { it.isActive }?.name
             loadFailed = false
         } catch (e: CancellationException) { throw e } catch (e: Exception) { loadFailed = true }
         loaded = true

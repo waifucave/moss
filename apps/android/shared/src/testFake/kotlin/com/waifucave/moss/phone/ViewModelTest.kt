@@ -250,6 +250,22 @@ class ViewModelTest {
         assertNull(m.environment); assertNull(m.errorText); assertNull(c.asked.last())
     }
 
+    /** Started on an environment that can't be reached now: said as it is, not as an error, and what was started is kept instead of started again. */
+    @Test fun aStartOnAnEnvironmentThatIsAwayIsSaidAndKept() = runTest {
+        val c = fake()
+        val m = NewSessionModel(c, "Studio")
+        m.load()
+        m.prompt = "Fix the login"
+        c.startAway = "Laptop can't be reached now, and your session was started there. It is in your list when it is back."
+        assertNull(m.start())
+        assertNull(m.errorText)
+        assertEquals(c.startAway, m.note)
+        assertNotNull(m.made)
+        assertEquals("Fix the login", m.prompt)
+        m.noted()
+        assertNull(m.note); assertNull(m.made)
+    }
+
     @Test fun newSessionPreselectsLastUsedAndStarts() = runTest {
         val c = fake()
         val m = NewSessionModel(c, "Studio")

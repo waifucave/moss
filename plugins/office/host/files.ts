@@ -5,7 +5,7 @@ import { writeLarge, type FilesApi } from "@waifucave/moss-plugin-sdk";
 import { extOf, OPEN_MAX, READ_PIECE } from "../shared/apps";
 import { buildManifest, checkSave, FALLBACK_NOTE, keptNote, openNotes, scanOpen, TOO_BIG_NOTE, UNREADABLE_NOTE, type Manifest, type Refused } from "../shared/save-guard";
 
-export type FileCalls = Pick<FilesApi, "stat" | "readBytes" | "writeBegin" | "writePiece" | "writeEnd">;
+export type FileCalls = Pick<FilesApi, "stat" | "readBytes" | "writeBegin" | "writePiece" | "writeEnd" | "move">;
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
@@ -231,6 +231,14 @@ export class SaveGuards {
     const k = keyOf(path);
     this.#by.delete(k);
     this.#early.delete(k);
+  }
+
+  /** The file at `from` has another name now: what is known of it stays known. */
+  moved(from: string, to: string): void {
+    const b = this.#by.get(keyOf(from));
+    this.forget(from);
+    this.forget(to);
+    if (b !== undefined) this.#by.set(keyOf(to), b);
   }
 
   has(path: string): boolean {

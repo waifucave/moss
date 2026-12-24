@@ -8,7 +8,8 @@ import { baseName, extOf, nameKey, withExt, type OfficeApp } from "./apps";
  *  picked (a grant token: an Open… pick is read-only, a Save as… pick is writable). */
 export type Target =
   | { kind: "path"; path: string }
-  | { kind: "grant"; token: string; name: string; writable: boolean };
+  /** `path`: a file of the person's own whose place is known, though it is written by a permission (`vendor/craft/edit.ts`). */
+  | { kind: "grant"; token: string; name: string; writable: boolean; path?: string };
 
 export interface DocInfo {
   /** The name the editor knows the document by (its file's name, or the new document's). */

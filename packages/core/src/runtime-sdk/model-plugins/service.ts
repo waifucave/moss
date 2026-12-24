@@ -14,8 +14,9 @@
 // A start never waits for a describe. Each rebuild publishes its catalog at once with what is known: a code adapter
 // whose plugin is the same tree as at its last answered describe is served on that answer (remembered in the engine's
 // own run folder, `described.json`, keyed on the plugin's installed tree; the run folder is denied to bots' reads and
-// writes, and a record there is served only on its tree's key and its catalog file's adapter id), and one that isn't yet stays out (a bundled provider on this build's own adapter, `mergeWithCompiled`). Every
-// code adapter is still asked, in the background; when the answers are in, the catalog is published again when they
+// writes, and a record there is served only on its tree's key and its catalog file's adapter id), and one that isn't yet stays out (a bundled provider on this build's own adapter, `mergeWithCompiled`). No
+// plugin is started only to be asked what it answered before: one served on a remembered answer is asked once its plugin runs (a turn on it
+// starts it) or can't. Every other is asked in the background; when the answers are in, the catalog is published again when they
 // moved it, a remembered answer the adapter no longer gives is forgotten, and a mismatch leaves it out as before.
 //
 // The keys: a declarative provider's key reaches its session as today (the host credential broker, by provider
@@ -168,6 +169,8 @@ interface Prepared {
   set: ModelPluginSet;
   /** The code adapters this build asks, by provider. */
   asked: [string, { adapterId: string; pluginId: string; handler: string }][];
+  /** Those of them whose answer is remembered for the plugin's files of now, by adapter id. */
+  remembered: ReadonlySet<string>;
   /** Served on a remembered answer, by adapter id. */
   known: Map<string, ServedModelAdapter>;
 }
@@ -287,6 +290,8 @@ export class ModelPlugins {
   /** The remembered describes (`DESCRIBED_FILE`), by plugin id; read once, at the first build. */
   #remembered: Map<string, RememberedDescription> | undefined;
   #off: Unsubscribe | undefined;
+  /** Plugins served on a remembered answer and not asked in this run, as they don't run: asked when they do, or can't. */
+  readonly #rested = new Set<string>();
   /** A registry change's rebuild, folded with the changes that come within `REFRESH_FOLD_MS`. */
   #foldTimer: ReturnType<typeof setTimeout> | undefined;
   /** The remembered describes this process asked and got no answer from (a worker that is slow or can't start): not
@@ -364,9 +369,8 @@ export class ModelPlugins {
   /** Loads now, then follows the registry: each change rebuilds (one rebuild at a time, the last change always seen). */
   async start(): Promise<ModelPluginsSnapshot> {
     this.#stopped = false;
-    this.#off ??= this.#o.registry.watch((change) => {
-      if (change.type === "entries" && change.point !== "models") return;
-      this.#retries = 0;
+    if (this.#off !== undefined) return this.refresh();
+    const rebuild = (): void => {
       // A burst of changes (every plugin starting at boot) is one rebuild: a rebuild reads the whole registry and
       // writes the catalog on this thread.
       if (this.#foldTimer !== undefined) return;
@@ -376,7 +380,14 @@ export class ModelPlugins {
         void this.refresh().catch((err: unknown) => { if (!(err instanceof ModelPluginsStopped)) this.#o.log?.(`model plugins: rebuild failed (${err instanceof Error ? err.message : String(err)})`); });
       }, REFRESH_FOLD_MS);
       (this.#foldTimer as { unref?: () => void }).unref?.();
+    };
+    const offRegistry = this.#o.registry.watch((change) => {
+      if (change.type === "entries" && change.point !== "models") return;
+      this.#retries = 0;
+      rebuild();
     });
+    const offHost = this.#o.host.watch((s) => { if ((s.state === "running" || s.state === "stopped") && this.#rested.delete(s.pluginId)) rebuild(); });
+    this.#off = () => { offRegistry(); offHost(); };
     return this.refresh();
   }
 
@@ -736,14 +747,14 @@ export class ModelPlugins {
   #preparedOf(set: ModelPluginSet): Prepared {
     const asked = [...set.adapters].filter(([, a]) => a.handler !== undefined && this.#o.serveCodeAdapters !== false)
       .map(([provider, a]) => [provider, { adapterId: a.adapterId, pluginId: a.pluginId, handler: a.handler! }] as [string, { adapterId: string; pluginId: string; handler: string }]);
-    const remembered = this.#rememberedNow();
+    const remembered = this.#rememberedNow(), sure = new Set<string>();
     const known = new Map<string, ServedModelAdapter>();
     for (const [provider, a] of asked) {
       const key = describedKey(this.#o.registry.get(a.pluginId), a);
       let description: ModelAdapterDescription | undefined;
       if (key !== undefined) {
         const r = remembered.get(a.pluginId);
-        if (r !== undefined && r.key === key && !this.#unanswered.has(key) && validDescription(r.description, a.adapterId)) description = r.description;
+        if (r !== undefined && r.key === key && !this.#unanswered.has(key) && validDescription(r.description, a.adapterId)) { description = r.description; sure.add(a.adapterId); }
       }
       // Nothing valid is remembered for this tree (no tree hash, or the files changed since the last answered describe):
       // the answer the sessions are on now keeps the provider listed until the new describe lands, so an update never
@@ -754,7 +765,7 @@ export class ModelPlugins {
       }
       if (description !== undefined) known.set(a.adapterId, { adapterId: a.adapterId, pluginId: a.pluginId, provider, handler: a.handler, description });
     }
-    return { set, asked, known };
+    return { set, asked, known, remembered: sure };
   }
 
   /** The set of the enabled entries: the last build's when nothing it read moved, else the kept build's when it was made
@@ -864,6 +875,10 @@ export class ModelPlugins {
     const now = (): number => (this.#o.clock !== undefined ? this.#o.clock.monotonic() : performance.now());
     const answers = await Promise.all(asked.map(async ([provider, a]) => {
       let began = now();
+      // (Taken as it stands, with nothing woken: its plugin rests.)
+      const before = prepared.remembered.has(a.adapterId) && this.#o.host.status(a.pluginId).state === "idle" ? prepared.known.get(a.adapterId) : undefined;
+      if (before !== undefined) { this.#rested.add(a.pluginId); return { provider, a, description: before.description } as const; }
+      this.#rested.delete(a.pluginId);
       try {
         const ask = () => {
           // Its turn has come, and a later build has taken this one's place: its plugin isn't woken for an answer nobody reads.

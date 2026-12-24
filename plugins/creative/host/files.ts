@@ -4,7 +4,7 @@
 import { writeLarge, type FilesApi } from "@waifucave/moss-plugin-sdk";
 import { OPEN_MAX, READ_PIECE } from "../shared/apps";
 
-export type FileCalls = Pick<FilesApi, "stat" | "readBytes" | "writeBegin" | "writePiece" | "writeEnd">;
+export type FileCalls = Pick<FilesApi, "stat" | "readBytes" | "writeBegin" | "writePiece" | "writeEnd" | "move">;
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 

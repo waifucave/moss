@@ -485,6 +485,7 @@ fun ConversationScreen(
             ConversationScreen(destination, cards, onBack = { linked = null })
         }
     }
+    AsksBeforeLarge(model.keptFiles)
     CompositionLocalProvider(LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked, LocalLinkedSessions provides model.linkedSessions) {
     // Both headers float over the transcript.
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
@@ -1084,12 +1085,15 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
     val shown = LocalKeptFiles.current
     val library = shown ?: remember { com.waifucave.moss.phone.vm.KeptFiles(null) }
     val ids = message.files.mapNotNull { it.file }
-    val folder = java.io.File(LocalContext.current.cacheDir, "reply-files/kept")
-    LaunchedEffect(shown, ids) { shown?.let { it.fetched = com.waifucave.moss.phone.client.FetchedFiles(folder); it.follow(ids) } }
+    val context = LocalContext.current
+    LaunchedEffect(shown, ids) { shown?.let { it.onThisPhone(context); it.follow(ids) } }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         message.replyCaption?.let { Text(it, style = MossType.footnote, color = c.secondary) }
         message.files.forEach { f ->
-            val getting = library.isGetting(f, message)
+            val key = com.waifucave.moss.phone.vm.KeptFiles.key(f, message)
+            val coming = library.coming[key]
+            val press = { if (coming != null) library.stop(key) else onOpen?.invoke(f); Unit }
+            val said = if (coming == null) "" else "Stop getting "
             val available = !library.shut(f)
             val line = library.line(f, message)
             val bitmap = remember(f.picture, f.preview) {
@@ -1109,14 +1113,14 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
                 } else null
             }
             if (bitmap != null) {
-                Image(bitmap.asImageBitmap(), contentDescription = "Picture: ${f.name}",
-                    modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = available && !getting && onOpen != null) { onOpen?.invoke(f) })
-                (library.word(f) ?: "Getting it".takeIf { getting } ?: library.refused[message.id to f.n])?.let { Text(it, style = MossType.footnote, color = c.secondary) }
+                Image(bitmap.asImageBitmap(), contentDescription = said.ifEmpty { "Picture: " } + f.name,
+                    modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = (available || coming != null) && onOpen != null, onClick = press))
+                (library.word(f) ?: line.takeIf { coming != null } ?: library.refused[key])?.let { Text(it, style = MossType.footnote, color = c.secondary) }
             } else {
                 val detail = listOfNotNull(f.name, line).joinToString(" · ")
                 Row(
-                    Modifier.cardSurface(c).clickable(enabled = onOpen != null && available && !getting) { onOpen?.invoke(f) }
-                        .padding(12.dp).semantics(mergeDescendants = true) { contentDescription = "File: $detail" },
+                    Modifier.cardSurface(c).clickable(enabled = onOpen != null && (available || coming != null), onClick = press)
+                        .padding(12.dp).semantics(mergeDescendants = true) { contentDescription = said.ifEmpty { "File: " } + detail },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(if (f.picture) MossIcon.Image.vector else MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
@@ -1127,7 +1131,7 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
                         line?.let { Text(it, style = MossType.footnote, color = c.secondary) }
                     }
                     Spacer(Modifier.width(20.dp))
-                    if (getting) CircularProgressIndicator(Modifier.size(24.dp), color = c.secondary, strokeWidth = 2.dp)
+                    if (coming != null) FetchRing(coming)
                     else if (available && f.file !in library.here) Icon(MossIcon.DownCircle.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
                 }
             }
@@ -1205,9 +1209,11 @@ internal fun replyViewer(context: android.content.Context, file: java.io.File, p
 internal suspend fun openAttachment(context: android.content.Context, model: ConversationModel, message: ChatMessage, file: ChatReplyFile) {
     val dir = java.io.File(context.cacheDir, "reply-files")
     val fetched = model.fetchReplyFile(file, message, dir)
+    if (fetched != null) view(context, fetched, file.picture) // else its card says why
+}
+internal fun view(context: android.content.Context, file: java.io.File, picture: Boolean) {
     fun failure(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
-    if (fetched == null) return // its card says why
-    try { context.startActivity(replyViewer(context, fetched, file.picture)) }
+    try { context.startActivity(replyViewer(context, file, picture)) }
     catch (_: android.content.ActivityNotFoundException) { failure("No app can open this file.") }
     catch (_: IllegalArgumentException) { failure("Couldn’t open this file.") }
     catch (_: SecurityException) { failure("Couldn’t open this file.") }

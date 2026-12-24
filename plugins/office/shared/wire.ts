@@ -53,6 +53,7 @@ export type ToHost =
   /** The panel's round trip of the document it opened from `path` (see client/controller.ts): what the editor didn't keep of it
    *  (`kinds`), that it kept all of it (`passed`), or that the round trip couldn't be made (`fallback`). */
   | { op: "checked"; path: string; id?: string; result: { kinds: string } | { passed: true } | { fallback: true; why?: string } }
+  | import("../../creative/shared/rename").RenameMsg
   | { op: "write"; to: { kind: "path"; path: string } | { kind: "grant"; token: string } };
 
 /** The host half's answer to `{ op: "write" }`: written, or refused (the file is then as it was): the editor's file lacks

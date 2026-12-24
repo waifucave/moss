@@ -215,7 +215,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
 export const PARKED: readonly CiArea[] = ["swift", "cowork", "previewdevice"];
 
 /** What a push to an integration branch runs (besides the names and layout checks, which always run): the Linux typecheck, the lockfile check
- *  and the protocol codegen check, a few minutes in all. The full run is the merge queue's and the twice-a-day run's (nightly-lane-int.yml). */
+ *  and the protocol codegen check, a few minutes in all. The full run is the merge queue's and the all-day run's (nightly-lane-int.yml). */
 export const TIP_AREAS: readonly CiArea[] = ["typecheck", "lockfiles", "codegen"];
 
 export const CI_AREA_NAMES = Object.keys(CI_AREAS) as CiArea[];
@@ -781,7 +781,7 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
 
 /** Which scope a manual run really gets. A `scoped` or `all` run started by hand on a lane's own branch (`lane/**`) is an OWN run unless the
  *  starter says why (the `why` input, or `areas`): two dozen lanes each starting ~100 jobs by hand is what fills the macOS runners. Never on
- *  main, an integration branch (`lane-int/**`, which the twice-a-day dispatch runs), a merge-queue group or a push; and a run with no base
+ *  main, an integration branch (`lane-int/**`, which the all-day dispatch runs), a merge-queue group or a push; and a run with no base
  *  commit already runs everything (fail closed), so there is nothing to lower. */
 export function effectiveScope(i: { asked: string; ref: string; event: string; why?: string; areas?: string; hasBase: boolean }): { scope: string; lowered?: string } {
   const ref = i.ref.replace(/^refs\/heads\//, "");
@@ -882,7 +882,7 @@ if (import.meta.main) {
   else if (base !== undefined && !argv.includes("--all") && !onlyAcceptance && changed === undefined) why = `the base ${base.slice(0, 12)} could not be read here: fail closed. ${why}`;
   const baseShort = base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {};
   const scoped = own !== undefined ? ownScopeOf({ changed, own, why, ...baseShort }) : scopeOf({ changed, areas, units, why, ...baseShort, onlyAcceptance });
-  if (tip) scoped.scope = `TIP CHECKS ONLY, NOT A FULL RUN: names and layout, ${TIP_AREAS.join(", ")} (${why}); the full run is the merge queue's and the twice-a-day run's`;
+  if (tip) scoped.scope = `TIP CHECKS ONLY, NOT A FULL RUN: names and layout, ${TIP_AREAS.join(", ")} (${why}); the full run is the merge queue's and the all-day run's`;
   const { ran, skipped } = scoped;
   // The workflows this run does not start that the lane's own diff needs (a run of everything still has the lane's diff when lane
   // start passes it as --parked-base): said in the scope line, which the lane gate prints and annotates.

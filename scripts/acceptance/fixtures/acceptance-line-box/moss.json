@@ -1,0 +1,22 @@
+{
+  "manifest": 1,
+  "id": "acceptance-line-box",
+  "name": "Acceptance line for the message box",
+  "description": "As acceptance-line: a window loads anew only for a layer it doesn't know yet, so each row that needs a load has a plugin of its own. Switched on while somebody types in a session's message box.",
+  "version": "0.0.1",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "contributes": {
+    "ui": [
+      {
+        "spot": "status",
+        "id": "line",
+        "component": "Line"
+      }
+    ]
+  },
+  "client": {
+    "entry": "client/index.tsx"
+  }
+}

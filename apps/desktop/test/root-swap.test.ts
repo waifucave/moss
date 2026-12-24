@@ -36,12 +36,47 @@ test("the old document stays until the new one has drawn, a second load takes th
   expect(frames()).toEqual(["first inert", "second unseen inert"]);
   again("third");
   expect(frames()).toEqual(["first inert", "third unseen inert"]);
+  /** What the root said to a frame on its way, and that frame's answer. */
+  const said: unknown[] = [];
+  const coming = () => {
+    const f = document.querySelector<HTMLIFrameElement>("#moss-stage iframe[data-moss-pending]")!, inner = { postMessage: (m: unknown) => said.push(m) };
+    Object.defineProperty(f, "contentWindow", { configurable: true, value: inner });
+    return { frame: f, has: (source: unknown = inner) => { const e = new Event("message"); Object.assign(e, { data: "moss:taken", source }); window.dispatchEvent(e); } };
+  };
+  // It takes the keyboard before the old one goes: only at its own word, or after a second without it.
+  const third = coming();
   tell({ type: "child-drawn", child: "m-1" });
-  expect(frames()).toEqual(["third"]);
-  // Overdue: not before it has loaded (it would be a blank page).
+  expect([frames(), said, third.frame.style.pointerEvents]).toEqual([["first inert", "third unseen"], ["moss:keyboard"], "none"]);
+  third.has({});
+  expect(frames()).toEqual(["first inert", "third unseen"]);
+  third.has();
+  expect([frames(), third.frame.style.pointerEvents, document.activeElement === third.frame]).toEqual([["third"], "", true]);
+  // Overdue: not before it has loaded (it would be a blank page). (The one with the keyboard makes itself inert, all but a field being typed in: its own document does.)
   again("fourth");
+  coming();
   tell({ type: "child-drawn", child: "m-1", late: true });
-  expect(frames()).toEqual(["third inert", "fourth unseen inert"]);
+  expect(frames()).toEqual(["third", "fourth unseen inert"]);
   document.querySelector("#moss-stage iframe[data-moss-pending]")!.dispatchEvent(new Event("load"));
+  expect(frames()).toEqual(["third", "fourth unseen"]);
+  await new Promise((r) => setTimeout(r, 1_100));
   expect(frames()).toEqual(["fourth"]);
+  // Loaded again while one is being given the keyboard: that one goes, the next has a change of its own.
+  again("fifth");
+  const fifth = coming();
+  tell({ type: "child-drawn", child: "m-1" });
+  again("sixth");
+  fifth.has();
+  expect(frames()).toEqual(["fourth", "sixth unseen inert"]);
+  const sixth = coming();
+  tell({ type: "child-drawn", child: "m-1" });
+  sixth.has();
+  expect(frames()).toEqual(["sixth"]);
+  // The person is somewhere else (one of the core's cards): the keyboard stays there, and the change waits for nothing.
+  const card = document.body.appendChild(document.createElement("button"));
+  card.focus();
+  again("seventh");
+  expect(frames()).toEqual(["sixth inert", "seventh unseen inert"]);
+  coming();
+  tell({ type: "child-drawn", child: "m-1" });
+  expect([frames(), document.activeElement === card, said.at(-1)]).toEqual([["seventh"], true, "moss:here"]);
 });
