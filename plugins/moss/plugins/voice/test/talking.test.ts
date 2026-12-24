@@ -6,7 +6,7 @@ import { Talking, type AnswerPiece, type Said, type TalkState } from "../src/tal
 
 const until = async (what: () => boolean): Promise<void> => { for (let i = 0; i < 400; i++) { if (what()) return; await Bun.sleep(5); } throw new Error(`it never came: ${what}`); };
 
-function talk(o: { words?: "agent" | "itself"; say?: (s: Said) => Promise<unknown>; now?: () => number } = {}) {
+function talk(o: { words?: "agent" | "itself"; say?: (s: Said) => Promise<unknown>; now?: () => number; renewMs?: number; gone?: true } = {}) {
   const t = {
     opened: [] as [string, boolean][], pieces: [] as (AnswerPiece & { of: string })[], heard: [] as number[], stopped: [] as string[], hushed: 0, said: [] as Said[], states: [] as TalkState[], sound: [] as Uint8Array[], over: [] as (string | undefined)[], log: [] as string[],
     out: undefined as unknown as ReadableStreamDefaultController<Uint8Array>, session: (_: Record<string, unknown>): void => {}, hold: undefined as Promise<void> | undefined,
@@ -14,11 +14,11 @@ function talk(o: { words?: "agent" | "itself"; say?: (s: Said) => Promise<unknow
   const event = (e: Record<string, unknown>): void => t.out.enqueue(frame(0, new TextEncoder().encode(JSON.stringify(e))));
   const talking = new Talking({
     provider: {
-      open: async (name, again) => { t.opened.push([name, again]); const s = new ReadableStream<Uint8Array>({ start(c) { t.out = c; } }); if (!again) event({ type: "ready", words: o.words ?? "agent" }); return s; },
+      open: async (name, again) => { t.opened.push([name, again]); if (o.gone === true && again) return new ReadableStream<Uint8Array>({ start(c) { c.error(new Error("limit")); } }); const s = new ReadableStream<Uint8Array>({ start(c) { t.out = c; } }); if (!again) event({ type: "ready", words: o.words ?? "agent" }); return s; },
       hear: async (_n, audio) => { t.heard.push(audio.length); await t.hold; }, answer: async (of, p) => { t.pieces.push({ ...p, of }); }, stop: async (n) => { t.stopped.push(n); }, hush: async () => { t.hushed++; },
     },
     sound: (f) => t.sound.push(f), say: async (s) => { t.said.push(s); await o.say?.(s); }, state: (s) => t.states.push(s), over: (why) => t.over.push(why), language: "en", log: (l) => t.log.push(l),
-    follow: (l) => { t.session = l; return () => { t.session = () => {}; }; }, ...(o.now !== undefined ? { now: o.now } : {}),
+    follow: (l) => { t.session = l; return () => { t.session = () => {}; }; }, ...(o.now !== undefined ? { now: o.now } : {}), ...(o.renewMs !== undefined ? { renewMs: o.renewMs } : {}),
   });
   const done = talking.run();
   /** What an agent does with a message: it stands in the session, a turn begins, it writes, the turn ends. */
@@ -189,6 +189,32 @@ describe("the conversation", () => {
     expect(after.map((p) => p.text ?? "").join("")).toMatch(/^ Two is done\.\s*Three is done\./);
     expect(t.states.at(-1)!.costUsd).toBe(0.5);
     t.talking.stop();
+  });
+
+  test("a stream is taken up anew before the platform ends it, what is still in the old one comes first, and one that broke off is taken up as well", async () => {
+    const t = talk({ renewMs: 30 });
+    await t.ready();
+    const old = t.out;
+    await until(() => t.opened.length === 2);
+    expect(t.opened[1]).toEqual([t.opened[0]![0], true]);
+    old.enqueue(frame(0, new TextEncoder().encode(JSON.stringify({ type: "ask", id: "q1", text: "First." }))));
+    t.event({ type: "ask", id: "q2", text: "Second." });
+    await Bun.sleep(5);
+    expect(t.said).toEqual([{ text: "First." }]);
+    old.close();
+    await until(() => t.said.length === 2);
+    t.out.error(new Error("limit"));
+    await until(() => t.opened.length >= 3);
+    expect([t.over, t.states.at(-1)!.phase]).toEqual([[], "thinking"]);
+    t.talking.stop();
+  });
+
+  test("one that only breaks off comes to an end, with a sentence", async () => {
+    const t = talk({ gone: true });
+    await t.ready();
+    t.out.error(new Error("limit"));
+    await t.done;
+    expect(t.over).toEqual(["The connection to the voice broke off. Try again."]);
   });
 
   test("it ends with a sentence when the provider ends it, or can't begin it", async () => {

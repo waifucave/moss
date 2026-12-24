@@ -51,12 +51,18 @@ export interface TalkingDeps {
   language?: string;
   log(line: string): void;
   now?(): number;
+  /** When a stream is taken up anew (`RENEW_MS`). */
+  renewMs?: number;
 }
 
 /** How long a message waits for the word on what was heard of the answer it cut off. */
 const RECEIPT_MS = 700;
 /** Sound that waits longer than this for a slow provider is let go from the front: 2 s of 24 kHz 16-bit mono. */
 const HELD_MAX = 2 * 48_000;
+/** The platform ends a stream after ten minutes at the most, with what is on its way in it. It is taken up anew before that, so that nothing is. */
+const RENEW_MS = 9 * 60_000;
+/** So many streams in a row that broke off with nothing in them: it doesn't come back. */
+const EMPTY_MAX = 3;
 /** A conversation that lasted less than this doesn't begin anew. */
 const TOO_SHORT_MS = 5_000;
 const CUT_MAX = 2_000;
@@ -102,22 +108,36 @@ export class Talking {
   async run(): Promise<void> {
     const now = this.d.now ?? Date.now;
     this.#off = this.d.follow((e) => { if (!this.#over) this.#hear(e); });
-    let again = false, began = now();
+    let again = false, began = now(), empty = 0;
+    let next: ReturnType<TalkingDeps["provider"]["open"]> | undefined;
     this.#name = this.#named();
     this.#show({ phase: "starting" });
     while (!this.#over) {
-      let end: Event | undefined;
+      let stream: Awaited<NonNullable<typeof next>>;
       try {
-        const stream = await this.d.provider.open(this.#name, again);
-        this.#takes = true;
-        void this.#hand();
-        end = await this.#read(stream);
+        stream = await (next ?? this.d.provider.open(this.#name, again));
       } catch (err) {
         return this.#end((err instanceof Error ? err.message : String(err)).slice(0, 300));
       }
+      next = undefined;
+      this.#takes = true;
+      void this.#hand();
+      const renew = setTimeout(() => {
+        const taken = this.d.provider.open(this.#name, true);
+        next = taken;
+        taken.catch(() => { if (next === taken) next = undefined; });
+      }, this.d.renewMs ?? RENEW_MS);
+      const { end, frames: had } = await this.#read(stream);
+      clearTimeout(renew);
       if (this.#over) return;
-      // The stream ended, the conversation didn't.
-      if (end === undefined) { again = true; continue; }
+      // The stream ended, or broke off; the conversation didn't.
+      if (end === undefined) {
+        empty = had ? 0 : empty + 1;
+        if (empty >= EMPTY_MAX) return this.#end("The connection to the voice broke off. Try again.");
+        again = true;
+        continue;
+      }
+      next = undefined;
       this.#spent += typeof end.costUsd === "number" ? end.costUsd : 0;
       if (end.why !== "time" || now() - began < TOO_SHORT_MS) return this.#end(typeof end.said === "string" ? end.said : undefined);
       // It lasted as long as the provider lets one: another goes on where it was.
@@ -189,16 +209,23 @@ export class Talking {
 
   // ---- the provider ----
 
-  async #read(stream: Pick<ReadableStream<Uint8Array>, "getReader">): Promise<Event | undefined> {
-    for await (const { kind, body } of frames(stream)) {
-      if (this.#over) return undefined;
-      if (kind === SOUND) { this.d.sound(frame(SOUND, body)); continue; }
-      if (kind !== EVENT) continue;
-      const e = JSON.parse(new TextDecoder().decode(body)) as Event;
-      if (e.type === "end") return e;
-      this.#told(e);
+  /** Reads a stream to its end, or to the conversation's. */
+  async #read(stream: Pick<ReadableStream<Uint8Array>, "getReader">): Promise<{ end?: Event; frames: boolean }> {
+    let had = false;
+    try {
+      for await (const { kind, body } of frames(stream)) {
+        if (this.#over) break;
+        had = true;
+        if (kind === SOUND) { this.d.sound(frame(SOUND, body)); continue; }
+        if (kind !== EVENT) continue;
+        const e = JSON.parse(new TextDecoder().decode(body)) as Event;
+        if (e.type === "end") return { end: e, frames: had };
+        this.#told(e);
+      }
+    } catch (err) {
+      this.d.log(`a stream of the conversation broke off: ${String(err).slice(0, 200)}`);
     }
-    return undefined;
+    return { frames: had };
   }
 
   #told(e: Event): void {
