@@ -11,8 +11,8 @@ test("the git of the chosen developer folder, then of where the tools lie by def
   expect(findGit(mac(["/usr/bin/git", `${CHOSEN}/usr/bin/git`, "/other/usr/bin/git"], { developer: "/other" }))).toBe("/other/usr/bin/git");
 });
 
-test("the person's own git, first in their PATH, is run by its name; so is the only one there is, and any on another system", () => {
-  expect(findGit(mac(["/usr/bin/git", `${CHOSEN}/usr/bin/git`], { first: "/opt/homebrew/bin/git" }))).toBe("git");
+test("the person's own git, first in their PATH, is run as it is, by its whole path; the only one there is, and any on another system, by its name", () => {
+  expect(findGit(mac(["/usr/bin/git", `${CHOSEN}/usr/bin/git`], { first: "/opt/homebrew/bin/git" }))).toBe("/opt/homebrew/bin/git");
   expect(findGit(mac(["/usr/bin/git"]))).toBe("git");
   expect(findGit(mac(["/usr/bin/git", `${CHOSEN}/usr/bin/git`], { platform: "linux" }))).toBe("git");
 });
