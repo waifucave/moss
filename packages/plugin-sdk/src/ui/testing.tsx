@@ -85,6 +85,8 @@ export interface TestRuntime {
   /** Opens a talk (`useTalk`), or refuses it by throwing. */
   talk?(pluginId: string): ((session: string, environment?: string) => Promise<OpenTalk> | OpenTalk) | undefined;
   userSend?(pluginId: string): ((to: UserSendTarget, message: { text: string }) => Promise<unknown> | unknown) | undefined;
+  /** Whether the app takes what the person wrote on a card (`useCardAnswer().note`); it does unless this says otherwise. */
+  cardNote?(cardId: string, text: string): boolean;
   composerHost?(pluginId: string): TestComposerHost | undefined;
   tokens?(): Readonly<Record<string, TokenValue>>;
   /** A plugin's strings (`useT`): the text for a key, before `{name}` placeholders are filled. */
@@ -647,7 +649,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       return { state: "hidden" };
     },
     cardKey: async (mount, cardId) => { note("cardKey", mount, [cardId]); return true; },
-    cardNote: async (mount, cardId, text) => { note("cardNote", mount, [cardId, text]); },
+    cardNote: async (mount, cardId, text) => { note("cardNote", mount, [cardId, text]); return runtime.cardNote?.(cardId, text) ?? true; },
     sealedFrame: async (mount, cardId, element, look, tokens) => {
       note("sealedFrame", mount, [cardId, element, look]);
       const given = runtime.sealedText?.(cardId, element);

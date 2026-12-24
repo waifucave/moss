@@ -914,6 +914,7 @@ async function ready(): Promise<void> {
         const went = await client.request("user.send", { to: { session }, text: note, clientMessageId: randomUUID() }, 15_000).then(() => true, (err: unknown) => { log(`card: the note for ${cardOfPress} wasn't taken (${why(err)})`); return false; });
         if (!went) return { accepted: false, again: true, reason: "Your note couldn't be sent, so nothing was answered." };
         cardNotes.drop(cardOfPress!);
+        log(`card: the note for ${cardOfPress} went with the answer`);
       }
       // lane HS: the host's proof names its program (card-answer/3).
       const out = sealed.buildAnswer(token, option_, children, senderKey, key, signedDevice ?? "", undefined, program === "host" ? "host" : undefined);
@@ -1019,7 +1020,12 @@ async function ready(): Promise<void> {
       page.send("moss:sealed-key");
       return true;
     },
-    cardNote: (cardId, text) => { if (sealed.get(cardId)?.session !== undefined) cardNotes.set(cardId, text); },
+    cardNote: (cardId, text) => {
+      const can = sealed.get(cardId)?.session !== undefined && sealed.isPending(cardId);
+      if (can) cardNotes.set(cardId, text);
+      else log(`card: a note for ${cardId} wasn't kept (the card asks no more, or no session asks it)`);
+      return can;
+    },
     readStep: async (cardId) => {
       const card = sealed.get(cardId);
       const command = (card?.fields as { command?: { code?: unknown } } | undefined)?.command?.code;
@@ -2337,6 +2343,8 @@ function makePair(): Pair {
         restack(); // lane HS (R12): the overlays come back once no card is pending here
         cardArrived.delete(parsed.data.id);
         cardPlaces.delete(parsed.data.id);
+        // What was written to go with an answer given in another place stays with the page that shows it, which says so.
+        if (cardNotes.get(parsed.data.id) !== undefined) { log(`card: ${parsed.data.id} is over and its note didn't go`); cardNotes.drop(parsed.data.id); }
         ownChangeNotifier.forget(parsed.data.id);
         replacer.forget(parsed.data.id);
         windowDraws.delete(parsed.data.id);

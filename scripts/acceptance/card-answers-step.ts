@@ -6,7 +6,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
-export const CARD_ANSWERS_STEP = "a permission card's answers in a coding session: a note written in the card and the key that allows it (Command or Ctrl with Return) run the step and bring the note to the agent; the arrow's menu allows the next one and raises the session's level by one";
+export const CARD_ANSWERS_STEP = "a permission card's answers in a coding session: a note written in the card and the key that allows it (Command or Ctrl with Return) run the step and bring the note to the agent; a note whose request is answered in another place is said not to have gone, with its words, and goes when the person sends it; the arrow's menu allows the next one and raises the session's level by one";
 
 interface Card { id: string; kind: string; session?: string }
 interface Said { type?: string; text?: string }
@@ -45,6 +45,25 @@ export async function cardAnswersStep(ctx: ExampleCtx): Promise<string> {
     }
     return undefined;
   };
+  /** "Add note", then the words, typed where the app puts the cursor by itself, as a person types them: the field has them. */
+  const writeNote = async (words: string): Promise<{ doc: string }> => {
+    await press("Add note", ".cl-conv-approval__answers > .cl-answer");
+    const { doc } = await until("the note's line", 10_000, () => find(".cl-conv-approval__note"));
+    const field = () => cdp.evaluate(doc, `(() => { const f = document.querySelector(".cl-conv-approval__note"); const at = document.activeElement; return JSON.stringify({ here: f !== null && at === f, at: at === null ? "" : at.tagName + "." + at.className, words: f === null ? null : f.value, lost: document.querySelector(".cl-conv-approval__note-lost") !== null }); })()`).then((v) => JSON.parse(String(v)) as { here: boolean; at: string; words: string | null; lost: boolean });
+    await until("the cursor in the note", 10_000, async () => ((await field()).here ? true : undefined), async () => JSON.stringify(await field()));
+    await cdp.send("Input.insertText", { text: words }, doc);
+    await until("the words in the note, and the app has them", 10_000, async () => { const f = await field(); return f.words === words && !f.lost ? true : undefined; }, async () => `${JSON.stringify(await field())}; ${lines()}`);
+    return { doc };
+  };
+  const said = async (words: string): Promise<boolean> => (await ctx.history(session!) as Said[]).some((e) => e.type === "user_message" && e.text === words);
+  /** What the window says of a note that didn't go. */
+  const told = async (): Promise<string> => {
+    for (const d of await treeDocs(cdp)) {
+      const v = await cdp.evaluate(d.session, `document.querySelector("[data-left-note]")?.textContent ?? ""`).catch(() => "");
+      if (typeof v === "string" && v !== "") return v;
+    }
+    return "nothing";
+  };
   /** What the page heard of the key, for the failure line. */
   let heard: () => Promise<string> = async () => "not asked";
   const lines = () => ctx.appLog().split("\n").filter((l) => /sealed: |card: |keys: /.test(l)).slice(-6).join(" | ");
@@ -64,10 +83,7 @@ export async function cardAnswersStep(ctx: ExampleCtx): Promise<string> {
 
     // 1. A note, then the key: the step runs, and the agent has the note as the person's message.
     const first = await ask("first.txt", "Create the first file");
-    await press("Add note", ".cl-conv-approval__answers > .cl-answer");
-    const doc = await until("the note's line", 10_000, () => find(".cl-conv-approval__note"));
-    await cdp.click(doc.doc, doc.x, doc.y);
-    await cdp.send("Input.insertText", { text: "Name the next one after it" }, doc.doc);
+    const doc = await writeNote("Name the next one after it");
     // The card is in sight for a moment first, as it is when a person has written something.
     await sleep(1_500);
     await cdp.evaluate(doc.doc, `(() => { window.__heard = []; window.addEventListener("keydown", (e) => window.__heard.push([e.key, e.ctrlKey, e.metaKey, e.defaultPrevented].join(" ")), true); })()`);
@@ -81,14 +97,31 @@ export async function cardAnswersStep(ctx: ExampleCtx): Promise<string> {
     for (let i = 0; seen() === before; i++) { if (i > 100) fail(`the app didn't see the press: ${lines()}`); await sleep(100); }
     for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: mac ? 4 : 2 }, doc.doc);
     await answered(first, "first.txt");
-    await until("the note as the person's message", 20_000, async () => (await ctx.history(session!) as Said[]).some((e) => e.type === "user_message" && e.text === "Name the next one after it") ? true : undefined, async () => lines());
+    await until("the note as the person's message", 20_000, async () => (await said("Name the next one after it")) ? true : undefined, async () => `the window says: ${await told()}; ${lines()}`);
     done.push("a note written in the card and one press of the key ran the step, and the agent has the note as the person's message");
     // The next request starts a turn of its own: sent while this one still ran, it would be folded into it, and the scripted model asks for no second step.
     const status = async () => (await rpc.request<{ session: { status?: string } }>("session.get", { id: session! })).session.status;
-    let rests = 0;
-    await until("the first turn's end", 60_000, async () => { rests = (await status()) === "idle" ? rests + 1 : 0; return rests >= 3 ? true : undefined; }, async () => `the engine says ${String(await status())}`);
+    const rested = async (what: string) => {
+      let rests = 0;
+      await until(what, 60_000, async () => { rests = (await status()) === "idle" ? rests + 1 : 0; return rests >= 3 ? true : undefined; }, async () => `the engine says ${String(await status())}`);
+    };
+    await rested("the first turn's end");
+    if ((await told()) !== "nothing") fail(`the note went, and the window says: ${await told()}`);
 
-    // 2. The menu: the row that allows this step and raises the level by one.
+    // 2. A note whose request is answered in another place: the person is told, with their words, and sends them with one press.
+    const left = await ask("left.txt", "Create a file that isn't wanted");
+    await writeNote("Leave the tests alone");
+    await ctx.denyCard(left.id);
+    await until("the window says the note didn't go, with its words", 30_000, async () => ((await told()).includes("Leave the tests alone") ? true : undefined), async () => `the window says: ${await told()}; ${lines()}`);
+    if (await said("Leave the tests alone")) fail("the note is in the conversation, and the window says it didn't go");
+    await rested("the denied step's turn's end");
+    await press("Send it now", "[data-left-note] button");
+    await until("the note as the person's message, sent by itself", 30_000, async () => (await said("Leave the tests alone")) ? true : undefined, async () => `the window says: ${await told()}; ${lines()}`);
+    await until("nothing more said of it", 20_000, async () => ((await told()) === "nothing" ? true : undefined), told);
+    done.push("a note whose request was answered in another place was said not to have gone, with its words, and one press sent it");
+    await rested("that message's turn's end");
+
+    // 3. The menu: the row that allows this step and raises the level by one.
     const second = await ask("second.txt", "Create the second file");
     await press("the arrow", ".cl-answer-split__arrow");
     const row = await until("the menu's row for the next level", 20_000, () => sealed(second, ".seal-button.row-look .label", "Allow and switch to Ask if risky"), async () => lines());

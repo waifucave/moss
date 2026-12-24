@@ -8,6 +8,7 @@ import { ConversationView, type ConversationViewProps } from "../client/Conversa
 import type { MessageContext } from "../client/context";
 import { MarkdownText } from "../client/Markdown";
 import { CodeQuestion } from "../client/messages/CodeQuestion";
+import { LeftNote } from "../client/messages/LeftNote";
 import { QuestionMessage } from "../client/messages/QuestionMessage";
 import { openUIFence } from "../client/openui/Block";
 import { AccentContext } from "../client/openui/block-context";
@@ -270,6 +271,12 @@ export const stories: Story[] = [
     title: "An approval waiting for the user",
     notes: "Every word inside the card is a sealed frame the core draws; the plugin only places them.",
     render: () => <View items={APPROVAL_PENDING} turn={{ running: true, phase: "waiting" }} />,
+  },
+  {
+    id: "conversation/note-left",
+    title: "A note that didn't go",
+    notes: "The request was answered in another place while a note stood in its card: the note's words, whole, with a press to send them now and one to leave them.",
+    render: () => <><View items={GREETING} /><LeftNote text="Yes, but leave the tests alone and name the next file after this one." onSend={() => undefined} onLeave={() => undefined} /></>,
   },
   {
     id: "conversation/approval-away",

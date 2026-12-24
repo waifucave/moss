@@ -1,5 +1,6 @@
 // The conversation on the runtime: the core's events projected into the view's items, and the entry that reads them.
 import { bridgeCalls, card, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { NOTE_GRACE_MS } from "../client/card-notes";
 import type { EntryComponent } from "../client/local";
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
@@ -194,7 +195,7 @@ describe("project", () => {
 describe("the conversation entry", () => {
   const HISTORY = [ev("user_message", { text: "Hello there" }), ev("assistant_message", { text: "Hi! What can I do?" })];
 
-  function mount(extra: { calls?: Record<string, (p: never) => unknown>; file?: (p: { action: string; n?: number }) => unknown; follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; seen?: number; sessions?: { id: string; kind: string; bot?: string; backend?: string; title?: string }[]; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
+  function mount(extra: { userSend?: (to: unknown, message: { text: string }) => Promise<unknown>; calls?: Record<string, (p: never) => unknown>; file?: (p: { action: string; n?: number }) => unknown; follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; seen?: number; sessions?: { id: string; kind: string; bot?: string; backend?: string; title?: string }[]; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
     let listener: ((e: CoreEvent) => void) | undefined;
     const core = fakeCore({
       "archive.history": extra.history ?? (() => ({ events: [ev("user_message", { text: "From the old app" }), ev("approval_requested", { toolName: "Bash" })] })),
@@ -222,6 +223,7 @@ describe("the conversation entry", () => {
       spot: (name) => (name === "conversation.message" ? { shape: "keyed", keep: ["approval"] } : name === "conversation.message.extra" || name === "conversation.message.action" ? { shape: "list" } : undefined),
       entries: extra.entries ?? [],
       component: () => extra.component,
+      ...(extra.userSend ? { userSend: () => extra.userSend! } : {}),
       ...(extra.tokens ? { tokens: () => extra.tokens! } : {}),
       ...(extra.cards
         ? {
@@ -497,6 +499,68 @@ describe("the conversation entry", () => {
     tell();
     await act(() => settle());
     expect(document.querySelector(".cl-conv-approval")).toBeNull();
+  });
+
+  test("a note on a card reaches the agent as the person's message, or they are told it didn't, with their words and a way to send them", async () => {
+    const cards = { list: [] as CardMeta[], listeners: new Set<() => void>() };
+    const tell = () => act(() => { for (const l of cards.listeners) l(); });
+    const sent: unknown[] = [];
+    let refuses = true;
+    const { push } = mount({ cards, kind: "coding", props: { sessionKind: "coding" }, userSend: async (to, message) => { if (refuses) throw new Error("no"); sent.push([to, message.text]); } });
+    await act(() => settle());
+    const asks = async (id: string, issuedAt: number, words: string) => {
+      cards.list = [card(id, { kind: "tool", session: "s_alpha", issuedAt })];
+      tell();
+      await act(() => settle());
+      fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Note for the agent" }), { target: { value: words } });
+    };
+    const over = async () => { cards.list = []; tell(); await act(() => new Promise((r) => setTimeout(r, NOTE_GRACE_MS + 50))); };
+    const told = () => document.querySelector("[data-left-note]");
+
+    // It went: the person's message stands in the conversation, and nothing more is said.
+    await asks("card_went", 5_000, "Leave the tests alone ");
+    act(() => push(ev("user_message", { text: "Leave the tests alone", ts: 5_500 })));
+    await over();
+    expect(told()).toBeNull();
+
+    // The same words said before the card was asked are not this card's note: it was answered in another place, and the words stayed here.
+    await asks("card_left", 6_000, "Leave the tests alone");
+    expect(told()).toBeNull();
+    await over();
+    expect(told()!.textContent).toContain("your note didn't go to the agent");
+    expect(told()!.querySelector(".cl-conv__notice-words")!.textContent).toBe("Leave the tests alone");
+    // A refused send keeps them; one that went ends the notice.
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send it now" })); await settle(); });
+    expect(told()).not.toBeNull();
+    refuses = false;
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send it now" })); await settle(); });
+    expect(sent).toEqual([[{ session: "s_alpha" }, "Leave the tests alone"]]);
+    expect(told()).toBeNull();
+
+    // Taken back before the answer, and left out by choice: nothing is said, and the choice ends it.
+    await asks("card_back", 7_000, "Never mind");
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Note for the agent" }), { key: "Escape" });
+    await over();
+    expect(told()).toBeNull();
+    await asks("card_leave", 8_000, "Only the first one");
+    await over();
+    fireEvent.click(screen.getByRole("button", { name: "Don't send it" }));
+    expect([told(), sent.length]).toEqual([null, 1]);
+  }, 20_000);
+
+  test("a note the person began is in its card again when they come back to the session", async () => {
+    const cards = { list: [card("card_kept", { kind: "tool", session: "s_alpha", issuedAt: 9_000 })], listeners: new Set<() => void>() };
+    mount({ cards, kind: "coding", props: { sessionKind: "coding" } });
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Note for the agent" }), { target: { value: "On the test branch" } });
+    cleanup();
+    mount({ cards, kind: "coding", props: { sessionKind: "coding" } });
+    await act(() => settle());
+    const field = screen.getByRole("textbox", { name: "Note for the agent" }) as HTMLTextAreaElement;
+    expect(field.value).toBe("On the test branch");
+    fireEvent.keyDown(field, { key: "Escape" });
   });
 
   test("the empty state only once the transcript is read and has nothing: never while it is merely not read yet", async () => {
