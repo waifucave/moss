@@ -131,7 +131,19 @@ jobs:
         env:
           TEST_RUNNER_MOSS_IW_ENGINE: "1"
         run: |
-          xcodebuild test-without-building -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -project MOSSPhone.xcodeproj -scheme MOSSEngineTests -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/moss.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW |VISUAL " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
+          xcodebuild test-without-building -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -project MOSSPhone.xcodeproj -scheme MOSSEngineTests -skip-testing:MOSSEngineTests/InstalledAgainTests -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/moss.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW |VISUAL " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
+      # The app is really taken off the simulator between the two rows; its Keychain items stay, as on a phone.
+      - name: MOSS taken off the phone and installed again (hosted test)
+        if: always()
+        working-directory: apps/ios
+        env:
+          TEST_RUNNER_MOSS_IW_ENGINE: "1"
+        run: |
+          row() { xcodebuild test-without-building -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -project MOSSPhone.xcodeproj -scheme MOSSEngineTests -only-testing:"MOSSEngineTests/InstalledAgainTests/$1" -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/$2.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0; }
+          row testAPhoneIsPaired again1
+          xcrun simctl uninstall "$SIM" com.waifucave.moss.ios
+          ! xcrun simctl get_app_container "$SIM" com.waifucave.moss.ios > /dev/null 2>&1
+          row testInstalledAgainItIsTheSameDevice again2
       - name: Runner load (MOSS Code hosted test)
         if: always()
         run: apps/ios/Scripts/runner-load.sh
@@ -145,7 +157,7 @@ jobs:
       - name: No test was skipped
         if: always()
         run: |
-          for r in moss code; do
+          for r in moss again1 again2 code; do
             [ -d "$RUNNER_TEMP/$r.xcresult" ] || { echo "no result for $r"; exit 1; }
             xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/$r.xcresult" | tee "$RUNNER_TEMP/$r.json"
             python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(sys.argv[1], "passed", s.get("passedTests"), "failed", s.get("failedTests"), "skipped", s.get("skippedTests")); sys.exit(1 if s.get("skippedTests",0) or s.get("failedTests",0) or not s.get("passedTests") else 0)' "$RUNNER_TEMP/$r.json"
