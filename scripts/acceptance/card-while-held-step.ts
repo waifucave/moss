@@ -90,6 +90,7 @@ export async function cardWhileHeldStep(ctx: ExampleCtx): Promise<string> {
     mkdirSync(join(ctx.userHome, "card-while-held"), { recursive: true });
     session = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/card-while-held`, model, prompt: "Say hello." }, 30_000)).session;
     await idle();
+    await rpc.request("session.setLevel", { id: session, level: "ask" });
     await press("the session's row", `[data-session=${JSON.stringify(session)}]`);
     await say(`ACCEPTANCE-CALL Terminal ${JSON.stringify({ do: "open", title: TITLE, command: PROGRAM })}`);
     await until("the agent's terminal in the engine", 90_000, async () => (await view()).terminals?.[0]);
