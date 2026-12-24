@@ -12,7 +12,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Clipboa
 import { byPerson } from "./Block";
 import { MOSS_CODE } from "./look";
 import { agentChoices, effortsFor, modelName, pickAgent, pickModel, type AgentChoice, type AgentOptions, type BackendRow, type ModelPick, type RecentStart } from "./preselect";
-import { Refused, RENEW_MS, repositoryOf, type FolderBranches, type FolderList, type Refusal, type Repository, type StartEnvironment, type StartFile, type StartFolder, type StartImage, type StartSource } from "./start";
+import { notPressed, plainReason, Refused, RENEW_MS, repositoryOf, type FolderBranches, type FolderList, type Refusal, type Repository, type StartEnvironment, type StartFile, type StartFolder, type StartImage, type StartSource } from "./start";
 import { S } from "./strings";
 
 /** What a message can carry, as the engine takes it. */
@@ -138,7 +138,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
       setRefusal(e.refusal);
       if (e.refusal.folder !== undefined) setFolder(e.refusal.folder);
       else if (e.refusal.about === "folder") { setFolder(undefined); setGit(undefined); }
-    } else setRefusal({ why: e instanceof Error ? e.message : String(e) });
+    } else setRefusal({ why: plainReason(e) });
   }, []);
 
   // A folder chosen: opened once, for the branches it has and a token that lasts. A slower answer to an older choice is dropped.
@@ -350,7 +350,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
       setRefusal({ about: "message", why: S.unsent(r.unsent) });
     }, (err: unknown) => {
       refuse(err);
-      if (!(err instanceof Refused)) again();
+      if (!(err instanceof Refused) && !notPressed(err)) again();
     }).finally(() => setBusy(false));
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {

@@ -6,6 +6,7 @@
 // there yet: the first list of folders tells (`wide`). Without them the page offers this computer, its recent folders and the app's own
 // folder dialog, as before.
 import type { AgentOptions, BackendRow, FolderToken, RecentStart } from "./preselect";
+import { S } from "./strings";
 
 export const RENEW_MS = 4 * 60_000;
 
@@ -61,6 +62,15 @@ export interface Refusal {
 
 export class Refused extends Error {
   constructor(readonly refusal: Refusal) { super(refusal.why); }
+}
+
+/** The window's own word for a press it did not see: nothing was asked of the engine, so nothing chosen on the page is spent. */
+export const notPressed = (err: unknown): boolean => /goes only right after the user's own key press or click/.test(err instanceof Error ? err.message : String(err));
+/** Why something the page asked for didn't happen, as a person reads it: the engine's own sentence. */
+export function plainReason(err: unknown): string {
+  if (notPressed(err)) return S.pressAgain;
+  const text = (err instanceof Error ? err.message : String(err)).replace(/^the engine said:\s*/, "").trim();
+  return text === "" ? S.notStarted : text;
 }
 
 /** What goes along with the first message, as the app takes it: the bytes themselves. */
