@@ -1220,7 +1220,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           watched: (id) => watches.of(id), watch: (id, pr) => watches.watch(id, pr), unwatch: (id, url) => watches.unwatch(id, url),
         };
         workspace.worktrees = new SessionWorktrees({
-          list: () => s.host.list(), self: () => runner.self, localFolder, madeByMoss,
+          list: () => s.host.list(), self: () => runner.self, localFolder, madeByMoss, mergedHeads: (v, repo) => wired.feed.mergedHeads(v, repo),
           drop: async (w) => { if (place === undefined) throw new ContractError("refused", "worktrees can't be removed here."); await place.ask(runner.self, "worktree.drop", { ...w }); },
         });
         wired.start();

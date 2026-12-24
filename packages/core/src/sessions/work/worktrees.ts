@@ -1,12 +1,12 @@
-// The git worktrees MOSS made for sessions of this environment (`~/MOSS/worktrees/<repository>/<name>`), and which are done: its
-// pull request is merged or all its commits are pushed, no session works in it, and nothing in it would be lost. A folder that isn't done says why it stays.
+// The git worktrees MOSS made for sessions of this environment (`~/MOSS/worktrees/<repository>/<name>`), and which are done: all its
+// commits are pushed or in a merged pull request, no session works in it, and nothing in it would be lost. A folder that isn't done says why it stays.
 // Removing one asks everything again, and is git's own `worktree remove`, which keeps a folder that holds changes; its branch goes with
 // `branch -d`, which keeps one with commits that are nowhere else.
 import { readFile, stat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { sessionMotion, type SessionView } from "@waifucave/moss-protocol";
 import { readGit } from "./git";
-import { repoOf } from "./repo";
+import { type Repo, repoOf } from "./repo";
 
 export interface DoneWorktree { path: string; branch: string; title?: string; /** Why it stays, as a sentence; absent: it is done. */ keep?: string }
 
@@ -16,6 +16,8 @@ export interface WorktreesDeps {
   /** A tree path as a folder of this environment's. */
   localFolder(root: string): { path: string } | { reason: string };
   madeByMoss(root: string): string | undefined;
+  /** The last commit each merged pull request of a session's own holds. */
+  mergedHeads(session: SessionView, repo: Repo): readonly string[];
   /** Removes it, and its branch where git lets it go. */
   drop(w: { root: string; branch: string }): Promise<void>;
 }
@@ -25,7 +27,28 @@ export const madeByMoss = (root: string): string | undefined => /^home\/[^/]+\/M
 
 const SMALL = 1024 * 1024;
 
-/** What git shows of a folder that is in no commit; `ignored`: the single files git leaves out that the repository's own folder doesn't have the same. */
+/** Folders an install, a build or a test run makes again, by the name their tool gives them. A name that people give folders of their own isn't here. */
+const MADE_AGAIN = new Set([
+  "node_modules", "bower_components", ".next", ".nuxt", ".svelte-kit", ".angular", ".turbo", ".parcel-cache", ".vite", ".nyc_output",
+  "__pycache__", ".venv", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".gradle", ".dart_tool", "Pods", "DerivedData",
+]);
+/** Folders whose name says it only beside the file of the build that fills them. */
+const BUILT_BY: Record<string, readonly string[]> = {
+  dist: ["package.json", "pyproject.toml", "setup.py"],
+  build: ["package.json", "pyproject.toml", "setup.py", "build.gradle", "build.gradle.kts", "CMakeLists.txt", "pubspec.yaml"],
+  target: ["Cargo.toml", "pom.xml"],
+  ".build": ["Package.swift"],
+  coverage: ["package.json"],
+};
+async function madeAgain(at: string): Promise<boolean> {
+  const name = basename(at);
+  if (MADE_AGAIN.has(name)) return true;
+  const by = Object.hasOwn(BUILT_BY, name) ? BUILT_BY[name]! : [];
+  return (await Promise.all(by.map((f) => stat(join(dirname(at), f)).then((s) => s.isFile(), () => false)))).includes(true);
+}
+
+/** What git shows of a folder that is in no commit; `ignored`: what git leaves out that may be nowhere else: a folder
+ *  not known to be made again, and a file the repository's own folder doesn't have the same. */
 async function loose(dir: string, main: string): Promise<{ changed: boolean; ignored: string[] } | undefined> {
   const r = await readGit(dir, ["status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=normal"]);
   if (r === undefined || r.cut) return undefined;
@@ -34,8 +57,10 @@ async function loose(dir: string, main: string): Promise<{ changed: boolean; ign
     if (e === "") continue;
     if (!e.startsWith("!! ")) return { changed: true, ignored };
     const path = e.slice(3);
-    // (A folder git ignores is what a build or an install puts there again.)
-    if (path.endsWith("/")) continue;
+    if (path.endsWith("/")) {
+      if (!await madeAgain(join(dir, path))) ignored.push(path);
+      continue;
+    }
     const same = await Promise.all([dir, main].map(async (d) => { const at = join(d, path); return (await stat(at)).size > SMALL ? undefined : readFile(at); })).then(([a, b]) => a !== undefined && b !== undefined && a.equals(b), () => false);
     if (!same) ignored.push(path);
   }
@@ -82,15 +107,17 @@ export class SessionWorktrees {
     const stays = (keep: string) => ({ shown: { ...w, keep } });
     if (sessions.some((s) => { const m = sessionMotion(s); return m === "running" || m === "waiting"; })) return stays("a session works in it.");
     if (repo.branch === undefined) return stays("it is on no branch.");
-    const prs = sessions.flatMap((s) => (s.prs ?? []).filter((p) => p.linked !== true));
-    // (After a merge the remote's branch is often gone, and its commits stand in the trunk as another one.)
-    const merged = prs.some((p) => p.state === "merged") && !prs.some((p) => p.state === "open" || p.state === "draft");
-    if (!merged && (await readGit(at.path, ["rev-list", "--max-count=1", "HEAD", "--not", "--remotes"]))?.out.trim() !== "") return stays("it has commits that are neither merged nor pushed.");
+    // (After a merge the remote's branch is often gone, and its commits stand in the trunk as another one: what the pull request held is what was merged.
+    // One made on GitHub's side since isn't known in this folder: git passes over it, and the worktree stays.)
+    const heads = sessions.flatMap((s) => this.o.mergedHeads(s, repo));
+    if ((await readGit(at.path, ["rev-list", "--max-count=1", "--ignore-missing", "HEAD", "--not", "--remotes", ...heads]))?.out.trim() !== "") {
+      return stays(heads.length === 0 ? "it has commits that are neither merged nor pushed." : "it has commits that aren't pushed, and that this folder doesn't know to be in its merged pull request.");
+    }
     const main = dirname(dirname(dirname(repo.gitDir)));
     const l = await loose(at.path, main);
     if (l === undefined) return stays("git couldn't say what is in it.");
     if (l.changed) return stays("it holds changes that aren't committed.");
-    if (l.ignored.length > 0) return stays(`it holds files git leaves out that the repository's own folder doesn't have: ${l.ignored.slice(0, 5).join(", ")}${l.ignored.length > 5 ? ` and ${l.ignored.length - 5} more` : ""}.`);
+    if (l.ignored.length > 0) return stays(`it holds what git leaves out and may be nowhere else: ${l.ignored.slice(0, 5).join(", ")}${l.ignored.length > 5 ? ` and ${l.ignored.length - 5} more` : ""}.`);
     return { shown: w };
   }
 }
