@@ -209,7 +209,7 @@ describe("createEmbeddedSessionHost — workerProcess() over a real Worker", () 
     const messages = await drain(query({ prompt: "go", options: options(host, crypto.randomUUID(), temp("cwd")) }));
     expect(messages.filter((m) => (m as { type?: string }).type === "result").length).toBe(1);
     expect(resultOf(messages)).toMatchObject({ subtype: "success", result: "tool round done" });
-    expect([made, logged.filter((l) => l.includes("hasn't said its first word")).length]).toEqual([2, 1]);
+    expect([made, logged.filter((l) => l.includes("has answered nothing for")).length]).toEqual([2, 1]);
 
     // The next message of the same session, while its first runtime still stands still.
     let second = 0;

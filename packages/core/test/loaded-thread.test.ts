@@ -47,61 +47,6 @@ test("with none that loads it closes, once, and one let go of before it loaded c
   expect(closed).toBe(2);
 });
 
-const begins = { asked: (m: unknown) => m === "start", heard: (m: unknown) => (m as { said?: unknown }).said !== undefined, silentMs: 400 };
-
-test("one that loads, is set to work and says nothing gives way to a fresh one, which is sent everything once, in order; one that has said its first word stays", async () => {
-  const lines: string[] = [], heard: unknown[] = [];
-  const d = temp(), file = join(d, "thread.ts"), marks = join(d, "made"), took = join(d, "took");
-  // Each writes down what it is sent. The first never answers.
-  writeFileSync(file, `import { appendFileSync, readFileSync } from "node:fs";
-    appendFileSync(${JSON.stringify(marks)}, "x"); const n = readFileSync(${JSON.stringify(marks)}, "utf8").length;
-    onmessage = (e) => { appendFileSync(${JSON.stringify(took)}, n + ":" + e.data + " "); if (n > 1) postMessage({ said: e.data }); }; postMessage({ ready: true });`);
-  const w = threadThatLoads(() => new Worker(file), { loaded, begins, said: (l) => lines.push(l) });
-  w.onmessage = (e: MessageEvent) => heard.push(e.data);
-  w.postMessage("before"); w.postMessage("start"); w.postMessage("hello");
-  for (let i = 0; i < 200 && heard.length < 5; i++) await Bun.sleep(25);
-  // Nothing more comes for a while: it has spoken, so it isn't replaced, and what it was sent isn't sent again.
-  await Bun.sleep(1_200);
-  w.postMessage("more");
-  for (let i = 0; i < 200 && heard.length < 6; i++) await Bun.sleep(25);
-  expect(heard).toEqual([{ ready: true }, { ready: true }, { said: "before" }, { said: "start" }, { said: "hello" }, { said: "more" }]);
-  expect([lines.length, readFileSync(marks, "utf8")]).toEqual([1, "xx"]);
-  expect(readFileSync(took, "utf8")).toBe("1:before 1:start 1:hello 2:before 2:start 2:hello 2:more ");
-  w.terminate();
-});
-
-test("one that isn't set to work is waited for as long as it takes, and with three that say nothing it closes, once", async () => {
-  let closed = 0;
-  const lines: string[] = [], mute = from(1, "onmessage = () => {}; postMessage({ ready: true });");
-  const w = threadThatLoads(() => new Worker(mute), { loaded, begins: { ...begins, silentMs: 100 }, said: (l) => lines.push(l) });
-  w.addEventListener("close", () => closed++);
-  w.postMessage("before");
-  await Bun.sleep(700);
-  expect([closed, lines]).toEqual([0, []]);
-  w.postMessage("start");
-  for (let i = 0; i < 200 && closed === 0; i++) await Bun.sleep(25);
-  await Bun.sleep(300);
-  expect([closed, lines.length]).toEqual([1, 3]);
-});
-
-test("one told to end in the middle of a blocking call counts as closed after its time, and runs no line more when the call comes back", async () => {
-  const d = temp(), ran = join(d, "ran"), lines: string[] = [];
-  let closed = 0, blocks = false;
-  const body = `import { writeFileSync } from "node:fs"; onmessage = () => { postMessage({ said: "blocks" }); try { Bun.spawnSync([process.execPath, "-e", "await Bun.sleep(2500)"]); } catch {} writeFileSync(${JSON.stringify(ran)}, "on"); }; postMessage({ ready: true });`;
-  writeFileSync(join(d, "thread.ts"), body);
-  const w = threadThatLoads(() => new Worker(join(d, "thread.ts")), { loaded, begins, endsMs: 300, said: (l) => lines.push(l) });
-  w.onmessage = (e: MessageEvent) => { if ((e.data as { said?: string }).said === "blocks") blocks = true; };
-  w.addEventListener("close", () => closed++);
-  w.postMessage("start");
-  for (let i = 0; i < 200 && !blocks; i++) await Bun.sleep(25);
-  const at = Date.now();
-  w.terminate();
-  for (let i = 0; i < 200 && closed === 0; i++) await Bun.sleep(25);
-  expect([closed, Date.now() - at < 2_000, lines.length]).toEqual([1, true, 1]);
-  await Bun.sleep(3_500);
-  expect([closed, existsSync(ran)]).toEqual([1, false]);
-}, 15_000);
-
 test("the keychain's thread: a call to one that never loads is answered by the fresh one; with none, it fails and the next call asks anew", async () => {
   // (No keychain is opened here: the thread is the test's own.)
   const kept = keychainWorkerBackend(() => ({ ref: 1n }) as never);
