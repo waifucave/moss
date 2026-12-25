@@ -52,7 +52,7 @@ import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-setti
 import { HOME_HELD_LINE, touchesScratchHome, type SessionMounts } from "../../mount/manager";
 import { liveFolderOf } from "../../fence/live-mounts";
 import { backgroundTaskIds, type MountWrites } from "../../mount/writes";
-import { namedPaths } from "../../mount/grant-folders";
+import { namedPaths, touchesLiveFolders } from "../../mount/grant-folders";
 import { strictestLevel } from "../../contracts/approval-broker";
 import { ContractError, type Unsubscribe } from "../../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../contracts/session-host";
@@ -691,6 +691,9 @@ export function isUnknownTask(err: unknown): boolean {
 
 /** How often a session with background tasks looks at the pause switch (it has no event for it). */
 const PAUSE_POLL_MS = 1_000;
+
+/** `sudo`'s own words where a program may not gain privileges. */
+const NO_NEW_PRIVILEGES = /no new privileges/i;
 
 /** The events the host projects itself; the runtime's echoes of them are dropped. */
 const HOST_OWNED = new Set(["user_message", "turn_started", "turn_completed"]);
@@ -1904,11 +1907,29 @@ export class BotSessionDriver implements SessionDriver {
 
   /** The first paired computer that is off and whose folder the command names by a path. */
   #offlineIn(command: unknown): string | undefined {
+    return this.#environmentsIn(command).find((c) => this.#d.tree!.directory.get(c)?.online === false);
+  }
+
+  /** The other environments whose live folder place a command names. */
+  #environmentsIn(command: unknown): string[] {
     const tree = this.#d.tree;
-    if (typeof command !== "string" || tree === undefined) return undefined;
+    if (typeof command !== "string" || tree === undefined) return [];
     let names: readonly string[];
-    try { names = tree.names?.() ?? []; } catch { return undefined; }
-    return [...namedPaths(command, { computers: names, scratch: this.#ctx.paths.scratch, os: this.#hostOs() }).keys()].find((c) => tree.directory.get(c)?.online === false);
+    try { names = tree.names?.() ?? []; } catch { return []; }
+    return [...namedPaths(command, { computers: names, scratch: this.#ctx.paths.scratch, os: this.#hostOs() }).keys()].filter((c) => c !== this.#ctx.computer);
+  }
+
+  /** What a command with no sandbox that had to do with a live folder is told beside its result: why the folder isn't there on an environment that has no
+   *  live folders now, and, on Linux, that `sudo` can't work in it (the stage that brings the folder ends in a bubblewrap, which never lets a program gain
+   *  privileges; no other command has one). */
+  #openFolderLines(name: string, toolInput: unknown, output: unknown): string[] {
+    const mounts = this.#d.mounts, command = (toolInput as { command?: unknown } | null)?.command;
+    if (!this.#builtOpen || mounts === undefined || typeof command !== "string" || (name !== "Bash" && name !== "PowerShell") || this.#router?.shell === "attached") return [];
+    const named = this.#environmentsIn(command), why = mounts.canMount() ? undefined : mounts.whyNone?.(), c = named[0];
+    if (c !== undefined && why !== undefined) return [`home/${c} isn't there for a command here: ${why}. \`cd home/${c}/…\` runs a command on ${c}, and your file tools reach home/${c}/….`];
+    const { scratch } = this.#ctx.paths;
+    return why === undefined && typeof output === "string" && NO_NEW_PRIVILEGES.test(output) && touchesLiveFolders(command, scratch, [scratch])
+      ? ["sudo doesn't work in a command that uses another environment's folder (home/<Environment>). Run the sudo part as a command of its own, with nothing of home/ in it."] : [];
   }
 
   /** The paths of a file tool's call (its path fields, and a search pattern's fixed folder) that could be in a live folder's
@@ -2166,6 +2187,7 @@ export class BotSessionDriver implements SessionDriver {
     point("bot driver: write grants let go");
     const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
     if (outside !== undefined) once.push(outside);
+    if (!remote) once.push(...this.#openFolderLines(name, input.tool_input, input.tool_response));
     if (!remote && failedHere && blocking("bot driver: scratch home look", () => this.#homeHeldOnce(name, input.tool_input))) once.push(HOME_HELD_LINE);
     lines.push(...once);
     const hint = lines.length > 0 ? lines.join("\n") : undefined;
@@ -2302,6 +2324,7 @@ export class BotSessionDriver implements SessionDriver {
       }
       const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
       if (outside !== undefined) lines.push(outside);
+      if (!remote) lines.push(...this.#openFolderLines(input.tool_name ?? "", input.tool_input, said));
       if (!remote && this.#homeHeldOnce(input.tool_name ?? "", input.tool_input)) lines.push(HOME_HELD_LINE);
       const hint = lines.length > 0 ? lines.join("\n") : undefined;
       if (hint === undefined && replaced === undefined) return {};
