@@ -82,10 +82,19 @@ function howItEnded(o: { status: number | null; signal: NodeJS.Signals | null; p
   lines.push(`its facts were ${existsSync(join(o.home, "smoke.json")) ? "written" : "never written"} before that`);
   lines.push(`its daemon's last events: ${readCalls(o.home).slice(-8).map((c) => (c.event === "request" ? String(c.method) : c.event)).join(", ") || "none"}`);
   if (process.platform === "darwin" && o.signal !== null) lines.push(crashReport(o.pid, o.began));
+  if (process.platform === "win32" && o.status !== 0) lines.push(windowsCrash(o.began));
   // The words the frames log at every quit bury the last of the app's own: those are given first.
   const own = o.all.split("\n").filter((l) => /^\[|FATAL|ERROR|Check failed|uncaught/i.test(l));
   lines.push("its last own lines:", ...own.slice(-25).map((l) => `  ${l.slice(0, 300)}`));
   return lines.join("\n");
+}
+
+/** What Windows wrote down of programs that crashed since `began`: the fault's code and the module it was in. (Bun gives the last byte of an exit code alone: a
+ *  crash over memory that isn't the program's, 0xC0000005, reads as 5.) */
+function windowsCrash(began: number): string {
+  const ask = `Start-Sleep 3; Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Application Error';StartTime=[DateTimeOffset]::FromUnixTimeMilliseconds(${began}).LocalDateTime} -MaxEvents 3 | ForEach-Object { $_.Message }`;
+  const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", ask], { encoding: "utf8", timeout: 30_000 });
+  return `Windows' own word on a crash: ${(r.stdout ?? "").replace(/\s+/g, " ").trim().slice(0, 1_500) || "none"}`;
 }
 
 /** macOS's report of process `pid`'s crash (~/Library/Logs/DiagnosticReports), cut to its reason and the crashed thread's frames. */
@@ -583,6 +592,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     const h = home();
     const e = env(h, "default");
     const netlog = join(h, "net.json");
+    const began = Date.now();
     const app: ChildProcess = spawn(electron(), [root, "--moss-headless", `--log-net-log=${netlog}`], { env: e, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     app.stdout?.on("data", (d) => (output += d));
@@ -609,7 +619,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
       // The launcher's Quit: a second instance with --quit.
       spawnSync(electron(), [root, "--moss-headless", "--quit"], { env: e, timeout: 30_000, killSignal: "SIGKILL" });
       const code = await Promise.race([exited, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), 20_000))]);
-      expect(code, output.slice(-4000)).toBe(0);
+      expect(code, code === 0 || code === "timeout" ? output.slice(-4000) : howItEnded({ status: code, signal: app.signalCode, pid: app.pid!, began, home: h, all: output })).toBe(0);
       await until(() => events().includes("daemon-quit"), 10_000, "the daemon stopped");
       expect(events().filter((x) => x === "autostart-start").length).toBe(2);
       // Nothing left the machine through the crash and the restart either.

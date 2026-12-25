@@ -45,7 +45,7 @@ mod tab_phone;
 mod tab_watch;
 pub use tab_input::{KeyAction, MouseAction, MouseButton, TabInput};
 pub use tab_phone::PhoneBrowserItem;
-pub use screen_watch::{ScreenControlEvent, ScreenWatch};
+pub use screen_watch::{ScreenControlEvent, ScreenSound, ScreenWatch};
 pub use tab_watch::{TabCodec, TabEnd, TabFrame, TabWatch};
 use crate::cards::{CardState, Checked};
 use crate::names::computers_words;
@@ -1786,7 +1786,7 @@ impl Connection {
     pub async fn set_session_icon(&self, session: String, icon: Option<String>) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::set_session_icon(&*i, &session, icon))
     }
-    /// `session.setLevel`: a coding session's approval level (`read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic`).
+    /// `session.setLevel`: a coding session's approval level (`read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic`), or `plan`.
     pub async fn set_session_level(&self, session: String, level: String, confirmed: bool) -> Result<crate::engine::LevelOutcome, CoreError> {
         typed!(self, |i| crate::engine::set_session_level(&*i, &session, &level, confirmed))
     }

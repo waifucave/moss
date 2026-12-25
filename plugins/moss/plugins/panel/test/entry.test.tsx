@@ -138,6 +138,9 @@ describe("the session column", () => {
     mount(column, SESSIONS, { "session.changes": () => ({ label: "main", added: 0, removed: 0, files: 0, prs: [], canCreatePr: false }) });
     await act(() => settle());
     expect(screen.queryByRole("button", { name: "Create PR" })).toBeNull();
+    // Nothing changed yet either: no "+0 −0", and no heading over nothing.
+    expect(screen.queryByText("Changes")).toBeNull();
+    expect(screen.queryByText("+0")).toBeNull();
     cleanup();
     mount(column, SESSIONS, { "session.changes": () => null });
     await act(() => settle());
@@ -345,6 +348,24 @@ describe("the session column", () => {
     fireEvent.click(tasks.getByRole("button", { name: "Show more" }));
     fireEvent.click(tasks.getByRole("button", { name: "1 finished 1 failed" }));
     expect([opened, panels]).toEqual([["sub-1"], ["tasks", "tasks", "tasks"]]);
+  });
+
+  test("a task of many agents is one row: a line for each of them inside it, each with its own stop, and its own stop is for all", async () => {
+    const agent = (id: string, state: "running" | "done") => ({ id, kind: "agent" as const, title: `Page ${id}`, state, startedAt: Date.now() - 9_000, ...(state === "done" ? { endedAt: Date.now() } : {}), failed: 0, canStop: state === "running", of: "run" });
+    const list = [{ id: "run", kind: "agent" as const, title: "Texts", state: "running" as const, startedAt: Date.now() - 9_000, failed: 0, canStop: true, many: { running: 1, finished: 1 } }, agent("a1", "running"), agent("a2", "done")];
+    const { of } = mount(() => <SessionTasks props={{ session: "code-1" }} />, [CODE], { "session.tasks": () => ({ tasks: list, running: 1, finished: 0 }), "session.stopTask": () => ({ stopped: 1 }) });
+    await act(() => settle());
+    expect([...document.querySelectorAll(".cl-tasks__head h3")].map((e) => e.textContent)).toEqual(["Running 1"]);
+    expect([...document.querySelectorAll(".cl-tasks__card")].map((e) => e.textContent)).toEqual(["Texts9s2 agents (1 finished)"]);
+    fireEvent.click(document.querySelector(".cl-tasks__toggle")!);
+    await act(() => settle());
+    expect([...document.querySelectorAll(".cl-tasks__inside li .cl-tasks__name")].map((e) => e.textContent)).toEqual(["Page a1"]);
+    // Unfolded, the count stands at the foot alone.
+    expect([document.querySelector(".cl-tasks__note"), document.querySelector(".cl-tasks__inside .cl-tasks__link")?.textContent]).toEqual([null, "1 finished"]);
+    fireEvent.click(screen.getByRole("button", { name: "Stop Page a1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop Texts" }));
+    await act(() => settle());
+    expect(of("session.stopTask")).toEqual([{ id: "code-1", task: "a1" }, { id: "code-1", task: "run" }]);
   });
 
   test("the panel: what runs and what is over with their counts; each is stopped, all are, the finished cleared; read again as the session's row moves", async () => {

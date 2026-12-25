@@ -31,7 +31,8 @@ import { ContractError } from "../contracts/common";
 import { loadAgainMessage, toolOffMessage, type LoadsForgotten } from "../approvals/tool-settings";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { LISTED_LEAD, NOT_LOADED_LEAD, PLUGIN_TEXT_RULE, pluginLine, pluginLines, textInPrompt, textsWithLoad } from "../runtime-sdk/turn-loop/plugin-texts";
-import { glossaryIndex, moreLine, noMatches, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, startingLine, stillAfterWait, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
+import { addsToolsAtEnd } from "../runtime-sdk/search-loads";
+import { agentDefinitionOf, glossaryIndex, moreLine, noMatches, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, startingLine, stillAfterWait, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
 import { partsServe } from "../runtime-sdk/turn-loop/only-backends";
 import { toolDisplay } from "../runtime-sdk/tool-display";
@@ -41,6 +42,7 @@ import type { McpAppsService } from "../mcp-apps/service";
 import type { UiResourceContent } from "../mcp-apps/resource";
 import { waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type BridgeToolDef, type BridgeToolSource, type GlossaryAnswer, type PendingApp } from "./bridge/tools";
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
+import { heldIn, heldLines, mayHave } from "./held-tools";
 import { followPlace, type PhoneEnvironment } from "../tree/route";
 import type { TreeDirectory } from "../tree/tree";
 import {
@@ -132,20 +134,21 @@ export interface AgentEnvironments {
 function sessionServers(d: Pick<AgentPluginReachDeps, "servers" | "environments">, s: AgentSessionFacts, opts?: { keepOff?: boolean }): readonly BotMcpServer[] {
   const attached = d.environments?.of(s.id) !== undefined;
   const all = d.servers(s.kind, s.backend, s.bot, { ...(opts?.keepOff === true ? { keepOff: true } : {}), ...(attached ? { oneHome: true } : {}) });
-  return s.off === undefined || s.off.length === 0 ? all : all.filter((x) => !s.off!.includes(x.plugin));
+  const on = s.off === undefined || s.off.length === 0 ? all : all.filter((x) => !s.off!.includes(x.plugin));
+  return s.held === undefined ? on : on.map((x) => ({ ...x, tools: x.tools.filter((t) => mayHave(s.held, `${x.server}__${t.name}`, true)) })).filter((x) => x.tools.length > 0);
 }
 
 /** The tools only other environments have, for an attached session; none otherwise. */
 function sessionOthers(d: Pick<AgentPluginReachDeps, "environments">, s: AgentSessionFacts): readonly OtherTool[] {
   const env = d.environments;
-  if (env === undefined || env.of(s.id) === undefined) return [];
+  if (env === undefined || env.of(s.id) === undefined || s.held !== undefined) return [];
   try { return otherToolsOf(env.remoteOnly(s.kind, s.backend, s.bot)).filter((t) => s.off?.includes(t.plugin) !== true); } catch { return []; }
 }
 
 /** Whether an attached session's bridge offers `run_tool`: another environment runs the engine. */
 function offersRunTool(d: Pick<AgentPluginReachDeps, "environments">, s: AgentSessionFacts | undefined): boolean {
   const env = d.environments;
-  if (env === undefined || s === undefined || env.of(s.id) === undefined) return false;
+  if (env === undefined || s === undefined || env.of(s.id) === undefined || s.held !== undefined) return false;
   try { return hasOtherEngine(env.tree.names(), env.tree.directory.self()); } catch { return false; }
 }
 
@@ -522,6 +525,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
         inputSchema: t.tool.inputSchema as Record<string, unknown>,
         ...(t.tool.load === "preload" ? { preload: true } : {}),
         ...(t.tool.title === undefined ? {} : { displayTitle: t.tool.title }),
+        ...(t.name === t.full ? {} : { full: t.full }),
       }));
       // `run_tool`: one constant schema, offered to an attached session when another environment runs the engine.
       // Its per-call concurrency answer (agent SDK 0.0.120) rides the def for the in-process bridge only: the
@@ -645,6 +649,7 @@ export function agentPluginParts(d: Pick<AgentPluginReachDeps, "registry" | "wat
       }
       return parts;
     },
+    heldOf: (x) => agentDefinitionOf(d.registry, `${x.pluginId}:${x.id}`)?.held,
     ...(d.watch === undefined ? {} : { watch: (fn: () => void) => d.watch!(fn) }),
   };
 }
@@ -674,7 +679,8 @@ function agentMarkdown(registry: Pick<PluginRegistry, "entries" | "get">, plugin
     // An object entry: Claude Code wants a name and a description in the front matter.
     const name = partName(pluginId, id);
     const body = raw.replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, "");
-    return `---\nname: ${name}\ndescription: ${JSON.stringify(`An agent from the plugin ${pluginId}`)}\n---\n${body}`;
+    const held = heldIn(raw);
+    return `---\nname: ${name}\ndescription: ${JSON.stringify(`An agent from the plugin ${pluginId}`)}\n${held === undefined ? "" : heldLines(held)}---\n${body}`;
   }
   return undefined;
 }
@@ -696,9 +702,11 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     const onBridge = servers.map((sv) => ({ ...sv, tools: sv.tools.filter((t) => names.toBridge(`mcp__${sv.server}__${t.name}`) !== undefined) }));
     // The bridge's own on-demand tools stand on the same list under names of their own.
     const own = new Map([...(session.onDemand ?? []), ...(offersResources(d, session) ? [RESOURCES] : [])].filter((t) => !listing.has(t.name)).map((t) => [t.name, t]));
-    // What a search loads by itself: only where the runtime adds a definition at the conversation's end (MOSS's own agent). An agent with a list that
-    // changes has it before the whole conversation: there a load is asked for by name.
-    const held = (t: Pick<BridgeToolDef, "name" | "preload">) => session.exposure === "host-search" && t.preload !== true;
+    // Held back until it is loaded: by MOSS's own agent's runtime, or by an agent's list that can change.
+    const held = (t: Pick<BridgeToolDef, "name" | "preload">) => (session.exposure === "host-search" ? t.preload !== true : waitsToLoad(t, session));
+    // A search loads by itself only where a definition is added at the conversation's end. An agent with a list that changes has it before the whole
+    // conversation, as most models have it with MOSS's own agent: there a load is asked for by name.
+    const searchLoads = session.exposure === "host-search" && addsToolsAtEnd(session.model);
     const items = glossaryIndex({
       tools: () => [...[...own.values()].map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, held: held(t) })), ...[...listing.values()].map((t) => ({ name: t.name, held: held({ name: t.name, preload: t.tool.load === "preload" }), ...(t.tool.description === undefined ? {} : { description: t.tool.description }), inputSchema: t.tool.inputSchema }))],
       registry: d.registry,
@@ -716,7 +724,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     const bridgeWords = (text: string) => order.reduce((acc, e) => (acc.includes(e) ? acc.split(e).join(names.toBridge(e)!) : acc), text);
     // A tool only another environment has is shown whole (its environment and schema, "run with run_tool"): never loaded.
     const shown = (i: GlossaryItem) => ({ name: i.name, kind: i.kind, description: i.kind === "environment tool" && i.body !== undefined ? i.body : bridgeWords(i.description) });
-    const asked = resolveGlossary(items, { query: q.query, load: q.load });
+    const asked = resolveGlossary(items, { query: q.query, load: q.load }, searchLoads);
     const results = asked.searches.flatMap((s) => s.items.map((i) => ({ query: s.query, ...shown(i) })));
     // (What a search loaded is in its results; the runtime says it is callable and adds its definition.)
     const loaded = asked.loads.map((l) => {
@@ -737,6 +745,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     d.loads?.loaded(session.id, load.flatMap((n) => { const full = names.toEngine(n); return full === undefined ? [] : [full]; }));
     // (Its findings are JSON: what a search says beside them goes after.)
     const beside = asked.searches.flatMap((s) => (s.items.length === 0 ? [noMatches(s.query, items)] : s.more > 0 ? [`${JSON.stringify(s.query)}: ${moreLine(s)}`] : []));
+    if (asked.hint !== undefined) beside.push(asked.hint);
     const given = new Set(asked.loads.flatMap((l) => (l.item?.kind === "plugin" ? [l.item.name] : [])));
     const texts = textsWithLoad(servers, (server, tool) => { const name = names.toBridge(`mcp__${server}__${tool}`); return name !== undefined && load.includes(name); }, session.told ?? new Set(), given);
     return { results, loaded, ...(beside.length > 0 ? { note: beside.join("\n") } : {}), ...(load.length > 0 ? { load } : {}), ...(texts.length > 0 ? { texts } : {}), ...((line) => (line === undefined ? {} : { starting: line }))(startingLine(still)) };
@@ -762,6 +771,7 @@ export function lateAgentPlugins(deps: () => AgentPluginReachDeps | undefined, w
     },
     pluginParts: {
       parts: async (id, s) => { const d = deps(); return d === undefined ? NO_PARTS : agentPluginParts(d).parts(id, s); },
+      heldOf: (x) => { const d = deps(); return d === undefined ? undefined : agentPluginParts(d).heldOf?.(x); },
       ...(watch === undefined ? {} : { watch }),
     },
     // Late as the rest: until the approvals run, a transfer's read or write of this disk is refused, never let through unjudged.

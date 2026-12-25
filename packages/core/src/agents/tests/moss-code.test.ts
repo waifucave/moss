@@ -14,6 +14,7 @@ import { testProviderNameFor } from "../../runtime-sdk/provider-selection";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
 import { darwinTest } from "../../../test/helpers/darwin-only";
 import { botChildFor } from "../bot-child";
+import { MAX_OPEN_ASKS } from "../acp/session";
 import { MOSS_CODE_ID, MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
 import { IN_PROCESS_BACKEND_ID, inProcessAgentBackend } from "../../runtime-sdk/turn-loop/subagent-backend";
 import { AgentManager, BridgeTokens, bridgeCommand, StallWatchdog } from "../index";
@@ -58,7 +59,7 @@ function baseOptionsFor(home: string, spawn: SpawnClaudeCodeProcess) {
   };
 }
 
-function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOptions["pause"]; base?: Partial<Options>; query?: MossCodeDeps["query"]; execTool?: MossCodeDeps["execTool"]; windowsShell?: MossCodeDeps["windowsShell"]; sandboxReady?: () => boolean } = {}): World {
+function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOptions["pause"]; base?: Partial<Options>; query?: MossCodeDeps["query"]; execTool?: MossCodeDeps["execTool"]; many?: MossCodeDeps["many"]; windowsShell?: MossCodeDeps["windowsShell"]; sandboxReady?: () => boolean } = {}): World {
   let w!: World;
   w = new World({
     ...o,
@@ -73,6 +74,10 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
       pause: o.pause ?? { mayAct: () => true },
       ...(o.query ? { query: o.query } : {}),
       ...(o.execTool ? { execTool: o.execTool } : {}),
+      ...(o.many ? { many: o.many, tasks: {
+        started: (id: string, task: string, info: never) => (w.host as unknown as DurableSessionHost).taskStarted(id, task, info),
+        ended: (id: string, task: string, failed?: boolean) => (w.host as unknown as DurableSessionHost).taskEnded(id, task, failed), gone: () => {},
+      } } : {}),
       ...(o.windowsShell ? { windowsShell: o.windowsShell } : {}),
     })],
   });
@@ -145,6 +150,29 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect((await s.at()).size).toBeNull();
     await s.say("once more");
     expect(s.opened).toEqual([undefined, 0.667, 0.967, undefined]);
+  });
+
+  test("many agents is the person's to turn on for a session: from the next turn on, kept with it, and off again", async () => {
+    const opened: boolean[] = [];
+    const w = make(spawn, { durableHost: true, many: { atOnce: () => 6, planPercent: async () => undefined }, query: (args) => { opened.push(JSON.stringify(args.options.systemPrompt ?? "").includes("# Many agents")); return sdkQuery(args); } });
+    const { sessionId } = await w.manager.start({
+      caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello", model: MODEL,
+    });
+    const ended = () => w.host.history(sessionId).filter((r) => r.type === "turn_ended").length;
+    await waitFor(() => ended() === 1, "first turn");
+    const say = async () => {
+      const n = ended() + 1;
+      await w.host.sendUser(sessionId, { text: "again", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+      await waitFor(() => ended() === n, "its turn");
+    };
+    expect((await w.manager.offers(sessionId)).manyAgents).toMatchObject({ on: false, atOnce: 6 });
+    await w.manager.setManyAgents(sessionId, true);
+    await say();
+    expect([(await w.manager.offers(sessionId)).manyAgents?.on, readAgentRecord(w.mossHome, sessionId)?.manyAgents]).toEqual([true, true]);
+    await w.manager.setManyAgents(sessionId, false);
+    await say();
+    expect([opened, readAgentRecord(w.mossHome, sessionId)?.manyAgents]).toEqual([[false, true, false], undefined]);
   });
 
   test("a share of the window chosen before sizes were still counts, as the size it meant; with a smaller model it is that one's whole window", async () => {
@@ -458,6 +486,49 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const result = events.find((e) => e.type === "tool_result" && e["callId"] === call["callId"])!;
     expect(w.host.get(JSON.parse(String(result["output"])).member)).toMatchObject({ title: "Review" });
   });
+  /** A session with many agents on, that sends off one writer for each of `files`, `together` or one after the other. */
+  async function writers(level: "ask" | "read-only", files: readonly string[], together: boolean) {
+    const w = make(spawn, { durableHost: true, level, many: { atOnce: () => 20, planPercent: async () => undefined } });
+    const paths = files.map((f) => join(w.project, f));
+    const agents = paths.map((f) => `agent(${JSON.stringify(`CALL Write ${JSON.stringify({ file_path: f, content: "ok" })}`)})`);
+    const script = `export const meta = { name: "writers", description: "a file each" };\nreturn ${together ? `await parallel([${agents.map((x) => `() => ${x}`).join(", ")}])` : `[${agents.map((x) => `await ${x}`).join(", ")}]`};`;
+    const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello", model: MODEL });
+    await waitFor(() => w.host.history(sessionId).some((r) => r.type === "turn_ended"), "the first turn");
+    await w.manager.setManyAgents(sessionId, true);
+    await w.host.sendUser(sessionId, { text: `CALL Workflow ${JSON.stringify({ script })}`, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    const answer = async (kind: "approve" | "deny") => {
+      const card = await waitFor(() => w.approvals.cards()[0], `the card to ${kind}`);
+      expect(card.session).toBe(sessionId);
+      const frame = w.approvals.frameChannel(card.id)!;
+      expect(await w.approvals.answer(card.id, { optionId: card.options.find((o) => o.kind === kind)!.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" })).toBe("accepted");
+    };
+    const over = () => waitFor(() => (w.host as unknown as DurableSessionHost).tasks.list(sessionId).some((t) => t.many !== undefined && t.endedAt !== undefined), "the end of them all");
+    return { w, answer, over, written: () => paths.filter((f) => existsSync(f)).length };
+  }
+
+  // The owner's condition for "Many agents": the level of the session holds for each of them.
+  test.skipIf(process.platform === "win32")("each of many agents acts at the session's own level, also when the turn that sent them is over: a write is made on the yes and not on the no, and at read-only none is", async () => {
+    const asks = await writers("ask", ["one.txt", "two.txt"], false);
+    await asks.answer("approve");
+    await waitFor(() => asks.written() === 1, "the first file");
+    await asks.answer("deny");
+    await asks.over();
+    expect([asks.written(), asks.w.approvals.cards()]).toEqual([1, []]);
+    await asks.w.close();
+    const reads = await writers("read-only", ["one.txt"], false);
+    await reads.over();
+    expect([reads.written(), reads.w.approvals.cards()]).toEqual([0, []]);
+  });
+
+  test.skipIf(process.platform === "win32")("many agents that ask at once wait for their place among the open cards, and none is refused for it", async () => {
+    const files = Array.from({ length: MAX_OPEN_ASKS + 3 }, (_, i) => `${i}.txt`);
+    const s = await writers("ask", files, true);
+    let most = 0;
+    for (const _ of files) { most = Math.max(most, s.w.approvals.cards().length); await s.answer("approve"); }
+    await s.over();
+    expect([s.written(), most <= MAX_OPEN_ASKS]).toEqual([files.length, true]);
+  });
+
   test("a delegation runs in its root; a write asks through ACP and the level; the bot gets the report", async () => {
     const w = make(spawn);
     const file = join(w.project, "fixed.txt");

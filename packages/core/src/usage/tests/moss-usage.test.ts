@@ -10,7 +10,10 @@ import type { SessionRecord } from "../../contracts/session-host";
 import { sessionLogPath } from "../../sessions/ids";
 import { ALPHA_FOLDER, boot, botManifest, pluginFromFolder, removeTemps, tempDir, writePlugin } from "../../bots/tests/fixtures";
 import { MethodError } from "../../bots/rpc";
+import type { WinterCatalog } from "@waifucave/clover-provider-catalog";
+import { setAccountProvidersSource } from "../../runtime-sdk/account-use";
 import { MossUsageCounter } from "../counter";
+import { costsNothing } from "../free";
 import { mossUsageDbPath, UsageLedger } from "../ledger";
 import { usageMethods } from "../rpc";
 
@@ -36,6 +39,34 @@ function counterFor(b: Awaited<ReturnType<typeof twoBots>>, changes: number[] = 
 }
 
 describe("MOSS's usage", () => {
+  test("MOSS Cloud, a local server and MOSS's own model cost 0; another provider marked free, and one without a price, have no cost", async () => {
+    const row = (id: string, pricingBasis: string, kind: string) => ({ id, pricingBasis, authKinds: [kind] });
+    const catalog = { providers: [row("moss-cloud", "free", "custom"), row("ollama-local", "free", "local-none"), row("marked-free", "free", "api-key"), row("account-paid", "token", "custom")], models: [] } as unknown as WinterCatalog;
+    setAccountProvidersSource(() => new Set(["moss-cloud", "account-paid"]));
+    const b = await twoBots(tempDir(), new FakeClock());
+    const ledger = new UsageLedger({ path: mossUsageDbPath(b.home), computer: "Studio" });
+    const counter = new MossUsageCounter({ ledger, host: b.host, price: ({ provider }) => (costsNothing(catalog, provider) ? 0 : undefined) });
+    try {
+      counter.start();
+      await b.host.sendUser("b_alpha", user("hello"));
+      await flush();
+      const alpha = b.drivers.for("b_alpha"), now = Date.now() + 1e12;
+      const said = async (model: string, costUsd?: number) => {
+        alpha.emit({ type: "turn_usage", model, inputTokens: 100, outputTokens: 10, ...(costUsd === undefined ? {} : { costUsd }) });
+        await flush();
+        return Object.fromEntries((["model", "source"] as const).flatMap((groupBy) => ledger.summary({ from: 0, to: now, groupBy }).map((g) => [g.key, g.costUsd])));
+      };
+      expect(await said("moss-cloud/claude-haiku-5-5")).toEqual({ "moss-cloud/claude-haiku-5-5": 0, moss: 0 });
+      expect(await said("ollama-local/text")).toMatchObject({ "ollama-local/text": 0, moss: 0 });
+      expect(await said("local/small")).toMatchObject({ "local/small": 0, moss: 0 });
+      // Beside one nobody has a price for, the whole isn't free.
+      expect(await said("marked-free/text")).toMatchObject({ "moss-cloud/claude-haiku-5-5": 0, "marked-free/text": undefined, moss: undefined });
+      expect((await said("account-paid/text"))["account-paid/text"]).toBeUndefined();
+      // Beside a priced one, the priced sum.
+      expect((await said("openai/gpt-6.1-sol", 0.01)).moss).toBe(0.01);
+    } finally { counter.stop(); ledger.close(); setAccountProvidersSource(undefined); }
+  });
+
   test("each turn counts per model, per bot and per session, side threads under their bot", async () => {
     const home = tempDir();
     const clock = new FakeClock();

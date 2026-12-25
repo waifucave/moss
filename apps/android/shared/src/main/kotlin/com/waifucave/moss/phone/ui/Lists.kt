@@ -43,7 +43,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -815,15 +817,28 @@ fun SessionsScreen(
     }
 }
 
+/** What a session that ended wears, the iPhone's: a cross in a ring when it failed, a square in one when it was stopped. */
+internal val SessionBadge.ring: MossIcon? get() = when (this) {
+    SessionBadge.failed -> MossIcon.Dismiss
+    SessionBadge.stopped -> MossIcon.StopCircle
+    else -> null
+}
+
+/** Red says that the person is needed, and nothing else; every mark stands on one middle. */
 @Composable
 internal fun SessionMark(badge: SessionBadge) {
+    if (badge == SessionBadge.none) return
     val c = MossTheme.colors
-    when (badge) {
-        SessionBadge.needsYou, SessionBadge.failed -> Icon(MossIcon.Alert.vector, badge.text, tint = c.destructive, modifier = Modifier.size(18.dp))
+    Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) { when (badge) {
+        // A whole red disc, its mark in the page's own colour, as on the iPhone.
+        SessionBadge.needsYou -> Box(Modifier.size(18.dp).semantics { contentDescription = badge.text }.drawBehind {
+            drawCircle(c.destructive)
+            drawLine(c.background, Offset(center.x, 5.dp.toPx()), Offset(center.x, 9.6.dp.toPx()), 2.2.dp.toPx(), StrokeCap.Round)
+            drawCircle(c.background, 1.25.dp.toPx(), Offset(center.x, 13.1.dp.toPx()))
+        })
         SessionBadge.running, SessionBadge.waiting -> StatusDot(badge.text)
-        SessionBadge.stopped -> StatusDot("Stopped")
-        SessionBadge.none -> Unit
-    }
+        else -> badge.ring?.let { Icon(it.vector, badge.text, tint = c.secondary, modifier = Modifier.size(20.dp)) }
+    } }
 }
 
 @Composable

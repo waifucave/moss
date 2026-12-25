@@ -10,6 +10,7 @@ import type { FilesLike } from "../client/editor-files";
 import type { Scaler } from "../client/images";
 import { runPanelTool, type MochiLike, type RunDeps } from "../client/run-tool";
 import * as host from "../host/index";
+import { setEditorFolder } from "../host/editor-folder";
 import { toBase64 } from "../shared/blobs";
 import { REQUEST_EVENT, type PanelRequest } from "../shared/protocol";
 
@@ -179,17 +180,17 @@ export interface Hub {
 }
 
 /** Starts the real host half on a fake API and returns a hub to open fake panels on. */
-export function startHost(o?: FakeFiles | { downloads: Parameters<typeof host.start>[0]["downloads"] }, files2?: FakeFiles): Hub {
+export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: FakeFiles): Hub {
   const files = o !== undefined && "tree" in o ? o : files2;
-  const downloads = o !== undefined && "downloads" in o ? o.downloads : { fetch: async () => { throw new Error("no downloads in this test"); }, read: async (): Promise<string> => { throw new Error("no downloads in this test"); } };
+  const editorFolder = o !== undefined && "editorFolder" in o ? o.editorFolder : undefined;
   const hub: Hub = { callSession: "s1", panels: [], sent: [], dataFolder: tmp() };
   const listeners = new Set<(data: unknown, call?: CallOf) => void>();
   (hub as Hub & { listeners: typeof listeners }).listeners = listeners;
   host.stop();
+  setEditorFolder(editorFolder);
   host.start({
     ui: { send(event, data) { hub.sent.push({ event, data }); if (event === REQUEST_EVENT) for (const l of [...listeners]) l(data, { session: hub.callSession }); } },
     storage: { dataFolder: hub.dataFolder },
-    downloads,
     ...(files === undefined ? {} : { files: { write: (path: string, data: Uint8Array) => files.write(path, data) } }),
   });
   return hub;

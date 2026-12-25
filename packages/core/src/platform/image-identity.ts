@@ -24,10 +24,14 @@ export function fileIdentity(path: string): string | null {
 
 /** The program a pid runs: its file identity (null when unreadable) and, on Windows, the NAME it was started under, 8.3 short names expanded
  *  (which follows no link: `GetLongPathNameW`). The name is how the engine tells a stand-in (another name) from the installed host, also under
- *  a profile folder that is a junction: it is compared with the installed host's path AS RECORDED, never with its own final path. */
+ *  a profile folder that is a junction: it is compared with the installed host's path AS RECORDED, never with its own final path. On Linux the name is the path the program was started from
+ *  (`/proc/<pid>/exe`): MOSS's window program and the host it carries can be one file under two names (apps/moss/scripts/host-helper.mjs). */
 export function peerImage(pid: number | null | undefined, os: DaemonPlatform): { id: string | null; name?: string } {
   if (pid === null || pid === undefined || pid <= 0) return { id: null };
-  if (os === "linux") return { id: fileIdentity(`/proc/${pid}/exe`) };
+  if (os === "linux") {
+    const id = fileIdentity(`/proc/${pid}/exe`);
+    try { return { id, name: readlinkSync(`/proc/${pid}/exe`) }; } catch { return { id }; }
+  }
   if (os === "win32") {
     const image = processIdentity(pid)?.image;
     if (image === undefined) return { id: null };
@@ -133,5 +137,5 @@ export async function peerImageFull(pid: number | null | undefined, os: DaemonPl
   if (os !== "linux" || base.id === null || pid === null || pid === undefined) return base;
   const file = await appImageOfPeer(pid, undefined, env);
   if (file === UNCONFIRMED) return { id: null };
-  return file === null ? base : { id: `${base.id}${MOUNT_MARK}${file}` };
+  return file === null ? base : { ...base, id: `${base.id}${MOUNT_MARK}${file}` };
 }

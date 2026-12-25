@@ -6,8 +6,8 @@
 // edited and saved by the bot the same way. The plugin is one of the repo's top-level plugins, so a source run has it
 // bundled and running with no card; nothing is installed here.
 //
-// The download is the engine's, over the network, so these rows run on GitHub's runners only: off a runner each row
-// says so and skips. Every fact is printed as an evidence line, `office <os> <fact>=<value>`.
+// The builds are staged by the CI job (and the makers' command-line programs come over the network), so these rows run on
+// GitHub's runners only: off a runner each row says so and skips. Every fact is printed as an evidence line, `office <os> <fact>=<value>`.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, loadavg } from "node:os";
@@ -25,7 +25,7 @@ export const OFFICE_FETCH_STEP = "office: the Sheets panel starts MOSS's own Gri
 export const OFFICE_SAVE_STEP = "office: with Sheets closed, the Files panel's preview \"Open in Sheets\" opens the panel and the .xlsx in it; the coding session's bot edits a cell with OfficeExecute and saves with OfficeSave through MOSS's files: on disk it is still a .xlsx and its cell holds the bot's value";
 export const OFFICE_EXPORT_STEP = "office: a PDF export the bot asks of the editor is held, not written over the open file; the held file's Save as… writes it where the person picks, and the .xlsx on disk is unchanged";
 export const OFFICE_PANEL_SAVE_STEP = "office: a bot's second edit (OfficeExecute) saved with the panel's own Save: on disk the cell holds it";
-export const OFFICE_DOCS_STEP = "office: the Documents panel's editor fetched and started; a .docx opened by the bot (OfficeOpen), edited (OfficeExecute text.insert) and saved (OfficeSave) through MOSS's files: word/document.xml on disk holds the text; a copy saved to a path of its own (WordCraft's copy) holds it too";
+export const OFFICE_DOCS_STEP = "office: the Documents panel's editor, which comes with MOSS, started; a .docx opened by the bot (OfficeOpen), edited (OfficeExecute text.insert) and saved (OfficeSave) through MOSS's files: word/document.xml on disk holds the text; a copy saved to a path of its own (WordCraft's copy) holds it too";
 export const OFFICE_BIG_SAVE_STEP = "office: a document over 16 MB saves through MOSS's files: a .docx with a large picture of random noise, opened by the bot and saved by OfficeSave in pieces, is on disk over 16 MB and still a package with its main part";
 export const OFFICE_PICTURES_STEP = "office: a picture in a .docx, an .xlsx and a .pptx is kept when its editor saves the file: each is opened (the editor's own list of documents shows it), saved in place by OfficeSave, and the media part is on disk with the same bytes";
 export const OFFICE_OPEN_SAVE_STEP = "office: a second file opened over an edited one is either shown by the editor and saved as itself, or answers \"wasn't opened\" with the first still the one saved: neither file is ever written with the other's content (Documents, Sheets, Slides); and a Save while the editor shows a document Office didn't open is refused, writing nothing";
@@ -44,7 +44,7 @@ export const OFFICE_UPDATE_STEP = "office: an edit the person has not saved in t
 export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_KEY_STEP, OFFICE_LIBRARY_STEP, OFFICE_LIBRARY_NAME_STEP, OFFICE_NAME_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, OFFICE_UPDATE_STEP] as const;
 
 export const PLUGIN_ID = "office";
-export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
+export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the CI job stages the editors)";
 export const WORKBOOK = "Budget.xlsx";
 export const DOCUMENT = "Report.docx";
 /** The file the unit's app reads its file pickers' answers from, in the run's folder (run.ts sets MOSS_TEST_PICK_FILES). */
@@ -384,32 +384,21 @@ async function settledState(ctx: ExampleCtx, p: PanelSel, first: string): Promis
   });
 }
 
-/** The panels whose editor comes with MOSS (OfficeApp.bundled): they never show "Get the editor". */
-const BUNDLED_APPS = new Set(["gridcraft"]);
-
-/** The editor of a panel fetched (on "Get the editor", if it isn't there) and started; a bundled one starts with no press. */
+/** A panel's editor, which comes with MOSS (OfficeApp.bundled), started with no press: it never shows "Get the editor". */
 async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
   const opened = await openPanel(ctx, p);
   out(`${p.key} panel_state_at_open=${opened}`);
   const first = await settledState(ctx, p, opened);
   if (first !== opened) out(`${p.key} panel_state_after_check=${first}`);
   out(`${p.key} graphics=${await graphicsFacts(ctx, p)}`);
-  if (BUNDLED_APPS.has(p.app)) {
-    const button = (await inLayer<boolean>(ctx, `!!document.querySelector('${p.root} button.office__primary')`))?.value === true;
-    out(`${p.key} bundled get_the_editor_button=${button}`);
-    if (first === "download-unbundled") fail(`the ${p.title} panel says this MOSS has no build of its editor: plugins/office/editors/ wasn't staged`);
-    if (button) fail(`the ${p.title} panel shows "Get the editor", though its editor comes with MOSS`);
-  } else if (first === "download-absent" || first === "download-failed") {
-    await pressInLayer(ctx, "Get the editor", `${p.root} button.office__primary`);
-    out(`${p.key} pressed=Get the editor`);
-  }
+  const button = (await inLayer<boolean>(ctx, `!!document.querySelector('${p.root} button.office__primary')`))?.value === true;
+  out(`${p.key} bundled get_the_editor_button=${button}`);
+  if (first === "download-unbundled") fail(`the ${p.title} panel says this MOSS has no build of its editor: plugins/office/editors/ wasn't staged`);
+  if (button) fail(`the ${p.title} panel shows "Get the editor", though its editor comes with MOSS`);
   const t0 = Date.now();
-  let progress = "";
   await until(`the ${p.title} editor ready`, 6 * 60_000, async () => {
     const s = (await stateOf(ctx, p))?.value;
-    const g = (await inLayer<string>(ctx, `(document.querySelector('${p.root} [data-office-progress]') || {}).textContent || ''`))?.value;
-    if (g !== undefined && g !== progress) { progress = g; out(`${p.key} progress=${g}`); }
-    if (s === "download-failed" || s === "failed") {
+    if (s === "failed") {
       const why = (await inLayer<string>(ctx, `[...document.querySelectorAll('${p.root} [role=alert]')].map((e) => e.textContent).join(' | ')`))?.value;
       out(`${p.key} panel_says=${s}: ${why ?? "no reason shown"}`);
       fail(`the ${p.title} panel says ${s}: ${why ?? "no reason shown"}`);

@@ -8,15 +8,15 @@ name: picture-craft
 #
 # MOSS Code from source over a real engine on a fresh home, headless under Xvfb, exactly as the Linux acceptance units run it
 # (scripts/acceptance/run.ts, started with --craft-pictures; scripts/acceptance/craft-pictures.ts drives it). For each editor it does what a
-# person does: opens the panel beside the Files panel, presses "Get the editor" (the engine fetches the pinned upstream build on the runner:
-# the "before" set, nothing in the plugins is changed), opens a small generated document, and pictures the whole MOSS window with the app's own
+# person does: opens the panel beside the Files panel (its editor, MOSS's own build, is staged into the plugin first and starts with no
+# press), opens a small generated document, and pictures the whole MOSS window with the app's own
 # capture (`moss-core app screenshot`, Electron's capturePage of the window, never the screen):
 #   <panel>-460-<light|dark>.png      the panel at the drawer's default width, 460 px
 #   <panel>-column-<light|dark>.png   the panel at the column layout's width, in the 1440x900 window
 #   files-column-<light|dark>.png     the Files panel alone, MOSS's own panel, as the reference
 # 13 panels x 2 widths x 2 appearances = 52 pictures, and 2 of the Files panel. The appearance is the app's own Theme choice.
 # Per panel it also measures (measures.json, and a table in index.md): the first open's time (the press that opens the panel until its frame
-# answers ready, counting any Get the editor press and download) and a second, warm one; whether the first open used the network or asked the
+# answers ready) and a second, warm one; whether the first open used the network or asked the
 # person for anything. A panel that does not start on a system is a measured row ("did not open: <reason>"), not a failure; on Linux the nine
 # editors must open. The job fails when a picture of a panel that did open is missing, a document never showed in its panel, or a picture is
 # blank (one colour). The artifact `craft-pictures` (30 days; `craft-pictures-windows` and `-macos` for the other systems) holds the pictures,
@@ -152,10 +152,10 @@ jobs:
           PICTURE_BUILDS: ${{ inputs.web_builds }}
         run: bun scripts/craft/picture-builds.ts
 
-      - name: MOSS editor builds for Office and Creative
+      - name: The editors that come with MOSS
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bun scripts/ci/stage-source-builds.ts plugins/office plugins/creative
+        run: bun scripts/ci/stage-source-builds.ts plugins/office plugins/creative plugins/media plugins/mochi-maker
 
       - name: The app's own rows over these builds
         if: inputs.rows != ''

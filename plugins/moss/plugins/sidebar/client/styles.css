@@ -336,6 +336,7 @@
 
 /* A name that does not fit fades out over its end (docs/brand.md, "the fade"), never an "…": Fade marks it `data-cut`. */
 .cl-sidebar__title[data-cut],
+.cl-sidebar__tree-name[data-cut],
 .cl-sidebar__project-name[data-cut],
 .cl-sidebar__account-detail[data-cut] {
   -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
@@ -862,6 +863,17 @@
   gap: 3px;
   color: var(--moss-plugin-moss-branch);
   font-size: var(--moss-font-size-label);
+}
+
+/* A worktree of its own: the branch's sign in the quiet text colour, the branch's name beside it where two rows share a title. */
+.cl-sidebar__tree {
+  min-width: 0;
+}
+
+.cl-sidebar__tree-name {
+  overflow: hidden;
+  max-width: 88px;
+  white-space: nowrap;
 }
 
 /* Its pull requests: open is lit, over is quiet, a failed check is the one that asks for a look. */

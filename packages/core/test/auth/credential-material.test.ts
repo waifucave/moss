@@ -318,7 +318,11 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.132 v0.0.142 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.142 → 0.0.144 (a sign-in that comes back on localhost; apps register as MOSS): checked 2026-12-24 with
     // `git diff v0.0.132 v0.0.144 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.144");
+    // 0.0.144 → 0.0.145 (the host has a word before each agent of a workflow): checked 2026-12-25 with
+    // `git diff v0.0.132 v0.0.145 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.145 → 0.0.147 (a command leaves the project as it was on Linux; the lease on Windows): checked 2026-12-25 with
+    // `git diff v0.0.132 v0.0.147 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.147");
   });
 
 

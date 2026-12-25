@@ -35,23 +35,26 @@ const SERVICES: Record<Exclude<DeletionStep, "sign-in">, ServiceStep> = {
 
 const AUD_RE = /^[a-z0-9.-]{1,253}$/;
 
-/** The steps this Worker's deletions take: MOSS Cloud's only where its address is the fourth audience, since a service that isn't there would never
- *  confirm and the sign-in would never go. */
-export function stepsOf(env: Pick<Env, "AUDIENCES">): DeletionStep[] {
-  const cloud = AUD_RE.test((env.AUDIENCES ?? "").split(",")[3]?.trim() ?? "");
-  return DELETION_STEPS.filter((s) => s !== "cloud" || cloud);
+const listed = (text: string | undefined): string[] => (text ?? "").split(",").map((a) => a.trim());
+
+/** The steps this Worker's deletions take: a wipe at each service that runs (`DELETION_SERVICES`, which the deploy fills in from what is there), then
+ *  the sign-in. A service that isn't there would never confirm, and the sign-in would never go. */
+export function stepsOf(env: Pick<Env, "DELETION_SERVICES">): DeletionStep[] {
+  const running = listed(env.DELETION_SERVICES);
+  return DELETION_STEPS.filter((s) => s === "sign-in" || running.includes(s));
 }
 
 /**
  * Why this Worker can't finish an account's deletion, or undefined when it can: the sign-in's deletion needs the
- * project's URL and service-role key, and each service's wipe its audience. Checked before anything is deleted, so a
+ * project's URL and service-role key, and it must know which services run, each with its audience. Checked before anything is deleted, so a
  * deletion never half-starts on a Worker that could never finish it (the request answers 503).
  */
-export function deletionUnavailable(env: Pick<Env, "AUTH_URL" | "AUTH_SERVICE_ROLE_KEY" | "AUDIENCES">): string | undefined {
+export function deletionUnavailable(env: Pick<Env, "AUTH_URL" | "AUTH_SERVICE_ROLE_KEY" | "AUDIENCES" | "DELETION_SERVICES">): string | undefined {
   if (!env.AUTH_SERVICE_ROLE_KEY) return "the sign-in project's service-role key isn't set";
   if (!env.AUTH_URL || !fetchableUrl(env.AUTH_URL)) return "the sign-in project's URL isn't set";
-  const auds = (env.AUDIENCES ?? "").split(",").map((a) => a.trim());
-  if (auds.length < 3 || auds.slice(0, 3).some((a) => !AUD_RE.test(a))) return "the three services' audiences aren't set";
+  const running = listed(env.DELETION_SERVICES), auds = listed(env.AUDIENCES);
+  if (running.some((name) => !Object.hasOwn(SERVICES, name))) return "which services run isn't set";
+  if (running.some((name) => !AUD_RE.test(auds[SERVICES[name as keyof typeof SERVICES].index] ?? ""))) return "a running service's audience isn't set";
   return undefined;
 }
 

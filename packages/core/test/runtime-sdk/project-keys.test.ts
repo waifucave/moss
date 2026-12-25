@@ -13,13 +13,15 @@ import { codeSessionProjectKeys } from "../../src/runtime-sdk/mode-options";
 import type { MemberFiles } from "../../src/runtime-sdk/project-keys-worker";
 import { sessionMetaPath } from "../../src/sessions/ids";
 import { prepareMemberFiles, ProjectKeysRefusal, forgetProjectKeys, keptProjectKeys, projectKeysForStart, projectKeysOffLoop, projectRootsOffLoop, setProjectKeysWorkerEntryForTests, tempProjectKeyFor } from "../../src/runtime-sdk/project-keys";
+import { setGitAskForTests } from "../../src/platform/git-ask";
 import { askGitTop } from "../../src/runtime-sdk/git-top";
-import { _clearGitRootCacheForTests, gitRootFor, projectScopeRootFor } from "../../src/runtime-sdk/run-home-input";
+import { _clearGitRootCacheForTests, gitRootFor, projectScopeRootFor, projectScopeTrusted } from "../../src/runtime-sdk/run-home-input";
 
 const REAL_WORKER = fileURLToPath(new URL("../../src/runtime-sdk/project-keys-worker.ts", import.meta.url));
 const dirs: string[] = [];
 afterEach(() => {
   setProjectKeysWorkerEntryForTests();
+  setGitAskForTests();
   forgetProjectKeys();
   _clearRepoRootCacheForTests();
   _clearGitRootCacheForTests();
@@ -52,16 +54,11 @@ const direct = (cwd: string) => {
   const k = compatibilityKeys(cwd);
   return { transcriptProjectKey: k.transcriptProjectKey, memoryProjectKey: k.memoryProjectKey, tempProjectKey: k.tempProjectKey, mossMemoryRoot: repoRootFor(cwd), gitTop: askGitTop(cwd) };
 };
-/** Runs `f` and says whether it started git on this thread (every engine-side git question goes through Bun.spawnSync). */
+/** Runs `f` and says whether it started git on this thread (`askGit`, the one door of the project roots' questions; the row below shows it sees them). */
 const gitRunIn = async (_root: string, f: () => unknown): Promise<boolean> => {
-  const real = Bun.spawnSync;
   let ran = false;
-  (Bun as { spawnSync: unknown }).spawnSync = ((cmd: unknown, ...rest: unknown[]) => {
-    const argv = Array.isArray(cmd) ? cmd : (cmd as { cmd?: unknown[] }).cmd;
-    if (Array.isArray(argv) && String(argv[0]).endsWith("git")) ran = true;
-    return (real as (...a: unknown[]) => unknown)(cmd, ...rest);
-  }) as typeof Bun.spawnSync;
-  try { await f(); } finally { (Bun as { spawnSync: unknown }).spawnSync = real; }
+  setGitAskForTests({ asked: () => { ran = true; } });
+  try { await f(); } finally { setGitAskForTests(); }
   return ran;
 };
 /** A Worker entry of the test's own, beside the real one's imports. */
@@ -273,6 +270,37 @@ describe("a slow or failing thread", () => {
     setProjectKeysWorkerEntryForTests(entry, 300);
     expect(await projectKeysForStart(root, { log: () => {} })).toEqual(keys);
   }, 20_000);
+
+  test("git asked on this thread is seen: a folder nobody worked out", async () => {
+    const root = repo(temp());
+    expect(await gitRunIn(root, () => repoRootFor(root))).toBe(true);
+    expect(await gitRunIn(root, () => gitRootFor(root))).toBe(true);
+    expect(await gitRunIn(root, () => { repoRootFor(root); gitRootFor(root); })).toBe(false);
+  });
+
+  test("git that gives no answer in time is no repository's absence: the start is refused, no root is made up or kept, and the next one asks again", async () => {
+    const root = repo(temp()), inside = join(root, "a", "b"), never = join(temp(), "never.ts");
+    mkdirSync(inside, { recursive: true });
+    writeFileSync(never, "await Bun.sleep(20_000);");
+    const slow = { command: [process.execPath, never], limitMs: 300 };
+    const ask = fileURLToPath(new URL("../../src/platform/git-ask.ts", import.meta.url));
+    setProjectKeysWorkerEntryForTests(fixture(temp(), `(await import(${JSON.stringify(ask)})).setGitAskForTests(${JSON.stringify(slow)});\nawait import(${JSON.stringify(REAL_WORKER)});\n`));
+    expect(await gitRunIn(root, async () => {
+      const refused = await projectKeysForStart(inside, { log: () => {} }).then(() => undefined, (e: unknown) => e as ProjectKeysRefusal);
+      expect([refused instanceof ProjectKeysRefusal, refused?.silent, refused?.reason]).toEqual([true, true, "git gave no answer in 0.3 s"]);
+      await expect(projectRootsOffLoop(inside)).rejects.toThrow("git gave no answer");
+    })).toBe(false);
+    // On this thread the same: thrown, and nothing kept.
+    setGitAskForTests(slow);
+    expect(() => repoRootFor(inside)).toThrow("git gave no answer");
+    expect(() => gitRootFor(inside)).toThrow("git gave no answer");
+    expect(() => projectScopeTrusted(inside, { isTrusted: (d) => d === root })).toThrow("git gave no answer");
+    setGitAskForTests();
+    setProjectKeysWorkerEntryForTests();
+    expect([repoRootFor(inside), gitRootFor(inside)]).toEqual([root, root]);
+    expect((await projectKeysForStart(inside, { log: () => {} })).mossMemoryRoot).toBe(root);
+    expect(projectScopeTrusted(inside, { isTrusted: (d) => d === root })).toBe(true);
+  }, 30_000);
 
   test("no thread answers: the start is refused in time with its one sentence, git isn't asked on the engine's thread, and the next start works", async () => {
     const root = temp();

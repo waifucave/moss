@@ -38,7 +38,7 @@ function Inside({ row, inside, onStop, onTranscript }: { row: SessionTaskRow; in
       <span className="cl-tasks__name" title={t.title}>{t.title}</span>
       {t.status === "failed" && <span className="cl-tasks__failed">{S.failedStep}</span>}
       {t.startedAt !== undefined && t.status !== "failed" && <Elapsed from={t.startedAt} to={t.endedAt} />}
-      {t.canStop && onStop && row.session !== undefined && <Stop title={t.title} onStop={() => onStop(t, row.session)} />}
+      {t.canStop && onStop && (row.session !== undefined || row.many === true) && <Stop title={t.title} onStop={() => onStop(t, row.session)} />}
     </li>
   );
   const steps = inside?.steps ?? [], tasks = inside?.tasks ?? [];
@@ -70,21 +70,23 @@ function Row({ row, props }: { row: SessionTaskRow; props: TasksPanelProps }) {
   const [open, setOpen] = useState(props.initiallyOpen === row.id);
   const [inside, setInside] = useState<TaskInside | undefined>(undefined);
   const id = useId();
-  const more = row.session !== undefined || row.steps === true || row.output === true;
+  const more = row.session !== undefined || row.steps === true || row.output === true || row.many === true;
   const over = isOver(row);
+  // Those of a task of many are in the list already: they move with it.
+  const own = row.agents === undefined ? inside : { steps: [], more: 0, tasks: row.agents };
   const read = useRef(props.read);
   read.current = props.read;
   const at = useRef(row);
   at.current = row;
   useEffect(() => {
-    if (!open) return;
+    if (!open || row.many === true) return;
     let live = true;
     const go = () => void read.current(at.current).then((got) => { if (live) setInside(got); }, () => undefined);
     go();
     if (over) return () => { live = false; };
     const timer = setInterval(() => { if (document.visibilityState !== "hidden") go(); }, INSIDE_EVERY_MS);
     return () => { live = false; clearInterval(timer); };
-  }, [open, over, props.turn]);
+  }, [open, over, props.turn, row.many]);
   const state = row.status === "running" || row.status === "completed" || (row.status === "failed" && row.failed) ? undefined : S.agentStatus[row.status];
   return (
     <li className="cl-tasks__card" data-open={open || undefined} data-status={row.status}>
@@ -99,9 +101,10 @@ function Row({ row, props }: { row: SessionTaskRow; props: TasksPanelProps }) {
         </button>
         {row.canStop && props.onStop && <Stop title={row.title} onStop={() => props.onStop!(row)} />}
       </div>
-      {row.note !== undefined && !over && <p className="cl-session__meta cl-tasks__note" title={row.note}>{row.note}</p>}
+      {/* Unfolded, a task of many shows its agents, and those that are back behind their count: its own line would say the same again. */}
+      {row.note !== undefined && !over && !(open && row.many === true) && <p className="cl-session__meta cl-tasks__note" title={row.note}>{row.note}</p>}
       {row.server && <Server at={row.server} {...(props.onOpenAddress ? { onOpen: props.onOpenAddress } : {})} />}
-      {open && more && <div id={id}><Inside row={row} inside={inside} {...(props.onStop ? { onStop: props.onStop } : {})} {...(row.session !== undefined && props.onTranscript ? { onTranscript: () => props.onTranscript!(row.session!, row.title, row.canStop && props.onStop ? () => props.onStop!(row) : undefined) } : {})} /></div>}
+      {open && more && <div id={id}><Inside row={row} inside={own} {...(props.onStop ? { onStop: props.onStop } : {})} {...(row.session !== undefined && props.onTranscript ? { onTranscript: () => props.onTranscript!(row.session!, row.title, row.canStop && props.onStop ? () => props.onStop!(row) : undefined) } : {})} /></div>}
     </li>
   );
 }

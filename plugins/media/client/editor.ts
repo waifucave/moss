@@ -29,7 +29,7 @@ export interface EditorLike {
   /** The shown project's own unsaved report, as last read. */
   readonly dirty: boolean;
   readonly name?: string;
-  start(base: string, load?: GlueLoader): Promise<void>;
+  start(base: string, load?: GlueLoader, files?: EditorFiles): Promise<void>;
   attach(el: HTMLElement): void;
   call(method: CallMethod, args: unknown[]): Promise<unknown>;
   /** Hands the editor a project and answers only once the editor's own answer and report show it as the open project. Until then
@@ -127,6 +127,9 @@ export function toBytes(x: unknown, depth = 0): Uint8Array | undefined {
   }
   return undefined;
 }
+
+/** The build's own names for its glue module and wasm (`moss-editor.json`); left out, the app's. */
+export interface EditorFiles { glue: string; wasm: string }
 
 /** Loads the editor's glue module by its path inside the download (the layer runtime's `downloads.import`). */
 export type GlueLoader = (glueFile: string) => Promise<{ default(o: { module_or_path: string }): Promise<unknown>; start?: (canvasId: string) => Promise<unknown> | unknown }>;
@@ -314,7 +317,7 @@ export class FilmEditor implements EditorLike {
     return this.#ask((a) => a.execute(command, params), ms, command);
   }
 
-  start(base: string, load?: GlueLoader): Promise<void> {
+  start(base: string, load?: GlueLoader, files?: EditorFiles): Promise<void> {
     if (this.#starting !== undefined) return this.#starting;
     this.#set("loading");
     this.#starting = (async () => {
@@ -322,8 +325,8 @@ export class FilmEditor implements EditorLike {
         const root = new URL(base.endsWith("/") ? base : `${base}/`, location.href);
         if (load === undefined) throw new Error(NO_LOADER);
         installWorkletShim(base);
-        const mod = await load(this.app.glue);
-        await mod.default({ module_or_path: new URL(this.app.wasm, root).href });
+        const mod = await load(files?.glue ?? this.app.glue);
+        await mod.default({ module_or_path: new URL(files?.wasm ?? this.app.wasm, root).href });
         // The glue's `start(canvasId)` runs the app and resolves when it is running: the ready event is what says so.
         if (typeof mod.start !== "function") throw new Error("the editor's glue has no start()");
         void Promise.resolve(mod.start(this.app.canvasId)).catch((e: unknown) => {
