@@ -68,32 +68,43 @@ function State { $s = Get-MpComputerStatus; $p = Get-MpPreference; "real-time sc
 if ($Try) { Steps "a program that waits three seconds" ([Watch]::Run("$env:SystemRoot\System32\cmd.exe", "/c ping -n 4 127.0.0.1", "$env:TEMP\none", "none.exe")) $false; State; exit 0 }
 $dir = "$env:LOCALAPPDATA\Programs\$Folder"; $exe = "MOSS Code.exe"
 "$Setup : $([math]::Round((Get-Item $Setup).Length / 1e6)) MB; processors: $env:NUMBER_OF_PROCESSORS; installs to $dir; $env:TEMP"
-foreach ($scan in "as the runner has it", "on, as on a person's computer") {
-  if ($scan -like "on*") {
-    foreach ($p in @((Get-MpPreference).ExclusionPath)) { if ($p) { Remove-MpPreference -ExclusionPath $p } }
-    Set-MpPreference -DisableRealtimeMonitoring $false
-    for ($i = 0; $i -lt 30 -and -not (Get-MpComputerStatus).RealTimeProtectionEnabled; $i++) { Start-Sleep 2 }
-  }
-  "", "#### the virus scan $scan : $(State)"
-  Steps "a first install" ([Watch]::Run($Setup, "/S", $dir, $exe)) $false
-  $files = Get-ChildItem $dir -Recurse -File; "installed: $($files.Count) files, $([math]::Round(($files | Measure-Object Length -Sum).Sum / 1e6)) MB"
-  Steps "the same version over it, as an update" ([Watch]::Run($Setup, "/S", $dir, $exe)) $true
-  if ($scan -notlike "on*") {
-    "", "#### each step on its own, over the installer's own archive (three times each, seconds)"
-    $w = "$env:TEMP\steps"; New-Item -ItemType Directory $w | Out-Null
-    7z x $Setup "-o$w\setup" -y | Out-Null
-    $arc = Get-ChildItem "$w\setup" -Recurse -Filter "app-64.7z" | Select-Object -First 1
-    7z l -slt $arc.FullName | Select-Object -First 24 | Where-Object { $_ -match "Size|Method|Solid|Blocks" }
-    7z l -slt $arc.FullName | Where-Object { $_ -match "^Method" } | Group-Object | ForEach-Object { "$($_.Count) files: $($_.Name)" }
-    $timed = { param($what, $body) $v = foreach ($n in 1..3) { [math]::Round((Measure-Command { & $body $n }).TotalSeconds, 1) }; "{0,-62} {1}" -f $what, ($v -join "  ") }
-    & $timed "unpack, one processor core" { param($n) 7z x $arc.FullName "-o$w\one$n" -y -mmt=1 | Out-Null }
-    & $timed "unpack, every processor core" { param($n) 7z x $arc.FullName "-o$w\all$n" -y | Out-Null }
-    & $timed "copy the unpacked folder, one file at a time" { param($n) robocopy "$w\one1" "$w\copy$n" /E /NFL /NDL /NJH /NJS /NP | Out-Null }
-    & $timed "move the unpacked folder" { param($n) Move-Item "$w\copy$n" "$w\moved$n" }
-    & $timed "delete the unpacked folder" { param($n) cmd /c rd /s /q "$w\moved$n" }
-    & $timed "write the archive once more" { param($n) Copy-Item $arc.FullName "$w\again$n.7z" }
-    cmd /c rd /s /q $w
-  }
-  $un = Get-ChildItem $dir -Filter "Uninstall*.exe" | Select-Object -First 1
-  Start-Process $un.FullName -ArgumentList "/S", "_?=$dir" -Wait; if (Test-Path $dir) { cmd /c rd /s /q "$dir" }
+$w = "$env:TEMP\steps"; New-Item -ItemType Directory $w | Out-Null
+function Free { "free on the disk: $([math]::Round((Get-PSDrive C).Free / 1e9, 1)) GB" }
+function Timed($what, $body, $after) { $v = foreach ($n in 1..3) { [math]::Round((Measure-Command { & $body }).TotalSeconds, 2); if ($after) { & $after | Out-Null } }; "{0,-62} {1}" -f $what, ($v -join "  ") }
+$wipe = { param($d) cmd /c rd /s /q $d }
+function Parts {
+  "", "#### each step on its own (three times each, seconds) : $(State)"
+  $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+  Timed "check 1: is Get-CimInstance there" { & $ps -NoProfile -NonInteractive -C "if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }" }
+  Timed "check 2: the execution policy" { & $ps -NoProfile -NonInteractive -C "if ((Get-ExecutionPolicy -Scope Process) -eq 'Restricted') { exit 1 } else { exit 0 }" }
+  Timed "check 3: does a program run from the folder" { & $ps -NoProfile -NonInteractive -C "if ((Get-CimInstance -ClassName Win32_Process | ? {`$_.Path -and `$_.Path.StartsWith('$dir', 'CurrentCultureIgnoreCase')}).Count -gt 0) { exit 0 } else { exit 1 }" }
+  Timed "the three in one start" { & $ps -NoProfile -NonInteractive -C "if (-not (Get-Command Get-CimInstance -ErrorAction SilentlyContinue)) { exit 2 }; if ((Get-CimInstance -ClassName Win32_Process | ? {`$_.Path -and `$_.Path.StartsWith('$dir', 'CurrentCultureIgnoreCase')}).Count -gt 0) { exit 0 } else { exit 1 }" }
+  Timed "unpack, one processor core" { 7z x $arc.FullName "-o$w\one" -y -mmt=1 | Out-Null } { & $wipe "$w\one" }
+  7z x $arc.FullName "-o$w\out" -y | Out-Null
+  Timed "copy the unpacked folder to the programs folder" { robocopy "$w\out" "$programs\copied" /E /R:0 /NFL /NDL /NJH /NJS /NP | Out-Null } { & $wipe "$programs\copied" }
+  Timed "move it there and back, both together" { New-Item -ItemType Directory "$programs\moved" | Out-Null; Get-ChildItem "$w\out" | Move-Item -Destination "$programs\moved"; Get-ChildItem "$programs\moved" | Move-Item -Destination "$w\out"; Remove-Item "$programs\moved" }
+  # Whether a moved file has the rights a copied one gets.
+  robocopy "$w\out" "$programs\copied" /E /R:0 /NFL /NDL /NJH /NJS /NP | Out-Null
+  $rel = @("MOSS Code.exe", "resources", "resources\daemon\moss-core.exe")
+  $copied = $rel | ForEach-Object { (Get-Acl "$programs\copied\$_").Sddl }
+  & $wipe "$programs\copied"
+  New-Item -ItemType Directory "$programs\moved" | Out-Null; Get-ChildItem "$w\out" | Move-Item -Destination "$programs\moved"
+  $moved = $rel | ForEach-Object { (Get-Acl "$programs\moved\$_").Sddl }
+  for ($i = 0; $i -lt $rel.Count; $i++) { "rights of $($rel[$i]), copied and moved the same: $($copied[$i] -eq $moved[$i])"; if ($copied[$i] -ne $moved[$i]) { "  copied $($copied[$i])"; "  moved  $($moved[$i])" } }
+  Timed "delete the unpacked folder" { & $wipe "$programs\moved" } { New-Item -ItemType Directory "$programs\moved"; 7z x $arc.FullName "-o$programs\moved" -y }
+  & $wipe "$programs\moved"; Free
 }
+$programs = "$env:LOCALAPPDATA\Programs"; New-Item -ItemType Directory -Force $programs | Out-Null; Free
+7z e $Setup "-o$w\setup" "app-64.7z" -r -y | Out-Null
+$arc = Get-ChildItem "$w\setup" -Recurse -Filter "app-64.7z" | Select-Object -First 1
+Parts
+foreach ($p in @((Get-MpPreference).ExclusionPath)) { if ($p) { Remove-MpPreference -ExclusionPath $p } }
+Set-MpPreference -DisableRealtimeMonitoring $false
+for ($i = 0; $i -lt 30 -and -not (Get-MpComputerStatus).RealTimeProtectionEnabled; $i++) { Start-Sleep 2 }
+"", "#### the virus scan on, as on a person's computer : $(State)"
+Steps "a first install" ([Watch]::Run($Setup, "/S", $dir, $exe)) $false
+Free
+Steps "the same version over it, as an update" ([Watch]::Run($Setup, "/S", $dir, $exe)) $true
+$un = Get-ChildItem $dir -Filter "Uninstall*.exe" | Select-Object -First 1
+Start-Process $un.FullName -ArgumentList "/S", "_?=$dir" -Wait; if (Test-Path $dir) { & $wipe $dir }
+Parts
