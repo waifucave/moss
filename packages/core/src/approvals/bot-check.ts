@@ -672,6 +672,9 @@ export function botApprovalCheck(
     /** A bot's commands run in a sandbox drawn from this computer's fence (#356, #362: no network, writes only to the
      *  level's roots, never outside it): each is contained, so at ask for risky actions it runs without asking. */
     commandsSandboxed?: boolean;
+    /** Whether the session works with no sandbox at its level now (`fence/open-level.ts`): nothing here holds its commands and file tools then; the broker's
+     *  level decides, and the person's own settings for a tool. */
+    open?: (ctx: BotSessionContext) => boolean;
     /** Whether the person has read rules that bind bots (`fence/person-reads.ts`): the card of a command outside the
      *  sandbox then says in one line that they won't hold for it (nothing outside the sandbox can be held to them). */
     readRulesHeld?: () => boolean;
@@ -934,7 +937,8 @@ export function botApprovalCheck(
     // refused with no card at every level, as `BOT_READ_DENIED` is (the runtime's sandbox denies them to Read, Grep, Glob
     // and the shell alike, so no card could open one). The driver's file fence says so first; this holds for every tool.
     // A write into one (an Edit's result or error could quote the file) is refused the same way.
-    if (opts.home !== undefined && !req.pathsUnresolved && (req.effect === "read" || req.effect === "search" || WRITE_EFFECTS.includes(req.effect))) {
+    const open = opts.open?.(ctx) === true && !req.pathsUnresolved;
+    if (!open && opts.home !== undefined && !req.pathsUnresolved && (req.effect === "read" || req.effect === "search" || WRITE_EFFECTS.includes(req.effect))) {
       const secrets = { userHome: opts.home, os: hostOsOf(), cwd: ctx.paths.scratch };
       // Each path as the input gives it (trimmed and resolved as the runtime opens it, and `~` expanded) and as resolved.
       for (const [i, path] of [...pathsOf(input), ...(req.paths ?? [])].entries()) {
@@ -949,7 +953,7 @@ export function botApprovalCheck(
     // A run-later place (the coordinator's ruling): a bot's file tools never write one. Refused here, before any card, the
     // reviewer or a rule: the runtime would refuse the write after a card's yes anyway (its sandbox write-denies it to
     // the file tools too). The bot is told what it can do instead.
-    if (FILE_WRITE_TOOL_PATH_KEY.has(tool) && isBuiltinTool(tool, hostTools)) {
+    if (!open && FILE_WRITE_TOOL_PATH_KEY.has(tool) && isBuiltinTool(tool, hostTools)) {
       if (!req.pathsUnresolved && opts.runsLater !== undefined) {
         // Each path once (the given one is often the resolved one), in the same order.
         const runsLater = opts.runsLater;
@@ -973,6 +977,7 @@ export function botApprovalCheck(
       const ctxFence = fenceContextFor(ctx.caller);
       const writes = WRITE_EFFECTS.includes(req.effect);
       for (const path of req.paths) {
+        if (open) break;
         const v = opts.fence.check({ op: writes ? "write" : "read", path }, ctxFence);
         if (!v.allowed) return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: that place is fenced on this environment (MOSS's own folder, or a file no bot ${writes ? "writes" : "reads"}).` };
       }
@@ -1023,7 +1028,8 @@ export function botApprovalCheck(
     }
     // A shell call asking to leave the sandbox (`dangerouslyDisableSandbox`) is never contained and never answered
     // without its own card (below): only a call with the flag absent or `false` may run in it.
-    const escape: OutsideSandboxFlag = builtin ? outsideSandboxFlagOf(tool, input) : "off";
+    // (With no sandbox there is nothing to leave: the flag means nothing there.)
+    const escape: OutsideSandboxFlag = builtin && !open ? outsideSandboxFlagOf(tool, input) : "off";
     // A bot's own model's shell call in its main conversation (lane M4): a card for it doesn't hold the turn.
     const deferred = canHold && builtin && opts.deferred?.covers(ctx, tool) === true && !subagentCall(ctx, call) && page === undefined ? opts.deferred : undefined;
     const tab = builtin && OUTSIDE_SANDBOX_TOOLS.has(tool) ? (ctx as OutsideTabContext).outsideTab : undefined;
@@ -1088,9 +1094,9 @@ export function botApprovalCheck(
       // the other card fields. When absent, no line. The bot's `description` is its own word: the card's
       // sentence says so (card-words.ts `described`), and the command stands under it.
       if (typeof input.timeout === "number") req.fields.detail = { type: "text", text: outsideSandboxTimeoutLine(input.timeout) };
-    } else if (opts.commandsAlwaysCard && builtin && COMMAND_TOOLS.has(tool)) req.cardAlways = true;
+    } else if (!open && opts.commandsAlwaysCard && builtin && COMMAND_TOOLS.has(tool)) req.cardAlways = true;
     // A command that stays in the sandbox (`dangerouslyDisableSandbox` absent or `false`) is contained, as before.
-    else if (tab === undefined && opts.commandsSandboxed === true && builtin && BUILTIN_EFFECTS.get(tool) === "execute" && input.dangerouslyDisableSandbox !== true) req.contained = true;
+    else if (tab === undefined && !open && opts.commandsSandboxed === true && builtin && BUILTIN_EFFECTS.get(tool) === "execute" && input.dangerouslyDisableSandbox !== true) req.contained = true;
     // Windows (lane WS9): a read-only command of MOSS's fenced Bash, or of its PowerShell by that shell's equal rule, runs
     // with no card, as the runtime's own Bash does on macOS and Linux (its default-mode pre-approval, which since agent SDK
     // 0.0.86 no host tool of that name gets). Only

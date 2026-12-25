@@ -11,6 +11,7 @@
 //   * resolved cards are kept for `card.get` for a day, at most 2,000 of them, then dropped oldest first;
 //   * its levels, its fence, the safety reviewer and the device-answer verifier are the daemon's (injected).
 // It runs B's conformance suite (`test/approvals/broker.test.ts`).
+import { opensAt } from "../fence/open-level";
 import { withWish } from "./wanted-by";
 import { createHash, randomBytes } from "node:crypto";
 
@@ -503,6 +504,8 @@ export class MossApprovalBroker implements ApprovalBroker {
     if (this.#unresolved(req)) return undefined; // paths no one resolved: a card every time, whatever rule or level
     if ((req as MossApprovalRequest).cardAlways === true) return undefined; // a card every time (#353's S3)
     if (level === "read-only" && !bound) return { allowed: true, by: "level", level };
+    // Where the level opens this environment (`fence/open-level.ts`) a bot's or an agent's act is as the person's own: no place is held back from it.
+    if (!bound && (req.kind === "tool" || req.kind === "agent-permission") && opensAt(level) && this.#here(req)) return { allowed: true, by: "level", level };
     if (writesRunLater(req, this.#fence)) return { allowed: false, by: "fence" }; // rule 3: no bot or agent writes there
     // A file change in one of the person's PATH folders or tool homes (what their shells run by name): a card at every
     // level, fully automatic included; refused where nobody can answer (only a turn the user started may ask, as for a
@@ -645,6 +648,9 @@ export class MossApprovalBroker implements ApprovalBroker {
     if (!here || req.paths === undefined || req.paths.length === 0) return undefined;
     return this.#pathClass(req.paths);
   }
+
+  /** Whether the request touches this computer alone. */
+  #here(req: ApprovalRequest): boolean { return this.#localComputer !== undefined && req.computers.length > 0 && req.computers.every((c) => c === this.#localComputer); }
 
   /** The held folder a file change (a write, an edit, a move, a delete: a bot's tool's or an agent's) touches on this
    *  computer, if any (`heldFolder`). */
