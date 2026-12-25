@@ -36,7 +36,7 @@ import { haveEntryRecords, isPlainFolder, recordedNames } from "../mount/entry-r
 import { isAbsolute, join, posix, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { agentConfigEntries, type FencedKind, type RunLaterEntry, type RunLaterExtras } from "../contracts/fence";
-import { linkedRouterSupportsRunHome } from "../runtime-sdk/run-home-support";
+import { linkedRouterSupportsRunHome } from "../runtime-sdk/run-home-linked";
 import { pathKey, pathWithin } from "./fold";
 import { parseGitConfigWatched } from "./git-config";
 import { SECRETS_FILE_NAME, SECRETS_KEY_FILE_NAME, SECRETS_SEALED_KEY_FILE_NAME } from "../secrets/secret-files";
