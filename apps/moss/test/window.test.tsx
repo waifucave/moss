@@ -751,6 +751,22 @@ describe("MOSS's window", () => {
     later.unmount();
   });
 
+  test("a failed turn reads as one line: why it failed, with Try again beside it, also when the two come one after the other", async () => {
+    const why = { id: "e1", from: "note" as const, text: "Anthropic is busy or not working right now. Try again in a moment.", at: Date.now(), why: true as const };
+    const end = { id: "f1", from: "note" as const, text: "The turn ended with an error.", at: Date.now(), failed: true as const };
+    const one = (c: Element) => [...c.querySelectorAll("[data-bubble=note]")].map((n) => n.querySelector("span")?.textContent ?? n.textContent);
+    const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [{ id: "u1", from: "user", text: "hello", at: Date.now() }, why, end] });
+    expect(one(r.container)).toEqual([why.text]);
+    expect(r.container.querySelector("[data-try-again]")).not.toBeNull();
+    r.unmount();
+    messageTo = [];
+    const live = await draw(view(), { bot: "juniper", hasMore: false, messages: [{ id: "u1", from: "user", text: "hello", at: Date.now() }] });
+    for (const m of [why, end]) await act(async () => { for (const f of messageTo) f("juniper", m as never); });
+    expect(one(live.container)).toEqual([why.text]);
+    expect(live.container.querySelector("[data-try-again]")).not.toBeNull();
+    live.unmount();
+  });
+
   test("a failed turn's note takes the thinking bubble's place at once, so its Try again stands where it stays; the next turn has its bubble again", async () => {
     viewTo = []; messageTo = [];
     const at = (mood: "thinking" | "stuck" | "idle") => view({ bots: [{ id: "juniper", name: "Juniper", mood, unread: false }] });

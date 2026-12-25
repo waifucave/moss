@@ -139,7 +139,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     const caption = typeof e.caption === "string" && e.caption.trim() !== "" ? e.caption.trim().slice(0, 500) : undefined;
     return { id, from: "bot", text: "", at, files, ...(caption !== undefined ? { replyCaption: caption } : {}) };
   }
-  if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.slice(0, 500), at };
+  if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.slice(0, 500), at, why: true };
   // No internet: the model MOSS runs itself answered, or the message waits.
   if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.

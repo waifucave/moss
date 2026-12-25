@@ -68,6 +68,14 @@ describe("projecting a session's log", () => {
     expect(WIRE_EVENT_TYPES.has("turn_usage")).toBe(false);
   });
 
+  test("a failure's own words for the person are drawn where there are any: an agent's report, a routine's result", () => {
+    const at = { type: "input" as const, disposition: "note" as const, seq: 0, sessionId: "b_alpha", ts: 1 };
+    const report = { ...at, input: { from: "task-notification", agent: "s_1", backend: "moss-code", stopReason: "error", text: "HTTP 529 — {}", said: "Anthropic is busy.", transcript: "agents/s_1/acp.ndjson" } } as SessionRecord;
+    expect(projectRecord(report, { kind: "bot" })).toMatchObject({ type: "agent_finished", text: "Anthropic is busy." });
+    const result = { ...at, input: { from: "routine", routine: "r_1", name: "Backup", sideThread: "t_1", text: "The run failed (error): HTTP 529 — {}", said: "The run failed. Anthropic is busy.", failed: true } } as SessionRecord;
+    expect(projectRecord(result, { kind: "bot" })).toMatchObject({ type: "routine_result", text: "The run failed. Anthropic is busy." });
+  });
+
   test("a routine's input is the run's instructions in its side thread, and its result in the conversation", () => {
     const record: SessionRecord = { type: "input", disposition: "turn", seq: 0, sessionId: "t_1", ts: 1, input: { from: "routine", routine: "r_1", name: "Nightly backup", sideThread: "t_1", text: "Back up the photos." } };
     expect(projectRecord(record, { kind: "side-thread" })).toEqual({ type: "note", seq: 0, sessionId: "t_1", ts: 1, from: { kind: "core" }, label: "Nightly backup", text: "Back up the photos.", disposition: "turn" });

@@ -52,7 +52,8 @@ export interface ClassifiedError { code: AgentErrorCode; message: string }
 /** What a chat with a model of its own says (`data_retention`). */
 export const DATA_RETENTION_TEXT = "this model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: pick it as the model";
 
-/** One sentence per class, user-facing. Never interpolates foreign text. */
+/** One sentence per class. Never interpolates foreign text. Since 2026-12-25 the person reads `failure-words.ts` instead (`agent_error.message`);
+ *  this one, with its detail, is `agent_error.detail`: what a model, role health and the log read. */
 const CLASS_MESSAGE: Record<AgentErrorCode, string> = {
   auth: "the provider rejected these credentials",
   rate_limit: "the provider is rate limiting this account",
@@ -209,6 +210,13 @@ export function readableFailureText(raw: unknown): unknown {
   const [, type, vendor] = frame;
   if (vendor !== undefined && vendor.trim().length > 0) return vendor;
   return type !== undefined ? `the stream ended with an error frame (${type})` : "the stream ended with an error frame";
+}
+
+/** The vendor's own message in a mid-stream error frame; undefined for a frame without one and for any other text. */
+export function vendorFrameMessage(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const vendor = STREAM_ERROR_FRAME.exec(raw.replace(RUNTIME_FAILURE_PREFIX, ""))?.[2]?.trim();
+  return vendor === undefined || vendor === "" ? undefined : vendor;
 }
 
 /** Anthropic's `billing_error` (HTTP 402 when it is refused up front, which `codeForHttpStatus` already

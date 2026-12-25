@@ -16,10 +16,10 @@ function endTurnWith(frame: Record<string, unknown>): SessionEvent[] {
   return accept(projector, result(frame)) as SessionEvent[];
 }
 
-const agentErrorOf = (events: SessionEvent[]): { message: string; code?: string } => {
+const agentErrorOf = (events: SessionEvent[]): { message: string; detail?: string; code?: string } => {
   const e = events.find((x) => x.type === "agent_error");
   if (e === undefined) throw new Error(`no agent_error in ${events.map((x) => x.type).join(",")}`);
-  return e as unknown as { message: string; code?: string };
+  return e as unknown as { message: string; detail?: string; code?: string };
 };
 
 const stopReasonOf = (events: SessionEvent[]): string | undefined =>
@@ -31,7 +31,7 @@ describe("projector: the runtime's own terminal reasons are visible (WS-23)", ()
     expect(events.map((e) => e.type)).toEqual(["agent_error", "turn_completed"]);
     const err = agentErrorOf(events);
     expect(err.code).toBe("refusal");
-    expect(err.message).toBe(`${CLASS_MESSAGE.refusal}: I can't help with that request.`);
+    expect(err.detail).toBe(`${CLASS_MESSAGE.refusal}: I can't help with that request.`);
     expect(stopReasonOf(events)).toBe("error");
   });
 
@@ -44,8 +44,14 @@ describe("projector: the runtime's own terminal reasons are visible (WS-23)", ()
     });
     const err = agentErrorOf(events);
     expect(err.code).toBe("context_overflow");
-    expect(err.message.startsWith(`${CLASS_MESSAGE.context_overflow}: The conversation no longer fits`)).toBe(true);
+    expect(err.detail?.startsWith(`${CLASS_MESSAGE.context_overflow}: The conversation no longer fits`)).toBe(true);
     expect(stopReasonOf(events)).toBe("error");
+  });
+
+  test("the person's own sentence stands in `message`, with nothing of the class text or the runtime's", () => {
+    const err = agentErrorOf(endTurnWith({ is_error: true, result: 'provider request failed (server): HTTP 529 — {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', terminal_reason: "api_error", api_error_status: 529 }));
+    expect(err).toMatchObject({ code: "server", message: "The provider is busy or not working right now. Try again in a moment." });
+    expect(err.detail).toContain("HTTP 529");
   });
 
   test("prompt_too_long with a null status (no HTTP exchange named) is the same class", () => {
@@ -57,7 +63,7 @@ describe("projector: the runtime's own terminal reasons are visible (WS-23)", ()
     const events = endTurnWith({ is_error: true, result: "Still searching the archive", terminal_reason: "pause_turn_limit" });
     const err = agentErrorOf(events);
     expect(err.code).toBe("pause_turn_limit");
-    expect(err.message).toBe(`${CLASS_MESSAGE.pause_turn_limit}: Still searching the archive`);
+    expect(err.detail).toBe(`${CLASS_MESSAGE.pause_turn_limit}: Still searching the archive`);
     expect(stopReasonOf(events)).toBe("error");
   });
 
@@ -70,7 +76,7 @@ describe("projector: the runtime's own terminal reasons are visible (WS-23)", ()
 
   test("the refusal text reaches the message through the one bounded door (AGENT_ERROR_DETAIL_MAX chars + an ellipsis)", () => {
     const err = agentErrorOf(endTurnWith({ is_error: true, result: "R".repeat(5000), terminal_reason: "refusal" }));
-    expect(err.message).toBe(`${CLASS_MESSAGE.refusal}: ${"R".repeat(AGENT_ERROR_DETAIL_MAX)}…`);
+    expect(err.detail).toBe(`${CLASS_MESSAGE.refusal}: ${"R".repeat(AGENT_ERROR_DETAIL_MAX)}…`);
   });
 
   test("an empty refusal still says what happened, with no dangling separator", () => {

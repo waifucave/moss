@@ -937,7 +937,7 @@ async function runTurnSession(opts: { promptOverride?: string; forceAuto?: boole
       // WS-23 review r1 I-3: one dim line -- what a model switch lost, or a summary before one.
       emit(`${DIM}note: ${String(e.text).split("\n").filter((l: string) => l.length > 0).join(" — ")}${RESET}\n`);
     } else if (e.type === "agent_error") {
-      console.error(`agent error: ${e.message}`);
+      console.error(String(e.message));
     } else if (e.type === "turn_completed" && e.threadId === "main") {
       // Task-4 review fix (MAIN-thread only — see turn_started above). This ALSO fixes a
       // pre-existing latent bug the review surfaced: a subagent CHILD's turn_completed always
