@@ -68,6 +68,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 interface SetupState { ready: boolean; missing: string[]; providers: string[]; default?: { model: string; source: string; effort?: string }; recommended?: Record<string, { model: string; effort?: string }>; dismissed: boolean }
 
 const PAGE_SIZE = "[innerWidth, innerHeight, devicePixelRatio].join('x')";
+/** The page has drawn what it is now, or a second is over: a window that is never shown may draw nothing. */
+const DRAWN = "new Promise((r) => { setTimeout(() => r(true), 1000); requestAnimationFrame(() => requestAnimationFrame(() => r(true))); })";
 /** The page keeps the last click it heard, for `SHOWN`. */
 const HEAR_PRESSES = `(() => { if (window.__pressed !== undefined) return; window.__pressed = 'none'; addEventListener('click', (e) => { const b = e.target.closest?.('button, [data-setup], [data-moss-welcome]') ?? e.target; window.__pressed = '"' + (b.innerText || b.getAttribute?.('aria-label') || b.tagName || '').trim().slice(0, 40) + '" at ' + Math.round(e.clientX) + ',' + Math.round(e.clientY); }, true); })()`;
 /** The guide's step and words as the page shows them, and that click. */
@@ -124,27 +126,26 @@ export class Doc {
     await sleep(150);
   }
 
-  /** Waits until the page has the size it had before the pictures. A window that is never shown (Windows' runs, `Cdp.nudgeCaptures`) takes a new
-   *  size only with its next frame, and draws one only when a picture is asked for: it is asked for one there. A shown window draws by itself. */
+  /** The pictures' size taken away again, and the page at the size it had before them. First it is set to the page's own: a window that is never shown
+   *  on Windows keeps the last one set, in full pixels, when it is taken away (1024x720 at 1, pictures at 1180x760 at 2: left at 2360x1520 at 1, run
+   *  51845387858). Only DevTools sets such a size: no person's window has one. */
   private async ownSizeAgain(s: string, own: string): Promise<void> {
-    const from = Date.now(), seen: string[] = [];
-    let last = "", asked = from;
-    const note = (what: string) => { seen.push(`${what} after ${Date.now() - from} ms`); };
-    await this.x.until(`${this.name}'s window at its own size after the pictures`, 10_000, async () => {
+    const [width, height, deviceScaleFactor] = own.split("x").map(Number) as [number, number, number];
+    const seen: string[] = [];
+    const itsOwn = (when: string) => this.x.until(`${this.name}'s window at its own size ${when}`, 10_000, async () => {
       const now = await this.eval<string>(PAGE_SIZE).catch(() => "no answer");
-      if (now !== last) note(last = now);
-      if (now === own) return true;
-      if (this.cdp.nudgeCaptures && Date.now() - asked >= this.cdp.nudgeEveryMs) {
-        asked = Date.now();
-        note("a frame asked for");
-        void this.cdp.send("Page.captureScreenshot", { format: "png" }, s).catch(() => undefined);
-      }
-      return undefined;
+      if (now !== seen.at(-1)) seen.push(now);
+      return now === own ? true : undefined;
     }, 100).catch((err: unknown) => {
-      if (err instanceof Error) err.message += ` (${own} before them; then ${seen.join(", ")})`;
+      if (err instanceof Error) err.message += ` (${own} before them, then ${seen.join(", ")})`;
       throw err;
     });
-    if (this.cdp.nudgeCaptures) console.error(`acceptance: setup pictures: ${this.name}'s window was ${own} before them; then ${seen.join(", ")}`);
+    await this.cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor, mobile: false }, s).catch(() => undefined);
+    await itsOwn("set after the pictures");
+    await this.cdp.send("Emulation.clearDeviceMetricsOverride", {}, s).catch(() => undefined);
+    // (Drawn first: a look right at that moment could still find the size from before a jump.)
+    await this.eval(DRAWN).catch(() => undefined);
+    await itsOwn("after the pictures");
   }
 
   /** A picture of the window, for the owner (a render, never a check): one per scheme asked. */
@@ -180,10 +181,9 @@ export class Doc {
       out.push(file);
     }
     for (const d of await this.cdp.documents()) await this.cdp.send("Emulation.setEmulatedMedia", { features: [] }, d.session).catch(() => undefined);
-    await this.cdp.send("Emulation.clearDeviceMetricsOverride", {}, s).catch(() => undefined);
     // The page has its own size again, and has drawn it, before anything is pressed: a press aimed in between met nothing (run 51797299346).
     await this.ownSizeAgain(s, own);
-    await this.eval("new Promise((r) => { setTimeout(() => r(true), 1000); requestAnimationFrame(() => requestAnimationFrame(() => r(true))); })").catch(() => undefined);
+    await this.eval(DRAWN).catch(() => undefined);
     // Two schemes that came out byte for byte the same are one scheme drawn twice: said, so the pictures aren't trusted.
     if (out.length === 2 && readFileSync(out[0]!).equals(readFileSync(out[1]!))) console.error(`acceptance: setup pictures: ${name}'s light and dark pictures are the same bytes`);
     return out;
