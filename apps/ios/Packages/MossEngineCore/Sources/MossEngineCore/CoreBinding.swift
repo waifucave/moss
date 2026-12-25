@@ -558,6 +558,9 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func secretSave(name: String, purpose: String, value: String) async throws {
         do { try await c.secretSave(name: name, purpose: purpose, value: value) } catch { throw NotSaved() }
     }
+    func settingsSecret(computer: String, id: String, value: String?) async throws -> MossPhoneKit.SettingsEntry {
+        do { return Records.settingsEntry(try await c.settingsSecret(computer: computer, id: id, value: value)) } catch { throw NotSaved() }
+    }
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool {
         do { return try await c.providerKey(plugin: plugin, index: UInt32(index), key: key) } catch { throw NotSaved() }
     }

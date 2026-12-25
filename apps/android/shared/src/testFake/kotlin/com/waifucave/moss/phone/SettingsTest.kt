@@ -19,6 +19,7 @@ import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.SettingsScreen
 import com.waifucave.moss.phone.vm.SettingsModel
 import androidx.compose.runtime.CompositionLocalProvider
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Rule
@@ -145,18 +146,50 @@ class SettingsTest {
         assertEquals(false, keyEntry.set)
 
         val secret = "sk-test-never-store-on-phone-12345"
-        m.setSecret(keyEntry, secret)
+        assertTrue(m.setSecret(keyEntry, secret))
 
         val updated = m.entry("keys.openai")!!
         assertEquals(true, updated.set)
         assertNull("secret value must never be stored on entry", updated.value)
         assertFalse("secret must never be kept in drafts", m.drafts.values.any { secret in it })
-        assertEquals(FakeEngineClient.SettingsSetCall("Studio", "keys.openai", SettingValue.Text(secret), false), c.settingsSetCalls.last())
+        assertEquals(1, c.typedValuesTaken)
 
-        // Removing the key sends Null and flips set to false
-        m.setSecret(updated, null)
+        assertTrue(m.setSecret(updated, null))
         assertEquals(false, m.entry("keys.openai")?.set)
-        assertEquals(SettingValue.Null, c.settingsSetCalls.last().value)
+        assertTrue("a key goes its own way, never by the plain call", c.settingsSetCalls.isEmpty())
+    }
+
+    @Test fun anOlderMossTakesNoKeyFromThePhoneAndTheRowSaysToUpdateIt() = runTest {
+        val c = FakeEngineClient()
+        val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
+        m.load()
+        c.takesKeys = false
+        val entry = m.entry("keys.openai")!!
+        assertFalse(m.setSecret(entry, "made-up-key"))
+        assertEquals("Update MOSS on Studio first: it is too old to take a key from this phone.", m.error(entry))
+        assertEquals(0, c.typedValuesTaken)
+        assertTrue(c.settingsSetCalls.isEmpty())
+    }
+
+    @Test fun beforeTheEnvironmentAnswersSettingsSaysThatTheRestIsLoadingOrThatItIsOff() = runTest {
+        val waiting = SettingsModel(FakeEngineClient(FakeEngineClient.Scenario.loading), "1.0 (1)", PhoneApp.moss)
+        assertEquals("Loading your environment's settings", waiting.waitingText)
+        val load = launch { waiting.load() }
+        testScheduler.runCurrent()
+        assertEquals("Loading Studio's settings", waiting.waitingText)
+        load.cancel()
+
+        val off = SettingsModel(FakeEngineClient(FakeEngineClient.Scenario.unreachable), "1.0 (1)", PhoneApp.moss)
+        off.load()
+        assertEquals("Studio is off or can't be reached. Its settings show here once it's back.", off.waitingText)
+
+        val c = FakeEngineClient()
+        val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
+        c.failNext = FakeEngineClient.Failure("no answer")
+        m.load()
+        assertEquals("Studio's settings didn't load.", m.waitingText)
+        m.reloadSettings(); m.host.refresh()
+        assertNull(m.waitingText)
     }
 
     @Test fun engineRefusalIsShownVerbatimUnderTheRow() = runTest {

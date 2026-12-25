@@ -157,6 +157,10 @@ holds each change to the entry's own rule (`packages/core/src/settings-list/who.
 environment (the macOS grants of MOSS Screen, the Windows sandbox) is refused from the phone with "Do this on <Name>"; raising an
 environment's level to Fully automatic needs `confirmed: true`, which the phone's Settings sends after its own confirmation; lowering it
 needs nothing. A change for another environment goes to that environment over the link, live, and is refused at once when it is offline.
+An entry that is a key (a provider's, or a field a plugin's own settings declare as one) goes with `secretOnly: true`: the engine puts the value into that
+field's place in its key store or refuses, and never gives it back. An engine that knows this names `settings.secret` in its hello; to one that doesn't,
+the phone sends no key and says that MOSS has to be updated there. The fields of the connectors a person sets up by hand (`SET_UP` in
+`registry/connector-list.ts`) are listed while they are off too, since they can't be switched on before; any other plugin's only while it is on.
 The phone reaches nothing else of Settings through these three; what Settings does beside the list is the next section.
 A fourth call only shows: `settings.icon` gives the own icon (a PNG of at most 48 KB) of an app that stands in the list under OpenSky, or whose
 card is open. It takes that entry's id and nothing else, so a phone learns of no other app.
@@ -166,7 +170,7 @@ card is open. It takes that entry's id and nothing else, so a phone learns of no
 Every setting is reachable from the phone. What the desktop's Settings does beside the list, a paired phone
 does too, always on the environment it is linked to (none of these names another one):
 
-- Plugins: `plugin.list`; `plugin.setEnabled` with the id and on or off only; `plugin.settings.set` for a plain field that asks on a card
+- Plugins: `plugin.list` (with the steps of a connector set up by hand); `plugin.setEnabled` with the id and on or off only; `plugin.settings.set` for a plain field that asks on a card
   (never a key: a key goes through the list's own entry); `plugin.remove`, which from a phone always carries `card: true` and so always asks
   on the engine's card; `notify.mutes` and `notify.setMuted`.
 - What a connector's or a plugin's tools may do: `tool.permissions`, `tool.setPermission` (one tool, several at once, or all),

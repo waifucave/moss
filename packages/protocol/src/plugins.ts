@@ -145,6 +145,14 @@ export const PluginSummary = z.object({
   /** The small labels for what it brings (Bot, Tools, Island tab…), from its contributions; a top-level plugin's include its
    *  children's, a child's are its own. The one derivation is the plugin SDK's `contributionLabels`. */
   labels: z.array(utf16(40)).max(40).optional(),
+  /** What the person does once, by hand, before it works, for a client that can't read its manifest (a phone's Settings): its steps, the id its
+   *  connector has on a card (`access.row`, after `connector:`), and `signIn` where a sign-in follows. That one ends on this environment. */
+  setUp: z.object({
+    steps: z.array(z.object({ text: Text, url: z.string().url().max(4096).optional() })).min(1).max(16),
+    connector: utf16(64, 1), signIn: z.literal(true).optional(),
+  }).optional(),
+  /** One of the person's own apps on this Mac: macOS asks here, on this environment, before it works. */
+  macAsks: z.literal(true).optional(),
   /** A development folder (§5.6), on this computer only. */
   dev: z.boolean(),
   /** Its removal stopped part-way (the "removing" mark is kept for this install): it is switched off, and removing it again finishes the job. */

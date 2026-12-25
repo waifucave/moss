@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -21,6 +22,7 @@ import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.HostSettingsModel
 import com.waifucave.moss.phone.vm.NewBotModel
 import com.waifucave.moss.phone.vm.SettingsModel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Rule
@@ -284,8 +286,8 @@ class HostSettingsTest {
 
     // The screens, pressed as a person does.
 
-    private fun show(app: PhoneApp = PhoneApp.moss, fontScale: Float = 1f): FakeEngineClient {
-        val client = FakeEngineClient(Scenario.quiet)
+    private fun show(app: PhoneApp = PhoneApp.moss, fontScale: Float = 1f, scenario: Scenario = Scenario.quiet): FakeEngineClient {
+        val client = FakeEngineClient(scenario)
         val model = SettingsModel(client, "1.0 (1)", app)
         val cards = CardsModel(client, app)
         compose.setContent {
@@ -371,14 +373,122 @@ class HostSettingsTest {
         val client = show()
         val value = UUID.randomUUID().toString()
         press("settings-tab-keys", "settings-add-provider", "settings-provider-moss/model-mistral#0")
-        compose.onNodeWithTag("settings-key-field").performTextInput(value)
-        compose.waitForIdle()
-        val drawn = compose.onNodeWithTag("settings-key-field").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
-        assertEquals("what is typed is drawn as dots", value.length, drawn.length)
-        assertFalse(drawn.any { it in value })
+        type("Paste a key", value)
         press("settings-key-save")
         assertEquals(1, client.typedValuesTaken)
         compose.onNodeWithTag("settings-add-provider").performScrollTo().assertIsDisplayed()
+    }
+
+    /** Types into the entry card's field that has this hint, which draws what is typed as dots. */
+    private fun type(hint: String, value: String) {
+        fun find(view: android.view.View): android.widget.EditText? = when (view) {
+            is android.widget.EditText -> view.takeIf { it.hint?.toString() == hint }
+            is android.view.ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { find(view.getChildAt(it)) }
+            else -> null
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val window = compose.activity.window
+            val field = requireNotNull(find(window.decorView)) { "no field says $hint" }
+            assertTrue("no picture of it", window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
+            field.setText(value)
+            assertTrue("dots", field.transformationMethod is android.text.method.PasswordTransformationMethod)
+        }
+    }
+
+    @Test fun aConnectorSetUpByHandIsFilledInAndSwitchedOnFromThePhone() = runTest {
+        val client = FakeEngineClient(Scenario.connectToken)
+        val model = SettingsModel(client, "1.0 (1)", PhoneApp.moss)
+        val host = model.host
+        model.load(); host.refresh()
+        fun github() = host.plugins.first { it.id == "moss/github" }
+        val up = github().setUp!!
+        assertEquals(listOf(4, 1), listOf(up.steps.size, up.steps.count { it.page != null }))
+        assertEquals("github" to false, up.connector to up.signIn)
+        host.setPlugin(github(), true)
+        assertEquals("Fill in Token first: the steps on GitHub's page say where it comes from.", host.notes["plugin:moss/github"])
+        val value = UUID.randomUUID().toString()
+        assertTrue(model.setSecret(model.fieldsOf("moss/github").single(), value))
+        assertEquals(true to null, model.fieldsOf("moss/github").single().let { it.set to it.value })
+        host.setPlugin(github(), true)
+        assertTrue(github().enabled)
+        assertFalse(client.hostCalls.any { value in it.second })
+        assertTrue(client.settingsSetCalls.isEmpty())
+        host.loadSignIns("moss/slack")
+        assertEquals(listOf(ServiceSignIn(0, "Slack", false, "Signed out")), host.signIns["moss/slack"])
+        assertTrue(host.plugins.first { it.id == "moss/mac-calendar" }.macAsks)
+    }
+
+    @Test fun aStepsPageIsAWebAddressOrNothing() {
+        val rows = HostCalls.plugins.answer("""{"plugins":[{"id":"a","name":"A","state":"off","enabled":false,"source":"index","setUp":{"connector":"a",
+            "steps":[{"text":"One","url":"file:///tmp/x"},{"text":"Two","url":"https://example.com/new"},{"text":3}]}}]}""") { it }
+        assertEquals(listOf(PluginSetUp.Step("One"), PluginSetUp.Step("Two", "https://example.com/new")), rows.single().setUp?.steps)
+    }
+
+    /** The card leaves the screen as it is answered, and what it had begun ends with it: the connector's page is still found, once. A no opens none. */
+    @Test fun aYesToSetUpFindsItsPageThoughTheCardWentAway() = runTest {
+        for (yes in listOf(true, false)) {
+            val c = FakeEngineClient(FakeEngineClient.Scenario.connectToken)
+            val m = CardsModel(c, PhoneApp.moss, { SampleData.now }, steppingClock())
+            m.load()
+            val card = m.cards.single()
+            val screen = kotlinx.coroutines.Job()
+            c.beforeAnswer = { m.apply(EngineEvent.CardResolved(card.id)); screen.cancel(); kotlinx.coroutines.yield() }
+            kotlinx.coroutines.CoroutineScope(coroutineContext + screen).launch { m.answerShown(card, card.options.first { (it.kind == CardOption.Kind.deny) != yes }) }.join()
+            assertEquals(if (yes) "moss/github" else null, m.setUpPage())
+            assertNull("only once", m.setUpPage())
+        }
+    }
+
+    /** "Set up GitHub?": the yes opens its page, the token is entered there once and never shown again, and the switch goes on. */
+    @Test fun aYesToSetUpOpensThePageWhereTheTokenIsEnteredOnce() {
+        val client = FakeEngineClient(Scenario.connectToken)
+        val l = com.waifucave.moss.phone.client.FakeLaunch.of(com.waifucave.moss.phone.ui.AppLaunch.Screen.conversation, scenario = Scenario.connectToken, openID = "alpha").still()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { com.waifucave.moss.phone.ui.MossApp(client, l.launch, false) }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Set up").fetchSemanticsNodes().isNotEmpty() }
+        // A card takes no press in its first moment: the animation's clock and the model's own both have to pass it, and the second stands still in a sleep.
+        val shown = System.nanoTime()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitUntil(10_000) { (System.nanoTime() - shown) / 1_000_000 >= 2 * com.waifucave.moss.phone.vm.ARM_MS }
+        compose.onNodeWithText("Set up").assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("settings-set-up-page").assertExists()
+        compose.onNodeWithTag("settings-key-plugin:moss/github.token").performScrollTo()
+        val value = "made-up-" + UUID.randomUUID()
+        type("Paste it here", value)
+        compose.onNodeWithContentDescription("Save Token").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Saved").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Replace Token").assertExists()
+        compose.onNodeWithContentDescription("Remove Token").assertExists()
+        assertEquals(1, client.typedValuesTaken)
+        compose.onAllNodesWithText(value, substring = true).assertCountEquals(0)
+        compose.runOnIdle { assertEquals("nothing left to hide", 0, compose.activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+        compose.onNodeWithTag("settings-plugin-switch").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("settings-plugin-switch").assertIsOn()
+    }
+
+    /** Meta's one field is a plain one: it takes what is typed while the connector is off, and shows it. */
+    @Test fun aPlainFieldIsTypedAndStaysReadable() {
+        show(scenario = Scenario.connectToken)
+        press("settings-tab-plugins", "settings-plugin-moss/meta")
+        compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("made-up-id")
+        compose.waitForIdle()
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Save").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("made-up-id").assertIsDisplayed()
+    }
+
+    @Test fun whatIsLeftForTheEnvironmentIsSaidWithItsName() {
+        show(scenario = Scenario.connectToken)
+        press("settings-tab-plugins", "settings-plugin-moss/slack")
+        compose.onNodeWithText("Finish the sign-in on Studio: MOSS, Settings, Plugins, Slack.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        press("settings-plugin-moss/mac-calendar")
+        compose.onNodeWithText("macOS asks on Studio. Connect it there: MOSS, Settings, Plugins.").assertIsDisplayed()
     }
 
     @Test fun aSearchOpensThePluginAndTheAddProviderPage() {
