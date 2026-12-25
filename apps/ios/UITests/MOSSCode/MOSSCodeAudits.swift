@@ -22,15 +22,16 @@ final class MOSSCodeAudits: XCTestCase {
         let args = try XCTUnwrap(AuditRunner.screensByApp[bundle]?.first { $0.0 == screen }?.1)
         var all = Set<String>(), clear = Set<String>(), tops = Set<String>(), ends = Set<String>(), places = 0
         var here: Sight?
-        try AuditRunner.run(bundleID: bundle, scene: (screen, args), size: size, in: self) { app, pale in
+        try AuditRunner.run(bundleID: bundle, scene: (screen, args), size: size, in: self) { app, found in
             // Where the texts stand is read before the audit, which may move the list.
-            guard let pale, let was = here else { here = try self.inSight(app); return true }
+            guard let found, let was = here else { here = try self.inSight(app); return true }
             places += 1
-            @MainActor func fine(_ texts: Set<String>) -> Set<String> { texts.filter { !pale.contains(AuditRunner.firstLine($0)) } }
+            @MainActor func fine(_ texts: Set<String>) -> Set<String> { texts.filter { !found.underBars.contains(AuditRunner.firstLine($0)) } }
             tops.formUnion(fine(was.tops))
             ends.formUnion(fine(was.ends))
             // A text taller than half the space has been read when its start and its end were in it.
-            let new = fine(was.clear).union(tops.intersection(ends)).subtracting(clear)
+            // One that the audit scrolled into view and found readable there has been seen too.
+            let new = fine(was.clear).union(tops.intersection(ends)).union(was.all.filter { found.readable.contains(AuditRunner.firstLine($0)) }).subtracting(clear)
             all.formUnion(was.all)
             clear.formUnion(new)
             print("IW LIST \(screen) \(size ?? "default") place \(places): \(new.count) more in plain sight: \(new.sorted().joined(separator: " | "))")
