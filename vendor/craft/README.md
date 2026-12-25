@@ -127,6 +127,9 @@ person's computer's own (in a browser the build can't know it).
 picture keeps a margin and is fitted again when the panel's size changes, until the person zooms or moves it;
 buttons without an outline; quick actions named for what they do; and no question for a list of fonts, which MOSS doesn't serve beside Photo.
 
+`photocraft/patches/0010-built-for-speed.patch`: the page is built for speed where it reads, puts together and packs a picture. The
+makers build it as small as they can, for a web host's limit on one file; MOSS has the page on the disk.
+
 ### FigCraft
 
 `figcraft/patches/0001-page-palette.patch` adds `crates/ui-egui/src/moss.rs`. It keeps the host's modifier,
