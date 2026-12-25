@@ -34,3 +34,13 @@ test("a GitHub commit goes by its repository and its first seven letters", () =>
   const sha = "0123456789abcdef0123456789abcdef01234567";
   expect([`${LINK}/commit/${sha}`, `${LINK}/pull/7/commits/${sha}`, `${LINK}/pull/7`, `${LINK}/commit/main`].map((a) => knownSite(a)?.name)).toEqual(["coast-walks\u00A00123456", "coast-walks\u00A00123456", "coast-walks\u00A0#7", "coast-walks"]);
 });
+
+test("while a message is held, Edited under it is gone too, as the menu stands there", () => {
+  const row = document.createElement("div"), piece = document.createElement("div"), edited = document.createElement("small");
+  row.dataset.message = "m1"; piece.className = "bubble"; piece.textContent = "Both are now"; edited.className = "bubble-edited"; row.append(piece, edited); document.body.append(row);
+  (window as unknown as { moss: unknown }).moss = {};
+  const r = render(h(MessageMenu, { held: { message: "m1", key: "m1/0", words: "Both are now", mine: false, piece }, bot: "luna", onReact: () => {}, onReply: () => {}, onClose: () => {} } as never));
+  expect([piece, edited].map((e) => e.style.visibility)).toEqual(["hidden", "hidden"]);
+  r.unmount();
+  expect([piece, edited].map((e) => e.style.visibility)).toEqual(["", ""]);
+});

@@ -47,12 +47,14 @@ export function MessageMenu({ held, bot, kept, chosen, onReact, onReply, onClose
     const copy = held.piece.cloneNode(true) as HTMLElement;
     copy.inert = true; copy.style.margin = "0"; copy.style.width = `${Math.ceil(from.width) + 1}px`; copy.style.maxWidth = "none"; copy.style.boxSizing = "border-box";
     slot.current?.replaceChildren(copy);
-    held.piece.style.visibility = "hidden";
+    // "Edited" under it goes with it: the menu stands there.
+    const away = [held.piece, held.piece.closest("[data-message]")?.querySelector<HTMLElement>(".bubble-edited")].filter((e) => e != null);
+    for (const e of away) e.style.visibility = "hidden";
     const under = (menu.current?.offsetHeight ?? 80) + markOf(held.piece), room = innerHeight - 2 * SIDE - BAR - under - 2 * GAP;
     const scale = Math.min(1, Math.max(0.2, room / from.height));
     setAt({ scale, y: Math.min(Math.max(from.top, SIDE + BAR + GAP), innerHeight - SIDE - under - GAP - from.height * scale) });
     menu.current?.querySelector("button")?.focus({ preventScroll: true });
-    return () => { held.piece.style.visibility = ""; };
+    return () => { for (const e of away) e.style.visibility = ""; };
   }, [held, from]);
   useEffect(() => {
     const key = (e: KeyboardEvent): void => {
