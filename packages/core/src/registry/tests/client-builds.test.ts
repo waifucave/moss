@@ -176,6 +176,31 @@ describe("the child that runs it (childRunner)", () => {
   }, 60_000);
 });
 
+// (On Windows any program another thread starts in the same moment inherits the child's output and holds it; here the child leaves such a one.)
+describe.skipIf(process.platform === "win32")("a build that has ended while something else holds its output", () => {
+  const holding = (then: string): string => {
+    const f = join(temp("moss-cb-held-"), "bun");
+    writeFileSync(f, `#!/bin/sh\nsleep 25 &\n${then}\n`, { mode: 0o755 });
+    return f;
+  };
+  const quickly = async (bun: string) => {
+    const root = temp("moss-cb-");
+    write(root, { "client/index.tsx": TSX });
+    const at = Date.now(), j = job(root), r = await childRunner({ mossHome: temp("moss-cb-home-"), bun, fence: false, timeoutMs: 20_000 })(j, new AbortController().signal);
+    expect(Date.now() - at).toBeLessThan(15_000);
+    return { r, files: readdirSync(j.outDir) };
+  };
+
+  test("its module is taken all the same", async () => {
+    const { r, files } = await quickly(holding(`exec "${process.execPath}" "$@"`));
+    expect([r.ok, files]).toEqual([true, ["index.js"]]);
+  }, 30_000);
+
+  test("one that ended without an answer has failed, and says how", async () => {
+    expect((await quickly(holding("exit 3"))).r).toEqual({ ok: false, message: "the build stopped (exit 3)" });
+  }, 30_000);
+});
+
 describe("when the registry builds (ClientBuilds over a real registry)", () => {
   const open = async () => {
     const home = temp("moss-cb-reg-");
