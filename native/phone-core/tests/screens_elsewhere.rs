@@ -38,3 +38,12 @@ async fn displays_are_shown_only_as_those_of_the_environment_asked_for() {
         assert!(engine::watchable(&c, Some("Studio")).await.is_err());
     }
 }
+
+#[tokio::test]
+async fn what_cant_be_done_while_no_one_is_there_comes_in_the_environments_own_sentences() {
+    let lines = ["After a restart someone has to sign in there first.", " ", "It sleeps when its lid is closed, and can't be reached then."];
+    let away = |v: Value| Answers(json!({ "displays": [], "away": v }), Mutex::default());
+    assert_eq!(engine::screen_displays(&away(json!(lines)), None).await.unwrap().away, [lines[0], lines[2]]);
+    assert!(engine::screen_displays(&away(json!("no list")), None).await.unwrap().away.is_empty());
+    assert_eq!(engine::screen_displays(&away(json!(vec!["x"; 20])), None).await.unwrap().away.len(), 8);
+}
