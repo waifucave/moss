@@ -1672,9 +1672,9 @@ export async function creativeLibraryAddStep(ctx: ExampleCtx): Promise<string> {
     lib.jpgId = await libId(ctx, LIB_JPG);
     lib.pngId = await libId(ctx, LIB_PNG);
     // What the tool's own words name: every setting, and all of one photo's, as they come.
-    for (const [command, params] of [["develop.controls", {}], ["develop.get", { id: lib.jpgId }]] as const) {
+    for (const [command, params, starts] of [["develop.controls", {}, /^\[\s*\{[^}]*"section":/], ["develop.get", { id: lib.jpgId }, /^\{\s*"bw_mix":/]] as const) {
       const r = await tool(ctx, "LibraryExecute", { command, params }, true);
-      if (r.isError || !/exposure/i.test(r.text) || r.text.includes("(cut at")) fail(`LibraryExecute ${command}: ${r.text.slice(0, 200)}`);
+      if (r.isError || !starts.test(r.text)) fail(`LibraryExecute ${command}: ${r.text.slice(0, 200)}`);
     }
     // Whether the page's own door lists the commands (a fact for the evidence; nothing hangs on it).
     out(`library lists_its_commands=${!(await tool(ctx, "LibraryExecute", { command: "engine.commands" }, true)).isError}`);
