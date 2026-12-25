@@ -756,6 +756,8 @@ export const SCENES: readonly Scene[] = [
   { name: "approval-wanted", cards: "wanted", go: { bot: "juniper", panel: false, strip: false } },
   // Another bot's instructions and look changed in one call: all of it on the one card.
   { name: "approval-edit-bot", cards: "edit-bot", go: { bot: "juniper", panel: false, strip: false } },
+  // A command of a coding agent Juniper started: who asks, for whom, and the line that opens the agent's session.
+  { name: "approval-agent", cards: "agent", go: { bot: "juniper", panel: false, strip: false } },
   { name: "approval-wanted-plugin", cards: "wanted-plugin", go: { bot: "juniper", panel: false } },
   { name: "strip", go: { bot: "kite", panel: false }, run: WAITING(STRIP_CHECK) },
   // Two cards in the strip at once (a bot with none of its own: Maple), the strip at its fullest.

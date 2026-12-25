@@ -644,7 +644,7 @@ public enum SampleData {
                 CardOption(id: "allow_always", kind: .approve, label: "Always allow", rememberAlways: true),
                 CardOption(id: "deny", kind: .deny, label: "Deny"),
              ]),
-        Card(id: "card_9f8e7d6c", kind: "tool", computer: computerName, session: "c2", origin: "agent",
+        Card(id: "card_9f8e7d6c", kind: "agent-permission", computer: computerName, session: "c2", origin: "agent",
              issuedAt: ago(600), expiresAt: now + 900_000, hash: String(repeating: "b", count: 64),
              fields: [
                 "title": .text("Delete a folder?"),

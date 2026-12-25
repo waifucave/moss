@@ -642,7 +642,7 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
                 CardOption("allow_always", CardOption.Kind.approve, "Always allow", rememberAlways = true),
                 CardOption("deny", CardOption.Kind.deny, "Deny"),
             )),
-        Card("card_9f8e7d6c", "tool", computer = computerName, session = "c2", origin = "agent",
+        Card("card_9f8e7d6c", "agent-permission", computer = computerName, session = "c2", origin = "agent",
             issuedAt = ago(600), expiresAt = now + 900_000, hash = "b".repeat(64),
             fields = linkedMapOf(
                 "title" to SealedValue.Text("Delete a folder?"),
