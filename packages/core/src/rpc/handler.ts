@@ -54,6 +54,8 @@ export interface MethodContext {
   sent?: SentFrom;
   /** It was made in a window of MOSS Code, here or on the environment that carried it (`mcp-apps/window-words.ts`). */
   window?: true;
+  /** What was said stands in its conversation: the next call about that session may go (`links/in-order.ts`), before this one is answered. */
+  stands?: () => void;
 }
 
 /** What goes with a carried message beside the message itself (`peer.session.send`'s other params). */

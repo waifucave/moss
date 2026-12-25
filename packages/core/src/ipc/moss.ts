@@ -118,11 +118,12 @@ export type LaneMethodHandler = (params: unknown, ctx: {
   once?: MethodContext["once"];
   sent?: MethodContext["sent"];
   window?: MethodContext["window"];
+  stands?: MethodContext["stands"];
   stream?: { send(event: { type: string; seq: number; sessionId: string; ts: number; [key: string]: unknown }): void; follows: Map<string, () => void> };
 }) => Promise<unknown>;
 
 /** What a call from another environment brought beside its params. */
-const carriedWith = (c: Pick<MethodContext, "from" | "by" | "named" | "once" | "sent" | "window">) => ({ ...(c.window === undefined ? {} : { window: c.window }), ...(c.from === undefined ? {} : { from: c.from }), ...(c.by === undefined ? {} : { by: c.by }), ...(c.named === undefined ? {} : { named: c.named }), ...(c.once === undefined ? {} : { once: c.once }), ...(c.sent === undefined ? {} : { sent: c.sent }) });
+const carriedWith = (c: Pick<MethodContext, "from" | "by" | "named" | "once" | "sent" | "window" | "stands">) => ({ ...(c.stands === undefined ? {} : { stands: c.stands }), ...(c.window === undefined ? {} : { window: c.window }), ...(c.from === undefined ? {} : { from: c.from }), ...(c.by === undefined ? {} : { by: c.by }), ...(c.named === undefined ? {} : { named: c.named }), ...(c.once === undefined ? {} : { once: c.once }), ...(c.sent === undefined ? {} : { sent: c.sent }) });
 
 /** Mounts lane handlers on MOSS connections: each runs as the connection's caller, and a session's events go
  *  to it as the inherited `event` notification. Their errors (`MethodError`: code, message, data) pass as they are. */
@@ -222,7 +223,7 @@ export interface MossServerDeps {
   /** Other lanes' MOSS methods, by wire name. */
   readonly handlers?: Readonly<Record<string, MossHandler>>;
   /** The one door between the person's environments (links/one-door.ts): it runs `here`, or carries the call to where its thing lives. */
-  readonly door?: (method: string, params: unknown, caller: Caller, here: () => unknown, more?: Pick<MethodContext, "window">) => Promise<unknown>;
+  readonly door?: (method: string, params: unknown, caller: Caller, here: (stands?: () => void) => unknown, more?: Pick<MethodContext, "window">) => Promise<unknown>;
   /** Lane HS: whether a background host owns the screen and the pages now (the supervisor's state), so a `code` window
    *  mounts only its own points (`host/mounts.ts`'s `hostOwnsScreen`). Absent: none ever does. */
   hostOwnsScreen?(): boolean;
@@ -567,7 +568,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
     }
     if (handler === undefined) throw new MossRpcError(ERR.METHOD_NOT_FOUND, `${method} is not served yet`);
     const serve = handler;
-    const result = await (deps.door === undefined ? serve(conn, p.data) : deps.door(method, p.data, caller, () => serve(conn, p.data), isCodeWindow(conn) ? { window: true } : {}));
+    const result = await (deps.door === undefined ? serve(conn, p.data) : deps.door(method, p.data, caller, (stands) => serve(stands === undefined ? conn : Object.assign(Object.create(conn) as MossConn, { stands }), p.data), isCodeWindow(conn) ? { window: true } : {}));
     // A list of sessions is cut to the kinds the plugin reads (`conversation.*`, §3.6), as its watch is: the gate let the call
     // through for a plugin that reads either kind.
     if (method === "session.list" && caller.kind === "plugin" && PLUGIN_ROLES.includes(conn.role)) {
