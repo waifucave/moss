@@ -81,6 +81,8 @@ shoot() { # appearance, prefix, bundle, name, args...
       chats-move) test=testMove ;;
       chats-move-ready) test=testMove ;;
       chats-folders) test=testFolders ;;
+      nest-menu|nest-under|nest-put) test=testNest ;;
+      nest-menu-largest|nest-under-largest) test=testMenuLargest ;;
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
       layout-options) test=testOptions ;;
@@ -267,6 +269,7 @@ for AP in light dark; do
   shoot $AP code $CODE chat-shard -screen settings -settingsTab shard
   shoot $AP code $CODE shard-places -screen settings -settingsTab shard -scrollTo shard-places
   shoot $AP code $CODE layout-rest -screen session -open c1 -scenario codeLayout
+  shoot $AP code $CODE words-in-a-sentence -screen session -open c3 -scenario codeLayout
   shoot $AP code $CODE layout-open -screen session -open c1 -scenario codeLayout -focus
   shoot $AP code $CODE layout-projects -screen sessions -scenario codeLayout
   if [ -f UITests/MOSSCode/CodeLayoutPictures.swift ]; then
@@ -310,6 +313,14 @@ for AP in light dark; do
   fi
   if [ "$LABEL" = after ] || grep -q 'func testFolders(' UITests/MOSSCode/CodeLayoutPictures.swift; then
     shoot $AP code $CODE chats-folders
+  fi
+  shoot $AP code $CODE nest-list -screen session -open c1 -scenario nested -sidebar
+  if [ "$LABEL" = after ] || grep -q 'func testNest(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    shoot $AP code $CODE nest-menu
+    shoot $AP code $CODE nest-menu-largest
+    shoot $AP code $CODE nest-under-largest
+    shoot $AP code $CODE nest-under
+    shoot $AP code $CODE nest-put
   fi
   shoot $AP code $CODE chats-environments -screen environments -scenario chats
   shoot $AP code $CODE chats-versions -screen session -open chat1b -scenario chatVersions

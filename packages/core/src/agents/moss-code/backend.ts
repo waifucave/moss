@@ -474,7 +474,7 @@ export class MossCodeBackend implements AgentBackend {
         let worked = led !== turn;
         const heard = free ? current.onEvent((e) => { if (e.type === "text" || e.type === "tool_call") worked = true; }) : undefined;
         const end = await current.prompt(led).finally(() => heard?.());
-        if (free && end.stopReason === "error" && wait!.heard(asks, end.text)) return waits(worked);
+        if (free && end.stopReason === "error" && wait!.heard(asks, end.error ?? end.text)) return waits(worked);
         if (ended !== undefined && end.stopReason === "error" && isModelRefusal(end.text)) {
           const asked = to?.model ?? model ?? this.#deps.defaultModel();
           const why = endedRefusalText(ended.catalog(), asked, to?.from ?? saidEnded(ended, spec.sessionId, asked), "session");

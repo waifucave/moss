@@ -73,6 +73,7 @@ private class SampleComputer(private val scenario: FakeEngineClient.Scenario, pr
         FakeEngineClient.Scenario.tabBar -> SampleData.tabBarSessions
         FakeEngineClient.Scenario.tabBarMany -> SampleData.tabBarSessions + SampleData.manySessions(60)
         FakeEngineClient.Scenario.projects -> SampleProjects.sessions
+        FakeEngineClient.Scenario.nested -> SampleData.nested
         FakeEngineClient.Scenario.chats -> SampleChats.sessions
         FakeEngineClient.Scenario.chatVersions -> SampleChats.versions
         FakeEngineClient.Scenario.heldCard -> SampleHeldCard.sessions(there = false)

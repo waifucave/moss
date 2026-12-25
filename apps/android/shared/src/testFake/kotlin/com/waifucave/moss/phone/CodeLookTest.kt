@@ -4,8 +4,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import com.waifucave.moss.phone.ui.AnswerRhythm
 import com.waifucave.moss.phone.ui.MarkdownParser
+import com.waifucave.moss.phone.ui.MossIcon
 import com.waifucave.moss.phone.ui.quietGrey
 import com.waifucave.moss.phone.ui.readableOn
+import com.waifucave.moss.phone.ui.ring
+import com.waifucave.moss.phone.vm.SessionBadge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,6 +28,12 @@ class CodeLookTest {
     @Test fun aCommandInsideASentenceReadsInLightAndDark() {
         assertTrue(contrast(quietGrey(dark = false), Color.White) >= 4.5f)
         assertTrue(contrast(quietGrey(dark = true), Color.Black) >= 4.5f)
+    }
+
+    @Test fun aSessionThatEndedWearsARingAndNeverTheRedMark() {
+        assertEquals(MossIcon.Dismiss, SessionBadge.failed.ring)
+        assertEquals(MossIcon.StopCircle, SessionBadge.stopped.ring)
+        assertEquals(null, SessionBadge.needsYou.ring)
     }
 
     @Test fun aLinkInThePersonsColourReadsInLightAndDark() {

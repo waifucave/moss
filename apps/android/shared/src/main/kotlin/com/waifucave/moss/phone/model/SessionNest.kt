@@ -35,4 +35,26 @@ class SessionNest(rows: List<SessionRow>) {
     fun opened(rows: List<SessionRow>): List<SessionRow> = rows.flatMap { listOf(it) + opened(below[it.id].orEmpty()) }
     /** How many steps in a row stands. */
     fun depth(row: SessionRow): Int = steps[row.id] ?: 0
+
+    companion object {
+        /** The one [row] stands under now, when it is there to stand under. */
+        fun upper(row: SessionRow, rows: List<SessionRow>): SessionRow? =
+            if (!row.nests || row.pinned) null else rows.firstOrNull { it.id == row.standsUnder && it.nests }
+
+        /** Those of the lists it can be put under, the last used first: not itself, and none that stands below it. */
+        fun places(row: SessionRow, rows: List<SessionRow>): List<SessionRow> {
+            if (!row.nests) return emptyList()
+            val byId = rows.associateBy { it.id }
+            fun below(one: SessionRow): Boolean {
+                val seen = mutableSetOf<String>()
+                var at: SessionRow? = one
+                while (at != null && seen.add(at.id)) {
+                    if (at.id == row.id) return true
+                    at = at.standsUnder?.let(byId::get)
+                }
+                return false
+            }
+            return rows.filter { it.nests && it.isListed && !below(it) }.sortedWith(compareByDescending<SessionRow> { it.updatedAt }.thenBy { it.id })
+        }
+    }
 }

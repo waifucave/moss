@@ -69,6 +69,19 @@ object SampleData {
         ChatMessage("sc2", role, "Yes. I found it in two pages and fixed both.", ago(560)),
     )
 
+    /** Commands, paths and links inside sentences (the iPhone's `codeWords`). */
+    val codeWords: List<ChatMessage> = listOf(
+        ChatMessage("cw1", MessageRole.user, "Did the tests pass?", ago(600)),
+        ChatMessage("cw2", MessageRole.agent, """
+            I ran `bun test` in `packages/core` and all of it passed.
+
+            The [review notes](https://example.com/review) say why, and `docs/pairing.md` has the steps.
+
+            - Run `pnpm install` once.
+            - Then open [the guide](https://example.com/guide) before you change `settings.json`.
+        """.trimIndent(), ago(560)),
+    )
+
     /** The bots the person pinned: the phone keeps this itself (the engine has no such field). */
     val pinned: List<String> = listOf("luna", "juniper", "tansy")
 
@@ -313,6 +326,11 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
     /** The approval level each sample coding session keeps (`SessionView.level`). */
     val levels: Map<String, String> = mapOf("c1" to "accept-edits", "c2" to "ask-risky", "c3" to "ask", "c4" to "read-only")
     val sessions: List<SessionRow> get() = baseSessions.map { it.copy(level = levels[it.id]) }
+    /** The sessions with two of them put under another: "c3" under "c2", and "c4" under "c3". */
+    val nested: List<SessionRow> get() = sessions.map { row ->
+        val over = mapOf("c3" to "c2", "c4" to "c3")[row.id]
+        row.copy(needsYou = null, placed = over != null, under = over)
+    }
     private val baseSessions: List<SessionRow> = listOf(
         SessionRow("c1", computer = computerName, title = "Fix the flaky pairing test", status = SessionStatus.prompting, startedAt = ago(1800), updatedAt = ago(20),
             backend = "claude-code", model = "claude-opus", root = "home/Studio/moss", branch = "lane/pairing", changes = 4),

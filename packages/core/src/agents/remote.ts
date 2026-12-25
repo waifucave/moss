@@ -53,6 +53,7 @@ import { openerOf } from "./records";
 import { OUTBOX_OFFLINE_WINDOW_MS } from "../links/outbox";
 import { blocking } from "../loop-watch";
 import { EDIT_LINES_EVENT } from "../diffs/edit-lines";
+import { reportWords } from "../projector/failure-words";
 
 
 // -------------------------------------------------------------------------------------------------
@@ -150,6 +151,8 @@ const TurnEndSchema = z.object({
   text: z.string().max(4 * 1024 * 1024).optional(),
   usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(), contextTokens: z.number().int().nonnegative().optional() }).optional(),
   failure: SessionFailureSchema.optional(),
+  /** The sentence the person reads for a failure (`TurnEnd.said`); an older MOSS sends none, and leaves it out of one it gets. */
+  said: z.string().max(4 * 1024 * 1024).optional(),
   unread: z.literal(true).optional(),
 });
 const TurnEndedParams = z.object({ id: AgentId, turn: z.number().int().positive(), end: TurnEndSchema, ...Run, ...Fence });
@@ -1517,8 +1520,11 @@ export class RemoteAgentDriver implements SessionDriver {
     this.#clearGrace();
     // An interrupt still being tried for it is moot once it ended.
     if (this.#interrupting === turn) this.#interrupting = undefined;
-    if (end.reason === "failed") this.#e.allRead = false;
-    a.resolve(end);
+    if (end.reason !== "failed") return a.resolve(end);
+    this.#e.allRead = false;
+    // An older MOSS there sends the failure alone.
+    const said = end.said ?? reportWords(end.text ?? "");
+    a.resolve(said === undefined ? end : { ...end, said });
   }
 
   async interrupt(): Promise<void> {

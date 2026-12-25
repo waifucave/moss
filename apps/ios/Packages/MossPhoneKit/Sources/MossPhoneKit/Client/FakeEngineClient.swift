@@ -13,6 +13,8 @@ public actor FakeEngineClient: EngineClient {
         case quiet
         case privateEntry
         case codeLayout
+        /// Paired; two sessions stand under another one, one of them a step further in.
+        case nested
         case replyFiles
         /// Files the library keeps: one that can be opened, one on an environment that is off, one deleted from the library.
         case keptFiles
@@ -297,6 +299,7 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             conversations["c1"] = SampleData.codeReview
+            conversations["c3"] = SampleData.codeWords
             efforts["c1"] = "medium"
             if let i = sessionList.firstIndex(where: { $0.id == "c1" }) {
                 sessionList[i].title = "Check the changes to the folder picker and session list"
@@ -516,6 +519,10 @@ public actor FakeEngineClient: EngineClient {
                     }
                 }
             }
+        case .nested:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.nested
         case .chats:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1016,6 +1023,10 @@ public actor FakeEngineClient: EngineClient {
         case .title(let title): sessionList[i].title = title
         case .pinned(let pinned): sessionList[i].pinned = pinned
         case .archived(let archived): sessionList[i].archived = archived
+        case .under(let session):
+            sessionList[i].placed = true
+            sessionList[i].under = session
+            if session != nil { sessionList[i].pinned = false }
         }
         emit(.sessionChanged(sessionList[i]))
     }
