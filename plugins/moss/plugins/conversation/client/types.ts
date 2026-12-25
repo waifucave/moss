@@ -332,6 +332,8 @@ export interface TaskNotificationItem extends ItemBase {
  *  works, or another bot. It folded into the running turn after a tool call (spec §6.4). */
 export interface AgentReportItem extends ItemBase {
   kind: "agent-report";
+  /** The `seq` of its event: what the search finds is gone to by it. */
+  seq?: number;
   /** Who sent it: a background agent, another bot, another session, or a plugin. A plugin's message is
    *  lane B's `plugin_message` session event (`{ from: { kind: "plugin", pluginId }, text, app? }`): `id` is
    *  its `pluginId`, `name` the plugin's name as the host resolves it. It is never drawn as the user's. */

@@ -225,7 +225,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   /** A message as the log first showed it: its `disposition` (the protocol's `MessageDisposition`; this view reads core events as plain
    *  records, as it does every other field, and imports no protocol type). `queued` is the only one that marks; later events change the mark (`turn_started`, `message_delivery`). */
   const mark = <T extends ConversationItem & { delivery?: Delivery }>(item: T, seq: number | undefined, e: CoreEvent): T => {
-    if (seq !== undefined) marked.set(seq, item);
+    if (seq !== undefined) {
+      marked.set(seq, item);
+      if (item.kind === "agent-report") item.seq = seq;
+    }
     if (e.disposition === "queued") item.delivery = { state: "queued" };
     return item;
   };

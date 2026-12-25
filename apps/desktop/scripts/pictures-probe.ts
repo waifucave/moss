@@ -1116,10 +1116,16 @@ export async function run(ctx: Ctx): Promise<void> {
     say(`08: found by its words: ${String(await cdp.evaluate(at.session, "document.querySelector('.cl-search__row[data-said]').innerText.replace(/\\n/g, ' | ')"))}`);
     await shoot(cdp, "08", "look-search-said", undefined, ...LOOK);
     await press(cdp, "the session it found", ".cl-search__row[data-said]");
-    await until("that session", 20_000, () => docWith(cdp, ".cl-conv__unit", "Still open"));
+    // The message that holds the words stands in sight, wherever in the session it is.
+    const inSight = () => cdp.evaluate(at.session, `(() => { const v = document.querySelector('.cl-conv__viewport'); if (!v) return false; const o = v.getBoundingClientRect(); return [...v.querySelectorAll('.cl-conv__unit')].some((u) => { const r = u.getBoundingClientRect(), t = u.textContent.toLowerCase(); return t.includes('still') && t.includes('open') && r.height > 0 && r.top < o.bottom - 80 && r.top >= o.top - 1; }); })()`);
+    await until("the words it found, in sight", 20_000, async () => ((await inSight()) === true ? true : undefined));
+    // Still there once every row has its own height.
+    await sleep(1_500);
+    if ((await inSight()) !== true) throw new Error("the words it found went out of sight");
+    await shoot(cdp, "08", "look-search-found", undefined, ...LOOK);
     await press(cdp, "back", "button[aria-label=Back]");
     await press(cdp, "forward", "button[aria-label=Forward]");
-    await until("that session again", 20_000, () => docWith(cdp, ".cl-conv__unit", "Still open"));
+    await until("that session again", 20_000, async () => ((await cdp.evaluate(at.session, "[...document.querySelectorAll('.cl-conv__unit')].some((u) => u.textContent.includes('Still open'))")) === true ? true : undefined));
     const key = async (name: string, code: number) => { for (const type of ["keyDown", "keyUp"] as const) await cdp.send("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code }, at.session); };
     // The words as a new session's first message, in the window itself, and back.
     await open();
