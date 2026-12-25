@@ -4,6 +4,7 @@
 import { projectRecords } from "../../sessions/wire";
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { keepEditLines, readEditLines, stretch } from "../../diffs/edit-lines";
+import { pagesDir } from "../../mcp-apps/kept";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -398,6 +399,7 @@ describe("a session moved", () => {
     keepEditLines(w.p.a.mossHome, id, "c1", 0, { path: "a.txt", patch: stretch("one\n", "two\n", undefined) }, 1);
     put(`${w.p.a.mossHome}-received/${id}`, { "images/image_1.png": "picture", "phone-1/plan.pdf": "plan" });
     put(join(w.p.a.mossHome, "outputs", id), { "report.txt": "report" });
+    put(pagesDir(w.p.a.mossHome, id), { "page.json": "{}" });
     w.moves.start(id, "Laptop", true);
     const ready = await settled(w, id, "ready", "failed");
     if (ready.state !== "ready") throw new Error(JSON.stringify(ready));
@@ -426,6 +428,8 @@ describe("a session moved", () => {
     oneKeeper(w, id, "Laptop");
     expect(w.there.host.get(id)).toMatchObject({ computer: "Laptop", root: "home/Laptop/MOSS/project1", title: "The chair", pinned: true, label: "Furniture", transcript: "short" });
     expect([everything(`${w.p.b.mossHome}-received`), readFileSync(join(w.p.b.mossHome, "outputs", id, "report.txt"), "utf8")]).toEqual([[`${id}/images/image_1.png`, `${id}/phone-1/plan.pdf`], "report"]);
+    // What was kept of its tools' pages stays where it was.
+    expect([existsSync(pagesDir(w.p.b.mossHome, id)), everything(pagesDir(w.p.a.mossHome, id))]).toEqual([false, ["page.json"]]);
     expect(readEditLines(w.p.b.mossHome, id, ["c1"]).edits.map((e) => [e.path, e.hunks!.length])).toEqual([["a.txt", 1]]);
     expect(heard).toContain(`The files and pictures the user sent you are in ${w.p.b.mossHome}-received/${id} now`);
   });

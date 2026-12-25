@@ -21,7 +21,7 @@ Vector, PDF, Design and Photo run VectorCraft, PdfCraft, FigCraft and PhotoCraft
 
 ## Photo tools (no panel)
 
-These are for a bot without a panel; the Photo panel is driven with the `creative` tools above. The Photo tools (`PhotoOpen`, `PhotoExecute`, `PhotoSave` and the read-only `PhotoStatus`, `PhotoCommands`, `PhotoInspect`) edit pictures with PhotoCraft's command-line program by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release when a bot first edits one, after the person says yes on a card. It works on a copy in the plugin's own temp folder, one process per call, and never opens a window; each session has copies of its own. A .psd or .pcraft is saved over itself; any other picture stays as it is, and its first save writes a .psd beside it, as in the panel; the licences and notices are in `LICENSES/photocraft`.
+These are for a bot without a panel; the Photo panel is driven with the `creative` tools above. The Photo tools (`PhotoOpen`, `PhotoExecute`, `PhotoSave` and the read-only `PhotoStatus`, `PhotoCommands`, `PhotoInspect`) edit pictures with PhotoCraft's command-line program by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release when a bot first edits one, after the person says yes on a card. It works on a copy in the plugin's own temp folder, one process per call, and never opens a window; each session has copies of its own, and from the first command on a copy is PhotoCraft's own layered document (.pcraft), so commands build on one another's layers. A .psd or .pcraft is saved over itself; any other picture stays as it is, and its first save writes a .psd beside it, as in the panel; the licences and notices are in `LICENSES/photocraft`.
 
 ## Photo library (a panel)
 

@@ -2895,6 +2895,24 @@ pub async fn secret_submit(c: &impl Caller, request: &str, value: String) -> Res
 /// tried again), the value cleared once framed, never through the plain `call`, and answered with a fixed sentence when they fail.
 pub const PRIVATE_CALLS: [&str; 3] = ["secret.submit", "secret.save", "plugin.auth.signIn"];
 
+/// Whether this call is one of those: `settings.set` is where it fills a setting that is a key (`secretOnly`).
+pub fn is_private(method: &str, params: &Value) -> bool {
+    PRIVATE_CALLS.contains(&method) || (method == "settings.set" && params.get("secretOnly") == Some(&Value::Bool(true)))
+}
+
+/// A setting that is a key, filled in or, with None, removed: the environment keeps it in its secret store and never sends it back.
+pub async fn settings_secret(c: &impl Caller, computer: &str, id: &str, value: Option<String>) -> Result<SettingsEntry, CoreError> {
+    need_computer(computer)?;
+    need_setting_id(id)?;
+    if value.as_ref().is_some_and(|v| v.trim().is_empty() || v.encode_utf16().count() > 8192) {
+        return Err(CoreError::invalid("invalid key"));
+    }
+    let mut params = json!({ "computer": computer, "id": id, "secretOnly": true });
+    params["value"] = value.map_or(Value::Null, Value::String);
+    let r = c.call_json("settings.set", params).await.map_err(|_| CoreError::refused("key not confirmed"))?;
+    settings_set_of(&r)
+}
+
 fn secret_name(s: &str) -> bool {
     (1..=96).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }

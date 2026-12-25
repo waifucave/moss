@@ -12,6 +12,7 @@
 // | `run/agents/<id>.json`, `.began`                          | a stopped agent's record (what a resume reads), its agent sessions' ids |
 // | `scratch/_/<stem>/`                                       | a session with no bot: its working files     |
 // | `outputs/<id>/`, `diffs/<id>/`                            | its outputs and captured diffs               |
+// | `pages/<stem>/`                                           | the tools' pages it showed (`mcp-apps/kept.ts`) |
 // | `<tmp>/<id>/` (`sessionTmpDirPath`)                       | pictures staged for it before they were kept |
 // | `<home>-received/<id>/` (`receivedRootOf`)                | files and pictures the person sent it (beside the home) |
 // | `<home>-chats/<id>/` (`chatFolderOf`)                     | a chat's own folder (beside the home)        |
@@ -38,6 +39,7 @@ import { pointsDir } from "../sessions/work/points";
 import { sessionTmpDirPath } from "../agent/session-tmp";
 import { outdirPath } from "../sessions/outdir";
 import { diffDirPath } from "../diffs/store";
+import { pagesDir } from "../mcp-apps/kept";
 import { transcriptsDir } from "../sessions/ids";
 import { chatFolderOf, receivedRootOf } from "../bots/staged-files";
 import { runtimeStderrPath } from "../runtime-sdk/turn-loop/runtime-stderr";
@@ -122,6 +124,7 @@ export function sessionSidePaths(home: string, s: DeletedSession): string[] {
   };
   tryAdd(() => outdirPath(home, s.id));
   tryAdd(() => diffDirPath(home, s.id));
+  tryAdd(() => pagesDir(home, s.id));
   tryAdd(() => transcriptPaths(home, s.id, s.bot).dir);
   // A stopped agent's daemon record (`run/agents/<id>.json`, which a stop leaves for a later message to resume it by).
   tryAdd(() => agentRecordPath(home, s.id));

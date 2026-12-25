@@ -23,7 +23,7 @@ function world(level: Level, blocked?: string, says: "safe" | "risky" | "unavail
   const check = botApprovalCheck(broker, {
     home: HOME, mossHome: MOSS, localComputer: "Studio", levelOf: () => level, commandsSandboxed: true, runsLater: (_c, path) => path.endsWith(".zshrc"), open: () => opensAt(level, "macos"),
     harmless: (_c, command, cwd) => command === "npm test" && cwd === "/project",
-    toolSetting: (_c, tool) => (tool === blocked ? { setting: "deny", message: "blocked by the person" } : undefined),
+    toolSetting: (_c, tool) => (tool === blocked ? { setting: "deny", message: "blocked by the person" } : tool.startsWith("mcp__crm__") ? { setting: "ask", readOnly: tool.endsWith("list") } : undefined),
   });
   return { broker, reviewed, cards: () => cards, call: (origin: TurnOrigin, tool: string, input: Record<string, unknown>, agentID?: string, cwd?: string) =>
     check(ctx, () => origin)(tool, input, { signal: new AbortController().signal, toolUseID: "t", ...(agentID === undefined ? {} : { agentID }), ...(cwd === undefined ? {} : { cwd }) } as never) as Promise<{ behavior: string; message?: string }> };
@@ -60,6 +60,14 @@ describe.if(unix)("fully automatic", () => {
     expect(await w.call("user", "mcp__mail__send", {})).toEqual({ behavior: "deny", message: "blocked by the person" });
     expect((await w.call("user", "mcp__mail__list", {})).behavior).toBe("allow");
   });
+});
+
+test("a connector's tool at Ask is the person's card at every level below fully automatic, and no reviewer answers it", async () => {
+  for (const level of ["ask", "ask-risky", "accept-edits", "automatic"] as const) for (const tool of ["mcp__crm__send", "mcp__crm__list"]) {
+    const w = world(level);
+    const asks = level !== "automatic";
+    expect([level, tool, (await w.call("user", tool, {})).behavior, w.cards(), w.reviewed.length]).toEqual([level, tool, asks ? "deny" : "allow", asks ? 1 : 0, 0]);
+  }
 });
 
 describe.if(unix)("ask if risky and accept edits", () => {

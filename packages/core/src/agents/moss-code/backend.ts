@@ -443,7 +443,8 @@ export class MossCodeBackend implements AgentBackend {
       }
       this.#deps.log?.(`moss-code ${id}: started again ${why}`);
     };
-    const remember = (key: string, redo: () => Promise<void>) => { applied.set(key, redo); };
+    // In the order they were last set: an older "not read-only" given again after "it plans" would take it out of its plan mode.
+    const remember = (key: string, redo: () => Promise<void>) => { applied.delete(key); applied.set(key, redo); };
     const prompt = async (input: Parameters<AcpAgentSession["prompt"]>[0] & { byUser?: boolean }): ReturnType<AcpAgentSession["prompt"]> => {
       stopped = false;
       const now = await currentSignature();
@@ -779,7 +780,7 @@ export class MossCodeBackend implements AgentBackend {
         const why = refusalOf(call) ?? (respelled === undefined ? undefined : refusalOf({ tool_name: call.tool_name, tool_input: respelled }));
         if (why !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
         // With no sandbox, where the level judges risk: through the check, never by the runtime's own rule for what only reads.
-        const asked = open && judgesAt(levelNow?.() ?? spec.level) ? judgedAsk(input, spec.sessionId, spec.root) : undefined;
+        const asked = open && judgesAt(levelNow?.() ?? spec.level) ? judgedAsk(input, spec.shellSession, spec.root) : undefined;
         if (asked !== undefined) return asked;
         return respelled === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: respelled } };
       }],

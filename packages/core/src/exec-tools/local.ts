@@ -6,7 +6,8 @@
 //     the one a bot's Bash and a MOSS Code session's Bash use there: `fence/win-shell-tools.ts`) with its `stdinPort`.
 // Both give the table the same thing: output as it comes, input, a stop, and one end.
 import type { Caller } from "@waifucave/moss-protocol";
-import type { FencedRun, FencedSpawner, StdinPort, StdinWriter } from "../fence/spawn";
+import { isOpenSandbox } from "../fence/open-level";
+import { OPEN_SPAWNER, type FencedRun, type FencedSpawner, type StdinPort, type StdinWriter } from "../fence/spawn";
 import { CORE_BRAND } from "../runtime-sdk/brand";
 import { realpath } from "node:fs/promises";
 import type { CommandEnd, CommandHandle, CommandStarter } from "./table";
@@ -65,6 +66,8 @@ const leftOutLine = (left: NonNullable<StartReport["writeRootsLeftOut"]>, path: 
 /** macOS and Linux: the agent runtime's own sandboxed run. */
 export function runtimeLocalStarter(d: RuntimeStarterDeps): LocalStarter {
   return (run) => async (ctx) => {
+    // A level that has no sandbox (`fence/open-level.ts`): the runtime's own run always insists on one, so this is the plain one, as the person's own would be.
+    if (isOpenSandbox(d.settings(run.session))) return await fencedLocalStarter({ spawner: OPEN_SPAWNER, caller: (sessionId) => ({ kind: "session", sessionId, sessionKind: "agent" }), env: d.env })(run)(ctx);
     let e: SandboxEntry;
     try {
       e = await (d.entry ?? loadEntry)();

@@ -1605,16 +1605,27 @@ export class MossEngine {
   async plugins(): Promise<PluginRow[] | { waiting: true }> {
     const list = await this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string }[] }>("plugins", "plugin.list");
     if (list === undefined) return { waiting: true };
-    const perms = await this.read<{ plugins: { pluginId: string; server: string; tools: { name: string; permission: "allow" | "ask" | "deny"; availability?: ToolRow["availability"]; declared?: "preload" | "on-demand" }[] }[] }>("tools", "tool.permissions");
+    const perms = await this.read<{ plugins: { pluginId: string; name: string; server: string; connector?: boolean; unmarked?: boolean; tools: { name: string; title?: string; permission: "allow" | "ask" | "deny"; availability?: ToolRow["availability"]; declared?: "preload" | "on-demand"; readOnly?: boolean; isNew?: boolean; cardRules?: { bot?: string; computers: string[] }[] }[] }[]; unconnected?: { pluginId: string; name: string }[] }>("tools", "tool.permissions");
     const toolsOf = new Map<string, ToolRow[]>();
+    const named = (bot: string): string => { const n = this.records.get(bot)?.name; return n === undefined ? bot : textOf(n); };
+    // MOSS's own parts stand in one tree, not one by one; but a connector among them (Google, Slack, an app of this Mac) has a page of its own once it is on.
+    const connector = (p: { id: string; enabled: boolean }) => p.enabled && ((perms?.plugins ?? []).some((x) => x.pluginId === p.id && x.connector === true) || (perms?.unconnected ?? []).some((x) => x.pluginId === p.id));
+    const servicesOf = (id: string): Pick<PluginRow, "services" | "unconnected" | "unmarked"> => {
+      const own = (perms?.plugins ?? []).filter((p) => p.pluginId === id), waiting = (perms?.unconnected ?? []).filter((p) => p.pluginId === id).map((p) => p.name);
+      return { ...(own.length + waiting.length > 1 ? { services: own.map((p) => ({ server: p.server, name: p.name })) } : {}), ...(waiting.length > 0 ? { unconnected: waiting } : {}), ...(own.some((p) => p.unmarked === true) ? { unmarked: own.filter((p) => p.unmarked === true).map((p) => p.server) } : {}) };
+    };
     for (const p of perms?.plugins ?? []) {
       const rows = p.tools.map((t) => {
         const declared = t.declared === undefined ? undefined : t.declared === "on-demand" ? "on-demand" as const : "always" as const;
-        return { server: p.server, tool: t.name, permission: t.permission, availability: t.availability ?? declared ?? "always", ...(declared !== undefined ? { declared } : {}) };
+        return {
+          server: p.server, tool: t.name, permission: t.permission, availability: t.availability ?? declared ?? "always", ...(declared !== undefined ? { declared } : {}),
+          ...(t.title !== undefined ? { title: t.title } : {}), ...(t.readOnly !== undefined ? { readOnly: t.readOnly } : {}), ...(t.isNew === true ? { isNew: true } : {}),
+          ...(t.cardRules !== undefined && t.cardRules.length > 0 ? { cardRules: t.cardRules.map((r) => ({ ...r, botName: r.bot === undefined ? "" : named(r.bot) })) } : {}),
+        };
       });
       toolsOf.set(p.pluginId, [...(toolsOf.get(p.pluginId) ?? []), ...rows]);
     }
-    return list.plugins.filter((p) => p.parent === undefined).map((p) => ({ id: p.id, name: textOf(p.name), enabled: p.enabled, tools: toolsOf.get(p.id) ?? [] }));
+    return list.plugins.filter((p) => p.parent === undefined || connector(p)).map((p) => ({ id: p.id, name: textOf(p.name), enabled: p.enabled, tools: toolsOf.get(p.id) ?? [], ...servicesOf(p.id) }));
   }
 
   async setAvailability(server: string, tool: string, availability: ToolRow["availability"]): Promise<boolean> {
@@ -1653,7 +1664,7 @@ export class MossEngine {
   async settings(): Promise<SettingsView> {
     const [account, devices, computers, plugins] = await Promise.all([
       this.read<{ signedIn: boolean; user?: { name?: string; email?: string } }>("account", "account.status"),
-      this.read<{ devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; isThis?: boolean; isMain?: boolean; online?: boolean; lastSeenAt?: number; addedAt?: number }[]; removedHere?: { id: string; name: string; kind: string }[] }>("devices", "device.list"),
+      this.read<{ devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; isThis?: boolean; isMain?: boolean; online?: boolean; lastSeenAt?: number; addedAt?: number }[]; removedHere?: { id: string; name: string; kind: string }[]; unconfirmed?: { id: string; name: string; kind: string }[] }>("devices", "device.list"),
       this.read<{ computers: { name: string; level: string; self?: boolean; link?: string; state?: string; hasDisplay?: boolean }[] }>("devices", "computer.list"),
       this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string }[] }>("plugins", "plugin.list"),
     ]);
@@ -1676,6 +1687,7 @@ export class MossEngine {
       computers: computers === undefined ? "waiting" : computers.computers.map((c) => ({ name: c.name, level: String(c.level), ...(c.self === true || c.link === "self" ? { self: true as const } : {}),
         ...(c.state !== undefined && c.state !== "online" ? { screenUnavailable: "Offline" as const } : c.hasDisplay === false ? { screenUnavailable: "No display" as const } : {}) })),
       ...((devices?.removedHere?.length ?? 0) > 0 ? { removedHere: devices!.removedHere!.map((d) => ({ id: d.id, name: d.name, kind: d.kind })) } : {}),
+      ...((devices?.unconfirmed?.length ?? 0) > 0 ? { unconfirmed: devices!.unconfirmed!.map((d) => ({ id: d.id, name: d.name, kind: d.kind })) } : {}),
       devices: devices === undefined ? "waiting" : devices.devices.map((d) => ({ id: d.id, name: d.name, kind: d.kind, ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis === true ? { here: true } : {}), ...(d.isMain === true ? { main: true } : {}), ...(d.online === true ? { online: true } : {}), ...(typeof d.lastSeenAt === "number" ? { lastSeen: d.lastSeenAt } : {}), ...(typeof d.addedAt === "number" ? { since: d.addedAt } : {}) })),
     };
   }

@@ -1405,6 +1405,11 @@ public actor CoreEngineClient: EngineClient {
         guard let c = conn, c.state() == .up else { throw NotSaved() }
         do { return try await c.providerKey(plugin: plugin, index: index, key: key) } catch { throw NotSaved() }
     }
+    public func saveSettingKey(computer: String, id: String, value: String?) async throws -> SettingsEntry {
+        guard let c = conn, c.state() == .up else { throw NotSaved() }
+        guard c.features().contains("settings.secret") else { throw KeyNeedsUpdate() }
+        do { return try await c.settingsSecret(computer: computer, id: id, value: value) } catch { throw NotSaved() }
+    }
     private func settingsMapped<T>(_ body: () async throws -> T) async throws -> T {
         do { return try await body() }
         catch let e as LinkError where e.isNotOffered { throw SettingsNotOffered() }

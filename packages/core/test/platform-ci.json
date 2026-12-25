@@ -89,6 +89,7 @@
     "test/parity/linux/": "lead L13's Linux rows: no core · linux shard runs it (those shards lift the AppArmor restriction): parity.yml's own Linux job does (runs in parity.yml | Parity rows)"
   },
   "darwinGateAllowed": {
+    "test/exec-tools/exec-tools.test.ts": "its rows with no sandbox are for macOS and Linux and run on both; \"darwin\" is a platform another row hands the tools",
     "src/agents/tests/agent-tool.test.ts": "names the host's system for the fence; its one gate skips Windows, whose levels keep the sandbox",
     "src/bots/tests/approved-run.test.ts": "names the host's system; its one gate skips Windows, whose levels keep the sandbox",
     "test/computers/peer-open.test.ts": "names the host's system; its gates skip Windows, whose levels keep the sandbox",

@@ -8,6 +8,8 @@
 // the copy, and PhotoSave writes the copy back through the files API. The rule is the Photo panel's: a layered document (.psd, .pcraft)
 // is saved over itself; a picture (.png, .jpg, .webp, .tif, .bmp, .gif) stays as it is, its first save writes a .psd beside it, where
 // none of that name is, and that .psd is the document from then on. Any other format is a copy made by the program's `convert`.
+// From a picture's first command on, its copy is the program's own layered document (.pcraft), which that command writes: so commands
+// build on one another's layers, and a .jpg is not compressed again at each step. It becomes one flat picture only in an export.
 //
 // The program is asked for on first use: a sealed card (`api.confirm`) names it and its size, and only a yes starts the
 // engine's download (`api.downloads.fetch`). A no refuses plainly and downloads nothing. A read-only call never asks.
@@ -266,17 +268,20 @@ export class Photo extends Desks<Copy> {
   async execute(command: string, params: unknown, path: unknown, by = ""): Promise<string> {
     const c = await this.#copyFor(path, by);
     const prog = await this.program();
-    const out = `next.${extOf(c.file)}`;
+    const kind = extOf(c.file), as = (PHOTO.layered as readonly string[]).includes(kind) ? kind : PHOTO.own;
+    const out = `next.${as}`, file = `doc.${as}`;
     const p = params !== null && typeof params === "object" && Object.keys(params as object).length > 0 ? JSON.stringify(params) : undefined;
     let said: string;
     try {
       said = await this.#exec(prog, ["run", c.file, "--cmd", command, ...(p !== undefined ? ["--params", p] : []), "--out", out], c.dir);
-      renameSync(join(c.dir, out), join(c.dir, c.file));
+      renameSync(join(c.dir, out), join(c.dir, file));
     } catch (e) {
       // A run that failed, timed out or printed too much leaves the copy as it was.
       rmSync(join(c.dir, out), { force: true });
       throw e;
     }
+    if (c.file !== file) rmSync(join(c.dir, c.file), { force: true });
+    c.file = file;
     c.dirty = true;
     return `${lineOf(c)}\n${said === "" ? "Done." : fittedText(said)}\n(applied to the picture's copy; PhotoSave writes ${c.target !== undefined ? `it to ${baseName(c.target)}` : `a .psd beside ${baseName(c.from)}`}, or a copy to a path you give)`;
   }

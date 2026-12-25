@@ -21,7 +21,7 @@ async function setup(capabilities: string[]) {
     placeOf: () => ({ steps: [] }),
   };
   const closed: string[] = [];
-  const hooks = { appFrame: (...a: unknown[]) => { placed.push(a); return "shown"; }, appGone: (key: string) => closed.push(key) };
+  const hooks = { appFrame: (...a: unknown[]) => { placed.push(a); return "shown"; }, appKnown: () => ({ height: 420, can: true as const }), appGone: (key: string) => closed.push(key) };
   installIpc(runtime as never, hooks as never, (l) => logs.push(l));
   return { placed, closed, logs, call: (arg: unknown) => handlers.get("moss:app-view")!(event, arg) };
 }
@@ -37,6 +37,13 @@ describe("who may place an MCP Apps page", () => {
     const t = await setup(["sessions.read"]);
     await t.call({ mount: "m1", session: "s_1", callId: "c1", rect: null });
     expect(t.placed).toHaveLength(1);
+  });
+  test("whether its place is the larger one goes along, and what is known of the page comes back", async () => {
+    const t = await setup(["sessions.read"]);
+    const page = { mount: "m1", session: "s_1", callId: "c1", rect: null };
+    expect(await t.call({ ...page, larger: true })).toEqual({ state: "shown", height: 420, can: true });
+    await t.call(page);
+    expect(t.placed.map((p) => (p as unknown[])[5])).toEqual([true, undefined]);
   });
   test("a file's page closes when its place is gone and stays while it is only hidden; a tool call's page stays", async () => {
     const t = await setup(["sessions.read", "files"]);

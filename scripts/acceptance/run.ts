@@ -138,7 +138,7 @@ import { CANVAS_PROJECT_STEP, canvasProjectStep, CANVAS_BOT_REACH_STEP, canvasBo
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
 import { OFFICE_KEY_STEP, officeKeyStep, OFFICE_LIBRARY_STEP, officeLibraryStep, OFFICE_LIBRARY_NAME_STEP, officeLibraryNameStep, OFFICE_NAME_STEP, officeNameStep, OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_OWN_COPY_STEP, officeOwnCopyStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
-import { CREATIVE_KEY_STEP, creativeKeyStep, CREATIVE_STROKE_STEP, creativeStrokeStep, CREATIVE_LARGE_PDF_STEP, creativeLargePdfStep, CREATIVE_LARGE_VECTOR_STEP, creativeLargeVectorStep, CREATIVE_LARGE_DESIGN_STEP, creativeLargeDesignStep, CREATIVE_VIEW_STEP, creativeViewStep, CREATIVE_LIBRARY_NAME_STEP, creativeLibraryNameStep, CREATIVE_READ_STEP, creativeReadStep, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_PHOTO_OWN_STEP, creativePhotoOwnStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
+import { CREATIVE_KEY_STEP, creativeKeyStep, CREATIVE_STROKE_STEP, creativeStrokeStep, CREATIVE_LARGE_PDF_STEP, creativeLargePdfStep, CREATIVE_LARGE_VECTOR_STEP, creativeLargeVectorStep, CREATIVE_LARGE_DESIGN_STEP, creativeLargeDesignStep, CREATIVE_VIEW_STEP, creativeViewStep, CREATIVE_LIBRARY_NAME_STEP, creativeLibraryNameStep, CREATIVE_READ_STEP, creativeReadStep, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_PHOTO_LAYERS_STEP, creativePhotoLayersStep, CREATIVE_PHOTO_OWN_STEP, creativePhotoOwnStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
 import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP, EDITOR_STATE_SET_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
 import { editorStateBackStep, editorStateBackupStep, editorStateSetStep } from "./editor-state-step";
 import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
@@ -149,7 +149,7 @@ import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
 import { SECOND_PROVIDER, SETUP_STEPS, setupUnit } from "./setup-step";
 import { CANVAS_APP_STEPS, canvasAppUnit } from "./canvas-app-step";
-import { MCP_APPS_CALL_STEP, MCP_APPS_VIEW_STEP, mcpAppsCallStep, mcpAppsViewStep } from "./mcp-apps-step";
+import { MCP_APPS_ASKER_STEP, MCP_APPS_CALL_STEP, MCP_APPS_VIEW_STEP, mcpAppsAskerStep, mcpAppsCallStep, mcpAppsViewStep } from "./mcp-apps-step";
 import { MOSS_ENV, MOSS_STEPS, mossListsArchived, mossShowsOldConversation, mossUnit, seedLongConversation, type MossUnitCtx } from "./moss-step";
 import { botMoveUpgradeCheck } from "./bot-move-upgrade-step";
 import { ROUTINE_NAME, ROUTINE_SCHEDULE, routineTag, scheduledRunWrong, SCHEDULED_ROUTINE_STEP, type RunSeen } from "./routine-schedule-step";
@@ -198,6 +198,7 @@ import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
 import { computersPart, computersRows } from "./computers-parts";
 import { MOVE_SESSION_STEP, moveSessionStep, type MoveSessionDeps } from "./move-session-step";
+import { PAGE_THERE_STEP, pageThereStep } from "./page-there-step";
 import { PROJECT_SESSIONS_STEP, projectSessionsStep } from "./project-sessions-step";
 import { KEYS_ARRIVE_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, keysArriveStep, keysRevokeStep, keysSignInStep, type AuthEntryView, type KeysDeps } from "./keys-sync-step";
 import { ENV_SHELL_BASH_STEP, ENV_SHELL_NO_BASH_STEP, ENV_SHELL_PS_REFUSED_STEP, ENV_SHELL_PS_STEP, envShellBashStep, envShellNoBashStep, envShellPsRefusedStep, envShellPsStep, type EnvShellDeps } from "./env-shell-step";
@@ -5155,7 +5156,7 @@ async function computersRun(): Promise<void> {
         if (mossInFrontTimer !== undefined) await mossInFrontReport().catch(() => undefined);
         // `own`: also the bot's own card for its command on Alpha. With no sandbox at its level a command that isn't plainly harmless is the reviewer's to
         // read, and this run has no model for one, so it asks.
-        const names = namesBeta(card) || (own && card.kind === "tool" && card.fields.command !== undefined);
+        const names = namesBeta(card) || (own && card.kind === "tool" && card.fields?.command !== undefined);
         await pressAsMoss(card, names ? kind : "deny");
         return `a ${card.kind} card${names ? " naming Beta" : ""}, ${names ? kind : "deny"} signed as MOSS`;
       };
@@ -5164,18 +5165,23 @@ async function computersRun(): Promise<void> {
     // ── live folders: a bot's own commands on Alpha in Beta's folder through home/Beta (mount-step.ts) ──
     /** A command on Alpha that writes through home/Beta: at the default levels, its one write grant's card naming Beta
      *  answered yes as MOSS signs it (at fully automatic a grant needs Beta's reviewer, which this run has no model for). */
+    /** A bot's command that may wait for its own card first, which doesn't hold the turn: the bot is told of the yes in a message and runs exactly this command
+     *  again, now in the live folder. `again` is told right before that second call. */
+    const onceAllowed = async (call: (answer: (card: Card) => Promise<string>) => Promise<Seen | undefined>, answer: (card: Card) => Promise<string>, again?: () => void): Promise<Seen | undefined> => {
+      const asked = fake!.requests.length;
+      const r = await call(answer);
+      if (r?.text.startsWith("Waiting for the person's approval") !== true) return r;
+      await until("the bot told of the person's yes", 60_000, () => (fake!.requests.slice(asked).some((q) => JSON.stringify(q).includes("Approved: run it now")) ? true : undefined), 250);
+      again?.();
+      return call(answer);
+    };
     const throughMount = async (command: string, description: string) => {
       await bothAt(DEFAULT_LEVEL);
       await mossInFront();
-      const a = carded("approve", true);
-      const asked = fake!.requests.length;
-      let r = await callOn("Bash", { command, description }, 180_000, a.answer);
-      // Its own card doesn't hold the turn: the bot is told of the yes in a message and runs exactly this command again, now in the live folder.
-      if (r?.text.startsWith("Waiting for the person's approval") === true) {
-        await until("the bot told of the person's yes", 60_000, () => (fake!.requests.slice(asked).some((q) => JSON.stringify(q).includes("Approved: run it now")) ? true : undefined), 250);
-        r = await callOn("Bash", { command, description }, 180_000, a.answer);
-      }
-      return { r, cards: a.beta().length };
+      const a = carded("approve", true), from = fake!.requests.length;
+      const r = await onceAllowed((answer) => callOn("Bash", { command, description }, 180_000, answer), a.answer);
+      const all = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).map((t) => t.text), q.afterResults]).filter((t): t is string => t !== undefined && t !== "").join("\n");
+      return { r, cards: a.beta().length, all };
     };
     const onBeta = (name: string) => join(betaUser, "project", name);
     /** Each engine's view of the other and its own lines about links, for a wait on Beta coming back that ran out. */
@@ -5659,7 +5665,7 @@ async function computersRun(): Promise<void> {
           tWrite = Date.now();
           await bothAt(DEFAULT_LEVEL);
           await mossInFront();
-          const a = carded("approve");
+          const a = carded("approve", true);
           const cardTimes: { issued?: number; seen: number; answered: number }[] = [];
           const answer = async (card: Card) => {
             const seenAt = Date.now();
@@ -5668,8 +5674,8 @@ async function computersRun(): Promise<void> {
             cardTimes.push({ ...(typeof issued === "number" ? { issued } : {}), seen: seenAt, answered: Date.now() });
             return said;
           };
-          const c1 = Date.now(), asked1 = fake!.requests.length;
-          wr = await callOn("Bash", { command: `true && { TIMEFORMAT='%R s'; echo "write:"; time (${writeCmd(mib * MIB, `home/Beta/project/${back}`)}; echo "exit $?") 2>&1; } 2>&1`, description: "write a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000, answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          let c1 = Date.now(), asked1 = fake!.requests.length;
+          wr = await onceAllowed((yes) => callOn("Bash", { command: `true && { TIMEFORMAT='%R s'; echo "write:"; time (${writeCmd(mib * MIB, `home/Beta/project/${back}`)}; echo "exit $?") 2>&1; } 2>&1`, description: "write a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000, yes), answer, () => { tWrite = c1 = Date.now(); asked1 = fake!.requests.length; cardTimes.length = 0; }).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
           timing.write = { start: tWrite, call: c1, called: Date.now(), asks: fake!.requests.slice(asked1), cards: cardTimes };
           r = { isError: (rd?.isError ?? true) || (wr?.isError ?? true), text: `${rd?.text ?? "(no read result)"}\n${wr?.text ?? "(no write result)"}` } as Seen;
         } finally {
@@ -6277,7 +6283,7 @@ async function computersRun(): Promise<void> {
     /** One way of writing, two parts. Part 1 (fully automatic on both, no grant asked): the write lands and nobody is asked, but for a job that ends with its
      *  command. Part 2 (the default
      *  level, the one card naming Beta answered yes): the bytes land (`grantEnds` false) or, for a job left behind with `&` on
-     *  Linux and Windows, the job ends with its command (nothing written, no task named). Part 2 runs whatever part 1 said. */
+     *  Windows, the job ends with its command (nothing written, no task named), on Linux the folder does (nothing written, the bot told). Part 2 runs whatever part 1 said. */
     /** A background task named in a result: the runtime's form, or the Windows shell's own (`win_bg_<8 hex>`, fence/win-shell-tools.ts). */
     const TASK = /(?:background task [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|Command running in the background with ID: win_bg_[0-9a-f]{8})/;
     const writeRow = async (kind: string, file: string, bytes: string, command: (f: string) => string, done: string, later: boolean, grantEnds: boolean, side?: (f: string) => Promise<string>): Promise<string> => {
@@ -6311,8 +6317,10 @@ async function computersRun(): Promise<void> {
         const ok = r !== undefined && !r.isError && r.text.includes(done);
         const named = r !== undefined && TASK.test(r.text);
         if (grantEnds) {
-          if (ok && got === "absent" && !named && m.cards === 1) lines.push(`part 2 (grant given, ${m.cards} card naming Beta answered yes): the job ends with its command: nothing written (Beta's disk holds nothing), no background task named; the bot got ${gave(r)}${x2}`);
-          else broke.push(`part 2 (grant given): ${!ok ? "the command failed or was refused" : got !== "absent" ? `the job wrote after its command (Beta's disk holds ${JSON.stringify(got.slice(0, 60))})` : named ? "the result named a background task" : `${m.cards} cards naming Beta, not one`}; the bot got ${gave(r)}${x2}`);
+          // Linux: with no sandbox the job lives on, but the folder went with its command; the bot is told, and how to start such a job.
+          const goes = process.platform === "linux" ? named && m.all.includes("What this command left running can't reach home/") : !named;
+          if (ok && got === "absent" && goes && m.cards === 1) lines.push(`part 2 (grant given, ${m.cards} card naming Beta answered yes): the folder ends with the command: nothing written (Beta's disk holds nothing), ${named ? "the bot told why" : "no background task named"}; the bot got ${gave(r)}${x2}`);
+          else broke.push(`part 2 (grant given): ${!ok ? "the command failed or was refused" : got !== "absent" ? `the job wrote after its command (Beta's disk holds ${JSON.stringify(got.slice(0, 60))})` : !goes ? (named ? "the result named a background task and the bot wasn't told that the folder is gone for it" : "the result named no background task") : `${m.cards} cards naming Beta, not one`}; the bot got ${gave(r)}${x2}`);
         } else if (ok && got === bytes && m.cards === 1 && (!later || named)) lines.push(`part 2 (grant given, ${m.cards} card naming Beta answered yes): works, bytes on Beta's disk${later ? ", after the command returned, the result naming its task" : ""}; the bot got ${gave(r)}${x2}`);
         else broke.push(`part 2 (grant given): ${!ok ? "the command failed or was refused" : got !== bytes ? `the write did not land (Beta's disk holds ${JSON.stringify(got.slice(0, 60))})` : later && !named ? "the result named no background task" : `${m.cards} cards naming Beta, not one`}; the bot got ${gave(r)}${x2}`);
       } catch (e) { broke.push(`part 2 (grant given): ${why(e)}${x2}`); }
@@ -6701,6 +6709,12 @@ async function computersRun(): Promise<void> {
       },
       sent: () => fake!.requests.map((r) => ({ said: r.lastUserText, ...(r.job === undefined ? {} : { job: r.job }), get whole() { return JSON.stringify(r.body ?? ""); } })),
       prepareBeta: keysDeps.prepareBeta,
+      approve: async (who, match) => {
+        const client = who === "Alpha" ? c : betaApp, card = (await cards(client)).find(match);
+        if (card === undefined) return undefined;
+        await approve(client, card);
+        return true;
+      },
       stopAlpha: async () => {
         alpha.proc.kill("SIGTERM");
         await until("Alpha's engine to stop", 30_000, () => (alive(alpha.proc) ? undefined : true));
@@ -6723,6 +6737,7 @@ async function computersRun(): Promise<void> {
     };
     await step(MOVE_SESSION_STEP, () => moveSessionStep(pairDeps));
     await step(PROJECT_SESSIONS_STEP, () => projectSessionsStep(pairDeps));
+    await step(PAGE_THERE_STEP, () => pageThereStep(pairDeps));
     await step(KEYS_ARRIVE_STEP, () => keysArriveStep(keysDeps));
     await step(KEYS_SIGN_IN_STEP, () => keysSignInStep(keysDeps, plantSignIn));
     // The unit's last row: it unpairs Beta.
@@ -7211,6 +7226,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CANVAS_PROJECT_STEP, () => canvasProjectStep(ctx)],
     // MCP Apps (lane MA, §14.2 item 66): a tool's ui:// page drawn in an isolated view, and its own calls under the session's approvals.
     [MCP_APPS_VIEW_STEP, () => mcpAppsViewStep(ctx, session)],
+    [MCP_APPS_ASKER_STEP, () => mcpAppsAskerStep(ctx, session)],
     [MCP_APPS_CALL_STEP, () => mcpAppsCallStep(ctx, session)],
     // The plugin builder's 15 examples installed and drawn on the app (checklist 5.4), and a bot's plugin that takes a plugin (5.12).
     [BUILDER_EXAMPLES_STEP, () => builderExamplesStep(ctx, session)],
@@ -7263,6 +7279,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CREATIVE_PHOTO_ASK_STEP, () => creativePhotoAskStep(ctx)],
     [CREATIVE_PHOTO_INVERT_STEP, () => creativePhotoInvertStep(ctx)],
     [CREATIVE_PHOTO_CONVERT_STEP, () => creativePhotoConvertStep(ctx)],
+    [CREATIVE_PHOTO_LAYERS_STEP, () => creativePhotoLayersStep(ctx)],
     [CREATIVE_PHOTO_OWN_STEP, () => creativePhotoOwnStep(ctx)],
     // The Media plugin: its Video panel (the engine's download on the runner), the fence, the exports, the discard; then its Motion panel (open and save, the renders, the discard).
     [MEDIA_OPEN_SAVE_STEP, () => mediaOpenSaveStep(ctx)],

@@ -159,6 +159,8 @@ export const PHOTO = {
   version: "0.24.6",
   opens: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif", "psd", "pcraft"],
   layered: ["psd", "pcraft"],
+  /** The program's own document format, which keeps everything it can hold. */
+  own: "pcraft",
   copies: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif", "psd"],
 } as const;
 

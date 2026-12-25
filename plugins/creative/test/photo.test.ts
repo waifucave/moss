@@ -96,16 +96,16 @@ describe("with no panel, the program edits a picture (row a)", () => {
     expect(textOf(await runTool(s.d, "PhotoSave", {}))).toBe("Saved p.psd (64 bytes) at home/p.psd. p.png stays as it is; the document is p.psd from now on.");
     expect(s.files.store.get("home/p.png")).toEqual(before);
     expect(looksLike("psd", s.files.store.get("home/p.psd")!)).toBe(true);
-    expect(s.ran.at(-1)!.args).toEqual(["convert", "doc.png", "copy-1.psd"]);
+    expect(s.ran.at(-1)!.args).toEqual(["convert", "doc.pcraft", "copy-1.psd"]);
     expect(s.ran[0]!.program).toBe("/downloads/photocraft-cli-linux-x64/bin/photocraft-cli");
-    expect(s.ran[0]!.args).toEqual(["run", "doc.png", "--cmd", "image.adjustments.invert", "--out", "next.png"]);
+    expect(s.ran[0]!.args).toEqual(["run", "doc.png", "--cmd", "image.adjustments.invert", "--out", "next.pcraft"]);
     expect(s.ran.some((r) => r.args.includes("mcp"))).toBe(false);
   });
 
   test("params go as --params JSON; PhotoExecute with a path opens the file itself", async () => {
     const s = setup({ ready: true, files: { "home/p.png": png(1) } });
     await runTool(s.d, "PhotoExecute", { command: "image.adjustments.brightness", params: { amount: 20 }, path: "home/p.png" });
-    expect(s.ran[0]!.args).toEqual(["run", "doc.png", "--cmd", "image.adjustments.brightness", "--params", '{"amount":20}', "--out", "next.png"]);
+    expect(s.ran[0]!.args).toEqual(["run", "doc.png", "--cmd", "image.adjustments.brightness", "--params", '{"amount":20}', "--out", "next.pcraft"]);
   });
 
   test("the program's file by platform", () => {

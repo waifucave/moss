@@ -33,6 +33,7 @@ import { judgePeer, needsAnswer, type PeerPass, type PeerReviewer } from "./judg
 import { judgeOpenPeer } from "./peer-open";
 import { harmlessHere } from "../approvals/harmless-command";
 import { fencedReadOnlyCommand } from "../approvals/bot-check";
+import type { ToolSettingAnswer } from "../approvals/tool-permissions";
 import { pathKey } from "../fence/fold";
 import type { PeerFolderDecision, PeerPassBy } from "../fence/peer-floor";
 import { checkActFence, type ActFence } from "./fencing";
@@ -69,7 +70,8 @@ export const TREE_PEER_PARAMS = {
   "tree.watch": z.object({ ...Via, path: TreePath }),
   "tree.unwatch": z.object({ watchId: z.string().min(1).max(128), ...Fence }),
   // `images: "inline"` (optional; an older computer never sends it): an MCP result's pictures come back as pictures too.
-  "tool.run": M.toolRun.params.extend(Fence).extend({ images: z.literal("inline").optional() }),
+  // `pages`: who asked can be shown a tool's page, so its server is told (`mcp-apps/window-words.ts`).
+  "tool.run": M.toolRun.params.extend(Fence).extend({ images: z.literal("inline").optional(), pages: z.literal(true).optional() }),
   "tool.input": M.toolInput.params.extend(Fence),
   "tool.cancel": M.toolCancel.params.extend({ session: SessionId.optional(), ...Fence }),
 } as const;
@@ -148,10 +150,11 @@ export interface TreeServiceOptions {
   /** The per-computer bulk slots, shared with the direct path's transfers (`transfer.ts`). */
   bulk?: BulkSlots;
   /** Another computer's MCP call on this computer's host (`tool.run` with an `mcp__` tool; `McpRouter.serveHere`). */
-  mcp?: (call: { tool: string; input: unknown; as: Caller; session: string; callId: string; signal: AbortSignal; images?: "inline" }) => Promise<{ output: unknown; isError: boolean }>;
+  mcp?: (call: { tool: string; input: unknown; as: Caller; session: string; callId: string; signal: AbortSignal; images?: "inline"; pages?: true }) => Promise<{ output: unknown; isError: boolean }>;
   /** The person's choice for an MCP tool on THIS computer (Settings, Tools), for another computer's call of it (`run_tool`, a tool
-   *  that follows an attached session) as for this computer's own: Always block refuses it, Always allow runs it with no card. */
-  mcpSetting?: (tool: string) => { setting: "allow" } | { setting: "deny"; message: string } | undefined;
+   *  that follows an attached session) as for this computer's own: Always block refuses it, Always allow runs it with no card, and
+   *  a connector's Ask needs the person's answer with no reviewer first. */
+  mcpSetting?: (tool: string) => ToolSettingAnswer | undefined;
   /** Whether another computer's call of a tool here needs no card of its own, because the tool asks the person itself, app by app, and
    *  that computer shows those questions (approvals/app-access-link.ts). Told each call's level, the stricter of the two. */
   mcpPerApp?: (call: { tool: string; device: string; session: string; level: Level }) => boolean;
@@ -476,18 +479,18 @@ export class TreeService {
     const mcp = this.#o.mcp;
     if (!mcp) throw new ContractError("not_installed", `${this.#o.holder.name} runs no MCP tools for others`);
     // The person's choice for this tool here (Settings, Tools), as this computer's own sessions meet it: Always block refuses it
-    // with no card, Always allow runs it with none; Ask (nothing stored) is judged at the level as before.
+    // with no card, Always allow runs it with none; Ask is judged at the level, a connector's without the reviewer.
     const set = this.#o.mcpSetting?.(p.tool);
     if (set?.setting === "deny") throw new ContractError("refused", set.message);
     // Told in any case: at read-only such a tool still only looks.
     const perApp = this.#o.mcpPerApp?.({ tool: p.tool, device: from, session: p.session, level: strictestLevel([this.#o.level?.() ?? DEFAULT_LEVEL, p.level])! }) === true;
-    if (set?.setting !== "allow" && !perApp) await this.#judge(p, call);
+    if (set?.setting !== "allow" && !perApp) await this.#judge(p, call, false, set?.setting === "ask");
     const key = runKey(from, p.session, p.callId);
     if (this.#running.has(key)) throw new ContractError("conflict", `the call ${p.callId} is already running`);
     const abort = new AbortController();
     this.#running.set(key, { device: from, session: p.session, callId: p.callId, abort });
     try {
-      return await mcp({ tool: p.tool, input: p.input, as: call.as, session: p.session, callId: p.callId, signal: abort.signal, ...(p.images === undefined ? {} : { images: p.images }) });
+      return await mcp({ tool: p.tool, input: p.input, as: call.as, session: p.session, callId: p.callId, signal: abort.signal, ...(p.images === undefined ? {} : { images: p.images }), ...(p.pages === undefined ? {} : { pages: p.pages }) });
     } finally {
       this.#running.delete(key);
     }
@@ -496,11 +499,11 @@ export class TreeService {
   /** A peer's tool call, at the stricter of this computer's level and the call's (`judge.ts`, R1): the reviewer
    *  passes what isn't risky at `ask-risky`; the rest needs the user's answer bound to `tool.run` with its tool and
    *  input. */
-  async #judge(p: z.infer<(typeof TREE_PEER_PARAMS)["tool.run"]>, call: HolderCall, readOnly = false): Promise<PeerPass> {
+  async #judge(p: z.infer<(typeof TREE_PEER_PARAMS)["tool.run"]>, call: HolderCall, readOnly = false, asksPerson = false): Promise<PeerPass> {
     return judgePeer({
       computer: this.#o.holder.name, ownLevel: this.#o.level?.(), callLevel: p.level, effect: "execute",
       method: "tool.run", params: toolCallBinding(p.tool, p.input), as: call.as, now: this.#o.clock.now(),
-      ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.reviewer ? { reviewer: this.#o.reviewer } : {}),
+      ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.reviewer && !asksPerson ? { reviewer: this.#o.reviewer } : {}),
       ...(this.#o.answers ? { answers: this.#o.answers } : {}), readOnly,
     });
   }

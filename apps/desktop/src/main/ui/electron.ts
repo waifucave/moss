@@ -551,8 +551,10 @@ export interface IpcHooks {
   /** Where a web page part's view goes in the window (undefined: hidden). */
   webFrame(windowId: number, mount: string, web: { plugin: UiPlugin; web: Readonly<Record<string, unknown>> }, bounds: Rect | undefined): void;
   /** Where the page of an MCP tool call goes in the window (undefined: hidden), `key` naming the placement; `note` carries what
-   *  the window hears of it (its height, or that no page could be shown). The state the view is in now. */
-  appFrame?(windowId: number, key: string, call: { session: string; callId: string }, bounds: Rect | undefined, note: (n: AppNote) => void): "pending" | "shown" | "hidden";
+   *  the window hears of it (its height, or that no page could be shown). `larger`: whether that place is its larger one (undefined: it has none). The state the view is in now. */
+  appFrame?(windowId: number, key: string, call: { session: string; callId: string }, bounds: Rect | undefined, note: (n: AppNote) => void, larger?: boolean): "pending" | "shown" | "hidden";
+  /** What is known of that page already (its height, whether it can be shown larger), for a place that draws it anew. */
+  appKnown?(key: string): { height?: number; can?: true };
   /** Its place is no longer drawn: the page closes (a file of the library; a tool call's stays behind, for when it is scrolled back to). */
   appGone?(key: string): void;
   /** Shows a checked menu at a point in the window; the id picked, or null. */
@@ -841,21 +843,23 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const frame = s.frame;
     const note = (n: AppNote) => {
       try {
-        runtime.send(frame, { type: "app-view", session, callId, ...(n.state === "unavailable" ? { unavailable: true } : n.height !== undefined ? { height: n.height } : {}) });
+        runtime.send(frame, { type: "app-view", session, callId, ...(n.state === "unavailable" ? { unavailable: true } : { ...(n.height !== undefined ? { height: n.height } : {}), ...(n.can !== undefined ? { can: n.can } : {}), ...(n.asks !== undefined ? { asks: n.asks } : {}) }) });
       } catch { /* the frame went */ }
     };
     const call = { session, callId };
+    const larger = typeof a.larger === "boolean" ? a.larger : undefined;
+    const placed = (bounds: Rect | undefined, windowId: number) => { const state = hooks.appFrame!(windowId, key, call, bounds, note, larger); return { state, ...hooks.appKnown?.(key) }; };
     const r = a.rect === null ? undefined : rect(a.rect);
     if (r === undefined) {
       appSeq.delete(key);
       if (a.gone === true && madePageOf(callId) !== undefined && hooks.appGone !== undefined) { hooks.appGone(key); return { state: "hidden" }; }
-      return { state: hooks.appFrame(s.windowId, key, call, undefined, note) };
+      return placed(undefined, s.windowId);
     }
     const place = runtime.placeOf(s.frame);
     const chain = await Promise.all(place.steps.map((step) => askRect(step.parent, step.child)));
     if (appSeq.get(key) !== seq) return { state: "pending" };
     const bounds = chain.some((c) => c === undefined) ? undefined : viewRect(r, chain as Rect[]);
-    return { state: hooks.appFrame(place.windowId, key, call, bounds, note) };
+    return placed(bounds, place.windowId);
   });
   // The Plugins page's picked folders, as one-use tokens (tree-calls.ts): their paths stay in main.
   const pickTokens = new PickTokens();

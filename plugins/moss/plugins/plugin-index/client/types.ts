@@ -2,6 +2,7 @@
 // indexes themselves (spec §5.1: plain lists the user added by URL; the owner's ruling, 2026-11-13: no official index,
 // nothing signed). Installing asks for the plugin's OK, which is a sealed card (§5.6): the page says it waits on it.
 
+import type { ToolPermission, ToolsOfPlugins } from "@waifucave/moss-plugin-sdk/tool-groups";
 export interface IndexResult {
   id: string;
   /** The index it came from: its URL, and its name when it has one. */
@@ -160,6 +161,8 @@ export interface PluginDetailView extends InstalledPlugin {
   tools: string[];
   /** Its MCP servers, by name. */
   servers: string[];
+  /** What each of its tools may do, from the engine's rows (`tool.permissions`); absent until they are read. */
+  toolGroups?: ToolsOfPlugins;
   /** What the person does before it works, one step each. */
   guide?: { text: string; url?: string }[];
   settings: DetailSetting[];
@@ -256,6 +259,9 @@ export interface DetailProps {
   onConfirmAdult?: () => void;
   /** Takes a picked file or folder back (`plugin.grant.remove`). */
   onGrantRemove?: (token: string) => void;
+  /** What one or several of its tools may do (`tool.setPermission`), and a card's kept Always allow taken back. */
+  onSetTools?: (server: string, tools: readonly string[], permission: ToolPermission) => void;
+  onTakeBackRule?: (server: string, tool: string, bot: string | undefined) => void;
   status?: DetailStatus;
 }
 

@@ -43,6 +43,7 @@ export const CREATIVE_LARGE_DESIGN_STEP = "creative: a design with a large pictu
 export const CREATIVE_PHOTO_ASK_STEP = "creative: with no Photo panel open, a bot's PhotoStatus, PhotoCommands and PhotoInspect never ask for PhotoCraft's command-line program (each says it isn't downloaded yet, with no card); its first PhotoOpen raises the plugin's own confirm card, answered no, the bot is told plainly and nothing is downloaded";
 export const CREATIVE_PHOTO_INVERT_STEP = "creative: the confirm card answered yes, the engine places PhotoCraft's command-line program (its path printed) and a bot's PhotoExecute image.adjustments.invert and PhotoSave leave the PNG that was opened as it is and write a .psd beside it, whose copy as a PNG has every pixel really inverted; no PhotoCraft application is running and no panel opened";
 export const CREATIVE_PHOTO_CONVERT_STEP = "creative: a bot's PhotoSave with a path makes a copy by the program's convert: a PNG saved as a .jpg starts FF D8 FF, and the PNG on disk is unchanged";
+export const CREATIVE_PHOTO_LAYERS_STEP = "creative: two PhotoExecute calls on a .png build on one another, by the real command-line program: the first makes a layer, the second paints on it; the .psd PhotoSave writes holds both layers, the stroke on the new one; an export as .png is one flat picture with the stroke in it, and the picture that was opened is unchanged";
 export const CREATIVE_PHOTO_OWN_STEP = "creative: two coding sessions with a picture each: each one's PhotoExecute and PhotoSave land in its own .psd, by the real command-line program; a save over the other's file, and over a .psd the other saved since, is refused; with one session's picture open and changed in the Photo panel, the other's CreativeOpen makes a copy of its own, is refused with show: true while that work isn't saved, and shows its picture there after";
 export const CREATIVE_LIBRARY_ADD_STEP = "creative: the Photo library panel's bundled editor starts with no press and no download, empty, and the once-only sentence about where the photos live is shown; a JPEG and a PNG added by the bot (LibraryAdd), an exposure edit (LibraryExecute): the originals on disk are byte-identical";
 export const CREATIVE_LIBRARY_CLOSE_STEP = "creative: the library survives a close: the Photo library panel closed and opened again still holds both photos (found by name) and the edit, and shows the sentence no more";
@@ -53,7 +54,7 @@ export const CREATIVE_LIBRARY_RESTART_STEP = "creative: the library survives an 
 export const CREATIVE_LIBRARY_BROKEN_STEP = "creative: a kept backup that is not a zip: after an app restart the Photo library panel says plainly that the library could not be brought back, LibraryStatus says the restore failed, and the backup file's bytes are unchanged";
 export const CREATIVE_VIEW_STEP = "creative: the library shows a .pdf and an .eps a session made beside its list, each in its editor and unchanged on disk";
 export const CREATIVE_LIBRARY_NAME_STEP = "creative: a .pdf of the person's own, open beside the library's list with a change that isn't saved, gets another name in its editor: the page, the list, the disk and a later opening go by it, the change stays and is saved there; a name that is taken is said and changes nothing";
-export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_LARGE_PDF_STEP, CREATIVE_LARGE_VECTOR_STEP, CREATIVE_LARGE_DESIGN_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_PHOTO_OWN_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
+export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_LARGE_PDF_STEP, CREATIVE_LARGE_VECTOR_STEP, CREATIVE_LARGE_DESIGN_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_PHOTO_LAYERS_STEP, CREATIVE_PHOTO_OWN_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
 
 /** What a save of a REST .json opened in Design says (the plugin's `JSON_READ_ONLY`). */
 export const JSON_SENTENCE = "a .json is opened read-only; save as .figcraft";
@@ -1524,6 +1525,62 @@ export async function creativePhotoConvertStep(ctx: ExampleCtx): Promise<string>
     if (head !== "ff d8 ff") fail(`the copy isn't a JPEG (it starts ${head})`);
     if (!same(bytesOf(png), before)) fail(`${PHOTO_PNG} on disk changed when the copy was made`);
     return `creative ${osName()}: PhotoSave with a path made Photo-copy.jpg by the program's convert (${jpg.length} bytes, starts ${head}), and ${PHOTO_PNG} on disk is unchanged`;
+  })();
+}
+
+/** A .psd's layers as its own bytes say them, bottom to top: each one's name, and how much of the canvas it covers. */
+export function psdLayers(b: Uint8Array): { name: string; width: number; height: number }[] {
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if (new TextDecoder("latin1").decode(b.subarray(0, 4)) !== "8BPS") fail("not a .psd");
+  let at = 26;
+  at += 4 + v.getUint32(at); // the colour mode's data
+  at += 4 + v.getUint32(at); // the image resources
+  if (v.getUint32(at) === 0 || v.getUint32(at + 4) === 0) return [];
+  const count = Math.abs(v.getInt16(at + 8));
+  at += 10;
+  const out: { name: string; width: number; height: number }[] = [];
+  for (let i = 0; i < count; i++) {
+    const [top, left, bottom, right] = [v.getInt32(at), v.getInt32(at + 4), v.getInt32(at + 8), v.getInt32(at + 12)];
+    at += 18 + 6 * v.getUint16(at + 16) + 12; // the channels, then the blend mode, opacity and flags
+    const next = at + 4 + v.getUint32(at);
+    let p = at + 4;
+    p += 4 + v.getUint32(p); // the mask
+    p += 4 + v.getUint32(p); // the blending ranges
+    out.push({ name: new TextDecoder("latin1").decode(b.subarray(p + 1, p + 1 + b[p]!)), width: right! - left!, height: bottom! - top! });
+    at = next;
+  }
+  return out;
+}
+
+/** Two commands, one on the other's layer: what the program keeps between them. */
+export async function creativePhotoLayersStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("photo-layers", async () => {
+    const folder = need(), at = (name: string) => join(folder, name);
+    if (!photoPlaced(ctx)) fail("needs the rows before (PhotoCraft's command-line program isn't placed)");
+    const base = solidPng(40, 30, PHOTO_RGB);
+    writeFileSync(at("Layers.png"), base);
+    const path = await treePath(ctx, "Layers.png");
+    const made = await tool(ctx, "PhotoExecute", { command: "layer.new.layer", params: { name: "Ink" }, path });
+    const id = /"layer":\s*(\d+)/.exec(made.text)?.[1] ?? fail(`layer.new.layer answered no layer: ${made.text.slice(0, 200)}`);
+    await tool(ctx, "PhotoExecute", { command: "paint.stroke", params: { points: [[4, 15, 1], [30, 15, 1]], size: 6, hardness: 1, color: "#00ff00" } });
+    const seen = await tool(ctx, "PhotoInspect", {});
+    // The layer the first call made is there in a later one, and is the one it works on (the answer's first words: the test's model keeps no more).
+    if (!new RegExp(`^In Layers\\.png \\(without the panel\\):\\s*\\{\\s*"activeLayer":\\s*${id},`).test(seen.text)) fail(`PhotoInspect after both commands doesn't have layer ${id} active: ${seen.text.slice(0, 240)}`);
+    await tool(ctx, "PhotoSave", { path: await treePath(ctx, "Layers-flat.png") });
+    const saved = await tool(ctx, "PhotoSave", {});
+    if (!saved.text.startsWith("Saved Layers.psd")) fail(`PhotoSave: ${saved.text.slice(0, 200)}`);
+    const layers = psdLayers(bytesOf(at("Layers.psd"))), said = layers.map((l) => `${l.name} ${l.width}x${l.height}`).join(", ");
+    out(`layers_in_the_psd=${said}`);
+    const ink = layers[1];
+    if (layers.length !== 2 || ink?.name !== "Ink") fail(`Layers.psd holds ${layers.length} layer(s) (${said}), not the picture and Ink above it`);
+    if (ink!.width < 20 || ink!.height < 4 || (ink!.width === 40 && ink!.height === 30)) fail(`the stroke isn't alone on the layer Ink (${said})`);
+    const flat = readPng(Buffer.from(bytesOf(at("Layers-flat.png")))), rgb = (x: number, y: number) => Array.from(flat.rows[y]!.subarray(x * flat.bpp, x * flat.bpp + 3));
+    out(`flat stroke=${rgb(16, 15).join(",")} beside=${rgb(20, 2).join(",")}`);
+    const near = (a: number[], b: readonly number[]) => a.every((n, i) => Math.abs(n - b[i]!) <= 2);
+    if (!near(rgb(16, 15), [0, 255, 0]) || !near(rgb(20, 2), PHOTO_RGB)) fail(`the flat export shows ${rgb(16, 15).join(",")} in the stroke and ${rgb(20, 2).join(",")} beside it`);
+    if (!same(bytesOf(at("Layers.png")), base)) fail("the picture that was opened changed on disk");
+    return `creative ${osName()}: layer.new.layer and then paint.stroke in two PhotoExecute calls on Layers.png: Layers.psd holds ${said}; the flat export has the stroke (${rgb(16, 15).join(",")}) on the picture's own colour (${rgb(20, 2).join(",")}); Layers.png is byte-identical`;
   })();
 }
 

@@ -547,7 +547,7 @@ describe("a part the person sets up by hand", () => {
     // MOSS's own two manifests as they are, in a tree with a version, as a release gives it one.
     mkdirSync(join(bundled, "moss"));
     writeFileSync(join(bundled, "moss", "moss.json"), manifest("moss"));
-    for (const id of ["google", "github"]) cpSync(join(import.meta.dir, "../../../../../plugins/moss/plugins", id), join(bundled, "moss", "plugins", id), { recursive: true });
+    for (const id of ["google", "github", "canva", "google-cloud", "meta", "render"]) cpSync(join(import.meta.dir, "../../../../../plugins/moss/plugins", id), join(bundled, "moss", "plugins", id), { recursive: true });
     const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker: new FakeApprovalBroker({ clock: new FakeClock() }), secrets, bundledDirs: [bundled] });
     try {
       await opened.folders.scan();
@@ -559,6 +559,11 @@ describe("a part the person sets up by hand", () => {
       expect([await turnOn("moss/google"), opened.registry.get("moss/google")?.enabled]).toEqual(["Fill in App id first: the steps on Google's page say where it comes from.", false]);
       filePluginSettings(home).write("moss/google", { account: { appId: "own-app" }, device: {}, bot: {} });
       expect([await turnOn("moss/google"), opened.registry.get("moss/google")?.enabled]).toEqual(["on", true]);
+      for (const [id, name, field] of [["canva", "Canva", "App id"], ["google-cloud", "Google Cloud", "App id"], ["meta", "Meta", "App id"], ["render", "Render", "Key"]] as const) expect(await turnOn(`moss/${id}`)).toBe(`Fill in ${field} first: the steps on ${name}'s page say where it comes from.`);
+      // Meta's app has no secret: its id alone is enough.
+      filePluginSettings(home).write("moss/meta", { account: { appId: "own-app" }, device: {}, bot: {} });
+      await secrets.set({ owner: { kind: "plugin", pluginId: "moss/render" }, name: "key" }, new Secret("dummy-key"));
+      expect([await turnOn("moss/meta"), await turnOn("moss/render")]).toEqual(["on", "on"]);
     } finally {
       opened.close();
     }

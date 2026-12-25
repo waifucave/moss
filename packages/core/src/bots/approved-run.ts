@@ -87,6 +87,8 @@ export interface ApprovedRunnerOptions {
   /** Whether the bot works with no sandbox at its level now (`fence/open-level.ts`): the command then runs as its own Bash would, as the person's, with the
    *  environment such a command has (`fence/open-env.ts`), and `spawner` isn't asked. macOS and Linux. */
   open?: (job: Pick<ApprovedRunJob, "sessionId" | "bot">) => boolean;
+  /** The plugins folder: a new one there after a bot's command is that bot's, as after its own Bash (`BotDriverDeps.pluginDrops`). */
+  pluginDrops?: { folder: string; dropped(name: string, bot: string): void };
   mossHome: string;
   /** The user's home: HOME in the child's environment. */
   userHome: string;
@@ -277,7 +279,6 @@ function cutOutput(head: string, tail: string, total: number): string {
   return `${head.slice(0, CUT_HALF)}\n… (${total - 2 * CUT_HALF} characters left out here) …\n${tail.slice(-CUT_HALF)}`;
 }
 
-
 export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
   const logOf = (job: Pick<ApprovedRunJob, "sessionId" | "taskId">): string => join(o.mossHome, "logs", "approved", sessionFileStem(job.sessionId), `${job.taskId}.log`);
   const scratchOf = (bot: string | undefined): string | undefined => (bot === undefined ? undefined : botPaths(o.mossHome, bot).scratch);
@@ -345,6 +346,8 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
         // Made first (on Linux its read-deny patterns are looked for on the disk), and never started once stopped.
         const made = open && o.os !== "windows" ? OPEN_SPAWNER : await o.spawner(job);
         const { spawner, note: fenceNote } = "run" in made ? { spawner: made, note: undefined } : made;
+        const pluginNames = async (): Promise<string[]> => (o.pluginDrops === undefined || job.bot === undefined ? [] : await readdir(o.pluginDrops.folder).catch(() => []));
+        const before = new Set(await pluginNames());
         if (job.signal.aborted) return { kind: "refused", reason: "it was stopped before it started", output: "" };
         const r = await spawner.run({
           command: job.command, cwd: job.cwd, env, timeoutMs: job.timeoutMs, signal: job.signal,
@@ -353,6 +356,7 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
           onOutput: (text) => { seen = true; put(text); },
         });
         if (r.kind === "refused") return { kind: "refused", reason: r.reason, output: "" };
+        for (const name of await pluginNames()) if (!before.has(name) && !name.startsWith(".")) o.pluginDrops!.dropped(name, job.bot!);
         // A spawner that gives its output only at the end: the result's own streams.
         if (!seen) { if (r.stdout) put(r.stdout); if (r.stderr) put(r.stderr); }
         if (fd !== undefined) { closeSync(fd); fd = undefined; }

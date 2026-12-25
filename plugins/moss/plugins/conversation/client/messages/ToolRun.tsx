@@ -1,4 +1,4 @@
-import { AppView, ToolIcon, hasToolMotion, toolIcon, type ToolIconName } from "@waifucave/moss-plugin-sdk/ui";
+import { ToolIcon, hasToolMotion, toolIcon, type ToolIconName } from "@waifucave/moss-plugin-sdk/ui";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useDropWhole } from "../drop-whole";
 import type { MessageContext, MessageSpotProps } from "../context";
@@ -10,6 +10,7 @@ import { Link } from "../Link";
 import { safeAsset } from "../links";
 import { S } from "../strings";
 import { countsOf, madeBy, editedFiles } from "../edits";
+import { AppPage } from "./AppPage";
 import { Counts } from "./EditsBox";
 import { ToolResult, shortPath, writeVerb } from "../result";
 import { callWords, computerUse, connectorName, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords, sendsAgent } from "../tool-phrases";
@@ -354,9 +355,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
         </ol>
       )}
       {!line && apps.map((call) => (
-        <div key={call.callId} className="cl-conv-app">
-          <AppView call={{ session: ctx.session, callId: call.callId }} />
-        </div>
+        <AppPage key={call.callId} session={ctx.session} callId={call.callId} tool={call.name} />
       ))}
     </div>
   );

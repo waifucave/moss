@@ -51,7 +51,7 @@ import type { ReplyFilesDeps } from "../../sessions/reply-files";
 import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-settings";
 import { HOME_HELD_LINE, touchesScratchHome, type SessionMounts } from "../../mount/manager";
 import { liveFolderOf } from "../../fence/live-mounts";
-import { backgroundTaskIds, type MountWrites } from "../../mount/writes";
+import { backgroundTaskIds, leftRunning, type MountWrites } from "../../mount/writes";
 import { namedPaths, touchesLiveFolders } from "../../mount/grant-folders";
 import { strictestLevel } from "../../contracts/approval-broker";
 import { ContractError, type Unsubscribe } from "../../contracts/common";
@@ -1375,6 +1375,8 @@ export class BotSessionDriver implements SessionDriver {
       const wrapped = isRunTool(name) ? innerOfRunTool(input) : undefined;
       const cwd = opts.toolUseID === undefined ? undefined : this.#commandCwd.get(opts.toolUseID);
       if (cwd !== undefined) this.#commandCwd.delete(opts.toolUseID!);
+      const grants = opts.toolUseID === undefined ? undefined : this.#grantsAfter.get(opts.toolUseID);
+      if (grants !== undefined) this.#grantsAfter.delete(opts.toolUseID!);
       const asked = cwd === undefined ? opts : { ...opts, cwd } as typeof opts;
       const judged = wrapped === undefined ? await inner(name, input, asked) : await inner(wrapped.tool, wrapped.arguments, asked);
       const r = wrapped === undefined || judged === null || judged.behavior !== "allow" ? judged
@@ -1383,6 +1385,7 @@ export class BotSessionDriver implements SessionDriver {
       // A call refused at or under the scratch folder's held `home/`: the refusal says why, once per session.
       if (r !== null && r.behavior === "deny" && this.#homeHeldOnce(name, input)) return { ...r, message: `${r.message}\n${HOME_HELD_LINE}` };
       if (r === null || r.behavior !== "allow") return r;
+      await grants?.(opts.signal);
       const stop = await this.#gate(opts.signal);
       if (stop === undefined) return r;
       return { behavior: "deny", message: stop };
@@ -1533,6 +1536,8 @@ export class BotSessionDriver implements SessionDriver {
   #judgesNow(): boolean { try { return this.#d.judges?.(this.#ctx) !== false; } catch { return true; } }
   /** The folder each command starts in (the runtime's `tool_cwd`: where an earlier `cd` left the shell), by its call, for the check that follows. */
   readonly #commandCwd = new Map<string, string>();
+  /** What asks the other environments for a call's write access to their folders, for a command this one's own check looks at first. */
+  readonly #grantsAfter = new Map<string, (signal: AbortSignal) => Promise<void>>();
 
   #fileFenceRefusal(input: ToolUseInput): string | undefined {
     if (this.#fileFence === undefined) return undefined;
@@ -1928,8 +1933,12 @@ export class BotSessionDriver implements SessionDriver {
     const named = this.#environmentsIn(command), why = mounts.canMount() ? undefined : mounts.whyNone?.(), c = named[0];
     if (c !== undefined && why !== undefined) return [`home/${c} isn't there for a command here: ${why}. \`cd home/${c}/…\` runs a command on ${c}, and your file tools reach home/${c}/….`];
     const { scratch } = this.#ctx.paths;
-    return why === undefined && typeof output === "string" && NO_NEW_PRIVILEGES.test(output) && touchesLiveFolders(command, scratch, [scratch])
-      ? ["sudo doesn't work in a command that uses another environment's folder (home/<Environment>). Run the sudo part as a command of its own, with nothing of home/ in it."] : [];
+    if (why !== undefined || typeof output !== "string" || !touchesLiveFolders(command, scratch, [scratch])) return [];
+    return [
+      ...(NO_NEW_PRIVILEGES.test(output) ? ["sudo doesn't work in a command that uses another environment's folder (home/<Environment>). Run the sudo part as a command of its own, with nothing of home/ in it."] : []),
+      // Linux: the folder is mounted for the one command, so it goes with it.
+      ...(this.#hostOs() === "linux" && leftRunning(output) ? ["What this command left running can't reach home/<Environment> any more: that folder is there only until the command ends. Start such a job with run_in_background instead."] : []),
+    ];
   }
 
   /** The paths of a file tool's call (its path fields, and a search pattern's fixed folder) that could be in a live folder's
@@ -2073,12 +2082,18 @@ export class BotSessionDriver implements SessionDriver {
       // The holder's card for them carries the turn's origin, and the pause and the lease are asked again after the
       // person's answer (as any tree call's card).
       if (typeof command === "string" && callId !== "") {
-        point("bot driver: write grants asked");
-        await this.#d.mountWrites?.before({
-          session: this.#ctx.sessionId, scratch: this.#ctx.paths.scratch, toolUseId: callId, command, signal,
-          ...(this.#origin === undefined ? {} : { origin: this.#origin }),
-          afterAnswer: async () => { const stop = await this.#gate(signal); if (stop !== undefined) throw new Error(stop); },
-        });
+        const ask = async (signal: AbortSignal): Promise<void> => {
+          point("bot driver: write grants asked");
+          await this.#d.mountWrites?.before({
+            session: this.#ctx.sessionId, scratch: this.#ctx.paths.scratch, toolUseId: callId, command, signal,
+            ...(this.#origin === undefined ? {} : { origin: this.#origin }),
+            afterAnswer: async () => { const stop = await this.#gate(signal); if (stop !== undefined) throw new Error(stop); },
+          });
+        };
+        // A command this environment's own check looks at first (below) asks the others once that let it run: one that waits for the person here, or is
+        // refused, isn't asked about there too.
+        if (name === "Bash" && this.#openNow() && this.#judgesNow()) { if (this.#grantsAfter.size > 500) this.#grantsAfter.clear(); this.#grantsAfter.set(callId, ask); }
+        else await ask(signal);
       }
       // A command that asks to run OUTSIDE the sandbox and names a live folder's path: no mount launcher reaches it (on
       // Linux it sees the empty folder; on macOS it can't write there without a grant): its result says so.

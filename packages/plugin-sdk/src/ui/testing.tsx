@@ -10,6 +10,8 @@ import { foldSessionEvents, isSecondaryApprove, type SessionSceneStep } from "@w
 export { SAMPLE_SESSION_SCENE, foldSessionEvents, sceneAt } from "@waifucave/moss-protocol";
 export type { SessionSceneStep, SessionGraphState } from "@waifucave/moss-protocol";
 // In-memory streams (a host half and component frames), and a connected channel pair, for a plugin's channel tests.
+// A connector of 25 tools in its two groups, for the pages that draw `tool.permissions`.
+export { connectorAnswer, type ConnectorAnswer } from "./tool-groups/sample";
 export { channelPair, fakeStreams, type FakeFrameStreams, type FakeStreams } from "../channel/testing";
 import type { BotView, CardMeta, ComputerView, DeviceView, PluginDetail, PluginSummary, SessionView } from "../views";
 import type { TokenValue } from "../catalogs/tokens";
@@ -655,8 +657,8 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
     },
     dragOffer: async () => ({ error: "no drags in a test layer" }),
     dragClaim: async () => ({ error: "no drags in a test layer" }),
-    appView: async (mount, call, rect, gone) => {
-      note("appView", mount, [call.session, call.callId, rect, ...(gone === true ? ["gone"] : [])]);
+    appView: async (mount, call, rect, gone, larger) => {
+      note("appView", mount, [call.session, call.callId, rect, ...(gone === true ? ["gone"] : []), ...(larger === true ? ["larger"] : [])]);
       return { state: "hidden" };
     },
     cardKey: async (mount, cardId) => { note("cardKey", mount, [cardId]); return true; },

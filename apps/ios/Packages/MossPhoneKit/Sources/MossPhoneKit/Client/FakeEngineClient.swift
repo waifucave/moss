@@ -73,6 +73,10 @@ public actor FakeEngineClient: EngineClient {
         case connectSetUp
         /// GitHub proposed, which isn't set up yet: its token is entered on the computer.
         case connectToken
+        /// The same with a token already kept.
+        case connectTokenKept
+        /// Paired and the bots are here; the environment's settings are on their way, or it went off before they came.
+        case settingsWait, settingsOff
         case connectAll
         /// Paired; Alpha asks for the person's own browser, or can't use it: refused, or macOS's permissions missing.
         case browserAsks, browserRefused, browserPermissions
@@ -216,6 +220,7 @@ public actor FakeEngineClient: EngineClient {
     /// What the client was asked to do to the engine's notices: `("seen", id)` or `("dismiss", id)`, a nil id meaning all.
     public private(set) var noticeCalls: [(call: String, id: String?)] = []
     /// Settings calls made against this fake: tests read them.
+    private var takesKeys = true
     public private(set) var settingsSetCalls: [(computer: String, id: String, value: SettingValue, confirmed: Bool)] = []
     public private(set) var settingsChoicesCalls: [(computer: String, list: String)] = []
     /// Settings' own pages: each host's state, the calls made (never a typed value) and how many typed values were taken.
@@ -412,7 +417,7 @@ public actor FakeEngineClient: EngineClient {
         case .empty:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName, lastSeen: SampleData.now - 30_000)
             botList = []; summaryList = []; sessionList = []; cardList = []
-        case .loading: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+        case .loading, .settingsWait, .settingsOff: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
         case .cardStates:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             // The first card ran out of time; the third one is answered on another device.
@@ -443,7 +448,8 @@ public actor FakeEngineClient: EngineClient {
         case .startAgentModel:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentModelCard]
-        case .connectToken:
+        case .connectToken, .connectTokenKept:
+            settingsEnvironments[0].entries += FakeHostSettings.setUpFields(token: scenario == .connectTokenKept, at: settingsEnvironments[0].asOf ?? 0)
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.setUpTokenCard]
         case .connect, .connectHistory, .connectService, .connectSetUp, .connectAll:
@@ -1863,7 +1869,11 @@ public actor FakeEngineClient: EngineClient {
     private func withHost<T>(_ work: (inout FakeHostSettings) throws -> T) rethrows -> T {
         let key = activeHostID ?? ""
         var state = hostStates[key] ?? .sample(paired?.name ?? SampleData.computerName, now: clock())
-        if hostStates[key] == nil, scenario == .connectToken { state.plugins.append(.init(id: "moss/github", name: "GitHub", enabled: false, state: "off", missing: "Token")) }
+        if hostStates[key] == nil, scenario == .connectToken || scenario == .connectTokenKept {
+            var github = FakeHostSettings.github
+            if scenario == .connectTokenKept { github.missing = nil }
+            state.plugins = state.plugins.map { $0.id == "moss/slack" ? FakeHostSettings.slack : $0 } + [github, FakeHostSettings.meta, .init(id: "moss/mac-calendar", name: "Apple Calendar", enabled: false, state: "off", macAsks: true)]
+        }
         defer { hostStates[key] = state }
         return try work(&state)
     }
@@ -1890,6 +1900,20 @@ public actor FakeEngineClient: EngineClient {
         typedValuesTaken += 1
         withHost { $0.secrets.removeAll { $0.name == name }; $0.secrets.append((name, purpose, nil)) }
     }
+    /// Tests: an older MOSS, that takes no key for a setting.
+    public func setTakesKeys(_ takes: Bool) { takesKeys = takes }
+    public func saveSettingKey(computer: String, id: String, value: String?) async throws -> SettingsEntry {
+        guard takesKeys else { throw KeyNeedsUpdate() }
+        do { try await maybeFail() } catch { throw NotSaved() }
+        guard let ci = settingsEnvironments.firstIndex(where: { $0.computer == computer && $0.online }), let ei = settingsEnvironments[ci].entries.firstIndex(where: { $0.id == id }),
+              settingsEnvironments[ci].entries[ei].kind == "secret", settingsEnvironments[ci].entries[ei].change == .yes else { throw NotSaved() }
+        if value != nil { typedValuesTaken += 1 }
+        settingsEnvironments[ci].entries[ei].set = value != nil
+        settingsEnvironments[ci].entries[ei].asOf = clock()
+        if id == "plugin:moss/github.token" { withHost { s in if let i = s.plugins.firstIndex(where: { $0.id == "moss/github" }) { s.plugins[i].missing = value == nil ? "Token" : nil } } }
+        emit(.settingsChanged(computer: computer, ids: [id]))
+        return settingsEnvironments[ci].entries[ei]
+    }
     public func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool {
         guard hostPagesOffered, !key.isEmpty else { throw NotSaved() }
         typedValuesTaken += 1
@@ -1900,6 +1924,8 @@ public actor FakeEngineClient: EngineClient {
     public func emitSettingsChanged(computer: String, ids: [String]) { emit(.settingsChanged(computer: computer, ids: ids)) }
 
     public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
+        if scenario == .settingsWait { try await Task.sleep(for: .seconds(3600)) }
+        if scenario == .settingsOff { throw Failure("off") }
         try await maybeFail()
         if olderSettings { throw SettingsNotOffered() }
         if let computer { return settingsEnvironments.filter { $0.computer == computer } }
@@ -1956,15 +1982,12 @@ public actor FakeEngineClient: EngineClient {
             }
             emit(.botChanged(botList[i]))
         }
+        // A key goes its own way (`saveSettingKey`), as the entry card's answer does.
+        guard entry.kind != "secret" else { throw SettingsRefused(words: "\(entry.title) is a key") }
         settingsSetCalls.append((computer, id, value, confirmed))
         let nowMs = clock()
         entry.asOf = nowMs
-        if entry.kind == "secret" {
-            entry.set = (value != .null)
-            entry.value = nil
-        } else {
-            entry.value = value
-        }
+        entry.value = value
         settingsEnvironments[ci].entries[ei] = entry
         settingsEnvironments[ci].asOf = nowMs
         emit(.settingsChanged(computer: computer, ids: [id]))
@@ -1973,7 +1996,7 @@ public actor FakeEngineClient: EngineClient {
 
     // MARK: Link and Hosts
 
-    public func connectionState() async -> ConnectionState { connection }
+    public func connectionState() async -> ConnectionState { scenario == .settingsOff ? .unreachable(since: clock() - 7_200_000) : connection }
     public func setBotsMadeToday(_ n: Int) { botsMadeToday = n }
     public func setConnection(_ c: ConnectionState) {
         connection = c

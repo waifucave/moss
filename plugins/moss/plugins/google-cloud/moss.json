@@ -1,0 +1,60 @@
+{
+  "manifest": 1,
+  "name": "Google Cloud",
+  "description": "Your projects on Google Cloud, with Google's own gcloud and bq commands run by Google's own service, through a Google app of your own. What is started there costs money. Nobody has tried this with Google yet.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "enabledByDefault": false,
+  "guide": [
+    {
+      "text": "Open Google's page, signed in with the account your projects are in, choose the project, and turn on the Cloud CLI Execution API for it. The project needs billing.",
+      "url": "https://console.cloud.google.com/apis/enableflow?apiid=cloudcli.googleapis.com"
+    },
+    {
+      "text": "Open the page for a new client in the same project. Choose Desktop app, give it a name such as MOSS, and press Create. The first time, Google asks you to fill in its consent screen before.",
+      "url": "https://console.cloud.google.com/auth/clients/create"
+    },
+    {
+      "text": "Copy the Client ID into App id below, and the Client Secret into App secret."
+    },
+    {
+      "text": "In a project that isn't your own, its administrator has to give you the role MCP Tool User first."
+    },
+    {
+      "text": "Press Turn on above, then sign in under Sign-ins."
+    }
+  ],
+  "settings": {
+    "appId": {
+      "type": "string",
+      "title": "App id",
+      "required": true,
+      "scope": "account"
+    },
+    "appSecret": {
+      "type": "secret",
+      "title": "App secret",
+      "required": true
+    }
+  },
+  "contributes": {
+    "mcpServers": {
+      "google-cloud": {
+        "type": "http",
+        "url": "https://cloudcli.googleapis.com/mcp",
+        "oauth": {
+          "clientId": "${setting:appId}",
+          "clientSecret": "${secret:appSecret}",
+          "scopes": [
+            "https://www.googleapis.com/auth/cloud-platform"
+          ],
+          "issuer": "https://accounts.google.com"
+        },
+        "tools": {
+          "*": "on-demand"
+        }
+      }
+    }
+  }
+}
