@@ -65,7 +65,10 @@ export function SideStrip(now: {
             : shown.id === "files" ? <Library bots={props.bots} onFile={(owner, f) => props.onFile(f, owner)} />
             : shown.id === "plugins" ? <Plugins onPlugin={props.onPlugin} />
             : shown.id === "agents" ? <Agents bots={props.bots} />
-            : shown.id === "routines" ? <Routines front bot={bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} />
+            : shown.id === "routines" ? <div className="side__cards" data-routines>
+                {props.bots.map((b) => <Routines key={b.id} card front bot={b} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} />)}
+                <None>Ask a bot to do something every day or every week.</None>
+              </div>
             : panel(shown.id === "environment" ? ENVIRONMENT_SCREEN : shown.id)}
         </section>
       ) : null}
@@ -153,7 +156,7 @@ function Agents({ bots }: { bots: readonly BotRow[] }) {
   return <div className="side__cards">{groups.map(({ bot, own }) => {
     const all = whole.has(bot.id) || own.length <= FIRST + 1, shown = all ? own : own.filter((a, i) => i < FIRST || going(a));
     return <section key={bot.id} className="agents">
-      <h3><Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={26} surface="page" />{bot.name}</h3>
+      <h3><Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={26} surface="page" /><span>{bot.name}</span></h3>
       <ul>{shown.map((a) => {
         const name = typeof a.agent?.name === "string" ? a.agent.name : "Agent", lost = failed === a.id;
         return <li key={a.id}><button type="button" onClick={() => { setFailed(undefined); void (bridge().openCodingSession?.(a.id) ?? Promise.resolve(false)).then((ok) => { if (!ok) setFailed(a.id); }, () => setFailed(a.id)); }}>

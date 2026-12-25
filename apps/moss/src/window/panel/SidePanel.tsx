@@ -5,8 +5,9 @@
 // take-over port, the person can take it over (`TakeOverScreen.tsx`, the owner's ruling of 2026-12-10): their input goes to the
 // tab, which holds it, and "Give back" returns it. Every other picture stays watch only (a tool's screen, item 106).
 import { dragOf } from "../drags";
+import { Face } from "../faces/Face";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { PanelTabRow } from "../../../../../plugins/moss/plugins/shell/client/PanelTabRow";
 import { PanelOptions } from "../../../../../plugins/moss/plugins/shell/client/PanelOptions";
@@ -276,7 +277,7 @@ const STATE_WORDS: Record<RoutineRow["state"], string> = {
 
 /** The bot's routines, each usable: run now, pause or resume, edit. A change is the person's own press (main checks it);
  *  the engine's why shows beside the routine when it refuses. */
-export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readAgain?: number }) {
+export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readAgain?: number; /** One card among every bot's: nothing where the bot has none. */ card?: true }) {
   const [routines, setRoutines] = useState<RoutineRow[] | "waiting" | undefined>(undefined);
   const [said, setSaid] = useState<{ id: string; words: string } | undefined>(undefined);
   const [editing, setEditing] = useState<string | undefined>(undefined);
@@ -310,6 +311,39 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
     setSaid(out.ok ? undefined : { id: r.id, words: out.why });
     setReload((n) => n + 1);
   };
+  if (props.card === true) {
+    if (routines === undefined) return <i hidden data-loading />;
+    if (routines === "waiting") return <i hidden data-waiting />;
+    if (routines.length === 0) return null;
+    return <section className="agents" aria-label={`${name}'s routines`}>
+      <h3><Face name={name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood={props.bot.mood} size={26} surface="page" /><span>{name}</span></h3>
+      <ul>{routines.map((r) => {
+        const anchor = `--routine-${r.id.replace(/[^\w]/g, "-")}`, menu = `routine-menu-${r.id}`, gone = r.state === "duplicate" || r.state === "bot-removed";
+        const edit = (): void => { setSaid(undefined); setEditing(r.id); };
+        const item = (words: string, icon: "play" | "pause" | "edit", act: () => void, data: Record<string, string>) =>
+          <button type="button" role="menuitem" {...data} disabled={busy === r.id} onClick={(e) => { e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover(); act(); }}><MossIcon name={icon} size={18} />{words}</button>;
+        return <li key={r.id} data-routine={r.id} data-state={r.state}>
+          <div className="agents__row" data-off={r.state !== "active" || undefined}>
+            <button type="button" className="agents__open" disabled={gone} aria-expanded={editing === r.id} onClick={() => (editing === r.id ? setEditing(undefined) : edit())}>
+              <span className="agents__mark"><MossIcon name="clock" size={20} /></span>
+              <span className="side__words"><span>{r.name}</span><small>{[r.schedule, r.waitsForInternet === true ? "waiting for the internet" : "", r.state === "active" ? "" : STATE_WORDS[r.state], r.pausedWhy ?? ""].filter(Boolean).join(" · ")}</small>
+                {said?.id === r.id ? <small role="status" data-routine-said>{said.words}</small> : null}</span>
+            </button>
+            {gone ? null : <button type="button" className="agents__dots" aria-label={`Options for ${r.name}`} title="Options" aria-haspopup="menu" popoverTarget={menu} style={{ anchorName: anchor } as CSSProperties}><MossIcon name="more" size={20} /></button>}
+          </div>
+          {gone ? null : <div id={menu} popover="auto" className="routine-menu" role="menu" aria-label={`Options for ${r.name}`} style={{ positionAnchor: anchor } as CSSProperties}>
+            {r.state === "active" ? item("Run now", "play", () => void run(r), { "data-routine-run": "" }) : null}
+            {r.state === "paused" ? item("Resume", "play", () => void pause(r, false), { "data-routine-resume": "" }) : item("Pause", "pause", () => void pause(r, true), { "data-routine-pause": "" })}
+            {item("Edit", "edit", edit, { "data-routine-edit": "" })}
+          </div>}
+          {editing === r.id ? <RoutineForm bot={id} routine={r} onDone={(saved) => {
+            if (saved) setRoutines((rows) => Array.isArray(rows) ? rows.map((row) => row.id === saved.id ? saved : row) : rows);
+            setEditing(undefined); setSaid(saved ? { id: r.id, words: "Saved." } : undefined); setReload((n) => n + 1);
+          }} /> : null}
+        </li>;
+      })}</ul>
+    </section>;
+  }
   return (
     <section className="routines" aria-label={`${name}'s routines`}>
       <h3>Routines</h3>

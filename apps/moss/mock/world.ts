@@ -52,12 +52,19 @@ const LONG = "Everything we still have to buy before the weekend on the coast.md
 const SAMPLES: [name: string, picture: string, kind: "image" | "file"][] = [["Lighthouse room.jpg", "lighthouse", "image"], ["Dune cabin.jpg", "dunes", "image"], ["Receipts December.csv", "receipts", "file"]];
 /** Something in every tab: routines for the bots the made-up engine has none for, and what each remembers. */
 const ROUTINES: Record<string, [name: string, when: string, spec: string][]> = {
-  luna: [["Sort the week's receipts", "Fridays at 18:00", "0 18 * * 5"], ["Check the bank statement", "Mondays at 8:00", "0 8 * * 1"]],
+  luna: [["Sort the week's receipts", "Fridays at 18:00", "0 18 * * 5"], ["Check the bank statement", "Mondays at 8:00", "0 8 * * 1"], ["Name new scans", "Every day at 20:00", "0 20 * * *"]],
+  juniper: [["Watch train prices", "Every day at 7:00", "0 7 * * *"], ["Weather for the weekend", "Thursdays at 17:00", "0 17 * * 4"]],
   tansy: [["Plan next week's dinners", "Saturdays at 10:00", "0 10 * * 6"]],
   ember: [["Tomorrow's calendar", "Every day at 21:00", "0 21 * * *"], ["Remind me of birthdays", "Mondays at 9:00", "0 9 * * 1"]],
   pip: [["Answer new invitations", "Weekdays at 12:00", "0 12 * * 1-5"]],
   wren: [["Look for broken links", "Mondays at 6:00", "0 6 * * 1"], ["Weekly numbers", "Mondays at 9:00", "0 9 * * 1"]],
 };
+/** What was changed on a routine of the samples; one is paused from the start. */
+const changed = new Map<string, { name?: string; paused?: boolean }>([["luna-2", { paused: true }]]);
+const sampleRoutines = (bot: string) => (ROUTINES[bot] ?? [["Tidy the downloads folder", "Fridays at 19:00", "0 19 * * 5"]]).map(([name, schedule, scheduleSpec], i) => {
+  const id = `${bot}-${i}`, now = changed.get(id), paused = now?.paused ?? false;
+  return { id, name: now?.name ?? name, schedule, scheduleSpec, paused, state: paused ? "paused" as const : "active" as const };
+});
 const remembers = (bot: string): [path: string, text: string][] => [
   ["About you.md", "Prefers short answers. Up at seven, no messages after ten in the evening.\n"],
   ["People.md", "Jo likes window seats. Kim is vegetarian. The book club meets every other Thursday.\n"],
@@ -136,7 +143,7 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
   for (const [ago, from, text] of TALK) fake.say(REPLIES, { type: from === "user" ? "user_message" : "assistant_message", text, ts: Date.now() - ago * 60_000 });
   // Sites everybody knows, by their signs.
   fake.say("juniper", { type: "user_message", text: "Which walk was it again? https://www.youtube.com/watch?v=aqz-KE-bpKQ", clientName: "MOSS" });
-  fake.say("juniper", { type: "assistant_message", text: "The walk is on https://youtu.be/aqz-KE-bpKQ\n\nThe map I made for it is in https://github.com/example/coast-walks and the question about the ferry is https://github.com/example/coast-walks/issues/42\n\nI fixed the ferry times in https://github.com/example/coast-walks/commit/4f1c9a27be03d5586ac1f0e97d2b84c6a5e3107d\n\nThe ferry's own page is https://example.org/ferry" });
+  fake.say("juniper", { type: "assistant_message", text: "The walk is on https://youtu.be/aqz-KE-bpKQ\n\nThe map I made for it is in https://github.com/example/coast-walks and the question about the ferry is https://github.com/example/coast-walks/issues/42\n\nI fixed the ferry times in https://github.com/example/coast-walks/commit/4f1c9a27be03d5586ac1f0e97d2b84c6a5e3107d\n\nThe ferry's own page is https://example.org/ferry\n\nDelays are on https://x.com/example_rail and people share tips in https://www.reddit.com/r/example/\n\nI read https://en.wikipedia.org/wiki/Narrow-gauge_railway for the history, made https://open.spotify.com/playlist/example for the way and found https://mp.weixin.qq.com/s/example too" });
   // Two questions at once: a card each.
   fake.say("juniper", { type: "question_asked", callId: "ask_pair", questions: [
     { header: "Trip", question: "Which day should I book the train for?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday" }] },
@@ -277,7 +284,14 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     })), dropAttachments: async () => [], releaseAttachments: (ids) => { for (const id of ids) attached.delete(id); },
     createBot: (name, model, face, effort, instructions) => engine.createBot(name, model, face, effort, instructions),
     markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
-    routines: async (bot) => { const own = await engine.routines(bot); return "waiting" in own || own.length > 0 ? own : (ROUTINES[bot] ?? [["Tidy the downloads folder", "Fridays at 19:00", "0 19 * * 5"]]).map(([name, schedule, scheduleSpec], i) => ({ id: `${bot}-${i}`, name, schedule, scheduleSpec, paused: false, state: "active" as const })); }, routineInstructions: (bot, id) => engine.routineInstructions(bot, id), runRoutine: (id) => engine.runRoutine(id), editRoutine: (bot, id, patch) => engine.editRoutine(bot, id, patch),
+    routines: async (bot) => { const own = await engine.routines(bot); return "waiting" in own || own.length > 0 ? own : sampleRoutines(bot); },
+    routineInstructions: async (bot, id) => sampleRoutines(bot).some((r) => r.id === id) ? { text: "Do it, then tell me in one line how it went." } : engine.routineInstructions(bot, id),
+    runRoutine: async (id) => Object.keys(ROUTINES).some((bot) => id.startsWith(`${bot}-`)) ? { ok: true } : engine.runRoutine(id),
+    editRoutine: async (bot, id, patch) => {
+      if (!sampleRoutines(bot).some((r) => r.id === id)) return engine.editRoutine(bot, id, patch);
+      changed.set(id, { ...changed.get(id), ...(patch.paused !== undefined ? { paused: patch.paused } : {}), ...(patch.name !== undefined ? { name: patch.name } : {}) });
+      return { ok: true, routine: sampleRoutines(bot).find((r) => r.id === id)! };
+    },
     botHome: async (bot, path) => {
       const text = homeText(path);
       if (text !== undefined) return { text };
