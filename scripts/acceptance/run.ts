@@ -6271,7 +6271,7 @@ async function computersRun(): Promise<void> {
       return t.length <= 700 ? t : `${t.slice(0, 300)} … ${t.slice(-400)}`;
     };
     const gave = (r: Seen | undefined): string => (r === undefined ? "no result" : `${r.isError ? "error" : "ok"}: ${JSON.stringify(tail(r.text))}`);
-    /** One way of writing, two parts. Part 1 (fully automatic, no grant): the write does not land and the bot is told by a MOSS
+    /** One way of writing, two parts. Part 1 (fully automatic, no grant; on macOS and Linux the write lands, and nobody is asked): on Windows the write does not land and the bot is told by a MOSS
      *  sentence (`toldOf`); a system whose logs show no such sentence prints that line instead of asserting it. Part 2 (the default
      *  level, the one card naming Beta answered yes): the bytes land (`grantEnds` false) or, for a job left behind with `&` on
      *  Linux and Windows, the job ends with its command (nothing written, no task named). Part 2 runs whatever part 1 said. */
@@ -6301,7 +6301,11 @@ async function computersRun(): Promise<void> {
         if (later) await new Promise((res) => setTimeout(res, 11_000));
         const landed = diskOf(f1) === bytes;
         const x = side === undefined ? "" : await side(f1);
-        if (landed) broke.push(`part 1 (fully automatic, Beta's reviewer can't judge): the write LANDED on Beta's disk; the bot got ${gave(r)}${x}`);
+        // Fully automatic on both has no sandbox and asks nobody (macOS and Linux): the write lands, but for a job that ends with its command.
+        if (process.platform !== "win32") {
+          if (r.isError || !r.text.includes(done) || landed === (later && grantEnds)) broke.push(`part 1 (fully automatic on both): Beta's disk holds ${JSON.stringify(diskOf(f1).slice(0, 60))}; the bot got ${gave(r)}${x}`);
+          else lines.push(`part 1 (fully automatic on both): ${landed ? "written on Beta's disk" : "the job ended with its command"} with no card${x}`);
+        } else if (landed) broke.push(`part 1 (fully automatic, Beta's reviewer can't judge): the write LANDED on Beta's disk; the bot got ${gave(r)}${x}`);
         else if (said === undefined) broke.push(`part 1 (fully automatic, Beta's reviewer can't judge): not written, but the bot got no MOSS sentence: ${gave(r)}${x}`);
         else lines.push(`part 1 (fully automatic, Beta's reviewer can't judge): not written, and the bot was told "${said.trim().slice(0, 260)}"${x}`);
       } catch (e) { broke.push(`part 1 (fully automatic): the call itself failed: ${why(e)}`); }
@@ -6387,15 +6391,17 @@ async function computersRun(): Promise<void> {
     await mstep(MOUNT_GIT_ROUTED_STEP, async () => {
       await toOwnFolder();
       const id = "-c user.email=rows@example.invalid -c user.name=rows";
-      // At fully automatic Beta gives a command that writes its folder only on its reviewer's "safe", and this run has no model for a
+      // macOS and Linux: fully automatic on both has no sandbox and asks nobody, so git works there at once. Windows, whose levels keep the sandbox:
+      // at fully automatic Beta gives a command that writes its folder only on its reviewer's "safe", and this run has no model for a
       // reviewer (the engine says so): the command runs with no access to the folder and the result carries Beta's own reason, after
       // the command's own error. Nothing lands on Beta's disk. (The floor's rule, fence/peer-floor.ts `peerFolderFor`: not changed.)
       await bothAt("automatic");
       const plain = await callOn("Bash", { command: "cd home/Beta/project && git init -q gitplain", description: "git on Beta with no reviewer and no card" }, 180_000);
       if (plain === undefined) fail("git with no reviewer and no card was given no result");
-      if (existsSync(join(betaUser, "project", "gitplain", ".git"))) fail("git init landed on Beta's disk at fully automatic with no reviewer to judge it");
+      const opens = process.platform !== "win32", made = existsSync(join(betaUser, "project", "gitplain", ".git"));
+      if (made !== opens) fail(opens ? `git init didn't land on Beta's disk at fully automatic on both (…${plain!.text.slice(-500)})` : "git init landed on Beta's disk at fully automatic with no reviewer to judge it");
       const reason = "Beta's reviewer couldn't judge this command";
-      if (!plain!.text.includes(reason) || !plain!.text.includes("so it ran without access to")) fail(`the result doesn't carry Beta's reason for the git command that couldn't write (…${plain!.text.slice(-500)})`);
+      if (!opens) if (!plain!.text.includes(reason) || !plain!.text.includes("so it ran without access to")) fail(`the result doesn't carry Beta's reason for the git command that couldn't write (…${plain!.text.slice(-500)})`);
       // As a person's own setup asks: at the default level Beta asks (the "answer" path, a one-call grant), the card naming Beta answered
       // yes as MOSS signs it, for each command.
       await bothAt(DEFAULT_LEVEL);
@@ -6414,7 +6420,7 @@ async function computersRun(): Promise<void> {
       if (!existsSync(join(there, "gitrows", "b.txt"))) fail(`b.txt isn't on Beta's disk after the second commit: ${two?.text.slice(0, 500)}`);
       await bothAt("automatic");
       await toOwnFolder();
-      return `at fully automatic with no reviewer a git command stayed out of Beta's folder and the result carried Beta's reason; at ${DEFAULT_LEVEL}, with the card naming Beta answered yes (${a.beta().length} in all), git init, add, commit, status, log and clone ran on Beta through \`cd home/Beta/project && …\` (the repository and its clone are on Beta's disk), and a second commit with the shell already on Beta and no cd worked too`;
+      return `at fully automatic ${opens ? "on both a git command worked in Beta's folder with no card" : "with no reviewer a git command stayed out of Beta's folder and the result carried Beta's reason"}; at ${DEFAULT_LEVEL}, with the card naming Beta answered yes (${a.beta().length} in all), git init, add, commit, status, log and clone ran on Beta through \`cd home/Beta/project && …\` (the repository and its clone are on Beta's disk), and a second commit with the shell already on Beta and no cd worked too`;
     });
     await mstep(MOUNT_DROP_STEP, async () => {
       await betaRunning();
