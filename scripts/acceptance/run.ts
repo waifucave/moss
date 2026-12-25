@@ -5403,7 +5403,7 @@ async function computersRun(): Promise<void> {
         writeFileSync(join(own!, up), fromAlpha);
         await bothAt(DEFAULT_LEVEL);
         await mossInFront();
-        const a = carded("approve");
+        const a = carded("approve", true);
         if (ms > 0) writeFileSync(betaSlowFile, String(ms));
         const alphaFrom = readLog(alpha.log).length;
         const betaFrom = beta === undefined ? 0 : readLog(beta.log).length;

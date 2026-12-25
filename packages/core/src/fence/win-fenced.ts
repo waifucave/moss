@@ -1518,6 +1518,9 @@ function launcherIdentity(st: Stats): string | null {
 /** Whether the launcher and the install were in order at the last look, by launcher and install marker: what `available` answers with. */
 const installSeen = new Map<string, boolean>();
 
+/** Said first where a command ran in PowerShell for want of Git Bash. */
+const NO_BASH_NOTE = "moss: ran in PowerShell (no Git Bash here)\n";
+
 export function winFencedSpawner(o: {
   fence: MossFence; deps: WinFencedDeps; bots?: () => readonly string[]; grantAhead?: boolean;
   /** A Windows peer folder (peer-folder-windows.ts): the caller walks this root itself, before the run (`stamped`, the held
@@ -2472,16 +2475,25 @@ export function winFencedSpawner(o: {
     return problem;
   }
 
+  /** The shell a command runs in. Another computer's command on a Windows environment with no Git Bash here, sent with no shell named (an older MOSS, or a
+   *  by-folder command), runs in PowerShell instead of being refused (its answer says so, `NO_BASH_NOTE`); one that names bash is refused in one line, as
+   *  this computer's own Bash is. */
+  function shellOf(r: FencedRun): { shell: WinShell; exe: string | null; fellBack: boolean } {
+    const shell: WinShell = r.shell ?? "bash", exe = shell === "powershell" ? deps.shells.powershell : deps.shells.bash;
+    if (exe === null && r.shell === undefined && deps.shells.powershell !== null && r.who.caller.kind === "peer") return { shell: "powershell", exe: deps.shells.powershell, fellBack: true };
+    return { shell, exe, fellBack: false };
+  }
+  function noShell(shell: WinShell): string { return shell === "powershell" ? "Windows PowerShell isn't in System32" : "Git for Windows' bash isn't installed (Program Files\\Git, or this user's Programs\\Git)"; }
+
   /** A command the person approved to run outside the sandbox (`FencedRun.network`): it runs as the person, in the shell
    *  they have (Git Bash or Windows PowerShell), with the environment this engine has, which is theirs, and the network
    *  as it is, exactly as on a Mac and on Linux. It leases no account and needs no sandbox setup: nothing of the sandbox
    *  (its accounts, filters, stamps, grants or checks) is in this path. A command too long for the command line goes in
    *  as a script file in a folder made here for it and removed after. */
   async function runAsPerson(r: FencedRun): Promise<FencedRunResult> {
-    const shell: WinShell = r.shell ?? "bash";
     await deps.lookAtShells?.();
-    const exe = shell === "powershell" ? deps.shells.powershell : deps.shells.bash;
-    if (exe === null) return { kind: "refused", reason: shell === "powershell" ? "Windows PowerShell isn't in System32" : "Git for Windows' bash isn't installed (Program Files\\Git, or this user's Programs\\Git)" };
+    const { shell, exe, fellBack } = shellOf(r);
+    if (exe === null) return { kind: "refused", reason: noShell(shell) };
     const folder = missingFolderNote(r.cwd);
     if (folder !== null) return { kind: "refused", reason: folder };
     const gitRoot = deps.shells.bash === null ? null : win32.dirname(win32.dirname(deps.shells.bash));
@@ -2501,7 +2513,10 @@ export function winFencedSpawner(o: {
     // The session's live folders admit the accounts the engine names: here the person's own, while the command runs.
     const own = currentUserSid();
     const mountLease = own === null ? null : await (deps.mountLease ?? windowsMountLease)(r.who.caller, own, r.command).catch(() => null);
-    try { return await runCommand({ ...r, env }, { shell: shell === "powershell" ? "none" : "git-bash", argv }); }
+    try {
+      const ran = await runCommand({ ...r, env }, { shell: shell === "powershell" ? "none" : "git-bash", argv });
+      return fellBack && ran.kind === "exited" ? { ...ran, stderr: `${NO_BASH_NOTE}${ran.stderr}` } : ran;
+    }
     finally { await mountLease?.().catch(() => undefined); if (scriptDir !== null) rmSync(scriptDir, { recursive: true, force: true }); }
   }
 
@@ -2551,19 +2566,9 @@ export function winFencedSpawner(o: {
       const readNote = await grantProfile();
       if (readNote === null) await refreshExcludes();
       point("win fence: profile grant");
-      let shell: WinShell = r.shell ?? "bash";
       if (deps.lookAtShells !== undefined) await during("win fence: the shells looked at", () => deps.lookAtShells!());
-      let exe = shell === "powershell" ? deps.shells.powershell : deps.shells.bash;
-      // Another computer's command on a Windows environment with no Git Bash here, sent with no shell named (an
-      // older MOSS, or a by-folder command), runs in PowerShell instead of being refused (the answer says so, below);
-      // one that names bash is refused in one line, as this computer's own Bash is.
-      let fellBackToPowerShell = false;
-      if (exe === null && r.shell === undefined && deps.shells.powershell !== null && r.who.caller.kind === "peer") {
-        shell = "powershell";
-        exe = deps.shells.powershell;
-        fellBackToPowerShell = true;
-      }
-      if (exe === null) return refuse(shell === "powershell" ? "Windows PowerShell isn't in System32" : "Git for Windows' bash isn't installed (Program Files\\Git, or this user's Programs\\Git)");
+      const { shell, exe, fellBack: fellBackToPowerShell } = shellOf(r);
+      if (exe === null) return refuse(noShell(shell));
       // Rules 2 and 9: a principal for this command alone, and a fresh one.
       let leases: LeaseStore;
       try { leases = deps.leases(); } catch (e) { return refuse(e instanceof Error ? e.message : String(e)); }
@@ -3074,7 +3079,7 @@ export function winFencedSpawner(o: {
           const after = gitPlaces(beltRoots);
           point("win fence: git places after");
           for (const p of after.configs) if (!configBefore.has(p)) configBefore.set(p, null);
-          const notes = [fellBackToPowerShell ? "moss: ran in PowerShell (no Git Bash here)\n" : null, readNote === null ? null : `moss: ${readNote}\n`, fresh?.note == null ? null : `moss: ${fresh.note}\n`, droppedRootsNoteWin(droppedRoots, fence.home), onPathNote(callerKey(r.who.caller), onPathRoots, fence.home),
+          const notes = [fellBackToPowerShell ? NO_BASH_NOTE : null, readNote === null ? null : `moss: ${readNote}\n`, fresh?.note == null ? null : `moss: ${fresh.note}\n`, droppedRootsNoteWin(droppedRoots, fence.home), onPathNote(callerKey(r.who.caller), onPathRoots, fence.home),
             homeTopRefusalNote(`${ran.stderr}\n${ran.stdout}`, fence.home, roots), blocking("fence: git config revert", () => revertPlantedGitKeys(configBefore)), blocking("fence: hooks quarantine", () => quarantineHooks(hooksBefore, after.hooks, fence.mossHome)), blocking("fence: planted-path quarantine", () => quarantineWin(missingFenced, fence.mossHome)),
             blocking("fence: pattern quarantine", () => quarantinePatternMatches(plan.denyWrite, beltRoots, writeWalk.paths, fence.mossHome))].filter((n): n is string => n !== null);
           mark("belt");

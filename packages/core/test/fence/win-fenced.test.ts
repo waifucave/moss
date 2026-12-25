@@ -356,6 +356,16 @@ describe("the Windows leg refuses, whole, before anything runs", () => {
     }
   });
 
+  test("with no sandbox and no Git Bash another environment's command that names no shell runs in PowerShell, and its answer says so; one that names bash is refused", async () => {
+    const m = machine({});
+    const peer = { ...runOf(m.home), who: { caller: { kind: "peer" as const, device: "desk0000000000000001", sessionId: "s_1" } }, network: true };
+    const deps = { ...m.deps, lookAtShells: undefined, shells: { ...m.deps.shells, bash: null, powershell: process.execPath } };
+    const spawner = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    const ran = await spawner.run(peer);
+    expect([ran.kind, ran.kind === "exited" ? ran.stderr.startsWith("moss: ran in PowerShell (no Git Bash here)\n") : ran]).toEqual(["exited", true]);
+    expect(await spawner.run({ ...peer, shell: "bash" })).toMatchObject({ kind: "refused", reason: expect.stringContaining("Git for Windows' bash isn't installed") });
+  });
+
   test("the environment of a command run as the person is theirs whole, with Git's folders added to the end of its Path only when missing", () => {
     const git = "C:\\Program Files\\Git";
     const env = personRunEnv({ Path: "C:\\Windows\\System32;C:\\tools", APPDATA: "C:\\Users\\p\\AppData\\Roaming", GONE: undefined }, git);

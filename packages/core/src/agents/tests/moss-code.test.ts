@@ -845,8 +845,9 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     let ready = true;
     // The bot holds its agent's root, so a command it is asked about isn't carded every time.
     const w = make(spawn, { query: fakeQuery, sandboxReady: () => ready, windowsShell: () => [tool("Bash"), tool("PowerShell")], childCommandsHeld: () => true });
-    // At the widest level, so each request MOSS is asked answers at once: what is counted is whether it was asked.
-    w.changeLevel("automatic");
+    // At ask, whose commands have the fence; each request MOSS is asked is answered no at once: what is counted is whether it was asked.
+    w.changeLevel("ask");
+    (w.approvals as { request: unknown }).request = async () => ({ allowed: false, by: "card" });
     const r = await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Shell", prompt: "hi", model: MODEL });
     await waitFor(() => notification(w), "the task notification");
     const asked = () => (readFileSync(join(w.mossHome, r.transcript), "utf8").match(/session\/request_permission/g) ?? []).length;
