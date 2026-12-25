@@ -209,7 +209,9 @@
 
 .cl-page__search[data-wide] {
   flex: 1 1 auto;
+  gap: 8px;
   width: auto;
+  padding: 0 12px;
   background: light-dark(var(--moss-color-control), var(--moss-color-raised));
 }
 
@@ -228,7 +230,7 @@
 }
 
 .cl-page__field::placeholder {
-  color: inherit;
+  color: var(--cl-quiet-lifted, var(--moss-color-text-muted));
 }
 
 .cl-page__field::-webkit-search-cancel-button {
@@ -244,7 +246,7 @@
   min-width: 18px;
   height: 18px;
   margin-left: -4px;
-  border: 1px solid var(--moss-color-hairline-raised);
+  border: 1px solid color-mix(in srgb, var(--moss-color-text) 14%, transparent);
   border-radius: 4px;
   font-family: inherit;
   font-size: var(--moss-font-size-tiny);

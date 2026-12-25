@@ -379,6 +379,10 @@
   border-top: 1px solid light-dark(var(--moss-color-hairline), color-mix(in srgb, var(--moss-color-text) 10%, transparent));
 }
 
+.cv-project__suggested + .cv-project__folders {
+  margin-top: 6px;
+}
+
 .cv-project__looks {
   display: grid;
   gap: 8px;

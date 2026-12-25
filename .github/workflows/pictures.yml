@@ -49,7 +49,7 @@ on:
         type: boolean
         default: false
       measure:
-        description: "Only the measured windows: a regex on the stories' ids (for example ^screen/look-), each drawn at 1512 x 949 on a Mac, dark and light, with every element's place and styles"
+        description: "Only the measured windows: a regex on the stories' ids (for example ^screen/look-), each drawn at 1512 x 949 on a Mac (or at a size before it: 800x640 ^screen/search$), dark and light, with every element's place and styles"
         type: string
         default: ""
       stories:

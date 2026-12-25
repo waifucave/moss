@@ -11,9 +11,10 @@ import { actOf, perform } from "./polish-checks.mjs";
 import { ownsPosition, parseShard } from "./shard.mjs";
 
 if (process.env.GITHUB_ACTIONS !== "true") throw new Error("measure.mjs: renders in CI only (GITHUB_ACTIONS=true), since it runs Chromium");
-const [site, out, pattern = "^screen/.*-1512$"] = process.argv.slice(2);
+const [site, out, asked = "^screen/.*-1512$"] = process.argv.slice(2);
+// `800x640 ^screen/search$`: the same at another size, for how a window looks when it is small.
+const [, WIDTH, HEIGHT, pattern] = (/^(\d{3,4})x(\d{3,4}) (.*)$/.exec(asked) ?? ["", 1512, 949, asked]).map((x, i) => i === 1 || i === 2 ? Number(x) : x);
 const wanted = new RegExp(pattern);
-const WIDTH = 1512, HEIGHT = 949;
 
 /** Runs in the page: every element of the story that draws something, in the order of the document. */
 function read(id) {

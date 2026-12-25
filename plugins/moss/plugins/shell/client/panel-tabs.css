@@ -182,7 +182,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: min(100%, 300px);
+  width: min(100%, 274px);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -253,7 +253,10 @@
   flex: none;
   margin-left: auto;
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-label);
+  font-size: var(--moss-font-size-caption);
+  /* The signs stand a little apart. */
+  letter-spacing: 1.5px;
+  margin-right: -1.5px;
 }
 
 /* A panel tab is as wide as its name, between 120 and 220 px, and the tabs give way together when the row is full: a short name

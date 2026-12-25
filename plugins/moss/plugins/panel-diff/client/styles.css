@@ -391,6 +391,11 @@
   color: var(--moss-color-text-muted);
 }
 
+.cl-diff-title__arrow > svg[data-moss-icon] {
+  width: 13px;
+  height: 13px;
+}
+
 /* What it is compared with: the words and a small arrow, a press opens the list. */
 .cl-diff-title__select {
   min-width: 0;

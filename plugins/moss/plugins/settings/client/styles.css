@@ -1106,6 +1106,11 @@ li:first-child > .cl-settings__group {
 [data-code-settings] .cl-settings__page > :first-child,
 [data-code-settings] .cl-settings__page > :first-child > .cl-settings__subhead:first-child {
   margin-top: 0;
+}
+
+/* The first heading is nearer its rows. */
+[data-code-settings] .cl-settings__page > .cl-settings__subhead:first-child,
+[data-code-settings] .cl-settings__page > :first-child > .cl-settings__subhead:first-child {
   margin-bottom: 3px;
 }
 

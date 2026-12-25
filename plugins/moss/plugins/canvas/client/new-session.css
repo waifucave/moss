@@ -156,9 +156,19 @@
   color: var(--moss-composer-text);
 }
 
+/* As in a session's box. */
+.cv-start__row [data-moss-icon="microphone"] {
+  width: 19.5px;
+  height: 19.5px;
+}
+
 /* The pen of a session's box: as strong as the letters. */
 .cv-start__row [data-moss-icon] path {
   stroke-width: 1.7;
+}
+
+.cv-start__row [data-moss-icon="microphone"] path {
+  stroke-width: 1.55;
 }
 
 .cv-start__under [data-moss-icon] path {
