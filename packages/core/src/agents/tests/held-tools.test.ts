@@ -15,7 +15,7 @@ import { AgentManager } from "../manager";
 import { MOSS_CODE_ID, MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
 import { agentRecordPath, readAgentRecord } from "../records";
 import { StallWatchdog } from "../watchdog";
-import { waitFor, World } from "./world";
+import { waitFor, World, type WorldOptions } from "./world";
 
 const file = (head: string) => `---\nname: x\ndescription: x\n${head}\n---\nDo it.`;
 
@@ -75,6 +75,8 @@ let world: World | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
 afterEach(async () => { await world?.close(); world = undefined; await server?.stop(true); server = undefined; });
 
+/** The tools a request has besides its list: one that comes while the conversation goes on stands at its end. */
+const added = (messages: { content: unknown }[]) => messages.flatMap((m) => (Array.isArray(m.content) ? m.content as { type?: string; tool?: { definition?: { name?: string } } }[] : [])).flatMap((b) => (b.type === "tool_addition" && b.tool?.definition?.name !== undefined ? [b.tool.definition.name] : []));
 /** Each request's tools and messages; a line `CALL <tool> <input>` of a message is called. */
 function provider() {
   const asked: { system: string; tools: string[]; messages: { role: string; content: unknown }[] }[] = [];
@@ -83,7 +85,7 @@ function provider() {
     hostname: "127.0.0.1", port: 0,
     async fetch(req) {
       const body = (await req.json()) as { model: string; system?: unknown; tools?: { name: string }[]; messages: { role: string; content: unknown }[] };
-      asked.push({ system: JSON.stringify(body.system), tools: (body.tools ?? []).map((t) => t.name), messages: body.messages });
+      asked.push({ system: JSON.stringify(body.system), tools: [...(body.tools ?? []).map((t) => t.name), ...added(body.messages)], messages: body.messages });
       const { content } = body.messages.findLast((m) => m.role === "user")!;
       const blocks = Array.isArray(content) ? content as { type?: string; text?: string }[] : [{ type: "text", text: String(content) }];
       const calls = blocks.some((b) => b.type === "tool_result") ? [] : [...blocks.map((b) => b.text ?? "").join("\n").matchAll(/^CALL (\w+) (\{.*\})$/gm)];
@@ -105,15 +107,15 @@ const call = (tool: string, input: object) => `CALL ${tool} ${JSON.stringify(inp
 
 describeWithEmbeddedRuntime("an agent held to some tools", (spawn) => {
   const mossCode = (url: string, mossHome: string, wire: MossCodeDeps["wire"]) => new MossCodeBackend({
-    clock: { now: () => Date.now() } as never, wire, defaultModel: () => MODEL, sandboxReady: () => true, home: mossHome, pause: { mayAct: () => true },
+    clock: { now: () => Date.now() } as never, wire, defaultModel: () => MODEL, sandboxReady: () => true, home: mossHome, pause: { mayAct: () => true }, many: { atOnce: () => 4, planPercent: async () => undefined },
     baseOptions: (x) => ({ brand: buildCoreBrand(undefined, mossHome), model: x.model, cwd: x.cwd, env: { PATH: "/usr/bin:/bin", MOSS_HOME: join(mossHome, "sdk") }, spawnClaudeCodeProcess: spawn as SpawnClaudeCodeProcess, settingSources: [] }),
     fillProvider: (model, options: Options) => {
       options.model = runtimeModelId(model);
       options.provider = { providerId: "anthropic", authRef: { kind: "inline", value: "dummy" }, connection: { baseUrl: url, endpointOrigin: "user", local: true } } as never;
     },
   });
-  const make = (url: string, agents: { name: string; pluginId: string; markdown: string }[] = []) => {
-    const w = world = new World({ bridgeServerName: "moss_testbridge", extraBackends: (wire, self) => [mossCode(url, self.mossHome, wire)], pluginParts: { parts: async () => ({ skills: [], agents, hooks: [] }), heldOf: (d) => (d.id === "listed" ? { only: ["Read"] } : undefined) } });
+  const make = (url: string, agents: { name: string; pluginId: string; markdown: string }[] = [], more: Partial<WorldOptions> = {}) => {
+    const w = world = new World({ ...more, bridgeServerName: "moss_testbridge", extraBackends: (wire, self) => [mossCode(url, self.mossHome, wire)], pluginParts: { parts: async () => ({ skills: [], agents, hooks: [] }), heldOf: (d) => (d.id === "listed" ? { only: ["Read"] } : undefined) } });
     mkdirSync(join(w.mossHome, "sdk"), { recursive: true });
     return w;
   };
@@ -188,6 +190,42 @@ describeWithEmbeddedRuntime("an agent held to some tools", (spawn) => {
     expect(of("You read.")).toEqual(["Read"]);
     expect(["Read", "Edit", "Bash", "Write", "delete_file"].map((t) => of("You take care.").includes(t))).toEqual([true, true, false, false, false]);
     expect(api.asked[0]!.tools.includes("delete_file")).toBe(true);
+  }, 60_000);
+
+  test.skipIf(process.platform === "win32")("the agents a workflow starts in a held session have that session's tools and no more", async () => {
+    for (const { held, has, not } of [
+      { held: { only: ["Read", "Agent", "Workflow"] }, has: ["Read"], not: ["Bash", "Monitor", "Write", "Edit", "Grep", "delete_file"] },
+      { held: { not: ["Bash"] }, has: ["Read", "Write", "Edit"], not: ["Bash", "Monitor", "PowerShell"] },
+    ]) {
+      const api = provider(), w = make(api.url, [], { durableHost: true });
+      const made = join(w.project, "made.txt"), shell = call("Bash", { command: `echo x > ${JSON.stringify(made)}` });
+      const id = await start(w, "hello", held);
+      await w.manager.setManyAgents(id, true);
+      const script = `export const meta = { name: "many", description: "one" };\nreturn await agent(${JSON.stringify(`You are one of many.\n${shell}`)});`;
+      await w.host.sendUser(id, { text: call("Workflow", { script }), device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+      const its = () => api.asked.filter((a) => { const said = JSON.stringify(a.messages); return said.includes("You are one of many.") && !said.includes("CALL Workflow"); });
+      // (Its second request has what became of the command.)
+      await waitFor(() => its().length > 1, "the agent's answer to its command", 30_000);
+      const session = api.asked.findLast((a) => a.tools.includes("Workflow"))!;
+      expect(JSON.stringify(session).includes("# Many agents")).toBe(true);
+      for (const a of its()) {
+        expect([has.filter((t) => !a.tools.includes(t)), not.filter((t) => a.tools.includes(t))]).toEqual([[], []]);
+        expect(a.tools.filter((t) => !session.tools.includes(t))).toEqual([]);
+      }
+      expect(existsSync(made)).toBe(false);
+      await w.close();
+      await server?.stop(true);
+    }
+  }, 90_000);
+
+  test.skipIf(process.platform === "win32")("a held session without Workflow isn't told of many agents, also with them on", async () => {
+    const api = provider(), w = make(api.url, [], { durableHost: true });
+    const id = await start(w, "hello", { only: ["Read", "Agent"] });
+    await w.manager.setManyAgents(id, true);
+    const before = api.asked.length;
+    await w.host.sendUser(id, { text: "again", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => api.asked.length > before, "the next turn", 30_000);
+    expect([JSON.stringify(api.asked.at(-1)).includes("# Many agents"), api.asked.at(-1)!.tools.includes("Workflow")]).toEqual([false, false]);
   }, 60_000);
 
   test("a start that names only its definition, as another environment's does, is held to its list all the same", async () => {

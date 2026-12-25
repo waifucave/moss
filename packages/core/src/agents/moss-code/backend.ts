@@ -634,7 +634,7 @@ export class MossCodeBackend implements AgentBackend {
       editsOf: (id, call) => edits.take(id, call),
       linesOf: (id) => edits.takeLines(id),
       // The bridge's essentials, and for an attached session how its computers work (and where it starts, when that isn't where it was).
-      ...((instructions) => (instructions === "" || isLocalModel(spec.model ?? deps.defaultModel()) ? {} : { instructions }))([spec.instructions, routing?.instructions, ((many) => (many === undefined ? undefined : manyWords(many.atOnce, many.helpers === true)))(spec.manyAgents === true ? this.manyAgents(spec.model) : undefined), files].filter((x): x is string => x !== undefined && x !== "").join("\n\n")),
+      ...((instructions) => (instructions === "" || isLocalModel(spec.model ?? deps.defaultModel()) ? {} : { instructions }))([spec.instructions, routing?.instructions, ((many) => (many === undefined ? undefined : manyWords(many.atOnce, many.helpers === true)))(this.#manyOf(spec, spec.model)), files].filter((x): x is string => x !== undefined && x !== "").join("\n\n")),
       ...(spec.reattach === undefined ? {} : { reattach: spec.reattach }),
       // The local model is in the runtime's options already, and it is switched to and from by a new runtime only.
       ...(spec.model === undefined || isLocalModel(spec.model) ? {} : { model: spec.model }),
@@ -697,6 +697,12 @@ export class MossCodeBackend implements AgentBackend {
         abort.abort();
       },
     };
+  }
+
+  /** The same for a session with it on, as far as the tools it is held to let it: none, and it isn't told of it either. */
+  #manyOf(spec: Pick<AcpStartSpec, "manyAgents" | "held">, model: string | undefined): { atOnce: number; helpers?: true } | undefined {
+    const many = spec.manyAgents === true && mayHave(spec.held, "Agent", true) ? this.manyAgents(model) : undefined;
+    return many?.helpers === true || mayHave(spec.held, "Workflow", true) ? many : undefined;
   }
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
@@ -791,7 +797,7 @@ export class MossCodeBackend implements AgentBackend {
     }];
     // Many agents at once (many-agents.ts): the runtime's workflow, asked about before each of them starts. The person turned it on, so beginning one
     // isn't asked about; what its agents do is judged as the session's own acts are.
-    const many = spec.manyAgents === true && sendsAgents ? this.manyAgents(named) : undefined;
+    const many = sendsAgents ? this.#manyOf(spec, named) : undefined;
     const workflows = many !== undefined && many.helpers !== true;
     if (workflows) agentHook.push({ matcher: "Workflow", failClosed: true, hooks: [async () => ({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } })] });
     const gateOfMany = !workflows ? undefined : new ManyAgents({
