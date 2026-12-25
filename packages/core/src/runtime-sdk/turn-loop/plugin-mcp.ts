@@ -48,7 +48,7 @@ import { NAMESPACE_RE, parseInterpolation } from "@waifucave/moss-plugin-sdk";
 import { handedFile, mcpToolName, parseMcpToolName, placementFields, saveHandedFiles, type McpCaller, type McpFields, type McpResult, type McpServerPlacement, type McpToolDef, type ToolUi } from "../../computers/mcp";
 import { isBundledMoss } from "../model-plugins/load";
 import { toolDisplayTitle } from "../tool-display";
-import { showsPages, toolVisibilityOf, uiResourceUriOf } from "../../mcp-apps/resource";
+import { hasUiMeta, showsPages, toolVisibilityOf, uiResourceUriOf } from "../../mcp-apps/resource";
 import type { BotMcpServer, BotMcpTool, McpRunner } from "./servers";
 import type { Level, ToolAvailability } from "@waifucave/moss-protocol";
 import { toolOffMessage } from "../../approvals/tool-settings";
@@ -1865,6 +1865,12 @@ export class PluginMcp {
     let total = 0;
     for (const c of contents) if (isObject(c)) total += (typeof c.text === "string" ? c.text.length : 0) + (typeof c.blob === "string" ? c.blob.length : 0);
     if (total > READ_UI_MAX) throw new ContractError("invalid", "that resource is bigger than a page may be");
+    // What a page needs (its domains, its ways to be shown) stands on it or on its entry in the server's list; what stands on the page counts.
+    const bare = contents.find((c) => isObject(c) && c.uri === uri && c.mimeType !== undefined && !hasUiMeta(c._meta)) as Record<string, unknown> | undefined;
+    if (bare !== undefined && uri === l.tools.find((t) => t.name === tool)?.ui?.resourceUri) {
+      const said = await this.#listedMeta(this.#client(key, l.plugin, l.name, l.entry.type), uri, as).catch(() => undefined);
+      if (said !== undefined) bare._meta = said;
+    }
     return contents.filter(isObject).slice(0, 8).map((c) => ({
       uri: typeof c.uri === "string" ? c.uri : "",
       ...(typeof c.mimeType === "string" ? { mimeType: c.mimeType } : {}),
@@ -1872,6 +1878,17 @@ export class PluginMcp {
       ...(typeof c.blob === "string" ? { blobBase64: c.blob } : {}),
       ...(c._meta !== undefined ? { _meta: c._meta } : {}),
     }));
+  }
+
+  /** What the server's list of resources says of a page. */
+  async #listedMeta(client: ChannelClient, uri: string, as: Caller): Promise<unknown> {
+    let cursor: string | undefined, pages = 0;
+    do {
+      const r = await client.request("resources/list", cursor === undefined ? {} : { cursor }, { as, pages: true, timeoutMs: 5_000 });
+      for (const x of isObject(r) && Array.isArray(r.resources) ? r.resources : []) if (isObject(x) && x.uri === uri) return hasUiMeta(x._meta) ? x._meta : undefined;
+      cursor = isObject(r) && typeof r.nextCursor === "string" ? r.nextCursor : undefined;
+    } while (cursor !== undefined && ++pages < RESOURCE_PAGES);
+    return undefined;
   }
 
   /** What this computer's own registry says of `plugin`'s server `name`, for lane J's node to check a remote listing

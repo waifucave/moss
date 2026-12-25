@@ -32,7 +32,7 @@ export class McpAppRefusal extends Error {
 }
 export type McpAppRefusalCode =
   | "not_a_ui_uri" | "no_such_server" | "no_such_tool" | "not_app_visible" | "not_found" | "wrong_mime_type" | "too_large"
-  | "bad_content" | "bad_csp" | "refused_by_user" | "no_session" | "not_here" | "bad_message" | "unsupported" | "timeout" | "failed";
+  | "bad_content" | "bad_csp" | "refused_by_user" | "no_session" | "not_here" | "bad_message" | "unsupported" | "timeout" | "failed" | "not_now";
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -156,7 +156,14 @@ export interface UiPage {
   html: string;
   csp: UiCsp;
   prefersBorder?: boolean;
+  /** The ways the page says it can be shown (`_meta.ui.availableDisplayModes`): it is in no other. Absent: it said none. */
+  modes?: DisplayMode[];
 }
+export type DisplayMode = "inline" | "fullscreen" | "pip";
+const MODES: readonly DisplayMode[] = ["inline", "fullscreen", "pip"];
+
+/** Whether a page's own metadata came with it; if not, what the server's list of resources says of it counts. */
+export const hasUiMeta = (meta: unknown): boolean => isObject(meta) && isObject(meta["ui"]);
 
 /** Decodes a base64 string that must be well formed; a page must be text, so a decode that isn't UTF-8 is refused. */
 function decodeBlob(b64: string): string {
@@ -195,5 +202,8 @@ export function parseUiResource(uri: string, contents: readonly UiResourceConten
   if (html.trim() === "") throw new McpAppRefusal("bad_content", "the page is empty");
   const ui = isObject(hit._meta) ? (hit._meta as Record<string, unknown>)["ui"] : undefined;
   const border = isObject(ui) ? ui["prefersBorder"] : undefined;
-  return { html, csp: parseUiCsp(hit._meta), ...(typeof border === "boolean" ? { prefersBorder: border } : {}) };
+  const named = isObject(ui) ? ui["availableDisplayModes"] : undefined;
+  // A mode nobody here knows is left out, and never a reason not to show the page.
+  const modes = Array.isArray(named) ? MODES.filter((m) => named.includes(m)) : [];
+  return { html, csp: parseUiCsp(hit._meta), ...(typeof border === "boolean" ? { prefersBorder: border } : {}), ...(modes.length === 0 ? {} : { modes }) };
 }

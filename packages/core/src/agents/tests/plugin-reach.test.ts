@@ -22,6 +22,7 @@ import type { CanUseTool, Options, SpawnClaudeCodeProcess } from "@waifucave/clo
 import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { testProviderNameFor } from "../../runtime-sdk/provider-selection";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
+import { windowWords } from "../../mcp-apps/window-words";
 import { botChildFor } from "../bot-child";
 import { MOSS_CODE_ID, MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
 import { thisPlatform } from "../../registry/core";
@@ -237,6 +238,29 @@ describe("a plugin's tools on an agent's bridge", () => {
     const tools = agentPluginTools(p.deps);
     const names = async (f: Partial<AgentSessionFacts>) => (await tools.tools("s", facts(f))).map((t) => t.name);
     expect([await names({ off: ["toolbox"] }), await names({ off: ["another"] }), await names({})]).toEqual([[], [TOOL], [TOOL]]);
+  });
+
+  test("a tool's server is told that a page can be shown in a turn the person began in MOSS Code's window, and in no other: not a phone's, a session's or a routine's", async () => {
+    const call = [{ mcp: { server: "$bridge", tool: TOOL, input: {} } }, { say: "Done." }];
+    const { w, p } = await setup({ level: "automatic", script: [call, call, call, call, call] as never });
+    const told: boolean[] = [], run = p.deps.runner.run;
+    p.deps.mcpApps = { service: {} as never, ui: { tools: () => [], read: async () => [] } };
+    p.deps.runner = { run: (server, tool, input, ctx) => { told.push(ctx.pages === true); return run(server, tool, input, ctx); } };
+    const from = (id: string) => ({ text: "Use the tool.", device: "d".repeat(16), clientMessageId: id, sentAt: w.clock.now() });
+    windowWords.heard("w-1");
+    windowWords.heard("w-2");
+    const r = await w.manager.start({ caller: { kind: "user", device: "d".repeat(16), clientMessageId: "w-1", sentAt: w.clock.now() }, backend: "fake", prompt: "Use the tool.", root: "home/Studio/project1" });
+    const after = (n: number) => waitFor(() => (told.length === n && w.report("mcp-result").length === n && w.host.get(r.sessionId)?.status === "idle" ? true : undefined), `call ${n}`);
+    await after(1);
+    await w.host.sendUser(r.sessionId, from("from-a-phone"));
+    await after(2);
+    await w.host.deliver(r.sessionId, { from: "session", session: "s_other", text: "Use the tool." });
+    await after(3);
+    await w.host.deliver(r.sessionId, { from: "routine", routine: "r1", name: "Nightly", sideThread: "s_x", text: "Use the tool." });
+    await after(4);
+    await w.host.sendUser(r.sessionId, from("w-2"));
+    await after(5);
+    expect(told).toEqual([true, false, false, false, true]);
   });
 
   test("needs a card: at ask the call raises one naming the agent's session; the user's coding session's card offers always, and its yes runs the call", async () => {

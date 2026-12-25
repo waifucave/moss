@@ -267,6 +267,8 @@ export const McpAppOpen = z.strictObject({
   csp: utf16(8_000, 1),
   html: utf16(MCP_APP_HTML_MAX, 1),
   prefersBorder: z.boolean().optional(),
+  /** The ways the page says it can be shown; it is in no other. Absent: it didn't say it here (it may as it starts). */
+  modes: z.array(z.enum(["inline", "fullscreen", "pip"])).max(3).optional(),
   maxHeight: z.number().int().positive().max(MCP_APP_HEIGHT_MAX),
 });
 export type McpAppOpen = z.infer<typeof McpAppOpen>;

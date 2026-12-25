@@ -288,6 +288,9 @@ import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
 import { SessionMessaging } from "./agent/session-messaging";
 import { McpAppsService } from "./mcp-apps/service";
+import { pageResult, type PageResult } from "./mcp-apps/bridge";
+import { KeptPages, secretParts } from "./mcp-apps/kept";
+import { loggedCall } from "./agents/page-again";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { AllowanceWait, withAllowanceWait } from "./allowance-wait";
@@ -419,7 +422,7 @@ import { ContractError } from "./contracts/common";
 import { agentHookSource, pluginHooks, type TurnHooks } from "./runtime-sdk/turn-loop/hooks";
 import { pluginHookSpawner } from "./runtime-sdk/turn-loop/plugin-hook-spawn";
 import { MCP_FIRST_LISTING_WAIT_MS, MCP_RELIST_DEBOUNCE_MS, PluginMcp, hostServersOf, localMcpRunner, serversNamingSetting } from "./runtime-sdk/turn-loop/plugin-mcp";
-import { agentBackendOf, agentToolJudge, lateAgentPlugins, type AgentPluginReachDeps } from "./agents/plugin-reach";
+import { agentBackendOf, agentPageAgain, agentToolJudge, lateAgentPlugins, type AgentPluginReachDeps } from "./agents/plugin-reach";
 import { NET_FETCH_CROSSES_PLUGIN_HOST, NET_FETCH_GAP } from "./contracts/plugin-host";
 import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
 import { HttpMcpOpener } from "./computers/http-mcp";
@@ -2935,6 +2938,23 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       await host.deliver(sid, { from: "plugin", pluginId: m.pluginId, text: m.text, app: { callId: m.callId } });
     },
     log: (line) => console.error(`mcp-apps: ${line}`),
+    kept: new KeptPages({
+      home: mossHome,
+      may: (sid) => { const v = daemonParts?.bots?.host.get(sid); return v !== undefined && v.private !== true; },
+      secrets: async (plugin) => {
+        const items = (await Promise.all([...new Set([plugin, topPluginIdOf(plugin)])].map((pluginId) => contractSecrets.list({ kind: "plugin", pluginId })))).flat();
+        return (await Promise.all(items.map((m) => contractSecrets.get(m.ref)))).flatMap((v) => (v === null ? [] : secretParts(v.value.reveal())));
+      },
+      log: (line) => console.error(`mcp-apps: ${line}`),
+    }),
+    // A page of a coding session's tool, made again after a start of MOSS (a bot's conversation shows its result's text).
+    again: async (sid, callId, kept) => {
+      const reach = agentReach, facts = daemonParts?.agents?.manager.pageFacts(sid);
+      if (reach === undefined || facts === undefined) return undefined;
+      if (kept !== undefined) return agentPageAgain(reach, facts, { ...kept, result: kept.result as PageResult });
+      const call = loggedCall(daemonParts?.bots?.host.history(sid) ?? [], callId);
+      return call === undefined ? undefined : agentPageAgain(reach, facts, { title: call.title, input: call.input, resourceUri: call.resourceUri, result: pageResult(call.text === "" ? [] : [{ type: "text", text: call.text }], false) });
+    },
   });
   // Linux: a session's one private network namespace for its shell commands' loopback (`fence/session-network.ts`): a bot's own sessions
   // and a coding session's, from the first agent runtime that can join one. A computer without bubblewrap or `nsenter` gets none, and
@@ -7420,6 +7440,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           botWriteRoots: (conversation, bot, level) => botShellRoots?.(conversation, bot, level) ?? [],
           turnStarted: (id, input, origin) => agentTurnSeen?.(id, input, origin),
           deviceLine: (id, input) => deviceLineTold?.lineFor(id, input),
+          pageContext: (id) => mcpApps.takeContext(id),
           // An agent's `Sessions`: the calls the person's window makes, carried to the environment that keeps the session.
           sessionCalls: async (method, params) => {
             const caller = { kind: "user", client: "app" } as const, run = personMethods(mossLaneHandlers)(method);
