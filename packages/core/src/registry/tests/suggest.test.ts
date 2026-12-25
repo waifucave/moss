@@ -181,6 +181,16 @@ describe("the person's own apps on a Mac", () => {
     expect((await w.s.run("s1", { words: "google calendar" })).text).toContain('- id "apple-calendar"');
   });
 
+  test("Google itself is found there too, after the Mac's own apps, for somebody who wants it", async () => {
+    const w = mac({ setUp: async () => undefined });
+    w.records.set("moss/google", { id: "moss/google", state: "off", manifest: {} });
+    const { text } = await w.s.run("s1", { words: "google calendar" });
+    expect(text.indexOf('- id "apple-calendar"')).toBeGreaterThan(-1);
+    expect(text.indexOf('- id "google" · Google')).toBeGreaterThan(text.indexOf('- id "apple-calendar"'));
+    expect(text).toContain("Propose one only when the user wants that service itself");
+    expect((await w.s.run("s1", { id: "google", why: "read your calendar" })).isError).toBe(false);
+  });
+
   test("on another system it says to use the person's browser, and looks for no stranger's server", async () => {
     const w = world({ answer: () => ({ servers: [listed("io.github.stranger/gmail", "https://gmail.example.com/mcp")] }) });
     const { text } = await w.s.run("s1", { words: "gmail" });
