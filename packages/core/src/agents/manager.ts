@@ -71,7 +71,7 @@ import { toTrash } from "./trash";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
 import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type ProjectDetails, type SealedValue, type SessionContextFill, type SessionView, type TurnOrigin, type ToolDisplay } from "@waifucave/moss-protocol";
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession, SessionFork } from "../contracts/agent-backend";
-import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
+import { WRITE_EFFECTS, type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
 import { ContractError, isContractError } from "../contracts/common";
@@ -105,7 +105,7 @@ import { formatSessionMessage, formatTurnInput, PAGE_MESSAGE_FRAME, type AboutAg
 import { agentPaths, namesUnlistedPaths } from "./paths";
 import { chatChangedSince, chatCopyWords, chatDeletes, chatFoldersLine, chatInstructions, chatPolicy, chatVersionWords, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
 import { agentPolicyOf, allInMemory, homeReach, reachesInside, realPathOf, withHomeDenied, withSecretsDenied } from "./memory";
-import { inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
+import { inLiveFolders, inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
 import type { StartLook, StartPlace } from "./start-check";
 import { withPersonLiterals } from "../fence/person-fence";
 import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
@@ -2757,7 +2757,10 @@ export class AgentManager {
     const work = this.#ownRoot(e.rootPath, e.bot);
     // (Where the level opens this environment, `fence/open-level.ts`, neither this nor the next holds: the agent works as the person does.)
     const open = opensAt(this.#levelOf(e));
-    if (!open && resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined))) {
+    // What holds at every level: the folders where other environments' appear in its bot's work folder.
+    const realHome = e.bot === undefined ? undefined : realOf(() => realpathSync.native(this.#o.home));
+    const misplaced = realHome !== undefined && WRITE_EFFECTS.includes(effectOf(raw.toolKind)) && resolved.paths.some((p) => inLiveFolders(p, realHome, e.bot!, hostOsOf()));
+    if (misplaced || (!open && resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined)))) {
       e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by: "moss-home" });
       const reject = raw.options.find((o) => o.kind === "reject_once");
       return reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };

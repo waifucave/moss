@@ -44,7 +44,7 @@ enum class PermissionLevel(val id: String, val title: String, val detail: String
         fun then(id: String?): PermissionLevel? = if (of(id) == Plan) of(id?.substringAfter(':', ""))?.takeIf { it != Plan } else null
 
         const val CONFIRM_TITLE = "Switch to fully automatic?"
-        const val CONFIRM_BODY = "This session will run commands and change files without asking, in any folder, on the network and with the tools you are signed in to."
+        const val CONFIRM_BODY = "This session will run commands and change files without asking. It works in any folder, on the network and with the tools you are signed in to."
         /** The question over the levels, and what its "Learn more" opens in place (the iPhone's words). */
         fun question(chat: Boolean): String = "What may this ${if (chat) "chat" else "session"} do without asking?"
         fun more(chat: Boolean): String =
