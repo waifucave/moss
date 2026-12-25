@@ -118,6 +118,8 @@ export function validHost(raw: string): string | undefined {
 }
 
 export interface RequestAccessDeps {
+  /** Whether the conversation's commands run with no sandbox (`fence/open-level.ts`). */
+  open?: (ctx: BotSessionContext) => boolean;
   broker: Pick<ApprovalBroker, "request">;
   grants: SandboxGrants;
   /** R1's class of a folder on this computer (`pathsClassOnDisk` with the PATH's folders). */
@@ -261,6 +263,8 @@ export async function openShellFolder(deps: RequestAccessDeps, ctx: BotSessionCo
   // A folder on a network drive (a mapped letter resolves to its share): the file tools refuse it and the sandbox account
   // has no mapped drives, so no grant opens it; said the way the file tools say it, not sent on to them.
   if (uncPath(real, deps.os ?? (process.platform === "win32" ? "windows" : "linux"))) return no(`${folder} ${NETWORK_DRIVE_SAID}`);
+  // With no sandbox at the conversation's level every folder is open: nothing to grant, no card.
+  if (deps.open?.(ctx) === true) return folderOrNothing(real) ? { ok: true, say: `Your shell commands can already write to ${real}.` } : no(`${real} isn't a folder: shell commands are given write access to a folder.`);
   // A start-up place or a folder tools are run from: no grant opens it, so no card is raised for one; the answer names the way that works.
   if ((deps.heldPlace ?? ((r: string) => heldByList(r, deps)))(real)) return no(missingAboveHeld(real, deps) ? `Shell commands can't be let in there yet: ${missingFolderSentence(real, missingFolderKind(deps.home, real))} Or run that one command again with dangerouslyDisableSandbox: true; the user approves it on its own card.` : heldPlaceAnswer(real));
   // A folder, or one not made yet: never a socket, a device or a file (`run/core.sock` is refused as MOSS's own

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SandboxPolicy } from "../../contracts/fence";
+import { openEnv } from "../../fence/open-env";
 import type { FencedRun, FencedRunResult, FencedSpawner } from "../../fence/spawn";
 import { APPROVED_RUN_MAX_MS, OUTPUT_MAX, approvedRunFence, approvedRunner, linuxPatternReads, reachFence, reachPolicy, type ApprovedRunJob } from "../approved-run";
 import { removeTemps, tempDir } from "./fixtures";
@@ -35,6 +36,11 @@ function setup(answer: (run: FencedRun) => FencedRunResult | Promise<FencedRunRe
 
 const exited = (stdout: string, code = 0): FencedRunResult => ({ kind: "exited", code, stdout, stderr: "", shell: "sh" as never });
 
+test("a command with no sandbox finds the person's signed-in tools and gets nothing else the engine was started with", () => {
+  expect(openEnv({ PATH: "/bin", USER: "k", SSH_AUTH_SOCK: "/a/agent", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/bus", LC_ALL: "C", MOSS_HOME: "/m", SOME_API_KEY: "dummy", LANG: "" }))
+    .toEqual({ PATH: "/bin", USER: "k", SSH_AUTH_SOCK: "/a/agent", DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/bus", LC_ALL: "C" });
+});
+
 describe("an allowed command's run", () => {
   test("runs as the bot's own session, in the recorded folder, with an environment built whole and the limit given", async () => {
     const w = setup(() => exited("hello\n"));
@@ -53,7 +59,7 @@ describe("an allowed command's run", () => {
     expect(r.sandbox).toBeUndefined();
   });
 
-  test.skipIf(process.platform === "win32")("for a bot with no sandbox at its level it runs as the bot's own command would: the person's environment, any folder; the fenced process isn't asked", async () => {
+  test.skipIf(process.platform === "win32")("for a bot with no sandbox at its level it runs as the bot's own command would: its environment, any folder; the fenced process isn't asked", async () => {
     const home = tempDir(), user = tempDir(), elsewhere = tempDir(), s = spawnerOf(() => exited("fenced"));
     const runner = approvedRunner({
       spawner: () => s.spawner, open: (j) => j.sessionId === "b_alpha", mossHome: home, userHome: user, os: process.platform === "darwin" ? "macos" : "linux",

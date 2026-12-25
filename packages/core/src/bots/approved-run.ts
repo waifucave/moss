@@ -25,6 +25,7 @@ import { mkdirNoLinks } from "../fence/fenced-process";
 import { GLOB_MASK_CAP } from "../fence/linux-bwrap";
 import { withPersonReads } from "../fence/person-fence";
 import type { PersonReadRules } from "../fence/person-reads";
+import { openEnv } from "../fence/open-env";
 import { runCommand, type FencedRun, type FencedSpawner } from "../fence/spawn";
 import { WIN_SHELL_BACKGROUND_MAX_MS } from "../fence/win-shell-tools";
 import { sessionFileStem } from "../sessions/ids";
@@ -83,8 +84,8 @@ export interface ApprovedRunnerOptions {
   /** The fenced process for one run, as the daemon builds it for the bot's own reach (`approvedRunFence`): made before the
    *  run starts, with the line its sandbox adds to the run's note (`ApprovedSpawn`). */
   spawner: (job: Pick<ApprovedRunJob, "sessionId" | "bot" | "signal">) => FencedSpawner | Promise<FencedSpawner | ApprovedSpawn>;
-  /** Whether the bot works with no sandbox at its level now (`fence/open-level.ts`): the command then runs as its own Bash would, as the person's, with their
-   *  environment (their signed-in tools), and `spawner` isn't asked. macOS and Linux. */
+  /** Whether the bot works with no sandbox at its level now (`fence/open-level.ts`): the command then runs as its own Bash would, as the person's, with the
+   *  environment such a command has (`fence/open-env.ts`), and `spawner` isn't asked. macOS and Linux. */
   open?: (job: Pick<ApprovedRunJob, "sessionId" | "bot">) => boolean;
   mossHome: string;
   /** The user's home: HOME in the child's environment. */
@@ -276,8 +277,6 @@ function cutOutput(head: string, tail: string, total: number): string {
   return `${head.slice(0, CUT_HALF)}\n… (${total - 2 * CUT_HALF} characters left out here) …\n${tail.slice(-CUT_HALF)}`;
 }
 
-/** The engine's environment, as the person's own programs get it, without the engine's own settings. */
-const personEnv = (): Record<string, string> => Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined && !/^(?:MOSS_|WINTER_|CLOVER_)/.test(e[0])));
 /** A command with no sandbox: its own process group, its limit and its output as the fenced one's. */
 const OPEN_SPAWNER: FencedSpawner = { available: true, run: (r) => runCommand(r, { shell: "sh", argv: ["/bin/bash", "-c", r.command] }) };
 
@@ -341,7 +340,7 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
       if (scratch !== undefined) { try { mkdirNoLinks(scratch); } catch { /* TMPDIR falls back to the cwd's own */ } }
       const open = o.os !== "windows" && o.open?.(job) === true;
       const env: Record<string, string> = {
-        ...(open ? personEnv() : { PATH: fencedPath(o.os), LANG: "en_US.UTF-8" }), HOME: o.userHome, TERM: "dumb", ...(scratch === undefined ? {} : { TMPDIR: scratch }),
+        ...(open ? openEnv() : { PATH: fencedPath(o.os), LANG: "en_US.UTF-8" }), HOME: o.userHome, TERM: "dumb", ...(scratch === undefined ? {} : { TMPDIR: scratch }),
       };
       let seen = false;
       try {

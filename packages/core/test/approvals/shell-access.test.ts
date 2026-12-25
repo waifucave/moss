@@ -83,6 +83,17 @@ describe("RequestAccess for a held place", () => {
 });
 
 describe("RequestAccess", () => {
+  test("where the conversation's commands run with no sandbox, any folder is open already: no card and no grant", async () => {
+    const w = world();
+    const broker = brokerAt("ask-risky");
+    const cards: string[] = [];
+    broker.watch((e) => { if (e.type === "requested") cards.push(e.card.id); });
+    const grants = new SandboxGrants({ isOrdinary: (f) => w.classOf([f]) === "ordinary" });
+    const tool = requestAccessTool({ broker, grants, open: () => true, pathClass: w.classOf, home: w.user, levelOf: () => "ask-risky", os: "macos" }, w.ctx, () => "user");
+    for (const folder of ["~/Documents", "~/go/bin", "/opt"]) expect(await tool.run({ folder, why: "to work there" })).toMatchObject({ isError: false, text: expect.stringContaining("can already write to") });
+    expect([cards, grants.has(w.ctx.sessionId, w.ctx.botId, join(w.user, "Documents"), "ask-risky")]).toEqual([[], false]);
+  });
+
   test("its card's headline names the bot as the user sees it, from the bot side", async () => {
     const w = world();
     const broker = brokerAt("ask-risky");

@@ -107,6 +107,7 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
   for (const backend of [IN_PROCESS_BACKEND_ID, MOSS_CODE_ID]) {
     test.skipIf(process.platform === "win32")(`${backend} at ask if risky, with a reviewer that passes nothing: a harmless command and a read run; a command nobody can read whole and a run-later place ask, and nothing of them is done`, async () => {
       const { w, seen } = worldWith(spawn, "ask-risky");
+      // (These homes lie in the system's temp folder, where a command writes at once; `harmless-command.test.ts` has a write into the person's own folders.)
       const elsewhere = join(w.userHome, "elsewhere.txt"), hook = join(w.project, ".husky", "pre-commit"), list = join(w.project, "list.txt");
       mkdirSync(join(w.project, ".husky"), { recursive: true });
       await start(w, backend, "ask-risky", [
