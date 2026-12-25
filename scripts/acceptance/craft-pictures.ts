@@ -464,10 +464,26 @@ async function largePhoto(ctx: ExampleCtx, run: Run): Promise<string> {
   await timed("CreativeExecute", { command: "layer.duplicate", params: {} });
   began = 0;
   const secondMs = await watched(() => timed("CreativeSave", {})), secondWrite = began === 0 ? undefined : Date.now() - began;
+  // The person goes on while the file is written: what they change then is unsaved, and what was written is the picture before it.
+  await timed("CreativeExecute", { command: "image.adjustments.invert", params: {} });
+  began = 0;
+  let edited = "";
+  const third = timed("CreativeSave", {});
+  const during3 = (async () => {
+    await until("the write to begin", 150_000, async () => (began === 0 ? undefined : true));
+    edited = (await inLayer<string>(ctx, "creative", `(async () => { if (window.photocraft === undefined) return ""; await window.photocraft.execute("image.adjustments.invert", {}); return "colours inverted"; })().catch((e) => "failed " + e)`)) ?? "";
+  })();
+  await third;
+  const inTime = edited !== "";
+  await during3;
+  await sleep(1_000);
+  const unsaved = (await inLayer<boolean>(ctx, "creative", "document.querySelector('[data-creative-dirty]') !== null")) === true;
+  if (edited !== "colours inverted" || !unsaved) fail(`an edit during the write: "${edited}", shown as ${unsaved ? "unsaved" : "saved"}`);
+  await timed("CreativeSave", {});
   await timed("CreativeOpen", { path: await treePath(ctx, DOCS.photoB) });
   const during = `during that save MOSS's window took at most ${answered.window} ms to answer and the panel ${answered.panel} ms; in order: ${seen.join(" | ") || "nothing"}`;
   const againMs = await timed("CreativeOpen", { path: await treePath(ctx, psd) });
-  return `a photo of 24 megapixels (${mb(name)} MB): opened in ${openMs} ms, saved as a .psd of ${one} MB in ${saveMs} ms (the write ${saveWrite ?? "unseen"} ms of it); with a second layer ${mb(psd)} MB, saved in ${secondMs} ms (the write ${secondWrite ?? "unseen"} ms of it) and opened again in ${againMs} ms; the largest window process held ${before} MB before, ${open} MB with it open, ${after} MB after two saves and ${largestWindowMB()} MB at the end; ${during}`;
+  return `a photo of 24 megapixels (${mb(name)} MB): opened in ${openMs} ms, saved as a .psd of ${one} MB in ${saveMs} ms (the write ${saveWrite ?? "unseen"} ms of it); with a second layer ${mb(psd)} MB, saved in ${secondMs} ms (the write ${secondWrite ?? "unseen"} ms of it) and opened again in ${againMs} ms; the largest window process held ${before} MB before, ${open} MB with it open, ${after} MB after two saves and ${largestWindowMB()} MB at the end; an edit ${inTime ? "while the file was written" : "begun while the file was written, done after it"} stayed unsaved; ${during}`;
   } finally { clearInterval(watching); }
 }
 

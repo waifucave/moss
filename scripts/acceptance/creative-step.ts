@@ -39,7 +39,7 @@ export const CREATIVE_DESIGN_KEY_STEP = "creative: the person's own Cmd+S (macOS
 export const CREATIVE_DESIGN_DISCARD_STEP = "creative: in Design, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true";
 export const CREATIVE_LARGE_PDF_STEP = "creative: a .pdf of more than 8 MB opens in PDF, is changed by the bot and saved in place: whole on disk, still a PDF, and it opens again";
 export const CREATIVE_LARGE_VECTOR_STEP = "creative: an .svg of more than 8 MB opens in Vector and is saved as an .svg beside it with a shape added: whole on disk, the first file unchanged, and it opens again";
-export const CREATIVE_LARGE_DESIGN_STEP = "creative: a .json of more than 8 MB opens in Design and is saved as a .figcraft of more than 8 MB, a shape is added and saved in place: whole on disk, and it opens again with the shape";
+export const CREATIVE_LARGE_DESIGN_STEP = "creative: a design with a large picture in it is saved as a .figcraft of more than 8 MB, opens again, a shape is added and saved in place: whole on disk, and it opens again with the shape";
 export const CREATIVE_PHOTO_ASK_STEP = "creative: with no Photo panel (there is none), a bot's PhotoStatus, PhotoCommands and PhotoInspect never ask for PhotoCraft's command-line program (each says it isn't downloaded yet, with no card); its first PhotoOpen raises the plugin's own confirm card, answered no, the bot is told plainly and nothing is downloaded";
 export const CREATIVE_PHOTO_INVERT_STEP = "creative: the confirm card answered yes, the engine places PhotoCraft's command-line program (its path printed) and a bot's PhotoExecute image.adjustments.invert and PhotoSave change a PNG on disk: its pixels are really inverted, it is still a PNG, no PhotoCraft application is running and no panel opened";
 export const CREATIVE_PHOTO_CONVERT_STEP = "creative: a bot's PhotoSave with a path makes a copy by the program's convert: a PNG saved as a .jpg starts FF D8 FF, and the PNG on disk is unchanged";
@@ -184,20 +184,6 @@ export function largeSvg(): Uint8Array {
   const w = 1800, h = 1700, n = noise(w * h * 3);
   const png = Buffer.from(paintedPng(w, h, (x, y) => { const i = (y * w + x) * 3; return [n[i]!, n[i + 1]!, n[i + 2]!]; })).toString("base64");
   return new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160"><rect id="r1" x="10" y="10" width="60" height="40" fill="#cc3344"/><image x="80" y="10" width="150" height="140" href="data:image/png;base64,${png}"/></svg>\n`);
-}
-
-/** The small design with a second page of hidden layers whose names are long: more than 8 MB as a .figcraft too. */
-export function largeDesignJson(): Uint8Array {
-  const small = JSON.parse(new TextDecoder().decode(designRestJson("Large"))) as { document: { children: unknown[] } };
-  const text = noise(9 * 1024 * 1024).toString("base64"), each = 30_000;
-  small.document.children.push({
-    id: "0:2", name: "Page 2", type: "CANVAS",
-    children: Array.from({ length: Math.ceil(text.length / each) }, (_, i) => ({
-      id: `2:${i + 1}`, name: text.slice(i * each, (i + 1) * each), type: "RECTANGLE", visible: false,
-      absoluteBoundingBox: { x: (i % 20) * 30, y: Math.floor(i / 20) * 30, width: 20, height: 20 }, fills: [],
-    })),
-  });
-  return new TextEncoder().encode(JSON.stringify(small));
 }
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex").slice(0, 16);
@@ -1075,7 +1061,7 @@ export async function creativeReadStep(ctx: ExampleCtx): Promise<string> {
   })();
 }
 
-async function addBox(ctx: ExampleCtx, name: string): Promise<void> {
+async function addBox(ctx: ExampleCtx, name: string): Promise<number> {
   const rect = { x: 20, y: 20, width: 60, height: 40 };
   let made = await tool(ctx, "CreativeExecute", { app: "design", command: "shape.rectangle", params: rect }, true);
   if (made.isError) {
@@ -1085,6 +1071,7 @@ async function addBox(ctx: ExampleCtx, name: string): Promise<void> {
   }
   const id = /"id":\s*(\d+)/.exec(made.text)?.[1] ?? fail(`shape.rectangle answered no id: ${made.text.slice(0, 160)}`);
   await tool(ctx, "CreativeExecute", { app: "design", command: "node.set", params: { ids: [Number(id)], props: { name } } });
+  return Number(id);
 }
 
 /** Row 8: Design: get the editor, open a .json, Save as .figcraft, add a shape, save in place, open again. */
@@ -1405,17 +1392,32 @@ export async function creativeLargeVectorStep(ctx: ExampleCtx): Promise<string> 
   })();
 }
 
-/** A large design: the .json opened, saved as a .figcraft, then changed and saved in place. */
+/** A large design: a picture of about 9 MB put into a shape as a person's paste is, saved as a .figcraft, then that file changed and saved in place. */
 export async function creativeLargeDesignStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("large design", async () => {
-    putLarge("Large.json", largeDesignJson);
-    const first = await largeFile(ctx, DESIGN, "design", "Large.json", "Large.figcraft", () => addBox(ctx, "First box"));
-    const second = await largeFile(ctx, DESIGN, "design", "Large.figcraft", undefined, () => addBox(ctx, "Second box"));
-    if (new TextDecoder("latin1").decode(second.after.subarray(0, 2)) !== "PK") fail("the saved .figcraft isn't a ZIP archive");
+    await editorUp(ctx, DESIGN);
+    await tool(ctx, "CreativeOpen", { path: await treePath(ctx, DESIGN_JSON), app: "design", discard: true });
+    await named(ctx, DESIGN, DESIGN_JSON);
+    const id = await addBox(ctx, "First box");
+    const put = await inLayer<string>(ctx, `(async () => {
+      if (window.figcraft === undefined) return "";
+      const w = 1800, h = 1700, c = new OffscreenCanvas(w, h), g = c.getContext("2d"), px = g.createImageData(w, h);
+      for (let i = 0, x = 0x2545f491; i < px.data.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; px.data[i] = i % 4 === 3 ? 255 : x & 255; }
+      g.putImageData(px, 0, 0);
+      const url = await new Promise(async (done) => { const r = new FileReader(); r.onload = () => done(r.result); r.readAsDataURL(await c.convertToBlob({ type: "image/png" })); });
+      const said = await window.figcraft.execute("image.replace", { ids: [${id}], data: url.slice(url.indexOf(",") + 1) });
+      return "put " + url.length + " " + JSON.stringify(said ?? null).slice(0, 200);
+    })().catch((e) => "failed " + e)`);
+    out(`large design ${put?.value}`);
+    if (put?.value.startsWith("put ") !== true) fail(`the picture wasn't put in the shape: ${put?.value}`);
+    const t = Date.now(), first = await tool(ctx, "CreativeSave", { app: "design", path: await treePath(ctx, "Large.figcraft") }), ms = Date.now() - t;
+    if (!first.text.startsWith("Saved")) fail(`CreativeSave Large.figcraft: ${first.text.slice(0, 200)}`);
+    const { after, said } = await largeFile(ctx, DESIGN, "design", "Large.figcraft", undefined, () => addBox(ctx, "Second box"));
+    if (new TextDecoder("latin1").decode(after.subarray(0, 2)) !== "PK") fail("the saved .figcraft isn't a ZIP archive");
     const outline = await tool(ctx, "CreativeInspect", { app: "design", params: { outline: true } });
     for (const name of ["First box", "Second box"]) if (!outline.text.includes(`"${name}"`)) fail(`${name} is missing after opening again: ${outline.text.slice(0, 200)}`);
-    return `creative ${osName()}: ${first.said}; ${second.said}; both added shapes are in it`;
+    return `creative ${osName()}: saved as Large.figcraft in ${ms} ms; ${said}; both added shapes are in it`;
   })();
 }
 
