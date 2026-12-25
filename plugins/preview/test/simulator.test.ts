@@ -464,6 +464,21 @@ describe("touching and typing", () => {
 });
 
 describe("the simulator itself", () => {
+  test("an app whose start takes too long: opened when it is in front all the same, else what is in front", async () => {
+    let name = "Sample";
+    const t = make({ answer: (c) => {
+      if (c.args[1] === "launch") return { code: null };
+      if (c.args[1] === "get_app_container") return { stdout: "/sims/Example.app\n" };
+      if (c.args[1] === "CFBundleDisplayName") return { code: 1 };
+      return c.args[1] === "CFBundleName" ? { stdout: `${name}\n` } : undefined;
+    } });
+    const came = await t.use({ do: "open", ...one, value: "com.example.App" });
+    expect(came).toMatchObject({ failed: false, text: "Opened com.example.App. Starting it took longer than 5 minutes, but it is in front now." });
+    expect(t.run.calls.find((c) => c.args[1] === "launch")?.opts).toEqual({ timeoutMs: 300_000 });
+    name = "Other";
+    expect(await t.use({ do: "open", value: "com.example.App" })).toMatchObject({ failed: true, text: 'com.example.App took longer than 5 minutes to start; this Mac may be busy. In front now: app "Sample". Read the screen before you repeat it.' });
+  });
+
   test("open installs a built app and opens it, or opens one by its bundle id", async () => {
     const t = make();
     expect((await t.use({ do: "open", ...one, value: "/tmp/Example.app" })).text).toBe("Installed and opened com.example.App.");

@@ -62,6 +62,8 @@ export interface Pace {
 export const PACE: Pace = { quiet: 600, patience: 1500, limit: 8000, empty: 3000, poll: 150, find: 3000, free: 10 * 60_000, idle: 5 * 60_000, answer: 90_000, step: 16 };
 
 const SHORT_MS = 30_000;
+/** Installing an app and starting one: right after a simulator started, on a busy Mac, either takes minutes. */
+const START_MS = 5 * 60_000;
 const PASTE_MAX = 20_000;
 const LIST_MAX = 30;
 const TURN_VALUES: Readonly<Record<string, string>> = { portrait: "portrait", "upside-down": "portrait-upside-down", "landscape-left": "landscape-left", "landscape-right": "landscape-right" };
@@ -478,11 +480,28 @@ export class Simulators {
       const r = await this.api.outside.run(PLUTIL, ["-extract", "CFBundleIdentifier", "raw", "-o", "-", `${path}/Info.plist`], { timeoutMs: SHORT_MS });
       if (r.code !== 0) refuse(`${path} has no Info.plist that names the app. Is it built for the simulator?`);
       bundle = r.stdout.trim();
-      await this.#run(XCRUN, ["simctl", "install", d.udid, path], 5 * 60_000);
+      await this.#run(XCRUN, ["simctl", "install", d.udid, path], START_MS);
     }
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/.test(bundle)) refuse('do: "open" takes the full path of a built .app, or an app\'s bundle id such as com.apple.Preferences, in value.');
-    await this.#run(XCRUN, ["simctl", "launch", d.udid, bundle], 2 * 60_000);
-    return { say: `${bundle === value ? "Opened" : "Installed and opened"} ${bundle}` };
+    const did = bundle === value ? "Opened" : "Installed and opened";
+    const r = await this.api.outside.run(XCRUN, ["simctl", "launch", d.udid, bundle], { timeoutMs: START_MS });
+    if (cutShort(r)) return { say: `${did} ${bundle}. ${await this.#lateStart(d, bundle)}` };
+    if (r.code !== 0) refuse(`It didn't work: ${oneLine(r.stderr || r.stdout || `exit ${r.code}`)}.`);
+    return { say: `${did} ${bundle}` };
+  }
+
+  /** Starting took too long and was ended; on a busy Mac the app often comes all the same. Says what is in front now, and refuses when it isn't the app. */
+  async #lateStart(d: Device, bundle: string): Promise<string> {
+    const front = (await this.#look(d).catch(() => undefined))?.app;
+    const run = async (program: string, args: string[]) => {
+      const r = await this.api.outside.run(program, args, { timeoutMs: SHORT_MS }).catch(() => undefined);
+      return r?.code === 0 ? r.stdout.trim() : "";
+    };
+    const path = await run(XCRUN, ["simctl", "get_app_container", d.udid, bundle, "app"]);
+    const name = async (key: string) => (path.startsWith("/") ? run(PLUTIL, ["-extract", key, "raw", "-o", "-", `${path}/Info.plist`]) : "");
+    const names = [await name("CFBundleDisplayName"), await name("CFBundleName")];
+    if (front && names.includes(front)) return `Starting it took longer than ${START_MS / 60_000} minutes, but it is in front now`;
+    return refuse(`${bundle} took longer than ${START_MS / 60_000} minutes to start; this Mac may be busy. ${front === undefined ? "The screen couldn't be read either." : front === "" ? "No app is in front now." : `In front now: app ${JSON.stringify(front)}.`} Read the screen before you repeat it.`);
   }
 
   async #picture(d: Device, full: boolean): Promise<Content[]> {
