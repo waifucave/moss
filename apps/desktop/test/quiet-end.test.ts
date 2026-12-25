@@ -1,6 +1,6 @@
-// The app's end on Windows waits until no page loads (`src/main/quiet-end.ts`).
+// The app's end just after an engine came back waits until no page loads (`src/main/quiet-end.ts`).
 import { expect, test } from "bun:test";
-import { LONGEST_MS, onceQuiet, QUIET_MS } from "../src/main/quiet-end";
+import { LONGEST_MS, mayLoad, onceQuiet, QUIET_MS } from "../src/main/quiet-end";
 
 /** When the app ends, with pages that load while `loads` says so. */
 function endsAt(loads: (at: number) => boolean): number {
@@ -10,6 +10,10 @@ function endsAt(loads: (at: number) => boolean): number {
   while (ended === undefined) { const next = due.shift()!; at = next.at; next.fn(); }
   return ended;
 }
+
+test("only a quit just after an engine came back waits; every other one ends at once", () => {
+  expect([mayLoad(0, 5_000), mayLoad(100_000, 100_300), mayLoad(100_000, 110_000), mayLoad(100_000, 110_001)]).toEqual([false, true, true, false]);
+});
 
 test("the app ends once no page has loaded for a moment, also when the loading begins only after the first look", () => {
   expect(endsAt(() => false)).toBe(QUIET_MS);
