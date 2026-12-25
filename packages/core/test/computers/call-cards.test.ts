@@ -109,7 +109,7 @@ describe("the call cards", () => {
     expect(cardContentInput(again)).toBe(cardContentInput(a));
     const other = render({ computer: "Studio", method: "tree.remove", params: { path: "home/Studio/old.log", recursive: true } })!;
     expect(cardContentInput(other)).not.toBe(cardContentInput(a));
-    expect(render({ computer: "Studio", method: "tree.read", params: { path: "home/Studio/a" } })).toBeUndefined();
+    expect(render({ computer: "Studio", method: "tree.stat", params: { path: "home/Studio/a" } })).toBeUndefined();
   });
 });
 

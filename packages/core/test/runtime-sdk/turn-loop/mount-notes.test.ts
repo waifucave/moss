@@ -236,6 +236,26 @@ test("a command that names a folder of an environment that is off is not run, an
   }
 });
 
+test("with no sandbox: a command that names another environment's folder is told why it isn't there; sudo that fails beside one is told how to run it; no other command is told anything", async () => {
+  const tree = { directory: { self: () => "Alpha", list: () => [], get: () => ({ online: true }) } as never, resolve: () => { throw new Error("unused"); }, names: () => ["Alpha", "Studio"] } as never;
+  const query = (() => { throw new Error("no runtime in this test"); }) as never;
+  const said = async (mounts: Partial<SessionMounts>, command: string, result: string) => {
+    const { d } = driver({ ...fakeMounts().m, ...mounts }, undefined, { tree, open: () => true, sandbox: () => openSandbox(), query, spawn: (() => ({})) as never });
+    await d.turn({ from: "user", text: "hi", device: "d_1", sentAt: Date.now(), clientMessageId: "m1" } as never, turnControl()).catch(() => {});
+    const h = d.treeHooksForTest();
+    await h.preTool(bash(command, "t1"), "t1", signalOf());
+    const out = JSON.stringify(await h.postTool({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t1", tool_input: { command }, tool_response: result }, "t1", signalOf()));
+    await d.stop();
+    return out;
+  };
+  const none = { canMount: () => false, whyNone: () => "bubblewrap isn't installed" };
+  expect(await said(none, "ls home/Studio/proj", "[exit 0]")).toContain("home/Studio isn't there for a command here: bubblewrap isn't installed.");
+  expect(await said(none, "ls", "x")).not.toContain("bubblewrap");
+  const SUDO = 'sudo: The "no new privileges" flag is set, which prevents sudo from running as root.\n[exit 1]';
+  expect(await said({}, "cp home/Studio/a.conf /tmp && sudo cp /tmp/a.conf /etc", SUDO)).toContain("sudo doesn't work in a command that uses another environment's folder");
+  expect(await said({}, "sudo cp /tmp/a.conf /etc", SUDO)).not.toContain("another environment's folder");
+});
+
 // A command that exits nonzero is a failed tool call to the runtime since 0.0.115 (`PostToolUseFailure`, its text still ending
 // `[exit N]`). It gets what a command that exits 0 gets: its write-root notes logged, the dropped roots told the model, the
 // plugins' `tool.after` hooks and the observers. Another tool's failure reaches neither hook nor observer, as before.

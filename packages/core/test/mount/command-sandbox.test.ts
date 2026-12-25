@@ -115,6 +115,15 @@ describe("one command's sandbox", () => {
     c.end("the session stopped");
   });
 
+  test("a session with no sandbox on a system with no bubblewrap: no launcher is given, so the command runs as it is, whatever it names", async () => {
+    const f = fakeLink({ mounted: true });
+    const perCommand = { support: () => ({ none: "bubblewrap isn't installed" }), pair: () => undefined };
+    const c = commandSandboxFor({ ...deps({ points: [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }], link: f.make }), perCommand }, { id: "b_luna", scratch: "/s" }, openSandbox);
+    for (const command of ["cat home/Studio/a.txt", "npm test"]) expect(await c.sandboxFor({ ...call, command, cwd: "/s" })).toEqual({ enabled: false });
+    expect(f.count()).toBe(0);
+    c.end("the session stopped");
+  });
+
   test("the runtime's sandboxForEnded ends exactly that answer's links, once, keyed by the answer object itself; any other object ends nothing", async () => {
     const f = fakeLink({ mounted: true });
     const points = [{ computer: "Studio", point: "/s/home/Studio", expect: "1:2,1:3,1:4" }, { computer: "Laptop", point: "/s/home/Laptop", expect: "1:2,1:3,1:5" }];

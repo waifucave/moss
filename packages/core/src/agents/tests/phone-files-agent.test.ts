@@ -73,8 +73,8 @@ describe("a phone's file to a coding session", () => {
     if (process.platform !== "win32") expect(statSync(real).mode & 0o777).toBe(0o600);
   });
 
-  test("the first version's place could not be read by any agent: a file in outputs/<session>/received/ is refused as the MOSS home, without a card", async () => {
-    const s = await setup();
+  test("the first version's place could not be read by any agent: a file in outputs/<session>/received/ is refused as the MOSS home, without a card, where the session is held to its folders", async () => {
+    const s = await setup({ held: true });
     const old = join(s.w.mossHome, "outputs", s.sessionId, "received", "phone-x");
     mkdirSync(old, { recursive: true });
     writeFileSync(join(old, "notes.txt"), "the phone's note");

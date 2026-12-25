@@ -21,6 +21,9 @@ export interface TreeChangedNotice {
   resync?: boolean;
 }
 
+/** Who is asked when the holder needs the person's answer for a read (`RemoteHolder.#call`): a session's own read; nobody for a mount's request, which a kernel waits on. */
+const readAsk = (call: HolderCall): AskContext | undefined => (call.noCard === true || call.as.kind !== "session" ? undefined : askContextOf(call));
+
 /** What travels with every call: whose session it is for, and for a change, the level and the answer. */
 export function viaPeer(call: HolderCall): { session?: string; level?: HolderCall["level"]; answer?: HolderCall["answer"]; grant?: string } {
   const as = call.as;
@@ -167,7 +170,8 @@ export class RemoteHolder implements Holder {
     });
   }
 
-  /** `ask`: a change's caller, for the card when the holder needs the user's answer; reads and watches never ask. */
+  /** `ask`: the caller, for the card when the holder needs the user's answer: a change's, or a session's read, listing or search (the holder asks for one of a
+   *  place that keeps keys, where the level has no sandbox). A watch, a stat and a mount's own request never ask. */
   async #call<R>(method: string, params: Record<string, unknown>, priority: LinkPriority = "control", ask?: AskContext): Promise<R> {
     const asker = params.answer === undefined && ask !== undefined ? this.#ask : undefined;
     return withAnswer(asker, ask ?? { as: { kind: "core" } }, async (answer) => {
@@ -202,7 +206,7 @@ export class RemoteHolder implements Holder {
       ...(call.encoding === undefined ? {} : { encoding: call.encoding }),
       ...(call.offset === undefined ? {} : { offset: call.offset }),
       ...(call.length === undefined ? {} : { length: call.length }),
-    }, "files");
+    }, "files", readAsk(call));
     if (!call.noFollow) return r;
     this.#confirmsNoFollow(r, path);
     const { noFollow: _n, ...data } = r;
@@ -269,7 +273,7 @@ export class RemoteHolder implements Holder {
   }
 
   async list(path: string, call: HolderCall): Promise<FileStat[]> {
-    return (await this.#call<{ entries: FileStat[] }>("tree.list", { ...viaPeer(call), path })).entries;
+    return (await this.#call<{ entries: FileStat[] }>("tree.list", { ...viaPeer(call), path }, "control", readAsk(call))).entries;
   }
 
   async remove(path: string, call: HolderCall & { recursive?: boolean; kind?: "file" | "dir" }): Promise<void> {
@@ -289,7 +293,7 @@ export class RemoteHolder implements Holder {
   }
 
   async glob(pattern: string, call: HolderCall & { cwd: string; limit?: number }): Promise<{ paths: string[]; truncated: boolean }> {
-    return this.#call("tree.glob", { ...viaPeer(call), pattern, cwd: call.cwd, ...(call.limit === undefined ? {} : { limit: call.limit }) });
+    return this.#call("tree.glob", { ...viaPeer(call), pattern, cwd: call.cwd, ...(call.limit === undefined ? {} : { limit: call.limit }) }, "control", readAsk(call));
   }
 
   async grep(pattern: string, call: HolderCall & { cwd: string; glob?: string; ignoreCase?: boolean; limit?: number }): Promise<{ matches: { path: string; line: number; text: string }[]; truncated: boolean }> {
@@ -298,6 +302,6 @@ export class RemoteHolder implements Holder {
       ...(call.glob === undefined ? {} : { glob: call.glob }),
       ...(call.ignoreCase === undefined ? {} : { ignoreCase: call.ignoreCase }),
       ...(call.limit === undefined ? {} : { limit: call.limit }),
-    });
+    }, "control", readAsk(call));
   }
 }

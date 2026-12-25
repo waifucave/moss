@@ -119,6 +119,30 @@ describe("a file on another environment", () => {
     expect([w.read.length, w.phone.shown.length]).toEqual([0, 0]);
   });
 
+  posixTest("ask if risky: a read, a listing and a search of a key place go to the reviewer there; what it doesn't pass asks on the card, and a pass lasts for the next piece", async () => {
+    const key = async (w: Awaited<ReturnType<typeof pair>>) => { mkdirSync(join(w.home, ".ssh")); writeFileSync(join(w.home, ".ssh", "id_dummy"), "dummy"); };
+    const safe = await pair({ beta: "ask-risky", verdict: "safe" });
+    await key(safe);
+    expect([await read(safe, "home/Beta/.ssh/id_dummy", "automatic"), await read(safe, "home/Beta/.ssh/id_dummy", "automatic"), safe.read.map((c) => c.method), safe.phone.shown.length]).toEqual(["ok", "ok", ["tree.read"], 0]);
+    const listed = await safe.tree.list("home/Beta/.ssh", { as: safe.BOT, level: "automatic" });
+    const found = await safe.tree.grep("dumm", { as: safe.BOT, level: "automatic", path: "home/Beta/.ssh" });
+    expect([listed.length, found.length, safe.read.length]).toEqual([1, 1, 2]);
+    for (const deny of [true, false]) {
+      cluster?.close();
+      const w = await pair({ beta: "accept-edits", verdict: "risky", deny });
+      await key(w);
+      expect([deny, await read(w, "home/Beta/.ssh/id_dummy", "automatic") === "ok", w.phone.shown.map((s) => [s.computer, s.method])]).toEqual([deny, !deny, [["Beta", "tree.read"]]]);
+    }
+  });
+
+  posixTest("the engine's own secrets are read through the tree by nobody, whatever the level, and the person's rules hold", async () => {
+    const w = await pair({ beta: "automatic" });
+    mkdirSync(join(w.home, ".moss", "run"), { recursive: true });
+    writeFileSync(join(w.home, ".moss", "run", "app.token"), "dummy");
+    expect(await read(w, "home/Beta/.moss/run/app.token", "automatic")).not.toBe("ok");
+    expect([w.read.length, w.phone.shown.length]).toEqual([0, 0]);
+  });
+
   posixTest("ask if risky: an ordinary file at once; a place that runs later once the reviewer passed it, else on a card", async () => {
     const w = await pair({ beta: "ask-risky", verdict: "safe" });
     expect([await write(w, "home/Beta/notes.md", "automatic"), w.read.length]).toEqual(["ok", 0]);
