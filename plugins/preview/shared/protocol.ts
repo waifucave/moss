@@ -4,6 +4,8 @@
 export const DOWNLOAD = "baguette";
 export const BAGUETTE = "download:baguette/Baguette";
 export const XCRUN = "xcrun";
+/** Why there is no list of simulators when xcrun didn't answer in its time: the Mac is busy, nothing is missing. */
+export const NO_ANSWER = "xcrun gave no answer in time";
 /** The system's property-list reader, for a device type's `mainScreenScale`. */
 export const PLUTIL = "plutil";
 /** The system's picture tool: an agent's picture is turned as the screen is and made one pixel to a point. */

@@ -190,6 +190,14 @@ describe("which simulator", () => {
     expect((await empty.use({ do: "list" })).text).toStartWith("This Mac has no iOS simulator.");
   });
 
+  test("a list that takes too long is asked for once more; then the Mac is said to be busy, not Xcode to be missing", async () => {
+    let cut = 1;
+    const t = make({ answer: (c) => (c.args[1] === "list" && c.args[2] === "devices" && cut-- > 0 ? { code: null } : undefined) });
+    expect((await t.use({ do: "read", ...one })).failed).toBe(false);
+    cut = 2;
+    expect((await t.use({ do: "read" })).text).toBe("This Mac is too busy to say which simulators it has. Nothing was done. Try again in a moment.");
+  });
+
   test("start picks a stopped iPhone of its own, says how long it took, and it ends with its session", async () => {
     const t = make();
     expect((await t.use({ do: "start" })).text).toMatch(/^Started iPhone 17 Pro \(11111111\), iOS 26\.2, in \d+\.\d s\.$/);

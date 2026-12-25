@@ -3,7 +3,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENT_EVENT, BAGUETTE, PLUTIL, SIPS, TYPE_MAX, XCRUN, type AgentEvent, type Device, type Done, type ToolState } from "../shared/protocol";
+import { AGENT_EVENT, BAGUETTE, NO_ANSWER, PLUTIL, SIPS, TYPE_MAX, XCRUN, type AgentEvent, type Device, type Done, type ToolState } from "../shared/protocol";
 import { Input, type Answer } from "./input";
 import { at, called, line, lines, named, notOne, readTree, sameKey, seenSize, toPanel, type Element, type Glass, type Point, type Reading } from "./screen";
 import type { SpawnOutside } from "./stream-source";
@@ -18,6 +18,9 @@ const refuse = (message: string): never => { throw new Refusal(message); };
 
 /** "iOS 26.5" as a number that sorts. */
 const system = (d: Device) => Number(/(\d+)(?:\.(\d+))?/.exec(d.runtime)?.slice(1, 3).map((n) => (n ?? "0").padStart(3, "0")).join("") ?? 0);
+
+/** A program that was ended because its time was over: the Mac was busy, and nothing is known of what it did. */
+export const cutShort = (r: { code: number | null }) => r.code === null;
 
 /** What this half needs of the plugin's host. */
 export interface SimulatorHost {
@@ -124,6 +127,7 @@ export class Simulators {
 
   async #list(): Promise<Device[]> {
     const { devices, problem } = await this.host.devices();
+    if (problem === NO_ANSWER) refuse("This Mac is too busy to say which simulators it has. Nothing was done. Try again in a moment.");
     if (problem !== undefined) refuse(`Simulators need Xcode, and it isn't ready on this Mac: ${oneLine(problem)}. The person has to install Xcode, open it once and choose its Command Line Tools in its Settings, under Locations.`);
     if (devices.length === 0) refuse("This Mac has no iOS simulator. The person can add one in Xcode: Settings, Components, then Devices and Simulators.");
     return devices;
@@ -235,6 +239,7 @@ export class Simulators {
 
   async #run(program: string, args: readonly string[], timeoutMs = SHORT_MS): Promise<string> {
     const r = await this.api.outside.run(program, args, { timeoutMs });
+    if (cutShort(r)) refuse(`It took longer than ${seconds(timeoutMs)} and was ended; this Mac may be busy. Read the screen before you repeat it.`);
     if (r.code !== 0) refuse(`It didn't work: ${oneLine(r.stderr || r.stdout || `exit ${r.code}`)}.`);
     return r.stdout;
   }
@@ -276,7 +281,7 @@ export class Simulators {
     for (let n = 1; ; n++) {
       const reading = await this.#look(d);
       const now = Date.now();
-      if (reading === undefined || (reading.elements.length === 0 && now - from < this.#pace.empty)) { last = undefined; changed = true; }
+      if (reading === undefined || (reading.elements.length === 0 && (now - from < this.#pace.empty || n < 4))) { last = undefined; changed = true; }
       else {
         const key = sameKey(reading);
         if (last?.key !== key) last = { reading, key, since: now };

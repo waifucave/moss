@@ -20,7 +20,7 @@ const sh = async (argv: string[], ms = 420_000) => {
   const timer = setTimeout(() => p.kill("SIGKILL"), ms);
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   clearTimeout(timer);
-  return { out, err, code };
+  return { out, err, code: p.signalCode === null ? code : null };
 };
 const must = async (argv: string[], ms?: number) => {
   const r = await sh(argv, ms);

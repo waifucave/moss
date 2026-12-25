@@ -7,10 +7,10 @@
 // close, tap, swipe, key, type.
 import type { HostPluginApi, McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { Input } from "./input";
-import { Simulators, type Pace } from "./simulator";
+import { cutShort, Simulators, type Pace } from "./simulator";
 import { serveSimulator } from "./tools";
 import { devicePoint, framePoint, type DevicePoint } from "../shared/geometry";
-import { BAGUETTE, DEFAULT_PIXELS_PER_POINT, DOWNLOAD, ENDED_EVENT, FRAMES_STREAM, KEY_CODES, PIXELS_PER_POINT_BY_FAMILY, PLUTIL, TYPE_MAX, XCRUN, type Device, type Done, type OpenAnswer, type PicturePoint, type PictureSwipe, type StatusAnswer, type ToolState } from "../shared/protocol";
+import { BAGUETTE, DEFAULT_PIXELS_PER_POINT, DOWNLOAD, ENDED_EVENT, FRAMES_STREAM, KEY_CODES, NO_ANSWER, PIXELS_PER_POINT_BY_FAMILY, PLUTIL, TYPE_MAX, XCRUN, type Device, type Done, type OpenAnswer, type PicturePoint, type PictureSwipe, type StatusAnswer, type ToolState } from "../shared/protocol";
 import { makeStartStream, type SpawnOutside, type StartStream, type StreamHandle } from "./stream-source";
 
 type Run = { code: number | null; stdout: string; stderr: string };
@@ -101,11 +101,13 @@ export class PreviewHost {
   async #devices(preferred?: string): Promise<{ devices: Device[]; problem?: string }> {
     let r: Run;
     try {
-      r = await this.#api.outside.run(XCRUN, ["simctl", "list", "devices", "available", "-j"], { timeoutMs: SHORT_MS });
+      const list = () => this.#api.outside.run(XCRUN, ["simctl", "list", "devices", "available", "-j"], { timeoutMs: SHORT_MS });
+      r = await list();
+      if (cutShort(r)) r = await list();
     } catch (err) {
       return { devices: [], problem: err instanceof Error ? err.message : String(err) };
     }
-    if (r.code !== 0) return { devices: [], problem: why(r) };
+    if (r.code !== 0) return { devices: [], problem: cutShort(r) ? NO_ANSWER : why(r) };
     try {
       const all = (JSON.parse(r.stdout) as { devices?: Record<string, { udid?: unknown; name?: unknown; state?: unknown; deviceTypeIdentifier?: unknown }[]> }).devices ?? {};
       // The types are asked for again only when one turns up that wasn't there: every call of an agent comes through here.
