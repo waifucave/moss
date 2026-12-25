@@ -1,8 +1,8 @@
 // The Media plugin (plugins/media) in the real headless app, on a coding session's tab. Motion's rows (the second half of this file) run the
-// second panel the same way: EffectCraft fetched by the engine, started with no ready event, a footage-free .ecproj opened from Files and
+// second panel the same way: EffectCraft, which comes with MOSS, started with no ready event, a footage-free .ecproj opened from Files and
 // saved in place, a project that records footage refused an in-place save, GIF and WebM renders written through MOSS's files, and an
-// unsaved edit refused and discarded. Video's: its Video panel's editor fetched by the ENGINE
-// from its pinned GitHub release on the person's press ("Get the editor"); a project built in the editor (a clip imported from a file
+// unsaved edit refused and discarded. Video's: its Video panel's editor,
+// MOSS's own FilmCraft build staged into the plugin (CI fills plugins/media/editors/ first), started with no press; a project built in the editor (a clip imported from a file
 // beside it, a sequence made of it) and saved by the bot; that .fcproj opened from the Files panel's "Open in Video" with its clip
 // loaded from beside it (recorded by its relative name), edited and saved in place by the bot, the media file byte-identical; the
 // fence (a project recording one clip inside its folder and two outside: a `..` path and an absolute path: only the inside one is
@@ -10,7 +10,7 @@
 // and an unsaved edit discarded (the file on disk unchanged, the next open clean). The plugin is one of the repo's top-level plugins,
 // so a source run has it bundled and running with no card; nothing is installed here.
 //
-// The download is the engine's, over the network, so these rows run on GitHub's runners only: off a runner each row says so and skips.
+// The builds are staged by the CI job, so these rows run on GitHub's runners only: off a runner each row says so and skips.
 // Every fact is printed as an evidence line, `media <os> <fact>=<value>`. Rows say what they assert.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -26,7 +26,7 @@ export const MEDIA_DEFERRED_STEP = "media: a project opened from the Files panel
 export const MEDIA_FENCE_STEP = "media: a project recording one clip inside its folder and two outside (a .. path and an absolute path): the inside one loads, each outside one is reported missing with the Import… choice and its refusal text, and nothing outside the folder is read";
 export const MEDIA_EXPORT_STEP = "media: each offered export (MediaExport: GIF, the .mov and MXF video, the audio formats, and the EDL, OTIO, FCP7 XML and AAF interchange files) produces a file with bytes whose own beginning is that format's (format=bytes sniff=ok printed); MP4 (H.264, HEVC, AV1) is not offered and is refused with \"MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are\"";
 export const MEDIA_DISCARD_STEP = "media: an unsaved edit then discarded (a bot's MediaOpen with discard, and the panel closed with \"Close anyway\"): the .fcproj on disk is byte-identical both times, and the next open is clean";
-export const MEDIA_MOTION_OPEN_STEP = "media: the Motion panel's \"Get the editor\" pressed: the engine fetches the pinned editor and it starts (the poll: no ready event); a project with no footage opened from the Files panel's \"Open in Motion\"; a save with no change in place is the same project (compared by meaning, ignoring only the footage \"missing\" flags and the open composition tabs, and printing whether the bytes are equal); a bot's edit (MediaExecute) saved in place and the .ecproj changed";
+export const MEDIA_MOTION_OPEN_STEP = "media: the Motion panel starts MOSS's own EffectCraft build from the plugin's folder with no \"Get the editor\" and no download (the poll: no ready event); a project with no footage opened from the Files panel's \"Open in Motion\"; a save with no change in place is the same project (compared by meaning, ignoring only the footage \"missing\" flags and the open composition tabs, and printing whether the bytes are equal); a bot's edit (MediaExecute) saved in place and the .ecproj changed";
 export const MEDIA_MOTION_GUARD_STEP = "media: the save guard: a Motion project that records footage (a still imported by the bot and saved as a copy, then opened again from Files, where the footage is missing): MediaSave with no path and MediaSave to its own path are each refused with \"This project records footage, and Motion can't relink footage, so it is never saved over its own file; use Save as to write a copy at another path.\" and the .ecproj on disk is byte-identical; a Save as to another path is written and still records the footage";
 export const MEDIA_MOTION_RENDER_STEP = "media: each render Motion offers (GIF and WebM) written through MOSS's files to a new path and sniffed by its own beginning (GIF8, 1A 45 DF A3); a PNG sequence not offered; MP4 (H.264, HEVC, AV1) refused with \"MP4 export isn't available in the panel yet; GIF and WebM are\" and no file written; the frame's isolation printed";
 export const MEDIA_MOTION_DISCARD_STEP = "media: opening B over an edited A in Motion refused (\"A.ecproj has unsaved changes. Save it first, or pass discard: true\"), the .ecproj on disk unchanged, then opened with discard: true: B is shown and clean";
@@ -34,7 +34,7 @@ export const MEDIA_KEY_STEP = "media: the person's own save key (Cmd+S on macOS,
 export const MEDIA_STEPS = [MEDIA_OPEN_SAVE_STEP, MEDIA_DEFERRED_STEP, MEDIA_FENCE_STEP, MEDIA_EXPORT_STEP, MEDIA_DISCARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_KEY_STEP] as const;
 
 export const PLUGIN_ID = "media";
-export const SKIPPED_OFF_GITHUB = "media: runs on GitHub's runners only (the engine downloads the editor)";
+export const SKIPPED_OFF_GITHUB = "media: runs on GitHub's runners only (the CI job stages the editors)";
 
 export function onRunner(env: Record<string, string | undefined> = process.env): boolean {
   return env.GITHUB_ACTIONS === "true";
@@ -272,29 +272,26 @@ async function closePanel(ctx: ExampleCtx, p: PanelSel, discarding = false): Pro
   }
 }
 
-/** The editor of the panel fetched (on "Get the editor", if it isn't there) and started: how long it took. */
+/** The panel's editor, which comes with MOSS, started with no press: how long it took. */
 async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
   let first = await openPanel(ctx, p);
   out(`${p.key} panel_state_at_open=${first}`);
-  // A panel's first state is "checking" (it asks the engine whether the editor is downloaded): the answer is waited for, never pressed over.
+  // A panel's first state is "checking" (it looks for the editor's build): the answer is waited for.
   if (first === "download-checking") {
-    first = await until(`the ${p.title} panel's check of the download`, 30_000, async () => {
+    first = await until(`the ${p.title} panel's look for its editor`, 30_000, async () => {
       const s = (await stateOf(ctx, p))?.value;
       return s !== undefined && s !== "download-checking" ? s : undefined;
     });
     out(`${p.key} panel_state_after_check=${first}`);
   }
-  if (first === "download-absent" || first === "download-failed") {
-    await pressInLayer(ctx, "Get the editor", `${p.root} button.media__primary`);
-    out(`${p.key} pressed=Get the editor`);
-  }
+  if (first === "download-unbundled") fail(`the ${p.title} panel says this MOSS has no build of its editor: plugins/media/editors/ wasn't staged`);
+  const button = (await inLayer<boolean>(ctx, `!!document.querySelector('${p.root} .media__card button.media__primary')`))?.value === true;
+  out(`${p.key} bundled get_the_editor_button=${button}`);
+  if (button) fail(`the ${p.title} panel shows "Get the editor", though its editor comes with MOSS`);
   const t0 = Date.now();
-  let progress = "";
   await until(`the ${p.title} editor ready`, 8 * 60_000, async () => {
     const s = (await stateOf(ctx, p))?.value;
-    const g = (await inLayer<string>(ctx, `(document.querySelector('${p.root} [data-media-progress]') || {}).textContent || ''`))?.value;
-    if (g !== undefined && g !== progress) { progress = g; out(`${p.key} progress=${g}`); }
-    if (s === "download-failed" || s === "failed") {
+    if (s === "failed") {
       const why = (await inLayer<string>(ctx, `[...document.querySelectorAll('${p.root} [role=alert]')].map((e) => e.textContent).join(' | ')`))?.value;
       out(`${p.key} panel_says=${s}: ${why ?? "no reason shown"}`);
       fail(`the ${p.title} panel says ${s}: ${why ?? "no reason shown"}`);

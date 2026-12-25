@@ -8,15 +8,15 @@ export type SessionTitlesFactory = (titler: (text: string, model: string) => Pro
 
 export function runSessionTitlesConformance(make: SessionTitlesFactory): void {
   describe("SessionTitles", () => {
-    test("a code session is titled once, after its first turn, on its family's light model; a bot's conversation never", async () => {
+    test("a code session is titled once on its family's light model; a bot's conversation never", async () => {
       const asked: string[] = [];
       const t = make(async (text, model) => { asked.push(model); return `  Fix: ${text.slice(0, 10)}\nmore`; }, (m) => (m?.startsWith("anthropic/") ? "anthropic/claude-haiku-5" : "openai/gpt-6-mini"));
       const heard: string[] = [];
       t.watch((c) => heard.push(`${c.session}:${c.by}`));
-      await t.turnEnded({ session: "s_a", kind: "coding", model: "anthropic/claude-opus-5-5", firstMessage: "the login page loops" });
-      await t.turnEnded({ session: "s_a", kind: "coding", model: "anthropic/claude-opus-5-5", firstMessage: "the login page loops" });
-      await t.turnEnded({ session: "s_c", kind: "agent", model: "openai/gpt-6", firstMessage: "write tests" });
-      await t.turnEnded({ session: "s_moss", kind: "bot", firstMessage: "hello" });
+      await t.wanted({ session: "s_a", kind: "coding", model: "anthropic/claude-opus-5-5", firstMessage: "the login page loops" });
+      await t.wanted({ session: "s_a", kind: "coding", model: "anthropic/claude-opus-5-5", firstMessage: "the login page loops" });
+      await t.wanted({ session: "s_c", kind: "agent", model: "openai/gpt-6", firstMessage: "write tests" });
+      await t.wanted({ session: "s_moss", kind: "bot", firstMessage: "hello" });
       expect(t.title("s_a")).toEqual({ title: "Fix: the login", by: "engine" });
       expect(asked).toEqual(["anthropic/claude-haiku-5", "openai/gpt-6-mini"]);
       expect(t.title("s_moss")).toBeUndefined();
@@ -26,7 +26,7 @@ export function runSessionTitlesConformance(make: SessionTitlesFactory): void {
     test("the person's and a spawn's titles are never replaced by the engine; the person's rename wins over any", async () => {
       const t = make(async () => "Engine title", () => "light");
       t.set("s_a", "Spawned task", "spawn");
-      await t.turnEnded({ session: "s_a", kind: "agent", firstMessage: "x" });
+      await t.wanted({ session: "s_a", kind: "agent", firstMessage: "x" });
       expect(t.title("s_a")).toEqual({ title: "Spawned task", by: "spawn" });
       t.set("s_a", "Mine", "user");
       t.set("s_a", "Spawn again", "spawn");
@@ -35,13 +35,13 @@ export function runSessionTitlesConformance(make: SessionTitlesFactory): void {
       expect(t.title("s_b")!.title.length).toBe(200);
     });
 
-    test("a failed titler leaves it untitled; the next turn's end tries again", async () => {
+    test("a failed titler leaves it untitled; a later try titles it", async () => {
       let fail = true;
       const t = make(async () => { if (fail) throw new Error("no model"); return "Second try"; }, () => "light");
-      await t.turnEnded({ session: "s_a", kind: "coding", firstMessage: "x" });
+      await t.wanted({ session: "s_a", kind: "coding", firstMessage: "x" });
       expect(t.title("s_a")).toBeUndefined();
       fail = false;
-      await t.turnEnded({ session: "s_a", kind: "coding", firstMessage: "x" });
+      await t.wanted({ session: "s_a", kind: "coding", firstMessage: "x" });
       expect(t.title("s_a")!.title).toBe("Second try");
     });
   });

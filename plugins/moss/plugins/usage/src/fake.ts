@@ -38,6 +38,7 @@ export function memoryUsage(rows: readonly UsageRow[] = [], plans: readonly Plan
     },
     async summary(q) {
       const groups = new Map<string, UsageGroup>();
+      const unpriced = new Set<string>();
       for (const r of all) {
         if (r.at < q.from || r.at >= q.to || (q.bot && r.bot !== q.bot) || (q.session && r.session !== q.session)) continue;
         const key = keyOf(r, q.groupBy, q.timeZone);
@@ -45,8 +46,11 @@ export function memoryUsage(rows: readonly UsageRow[] = [], plans: readonly Plan
         g.inputTokens += r.inputTokens;
         g.outputTokens += r.outputTokens;
         if (r.costUsd !== undefined) g.costUsd = (g.costUsd ?? 0) + r.costUsd;
+        else unpriced.add(key);
         groups.set(key, g);
       }
+      // As the ledger says it: free use beside use nobody has a price for is no cost of 0.
+      for (const g of groups.values()) if (g.costUsd === 0 && unpriced.has(g.key)) delete g.costUsd;
       return [...groups.values()];
     },
     watch(listener) {

@@ -8,6 +8,7 @@
 //   4. Scoop's `apps\git\current` (`%SCOOP%`, else `%USERPROFILE%\scoop`; `%SCOOP_GLOBAL%`, else `%ProgramData%\scoop`).
 // A place that holds no `bin\bash.exe` is passed over, so a stale setting or registry entry never hides a working install.
 // Only Windows reads any of this; elsewhere nothing here is called.
+import { programAnswer } from "../platform/program-answer";
 import { existsSync, statSync } from "node:fs";
 import { access } from "node:fs/promises";
 import { join, win32 } from "node:path";
@@ -71,9 +72,9 @@ function liveRegistry(): string[] {
     try {
       const known = registryValue(root, GIT_KEY, "InstallPath", view);
       if (known !== undefined) { if (known !== null && known !== "" && !paths.includes(known)) paths.push(known); continue; }
-      const r = blocking("reg query (child process)", () => Bun.spawnSync([reg, "query", `${root}\\${GIT_KEY}`, "/v", "InstallPath", ...(view === undefined ? [] : [`/reg:${view}`])], { stdin: "ignore", stdout: "pipe", stderr: "ignore", windowsHide: true, timeout: 5_000 }));
-      if (r.exitCode !== 0) continue;
-      const p = installPathOf(new TextDecoder().decode(r.stdout));
+      const r = blocking("reg query (child process)", () => programAnswer(reg, ["query", `${root}\\${GIT_KEY}`, "/v", "InstallPath", ...(view === undefined ? [] : [`/reg:${view}`])], { limitMs: 5_000 }));
+      if (r.code !== 0) continue;
+      const p = installPathOf(r.stdout);
       if (p !== undefined && !paths.includes(p)) paths.push(p);
     } catch { /* no registry to ask: the other places answer */ }
   }

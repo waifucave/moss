@@ -498,7 +498,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.turnChanges", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput", "session.servers", "session.points", "session.pointLook"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.changeFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.pin", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.changeFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setManyAgents", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.closePrivate", "session.pin", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "talk.list": { needs: ["sessions.read"], gesture: false },
   "talk.end": { needs: ["sessions.work"], gesture: true },
@@ -583,6 +583,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "session.sideChat": { needs: ["sessions.work"], gesture: true },
   "session.branch": { needs: ["sessions.work"], gesture: true },
   "session.skipQuestion": { needs: ["sessions.work"], gesture: true },
+  "session.answerPlan": { needs: ["sessions.work"], gesture: true },
+  "session.planThen": { needs: ["sessions.work"], gesture: true },
   "session.answerProposal": { needs: ["sessions.work"], gesture: true },
   "terminal.runLine": { needs: ["sessions.work"], gesture: true },
   "agent.repositories": { needs: ["sessions.start"], gesture: false },
@@ -655,6 +657,7 @@ const WORST: Record<string, Worst> = {
   "session.points": "read", // the first lines of the person's own messages in that session, and when they were
   "session.pointLook": "read", // the names of files in the session's folder, and how many of their lines differ
   "session.goBack": "harmless change", // files of the session's folder as they were before a message; how they are now is kept first, so it can be taken back
+  "session.setManyAgents": "harmless change", // its agents work at the session's own level
   "session.setCompactAt": "harmless change", // when a session's agent summarizes its own conversation
   "session.setStyle": "harmless change", // which of the answer styles there are a session's agent follows
   "session.takeBack": "harmless change", // a message of the person's that never ran: its words come back to them
@@ -679,6 +682,7 @@ const WORST: Record<string, Worst> = {
   "session.programs": "read", // the names of the editors and terminals installed on this environment
   "session.pin": "harmless change", // an answer pinned in the person's own overview, or taken off
   "session.organize": "harmless change", // a session's name and place in the person's list; it goes on as it was, and archiving is taken back the same way
+  "session.closePrivate": "user's permission press", // deletes a private chat, which is known to its window alone; the engine refuses any other session
   "session.read": "harmless change", // takes the unread mark off the session the person has open
   "session.keepAwake": "harmless change", // the environment doesn't sleep while the session isn't archived; the same press takes it back
   "session.setPlugin": "harmless change", // a plugin's tools off for one session, or back to what they are everywhere
@@ -767,6 +771,8 @@ const WORST: Record<string, Worst> = {
   "session.answerProposal": "starts a model turn", // the session an agent proposed, on the press of the card that has its whole task
   "terminal.runLine": "user's permission press", // one line of an agent's reply, as the block shows it; the engine looks the line up in the reply itself
   "session.skipQuestion": "harmless change", // the agent that waits is told to go on without an answer
+  "session.answerPlan": "harmless change", // the session goes on at the level it had before it planned
+  "session.planThen": "harmless change", // which level that is; fully automatic asks in main's own dialog
   "session.export": "main-owned dialog", // main's own save dialog says where; the file holds what a reader of the session sees
   "agent.clone": "harmless change", // a new folder in the person's MOSS folder; never over one that is there
   "agent.cloneStatus": "read",
@@ -1037,6 +1043,10 @@ describe("the door, table by table: what each entry needs, with what press", () 
             expect(await routeCall(own.r).catch((e: Error) => e.message)).toEqual(gesture ? '["session.answer",{"id":"s_code","callId":"c1","answers":{},"skipped":true}]' : expect.stringContaining("only right after"));
             continue;
           }
+          if (method === "session.answerPlan" || method === "session.planThen") {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Answering a plan is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
           if (["session.sideChat", "session.branch"].includes(method)) {
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Side chats and branches are MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
             continue;
@@ -1072,14 +1082,37 @@ describe("the door, table by table: what each entry needs, with what press", () 
     }
   });
 
+  test("a plan's card: Start and Keep planning are the person's answer, and only a plan that goes on fully automatic is asked about", async () => {
+    const make = (method: string, params: unknown, yes?: boolean) => {
+      const calls: unknown[] = [];
+      const own = route({ tree: { windowId: 1, pluginId: CONVERSATION_PART }, method, params, gesture: true, request: async (m, p) => { calls.push([m, p]); return m === "session.get" ? { session: { computer: "Studio" } } : m === "computer.list" ? { computers: [{ name: "Studio", link: "self" }] } : "ok"; } });
+      if (yes !== undefined) own.r.confirmFullyAutomatic = async () => yes;
+      return { calls, done: routeCall(own.r).catch((e: Error) => e.message) };
+    };
+    for (const [given, answer] of [[{ start: true }, "Start"], [{ start: false }, "Keep planning"], [{ start: false, words: "Smaller." }, "Smaller."]] as const) {
+      const c = make("session.answerPlan", { id: "s", callId: "c", ...given });
+      await c.done;
+      expect(c.calls).toEqual([["session.answer", { id: "s", callId: "c", answers: { "Start with this plan?": answer } }]]);
+    }
+    const then = make("session.planThen", { id: "s", level: "ask" });
+    await then.done;
+    expect(then.calls).toEqual([["session.setLevel", { id: "s", level: "read-only", planning: { then: "ask" } }]]);
+    const no = make("session.planThen", { id: "s", level: "automatic" }, false);
+    expect(await no.done).toContain("wasn't confirmed");
+    expect(no.calls.some((c) => (c as unknown[])[0] === "session.setLevel")).toBe(false);
+    const yes = make("session.planThen", { id: "s", level: "automatic" }, true);
+    await yes.done;
+    expect(yes.calls.at(-1)).toEqual(["session.setLevel", { id: "s", level: "read-only", planning: { then: "automatic" }, confirmed: true }]);
+  });
+
   test("no test or table names a bundled id to allow a call: the bundled parts pass by the capabilities their manifests list", async () => {
     // Every call each bundled part makes today, from its own manifest's capabilities.
     const makes: Record<string, string[]> = {
       [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set", "others.look", "others.take", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set", "release.status", "library.space"],
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
-      [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen", "session.skipQuestion", "session.answerProposal", "terminal.runLine"],
-      [SHELL_PART]: ["session.search", "account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
+      [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen", "session.skipQuestion", "session.answerPlan", "session.planThen", "session.answerProposal", "terminal.runLine"],
+      [SHELL_PART]: ["session.closePrivate", "session.search", "account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize", "session.read", "session.programs"],
       "moss/panel": ["session.outputs", "session.context", "session.connectors", "session.keepAwake", "session.setPlugin", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.own", "library.place", "library.open", "library.space", "library.remove"],
       "moss/canvas": ["app.news", "app.openNews"],

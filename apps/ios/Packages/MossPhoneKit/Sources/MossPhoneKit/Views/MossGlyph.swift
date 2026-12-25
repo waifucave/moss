@@ -128,8 +128,14 @@ struct MossGlyph: View {
         let pen = StrokeStyle(lineWidth: MossIcon.stroke * ratio * weight, lineCap: .round, lineJoin: .round)
         Group {
             if icon == .more && weight > 1 {
-                // A dot and its rim are one shape: on glass a fill laid behind the rim comes out darker than it.
-                drawing.strokedPath(pen).union(drawing).fill()
+                // Each dot is one touch of a pen as wide as the dot: on glass a filled shape comes out dim, a line in the full colour.
+                Path { dots in
+                    for x in [4.35, 12, 19.65] {
+                        dots.move(to: CGPoint(x: (x - 0.01) * ratio, y: 12 * ratio))
+                        dots.addLine(to: CGPoint(x: (x + 0.01) * ratio, y: 12 * ratio))
+                    }
+                }
+                .stroke(style: StrokeStyle(lineWidth: 1.5 * ratio + pen.lineWidth, lineCap: .round))
             } else {
                 drawing.stroke(style: pen).background { if icon == .stop { drawing.fill() } }
             }

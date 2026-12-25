@@ -150,7 +150,7 @@ export class Projects {
     const { host } = this.o;
     const v = host.get(session);
     if (v === undefined) throw new ContractError("not_found", "That session isn't here.");
-    if (v.kind !== "coding" || v.bot !== undefined || v.parent !== undefined || v.sideOf !== undefined) throw new ContractError("refused", "Only a coding session of your own goes into a project.");
+    if (v.kind !== "coding" || v.bot !== undefined || v.parent !== undefined || v.sideOf !== undefined || v.private === true) throw new ContractError("refused", "Only a coding session of your own goes into a project.");
     if (!host.keptHere(session)) throw new ContractError("conflict", "This session is on its way to another environment. Try again when it is there.");
     if (v.project?.id === session) throw new ContractError("refused", "This is a project's main conversation. It stays with its project.");
     const was = v.project?.id;

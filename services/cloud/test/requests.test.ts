@@ -194,5 +194,13 @@ describe("the upstream's refusals", () => {
     await plan({ status: 400, body: `{"error":{"message":"You have reached your specified API usage limits. You will regain access on ${day.toISOString().slice(0, 10)} at 00:00 UTC."}}` });
     expect(Math.abs(errorOf(await s.ask(t)).resets_in_seconds! - (day.getTime() - Date.now()) / 1000)).toBeLessThan(3);
     expect((await s.allowance(t)).usedPercent).toBe(0);
+    // The limit of the workspace, and the one its tier has: the second comes as a 429 with no time to wait.
+    for (const [status, said] of [[400, "You have reached your specified workspace API usage limits. You will regain access on"], [429, "You have reached your API usage limits: your organization has crossed its monthly API usage threshold. You will regain access on"]] as const) {
+      const other = service({ MONTH_STARTS_ON: "14" });
+      await plan({ status, body: JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: `${said} ${day.toISOString().slice(0, 10)} at 00:00 UTC.` } }) });
+      const e = errorOf(await other.ask(t));
+      expect(e.code).toBe("usage_limit_exceeded");
+      expect(Math.abs(e.resets_in_seconds! - (day.getTime() - Date.now()) / 1000)).toBeLessThan(3);
+    }
   });
 });

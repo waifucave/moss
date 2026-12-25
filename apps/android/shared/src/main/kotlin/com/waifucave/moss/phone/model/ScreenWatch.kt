@@ -51,7 +51,12 @@ data class ComputerDisplay(
 }
 
 /** `screen.displays`' answer: the displays, and the computer's words when the list is empty for a reason. */
-data class ComputerDisplays(val displays: List<ComputerDisplay>, val reason: String? = null)
+data class ComputerDisplays(
+    val displays: List<ComputerDisplay>,
+    val reason: String? = null,
+    /** What can't be done from elsewhere while no one is at that computer, one sentence each: its own words. */
+    val away: List<String> = emptyList(),
+)
 
 /** The computer refused a screen call in its own plain sentence (a missing grant, for one), already cleaned by the core. */
 class ScreenRefused(val words: String) : Exception(words)
@@ -76,6 +81,9 @@ sealed class ScreenInput {
     data class KeyUp(val code: Int, val flags: List<ScreenModifier> = emptyList()) : ScreenInput()
     /** Typed characters (the system keyboard's committed text), 1 to 1024 UTF-16 units. */
     data class Text(val text: String) : ScreenInput()
+
+    /** A press after which the picture should change. */
+    val asksForAPicture: Boolean get() = this is Down || this is KeyDown || this is Wheel || this is Text
 
     /** The input as the protocol's JSON object, one line of the control stream without its newline; keys in alphabetical order. */
     val json: String
@@ -119,14 +127,20 @@ sealed class ScreenInput {
     }
 }
 
-/** What the computer says about its pointer (`ScreenControlEvent`). */
+/** What the computer says beside its pictures (`ScreenControlEvent`): its pointer, and the watch itself. */
 sealed class ScreenCursorEvent {
     /** Where the pointer is, in the display's points (it may lie outside the display), and its shape's id. */
     data class Cursor(val x: Double, val y: Double, val shapeId: String) : ScreenCursorEvent()
-    /** A shape's picture (PNG; its pixels are the display's points) and its hotspot, once, before the first [Cursor] naming it. */
-    class Shape(val id: String, val png: ByteArray, val hotspot: Pt) : ScreenCursorEvent()
-    /** The computer's own sentence about the watch (input it can't carry out): shown until the next one or the end. Empty clears it. */
-    data class Notice(val text: String) : ScreenCursorEvent()
+    /** A shape's picture (PNG; [scale] of its pixels are a point of the display) and its hotspot in points, once, before the first [Cursor] naming it. */
+    class Shape(val id: String, val png: ByteArray, val hotspot: Pt, val scale: Double = 1.0) : ScreenCursorEvent()
+    /** The computer's own sentence about the watch (input it can't carry out): shown until the next one or the end; a brief one for a moment. Empty clears it. */
+    data class Notice(val text: String, val brief: Boolean = false) : ScreenCursorEvent()
+    /** What it offers and what is on its screen, when that changes. */
+    data class Session(val session: ScreenSession) : ScreenCursorEvent()
+    /** The stream's time when [ScreenWatching.mark] arrived. */
+    data class Mark(val id: Long, val at: Long) : ScreenCursorEvent()
+    /** What the person copied there. */
+    class Copied(val clip: ScreenClip) : ScreenCursorEvent()
 }
 
 /** A decoded cursor picture; its width and height are in the display's points. */
@@ -145,8 +159,20 @@ interface ScreenWatching {
     val canControl: Boolean
     /** Throws when the input isn't one or the control stream isn't open. Moves and wheel steps may be dropped when the link is slow; clicks, keys and text never are. */
     fun sendInput(input: ScreenInput)
-    /** The next thing the computer says about its pointer; `null` once the watch has ended or was stopped. */
+    /** The next thing the computer says about its pointer or the watch; `null` once the watch has ended or was stopped. */
     suspend fun nextCursorEvent(): ScreenCursorEvent?
+    // What follows is only for a computer that said it knows it ([ScreenSession]).
+    /** The next Opus packet of what the computer plays, waiting while the sound is off; `null` once the watch has ended or was stopped. */
+    suspend fun nextSound(): ByteArray?
+    fun setSound(on: Boolean)
+    /** This phone puts what is copied there on the person's clipboard: the computer sends it from now on, after his own press. */
+    fun takeCopies()
+    /** Something the person pastes: on the computer's clipboard before what is sent after it. Throws [ScreenRefused] with the words that say why not. */
+    fun paste(clip: ScreenClip)
+    /** Asks for the stream's time, right after an input. */
+    fun mark(id: Long)
+    /** This phone's figures, for the computers' logs. */
+    fun report(numbers: ScreenNumbers)
     /** Stops watching: what was queued is written, then the computer is told; [nextPiece] returns `null`. */
     fun stop()
 }
@@ -376,6 +402,10 @@ class ScreenPointer(val display: Dim) {
  * `KeyboardEvent.code`. A key this table doesn't have (the system's own: Back, Home, volume) is not sent.
  */
 object ScreenKeys {
+    const val C = 8
+    const val V = 9
+    /** Insert, on a Mac's keyboard Help. */
+    const val INSERT = 114
     const val RETURN = 36
     const val TAB = 48
     const val SPACE = 49

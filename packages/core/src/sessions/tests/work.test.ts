@@ -19,6 +19,7 @@ import { createPr } from "../work/create-pr";
 import { WorkFeed, type WorkHost } from "../work/feed";
 import { askGithub, askQuery, type GhRunner, madePrs, makesPr } from "../work/github";
 import { AGAIN_MS, ASK_GAP_MS, CHECKS_EVERY_MS, OPEN_EVERY_MS, PullRequests, type PullsTimer } from "../work/pulls";
+import * as gitRuns from "../work/git";
 import { branchesOf, githubRepoOf, repoOf } from "../work/repo";
 import { askComputer, mountSessionWork, sessionWork, type SessionWorkDeps } from "../work/rpc";
 import { SeenChanges } from "../work/seen";
@@ -67,6 +68,46 @@ const node = (o: { number: number; state?: string; isDraft?: boolean; checks?: s
 });
 const answer = (nodes: unknown[][], remaining = 4_900) => ({ ok: true, err: "", out: JSON.stringify({ data: { rateLimit: { remaining, resetAt: "2026-01-02T01:00:00Z" }, ...Object.fromEntries(nodes.map((n, i) => [`a${i}`, { pullRequests: { nodes: n } }])) } }) });
 const ASK = { owner: "acme", name: "app", branch: "fix", heads: ["acme"] };
+
+/** A repository of its own with one commit on `main`. */
+const repository = (name: string): string => {
+  const dir = temp(name);
+  git(dir, "init", "-q", "-b", "main");
+  commit(dir, "a.txt", "a\n", "first");
+  return dir;
+};
+
+describe("reading a repository", () => {
+  test("twelve that ask at once share two readings of three programs each; one asked after a commit has that commit", async () => {
+    const dir = repository("asked");
+    const before = gitRuns.gitReads;
+    const all = await Promise.all(Array.from({ length: 12 }, () => repoOf(dir)));
+    expect(gitRuns.gitReads - before).toBe(6);
+    expect(new Set(all.map((r) => `${r?.branch} ${r?.head}`)).size).toBe(1);
+    // One is under way as the commit is made: who asks after it isn't given that one.
+    const early = repoOf(dir);
+    commit(dir, "new.txt", "new\n", "new");
+    const head = git(dir, "rev-parse", "HEAD").trim();
+    expect((await repoOf(dir))?.head).toBe(head);
+    await early;
+  });
+  test("its branch and commit are git's own: on a branch, one with a slash, a commit alone, a worktree, and before the first commit", async () => {
+    const dir = repository("heads"), head = git(dir, "rev-parse", "HEAD").trim();
+    expect(await repoOf(dir)).toMatchObject({ branch: "main", head });
+    git(dir, "switch", "-qc", "fix/cart");
+    expect(await repoOf(dir)).toMatchObject({ branch: "fix/cart", head });
+    git(dir, "switch", "-q", "--detach");
+    const alone = await repoOf(dir);
+    expect([alone?.branch, alone?.head]).toEqual([undefined, head]);
+    const tree = join(temp("trees"), "one");
+    git(dir, "worktree", "add", "-q", "-b", "beside", tree);
+    expect(await repoOf(tree)).toMatchObject({ branch: "beside", head, worktree: true });
+    const empty = temp("empty");
+    git(empty, "init", "-q", "-b", "main");
+    const none = await repoOf(empty);
+    expect([none?.branch, none?.head]).toEqual(["main", undefined]);
+  });
+});
 
 describe("what a session's changes are compared with", () => {
   test("a branch opens against the one it left, commits and uncommitted work together; the other choices are its own branch and its last commit", async () => {
@@ -840,6 +881,12 @@ describe("what a runtime tells of its background tasks", () => {
     expect(told).toEqual([["started", "t-1", "command", "Run the server"], ["output", "t-1", "/tmp/t-1.txt"], ["ended", "t-1", true], ["gone"]]);
     await stop!();
     expect(stopped).toEqual(["t-1"]);
+    // The provider asked again for the session's own turn is told, a subagent's isn't; no answer at all has no status.
+    const retry = (more: object) => ({ type: "system", subtype: "api_retry", attempt: 2, max_retries: 10, retry_delay_ms: 800.4, error_status: null, error: "unknown", ...more });
+    const again: unknown[] = [];
+    const asked = Object.assign((async function* () { yield* [retry({}), retry({ parent_tool_use_id: "u9" }), retry({ attempt: 3, error_status: 529, error: "overloaded" })]; })(), {});
+    for await (const _ of reportingTasks(asked as never, { started: () => {}, ended: () => {}, retrying: (r) => again.push(r), gone: () => {} })) { /* read on */ }
+    expect(again).toEqual([{ attempt: 2, maxRetries: 10, retryDelayMs: 800, status: null, message: "unknown" }, { attempt: 3, maxRetries: 10, retryDelayMs: 800, status: 529, message: "overloaded" }]);
     expect(backgroundOutputOf({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "u", content: "text\nbackground task t-1 started\noutput_file: /x" }] } })).toBeUndefined();
   });
 

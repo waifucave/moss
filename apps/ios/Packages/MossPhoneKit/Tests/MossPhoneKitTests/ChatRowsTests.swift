@@ -58,8 +58,10 @@ final class ChatRowsTests: XCTestCase {
     @MainActor func testAChatHasItsOwnWordsForTheLevels() {
         XCTAssertEqual(PermissionLevel.choices(chat: true, current: nil), [.readOnly, .ask, .askRisky, .automatic])
         XCTAssertEqual(PermissionLevel.choices(chat: true, current: .acceptEdits), [.readOnly, .ask, .acceptEdits, .automatic])
-        XCTAssertEqual(PermissionLevel.choices(chat: false, current: .ask), PermissionLevel.allCases)
-        XCTAssertEqual(PermissionLevel.allCases.map { $0.title(chat: true) }, ["Read only", "Ask before every tool", "Ask when needed", "Ask when needed", "Fully automatic"])
+        XCTAssertEqual(PermissionLevel.choices(chat: false, current: .ask), Array(PermissionLevel.allCases.dropFirst()))
+        XCTAssertEqual(PermissionLevel.choices(chat: false, current: .ask, plans: true), PermissionLevel.allCases, "Plan stands first where the agent has that mode")
+        XCTAssertFalse(PermissionLevel.choices(chat: true, current: nil, plans: true).contains(.plan))
+        XCTAssertEqual(PermissionLevel.allCases.map { $0.title(chat: true) }, ["Plan", "Read only", "Ask before every tool", "Ask when needed", "Ask when needed", "Fully automatic"])
         XCTAssertEqual(PermissionLevel.ask.title(chat: false), PermissionLevel.ask.title)
     }
 

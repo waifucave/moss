@@ -69,6 +69,19 @@ object SampleData {
         ChatMessage("sc2", role, "Yes. I found it in two pages and fixed both.", ago(560)),
     )
 
+    /** Commands, paths and links inside sentences (the iPhone's `codeWords`). */
+    val codeWords: List<ChatMessage> = listOf(
+        ChatMessage("cw1", MessageRole.user, "Did the tests pass?", ago(600)),
+        ChatMessage("cw2", MessageRole.agent, """
+            I ran `bun test` in `packages/core` and all of it passed.
+
+            The [review notes](https://example.com/review) say why, and `docs/pairing.md` has the steps.
+
+            - Run `pnpm install` once.
+            - Then open [the guide](https://example.com/guide) before you change `settings.json`.
+        """.trimIndent(), ago(560)),
+    )
+
     /** The bots the person pinned: the phone keeps this itself (the engine has no such field). */
     val pinned: List<String> = listOf("luna", "juniper", "tansy")
 
@@ -89,6 +102,43 @@ object SampleData {
             asked(5, "Can I send the invoice now?"), closed(5, QuestionState.EngineStopped),
             asked(6, "Archive last month's receipts?"), closed(6, QuestionState.Closed),
         )
+    }
+
+    private const val PLAN_TEXT = """## Dark mode for the settings page
+
+1. Move the colours of `settings.css` onto the theme's tokens. Today eleven of them are written out.
+2. Follow the system's choice, with a switch for **Light**, **Dark** and **System**.
+3. Test both, and take pictures of every tab.
+4. Read every tab once with a screen reader, and mend what it says of the switch.
+5. Look for colours written out on the other pages, and list them. Mending those is a piece of its own.
+6. Say in the release notes where the switch is.
+
+The page's layout stays as it is. What I am least sure of: the charts keep colours of their own, and two of them can't be read on a dark ground. I would give them a light panel for now."""
+    /** A coding session's finished plan, waiting; and one the person sent back with words. */
+    val plan = AskQuestion("ask_plan", listOf(AskQuestion.Part("Plan", "Start with this plan?", listOf(AskQuestion.Option("Start"), AskQuestion.Option("Keep planning")), plan = PLAN_TEXT)))
+    val codePlan: List<ChatMessage> = run {
+        val part = AskedQuestion.Part("Plan", "Start with this plan?", listOf("Start", "Keep planning"), plan = PLAN_TEXT)
+        listOf(
+            ChatMessage("p1", MessageRole.user, "Give the settings page a dark mode", ago(900)),
+            ChatMessage("p2", MessageRole.question, part.text, ago(700), question = AskedQuestion("call_plan", text = part.text, parts = listOf(part))),
+            ChatMessage("p3", MessageRole.question, "", ago(640), question = AskedQuestion("call_plan", text = "", state = QuestionState.Answered, closing = true, given = listOf(QuestionAnswer(part.text, "Look at the charts too.")))),
+            ChatMessage("p4", MessageRole.agent, "I looked at the charts as well. Here is the plan again, with them in it.", ago(600)),
+        )
+    }
+
+    /** Questions of a coding session that are over, each way the phone draws them. */
+    val codeQuestionsOver: List<ChatMessage> = run {
+        val where = AskedQuestion.Part("Computers", "Which environments should run the nightly backup?", listOf("Studio", "Laptop", "Cloud environment"), multi = true)
+        val time = AskedQuestion.Part("Time", "The nightly backup takes about an hour and the photos are copied before it. When should it start, so that both are done before you sit down to work?", listOf("At two (Recommended)", "At four", "Only at weekends"))
+        fun over(n: Int, parts: List<AskedQuestion.Part>, state: QuestionState, vararg answers: Pair<AskedQuestion.Part, String>) = listOf(
+            ChatMessage("ca$n", MessageRole.question, parts[0].text, ago(3000L - n * 300), question = AskedQuestion("call_c$n", text = parts[0].text, parts = parts)),
+            ChatMessage("cc$n", MessageRole.question, "", ago(2990L - n * 300), question = AskedQuestion("call_c$n", text = "", state = state, closing = true, given = answers.map { QuestionAnswer(it.first.text, it.second) })))
+        over(1, listOf(time), QuestionState.Answered, time to "At two (Recommended)") +
+            over(2, listOf(where, time), QuestionState.Answered, where to "Studio, Laptop, the old one in the attic", time to "After the photos, and only when the laptop is at home") +
+            over(3, listOf(where, time), QuestionState.Answered, time to "At four") +
+            over(4, listOf(where), QuestionState.Skipped) +
+            over(5, listOf(where), QuestionState.Withdrawn) +
+            over(6, listOf(time), QuestionState.Answered, time to "Not at a fixed hour. " + "First the photos, then the documents, and the rest only when both are done and nothing else runs. ".repeat(6).trim())
     }
 
     /** A reply with every Markdown block the phone draws, for the screen pictures. */
@@ -276,6 +326,11 @@ object SampleData {
     /** The approval level each sample coding session keeps (`SessionView.level`). */
     val levels: Map<String, String> = mapOf("c1" to "accept-edits", "c2" to "ask-risky", "c3" to "ask", "c4" to "read-only")
     val sessions: List<SessionRow> get() = baseSessions.map { it.copy(level = levels[it.id]) }
+    /** The sessions with two of them put under another: "c3" under "c2", and "c4" under "c3". */
+    val nested: List<SessionRow> get() = sessions.map { row ->
+        val over = mapOf("c3" to "c2", "c4" to "c3")[row.id]
+        row.copy(needsYou = null, placed = over != null, under = over)
+    }
     private val baseSessions: List<SessionRow> = listOf(
         SessionRow("c1", computer = computerName, title = "Fix the flaky pairing test", status = SessionStatus.prompting, startedAt = ago(1800), updatedAt = ago(20),
             backend = "claude-code", model = "claude-opus", root = "home/Studio/moss", branch = "lane/pairing", changes = 4),

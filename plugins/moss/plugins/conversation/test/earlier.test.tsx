@@ -75,17 +75,17 @@ const beat = () => acted(async () => { await new Promise((done) => setTimeout(do
 const scrollTo = async (top: number) => { await acted(async () => { viewportOf().scrollTop = top; fireEvent.scroll(viewportOf()); }); };
 
 /** The part over a session of `turns` turns, served as the engine serves it; pages before the first wait until `come` lets them in. */
-async function open(turns: number, props: Record<string, unknown> = {}, o: { all?: CoreEvent[]; transcript?: string } = {}) {
+async function open(turns: number, props: Record<string, unknown> = {}, o: { all?: CoreEvent[]; transcript?: string; /** Another session's own events. */ others?: Record<string, CoreEvent[]> } = {}) {
   const all = o.all ?? log(turns), asked: (number | undefined)[] = [], waiting: ((fail?: boolean) => void)[] = [];
   let hold = false;
   let push: (e: CoreEvent) => void = () => undefined;
-  const page = (before: number | undefined, limit: number) => { const until = before === undefined ? all : all.filter((e) => (e.seq as number) < before); return { events: until.slice(-limit) as Record<string, unknown>[], hasMore: until.length > limit }; };
+  const page = (before: number | undefined, limit: number, id = "") => { const its = o.others?.[id] ?? all, until = before === undefined ? its : its.filter((e) => (e.seq as number) < before); return { events: until.slice(-limit) as Record<string, unknown>[], hasMore: until.length > limit }; };
   const api = fakeApi({ sessions: {
     list: async () => [], watch: () => () => undefined, get: async (id: string) => ({ id, kind: "coding", ...(o.transcript === undefined ? {} : { transcript: o.transcript }) }) as never,
-    history: (_id: string, p: { before?: number; limit: number }) => {
+    history: (id: string, p: { before?: number; limit: number }) => {
       asked.push(p.before);
-      if (p.before === undefined || !hold) return Promise.resolve(page(p.before, p.limit));
-      return new Promise((done, fail) => { waiting.push((bad) => (bad === true ? fail(new Error("away")) : done(page(p.before, p.limit)))); });
+      if (p.before === undefined || !hold) return Promise.resolve(page(p.before, p.limit, id));
+      return new Promise((done, fail) => { waiting.push((bad) => (bad === true ? fail(new Error("away")) : done(page(p.before, p.limit, id)))); });
     },
     follow: (_id: string, l: (e: CoreEvent) => void) => { push = l; return () => undefined; },
   } } as never);
@@ -216,6 +216,47 @@ test("in the short view, a message folded into its turn's line is gone to as wel
   await open(300, { at: { seq: 20 * 6 + 2, ask: 1 } }, { all, transcript: "short" });
   expect(rowOf("on the way 20.")).toBeDefined();
   expect(placeOf("on the way 20.")).toBe(0);
+});
+
+test("a found message stays at its place while the rows take their real heights, until the reader moves", async () => {
+  const had = globalThis.ResizeObserver, grown: (() => void)[] = [];
+  globalThis.ResizeObserver = class { constructor(private cb: () => void) {} observe(el: Element) { if (el.classList.contains("cl-conv__column")) grown.push(this.cb); } unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+  const settle = () => acted(async () => { grown.forEach((cb) => cb()); });
+  try {
+    await open(300, { at: { seq: 250 * 6, ask: 1 } });
+    expect(placeOf("question 250.")).toBe(0);
+    // The view is no higher than its window for a moment, and its place falls to the top; then the rows have their heights.
+    scrolled = 0;
+    await settle();
+    expect(placeOf("question 250.")).toBe(0);
+    await acted(async () => { fireEvent.wheel(viewportOf()); });
+    const there = viewportOf().scrollTop + 600;
+    await scrollTo(there);
+    await settle();
+    expect(viewportOf().scrollTop).toBe(there);
+  } finally { globalThis.ResizeObserver = had; }
+});
+
+test("found in another agent's message: it is gone to and stands open, whole", async () => {
+  const all = [...log(300), { type: "agent_message", seq: 1_800, ts: 3_000, agent: "agent_2", text: "The empty cart is still open." }, ...turn(301)] as unknown as CoreEvent[];
+  await open(302, { at: { seq: 1_800, ask: 1 } }, { all });
+  expect(document.querySelector(".cl-conv-report .cl-conv-folded")?.hasAttribute("data-open")).toBe(true);
+  expect(document.querySelector(".cl-conv-report .cl-conv-folded__body")?.textContent).toContain("still open");
+  expect(viewportOf().scrollTop).toBeLessThan(whole());
+  await acted(async () => { document.querySelector<HTMLButtonElement>(".cl-conv-folded__toggle")!.click(); });
+  expect(document.querySelector(".cl-conv-report .cl-conv-folded")?.hasAttribute("data-open")).toBe(false);
+});
+
+test("the arrow to another version of a message shows that version's message, though both have one of the same number", async () => {
+  const at = 20 * 6, said = (words: string, t: number, seq: number) => [{ type: "user_message", seq, ts: 1_000 + t, text: words }, { type: "assistant_message", seq: seq + 1, ts: 1_000 + t, text: `to ${words}` }] as unknown as CoreEvent[];
+  // The version before went on for a while; the one written anew has its message alone.
+  const first = [...log(20), ...said("as it was", 20, at), ...Array.from({ length: 12 }, (_, i) => said(`and on ${i}`, 21 + i, at + 2 + i * 2)).flat()];
+  const s = await open(0, { session: "agent_2" }, { all: [...log(20), ...said("written anew", 20, at)], others: { agent_1: first } });
+  expect(rowOf("written anew")).toBeDefined();
+  await s.again({ session: "agent_1", at: { seq: at, ask: 1, later: true } });
+  await beat();
+  expect(rowOf("as it was")).toBeDefined();
+  expect(placeOf("as it was")).toBe(0);
 });
 
 test("opened at a message that isn't there, the session stands at its end", async () => {

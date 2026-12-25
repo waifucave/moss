@@ -55,7 +55,7 @@ describe("the editors", () => {
     expect(() => parseEditors("sheets,excel")).toThrow(/excel/);
   });
   test("the selectors follow each plugin's own attributes", () => {
-    expect(selectorsOf(EDITORS[1]!)).toEqual({ view: '[data-view="office#sheets"]', root: "[data-office-panel=gridcraft]", stateAttr: "data-office-state", primary: "button.office__primary", name: ".office__name", progress: "[data-office-progress]", dirty: "[data-office-dirty]" });
+    expect(selectorsOf(EDITORS[1]!)).toEqual({ view: '[data-view="office#sheets"]', root: "[data-office-panel=gridcraft]", stateAttr: "data-office-state", primary: "button.office__primary", name: ".office__name", dirty: "[data-office-dirty]" });
     expect(selectorsOf(EDITORS[6]!).root).toBe("[data-creative-panel=lightcraft]");
     expect(selectorsOf(EDITORS[8]!).stateAttr).toBe("data-media-state");
   });
@@ -86,11 +86,11 @@ describe("the other panels, the measures and the systems", () => {
   });
   test("the measures table names each panel's opens, network and asks; a panel that did not open says why", () => {
     const rows: Measure[] = [
-      { key: "sheets", panel: "Sheets", plugin: "office", os: "linux", status: "opened", reason: "", firstMs: 41000, firstIncludes: "a press of Get the editor and the engine's download of gridcraft", warmMs: 2100, network: "yes", networkWhat: "the engine downloaded gridcraft", asked: "yes", askedWhat: "a press of Get the editor", theme: { light: 0.9, dark: 0.2, follows: true }, accent: { light: 0.01, dark: 0.02 }, facts: ["26 photos"] },
+      { key: "sheets", panel: "Sheets", plugin: "office", os: "linux", status: "opened", reason: "", firstMs: 41000, firstIncludes: "the engine's download of gridcraft (no press: the panel fetched it itself)", warmMs: 2100, network: "yes", networkWhat: "the engine downloaded gridcraft", asked: "yes", askedWhat: "1 card(s)", theme: { light: 0.9, dark: 0.2, follows: true }, accent: { light: 0.01, dark: 0.02 }, facts: ["26 photos"] },
       { key: "preview", panel: "Device preview", plugin: "preview", os: "linux", status: "did not open", reason: "No simulators | here", firstIncludes: "", network: "no", networkWhat: "", asked: "no", askedWhat: "", facts: [] },
     ];
     const md = measuresMarkdown(rows);
-    expect(md).toContain("| Sheets | yes | 41000 | a press of Get the editor and the engine's download of gridcraft | 2100 | yes: the engine downloaded gridcraft | yes: a press of Get the editor |");
+    expect(md).toContain("| Sheets | yes | 41000 | the engine's download of gridcraft (no press: the panel fetched it itself) | 2100 | yes: the engine downloaded gridcraft | yes: 1 card(s) |");
     expect(md).toContain("| Device preview | did not open: No simulators / here |");
   });
 });
@@ -210,11 +210,11 @@ describe("the version and the index", () => {
     const md = indexMarkdown({
       when: "2026-12-15T20:00:00Z", ref: "lane/x", windowSize: "1440x900",
       lines: [{ file: "sheets-460-light.png", panel: "sheets", width: "460", scheme: "light", version: "0.20.0", panelWidth: 460, window: "1180x900", size: "1180x900" }],
-      editors: [{ key: "sheets", title: "Sheets", version: "0.20.0", source: "pinned upstream (Get the editor)", note: "ready in 12 s" }],
+      editors: [{ key: "sheets", title: "Sheets", version: "0.20.0", source: "MOSS's own gridcraft build (vendor/craft)", note: "ready in 12 s" }],
       problems: [],
     });
     expect(md).toContain("| sheets-460-light.png | sheets | 460 | light | 0.20.0 | 460 | 1180x900 | 1180x900 |");
-    expect(md).toContain("| sheets | Sheets | 0.20.0 | pinned upstream (Get the editor) | ready in 12 s |");
+    expect(md).toContain("| sheets | Sheets | 0.20.0 | MOSS's own gridcraft build (vendor/craft) | ready in 12 s |");
     expect(md.trimEnd().endsWith("none")).toBe(true);
     expect(indexMarkdown({ when: "t", ref: "r", windowSize: "w", lines: [], editors: [], problems: ["x missing"] })).toContain("- x missing");
   });

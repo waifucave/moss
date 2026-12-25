@@ -261,7 +261,7 @@ public final class ConversationModel {
             pace.come(event, letters: rest.isEmpty ? 0 : parts.last?.count ?? 0, at: now)
         case .statusLine(let subject, _) where subject == sessionID, .turnStep(let subject, _) where subject == sessionID,
              .toolActivity(let subject, _, _) where subject == sessionID, .delivered(let subject, _, _) where subject == sessionID,
-             .questionChanged(let subject) where subject == sessionID, .questionResolved(let subject, _, _) where subject == sessionID:
+             .questionChanged(let subject) where subject == sessionID, .questionResolved(let subject, _, _, _) where subject == sessionID:
             if pace.isEmpty { apply(event); return }
             pace.come(event, letters: 0, at: now)
         default:
@@ -367,8 +367,8 @@ public final class ConversationModel {
             }
         case .questionChanged(let subject) where subject == sessionID:
             Task { await self.refreshQuestion() }
-        case .questionResolved(let subject, let callId, let state) where subject == sessionID:
-            if let i = held.firstIndex(where: { $0.question?.callId == callId }) { held[i].question?.state = state }
+        case .questionResolved(let subject, let callId, let state, let given) where subject == sessionID:
+            if let i = held.firstIndex(where: { $0.question?.callId == callId }) { held[i].question?.state = state; held[i].question?.given = given }
         case .sessionChanged(let row) where row.id == sessionID:
             // The computer's own answer for this session: the Mac and the phone show the same values.
             level = row.level; computerName = row.computer
@@ -797,13 +797,23 @@ public final class ConversationModel {
         if chosen.needsConfirmation && !confirmed { return }
         do {
             let result = try await client.setSessionLevel(session: sessionID, level: chosen.level, confirmed: chosen.needsConfirmation && confirmed)
-            level = chosen.level
+            // Planning, it goes on with the level it has now; the computer's row says so too.
+            level = chosen == .plan ? ["plan", PermissionLevel.of(level: level).flatMap { $0 == .plan ? nil : $0.level }].compactMap { $0 }.joined(separator: ":") : chosen.level
             if result.appliesWhenTurnEnds { permissionNote = "Applies when this turn ends." }
         } catch let e as LevelNotOffered {
             permissionNote = e.errorDescription
         } catch {
             permissionNote = "That didn't work."
         }
+    }
+
+    /// The level a session that plans goes on with once its plan is started: said beside the plan, and changed there.
+    func setPlanThen(_ chosen: PermissionLevel, confirmed: Bool = false) async {
+        if chosen.needsConfirmation && !confirmed { return }
+        do {
+            _ = try await client.setSessionLevel(session: sessionID, level: "plan:\(chosen.level)", confirmed: chosen.needsConfirmation)
+            level = "plan:\(chosen.level)"
+        } catch { errorText = "That didn't work." }
     }
 
     private func noteChange(_ duringTurn: Bool) { changeNote = duringTurn ? "Takes effect from the next message." : nil }

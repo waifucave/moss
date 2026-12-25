@@ -261,6 +261,7 @@ export class FakeSessionHost implements SessionHost {
       backend: s.view.backend ?? "unknown",
       stopReason,
       text: end.text ?? "",
+      ...(end.said === undefined ? {} : { said: end.said }),
       transcript: `bots/${bot.replace("/", "--")}/agents/${s.view.id}/acp.ndjson`,
       ...(end.usage === undefined ? {} : { usage: end.usage }),
     }).catch(() => {

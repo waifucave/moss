@@ -3,6 +3,7 @@ import { bridgeCalls, sealedTextOf, settle, TestLayer } from "@waifucave/moss-pl
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { WHOLE_MS } from "../client/card-whole";
 import { NOTE_SETTLES_MS } from "../client/messages/CardAnswers";
 import { wordsAlone } from "../client/messages/UserMessage";
 import { ConversationView, workingText, type ConversationViewProps } from "../client/ConversationView";
@@ -657,16 +658,16 @@ describe("thinking", () => {
 describe("tool runs", () => {
   test("where a step ran is said only of another environment than the session's own", () => {
     const { container } = renderView({ items: TOOLS.slice(0, 6), environment: "studio" });
-    fireEvent.click(screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Ran 3 commands, read 2 files/ }));
     expect(container.textContent).not.toContain("on Studio");
     cleanup();
     renderView({ items: TOOLS.slice(0, 6), environment: "Laptop" });
-    expect(screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ }).textContent).toContain("on Studio");
+    expect(screen.getByRole("button", { name: /Ran 3 commands, read 2 files/ }).textContent).toContain("on Studio");
   });
 
   test("a run reads as one sentence with its environment, and opens to each call", () => {
     renderView({ items: TOOLS.slice(0, 6) });
-    const summary = screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ });
+    const summary = screen.getByRole("button", { name: /Ran 3 commands, read 2 files/ });
     expect(summary.textContent).toContain("on Studio");
     expect(summary.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(summary);
@@ -707,7 +708,7 @@ describe("tool runs", () => {
       ev({ type: "tool_result", callId: "c", output: "1 fail\n[exit 1]", isError: true }),
     ]).items;
     rerenderWith({ items: more });
-    expect(container.querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Read a file and ran a command, 1 failed");
+    expect(container.querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Read a file, ran a command, 1 failed");
     fireEvent.click(summary());
     expect([...container.querySelectorAll(".cl-conv-call__toggle")].map((e) => e.textContent)).toEqual(["Readcart.ts", "Run the testsFailed"]);
     for (const row of container.querySelectorAll(".cl-conv-call__toggle")) fireEvent.click(row);
@@ -1029,6 +1030,51 @@ describe("approvals", () => {
     }
   });
 
+  test("a turn whose provider can't be reached says so, until the provider answers", async () => {
+    const turn = (attempt: number) => ({ running: true, phase: "retrying" as const, startedAt: 1_000, retry: { attempt, maxRetries: 10, status: null, forMs: 60 } });
+    const { container, rerenderWith } = await renderSettled({ items: [user(at(0, 1, 0), "Is the shop reachable")], turn: turn(3) });
+    const line = () => container.querySelector(".cl-conv-working")!.textContent;
+    expect(line()).toContain("Can't reach the provider, trying again (3 of 10)");
+    await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+    expect(line()).not.toContain("trying again");
+    await rerenderWith({ items: [user(at(0, 1, 0), "Is the shop reachable")], turn: turn(4) });
+    expect(line()).toContain("trying again (4 of 10)");
+  });
+
+  test("a card answered with a press in it leaves the keyboard with the conversation, not with nobody", async () => {
+    const { container, rerenderWith } = await renderSettled({ items: APPROVAL_PENDING });
+    const frame = container.querySelector<HTMLIFrameElement>("iframe[data-moss-sealed]")!;
+    frame.focus();
+    expect(document.activeElement).toBe(frame);
+    const taken: unknown[] = [];
+    const focus = document.body.focus;
+    document.body.focus = function (o) { taken.push(o); focus.call(this, o); };
+    try {
+      await rerenderWith({ items: [user(at(0, 1, 0), "go on")] });
+      expect(taken).toEqual([{ preventScroll: true }]);
+      expect(document.activeElement).toBe(document.body);
+    } finally { document.body.focus = focus; document.body.removeAttribute("tabindex"); }
+  });
+
+  test("a card is seen once it is whole: held back until its last frame is in, then for good; one that never gets there is shown after a moment", async () => {
+    const { container, unmount } = await renderSettled({ items: APPROVAL_PENDING });
+    const card = () => container.querySelector<HTMLElement>('.cl-conv-approval[data-state="pending"]')!;
+    const frames = () => [...card().querySelectorAll<HTMLIFrameElement>("iframe[data-moss-sealed]")];
+    const place = (f: HTMLIFrameElement) => act(async () => { fireEvent.load(f); window.dispatchEvent(new MessageEvent("message", { source: f.contentWindow, data: { mossSealedSize: { width: 90, height: 30 } } })); await settle(1); });
+    expect(frames().length).toBeGreaterThan(2);
+    expect(card().hasAttribute("data-arriving")).toBe(true);
+    for (const f of frames().slice(0, -1)) await place(f);
+    expect(card().hasAttribute("data-arriving")).toBe(true);
+    await place(frames().at(-1)!);
+    expect(card().hasAttribute("data-arriving")).toBe(false);
+    unmount();
+    const again = await renderSettled({ items: APPROVAL_PENDING });
+    const late = () => again.container.querySelector<HTMLElement>('.cl-conv-approval[data-state="pending"]')!;
+    expect(late().hasAttribute("data-arriving")).toBe(true);
+    await act(async () => { await new Promise((r) => setTimeout(r, WHOLE_MS + 100)); });
+    expect(late().hasAttribute("data-arriving")).toBe(false);
+  });
+
   test("a frame that never says how tall its words are brings the link too: nobody knows that the command is whole", async () => {
     const { container } = await renderSettled({ items: APPROVAL_PENDING });
     const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!, frame = card.querySelector('[data-moss-sealed="field:preview"]') as HTMLIFrameElement;
@@ -1184,10 +1230,47 @@ describe("questions, as MOSS draws them", () => {
         { ...QUESTION_FREE, id: "q-e", state: "expired" },
       ],
     });
-    expect(screen.getByText("You answered on iPhone")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "You answered on iPhone" })).toBeTruthy();
     expect(screen.getByText("Postgres")).toBeTruthy();
     expect(screen.getByText("No answer in time; Alpha went on without it.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Send answer" })).toBeNull();
+    expect(document.querySelector(".cl-conv-answered :is(button, input, textarea)")).toBeNull();
+  });
+});
+
+describe("a coding agent's finished plan", () => {
+  const PLAN = question(at(0, 1, 0), { questions: [{ question: "Start with this plan?", multiSelect: false, options: [{ label: "Start" }, { label: "Keep planning" }], plan: "1. **Move** the colours." }] });
+  const press = (name: RegExp) => act(async () => void fireEvent.click(screen.getByRole("button", { name })));
+
+  test("it stands whole, and Start is one press that counts once; the level it goes on with is named and can be changed", async () => {
+    const said: unknown[] = [], levels: string[] = [];
+    renderView({ items: [PLAN], planThen: "ask-risky", onAnswerPlan: async (...a: unknown[]) => void said.push(a), onPlanLevel: async (l: string) => void levels.push(l) });
+    expect(document.querySelector(".cl-conv-plan .cl-conv-md strong")!.textContent).toBe("Move");
+    await press(/goes on with: Ask if risky/);
+    await act(async () => void fireEvent.click(screen.getByRole("menuitemradio", { name: /edits allowed/ })));
+    expect(levels).toEqual(["accept-edits"]);
+    await press(/^Start/);
+    await press(/^Start/);
+    expect(said).toEqual([[PLAN.callId, true, undefined]]);
+  });
+
+  test("words go along with Keep planning and are never lost to Start; one that didn't go through can be pressed again", async () => {
+    const said: unknown[] = [];
+    renderView({ items: [PLAN], onAnswerPlan: async (...a: unknown[]) => { said.push(a); throw new Error("no"); } });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: " Smaller steps. " } });
+    expect((screen.getByRole("button", { name: /^Start/ }) as HTMLButtonElement).disabled).toBe(true);
+    await press(/^Keep planning/);
+    expect(said).toEqual([[PLAN.callId, false, "Smaller steps."]]);
+    expect(screen.getByRole("alert").textContent).toContain("didn't go through");
+    expect((screen.getByRole("button", { name: /^Keep planning/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("once it is over it says what came of it, with no buttons", () => {
+    for (const [answers, words] of [["Start", "Started"], ["Keep planning", "Kept planning"], ["Smaller steps.", "Smaller steps."], [undefined, "Not started"]] as const) {
+      cleanup();
+      renderView({ items: [{ ...PLAN, ...(answers === undefined ? { state: "withdrawn" as const } : { state: "answered" as const, answers: { "Start with this plan?": answers } }) }] });
+      expect(document.querySelector(".cl-conv-answered__row")!.textContent).toBe(words);
+      expect(screen.queryByRole("button", { name: /^(Start|Keep planning)/ })).toBeNull();
+    }
   });
 });
 
@@ -1280,7 +1363,34 @@ describe("a coding agent's question", () => {
 
   test("answered in part, the card in the transcript says which question was skipped", () => {
     renderView({ items: [question(at(0, 1, 0), { questions: [deploy, { ...deploy, question: "And the copy?" }], state: "answered", answers: { "And the copy?": "In the cloud" } })] });
-    expect([...document.querySelectorAll(".cl-conv-question__answer")].map((e) => [e.querySelector("dt")!.textContent, e.querySelector("dd")!.textContent])).toEqual([["Where should it run?", "Skipped"], ["And the copy?", "In the cloud"]]);
+    expect(rows()).toEqual([["Where should it run?", ["Skipped"]], ["And the copy?", ["In the cloud"]]]);
+    // Only what was given has a tick.
+    expect([...document.querySelectorAll(".cl-conv-answered__row")].map((e) => e.querySelector("svg") !== null)).toEqual([false, true]);
+  });
+
+  /** Each question of the card that is over, with its rows. */
+  const rows = () => [...document.querySelectorAll(".cl-conv-answered__one")].map((e) => [e.querySelector("dt")!.textContent, [...e.querySelectorAll("dd")].map((d) => d.textContent)]);
+  const over = (o: Partial<Parameters<typeof question>[1]>) => { cleanup(); renderView({ items: [question(at(0, 1, 0), { questions: [deploy, parts], ...o })] }); return rows(); };
+
+  test("answered, the card is the question and what was given: no heading, no choice left aside, no tag", () => {
+    expect(over({ questions: [deploy], state: "answered", answers: { "Where should it run?": "On this computer (Recommended)" } })).toEqual([["Where should it run?", ["On this computer"]]]);
+    expect(document.querySelector(".cl-conv-answered")!.textContent).toBe("Where should it run?On this computer");
+  });
+
+  test("several choices are a row each, the person's own words after them", () => {
+    expect(over({ questions: [parts], state: "answered", answers: { "Which parts first?": "Orders, Search, the footer, and its links" } })).toEqual([["Which parts first?", ["Orders", "Search", "the footer, and its links"]]]);
+    // Own words that begin as a choice does are theirs.
+    expect(over({ questions: [parts], state: "answered", answers: { "Which parts first?": "Search and Orders" } })).toEqual([["Which parts first?", ["Search and Orders"]]]);
+  });
+
+  test("own words are shown as they were written", () => {
+    expect(over({ questions: [deploy], state: "answered", answers: { "Where should it run?": "in the attic\nbehind the boxes" } })).toEqual([["Where should it run?", ["in the attic\nbehind the boxes"]]]);
+  });
+
+  test("without an answer the card says why, once", () => {
+    expect(over({ state: "skipped" })).toEqual([["Where should it run?", []], ["Which parts first?", ["Skipped"]]]);
+    expect(over({ state: "withdrawn", withdrawnBy: "interrupt" })).toEqual([["Where should it run?", []], ["Which parts first?", ["Withdrawn when you interrupted"]]]);
+    expect(document.querySelector(".cl-conv-answered svg")).toBeNull();
   });
 
   test("an answer that didn't go through gives the card back, with a note; Skip is there as before", async () => {
@@ -1523,6 +1633,100 @@ describe("following the bottom around a waiting card", () => {
     } finally {
       HTMLElement.prototype.scrollIntoView = original;
     }
+  });
+
+  const intoView = HTMLElement.prototype.scrollIntoView;
+  test("a view at rest at its end stays there when the message box grows, however it came to rest there; while rows still find their height it doesn't", async () => {
+    const original = globalThis.ResizeObserver;
+    const told: (() => void)[] = [];
+    globalThis.ResizeObserver = class {
+      constructor(private readonly cb: () => void) {}
+      observe(el: Element) { if (el.classList.contains("cl-conv__viewport")) told.push(this.cb); }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    HTMLElement.prototype.scrollIntoView = function () {};
+    try {
+      for (const [quiet, shorter] of [[true, false], [true, true], [false, false]] as const) {
+        told.length = 0;
+        const items = [{ ...user(at(0, 1, 0), "one"), seq: 1 }, bot(at(0, 1, 1), "two")] as ConversationItem[];
+        const { container, rerenderWith, unmount } = renderView({ items });
+        const { viewport, m } = scrolled(container);
+        rerenderWith({ items, goTo: { seq: 1, ask: 1 } });
+        // Not at the end yet as it was looked at; it comes to stand there without a word (the box beside it got smaller).
+        m.top = 1000;
+        // (The message gone to is held in its place for a second.)
+        await act(() => new Promise((r) => setTimeout(r, 1_050)));
+        // The column's height and the view's: the box takes its room from either.
+        let height = 2000, view = 400;
+        Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => height });
+        Object.defineProperty(viewport, "clientHeight", { configurable: true, get: () => view });
+        Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => m.top, set: (v: number) => { m.top = Math.min(v, height - view); } });
+        for (const tell of told) tell();
+        m.top = 1600;
+        if (quiet) await new Promise((r) => setTimeout(r, 450));
+        if (shorter) view = 270; else height = 2130;
+        for (const tell of told) tell();
+        expect(m.top).toBe(quiet ? 1730 : 1600);
+        // One who reads further up isn't taken to the end by what comes in above them.
+        m.top = 900;
+        fireEvent.scroll(viewport);
+        await new Promise((r) => setTimeout(r, 450));
+        height = 6130;
+        for (const tell of told) tell();
+        expect(m.top).toBe(900);
+        unmount();
+      }
+    } finally { globalThis.ResizeObserver = original; HTMLElement.prototype.scrollIntoView = intoView; }
+  }, 20_000);
+
+  test("opened at a message a search found, a view that comes to rest at its end follows it again; one that rests further up doesn't", async () => {
+    HTMLElement.prototype.scrollIntoView = function () {};
+    try {
+      for (const [stands, ends] of [[1600, 1600], [700, 700]] as const) {
+        const items = [{ ...user(at(0, 1, 0), "one"), seq: 1 }, bot(at(0, 1, 1), "two")] as ConversationItem[];
+        const { container, rerenderWith, unmount } = renderView({ items });
+        const { viewport, m } = scrolled(container);
+        rerenderWith({ items, goTo: { seq: 1, ask: 1 } });
+        m.top = stands;
+        // (The message gone to is held in its place for a second.)
+        await act(() => new Promise((r) => setTimeout(r, 1_050)));
+        // What is sent next is drawn below: 200 points more.
+        Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => 2200 });
+        Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => m.top, set: (v: number) => { m.top = Math.min(v, 1800); } });
+        rerenderWith({ items: [...items, user(at(0, 1, 2), "What is on these pictures")], goTo: { seq: 1, ask: 1 } });
+        expect(m.top).toBe(stands === 1600 ? 1800 : ends);
+        unmount();
+      }
+    } finally { HTMLElement.prototype.scrollIntoView = original; }
+  });
+
+  test("the message box growing over the view (pictures put in it) keeps the end in sight for who was there, so what they send next is seen", () => {
+    const original = globalThis.ResizeObserver;
+    // As the browser's: what is watched by its content alone isn't told of a padding that grew, and the box's height is the column's padding.
+    const told: (() => void)[] = [];
+    globalThis.ResizeObserver = class {
+      constructor(private readonly cb: () => void) {}
+      observe(el: Element, o?: ResizeObserverOptions) { if (el.classList.contains("cl-conv__column") && o?.box === "border-box") told.push(this.cb); }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const items = [user(at(0, 1, 0), "one"), bot(at(0, 1, 1), "two")];
+      const { container, rerenderWith } = renderView({ items });
+      const { viewport, m } = scrolled(container);
+      rerenderWith({ items: [...items, bot(at(0, 1, 2), "three")] });
+      expect(m.top).toBe(1600);
+      Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => 2150 });
+      Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => m.top, set: (v: number) => { m.top = Math.min(v, 1750); } });
+      for (const tell of told) tell();
+      expect(m.top).toBe(1750);
+      // One who reads further up isn't moved by it.
+      m.top = 300;
+      fireEvent.scroll(viewport);
+      for (const tell of told) tell();
+      expect(m.top).toBe(300);
+    } finally { globalThis.ResizeObserver = original; }
   });
 
   test("content growing under a view pinned to the bottom (a row drawn at its real size, the window narrowing) keeps it following; the reader scrolling up doesn't", () => {

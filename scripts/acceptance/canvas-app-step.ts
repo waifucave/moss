@@ -37,6 +37,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { ChildProcess } from "node:child_process";
 import { Cdp } from "./cdp";
+import { barProblem } from "./bar-look";
 import type { MossClient } from "./client";
 import { Doc, type SetupUnitCtx } from "./setup-step";
 import { notOnLinux, onLinux, onUnfencedOs } from "./not-on-linux";
@@ -570,13 +571,13 @@ async function plusRow(s: Ctx, cp: CpState): Promise<string> {
   await canvasMaterial(s, canvas, false);
   // One bar: the window's own, its title the canvas's count of sessions, a plain + at its right end named New session; the canvas has no
   // bar of its own, no zoom buttons and no Fit, and runs up under the window's bar (frosted).
-  const bar = await canvas.eval<{ bars: number; title: boolean; plus: { name: string | null; tip: string | null; text: string; right: number; barRight: number; kept: number } | null; line: string | null; zoom: number; under: number | null; frost: string }>(`(() => {
+  const bar = await canvas.eval<{ bars: number; title: boolean; plus: { name: string | null; tip: string | null; text: string; right: number; barRight: number; kept: number } | null; line: string | null; zoom: number; under: number | null; frost: string; tint: string; plain: boolean }>(`(() => {
     const bar = document.querySelector('.cl-window__bar'); const plus = bar?.querySelector('.cv-plus'); const line = bar?.querySelector('.cv-barline [role=status]');
     const cv = document.querySelector('section.cv'); const main = document.querySelector('.cl-window__main');
     return { bars: document.querySelectorAll('.cl-window__bar, .cv-bar').length, title: !!bar?.querySelector('.cl-window__title'),
       plus: plus ? { name: plus.getAttribute('aria-label'), tip: plus.getAttribute('title'), text: plus.textContent.trim(), right: plus.getBoundingClientRect().right, barRight: bar.getBoundingClientRect().right, kept: parseFloat(getComputedStyle(bar).getPropertyValue('--cl-safe-right')) || 0 } : null,
       line: line ? line.textContent : null, zoom: [...document.querySelectorAll('button')].filter((b) => /zoom|^fit/i.test(b.getAttribute('aria-label') || b.textContent.trim())).length,
-      under: cv && main ? Math.round(cv.getBoundingClientRect().top - main.getBoundingClientRect().top) : null, frost: bar ? getComputedStyle(bar).backdropFilter : '' }; })()`);
+      under: cv && main ? Math.round(cv.getBoundingClientRect().top - main.getBoundingClientRect().top) : null, frost: bar ? getComputedStyle(bar).backdropFilter : '', tint: bar ? getComputedStyle(bar).backgroundColor : '', plain: document.querySelector('.cl-window')?.getAttribute('data-opaque') === 'true' }; })()`);
   if (bar.bars !== 1) x.fail(`the start page has ${bar.bars} bars, not one`);
   if (bar.title) x.fail("the window's bar still shows the shell's own title on the canvas");
   if (bar.plus === null) x.fail("no + on the window's bar");
@@ -591,7 +592,8 @@ async function plusRow(s: Ctx, cp: CpState): Promise<string> {
   if (bar.line === null || !/^(No sessions|\d+ sessions?)$/.test(bar.line)) x.fail(`the bar's line isn't the canvas's count: ${JSON.stringify(bar.line)}`);
   if (bar.zoom !== 0) x.fail(`${bar.zoom} zoom or Fit buttons still show`);
   if (bar.under !== 0) x.fail(`the canvas starts ${bar.under} px below the main column's top, not under the bar`);
-  if (!/blur/.test(bar.frost)) x.fail(`the window's bar isn't frosted (backdrop-filter: ${bar.frost})`);
+  const look = barProblem("the window's bar", { plain: bar.plain, filter: bar.frost, ground: bar.tint });
+  if (look !== undefined) x.fail(look);
   const before = new Set((await c.request<{ sessions: SessionView[] }>("session.list", {})).sessions.map((v) => v.id));
   await canvas.click(".cv-plus");
   // Every step preselected: Create is ready at once, with nothing picked by hand.
@@ -845,12 +847,12 @@ async function glassRow(s: Ctx, cp: CpState): Promise<string> {
   // The block panned up until it is half under the bar: the bar's own box lies over it, and the block runs on beneath.
   const doc = await canvas.session();
   const vp = await s.cdp.centerOf(doc, ".cv-viewport");
-  const under = async () => canvas.eval<{ over: number; topElement: string; frost: string; tint: string } | null>(`(() => {
+  const under = async () => canvas.eval<{ over: number; topElement: string; frost: string; tint: string; plain: boolean } | null>(`(() => {
     const bar = document.querySelector('.cl-window__bar').getBoundingClientRect(); const b = document.querySelector('[data-block="${cp.made}"]').getBoundingClientRect();
     const over = Math.min(b.bottom, bar.bottom) - Math.max(b.top, bar.top);
     const at = document.elementsFromPoint(b.left + b.width / 2, bar.top + bar.height / 2);
     const bs = getComputedStyle(document.querySelector('.cl-window__bar'));
-    return { over: Math.round(over / b.height * 100), topElement: at.map((e) => e.closest('.cl-window__bar') ? 'bar' : e.closest('[data-block="${cp.made}"]') ? 'block' : '').filter(Boolean).join(','), frost: bs.backdropFilter, tint: bs.backgroundColor }; })()`);
+    return { over: Math.round(over / b.height * 100), topElement: at.map((e) => e.closest('.cl-window__bar') ? 'bar' : e.closest('[data-block="${cp.made}"]') ? 'block' : '').filter(Boolean).join(','), frost: bs.backdropFilter, tint: bs.backgroundColor, plain: document.querySelector('.cl-window').getAttribute('data-opaque') === 'true' }; })()`);
   for (let i = 0; i < 20; i++) {
     const u = await under();
     if (u !== null && u.over >= 30 && u.over <= 70) break;
@@ -861,8 +863,9 @@ async function glassRow(s: Ctx, cp: CpState): Promise<string> {
   const u = await under();
   if (u === null || u.over < 30 || u.over > 70) x.fail(`the block couldn't be panned half under the bar (${JSON.stringify(u)})`);
   if (!u!.topElement.startsWith("bar,") || !u!.topElement.includes("block")) x.fail(`the block isn't beneath the bar where they meet (what is there, top first: ${u!.topElement})`);
-  if (!/blur/.test(u!.frost)) x.fail(`the bar over the block isn't frosted (backdrop-filter: ${u!.frost})`);
-  if (!/rgba\(.*, 0?\.\d+\)/.test(u!.tint)) x.fail(`the bar's tint is opaque (${u!.tint}): nothing beneath could show`);
+  const look = barProblem("the bar over the block", { plain: u!.plain, filter: u!.frost, ground: u!.tint });
+  if (look !== undefined) x.fail(look);
+  if (!u!.plain && !/rgba\(.*, 0?\.\d+\)/.test(u!.tint)) x.fail(`the bar's tint is opaque (${u!.tint}): nothing beneath could show`);
   // The window's material (the see-through sidebar over the desktop) is macOS's vibrancy; Linux has none (spec: no window material off
   // macOS), so there the row ends here, with the bar's frost and tint, which are CSS and checked above, said as what was checked.
   if (onUnfencedOs()) return notOnLinux("the window's glass (a see-through sidebar over what is behind the window, in light and dark) is macOS's window material, which Linux has no counterpart of", `${cp.made}'s block panned ${u!.over}% under the bar ran on beneath it (the bar on top, ${u!.frost}, ${u!.tint})`);

@@ -194,6 +194,7 @@ const KEPT: string[] = [
   "unsaved: the engine does not take the report; not sent on this connection",
   "unsaved: the report did not reach the engine; trying again",
   "unsaved: the engine could not be told nothing is held",
+  "unsaved: the engine could not be told that the private chats are closed",
   "layers: m3 (moss/shell) already holds 8 parts, the most it may: a sidebar instance of it gets no part placed and shows its fallback",
   "layers: refused moss/shell: its layer is shell, not sidebar",
   "layers: moss/pill may not place the browser view (it needs the browser capability)",

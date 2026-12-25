@@ -70,7 +70,12 @@ export type SessionView = {
       files?: true;
     };
   };
+  private?: true;
   level?: string;
+  planning?: {
+    then: string;
+    follows?: true;
+  };
   definition?: string;
   queued?: number;
   needsYou?: {
@@ -108,6 +113,12 @@ export type SessionView = {
     tasks: number;
     children: number;
     app?: string;
+  };
+  manyAgents?: {
+    call: string;
+    running: number;
+    finished: number;
+    tokens?: number;
   };
   subagents?: {
     id: string;

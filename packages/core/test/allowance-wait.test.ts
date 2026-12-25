@@ -15,10 +15,12 @@ afterEach(cleanUp);
 const until = async (what: () => boolean, why: string): Promise<void> => { for (let i = 0; i < 400 && !what(); i++) await Bun.sleep(5); expect([why, what()]).toEqual([why, true]); };
 const HOUR = 3_600_000;
 const NOW = new Date(2026, 11, 24, 21, 30, 20).getTime();
+/** What the person would read of it where nothing waits (`projector/failure-words.ts`). */
+const SENTENCE = "MOSS Cloud is used up for now. Try again later, or choose another model.";
 /** The runtime's words for the service's refusal, 1 hour 29 minutes and 40 seconds before 23:00. */
 const SPENT = "your plan's usage limit is reached: HTTP 429 — usage limit reached — resets in 90 min";
 
-function computer(o: { skip?: boolean } = {}) {
+function computer(o: { skip?: boolean; /** The turn's end names no reason: the record alone does. */ silent?: boolean } = {}) {
   const s = { now: NOW, spent: true, models: { luna: "free/ember", wren: "free/ember" } as Record<string, string>, works: false };
   const asked: { bot: string; text: string }[] = [];
   const wait: AllowanceWait = new AllowanceWait({ name: () => "MOSS Cloud", local: () => true, resume: () => host.resume(), stillWaits: (id) => host.waiting(id) > 0 || host.turnOrigin(id) !== undefined, history: (id) => host.history(id), now: () => s.now, lookMs: 10 });
@@ -30,8 +32,8 @@ function computer(o: { skip?: boolean } = {}) {
       asked.push({ bot: ctx.botId, text: (input as { text: string }).text });
       if (!s.spent) return { reason: "end_turn", text: "done" };
       if (s.works) ctl.record({ type: "tool_call", threadId: "main", callId: "c", name: "Bash", argsJson: "{}" });
-      ctl.record({ type: "agent_error", threadId: "main", code: "rate_limit", message: SPENT });
-      return { reason: "failed", failure: "error", text: SPENT };
+      ctl.record({ type: "agent_error", threadId: "main", code: "rate_limit", message: SENTENCE, detail: SPENT });
+      return { reason: "failed", failure: "error", ...(o.silent === true ? {} : { text: SPENT }), said: SENTENCE };
     },
   });
   const driver = withAllowanceWait(scripted, wait, () => o.skip === true);
@@ -62,6 +64,14 @@ describe("the allowance is used up", () => {
     await until(() => c.asked.length === 4, "all sent");
     expect(c.asked.slice(1).map((a) => a.text).sort()).toEqual(["one", "three", "two"]);
     expect(c.records("luna", "continuity_warning")).toHaveLength(1);
+  });
+
+  test("where only the record of the failure names the limit, it waits just the same", async () => {
+    const c = computer({ silent: true });
+    await c.say("luna", "one");
+    await until(() => c.ends("luna").length === 1, "the held turn");
+    expect([c.ends("luna"), c.records("luna", "agent_error")]).toEqual([[{ reason: "interrupted", held: true }], []]);
+    expect(c.records("luna", "continuity_warning")[0]!.text).toStartWith("MOSS Cloud is used up for today.");
   });
 
   test("in the middle of a turn: what was done stays, and it goes on from there with the same message", async () => {
@@ -107,10 +117,15 @@ describe("the allowance is used up", () => {
     expect([c.ends("luna")[0]!.reason, c.records("luna", "agent_error").length]).toEqual(["failed", 1]);
   });
 
-  test("a routine that is skipped where it can't run is skipped here, with the reason", async () => {
-    const c = computer({ skip: true });
-    const end = await c.driver.turn({ from: "routine", routine: "r", name: "Morning", sideThread: "s", text: "go" } as never, { signal: new AbortController().signal, record: () => {} } as unknown as TurnControl);
-    expect(end).toMatchObject({ reason: "failed", text: expect.stringContaining("MOSS Cloud is used up for today.") });
+  test("a routine that doesn't wait says its run was skipped, or stopped where it had begun, and that it runs again", async () => {
+    for (const works of [false, true]) {
+      const c = computer({ skip: true });
+      c.s.works = works;
+      const said = `MOSS Cloud is used up for today. This run ${works ? "stopped before it was finished" : "was skipped"}; the routine runs again at its next time.`;
+      const end = await c.driver.turn({ from: "routine", routine: "r", name: "Morning", sideThread: "s", text: "go" } as never, { signal: new AbortController().signal, record: () => {} } as unknown as TurnControl);
+      expect(end).toMatchObject({ reason: "failed", text: said, said });
+    }
+    expect(usedUpText({ name: "MOSS Cloud", until: new Date(2027, 0, 1).getTime(), now: NOW, local: false, run: "skipped" })).toBe("MOSS Cloud is used up for this month, by everybody together. This run was skipped; the routine runs again at its next time.");
   });
 });
 

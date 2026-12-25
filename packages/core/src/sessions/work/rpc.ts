@@ -116,6 +116,11 @@ const readOnly = (self: string | undefined): ContractError => new ContractError(
 const RUNS = new Set(["starting", "prompting", "cancelling"]);
 
 /** The running ones first, as they began; then the ended, the latest first. */
+/** Those of a task of many agents count as that one. */
+const countsOf = (tasks: SessionTask[]): { running: number; finished: number } => {
+  const own = tasks.filter((t) => t.of === undefined), running = own.filter((t) => t.state === "running").length;
+  return { running, finished: own.length - running };
+};
 const inOrder = (tasks: SessionTask[]): SessionTask[] =>
   tasks.sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || (a.state === "running" ? a.startedAt - b.startedAt : (b.endedAt ?? 0) - (a.endedAt ?? 0)));
 
@@ -194,6 +199,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       state: t.endedAt === undefined ? "running" as const : t.failed === true ? "failed" as const : "done" as const,
       startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), ...(t.connector === true ? { connector: true as const } : t.kind === "command" ? { output: true } : {}),
       ...noteOf(t),
+      ...(t.agents === undefined ? {} : { many: { running: t.agents.running, finished: t.agents.finished } }), ...(t.of === undefined ? {} : { of: t.of.slice(0, 128) }),
       ...(t.endedAt === undefined && servers.has(t.id) ? { server: { url: servers.get(t.id)!, computer: v.computer, ...(t.inside === true ? { inside: true } : {}) } } : {}),
     }));
     for (const s of v.subagents ?? []) {
@@ -314,8 +320,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     },
     async "session.tasks"(v) {
       const all = await tasksOf(v);
-      const running = all.filter((t) => t.state === "running").length;
-      return { tasks: all.slice(0, SESSION_TASKS_MAX), running, finished: all.length - running };
+      return { tasks: all.slice(0, SESSION_TASKS_MAX), ...countsOf(all) };
     },
     async "session.taskSteps"(v, p: { task: string; limit?: number }) {
       const child = started(v.id).find((c) => c.id === p.task);
@@ -398,8 +403,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
         const own = await tasksOf(v);
         const theirs = (await ask() as { tasks: SessionTask[] }).tasks.filter((t) => !own.some((o) => o.id === t.id));
         const all = inOrder([...own, ...theirs]);
-        const running = all.filter((t) => t.state === "running").length;
-        return { tasks: all.slice(0, SESSION_TASKS_MAX), running, finished: all.length - running };
+        return { tasks: all.slice(0, SESSION_TASKS_MAX), ...countsOf(all) };
       }
       case "session.taskSteps":
       case "session.turnChanges": return here[call](v, p as never, who);

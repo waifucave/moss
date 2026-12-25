@@ -7,14 +7,14 @@
 // * + asks for the last start and the recent folders (`agent.recent`, `ui.pick` with `recent`), the agent's models and
 //   efforts (`agent.options`), the folder dialog (`ui.pick`) and starts the session (`agent.start`), then opens its tab.
 // Until lanes CA and CG serve them, the calls that aren't served yet fail soft: the agent's own default, the dialog.
-import { MossIcon, SessionShard, Spot, useCodeRoutines, useDrawing, useLayerMessage, useProjects, useKept, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, SessionShard, Spot, useCodeRoutines, useDrawing, useLayerMessage, useProjects, useKept, useKeptHere, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { barLink, useBar, type BarLink } from "./bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, type CanvasProps, type View } from "./Canvas";
 import type { Point } from "./layout";
 import { NewSessionPage, type StartChosen } from "./NewSessionPage";
 import { ProjectDialog } from "./ProjectDialog";
-import { projectSource } from "./project-source";
+import { projectFor, projectSource } from "./project-source";
 import { ProjectsPage, type ProjectsPageProps } from "./ProjectsPage";
 import { routineSource } from "./routine-source";
 import { RoutinesPage } from "./RoutinesPage";
@@ -178,7 +178,32 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   const coreRef = useRef(core);
   coreRef.current = core;
   const send = useUserSend();
-  const [kept, setKept] = useKept<string>("new.draft", "");
+  // What stood in the box and was not sent is there in a window that opens later too (kept on this computer).
+  const here = useKeptHere();
+  const [kept, setKept] = useKept<string>("new.draft", () => here.read().boxes["new"]?.words ?? "");
+  const files = useRef<readonly string[] | undefined>(undefined);
+  const words = useRef(kept);
+  words.current = kept;
+  // Words for a private chat are kept nowhere, and what was kept of them before it was private goes at once (`read` tells what waits to be told).
+  const privacy = useKept<boolean>("new.private", false);
+  const isPrivate = privacy[0];
+  // (Said once its files are known: a box said without them would lose them.)
+  const going = useRef(false);
+  const tell = useRef((): void => undefined);
+  tell.current = () => { if (isPrivate) { here.box("new", "", []); here.read(); } else if (files.current !== undefined) here.box("new", going.current ? "" : words.current, going.current ? [] : files.current); };
+  useEffect(() => tell.current(), [kept, isPrivate]);
+  const stands = useMemo(() => ({
+    came: () => here.files("new"), lies: (f: File) => here.file(f),
+    now: (at: readonly string[]) => { files.current = at; tell.current(); },
+    sent: (how: "going" | "gone" | "refused") => {
+      going.current = how === "going";
+      if (how === "gone") { words.current = ""; files.current = []; }
+      tell.current();
+    },
+  }), [here]);
+  // The person can go elsewhere while it starts: then it stands in the list, and they stay where they went.
+  const onPage = useRef(true);
+  useEffect(() => { onPage.current = true; return () => { onPage.current = false; }; }, []);
   const [chosen, setChosen] = useKept<StartChosen | undefined>("new.chosen", undefined);
   // In the search window the words are the window's; the page keeps them too (closing the search then loses nothing), unless words of its own wait there.
   const empty = useRef(kept === "");
@@ -201,7 +226,8 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   return (
     <div className="cv-project-room">
     <NewSessionPage
-      onProject={setGoal} onNews={news}
+      onProject={setGoal} onNews={news} {...(compose === undefined ? { privacy } : {})}
+      files={stands}
       {...(mics.length > 0
         ? { mic: (insert: (words: string) => void) => mics.map((e) => <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ insert }} />) }
         : {})}
@@ -213,7 +239,8 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
       {...(compose === undefined && about === undefined ? { chosen, onChosen: setChosen } : {})}
       onStarted={(session) => {
         if (props.firstChoice) props.clearFirstChoice?.();
-        props.navigate?.({ route: "agent", params: { session } });
+        // (A private chat stands in no list: its tab opens wherever the person is by now, or they couldn't get to it.)
+        if (onPage.current || isPrivate) props.navigate?.({ route: "agent", params: { session } });
       }}
       onSend={(session, text, images, files) => (send === undefined ? Promise.reject(new Error("This page can't send")) : send({ session }, { text, ...(images.length > 0 ? { images: images.map((x) => ({ mediaType: x.mediaType as "image/png" | "image/jpeg" | "image/webp", data: x.data })) } : {}), ...(files.length > 0 ? { files } : {}) }))}
       {...(props.navigate !== undefined ? { onAddEnvironment: () => props.navigate!({ route: "settings", params: { section: "devices" } }) } : {})}
@@ -227,8 +254,8 @@ const coreCall = (core: { current: ReturnType<typeof useCore> }) => (method: str
 
 export interface ProjectsStartProps {
   route?: string;
-  /** `new`: the dialog for a new one stands open; `edit`: the one of that project. */
-  params?: { new?: string; edit?: string };
+  /** `new`: the dialog for a new one stands open (`join`: the session that goes into it); `edit`: the one of that project. */
+  params?: { new?: string; join?: string; edit?: string };
   navigate?: (route: ShellRoute) => void;
   /** The gallery's pictures only. */
   now?: number;
@@ -250,7 +277,8 @@ export function ProjectsStart({ props }: { props: ProjectsStartProps }) {
   const coreRef = useRef(core);
   coreRef.current = core;
   const source = useMemo(() => startSource(coreCall(coreRef)), []);
-  const calls = useMemo(() => projectSource(coreCall(coreRef)), []);
+  const join = props.params?.new === undefined ? undefined : props.params.join;
+  const calls = useMemo(() => { const own = projectSource(coreCall(coreRef)); return join === undefined ? own : projectFor(join, own); }, [join]);
   const projects = useProjects();
   const { here, clock } = useHereAndNow(source);
   const go = (params: Record<string, string>) => props.navigate?.({ route: "projects", params });

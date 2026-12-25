@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { setGitAskForTests } from "../src/platform/git-ask";
 import { mkdirSync, mkdtempSync, existsSync, writeFileSync, readFileSync, realpathSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -342,16 +343,11 @@ describe("memory.* RPCs (Phase 5b Task 3) — legacy store (memory.enabled: fals
 // exercises the hot toggle. `scope` is NOT consulted once this path is taken (memory-file-ops.ts
 // has no scope concept) — a request's `cwd` (present or absent) is what decides the directory; see
 // ipc/server.ts's `memoryFileDir` helper.
-/** The git commands started on this thread (Bun.spawnSync) while `f` runs that name a path under `under`. */
+/** The git commands started on this thread (`askGit`) while `f` runs that name a path under `under`. */
 async function gitOnThisThread(under: string, f: () => Promise<unknown>): Promise<string[]> {
-  const real = Bun.spawnSync;
   const seen: string[] = [];
-  (Bun as { spawnSync: unknown }).spawnSync = ((cmd: unknown, ...rest: unknown[]) => {
-    const argv = (Array.isArray(cmd) ? cmd : (cmd as { cmd?: unknown[] }).cmd ?? []).map(String);
-    if (String(argv[0]).endsWith("git") && argv.some((a) => a.startsWith(under))) seen.push(argv.join(" "));
-    return (real as (...a: unknown[]) => unknown)(cmd, ...rest);
-  }) as typeof Bun.spawnSync;
-  try { await f(); } finally { (Bun as { spawnSync: unknown }).spawnSync = real; }
+  setGitAskForTests({ asked: (args) => { if (args.some((a) => a.startsWith(under))) seen.push(args.join(" ")); } });
+  try { await f(); } finally { setGitAskForTests(); }
   return seen;
 }
 

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Composer } from "../client/Composer";
 import { IconMic } from "../client/icons";
-import { MOSS_LEVELS, DEFAULT_LEVEL } from "../client/levels";
+import { MOSS_LEVELS, DEFAULT_LEVEL, PLAN_LEVEL } from "../client/levels";
 import type { SlashCommand } from "../client/slash";
 import type { SlashEntry } from "../client/slash-rows";
 import type { ComposerAttachment, ComposerContext, ComposerLevel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerTalkNow } from "../client/types";
@@ -206,6 +206,17 @@ export const stories: Story[] = [
     render: () => <Demo initial="Remind me to call the bank tomorrow." asleep={{ reason: "Studio can't be reached" }} />,
   },
   {
+    id: "composer/many-agents",
+    height: 620,
+    title: "Many agents",
+    notes: "The switch at the foot of the model's menu, on: the row under the box says so beside the effort.",
+    render: () => (
+      <Bottom>
+        <Demo initialMenu="model" many={{ on: true, atOnce: 6, onSwitch: noop }} model={{ model: "anthropic/claude-opus-5-6", effort: "high", models: CURRENT_MODELS, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium", onChange: noop }} />
+      </Bottom>
+    ),
+  },
+  {
     id: "composer/model-menu",
     title: "Picking the model and effort",
     notes: "The menu opens inside the composer, above the box: it never lies over the conversation, where a card's buttons may sit. The next turn uses the choice.",
@@ -227,6 +238,7 @@ export const stories: Story[] = [
   },
   {
     id: "composer/level-own",
+    height: 560,
     title: "A session with a level of its own",
     notes: "The words stand in a box in the warning colour, with a cross that follows the environment again; the menu's last row does the same. Without one of its own the level is plain words.",
     render: () => (
@@ -237,11 +249,12 @@ export const stories: Story[] = [
   },
   {
     id: "composer/level-menu",
+    height: 620,
     title: "Picking the approval level",
-    notes: "MOSS's five levels (spec §9.1) on Studio, ask-when-risky the default; MOSS asks before Fully automatic.",
+    notes: "Plan first, where the session's agent has that mode, then MOSS's five levels (spec §9.1) on Studio, ask-when-risky the default; MOSS asks before Fully automatic.",
     render: () => (
       <Bottom>
-        <Demo initialMenu="level" />
+        <Demo level={{ ...LEVEL, levels: [PLAN_LEVEL, ...MOSS_LEVELS] }} initialMenu="level" />
       </Bottom>
     ),
   },
@@ -329,7 +342,7 @@ export const stories: Story[] = [
     title: "The plan of the session's agent runs out early",
     notes: "Over the box and over the messages that wait. A press opens Usage, the cross puts it away until the next period or a clearly worse state.",
     height: 220,
-    render: () => <Bottom><Coding hint="commands" mac mic={MIC} running whileRunning="joins" planNote={{ note: { state: "pace", window: "weekly", used: 25, resetsAt: Date.UTC(2026, 11, 29, 18) }, onOpen: noop, onAway: noop }} waiting={WAITING.slice(0, 1)} /></Bottom>,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} running whileRunning="joins" planNote={{ note: { state: "near", window: "weekly", used: 92, resetsAt: Date.UTC(2026, 11, 29, 18) }, onOpen: noop, onAway: noop }} waiting={WAITING.slice(0, 1)} /></Bottom>,
   },
   {
     id: "composer/talk-button",

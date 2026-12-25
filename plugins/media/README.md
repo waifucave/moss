@@ -2,11 +2,11 @@
 
 Two panels beside a session in MOSS Code: Video, for video projects (.fcproj), and Motion, for motion graphics projects (.ecproj).
 
-Video runs MOSS's own build of FilmCraft by the ArtCraft team (MIT or Apache-2.0), from its pinned source with MOSS's changes, downloaded from the moss-craft releases. Motion runs MOSS's own build of EffectCraft by the ArtCraft team (MIT or Apache-2.0), made and downloaded the same way. Both licences and notice texts are in `LICENSES/`, one folder each.
+Video runs MOSS's own build of FilmCraft by the ArtCraft team (MIT or Apache-2.0), from its pinned source with MOSS's changes. Motion runs MOSS's own build of EffectCraft by the ArtCraft team (MIT or Apache-2.0), made the same way. Both licences and notice texts are in `LICENSES/`, one folder each.
 
 Both panels:
 
-- The editor is downloaded once, when the person presses "Get the editor" in the panel (the manifest's `downloads`, pinned by URL, size and SHA-256; the engine fetches and checks it). A panel's first state is "Checking…" until it has asked the engine whether the editor is there.
+- Each panel loads its bundled web build in `editors/<editor>-web`, staged by the plugin's build file from MOSS's Craft release (pinned by SHA-256). Nothing downloads at first open. A panel's first state is "Checking…" until it has found the build.
 - A project opens from the Files panel ("Open in Video" or "Open in Motion"), from Open…, or by a bot (`MediaOpen`), and saves through MOSS's files: never the browser's picker or a download. A project is saved in place; the one exception is a Motion project that records footage (below).
 - Ctrl/Cmd+S over the editor (with Shift: Save as) is the panel's own Save (`vendor/craft/save-key.ts`), taken before the editor sees it. What a save did not write to a file, one that failed or one only the editor made, stays unsaved and says why.
 - Media files (video, audio, stills) are read-only: neither panel ever writes one.
@@ -20,7 +20,7 @@ Video:
 
 Motion:
 
-- The editor has no ready event: the panel builds its API from the download's glue, calls `start()` and treats the editor as running once `start()` has settled and a `ui.inspect` is answered. It starts on a blank project (the editor's own `?empty` flag), so no earlier session is restored.
-- Its workers, audio worklet and relative fetches are moved to the download's address, its file pickers are refused, and a render, which the editor hands over as a download of a blob, is caught as bytes only and written through MOSS's files (the browser downloads nothing).
+- The editor has no ready event: the panel builds its API from the build's glue, calls `start()` and treats the editor as running once `start()` has settled and a `ui.inspect` is answered. It starts on a blank project (the editor's own `?empty` flag), so no earlier session is restored.
+- Its workers, audio worklet and relative fetches are moved to the build's address, its file pickers are refused, and a render, which the editor hands over as a download of a blob, is caught as bytes only and written through MOSS's files (the browser downloads nothing).
 - Renders: GIF and WebM, one file each. A PNG sequence reaches the panel as one download per frame, so it isn't offered.
 - Footage is never relinked in the editor's browser build: a project that records footage opens with it missing. Judged from the project's own item list, such a project is never saved in place, only as a copy at another path; a project with no footage is saved in place.
