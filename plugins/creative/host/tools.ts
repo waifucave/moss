@@ -33,8 +33,9 @@ export interface ToolDeps {
 /** The longest text a tool answers with. */
 export const ANSWER_MAX = 100_000;
 /** How long CreativeSave waits for the panel: above its worst case, every step of which is bounded (the editor's save and
- *  a fallback copy, EDITOR_SAVE_MAX_MS 74 s, then its write, WRITE_MAX_MS 150 s), so the panel always answers first. */
-export const SAVE_RELAY_MS = 240_000;
+ *  a fallback copy, EDITOR_SAVE_MAX_MS 74 s, or Photo's, PHOTO_SAVE_MS 120 s and its file, then the write, WRITE_MAX_MS 150 s), so the panel always
+ *  answers first. */
+export const SAVE_RELAY_MS = 300_000;
 export const RESTART_WAIT_MS = 60_000;
 /** How long CreativeStatus asks an editor for a document's name it hasn't been told. */
 export const STATUS_ASK_MS = 3_000;

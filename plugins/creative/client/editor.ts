@@ -1119,6 +1119,8 @@ type PhotoApi = {
 export const PHOTO_START_MS = 60_000;
 /** One request of the photo editor: a command on a large photo takes long where the computer draws without a graphics card. */
 export const PHOTO_CALL_MS = 60_000;
+/** A save packs every layer: two of 24 megapixels took 54 s on a runner with no graphics card. */
+export const PHOTO_SAVE_MS = 120_000;
 /** The `id` the editor's save message carries when the file was asked for here (`app.save` with a name). */
 const ASKED = "asked";
 
@@ -1248,7 +1250,7 @@ export class PhotoEditor extends BaseEditor {
     const before = await this.#documents(SNAPSHOT_MS);
     const got = new Promise<Uint8Array>((take) => void (this.#take = take));
     try {
-      const said = await this.#ask((api) => api.request("app.save", { path: file }), PHOTO_CALL_MS, "app.save") as { ok?: unknown; error?: unknown } | null;
+      const said = await this.#ask((api) => api.request("app.save", { path: file }), PHOTO_SAVE_MS, "app.save") as { ok?: unknown; error?: unknown } | null;
       if (said?.ok === false) throw new Error(String(said.error ?? "the editor didn't save"));
       const bytes = await this.within(got, this.o.eventMs ?? SAVE_EVENT_MS, "the saved file");
       if (!looksLike(format, bytes)) throw new Error(`the editor's file isn't a .${format} file, so nothing was written`);
