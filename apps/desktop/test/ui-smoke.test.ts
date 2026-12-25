@@ -16,6 +16,9 @@ import { IPV6_REACHABILITY_PROBE, offMachine, readNetLog } from "./netlog";
 import { FIXTURES, mossViews, folderView } from "./fake-core/registry";
 import { FAKE_CODE_SESSION } from "./fake-core/fake-daemon";
 
+/** `src/layer/place.ts`. */
+const PREPARING = "This part is being prepared…";
+
 const root = join(import.meta.dir, "..");
 const ci = process.env.CI === "true" && process.env.MOSS_UI_TESTS === "1";
 const localElectron = process.env.MOSS_UI_LOCAL_ELECTRON;
@@ -23,7 +26,7 @@ const enabled = ci || (localElectron !== undefined && localElectron !== "");
 const version = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string }).version;
 const exe = process.platform === "win32" ? ".exe" : "";
 
-interface Frame { origin: string; node: boolean; bridge: string; shell: boolean; sidebar: boolean; conversation: boolean; composer: boolean; frames: number; accent: string; insetTop: string; sheets: number; themed: string; bar?: { opaque: boolean; blur: string }; text: string; url: string; osPid: number; sandboxed: boolean | null }
+interface Frame { origin: string; node: boolean; bridge: string; shell: boolean; sidebar: boolean; conversation: boolean; composer: boolean; frames: number; parts: { layer: string; height: number; told: boolean }[]; accent: string; insetTop: string; sheets: number; themed: string; bar?: { opaque: boolean; blur: string }; text: string; url: string; osPid: number; sandboxed: boolean | null }
 interface Smoke { ok: boolean; frames: Frame[]; [key: string]: unknown }
 
 let work: string;
@@ -198,6 +201,14 @@ beforeAll(() => {
   registries.working = join(work, "working.json");
   writeFileSync(registries.working, JSON.stringify({ plugins: base, status: { bots: ["Luna"] } }));
   writeFileSync(registries.fixture, JSON.stringify({ plugins: [...base, folderView(join(FIXTURES, "fixture-composer")), folderView(join(FIXTURES, "fixture-surface"), 1001)] }));
+  // The same two while the engine still builds their pages; the first one's is built a while after the app connected. And one that is only a button in the message box.
+  const unbuilt = [folderView(join(FIXTURES, "fixture-composer")), folderView(join(FIXTURES, "fixture-surface"), 1001)].map(({ clientEntry: _, ...v }) => v);
+  registries.preparing = join(work, "preparing.json");
+  writeFileSync(registries.preparing, JSON.stringify({ plugins: [...base, unbuilt[0]], uiLater: { afterMs: 6_000, plugins: [...base, folderView(join(FIXTURES, "fixture-composer"))] } }));
+  registries.waiting = join(work, "waiting.json");
+  writeFileSync(registries.waiting, JSON.stringify({ plugins: [...base, unbuilt[0]] }));
+  registries.button = join(work, "button.json");
+  writeFileSync(registries.button, JSON.stringify({ plugins: [...base, { ...unbuilt[0], ui: [{ spot: "composer.action", key: "fixture", component: "FixtureComposer", title: "Fixture" }] }] }));
   registries.media = join(work, "media.json");
   writeFileSync(registries.media, JSON.stringify({ plugins: [...base, folderView(join(FIXTURES, "fixture-media"), 1006)] }));
   // The same page twice: as it is, and as a plugin that asks for cross-origin isolation in its manifest (`client.isolated`).
@@ -398,6 +409,27 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expect(at[0]!.y).toBeGreaterThan(300);
     expectBothStopped(r);
     expectQuiet(r);
+  }, 120_000);
+
+  test("while a plugin's page is still being built, its place says that the part is being prepared, with no error, and a button's place in the message box stays empty", () => {
+    const r = smoke(electron(), [root], "waiting", { MOSS_SMOKE_LAYERS: "1", MOSS_SMOKE_WAIT_TEXT: PREPARING, MOSS_SMOKE_WAIT_PARTS: "1" });
+    const place = (x: ReturnType<typeof smoke>) => ({ text: x.facts!.frames.find((f) => f.origin === "moss-plugin://fixture-composer")?.text, height: x.facts!.frames.flatMap((f) => f.parts).find((p) => p.layer === "fixture-composer")?.height });
+    expect(place(r), r.output).toEqual({ text: PREPARING, height: expect.any(Number) });
+    // As tall as its one line, not a frame's stock 150.
+    expect(place(r).height).toBeGreaterThan(20);
+    expect(place(r).height).toBeLessThan(60);
+    expect(stoppedWhy(r)).toBe("");
+    const b = smoke(electron(), [root], "button", { MOSS_SMOKE_LAYERS: "1", MOSS_SMOKE_WAIT_PARTS: "1" });
+    expect(place(b), b.output).toEqual({ text: "", height: 0 });
+    expect(stoppedWhy(b)).toBe("");
+  }, 240_000);
+
+  test("once the page is built the part is there by itself", () => {
+    const r = smoke(electron(), [root], "preparing", { MOSS_SMOKE_LAYERS: "1", MOSS_SMOKE_WAIT_TEXT: "Picked: second", MOSS_TEST_MENU_PICK: "second", MOSS_SMOKE_INPUT: "1" });
+    const text = r.facts!.frames.find((x) => x.origin === "moss-plugin://fixture-composer")?.text;
+    expect(text, r.output).toContain("Send");
+    expect(text).not.toContain(PREPARING);
+    expect(r.all).toContain("its plugin's client is built");
   }, 120_000);
 
   test("a surface entry with `when.setting` opens only while its plugin's setting holds, and closes when it no longer does", () => {

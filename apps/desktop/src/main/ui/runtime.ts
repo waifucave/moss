@@ -330,9 +330,10 @@ export class UiRuntime {
         this.log(`layers: ${m.id} (${m.plugin.id}): its client changed, but it holds unsaved work; it keeps its document until it lets go`);
         continue;
       }
+      const first = m.servedModule === undefined;
       m.plugin = now;
       m.servedModule = module;
-      this.refreshDocument(m, "its plugin's client changed");
+      this.refreshDocument(m, first ? "its plugin's client is built" : "its plugin's client changed", first);
     }
   }
 
@@ -775,7 +776,7 @@ export class UiRuntime {
 
   /** A document served before a layer it now has to frame was installed: Chromium holds the frame's navigation to the
    *  document's own allowlist, so the document is loaded again (a fresh single-use token), and its parent swaps it in. */
-  private refreshDocument(doc: Mount, why = "to frame a layer installed after it was served"): void {
+  private refreshDocument(doc: Mount, why = "to frame a layer installed after it was served", first = false): void {
     if (doc.kind !== "frame" || doc.parent === undefined) return;
     const parent = this.mounts.get(doc.parent);
     const parentDoc = parent === undefined ? undefined : this.docOf(parent);
@@ -789,7 +790,7 @@ export class UiRuntime {
     this.log(`layers: ${doc.id} loads again ${why === "to frame a layer installed after it was served" ? why : `(${why})`}`);
     this.opts.windowChanged?.(doc.windowId, false, doc.frame);
     // The frame's flags go with it: a parent that builds the frame again (the core root) gives the new one the same `allow`.
-    this.post(parentDoc.id, { type: "child-reload", child: doc.id, url, ...this.frameFlags(doc) });
+    this.post(parentDoc.id, { type: "child-reload", child: doc.id, url, ...this.frameFlags(doc), ...(first ? { first: true as const } : {}) });
     this.awaitDrawn(doc, parentDoc);
   }
 
@@ -899,7 +900,8 @@ export class UiRuntime {
       props: m.props,
       tokens: m.tokens,
       context: this.context(m),
-      ...(a.module !== undefined ? { module: a.module } : {}),
+      // (A plugin whose build failed has no view, so no mount; an entry the core doesn't build is named, and is none a page can load.)
+      ...(a.module !== undefined ? { module: a.module } : m.plugin !== undefined && m.plugin.clientEntry === undefined ? { preparing: true as const } : {}),
       css: a.css,
       ...(this.tabOf(m) !== undefined ? { tab: this.tabOf(m)! } : {}),
       ...(this.styledOf(m) ? { styled: true } : {}),

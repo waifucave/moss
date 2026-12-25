@@ -21,6 +21,8 @@ export interface FakeOptions {
   pluginSettingsLater?: { afterMs: number; pluginId: string; key: string; value: unknown };
   /** `plugin.ui`'s answer. */
   ui?: unknown[];
+  /** Another `plugin.ui` answer a while after the app connected, with the nudge to read it (a plugin's page that is built). */
+  uiLater?: { afterMs: number; plugins: unknown[] };
   /** `ui.settings`'s answer. */
   settings?: Record<string, unknown>;
   /** `pair.status`'s answer. */
@@ -188,6 +190,14 @@ export async function startFakeDaemon(opts: FakeOptions): Promise<FakeDaemon> {
           send(s, { jsonrpc: "2.0", method: "core.event", params: { type: "plugin_settings_changed", ts: Date.now(), pluginId: later.pluginId, key: later.key } });
           record(opts.home, "setting-changed", { pluginId: later.pluginId, key: later.key });
         }, later.afterMs);
+      }
+      const uiLater = opts.uiLater;
+      if (uiLater !== undefined) {
+        setTimeout(() => {
+          opts.ui = uiLater.plugins;
+          send(s, { jsonrpc: "2.0", method: "core.event", params: { type: "plugin_ui_changed", ts: Date.now(), pluginIds: [] } });
+          record(opts.home, "ui-changed");
+        }, uiLater.afterMs);
       }
       void sendInitialEvents(s);
       return reply({ ok: true, serverVersion: "fake", protocolVersion: 1, caller: { kind: "user", via: "app" }, device: "devfake0000000001", features: [], ...(opts.release !== undefined ? { release: { standing: "ahead", engine: opts.release.engine } } : {}) });
@@ -441,13 +451,13 @@ async function main(argv: string[]): Promise<void> {
   }
   if (cmd === "daemon") {
     const uiFile = process.env.MOSS_FAKE_UI;
-    const ui = uiFile !== undefined && existsSync(uiFile) ? (JSON.parse(readFileSync(uiFile, "utf8")) as { plugins?: unknown[]; status?: Record<string, unknown>; settings?: Record<string, unknown>; models?: FakeModel[]; listPlugins?: boolean; pluginSettings?: FakeOptions["pluginSettings"]; pluginSettingsLater?: FakeOptions["pluginSettingsLater"] }) : {};
+    const ui = uiFile !== undefined && existsSync(uiFile) ? (JSON.parse(readFileSync(uiFile, "utf8")) as { plugins?: unknown[]; uiLater?: { afterMs: number; plugins: unknown[] }; status?: Record<string, unknown>; settings?: Record<string, unknown>; models?: FakeModel[]; listPlugins?: boolean; pluginSettings?: FakeOptions["pluginSettings"]; pluginSettingsLater?: FakeOptions["pluginSettingsLater"] }) : {};
     let fake: FakeDaemon;
     // The pid first, for the tests that stop it.
     mkdirSync(fakeDir(home), { recursive: true });
     writeFileSync(join(fakeDir(home), "daemon.pid"), String(process.pid));
     try {
-      fake = await startFakeDaemon({ home, ui: ui.plugins ?? [], ...(ui.status ? { status: ui.status } : {}), ...(ui.settings ? { settings: ui.settings } : {}), ...(ui.models ? { models: ui.models } : {}), ...(ui.listPlugins ? { listPlugins: true } : {}), ...(ui.pluginSettings ? { pluginSettings: ui.pluginSettings } : {}), ...(ui.pluginSettingsLater ? { pluginSettingsLater: ui.pluginSettingsLater } : {}), prove: process.env.MOSS_FAKE_PROVE === "refuse" || process.env.MOSS_FAKE_PROVE === "wrong" ? process.env.MOSS_FAKE_PROVE : Number(process.env.MOSS_FAKE_APP_PID ?? process.pid) });
+      fake = await startFakeDaemon({ home, ui: ui.plugins ?? [], ...(ui.uiLater ? { uiLater: ui.uiLater } : {}), ...(ui.status ? { status: ui.status } : {}), ...(ui.settings ? { settings: ui.settings } : {}), ...(ui.models ? { models: ui.models } : {}), ...(ui.listPlugins ? { listPlugins: true } : {}), ...(ui.pluginSettings ? { pluginSettings: ui.pluginSettings } : {}), ...(ui.pluginSettingsLater ? { pluginSettingsLater: ui.pluginSettingsLater } : {}), prove: process.env.MOSS_FAKE_PROVE === "refuse" || process.env.MOSS_FAKE_PROVE === "wrong" ? process.env.MOSS_FAKE_PROVE : Number(process.env.MOSS_FAKE_APP_PID ?? process.pid) });
     } catch (err) {
       record(home, "listen-failed", { error: String(err) });
       process.exit(0);

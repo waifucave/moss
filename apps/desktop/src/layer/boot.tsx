@@ -4,15 +4,12 @@
 import { createRoot } from "react-dom/client";
 import { configureLayer, LayerRoot, type ClientModule } from "@waifucave/moss-plugin-sdk/ui";
 import type { MountInfo } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { sayInPlace, sayPreparing } from "./place";
 
 /** The part's own line; what went wrong is for the log ("the part … stopped" is what the app's log keeps of a page's console). */
-function fail(text: string, why?: unknown): void {
+function fail(text: string, why?: unknown, info?: MountInfo): void {
   if (why !== undefined) console.error(`the part ${location.host} stopped before it was drawn: ${why instanceof Error ? why.message : String(why)}`);
-  const p = document.createElement("p");
-  p.className = "moss-part-missing";
-  p.setAttribute("role", "status");
-  p.textContent = text;
-  document.getElementById("moss-root")?.replaceChildren(p);
+  sayInPlace(document.getElementById("moss-root")!, text, { info, reportSize: window.mossLayer?.reportSize });
 }
 
 /** A dynamic import the bundler leaves alone: the module is served at run time from this origin. */
@@ -29,7 +26,9 @@ async function boot(): Promise<void> {
   }
   if (info.module === undefined) {
     configureLayer({ bridge });
-    return fail("This part couldn't start. Its plugin may need an update.", `${info.pluginId}'s client entry isn't a built JavaScript module`);
+    // Nothing is wrong: this document loads again by itself once the plugin's page is built.
+    if (info.preparing === true) return sayPreparing(document.getElementById("moss-root")!, info, bridge.reportSize);
+    return fail("This part couldn't start. Its plugin may need an update.", `${info.pluginId}'s client entry isn't a built JavaScript module`, info);
   }
   // The `moss` bundle carries a module per child plugin; any other layer's module is its plugin's own. A module
   // that never delivers (a bad bundle, an old build served somewhere) still says so: an unhandled rejection would
@@ -38,7 +37,7 @@ async function boot(): Promise<void> {
   try {
     mod = await load(info.module);
   } catch (err) {
-    return fail("This part couldn't start. Its plugin may need an update.", err);
+    return fail("This part couldn't start. Its plugin may need an update.", err, info);
   }
   const modules = (mod.modules as Record<string, ClientModule> | undefined) ?? { [info.pluginId]: mod as ClientModule };
   configureLayer({ bridge, modules, ...(info.sleepAfterMs !== undefined ? { sleepAfterMs: info.sleepAfterMs } : {}) });
