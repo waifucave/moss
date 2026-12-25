@@ -352,7 +352,7 @@ describe("the icon sheets", () => {
 
   test("the editor, 3D and browser references pair each drawing at button and inline size", () => {
     expect(panelSheets.map(p => p.title)).toEqual([
-      "Shared editor controls", "Design", "Sheets", "Documents", "Slides", "Vector", "PDF", "Photo library", "Video", "Motion", "3D", "Browser",
+      "Shared editor controls", "Design", "Sheets", "Documents", "Slides", "Vector", "PDF", "Photo", "Photo library", "Video", "Motion", "3D", "Browser",
     ]);
     for (const { id, names } of panelSheets) {
       expect(new Set(names).size).toBe(names.length);

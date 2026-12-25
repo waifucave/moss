@@ -2,7 +2,10 @@
 // written through the SDK's `writeLarge` (a pieced write: a hidden temp beside the file, moved into its place at the
 // end, so the old file stays whole if a write fails part way). There is no size cap on a write.
 import { writeLarge, type FilesApi } from "@waifucave/moss-plugin-sdk";
-import { OPEN_MAX, READ_PIECE } from "../shared/apps";
+import { LARGE, OPEN_MAX, READ_PIECE, type CreativeApp } from "../shared/apps";
+import { writeFailure } from "../shared/files";
+
+export { writeFailure };
 
 export type FileCalls = Pick<FilesApi, "stat" | "readBytes" | "writeBegin" | "writePiece" | "writeEnd" | "move">;
 
@@ -26,17 +29,15 @@ export async function readWhole(files: FileCalls, path: string, piece = READ_PIE
   return out;
 }
 
-/** A refusal said plainly; anything else keeps its own words. The engine marks a refusal that waits on the person's
- *  answer with `detail.needsAnswer` (and `detail.computer`); the text is never matched. When the detail names no
- *  computer it is named from the tree path (`home/<computer>/…`). */
-export function writeFailure(err: unknown, path = ""): Error {
-  const text = err instanceof Error ? err.message : String(err);
-  const d = (err as { detail?: { needsAnswer?: unknown; computer?: unknown } } | null)?.detail;
-  if (d?.needsAnswer === true) {
-    const name = typeof d.computer === "string" && d.computer !== "" ? d.computer : /^(?:home|computers)\/([^/]+)\//.exec(path)?.[1];
-    return new Error(`Saving to ${name ?? "that environment"} needs your OK first, and it can't be asked for here. Save it on this environment, or change the permission mode.`);
-  }
-  return err instanceof Error ? err : new Error(text);
+/** A file for a panel: its bytes, or from LARGE on none: the panel reads it by its path, far quicker than through its channel. The first
+ *  byte is read here all the same, so whoever asked must be allowed to read it; `read` is the old way, for a panel that can't. */
+export async function readForPanel(files: FileCalls, path: string, app: CreativeApp): Promise<{ bytes: Uint8Array } | { read: () => Promise<Uint8Array> }> {
+  const max = app.openMax ?? OPEN_MAX;
+  const st = await files.stat(path);
+  if (st === null || st.type !== "file" || st.size < LARGE) return { bytes: await readWhole(files, path) };
+  if (st.size > max) throw new Error(`${path} is ${mb(st.size)}; ${app.title} opens files of up to ${mb(max)}`);
+  await files.readBytes(path, { offset: 0, length: 1 });
+  return { read: () => readWhole(files, path) };
 }
 
 /** Writes `bytes` to `path` (a tree path or a save grant's token) in pieces, of any size. The file at `path` is the old

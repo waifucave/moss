@@ -15,14 +15,15 @@
 //
 // The failures that fail the job: a picture missing, an editor that never answered ready, a document the panel never showed, a picture
 // that is (near) one colour, a window that would not take the width, light and dark that came out the same bytes.
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { answerOf, callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
-import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
+import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
 import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import { richDocx, richXlsx, titledPptx } from "./craft-fixtures";
-import { designRestJson, onePagePdf, smallSvg, solidPng } from "./creative-step";
+import { designRestJson, onePagePdf, paintedPng, smallSvg, solidPng } from "./creative-step";
 import { smallPng } from "./media-step";
 import { pluginDownloadsFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { thisPlatform } from "../../packages/core/src/registry/core";
@@ -50,7 +51,15 @@ const say = (line: string): void => console.error(`craft-pictures ${line.replace
 
 // ---- the files the editors open ----
 
-const DOCS = { documents: "Report.docx", sheets: "Budget.xlsx", slides: "Deck.pptx", vector: "Logo.svg", pdf: "Plan.pdf", design: "Design.json", photoA: "Photo-orange.png", photoB: "Photo-blue.png", clip: "Clip.png" } as const;
+const DOCS = { documents: "Report.docx", sheets: "Budget.xlsx", slides: "Deck.pptx", vector: "Logo.svg", pdf: "Plan.pdf", design: "Design.json", photoA: "Photo-orange.png", photoB: "Photo-blue.png", photo: "Hill at dawn.png", clip: "Clip.png" } as const;
+
+/** A sun over a hill, 1040 x 586: a picture a person could have. */
+const hillAtDawn = (): Uint8Array => paintedPng(1040, 586, (x, y) => {
+  if (y > 366 + ((x - 500) / 500) ** 2 * 62) return [112, 129, 108];
+  if (Math.hypot(x - 749, y - 238) < 63) return [255, 239, 219];
+  const low = Math.min(1, Math.max(0, (y - 270) / 80));
+  return [168 + low * 62, 193 + low * 20, 220 - low * 32];
+});
 
 /** The small real documents, generated here (no file of the repository's): written into the coding session's folder. */
 function fixtures(): Record<string, Uint8Array> {
@@ -63,6 +72,7 @@ function fixtures(): Record<string, Uint8Array> {
     [DOCS.design]: designRestJson("Design"),
     [DOCS.photoA]: solidPng(96, 64, [210, 122, 44]),
     [DOCS.photoB]: solidPng(96, 64, [44, 95, 210]),
+    [DOCS.photo]: hillAtDawn(),
     [DOCS.clip]: smallPng([200, 40, 60], 160, 90),
   };
 }
@@ -315,7 +325,7 @@ async function codingTab(ctx: ExampleCtx): Promise<Run> {
 /** The file each opening editor shows: the name its header says once the document is in. */
 /** Design's own format: the pictures show the imported .json saved as this and opened. */
 const DESIGN_NATIVE = "Design.figcraft";
-const FILE_OF: Record<string, string> = { documents: DOCS.documents, sheets: DOCS.sheets, slides: DOCS.slides, vector: DOCS.vector, pdf: DOCS.pdf, design: DOCS.design };
+const FILE_OF: Record<string, string> = { documents: DOCS.documents, sheets: DOCS.sheets, slides: DOCS.slides, vector: DOCS.vector, pdf: DOCS.pdf, design: DOCS.design, photo: DOCS.photo };
 
 /** What the panel's header names now. */
 const nameIn = async (ctx: ExampleCtx, e: EditorSpec): Promise<string> => (await inLayer<string>(ctx, e.plugin, `(document.querySelector(${JSON.stringify(`${selectorsOf(e).root} ${selectorsOf(e).name}`)}) || {}).textContent || ''`)) ?? "";
@@ -353,6 +363,130 @@ async function drawnPage(ctx: ExampleCtx, png: Uint8Array, pngWidth: number, inn
   return boxColours(png, { x: left * k, y: (top + below) * k, w: w * k, h: Math.max(0, h - below) * k }, [], 1).top[0]?.[0];
 }
 
+const photoProblems: string[] = [];
+
+/** Photo with the real editor: a changed picture saves as a .psd beside it, the picture's own bytes stay, the .psd opens again and
+ *  its copy as a PNG has the change. Throws where one of these is not so. */
+async function keepsThePicture(ctx: ExampleCtx, run: Run): Promise<string> {
+  const at = (name: string) => join(run.folder, name);
+  const before = readFileSync(at(DOCS.photoA));
+  const psd = DOCS.photoA.replace(/\.png$/, ".psd"), copy = "Photo-inverted.png";
+  await tool(ctx, run, "CreativeOpen", { path: await treePath(ctx, DOCS.photoA), app: "photo", discard: true });
+  await tool(ctx, run, "CreativeExecute", { app: "photo", command: "image.adjustments.invert", params: {} });
+  const saved = await tool(ctx, run, "CreativeSave", { app: "photo" });
+  if (!saved.text.startsWith(`Saved ${psd}`)) fail(`CreativeSave of a changed picture: ${saved.text.slice(0, 200)}`);
+  if (!readFileSync(at(DOCS.photoA)).equals(before)) fail(`${DOCS.photoA} was changed by a save`);
+  if (readFileSync(at(psd)).toString("latin1", 0, 4) !== "8BPS") fail(`${psd} is no .psd`);
+  await tool(ctx, run, "CreativeOpen", { path: await treePath(ctx, psd), app: "photo", discard: true });
+  await tool(ctx, run, "CreativeSave", { app: "photo", path: await treePath(ctx, copy) });
+  // The picture was one colour, (210, 122, 44): inverted it is (45, 133, 211).
+  const colour = commonestOpaque(readFileSync(at(copy)));
+  if (colour !== "#2D85D3") fail(`${psd} opened again and copied as a PNG is ${colour}, not #2D85D3`);
+  // The same file, read by the command-line program, once the panel shows another: one file is never in two editors.
+  const read = "Photo-read.png";
+  await tool(ctx, run, "CreativeOpen", { path: await treePath(ctx, DOCS.photoB), app: "photo", discard: true });
+  await tool(ctx, run, "PhotoOpen", { path: await treePath(ctx, psd), discard: true });
+  await tool(ctx, run, "PhotoSave", { path: await treePath(ctx, read) });
+  const second = commonestOpaque(readFileSync(at(read)));
+  if (second !== colour) fail(`the command-line program reads ${psd} as ${second}, not ${colour}`);
+  return `${DOCS.photoA} stayed as it was; ${psd} was written beside it, opened again and copied as a PNG in the changed colour ${colour}; the command-line program reads the same colour`;
+}
+
+/** The memory of MOSS's largest window process now, in MB (this runner runs no other Electron app). */
+function largestWindowMB(): number {
+  const win = process.platform === "win32";
+  const r = win ? spawnSync("tasklist", ["/FO", "CSV", "/NH"], { encoding: "utf8" }) : spawnSync("ps", ["-A", "-o", "rss=,comm="], { encoding: "utf8" });
+  const sizes = (r.stdout ?? "").split("\n").filter((l) => /electron/i.test(l)).map((l) => Number(win ? (l.split('","')[4] ?? "").replace(/\D/g, "") : /^\s*(\d+)/.exec(l)?.[1] ?? 0));
+  return Math.round(Math.max(0, ...sizes) / 1024);
+}
+
+/** A 24-megapixel photo opened, changed and saved in the panel: the times, the sizes and the memory; the saved copy has the change. */
+async function largePhoto(ctx: ExampleCtx, run: Run): Promise<string> {
+  const [w, h] = [6000, 4000];
+  const name = "Large.png", copy = "Large-inverted.png";
+  const colourAt = (x: number, y: number): [number, number, number] => {
+    // A soft slope with a grain, as a camera's: a plain fill would pack to nothing.
+    const grain = ((x * 7919 + y * 104729) >>> 3) % 9;
+    return [40 + Math.floor((x * 180) / w) + grain, 60 + Math.floor((y * 160) / h) + grain, 120 + grain];
+  };
+  writeFileSync(join(run.folder, name), paintedPng(w, h, colourAt));
+  const mb = (file: string): number => Math.round(readFileSync(join(run.folder, file)).length / 1_000_000);
+  // When MOSS begins to write (its hidden file beside the document's): what is before is the editor's work, what is after the write's.
+  let began = 0;
+  const known = new Set(readdirSync(run.folder));
+  const watching = setInterval(() => { if (began === 0 && readdirSync(run.folder).some((f) => f.startsWith(".") && !known.has(f))) began = Date.now(); }, 50);
+  const answered = { window: 0, panel: 0 };
+  const seen: string[] = [];
+  /** During a save: the longest MOSS's window and the panel took to answer, and what the panel said, each with its second. Each page is
+   *  asked straight: `documents()` waits for the one that is busy. */
+  const watched = async <T>(work: () => Promise<T>): Promise<T> => {
+    const saysNow = "[...document.querySelectorAll('[data-creative-note]')].filter((e) => getComputedStyle(e).visibility === 'visible').map((e) => e.textContent.trim()).join(' / ')";
+    const page = (await treeDocs(ctx.cdp))[0];
+    let panel: string | undefined;
+    for (const d of await layerDocs(ctx.cdp, "creative")) if ((await ctx.cdp.evaluate(d.session, "document.querySelector('canvas') !== null").catch(() => false)) === true) panel = d.session;
+    if (page === undefined || panel === undefined) return work();
+    let over = false;
+    const start = Date.now();
+    const ask = async (which: "window" | "panel", session: string, expr: string): Promise<void> => {
+      while (!over) {
+        const t = Date.now(), v = await ctx.cdp.evaluate(session, expr).catch(() => undefined), took = Date.now() - t;
+        answered[which] = Math.max(answered[which], took);
+        if (took > 1_000) seen.push(`${which} busy ${((t - start) / 1000).toFixed(1)} to ${((t - start + took) / 1000).toFixed(1)} s`);
+        if (which === "panel" && typeof v === "string" && v !== "" && !seen.some((x) => x.endsWith(`"${v}"`))) seen.push(`${((Date.now() - start) / 1000).toFixed(1)} s "${v}"`);
+        await sleep(100);
+      }
+    };
+    const asks = [ask("window", page.session, "document.body.childElementCount"), ask("panel", panel, saysNow)];
+    try { return await work(); } finally { over = true; await Promise.all(asks); }
+  };
+  const timed = async (what: string, input: Record<string, unknown>): Promise<number> => {
+    const t = Date.now();
+    await tool(ctx, run, what, { app: "photo", ...input });
+    return Date.now() - t;
+  };
+  const before = largestWindowMB();
+  try {
+  const openMs = await timed("CreativeOpen", { path: await treePath(ctx, name), discard: true });
+  const open = largestWindowMB();
+  await timed("CreativeExecute", { command: "image.adjustments.invert", params: {} });
+  began = 0;
+  const saveMs = await timed("CreativeSave", {}), saveWrite = began === 0 ? undefined : Date.now() - began;
+  await timed("CreativeSave", { path: await treePath(ctx, copy) });
+  const after = largestWindowMB();
+  const png = readPng(readFileSync(join(run.folder, copy)));
+  if (png.width !== w || png.height !== h) fail(`the saved copy of ${name} is ${png.width}x${png.height}`);
+  for (let y = 0; y < h; y += 137) for (let x = 0; x < w; x += 151) {
+    const got = png.rows[y]!.subarray(x * png.bpp, x * png.bpp + 3), want = colourAt(x, y).map((c) => 255 - c);
+    if (want.some((c, i) => Math.abs(c - got[i]!) > 1)) fail(`pixel ${x},${y} of the saved copy is ${[...got].join(",")}, not ${want.join(",")}`);
+  }
+  // With a second layer the file is about twice as large: saved in its place, and opened again after another picture.
+  const psd = name.replace(".png", ".psd"), one = mb(psd);
+  await timed("CreativeExecute", { command: "layer.duplicate", params: {} });
+  began = 0;
+  const secondMs = await watched(() => timed("CreativeSave", {})), secondWrite = began === 0 ? undefined : Date.now() - began;
+  // The person goes on while the file is written: what they change then is unsaved, and what was written is the picture before it.
+  await timed("CreativeExecute", { command: "image.adjustments.invert", params: {} });
+  began = 0;
+  let edited = "";
+  const third = timed("CreativeSave", {});
+  const during3 = (async () => {
+    await until("the write to begin", 150_000, async () => (began === 0 ? undefined : true));
+    edited = (await inLayer<string>(ctx, "creative", `(async () => { if (window.photocraft === undefined) return ""; await window.photocraft.execute("image.adjustments.invert", {}); return "colours inverted"; })().catch((e) => "failed " + e)`)) ?? "";
+  })();
+  await third;
+  const inTime = edited !== "";
+  await during3;
+  await sleep(1_000);
+  const unsaved = (await inLayer<boolean>(ctx, "creative", "document.querySelector('[data-creative-dirty]') !== null")) === true;
+  if (edited !== "colours inverted" || !unsaved) fail(`an edit during the write: "${edited}", shown as ${unsaved ? "unsaved" : "saved"}`);
+  await timed("CreativeSave", {});
+  await timed("CreativeOpen", { path: await treePath(ctx, DOCS.photoB) });
+  const during = `during that save MOSS's window took at most ${answered.window} ms to answer and the panel ${answered.panel} ms; in order: ${seen.join(" | ") || "nothing"}`;
+  const againMs = await timed("CreativeOpen", { path: await treePath(ctx, psd) });
+  return `a photo of 24 megapixels (${mb(name)} MB): opened in ${openMs} ms, saved as a .psd of ${one} MB in ${saveMs} ms (the write ${saveWrite ?? "unseen"} ms of it); with a second layer ${mb(psd)} MB, saved in ${secondMs} ms (the write ${secondWrite ?? "unseen"} ms of it) and opened again in ${againMs} ms; the largest window process held ${before} MB before, ${open} MB with it open, ${after} MB after two saves and ${largestWindowMB()} MB at the end; an edit ${inTime ? "while the file was written" : "begun while the file was written, done after it"} stayed unsaved; ${during}`;
+  } finally { clearInterval(watching); }
+}
+
 /** Opens the editor's small document through the coding session's own tool (as a bot does), and says what the panel then shows. */
 async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: string[]): Promise<string> {
   switch (e.open) {
@@ -362,6 +496,10 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
       break;
     }
     case "creative": {
+      if (e.key === "photo") for (const proof of [keepsThePicture, largePhoto]) {
+        // A proof that fails is a problem of the run, and the pictures are taken all the same.
+        try { facts.push(await proof(ctx, run)); } catch (err) { photoProblems.push(`photo: ${(err as Error).message.slice(0, 400)}`); }
+      }
       const opened = await tool(ctx, run, "CreativeOpen", { path: await treePath(ctx, FILE_OF[e.key]!), app: e.key, discard: true });
       if (!opened.text.startsWith("Opened")) fail(`CreativeOpen: ${opened.text.slice(0, 200)}`);
       if (e.key === "design") {
@@ -699,6 +837,14 @@ async function workbenchIcons(ctx: ExampleCtx, scheme: Scheme, opening = false) 
   return { found, why };
 }
 
+/** The panel fills the room right of the sidebar, or stands beside the conversation again (MOSS's own button). */
+async function fillWindow(ctx: ExampleCtx, on: boolean): Promise<void> {
+  const is = () => inTreeHas(ctx, "[data-panel-full]");
+  if ((await is()) === on) return;
+  await pressInTree(ctx, "the button that fills the window with the panel", "[data-panel-expand]");
+  await until(`the panel ${on ? "at its full size" : "beside the conversation"}`, 10_000, async () => ((await is()) === on ? true : undefined));
+}
+
 /** One layout of one panel (an editor's or the Files panel alone), both appearances: the pictures saved, each checked, and read for lightness and accent. */
 async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec | undefined, name0: string, width: Width, version: string, into: Taken): Promise<Looks> {
   const shas: string[] = [];
@@ -941,7 +1087,7 @@ async function setFiles(ctx: ExampleCtx, open: boolean): Promise<void> {
 
 /** The manifest's pinned download title for a panel (`WordCraft 0.21.0 (word processor)`); for a plugin with none, its own version. */
 function pinnedTitle(e: EditorSpec): string {
-  if (e.key === "design" || e.key === "sheets") {
+  if (e.key === "design" || e.key === "sheets" || e.key === "photo") {
     const build = JSON.parse(readFileSync(join(REPO, "plugins", e.plugin, "editors", `${e.app}-web`, "moss-editor.json"), "utf8"));
     return `${e.title} ${build.version}`;
   }
@@ -1026,6 +1172,8 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       // The second open, warm.
       try { m.warmMs = await warmOpen(ctx, e); say(`${e.key} warm_ms=${m.warmMs}`); } catch (err) { m.reason = `${m.reason}${m.reason === "" ? "" : "; "}the warm open: ${(err as Error).message.slice(0, 160)}`; await openPanel(ctx, e).catch(() => undefined); }
       const doc = await openDocument(ctx, run, e, m.facts);
+      taken.problems.push(...photoProblems.splice(0));
+      for (const f of m.facts) say(`${e.key} fact: ${f}`);
       row.note = `${row.note}; ${doc}`;
       if (doc.startsWith("NOT SHOWN")) taken.problems.push(`${e.key}: ${doc}`);
       if (e.ready === "vscode") {
@@ -1053,11 +1201,17 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       }
       await fitPanel(ctx, seams, DRAWER_WIDTH, WINDOW.width);
       await pictureWidth(ctx, o, e, e.key, "drawer", version, taken);
-      // The third layout: the panel alone, at the window's full height (the Files panel closed), in the full window.
+      // The third layout: the panel at its full size, by its own button, over the conversation (the Files panel closed).
       await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
       await setFiles(ctx, false);
       await openOwnPanel(ctx.cdp, e.title);
-      try { await pictureWidth(ctx, o, e, e.key, "full", version, taken); } finally { await setFiles(ctx, true); }
+      try {
+        await fillWindow(ctx, true);
+        await pictureWidth(ctx, o, e, e.key, "full", version, taken);
+      } finally {
+        await fillWindow(ctx, false);
+        await setFiles(ctx, true);
+      }
     } catch (err) {
       const why = `${e.key}: ${(err as Error).message.slice(0, 500)}`;
       say(`FAILED ${why}`);

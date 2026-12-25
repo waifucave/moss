@@ -59,7 +59,7 @@ test("the optional canvas pictures have source revisions and motion-aware drawin
     const pin = panels[id];
     expect(pin.commit).toMatch(/^[a-f0-9]{40}$/);
     const controls = panelControls(id);
-    const named = ["wordcraft", "pdfcraft", "vectorcraft"].includes(id);
+    const named = ["wordcraft", "pdfcraft", "vectorcraft", "photocraft"].includes(id);
     if ("libsRev" in pin) expect(pin.libsRev).toMatch(/^[a-f0-9]{40}$/);
     expect("libsRev" in pin).toBe(id !== "lightcraft");
     const rust = panelSource(id, controls);

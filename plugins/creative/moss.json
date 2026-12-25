@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "creative",
   "name": "Creative",
-  "description": "Vector, PDF, Design and Photo library panels beside a session. They open .svg, .ai, .eps and .pdf drawings, .pdf files, .figcraft designs (a .fig as a copy) and .jpg, .png, .webp and .tif photos; the library copies photos in and never changes the originals. Open files from the Files panel or with Open…; bots can read and edit the open file. Bots can also edit pictures with PhotoCraft, which is downloaded the first time, after you say yes.",
+  "description": "Vector, PDF, Design, Photo and Photo library panels beside a session. They open .svg, .ai, .eps and .pdf drawings, .pdf files, .figcraft designs (a .fig as a copy) and .psd, .png, .jpg, .webp, .tif, .bmp and .gif pictures; a picture that isn't a .psd stays as it is, and your work is saved as a .psd beside it. The library copies photos in and never changes the originals. Open files from the Files panel or with Open…; bots can read and edit the open file. Bots can also edit pictures with PhotoCraft, which is downloaded the first time, after you say yes.",
   "version": "1.0.0",
   "engines": {
     "moss": "^1.0.0"
@@ -111,6 +111,14 @@
       },
       {
         "spot": "panel",
+        "id": "photo",
+        "key": "photo",
+        "title": "Photo",
+        "icon": "assets/photo.svg",
+        "component": "PhotoPanel"
+      },
+      {
+        "spot": "panel",
         "id": "photos",
         "key": "photos",
         "title": "Photo library",
@@ -156,6 +164,23 @@
       },
       {
         "spot": "file.open",
+        "id": "open-photo",
+        "title": "Photo",
+        "extensions": [
+          "psd",
+          "png",
+          "jpg",
+          "jpeg",
+          "webp",
+          "tif",
+          "tiff",
+          "bmp",
+          "gif"
+        ],
+        "component": "PhotoOpen"
+      },
+      {
+        "spot": "file.open",
         "id": "open-photos",
         "title": "Photo library",
         "extensions": [
@@ -196,6 +221,14 @@
         "component": "DesignView"
       },
       {
+        "spot": "file.view",
+        "id": "view-photo",
+        "extensions": [
+          "psd"
+        ],
+        "component": "PhotoView"
+      },
+      {
         "spot": "file.edit",
         "id": "edit-vector",
         "title": "Vector",
@@ -218,6 +251,15 @@
         ],
         "makes": "figcraft",
         "component": "DesignEdit"
+      },
+      {
+        "spot": "file.edit",
+        "id": "edit-photo",
+        "title": "Photo",
+        "extensions": [
+          "psd"
+        ],
+        "component": "PhotoEdit"
       },
       {
         "spot": "file.edit",

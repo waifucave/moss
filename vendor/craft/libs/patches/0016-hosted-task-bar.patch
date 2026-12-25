@@ -1,0 +1,167 @@
+diff --git a/crates/ui-canvas/src/canvas_controls/mod.rs b/crates/ui-canvas/src/canvas_controls/mod.rs
+index f56a40e..315034b 100644
+--- a/crates/ui-canvas/src/canvas_controls/mod.rs
++++ b/crates/ui-canvas/src/canvas_controls/mod.rs
+@@ -35,7 +35,7 @@ pub use marquee::{Marquee, MarqueeLook, MarqueeShape, MarqueeStyle, Run};
+ pub use outline::{HoverMask, HoverOutline, HoverShape, OutlineColor, OutlineStyle, SelectionOutline, SelectionOutlineLook, line_run, path_runs};
+ pub use pixel_grid::{GridSegment, PixelGrid, PixelGridStyle};
+ pub use safe_margins::{SafeMargins, SafeMarginsStyle};
+-pub use task_bar::{TaskBar, TaskBarCx, TaskBarDismiss, TaskBarGrip, TaskBarHang, TaskBarKind, TaskBarOutput, TaskBarPlace};
++pub use task_bar::{HostedBar, TaskBar, TaskBarCx, TaskBarDismiss, TaskBarGrip, TaskBarHang, TaskBarKind, TaskBarOutput, TaskBarPlace, host_task_bar};
+ // End of canvas-controls-b.
+ 
+ // Brush overlays.
+diff --git a/crates/ui-canvas/src/canvas_controls/task_bar.rs b/crates/ui-canvas/src/canvas_controls/task_bar.rs
+index 97f7199..dd8b51a 100644
+--- a/crates/ui-canvas/src/canvas_controls/task_bar.rs
++++ b/crates/ui-canvas/src/canvas_controls/task_bar.rs
+@@ -131,6 +131,34 @@ pub struct TaskBar<'a> {
+     edge: BarEdge,
+ }
+ 
++/// MOSS: how the bar shows in a panel that lays its own parts over the canvas ([`host_task_bar`]): in the canvas's own
++/// layer, so the cards, menus and bubbles of the panel are above it, on the ground the panel paints, and not where one of
++/// its cards is. It hangs at its anchor and is not moved by hand.
++#[derive(Clone, Copy, Debug)]
++pub struct HostedBar {
++    /// Paints the ground of the bar in the rect.
++    pub ground: fn(&Ui, Rect),
++    /// The part of the canvas a bar may hang in.
++    pub room: fn(Rect) -> Rect,
++    /// Whether nothing of the panel covers the rect.
++    pub free: fn(Rect) -> bool,
++}
++
++thread_local! {
++    static HOSTED: std::cell::Cell<Option<HostedBar>> = const { std::cell::Cell::new(None) };
++}
++
++/// MOSS: the task bars of this thread show as `bar` says; `None` shows them in their own layer again.
++pub fn host_task_bar(bar: Option<HostedBar>) {
++    HOSTED.set(bar);
++}
++
++/// The room between a hosted bar's edge and its members, and between two members.
++const HOSTED_PAD: Vec2 = Vec2::new(7.0, 5.0);
++const HOSTED_GAP: f32 = 2.0;
++/// The height of a hosted bar's members.
++const HOSTED_LINE: f32 = 30.0;
++
+ /// What a bar hangs from: the screen bounds of document points, or the canvas view's top edge, aligned in reading
+ /// direction.
+ #[derive(Clone, Copy)]
+@@ -243,6 +271,8 @@ struct MoreMenu {
+     rows: Vec<PanelRow>,
+     placed: bool,
+     pick: Option<MenuPick>,
++    /// The bar has one place, so the menu does not offer to pin or reset it ([`HostedBar`]).
++    hosted: bool,
+ }
+ 
+ impl MoreMenu {
+@@ -252,16 +282,20 @@ impl MoreMenu {
+             return;
+         }
+         let words = Arc::clone(&self.words);
+-        let more = IconButton::new(IconId::new("more")).popup(PopupKind::Menu).label(words.task_bar_more.clone()).show(ui);
++        let more = IconButton::new(IconId::new("more")).popup(PopupKind::Menu).label(words.task_bar_more.clone());
++        let more = if self.hosted { more.glyphs(crate::style::GlyphRole::Tool) } else { more }.show(ui);
+         let mut pick = None;
+         let rows = [
+             (MenuPick::Hide, "eye_off", &words.task_bar_hide, false),
+             (MenuPick::Pin, "pin", &words.task_bar_pin, self.pinned),
+             (MenuPick::Reset, "reset", &words.task_bar_reset, false),
+         ];
+-        let host = &self.rows;
++        let (host, hosted) = (&self.rows, self.hosted);
+         let _ = Menu::new(words.task_bar_more.clone()).opened_by(&more, Trigger::Click).show(ui, |ui, _| {
+             for (row, icon, name, checked) in rows {
++                if hosted && row != MenuPick::Hide {
++                    continue;
++                }
+                 if MenuItem::new(name.clone()).icon(IconSpec::svg(IconId::new(icon))).check(checked).show(ui).ran {
+                     pick = Some(row);
+                 }
+@@ -369,6 +403,8 @@ impl<'a> TaskBar<'a> {
+         let env = Env::of(ui);
+         let words = env.words::<CanvasControlWords>();
+         let movable = kind == TaskBarKind::Task;
++        let hosted = HOSTED.get();
++        let area = hosted.map_or(area, |hosted| (hosted.room)(area));
+         let room = area.is_finite() && area.is_positive();
+         let hung = match hang {
+             Hang::Points(anchor) => {
+@@ -400,12 +436,16 @@ impl<'a> TaskBar<'a> {
+             _ => TaskBarPlace::default(),
+         };
+         let rtl = env.layer_direction().is_rtl();
++        if let Some(hosted) = hosted {
++            let mut menu = MoreMenu { words, offered: movable, pinned: false, rows, placed: false, pick: None, hosted: true };
++            return show_hosted(ui, hosted, hung.as_ref(), area, rtl, kind, &mut menu, body);
++        }
+         let overlay = match kind {
+             TaskBarKind::Selection => selection_overlay(hung.as_ref(), area, dismiss),
+             TaskBarKind::Task | TaskBarKind::Fixed => layer_overlay(&held, hung.as_ref(), area, movable),
+         };
+         let layer = TaskBarLayer::new(label, overlay, shows, kind);
+-        let mut menu = MoreMenu { words: Arc::clone(&words), offered: movable, pinned: held.pinned, rows, placed: false, pick: None };
++        let mut menu = MoreMenu { words: Arc::clone(&words), offered: movable, pinned: held.pinned, rows, placed: false, pick: None, hosted: false };
+         // Only the task bar moves, so only it starts with the grip.
+         let grip = movable.then(|| words.task_bar_move.clone());
+         let mut shown = layer.show(ui, |ui, layer| {
+@@ -460,6 +500,55 @@ impl<'a> TaskBar<'a> {
+     }
+ }
+ 
++/// The bar of a panel with its own parts over the canvas ([`HostedBar`]): its members in a line, on a new one where the
++/// room is too narrow.
++#[allow(clippy::too_many_arguments)]
++fn show_hosted<R>(
++    ui: &mut Ui,
++    hosted: HostedBar,
++    hung: Option<&Hung>,
++    area: Rect,
++    rtl: bool,
++    kind: TaskBarKind,
++    menu: &mut MoreMenu,
++    mut body: impl FnMut(&mut Ui, &mut TaskBarCx<'_>) -> R,
++) -> Inner<TaskBarOutput, R> {
++    let id = ui.scope_id().with(("hosted-task-bar", kind as u8));
++    // The size its members took last time: before that they are measured, and nothing shows.
++    let known: Option<Vec2> = ui.data(|data| data.get_temp(id));
++    let line = HOSTED_LINE + 2.0 * HOSTED_PAD.y;
++    let rect = hung.map(|hung| hung.unmoved(known.unwrap_or(Vec2::new(line, line)), area, rtl));
++    let Some(rect) = rect.filter(|rect| rect.is_finite() && (hosted.free)(*rect)) else {
++        let nowhere = Rect::from_min_size(if area.is_finite() { area.min } else { Pos2::ZERO }, Vec2::ZERO);
++        let output = TaskBarOutput { response: ui.interact(nowhere, id, egui::Sense::hover()), hide: false, rect: nowhere, closed: false };
++        return Inner { output, inner: None, settle: None };
++    };
++    let mut room = egui::UiBuilder::new().id_salt(id);
++    if known.is_none() {
++        room = room.sizing_pass().invisible();
++    } else {
++        (hosted.ground)(ui, rect);
++    }
++    // It takes the presses on it; its members lie over that.
++    let response = ui.interact(rect, id, egui::Sense::click_and_drag());
++    let widest = (area.width() - 2.0 * HOSTED_PAD.x).max(line);
++    let mut line = ui.new_child(
++        room.max_rect(Rect::from_min_size(rect.min + HOSTED_PAD, Vec2::new(widest, HOSTED_LINE)))
++            .layout(egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true)),
++    );
++    line.spacing_mut().item_spacing = Vec2::splat(HOSTED_GAP);
++    let inner = body(&mut line, &mut TaskBarCx { menu });
++    menu.place(&mut line);
++    let used = line.min_rect().max - rect.min + HOSTED_PAD;
++    let size = Vec2::new(used.x, used.y.max(HOSTED_LINE + 2.0 * HOSTED_PAD.y));
++    if known.is_none_or(|known| (known - size).length() > 0.5) {
++        ui.data_mut(|data| data.insert_temp(id, size));
++        ui.ctx().request_repaint();
++    }
++    let output = TaskBarOutput { response, hide: menu.pick == Some(MenuPick::Hide), rect, closed: false };
++    Inner { output, inner: Some(inner), settle: None }
++}
++
+ /// What the bar hangs from, in screen space.
+ struct Hung {
+     /// The anchor's bounds grown by the section gap on the hanging side ([`hang_rect`]).

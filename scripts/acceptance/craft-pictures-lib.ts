@@ -55,13 +55,19 @@ export const OTHER_PANELS: readonly EditorSpec[] = [
 /** Every panel the job knows: the nine Craft editors, then the others. */
 export const ALL_PANELS: readonly EditorSpec[] = [...EDITORS, ...OTHER_PANELS];
 
+/** An editor with no released build yet: pictured only when it is named, over a craft-build run of the same commit (`web_builds`). */
+export const UNRELEASED: readonly EditorSpec[] = [
+  { key: "photo", plugin: "creative", title: "Photo", panelKey: "photo", app: "photocraft", open: "creative", ready: "craft" },
+];
+
 /** The `editors` input: a comma list of keys, empty or `all` for every panel. Throws on a word that is no panel. */
 export function parseEditors(input: string | undefined): EditorSpec[] {
   const words = (input ?? "").split(",").map((w) => w.trim().toLowerCase()).filter((w) => w !== "");
   if (words.length === 0 || words.includes("all")) return [...ALL_PANELS];
-  const bad = words.filter((w) => !ALL_PANELS.some((e) => e.key === w));
-  if (bad.length > 0) throw new Error(`no panel named ${bad.join(", ")} (the panels are ${ALL_PANELS.map((e) => e.key).join(", ")})`);
-  return ALL_PANELS.filter((e) => words.includes(e.key));
+  const known = [...ALL_PANELS, ...UNRELEASED];
+  const bad = words.filter((w) => !known.some((e) => e.key === w));
+  if (bad.length > 0) throw new Error(`no panel named ${bad.join(", ")} (the panels are ${known.map((e) => e.key).join(", ")})`);
+  return known.filter((e) => words.includes(e.key));
 }
 
 /** The selectors of an editor panel: its view in the window, and its root, state, button and name in the plugin's frame. */
@@ -79,7 +85,7 @@ export function selectorsOf(e: EditorSpec): { view: string; root: string; stateA
 export type Scheme = "light" | "dark";
 export const SCHEMES: readonly Scheme[] = ["light", "dark"];
 
-/** The panel layouts. `full` is the panel alone at the window's full height (the Files panel closed). `drawer` is the drawer's default (shell styles.css `.cl-window[data-panel-mode="drawer"] .cl-window__panel`, 460 px);
+/** The panel layouts. `full` is the panel at its full size, by its own button (the Files panel closed). `drawer` is the drawer's default (shell styles.css `.cl-window[data-panel-mode="drawer"] .cl-window__panel`, 460 px);
  *  `column` is whatever the column layout gives at the window's width (`minmax(360px, 2fr) minmax(0, 3fr)`). */
 export type Width = "drawer" | "column" | "full";
 export const DRAWER_WIDTH = 460;
@@ -223,7 +229,7 @@ export function indexMarkdown(o: { when: string; ref: string; os?: string; measu
   const out: string[] = [];
   out.push("# Craft editor pictures", "");
   out.push(`Taken ${o.when} from ${o.ref}. The window is ${o.windowSize} (content size); each picture is the whole MOSS window, captured by the app's own capture, with the Files panel and the editor's panel open.`);
-  out.push("Widths: `460` is the drawer's default panel width; `column` is the column layout's width at the window's full size, the Files panel and the panel one above the other; `full` is the panel alone at the window's full height (the Files panel closed). Appearance is the app's own Theme setting (light or dark).", "");
+  out.push("Widths: `460` is the drawer's default panel width; `column` is the column layout's width at the window's full size, the Files panel and the panel one above the other; `full` is the panel at its full size, by its own button (the Files panel closed). Appearance is the app's own Theme setting (light or dark).", "");
   if (o.os !== undefined) out.push(`System: ${o.os}.`, "");
   if (o.measures !== undefined && o.measures.length > 0) out.push("## Measures", "", measuresMarkdown(o.measures), "");
   out.push("## Panels", "", "| key | panel | version | files from | note |", "|---|---|---|---|---|");

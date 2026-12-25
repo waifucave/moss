@@ -8,6 +8,8 @@
 //  - Design saves a .figcraft in place. A .fig is opened as a copy and a REST .json read-only: neither is written in place
 //    (a save of one says so, word for word: `app.refusals`); their Save as… goes to .figcraft. A .fig, .png, .jpg, .webp, .svg
 //    or .pdf may be exported under another name (`app.exports`), which is never the document's own file.
+//  - Photo saves a .psd in place. A .png, .jpg or another picture it opened stays as it is (`app.beside`): the first Save writes a
+//    .psd beside it, if none is there, says so, and is that .psd's Save from then on. A picture in such a format is an export.
 import { baseName, extOf, nameKey, withExt, type CreativeApp } from "./apps";
 
 export type Target =
@@ -24,6 +26,8 @@ export const SVG_NOTE = "The artwork is kept; the file's markup is rewritten: sh
 
 export type SavePlan =
   | { action: "write"; target: Target; format: string }
+  /** A new document beside the opened picture, only where nothing is yet. */
+  | { action: "beside"; path: string; format: string; suggestedName: string }
   | { action: "save-as"; suggestedName: string; reason: string; note?: string };
 
 /** The document the editor was handed: its own name (what the person opened) decides the sheet's note. */
@@ -42,9 +46,18 @@ export function planSave(app: CreativeApp, doc: DocInfo): SavePlan {
   if (t === undefined) return asNew("a new document has no file yet");
   if (t.kind === "grant" && !t.writable) return asNew("a file opened with Open… is read-only here");
   const ext = extOf(targetName(t));
+  if (app.beside?.includes(ext) === true) {
+    const format = app.copies[0]!;
+    const file = targetName(t);
+    if (t.kind === "path") return { action: "beside", path: `${t.path.slice(0, t.path.length - file.length)}${withExt(file, format)}`, format, suggestedName: withExt(file, format) };
+    return asNew(keptWords(file));
+  }
   if (!app.inPlace.includes(ext)) return asNew(app.refusals[ext] ?? `${app.title} doesn't write .${ext || "(no extension)"} files`);
   return { action: "write", target: t, format: ext };
 }
+
+/** What the first Save of a picture that is kept says (once: the document is the file beside it from then on). */
+export const keptWords = (name: string, saved?: string): string => (saved === undefined ? `${name} stays as it is; the work is saved as a .psd` : `${name} stays as it is; the work is saved beside it as ${saved}`);
 
 /** The sentence a save of a document opened from this file says when it is never written in place (a .fig, a .json), if the app has one. */
 export const inPlaceRefusal = (app: CreativeApp, name: string): string | undefined => (app.inPlace.length > 0 ? app.refusals[extOf(name)] : undefined);
@@ -76,7 +89,12 @@ export function looksLike(format: string, bytes: Uint8Array): boolean {
   // .figcraft and .fig are ZIP archives.
   if (format === "figcraft" || format === "fig") return bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
   if (format === "png") return bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
-  if (format === "jpg") return bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (format === "jpg" || format === "jpeg") return bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
   if (format === "webp") return bytes.length > 12 && new TextDecoder().decode(bytes.subarray(0, 4)) === "RIFF" && new TextDecoder().decode(bytes.subarray(8, 12)) === "WEBP";
+  const starts = (text: string): boolean => bytes.length > text.length && [...text].every((c, i) => bytes[i] === c.charCodeAt(0));
+  if (format === "psd") return starts("8BPS");
+  if (format === "gif") return starts("GIF8");
+  if (format === "bmp") return starts("BM");
+  if (format === "tif" || format === "tiff") return starts("II*\0") || starts("MM\0*") || starts("II+\0") || starts("MM\0+");
   return bytes.length > 0;
 }

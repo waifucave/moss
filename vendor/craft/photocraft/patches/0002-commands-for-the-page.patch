@@ -1,0 +1,293 @@
+diff --git a/apps/photocraft-web/Cargo.toml b/apps/photocraft-web/Cargo.toml
+index b85003a..f6ff409 100644
+--- a/apps/photocraft-web/Cargo.toml
++++ b/apps/photocraft-web/Cargo.toml
+@@ -19,7 +19,7 @@ name = "photocraft-web"
+ path = "src/main.rs"
+ 
+ [dependencies]
+-craft = { workspace = true, features = ["web-host"] }
++craft = { workspace = true, features = ["automation", "web-api", "web-host"] }
+ photocraft-engine = { workspace = true }
+ photocraft-io = { workspace = true }
+ photocraft-codecs = { workspace = true }
+diff --git a/apps/photocraft-web/src/api.rs b/apps/photocraft-web/src/api.rs
+new file mode 100644
+index 0000000..b1e97e9
+--- /dev/null
++++ b/apps/photocraft-web/src/api.rs
+@@ -0,0 +1,47 @@
++//! `window.photocraft`: the page's command API (craft-web-api) over the method table the desktop's control server uses
++//! (`photocraft_ui_egui::control`). A request waits in a queue; the app answers it on its next frame.
++
++use std::rc::Rc;
++use std::sync::mpsc::{Receiver, channel};
++
++use craft::automation::control::ControlRequest;
++use craft::web_api::methods::Methods;
++use craft::web_api::page::{PageApi, Request, reply};
++use serde_json::{Value, json};
++
++/// The table has no `document.inspect`; `engine.execute` of the engine's own inspect commands answers that.
++const METHODS: Methods = Methods {
++    commands: Some("engine.commands"),
++    execute: Some("engine.execute"),
++    doc_inspect: None,
++    ui_inspect: Some("ui.inspect"),
++    screenshot: Some("ui.screenshot"),
++};
++
++/// Puts `window.photocraft` on the page and gives the queue the app drains.
++pub fn install(ctx: egui::Context) -> Receiver<ControlRequest> {
++    let (queue, requests) = channel::<ControlRequest>();
++    let request: Request = Rc::new(move |method, params| {
++        let (control, answer) = ControlRequest::new(method.clone(), params_for(&method, params));
++        if queue.send(control).is_err() {
++            return Box::pin(async { json!({"ok": false, "error": "the editor is not running"}) });
++        }
++        ctx.request_repaint();
++        reply(answer)
++    });
++    if let Err(e) = Rc::new(PageApi::new("photocraft", METHODS, request)).install() {
++        log::warn!("couldn't install window.photocraft: {e:?}");
++    }
++    requests
++}
++
++/// The page's `screenshot` asks for the picture itself, which a request without a path already gets.
++fn params_for(method: &str, mut params: Value) -> Value {
++    if method == "ui.screenshot"
++        && let Some(fields) = params.as_object_mut()
++        && !fields.contains_key("path")
++    {
++        fields.remove("data");
++    }
++    params
++}
+diff --git a/apps/photocraft-web/src/main.rs b/apps/photocraft-web/src/main.rs
+index bac1b89..5bcc5b6 100644
+--- a/apps/photocraft-web/src/main.rs
++++ b/apps/photocraft-web/src/main.rs
+@@ -24,6 +24,9 @@ mod diagnostics;
+ #[cfg(any(target_arch = "wasm32", test))]
+ mod preset_bridge;
+ 
++#[cfg(target_arch = "wasm32")]
++mod api;
++
+ #[cfg(target_arch = "wasm32")]
+ mod host;
+ 
+diff --git a/apps/photocraft-web/src/web.rs b/apps/photocraft-web/src/web.rs
+index 30f43bd..f085e38 100644
+--- a/apps/photocraft-web/src/web.rs
++++ b/apps/photocraft-web/src/web.rs
+@@ -123,7 +123,7 @@ pub fn start() {
+                     }
+                     let mut initial = Some(load_initial_preferences(&presets, database.is_some() && !session.actions().list.actions().is_empty()));
+                     services.load_prefs = Some(Box::new(move || initial.take().unwrap_or_else(stored_preferences)));
+-                    let mut app = PhotocraftApp::with_context(cc.egui_ctx.clone(), session, services);
++                    let mut app = PhotocraftApp::with_context(cc.egui_ctx.clone(), session, services).with_control(crate::api::install(cc.egui_ctx.clone()));
+                     if !preset_warnings.is_empty() {
+                         photocraft_ui_egui::notices::post(
+                             &mut app,
+diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
+index 29e3757..92d8183 100644
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -9,7 +9,6 @@ use super::{
+ mod clipboard;
+ mod commands;
+ pub(crate) use commands::{refusal_status, translated_refusal};
+-#[cfg(not(target_arch = "wasm32"))]
+ mod control;
+ pub(crate) mod doc_queries;
+ mod files;
+@@ -98,7 +97,6 @@ impl PhotocraftApp {
+             move_pick: None,
+             caps_lock: false,
+             opacity_keys: craft::behavior::DigitKeys::default(),
+-            #[cfg(not(target_arch = "wasm32"))]
+             control: None,
+             live_adjust: None,
+             #[cfg(test)]
+@@ -155,7 +153,6 @@ impl PhotocraftApp {
+             adjust_preview: None,
+             live_adjust_preview: None,
+             levels_clipping: None,
+-            #[cfg(not(target_arch = "wasm32"))]
+             input_queued_for: None,
+             automation_input: false,
+             programmatic_playback: false,
+@@ -300,7 +297,6 @@ impl eframe::App for PhotocraftApp {
+         // The window placements the frames write on a thread of their own, and the last one the write interval held
+         // back, reach the file before the process ends (#20682).
+         craft::ui::runtime::windows::finish_placement_writes(&self.ctx);
+-        #[cfg(not(target_arch = "wasm32"))]
+         self.close_control();
+         if let Some(at_exit) = self.services.at_exit.take() {
+             at_exit();
+@@ -338,7 +334,6 @@ impl eframe::App for PhotocraftApp {
+         // Arrows on Layers panel rows a click focused move the layers, as on the canvas.
+         crate::panels::layers_arrows_to_tool(self, ctx, raw_input);
+         shortcuts::clipboard_keys(ctx, ctx.text_edit_focused() || self.ui.text_edit.is_some(), raw_input);
+-        #[cfg(not(target_arch = "wasm32"))]
+         self.withdraw_stale_input(ctx);
+         // A pen held still is no touch screen's press-and-hold right click (stylus.rs).
+         let pen_down = self.stylus.pen_contacts.observe(&raw_input.events);
+diff --git a/crates/ui-egui/src/app/frame.rs b/crates/ui-egui/src/app/frame.rs
+index 6cb562b..695290c 100644
+--- a/crates/ui-egui/src/app/frame.rs
++++ b/crates/ui-egui/src/app/frame.rs
+@@ -86,7 +86,6 @@ impl PhotocraftApp {
+         self.check_gpu(ctx);
+         #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
+         let _ = self.live_tokens.poll(ctx, &self.ui.theme);
+-        #[cfg(not(target_arch = "wasm32"))]
+         self.drain_control(ctx);
+         view_cmds::leave_full_screen_without_document(self);
+         // A box drag that ended without a release reaching the Type tool keeps its box, before
+@@ -142,10 +141,7 @@ impl PhotocraftApp {
+         // while files hover.
+         crate::file_open::log_drag_over(ctx, ctx.input(|i| i.raw.hovered_files.len()));
+         self.place_next_dropped(ctx);
+-        #[cfg(not(target_arch = "wasm32"))]
+         let capture_unissued = self.poll_captures(ctx);
+-        #[cfg(target_arch = "wasm32")]
+-        let capture_unissued = false;
+         // A hidden host runs no UI pass: a queued (or re-queued) capture asks for one. An issued
+         // capture's own `Screenshot` command forces its paint; asking again would spin a hidden
+         // window while a slow readback is in flight. Synthetic input queued during hidden ticks
+@@ -160,7 +156,6 @@ impl PhotocraftApp {
+         let ctx = ui.ctx().clone();
+         // A real UI pass, not a hidden `run_logic` tick, which leaves these input values stale:
+         // only this phase counts toward settling.
+-        #[cfg(not(target_arch = "wasm32"))]
+         self.note_capture_pass(&ctx);
+         // A pass whose input carries an injected step acts for the automation client.
+         self.automation_input = WindowHost::of(&ctx).injected_pass();
+@@ -174,7 +169,6 @@ impl PhotocraftApp {
+         self.ui_body(ui);
+         // What an injected step changed is the target of the rest of its request: only a change
+         // between passes withdraws queued input (`withdraw_stale_input`).
+-        #[cfg(not(target_arch = "wasm32"))]
+         if self.input_queued_for.is_some() && WindowHost::of(&ctx).injected_pass() {
+             self.input_queued_for = Some(self.input_target());
+         }
+@@ -195,7 +189,6 @@ impl PhotocraftApp {
+         self.finish_frame(&ctx, ui_ms);
+         // The window host injects one step per pass and asks for the next pass itself; once it has
+         // run every step, the replies waiting on them are answered.
+-        #[cfg(not(target_arch = "wasm32"))]
+         self.poll_input(&ctx);
+         // A menu or dialog can start a filter after `jobs_ui::tick` ran in this frame. Keep
+         // polling it even when the platform would otherwise put the event loop to sleep.
+@@ -209,7 +202,6 @@ impl PhotocraftApp {
+         self.poll_file_dialog();
+         // Issue any due `ui.screenshot` now that this pass's state is settled: a queued request
+         // that has waited its passes and animation delay captures exactly this frame.
+-        #[cfg(not(target_arch = "wasm32"))]
+         self.issue_captures(&ctx);
+         // Last, after everything drawn this frame: a lost window device can't draw it (#3438).
+         gpu_status::check_window(self, &ctx);
+diff --git a/crates/ui-egui/src/control/inspect.rs b/crates/ui-egui/src/control/inspect.rs
+index b5cf516..376cfaa 100644
+--- a/crates/ui-egui/src/control/inspect.rs
++++ b/crates/ui-egui/src/control/inspect.rs
+@@ -15,6 +15,7 @@ fn entry_json(entry: &Entry<String>) -> Value {
+ 
+ /// The agent link for `ui.inspect`: its status (`port`, `launchFlags`, `error`), the suite's
+ /// `AI-MCP` flag (`mcpFlag`) and the ArtCraft Launcher's switch (`launcher`).
++#[cfg(not(target_arch = "wasm32"))]
+ fn agent_link_json(app: &PhotocraftApp) -> Value {
+     let status = app.services.agent_link.as_ref().map(|link| link.status().clone()).unwrap_or_default();
+     let switch = app.services.agent_switch.as_ref();
+@@ -26,6 +27,12 @@ fn agent_link_json(app: &PhotocraftApp) -> Value {
+     v
+ }
+ 
++/// A page has no agent link: its own commands come through the page.
++#[cfg(target_arch = "wasm32")]
++fn agent_link_json(_app: &PhotocraftApp) -> Value {
++    Value::Null
++}
++
+ /// The open canvas context menu's rows for `ui.state`: the spelling suggestions first (type edit
+ /// menu over a misspelled word), then the menu's own rows, in the order the menu shows them.
+ fn context_entries(app: &PhotocraftApp, menu: &CanvasToolMenu) -> Vec<Value> {
+diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
+index 1bb477b..d6dfdda 100644
+--- a/crates/ui-egui/src/dialogs.rs
++++ b/crates/ui-egui/src/dialogs.rs
+@@ -683,7 +683,6 @@ pub fn confirm(app: &mut PhotocraftApp, ctx: &egui::Context, id: DialogId) -> Re
+     params::check_frame_dialog(app, id).map_err(|error| error.as_str().to_owned())?;
+     // Automation confirming a dialog that stands for a command is judged as that command, whichever way the answer
+     // arrives (a control request or synthetic input).
+-    #[cfg(not(target_arch = "wasm32"))]
+     if app.automation_input
+         && let Some(authorize) = app.services.automation_command.as_ref()
+         && let Some((command, params)) = crate::control::dialogs::hosted_command(app, id)
+@@ -691,7 +690,6 @@ pub fn confirm(app: &mut PhotocraftApp, ctx: &egui::Context, id: DialogId) -> Re
+         authorize(&command, &params)?;
+     }
+     // Synthetic input answering Save on the unsaved-changes prompt is judged as `file.save`, as a control answer is.
+-    #[cfg(not(target_arch = "wasm32"))]
+     if app.automation_input && crate::control::dialogs::is_save_answer(app, id) {
+         crate::discard_ui::authorize_save(app, false)?;
+     }
+diff --git a/crates/ui-egui/src/jobs_ui.rs b/crates/ui-egui/src/jobs_ui.rs
+index dad5764..e0797d5 100644
+--- a/crates/ui-egui/src/jobs_ui.rs
++++ b/crates/ui-egui/src/jobs_ui.rs
+@@ -659,7 +659,6 @@ fn on_event(app: &mut PhotocraftApp, ctx: &egui::Context, e: JobEvent) {
+         beep();
+     }
+     // Control requests waiting on this job; a cancelled batch reports the files it finished.
+-    #[cfg(not(target_arch = "wasm32"))]
+     {
+         use craft::automation::control::result_reply;
+         let reply = match &e.outcome {
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index fdf98ca..f6f3bc1 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -27,7 +27,6 @@ macro_rules! tl {
+ mod brush_mode_menu;
+ pub mod canvas;
+ mod channel_titles;
+-#[cfg(not(target_arch = "wasm32"))]
+ pub mod control;
+ pub mod dialogs;
+ pub mod dock;
+@@ -79,7 +78,6 @@ use photocraft_doc::{DocId, Document};
+ use photocraft_engine::Session;
+ use serde_json::{Value, json};
+ 
+-#[cfg(not(target_arch = "wasm32"))]
+ pub use control::{ControlRequest, ControlResponse};
+ pub use craft::window::{
+     Prefix,
+@@ -436,7 +434,6 @@ pub struct PhotocraftApp {
+     pub(crate) opacity_keys: craft::behavior::DigitKeys,
+     /// The control channel: requests from a transport, the replies waiting on input, jobs and
+     /// screenshots, and the screenshot queue (`app/control.rs`).
+-    #[cfg(not(target_arch = "wasm32"))]
+     control: Option<craft::automation::ControlChannel>,
+     /// Live (uncommitted) adjustment edit shown on canvas while a slider is dragged.
+     pub live_adjust: Option<(photocraft_doc::LayerId, Value)>,
+@@ -558,7 +555,6 @@ pub struct PhotocraftApp {
+     pub(crate) levels_clipping: Option<levels_clipping::Cache>,
+     /// The active document injected input was queued for (`ui.click`, `ui.key`, …), while it is
+     /// queued: a switch of the active document withdraws it (`withdraw_stale_input`).
+-    #[cfg(not(target_arch = "wasm32"))]
+     pub(crate) input_queued_for: Option<InputTarget>,
+     /// True only while a pass's input carries injected automation input
+     /// (`WindowHost::injected_pass`). It makes shortcut- and dialog-triggered commands pass the
+@@ -803,7 +799,6 @@ pub struct PhotocraftApp {
+ }
+ 
+ /// The active document injected input was queued for.
+-#[cfg(not(target_arch = "wasm32"))]
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ struct InputTarget {
+     /// The active document's generation: it changes on every switch of the active document, a
