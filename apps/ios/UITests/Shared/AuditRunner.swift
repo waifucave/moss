@@ -46,8 +46,6 @@ enum AuditRunner {
               reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
         .init(app: "com.waifucave.moss.ios", screen: "manyPaths", element: "Done",
               reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
-        .init(app: "com.waifucave.moss.code.ios", screen: "cards", element: "Done",
-              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
         .init(app: "com.waifucave.moss.code.ios", screen: "settings", element: "Done",
               reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
         .init(app: "com.waifucave.moss.code.ios", screen: "newSession", element: "Cancel",
@@ -284,6 +282,71 @@ enum AuditRunner {
         return (node.elementType == .searchField && node.frame.midY > half ? [node] : []) + node.children.flatMap { searchAtFoot($0, half: half) }
     }
 
+    /// The system's contrast check takes a text's picture with 8 pixels of room on every side, as much of it as is in sight, and goes down it in tenths of its
+    /// height, rounded: below 5 pixels that is a step of nothing, and it never comes to an end (iOS 27.2, read from its loop in runs 51703804433 and
+    /// 51715310746: a text that ended 1.33 points above the screen, its room 4 pixels inside). After 15 s the audit fails without a verdict, and the check
+    /// goes on in the simulator. This is such a text, just out of sight at the edge of the screen or of a box that scrolls, with its box.
+    static let pictureRoom: CGFloat = 8 / 3
+    static func sliver(in root: XCUIElementSnapshot) -> (element: XCUIElementSnapshot, box: ScrollingBox, atStart: Bool)? {
+        var stack: [(XCUIElementSnapshot, [XCUIElementSnapshot])] = [(root, [])]
+        while let (node, within) = stack.popLast() {
+            for child in node.children { stack.append((child, within + [node])) }
+            guard !node.label.isEmpty, node.frame.height >= 2, let own = within.last(where: { scrolls.contains($0.elementType) }) else { continue }
+            for edge in within where scrolls.contains(edge.elementType) || edge === root {
+                let seen = node.frame.insetBy(dx: -pictureRoom, dy: -pictureRoom).intersection(edge.frame)
+                if !seen.isNull, seen.width > 0, seen.height > 0, seen.height < 2 {
+                    return (node, ScrollingBox(frame: own.frame, inner: descendants(own).filter { scrolls.contains($0.elementType) }.map(\.frame)), node.frame.minY < edge.frame.minY)
+                }
+            }
+        }
+        return nil
+    }
+
+    /// After an audit without an end: every element with a label whose start or end is within 12 points of an edge it can be cut off at.
+    static func edges(_ root: XCUIElementSnapshot, name: String, size: String?) {
+        var stack: [(XCUIElementSnapshot, [XCUIElementSnapshot])] = [(root, [])]
+        while let (node, within) = stack.popLast() {
+            for child in node.children { stack.append((child, within + [node])) }
+            for edge in within where !node.label.isEmpty && (scrolls.contains(edge.elementType) || edge === root) {
+                if [node.frame.minY, node.frame.maxY].contains(where: { y in abs(y - edge.frame.minY) < 12 || abs(y - edge.frame.maxY) < 12 }) {
+                    print("IW AUDIT EDGE \(name) \(size ?? "default"): type \(node.elementType.rawValue) \(firstLine(node.label).prefix(40)) (frame \(node.frame)) at \(edge.frame)")
+                }
+            }
+        }
+    }
+
+    /// The point nearest to the middle of a box that isn't in a box inside it.
+    static func middle(of box: ScrollingBox) -> CGPoint? {
+        let points = stride(from: box.frame.minY + 12, through: box.frame.maxY - 12, by: 8).flatMap { y in stride(from: box.frame.minX + 12, through: box.frame.maxX - 12, by: 24).map { CGPoint(x: $0, y: y) } }
+        return points.filter { p in !box.inner.contains { $0.contains(p) } }.min { hypot($0.x - box.frame.midX, $0.y - box.frame.midY) < hypot($1.x - box.frame.midX, $1.y - box.frame.midY) }
+    }
+
+    /// Waits until the screen stands, and moves a box a little in which a text stands so (`sliver`).
+    static func stand(_ app: XCUIApplication, name: String, size: String?) throws {
+        settle(app, name: name, size: size)
+        var last: CGRect?, turned = false
+        for _ in 0..<5 {
+            let root = try app.snapshot()
+            guard let (element, box, atStart) = sliver(in: root) else { return }
+            print("IW AUDIT SLIVER \(name) \(size ?? "default"): \(firstLine(element.label)) (frame \(element.frame)) in \(box.frame)")
+            // It didn't move: the box is at its end that way.
+            if let last, abs(last.minY - element.frame.minY) < 0.5 { turned.toggle() }
+            last = element.frame
+            // From the middle of the page: at its top there may be a header, or the status bar.
+            guard let from = middle(of: ScrollingBox(frame: openPart(of: box.frame, under: bars(root)), inner: box.inner)) else { return }
+            let corner = app.coordinate(withNormalizedOffset: .zero)
+            corner.withOffset(CGVector(dx: from.x, dy: from.y))
+                .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: from.x, dy: from.y + (atStart != turned ? 24 : -24))),
+                       withVelocity: XCUIGestureVelocity(rawValue: 60), thenHoldForDuration: 0.3)
+            settle(app, name: name, size: size)
+            // A few points, no more: carried further the audit would look at another place than the one it is for. (The `.slow` preset once took the chat
+            // 1,400 points along, run 51731657243.)
+            let now = find(element, near: element.frame, in: try app.snapshot())?.element.frame.minY
+            print("IW AUDIT SLIVER \(name) \(size ?? "default"): moved by \(now.map { "\($0 - element.frame.minY)" } ?? "more than the screen shows")")
+            if now.map({ abs($0 - element.frame.minY) > 40 }) ?? true { XCTFail("\(name): the page was moved further than a few points before its audit"); return }
+        }
+    }
+
     /// The finger's way that brings the element wholly into the box; nil when it is larger than the box.
     static func pull(_ element: CGRect, into box: ScrollingBox) -> (from: CGPoint, by: CGVector)? {
         guard element.height <= box.frame.height + 1, element.width <= box.frame.width + 1 else { return nil }
@@ -380,7 +443,7 @@ enum AuditRunner {
                 print("IW audit launch \(bundleID) \(name) \(size ?? "default"): launched once more, foreground \(up) after \(String(format: "%.1f", Date().timeIntervalSince(launchStart))) s, state \(app.state.rawValue)")
                 XCTAssertTrue(up, "\(name): the app did not come to the foreground after two launches")
             }
-            settle(app, name: name, size: size)
+            try stand(app, name: name, size: size)
             var elements = descendants(try app.snapshot())
             let labels = elements.filter { [.button, .staticText, .textField, .switch, .searchField].contains($0.elementType) && !$0.label.isEmpty }.map(\.label)
             // A SwiftUI menu is two buttons of one frame: the named one VoiceOver reads, and inside it the system's own without a name
@@ -400,9 +463,12 @@ enum AuditRunner {
             }
             print("IW AUDIT \(bundleID) \(name) \(size ?? "default"): unlabelled buttons \(unlabelled); spoken: \(labels.joined(separator: " | "))")
             XCTAssertEqual(unlabelled, 0, "\(name): a button with no label")
-            // Dynamic type is checked at the large size; contrast and the rest at both.
-            var types: XCUIAccessibilityAuditType = [.sufficientElementDescription, .hitRegion, .contrast, .textClipped, .trait]
-            if size != nil { types.insert(.dynamicType) }
+            // Dynamic type is checked at the large size; contrast and the rest at both. The checks of the text's size and of clipped text run the page
+            // through every size, and it then stands where the shortest one left it: asked for together with contrast, contrast was measured at another
+            // place than the one the screen was brought to, at times with a text back at the edge (`sliver`, run 51736922703). They are asked for last.
+            let types: XCUIAccessibilityAuditType = [.sufficientElementDescription, .hitRegion, .contrast, .trait]
+            var sizes: XCUIAccessibilityAuditType = [.textClipped]
+            if size != nil { sizes.insert(.dynamicType) }
             // A failed contrast that isn't known: nil when it isn't one, else the element's first label line.
             @MainActor func unknownFailedContrast(_ issue: XCUIAccessibilityAuditIssue, _ snapshot: XCUIElementSnapshot?) -> String? {
                 guard issue.auditType == .contrast, !issue.compactDescription.localizedCaseInsensitiveContains("nearly") else { return nil }
@@ -456,14 +522,8 @@ enum AuditRunner {
                     return false
                 } } catch {
                     took()
-                    // Which check doesn't finish: each alone, timed. The audit still fails with its own error.
-                    let each: [(String, XCUIAccessibilityAuditType)] = [("description", .sufficientElementDescription), ("hit area", .hitRegion), ("contrast", .contrast), ("clipped text", .textClipped), ("traits", .trait), ("text size", .dynamicType)]
-                    for (word, type) in each where checks.contains(type) {
-                        let start = Date()
-                        var found = 0
-                        let ended: Void? = try? app.performAccessibilityAudit(for: type) { _ in found += 1; return true }
-                        print("IW audit alone \(name) \(size ?? "default"): \(word) \(String(format: "%.1f", Date().timeIntervalSince(start))) s, \(found) found, \(ended == nil ? "not finished" : "finished")")
-                    }
+                    // Not asked again: the contrast check that was given up on goes on in the simulator, a core for each. What stands at an edge is named instead.
+                    if let root = try? app.snapshot() { edges(root, name: name, size: size) }
                     throw error
                 }
                 took()
@@ -514,7 +574,7 @@ enum AuditRunner {
                             XCTFail("Contrast failed twice on \(name), \(size ?? "default"), and the text can't be brought wholly into view: \(f.name)")
                             continue
                         }
-                        settle(app, name: name, size: size)
+                        try stand(app, name: name, size: size)
                         let now = try app.snapshot()
                         elements = descendants(now)
                         // Whatever is wholly in view now and fails is a text a person can't read, the scrolled one or one beside it.
@@ -538,12 +598,10 @@ enum AuditRunner {
                 }
                 guard let next, try next(app, found) else { break }
                 found = Found()
-                // The checks of the text's size and of clipped text run through every size, and the page then stands where the shortest one left it: contrast
-                // was measured somewhere else. What the two find is counted nowhere (above), so they are asked for where the screen opens only.
-                types.subtract([.dynamicType, .textClipped])
-                settle(app, name: name, size: size)
+                try stand(app, name: name, size: size)
                 elements = descendants(try app.snapshot())
             }
+            _ = try contrasts(sizes, evidence: false)
             // Ending the app can be slow on a loaded runner (the simulator then reports "Failed to terminate"): that one call,
             // and nothing else, sits in a non-strict expected failure. Then wait, bounded, for the process to be gone.
             let terminateOptions = XCTExpectedFailure.Options()

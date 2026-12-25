@@ -41,16 +41,19 @@ describe("the Relay card's scene", () => {
 });
 
 describe("a bot's panel by tabs (its scenes)", () => {
-  test("a plain open is the Face tab's picture; a plugin's tab has its own; each drawn with settings-tab-, light and dark, usual and narrow", () => {
-    const face = SCENES.find((s) => s.name === "settings-tab-bot-panel")!;
-    expect(face.go).toMatchObject({ bot: "juniper", botPanel: "juniper" });
-    expect((face.go as { botTab?: string }).botTab).toBeUndefined();
-    for (const what of ["\"face\"", "[data-settings=name] button", "canvas[data-face]", "1024", "From the name", "[aria-checked=true]"]) expect([what, face.run!.includes(what)]).toEqual([what, true]);
+  test("a plain open is the Model tab's picture, the look has a page of its own; a plugin's tab has its own; each drawn with settings-tab-, light and dark, usual and narrow", () => {
+    const panel = SCENES.find((s) => s.name === "settings-tab-bot-panel")!;
+    expect(panel.go).toMatchObject({ bot: "juniper", botPanel: "juniper" });
+    expect((panel.go as { botTab?: string }).botTab).toBeUndefined();
+    for (const what of ["\"model\"", "[data-model-picker]", "[data-section=face]", "1024"]) expect([what, panel.run!.includes(what)]).toEqual([what, true]);
+    const look = SCENES.find((s) => s.name === "settings-tab-bot-look")!;
+    expect(look.go).toMatchObject({ bot: "juniper", botPanel: false });
+    for (const what of [".conversation__capsule", "[data-bot-look]", "canvas[data-face]", ".bot-look__name", "From the name", "[aria-checked=true]"]) expect([what, look.run!.includes(what)]).toEqual([what, true]);
     const plugin = SCENES.find((s) => s.name === "settings-tab-bot-panel-plugin")!;
     expect(plugin.go).toMatchObject({ bot: "juniper", botPanel: "juniper", botTab: "plugin:moss/voice" });
     for (const what of ["data-group-end", "\"archive\"", ".ma2-switch", ".ma2-row__label"]) expect([what, plugin.run!.includes(what)]).toEqual([what, true]);
     const names = scenesFor("settings-tab-bot-").map((s) => s.name);
-    expect(names).toEqual(["settings-tab-bot-panel", "settings-tab-bot-panel-plugin", "settings-tab-bot-panel-long-model", "settings-tab-bot-menu"]);
+    expect(names).toEqual(["settings-tab-bot-panel", "settings-tab-bot-look", "settings-tab-bot-panel-plugin", "settings-tab-bot-panel-long-model", "settings-tab-bot-menu"]);
     for (const theme of ["light", "dark"] as const) for (const size of ["usual", "narrow"]) expect(sceneFile("settings-tab-bot-panel-plugin", theme, size)).toBe(`moss-settings-tab-bot-panel-plugin-${theme}-${size}.png`);
   });
 
@@ -90,4 +93,8 @@ describe("a bot panel with a very long model name (its scene)", () => {
     expect(LONG_MODELS.find((m) => "variantOf" in m)).toMatchObject({ variantOf: { model: "anthropic/claude-sonnet", label: "fast" } });
     expect(MODELS.find((m) => m.id === "anthropic/claude-sonnet")?.name).toBe("Claude Sonnet");
   });
+});
+
+test("a run takes several beginnings, parted by commas", () => {
+  expect(scenesFor("question-open, long-strip").map((s) => s.name)).toEqual(["long-strip", "long-strip-open", "question-open-later"]);
 });

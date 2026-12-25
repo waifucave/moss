@@ -33,11 +33,21 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
         var began: TimeInterval = 0
         /// Where the finger went down, in the window: what it lies on may move.
         var down: CGFloat = 0
+        private weak var touch: UITouch?
+
+        /// The finger swipes, so it presses nothing: what waits for its press (a card's button, a link, a hold) lets go of it. What moves with
+        /// a finger (a list, the system's own swipes) keeps it.
+        func pressNothing(but own: UIGestureRecognizer) {
+            for other in touch?.gestureRecognizers ?? [] where other !== own && other.isEnabled && !(other is UIPanGestureRecognizer) && other.view != nil && !(other.view is UIWindow) {
+                other.isEnabled = false
+                other.isEnabled = true
+            }
+        }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard enabled else { return false }
             began = ProcessInfo.processInfo.systemUptime
-            if gestureRecognizer.numberOfTouches == 0 { down = touch.location(in: nil).x }
+            if gestureRecognizer.numberOfTouches == 0 { down = touch.location(in: nil).x; self.touch = touch }
             #if DEBUG
             if leftward { TouchHold.shared.hold() }
             #endif
@@ -90,7 +100,10 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
         let gone = recognizer.location(in: nil).x - context.coordinator.down
         switch recognizer.state {
-        case .began, .changed: changed(recognizer.translation(in: recognizer.view).x, gone)
+        case .began:
+            context.coordinator.pressNothing(but: recognizer)
+            changed(recognizer.translation(in: recognizer.view).x, gone)
+        case .changed: changed(recognizer.translation(in: recognizer.view).x, gone)
         case .ended: ended(gone, gone + recognizer.velocity(in: recognizer.view).x * 0.15)
         case .cancelled, .failed: ended(0, 0)
         default: break

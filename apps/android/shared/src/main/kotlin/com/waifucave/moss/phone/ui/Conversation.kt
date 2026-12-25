@@ -643,11 +643,10 @@ fun ConversationScreen(
                     if (model.gone) {
                         Spacer(Modifier.height(4.dp))
                     } else if (q != null) key(q.callId) {
-                        // A bot's question doesn't hold the bot: it stays open until answered or skipped, so it can be skipped here.
                         // Answers and a skip carry the call the composer drew: the model refuses them for another one.
                         val plan = q.questions.firstOrNull()?.plan
                         if (plan != null) PlanComposer(q, plan, PermissionLevel.then(model.level), onThen = { model.setPlanThen(it, confirmed = it.needsConfirmation) }, onAnswer = { callId, answers -> model.answerQuestion(callId, answers) })
-                        else QuestionComposer(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
+                        else CodeQuestion(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
                             onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null)
                     } else if (bot != null && (boxCard != null || boxed)) {
                         PermissionBox(boxCard, boxHold, cards, replyAccent) { boxed = false; if (backToKeys) { backToKeys = false; keysAgain++ } }

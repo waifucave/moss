@@ -255,6 +255,16 @@ describe("scripts/try", () => {
     expect(w).not.toMatch(/list-keychains[^\n]*-s\b/);
   });
 
+  test("watch.sh: the lock screen's window is told from a keychain prompt by launchd's own line; without that line it counts as a prompt", () => {
+    const fn = /^lock_screen\(\) \{\n[\s\S]*?^\}$/m.exec(read("watch.sh"))![0];
+    const line = (service: string, pid: number) => `2026-12-25 07:29:18.808 Df launchd[1:34c2387] [${service} [${pid}]:] Successfully spawned SecurityAgent[${pid}] because ipc (mach)`;
+    const says = (log: string) => Bun.spawnSync(["bash", "-c", `${fn.replace("/usr/bin/log show", "fake_log show")}\nsleep() { :; }\nfake_log() { printf '%s\\n' "$LOG"; }\nlock_screen 70301`], { env: { ...process.env, LOG: log } }).exitCode === 0;
+    expect(says(line("system/com.apple.security.agent.login.00000000-0000-0000-0000-0000000186B6", 70301))).toBe(true);
+    expect(says(line("gui/501/com.apple.security.agent.00000000-0000-0000-0000-0000000186B6", 70301))).toBe(false);
+    expect(says(line("system/com.apple.security.agent.login.00000000-0000-0000-0000-0000000186B6", 70302))).toBe(false);
+    expect(says("")).toBe(false);
+  });
+
   test("verify.sh: the sign-only mode wants the sign-only mark and no staple, and never an out/dist", () => {
     const v = read("verify.sh");
     expect(v).toContain("MOSS-SIGN-ONLY-BUILD");

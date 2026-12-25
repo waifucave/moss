@@ -31,3 +31,5 @@ export const TURN_FILE = ".conversation-turn";
 
 /** The fake engine holds the scan step until the comparison scene. */
 export const PAIR_SCAN_FILE = ".pair-scan";
+/** The scene shows Cobalt's conversation with replies, reactions, a corrected message and one the bot took back; the file is there while it does. */
+export const REPLIES_FILE = ".replies";

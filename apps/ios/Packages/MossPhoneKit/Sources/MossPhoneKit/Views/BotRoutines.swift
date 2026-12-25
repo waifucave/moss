@@ -139,7 +139,7 @@ struct RoutineEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            CardList {
                 if model.loaded == nil {
                     if let why = model.why { note(why); Button("Try again") { Task { await model.load() } } }
                     else { DaybreakConnecting(loading: "Opening the routine", compact: true, retry: { await model.load() }) }
@@ -147,7 +147,7 @@ struct RoutineEditor: View {
                     Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name") } header: { FormHeader("Name") }
                     if model.routine.schedule != nil { when } else { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader("When") } }
                     Section {
-                        TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).accessibilityIdentifier("routine-instructions")
+                        TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).padding(.vertical, 8).accessibilityIdentifier("routine-instructions")
                     } header: { FormHeader("What it does") }
                     modelSection
                     if let why = model.why { note(why) }
@@ -172,7 +172,7 @@ struct RoutineEditor: View {
     }
 
     private func note(_ words: String) -> some View {
-        Text(words).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("routine-why")
+        Text(words).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("routine-why").cardNote()
     }
 
     private var when: some View {
@@ -182,7 +182,7 @@ struct RoutineEditor: View {
             switch model.form {
             case .at:
                 DatePicker("Time", selection: time, displayedComponents: .hourAndMinute)
-                HStack(spacing: 6) { ForEach(order, id: \.self) { day($0) } }
+                HStack(spacing: 6) { ForEach(order, id: \.self) { day($0) } }.padding(.vertical, 5)
             case .every:
                 Stepper(value: $model.count, in: 1...999) { Text("Every \(model.unit.words(model.count))") }
                 Picker("Unit", selection: $model.unit) {
@@ -192,7 +192,7 @@ struct RoutineEditor: View {
                 TextField("every 6h, or 0 8 * * 1-5", text: $model.line).textInputAutocapitalization(.never).autocorrectionDisabled().monospaced()
             }
         } header: { FormHeader("When") } footer: {
-            if model.form != .written, model.schedule.complete { Text(model.schedule.words()).foregroundStyle(Theme.subtle) }
+            if model.form != .written, model.schedule.complete { Text(model.schedule.words()).foregroundStyle(Theme.subtle).cardNote() }
         }
     }
     private var time: Binding<Date> {
@@ -207,7 +207,7 @@ struct RoutineEditor: View {
             Text(Calendar.current.veryShortStandaloneWeekdaySymbols[d]).font(.subheadline.weight(.medium))
                 .foregroundStyle(on ? Color(uiColor: .systemBackground) : Color.primary)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(on ? Theme.inverse : Theme.softButton, in: Capsule())
+                .background(on ? Theme.inverse : Theme.quietButtonFill, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Calendar.current.standaloneWeekdaySymbols[d])

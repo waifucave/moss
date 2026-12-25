@@ -13,8 +13,8 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@waifucave/clover-provider-catalog": "0.0.147",
-    "@waifucave/clover-provider-runtime": "0.0.147",
+    "@waifucave/clover-provider-catalog": "0.0.149",
+    "@waifucave/clover-provider-runtime": "0.0.149",
     "@waifucave/moss-plugin-sdk": "workspace:*"
   },
   "devDependencies": {

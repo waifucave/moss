@@ -49,6 +49,7 @@ import type { AcpStartSpec, AgentWire } from "../backend";
 import type { AgentPauseGate } from "../manager";
 import type { TaskInfo } from "../../sessions/work/tasks";
 import type { Os } from "@waifucave/moss-protocol";
+import { FirstTurn } from "../start-timing";
 import { agentPolicyOf, deniesAround, fileToolDenials, holdsMemory, realPathOf, withMemoryOpen } from "../memory";
 import { fileToolRefusal } from "../file-tool-fence";
 import { chatDeleteTool, chatEnv, chatFileRefusal, chatHasCommands, chatRoots, chatSandbox, type ChatPlaces } from "../chat";
@@ -587,7 +588,8 @@ export class MossCodeBackend implements AgentBackend {
     /** The agents it sent into the background, by their task: the call that sent each. */
     const away = new Map<string, string>();
     const midTurn = new MidTurn(deps.log);
-    const { query, options, abort, bridgeCalls, asking, routing } = await this.#agentParts({ ...spec, shellSession: spec.sessionId, session: () => activeSession, ownTurn: (words, signal) => midTurn.ownTurn(words, signal) }, bridge, spec.pause ?? deps.pause ?? CLOSED_GATE, usage.report, {
+    const firstTurn = new FirstTurn((line) => deps.log?.(`${spec.sessionId}: ${line}`));
+    const { query, options, abort, bridgeCalls, asking, routing } = await this.#agentParts({ ...spec, shellSession: spec.sessionId, session: () => activeSession, ownTurn: (words, signal) => { firstTurn.once("its turn began"); return midTurn.ownTurn(words, signal); } }, bridge, spec.pause ?? deps.pause ?? CLOSED_GATE, usage.report, {
       started: (task, info) => {
         // (One of many agents is known by its task: its steps name that as what they belong to.)
         const by = info?.of === undefined ? info?.call : task;
@@ -608,7 +610,10 @@ export class MossCodeBackend implements AgentBackend {
     const files = await this.#instructionFiles(spec);
     const wire = deps.wire?.(spec.sessionId) ?? {};
     const agent = inMemoryAgent((write) => serveAcpAgent({
-      query: (args) => midTurn.watch(query({ ...args, prompt: midTurn.prompts(args.prompt) } as typeof args)),
+      query: (args) => {
+        firstTurn.once("the runtime asked for");
+        return midTurn.watch(query({ ...args, prompt: firstTurn.prompts(midTurn.prompts(args.prompt) as AsyncIterable<unknown>) } as typeof args), (m) => firstTurn.frame(m));
+      },
       options: options as unknown as Record<string, unknown>,
       agentInfo: { name: MOSS_CODE_ID, title: "MOSS's coding agent", version: SDK_VERSION },
       write: usage.writer(write),
