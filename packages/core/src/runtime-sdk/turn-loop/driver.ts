@@ -33,6 +33,7 @@
 //   main-loop request's whole prompt, cache included (lane D's ask).
 // * **Records** are the inherited session events, projected from the runtime's frames by the core's projector: tool
 //   calls and results, the reply, thinking and the streaming deltas (which the host never logs).
+import { addsToolsAtEnd } from "../search-loads";
 import { junctionHint } from "./junction-hint";
 import { runtimeStderrSink } from "./runtime-stderr";
 import { constants as fsConstants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
@@ -2342,6 +2343,7 @@ export class BotSessionDriver implements SessionDriver {
     });
     this.#builtMcp = mcpFingerprint(promptServers);
     const glossary = glossaryTool({
+      searchLoads: () => addsToolsAtEnd(this.#builtModel === undefined ? bot.model : modelOf(this.#builtModel)),
       modelName: names.model,
       tools: () => [...ON_DEMAND_BUILTINS.map((t) => ({ ...t, held: true })), ...others().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, held: ON_DEMAND_CORE_TOOLS.has(t.name) })), ...mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((s) => s.tools.map((t) => ({ name: names.model(`mcp__${s.server}__${t.name}`), ...(t.description === undefined ? {} : { description: t.description }), inputSchema: t.inputSchema, held: t.load === "on-demand" })))],
       ...(this.#d.registry === undefined ? {} : { registry: this.#d.registry }),

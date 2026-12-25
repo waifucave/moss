@@ -1222,3 +1222,5 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 :root[data-opaque] .soft-edge > i { backdrop-filter: none; }
 :root[data-opaque] .thread__ground { background: var(--bg); backdrop-filter: none; }
 :root[data-opaque] :is(.held__bar, .held__menu) { background: var(--surface); backdrop-filter: none; }
+/* Nothing softens what lies under it then, so it pales all the way: half pale, letters could be read at the window's top. */
+:root[data-opaque] .soft-edge::after { opacity: 1; }

@@ -23,6 +23,17 @@ export function settingsDrawnProblem(text: string): string | undefined {
   return undefined;
 }
 
+/** The person's own day a moment falls on, as the island's "Today" counts it (from midnight on this computer's clock). */
+const dayOf = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
+
+/** A look at what "Today" shows, right at any hour: `look` makes a small use of its own and reads. One that failed while the day changed since it began
+ *  (its use was made at 23:59, and Today is empty again) is done once more, use and all; what it finds then stands, as does every other look. */
+export async function lookAtToday<T>(look: () => Promise<T>, failed: (seen: T) => boolean, now: () => number = Date.now): Promise<{ seen: T; again: boolean }> {
+  const began = now();
+  const seen = await look();
+  return failed(seen) && dayOf(began) !== dayOf(now()) ? { seen: await look(), again: true } : { seen, again: false };
+}
+
 const treeDocs = async (cdp: Cdp) => (await cdp.documents()).filter((d) => d.url.startsWith("moss-plugin://moss/") || d.url.startsWith("moss-plugin://alpha"));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -107,6 +118,8 @@ export function islandShooter(cdp: Cdp, dir: string, setAppearance?: (scheme: "d
 
 export async function islandUsageText(cdp: Cdp, shoot?: (name: string) => Promise<unknown>, thirdParty?: { label: string; words: string; say?: (line: { text?: string; progress?: number }) => Promise<unknown> }): Promise<string> {
   const here = async () => (await cdp.documents()).filter((d) => /[?&]surface=island/.test(d.url) || d.url.startsWith("moss-plugin://moss/"));
+  // An island still open from a look before (the pointer rests on it) is put away first: a click on the strip would shut it.
+  await islandPutAway(cdp);
   // A card on top rests small; the strip at the top opens the island (its tab dots live there).
   await shoot?.("1-closed-strip");
   await clickIn(cdp, "the island's strip", ".clv-strip[role=button]", undefined, 20_000);
@@ -263,6 +276,20 @@ export async function islandUsageText(cdp: Cdp, shoot?: (name: string) => Promis
   return `${text}\n[devices] ${rows.slice(0, 300)}${lineNote}`;
 }
 
+/** Puts an open island away: the pointer leaves it, and it closes a moment later. At once when it is closed. */
+async function islandPutAway(cdp: Cdp): Promise<void> {
+  await until("the open island put away", 40_000, async () => {
+    let open = false;
+    for (const d of (await cdp.documents()).filter((x) => /[?&]surface=island/.test(x.url) || x.url.startsWith("moss-plugin://moss/"))) {
+      if ((await cdp.evaluate(d.session, "document.querySelector('.clv-open') !== null").catch(() => false)) === true) {
+        open = true;
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2000 }, d.session).catch(() => undefined);
+      }
+    }
+    return open ? undefined : true;
+  });
+}
+
 /** The island's first line on the CLOSED strip (the owner's ruling: only when MOSS isn't in front). The plugin's line is set,
  *  the open island is put away (the pointer leaves it), and the small pill under the strip must show the plugin's words; with
  *  the window in front it must go, with it back it must return. `front` is the test seam's say-so. Reads the island's own
@@ -279,17 +306,7 @@ export async function islandStripLine(cdp: Cdp, deps: { say: (line: { text?: str
   const dump = async () => `the strip's line reads ${JSON.stringify(await pill())}`;
   deps.front(false);
   await deps.say({ text: "Closed strip line", progress: 0.5 });
-  // Put the open island away: the pointer leaves it, and it closes a moment later.
-  await until("the open island put away", 40_000, async () => {
-    let open = false;
-    for (const d of await here()) {
-      if ((await cdp.evaluate(d.session, "document.querySelector('.clv-open') !== null").catch(() => false)) === true) {
-        open = true;
-        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2000 }, d.session).catch(() => undefined);
-      }
-    }
-    return open ? undefined : true;
-  });
+  await islandPutAway(cdp);
   const shown = await until("the plugin's line on the closed strip", 40_000, async () => {
     const l = await pill();
     return l !== undefined && l.text === "Closed strip line" ? l : undefined;

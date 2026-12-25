@@ -43,7 +43,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -864,7 +866,13 @@ fun SessionsScreen(
 internal fun SessionMark(badge: SessionBadge) {
     val c = MossTheme.colors
     when (badge) {
-        SessionBadge.needsYou, SessionBadge.failed -> Icon(MossIcon.Alert.vector, badge.text, tint = c.destructive, modifier = Modifier.size(18.dp))
+        // A whole red disc, its mark in the page's own colour, as on the iPhone.
+        SessionBadge.needsYou -> Box(Modifier.size(18.dp).semantics { contentDescription = badge.text }.drawBehind {
+            drawCircle(c.destructive)
+            drawLine(c.background, Offset(center.x, 5.dp.toPx()), Offset(center.x, 9.6.dp.toPx()), 2.2.dp.toPx(), StrokeCap.Round)
+            drawCircle(c.background, 1.25.dp.toPx(), Offset(center.x, 13.1.dp.toPx()))
+        })
+        SessionBadge.failed -> Icon(MossIcon.Alert.vector, badge.text, tint = c.destructive, modifier = Modifier.size(18.dp))
         SessionBadge.running, SessionBadge.waiting -> StatusDot(badge.text)
         SessionBadge.stopped -> StatusDot("Stopped")
         SessionBadge.none -> Unit

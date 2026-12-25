@@ -48,7 +48,7 @@ public struct ScreenDisplaysScreen: View {
             if displays.count == 1 { watching = model.watchModel(for: displays[0]) }
         }
         .fullScreenCover(item: $watching) { m in
-            NavigationStack { ScreenWatchScreen(model: m, computerName: computerName, displays: model.displays, watch: { model.watchModel(for: $0) }) }
+            NavigationStack { ScreenWatchScreen(model: m, computerName: computerName, displays: model.displays, away: model.away, watch: { model.watchModel(for: $0) }) }
         }
     }
 }
@@ -59,6 +59,8 @@ public struct ScreenWatchScreen: View {
     @State private var model: ScreenWatchModel
     /// All the computer's displays, the watched one among them.
     let displays: [ComputerDisplay]
+    /// What can't be done from here while no one is there.
+    let away: [String]
     let watch: (ComputerDisplay) -> ScreenWatchModel
     let computerName: String
     @State private var typing: Bool
@@ -68,8 +70,8 @@ public struct ScreenWatchScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
-    public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, typing: Bool = false) {
-        _model = State(initialValue: model); self.computerName = computerName; self.displays = displays; self.watch = watch; _typing = State(initialValue: typing)
+    public init(model: ScreenWatchModel, computerName: String, displays: [ComputerDisplay], away: [String] = [], watch: @escaping (ComputerDisplay) -> ScreenWatchModel, typing: Bool = false) {
+        _model = State(initialValue: model); self.computerName = computerName; self.displays = displays; self.away = away; self.watch = watch; _typing = State(initialValue: typing)
     }
 
     public var body: some View {
@@ -85,9 +87,12 @@ public struct ScreenWatchScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         .task(id: ObjectIdentifier(model)) { model.start() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { model.resume() } else if phase == .background { model.rest() }
+        }
+        .onChange(of: scenePhase == .active && model.state == .live, initial: true) { _, seen in PhoneAwake.keep(seen) }
         .onAppear { PhoneOrientation.mayTurn(true) }
-        .onDisappear { model.stop(); PhoneOrientation.mayTurn(false) }
+        .onDisappear { model.stop(); PhoneAwake.keep(false); PhoneOrientation.mayTurn(false) }
     }
 
     /// The picture alone near the top, as high as it is, with its buttons under it; made larger it takes what height there is.
@@ -97,14 +102,18 @@ public struct ScreenWatchScreen: View {
         return VStack(spacing: 12) {
             if model.relayed { note(ScreenWatchModel.relayWords, "screen-relay-note") }
             if let notice = model.computerNotice { note(notice, "screen-computer-notice") }
-            room(on: .clear).frame(maxHeight: max(1, high)).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).layoutPriority(1)
+            if let words = model.session?.words { note(words, "screen-session") }
+            room(on: .clear).overlay(alignment: .bottom) { said }.frame(maxHeight: max(1, high)).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous)).layoutPriority(1)
             status
             if model.canControl {
                 HStack(spacing: 12) { keyboardButton; buttons }
+                Text(ScreenWatchModel.inControlWords).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("screen-in-control")
                 if !typing { Text(help).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
             }
             controlNote
-            Spacer(minLength: 0)
+            if !typing, !away.isEmpty, model.state == .live {
+                ScrollView { awayLines.padding(.top, 8) }.scrollBounceBehavior(.basedOnSize).frame(maxHeight: .infinity)
+            } else { Spacer(minLength: 0) }
             if model.canControl, typing { keys }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
@@ -125,7 +134,7 @@ public struct ScreenWatchScreen: View {
                             if buttonsOver { column.padding(8).transition(.opacity) } else { edgeTap }
                         }
                     }
-                    .overlay(alignment: .bottom) { VStack(spacing: 4) { status; controlNote }.padding(8) }
+                    .overlay(alignment: .bottom) { VStack(spacing: 4) { said; status; controlNote }.padding(8) }
                 if !side.onLeft, side.beside { column.frame(width: side.right) } else { Color.clear.frame(width: side.right) }
             }
             .environment(\.layoutDirection, .leftToRight)
@@ -154,6 +163,26 @@ public struct ScreenWatchScreen: View {
             .padding(.horizontal, 6).frame(maxHeight: .infinity).contentShape(Rectangle())
             .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { buttonsOver = true } }
             .accessibilityElement().accessibilityLabel("Show the buttons").accessibilityAddTraits(.isButton).accessibilityIdentifier("screen-edge")
+    }
+
+    /// About what he just did, over the picture's lower edge for a moment.
+    @ViewBuilder private var said: some View {
+        if let words = model.said {
+            Text(words).font(.footnote).multilineTextAlignment(.center).padding(.horizontal, 14).padding(.vertical, 8)
+                .glassEffect(.regular, in: .rect(cornerRadius: 16, style: .continuous)).padding(8)
+                .transition(.opacity).accessibilityIdentifier("screen-said")
+                .onAppear { AccessibilityNotification.Announcement(words).post() }
+                .id(words)
+        }
+    }
+
+    /// The computer's own sentences, said before he relies on it.
+    private var awayLines: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("When no one is there").font(.footnote.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            ForEach(away, id: \.self) { Text($0).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("screen-away")
     }
 
     @ViewBuilder private var controlNote: some View {
@@ -206,7 +235,11 @@ public struct ScreenWatchScreen: View {
             ScreenKeyboard(active: model.canControl, soft: typing,
                            onText: { model.type($0) }, onDelete: { model.deleteBackward() },
                            onKey: { down, hid, mods in model.hardwareKey(down: down, hid: hid, modifiers: mods) },
-                           onCancelKeys: { model.cancelKeys() })
+                           onCancelKeys: { model.cancelKeys() },
+                           pastes: model.canShareClipboard, onPaste: { given in
+                               guard let given else { return model.pasteKeys() }
+                               Task { model.paste(await ScreenClipboard.clip(from: given)) }
+                           })
                 .frame(width: 1, height: 1).accessibilityHidden(true)
         }
     }
@@ -268,33 +301,34 @@ public struct ScreenWatchScreen: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        control(.rotateDevice, "Turn the picture", "screen-turn") { PhoneOrientation.turn() }
-        if displays.count > 1 {
-            Menu {
-                Picker("Display", selection: Binding(get: { model.display.id }, set: { show($0) })) {
-                    ForEach(displays) { d in Text("\(d.name), \(d.sizeText)").tag(d.id) }
-                }
-            } label: { MossGlyph(.monitor, size: 20).frame(width: 30, height: 30) }
-                .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Display").accessibilityIdentifier("screen-displays")
+        if model.canShareClipboard {
+            ScreenClipboardButton(copy: { model.copy() }, paste: { model.paste($0) }) { face(.clipboard) }
+                .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Clipboard").accessibilityIdentifier("screen-clipboard")
         }
-        Menu {
-            Toggle("Direct touch", isOn: Bindable(model).directTouch).accessibilityIdentifier("screen-direct-touch")
-        } label: { MossGlyph(.more, size: 20).frame(width: 30, height: 30) }
+        if model.canHear {
+            control(model.hears ? .volume : .mute, "Sound", "screen-sound") { model.setSound(!model.hears) }
+                .accessibilityValue(model.hears ? "On" : "Off")
+        }
+        control(.rotateDevice, "Turn the picture", "screen-turn") { PhoneOrientation.turn() }
+        ScreenMoreMenu(model: model, displays: displays, show: show) { face(.more) }
             .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("More").accessibilityIdentifier("screen-more")
     }
 
+    private func face(_ icon: MossIcon) -> some View { MossGlyph(icon, size: 20).frame(width: 30, height: 30) }
+
     private func control(_ icon: MossIcon, _ name: String, _ id: String, _ press: @escaping () -> Void) -> some View {
-        Button(action: press) { MossGlyph(icon, size: 20).frame(width: 30, height: 30) }
+        Button(action: press) { face(icon) }
             .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel(name).accessibilityIdentifier(id)
     }
 
     /// Another display of the same computer, in the same place.
     private func show(_ id: UInt32) {
         guard id != model.display.id, let next = displays.first(where: { $0.id == id }) else { return }
-        let direct = model.directTouch
+        let direct = model.directTouch, hears = model.hears
         model.stop()
         model = watch(next)
         model.directTouch = direct
+        model.wantsSound = hears
     }
 
     /// The keys the phone's keyboard lacks, in one row that scrolls. A modifier is held for the next key.
@@ -472,11 +506,16 @@ struct ScreenKeyboard: UIViewRepresentable {
     /// Down or up, the key's HID usage, the modifiers held: true when it was sent.
     var onKey: (Bool, Int, UIKeyModifierFlags) -> Bool
     var onCancelKeys: () -> Void
+    /// ⌘V on a keyboard attached to the phone pastes what is on the phone, as on a computer.
+    var pastes = false
+    /// What that paste brings; nil: iOS brought nothing, and the keys go there as they are.
+    var onPaste: ([NSItemProvider]?) -> Void = { _ in }
 
     func makeUIView(context: Context) -> KeyView { KeyView() }
 
     func updateUIView(_ v: KeyView, context: Context) {
         v.onText = onText; v.onDelete = onDelete; v.onKey = onKey; v.onCancelKeys = onCancelKeys
+        v.pastes = pastes; v.onPaste = onPaste
         v.soft = soft
         if active, !v.isFirstResponder { DispatchQueue.main.async { _ = v.becomeFirstResponder() } }
         if !active, v.isFirstResponder { _ = v.resignFirstResponder() }
@@ -487,6 +526,9 @@ struct ScreenKeyboard: UIViewRepresentable {
         var onDelete: () -> Void = {}
         var onKey: (Bool, Int, UIKeyModifierFlags) -> Bool = { _, _, _ in false }
         var onCancelKeys: () -> Void = {}
+        var pastes = false
+        var onPaste: ([NSItemProvider]?) -> Void = { _ in }
+        private var pasting: DispatchWorkItem?
         private let noKeyboard = UIView(frame: .zero)
         var soft = false { didSet { if soft != oldValue, isFirstResponder { reloadInputViews() } } }
         override var inputView: UIView? { soft ? nil : noKeyboard }
@@ -499,10 +541,30 @@ struct ScreenKeyboard: UIViewRepresentable {
         func insertText(_ text: String) { onText(text) }
         func deleteBackward() { onDelete() }
 
+        /// The system's own Paste, by its keys: what is on the phone's clipboard is read here and nowhere else.
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            action == #selector(paste(_:)) ? pastes : super.canPerformAction(action, withSender: sender)
+        }
+        override func paste(_ sender: Any?) {
+            pasting?.cancel(); pasting = nil
+            onPaste(UIPasteboard.general.itemProviders)
+        }
+        private func isPaste(_ key: UIKey) -> Bool {
+            pastes && key.keyCode == .keyboardV && key.modifierFlags.intersection([.command, .shift, .alternate, .control]) == .command
+        }
+
         /// The presses whose keys were sent are not passed on: otherwise the same key would also arrive as typed text.
         private func unsent(_ presses: Set<UIPress>, down: Bool) -> Set<UIPress> {
             presses.filter { p in
                 guard let key = p.key else { return true }
+                if isPaste(key) {
+                    guard down else { return true }
+                    // iOS turns it into its Paste; where it doesn't, the keys do there what they do.
+                    let late = DispatchWorkItem { [weak self] in self?.pasting = nil; self?.onPaste(nil) }
+                    pasting?.cancel(); pasting = late
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: late)
+                    return true
+                }
                 return !onKey(down, key.keyCode.rawValue, key.modifierFlags)
             }
         }

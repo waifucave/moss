@@ -20,6 +20,7 @@ import type { ChildProcess } from "node:child_process";
 import { instructionsEditRule, LEVELS, programCardAnswerSigningInput } from "../../packages/protocol/src/index";
 import { answerKeyStatement } from "../../packages/core/src/devices/registry";
 import { Cdp } from "./cdp";
+import { barProblem, edgeProblem } from "./bar-look";
 import type { MossClient } from "./client";
 import type { FakeProvider, FakeRequest } from "./fake-anthropic";
 import type { Status } from "./steps";
@@ -1536,12 +1537,14 @@ async function glassRow(s: UnitState): Promise<string> {
     { name: "prefers-contrast", value: reduced ? "more" : "no-preference" },
     { name: "forced-colors", value: "none" },
   ] }, await w.main());
-  const materials = () => w.eval<{ reduced: boolean; contrast: boolean; forced: boolean; header: string; composer: string; edge: string }>(`(() => ({
+  const materials = () => w.eval<{ reduced: boolean; contrast: boolean; forced: boolean; plain: boolean; header: string; composer: string; composerGround: string; edge: string }>(`(() => ({
     reduced: matchMedia("(prefers-reduced-transparency: reduce)").matches,
     contrast: matchMedia("(prefers-contrast: more)").matches,
     forced: matchMedia("(forced-colors: active)").matches,
+    plain: document.documentElement.hasAttribute("data-opaque"),
     header: [...document.querySelectorAll(".soft-edge--top > i")].map((i) => getComputedStyle(i).backdropFilter).find((f) => f !== "none") ?? "none",
     composer: getComputedStyle(document.querySelector(".composer__box")).backdropFilter,
+    composerGround: getComputedStyle(document.querySelector(".composer__box")).backgroundColor,
     edge: [...document.querySelectorAll(".soft-edge--foot > i")].map((i) => getComputedStyle(i).backdropFilter).find((f) => f !== "none") ?? "none"
   }))()`);
   const scrollUnderGlass = async () => {
@@ -1565,7 +1568,9 @@ async function glassRow(s: UnitState): Promise<string> {
     await scrollUnderGlass();
     const native = await materials();
     console.log("MOSS_MATERIAL native " + JSON.stringify(native));
-    if (!(native.reduced || native.contrast || native.forced) && !native.header.includes("blur")) x.fail("the conversation's top has no blur with transparency enabled");
+    // The app's own word decides the look (bar-look.ts): soft and frosted with graphics, opaque without them.
+    const nativeLook = native.reduced || native.contrast || native.forced ? undefined : edgeProblem("the conversation's top", { plain: native.plain, filter: native.header });
+    if (nativeLook !== undefined) x.fail(nativeLook);
     // Run the unchanged glass checks under the normal preference, and independently require
     // solid controls when accessibility requests them. The runner may start in either state.
     await media(true);
@@ -1592,7 +1597,9 @@ async function glassRow(s: UnitState): Promise<string> {
     await scrollUnderGlass();
     const normal = await materials();
     console.log("MOSS_MATERIAL normal " + JSON.stringify(normal));
-    if (!normal.header.includes("blur") || !normal.composer.includes("blur") || !normal.edge.includes("blur")) x.fail("no blur at the top, in the message box or at the foot with transparency enabled");
+    const normalLook = edgeProblem("the conversation's top", { plain: normal.plain, filter: normal.header }) ?? edgeProblem("the conversation's foot", { plain: normal.plain, filter: normal.edge })
+      ?? barProblem("the message box", { plain: normal.plain, filter: normal.composer, ground: normal.composerGround });
+    if (normalLook !== undefined) x.fail(normalLook);
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
       const g = await geometry();
@@ -1635,17 +1642,18 @@ async function glassRow(s: UnitState): Promise<string> {
     // under it are sharp below the soft edge and gone at the window's; a message there is one of the page's own and takes its presses.
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
-      const u = await w.eval<{ over: number; frost: string[]; through: boolean; edge: number; left: number; top: number; dpr: number }>(`(() => {
+      const u = await w.eval<{ over: number; frost: string[]; plain: boolean; through: boolean; edge: number; left: number; top: number; dpr: number }>(`(() => {
         const br = document.querySelector('.conversation__head').getBoundingClientRect(), r = document.querySelector('[data-glass-under]').getBoundingClientRect();
         const edge = document.querySelector('.soft-edge--top'), er = edge.getBoundingClientRect(), pane = document.querySelector('.conversation').getBoundingClientRect();
         const p = document.createElement("div");
         p.dataset.blurProbe = "";
         p.style.cssText = "position:fixed;pointer-events:none;left:" + (pane.left + 24) + "px;top:" + pane.top + "px;width:72px;height:220px;background:repeating-linear-gradient(90deg,#000 0 3px,#fff 3px 6px)";
         document.querySelector('.conversation__head').before(p);
-        return { over: Math.round((Math.min(r.bottom, br.bottom) - Math.max(r.top, br.top)) / r.height * 100), frost: [...edge.children].map((i) => getComputedStyle(i).backdropFilter),
+        return { over: Math.round((Math.min(r.bottom, br.bottom) - Math.max(r.top, br.top)) / r.height * 100), frost: [...edge.children].map((i) => getComputedStyle(i).backdropFilter), plain: document.documentElement.hasAttribute("data-opaque"),
           through: getComputedStyle(edge).pointerEvents === "none", edge: er.bottom, left: pane.left + 60, top: pane.top, dpr: devicePixelRatio }; })()`);
       if (u.over < 30 || u.over > 70) x.fail(`the message couldn't be scrolled half under the head (${u.over}% of it is under)`);
-      if (u.frost.length === 0 || !u.frost.every((f) => f.includes("blur"))) x.fail(`the message under the head doesn't go soft (backdrop-filter: ${u.frost.join("; ")})`);
+      const soft = u.frost.length === 0 ? "the message under the head has no soft edge over it" : u.frost.map((f) => edgeProblem("the edge over the message", { plain: u.plain, filter: f })).find((p) => p !== undefined);
+      if (soft !== undefined) x.fail(soft);
       if (!u.through) x.fail("the soft edge takes the presses of the message under it");
       await sleep(250);
       const img = await shoot(`moss-glass-bar-${which}`);
@@ -1657,21 +1665,23 @@ async function glassRow(s: UnitState): Promise<string> {
       notes.push(`${which}: the message ${u.over}% under the head, stripes ${below} below the soft edge and ${at} at the window's top`);
     }
     // Distinguish real sampling from a translucent fill with an ignored filter.
-    // The high-frequency stripes behind each surface should disappear with blur.
+    // The high-frequency stripes behind each surface should disappear with blur, and not show at all through the opaque ground of an app that draws without
+    // graphics; there the reference takes the ground away as well, or it would show no stripes to compare with. (They lie UNDER the box, as the messages do: beside
+    // it in the same layer they were drawn over a box that has no blur, which has no layer of its own.)
     const probes = await w.eval<{ x: number; y: number; name: string; dpr: number }[]>(`[".composer__box"].map(name => {
       const target = document.querySelector(name);
       const r = target.getBoundingClientRect();
       const p = document.createElement("div");
       p.dataset.blurProbe = "";
       const x = Math.round(r.left + r.width * 0.62), y = Math.round(r.top + r.height / 2);
-      p.style.cssText = "position:fixed;pointer-events:none;left:" + (x-70) + "px;top:" + (y-20) + "px;width:140px;height:40px;background:repeating-linear-gradient(90deg,#000 0 3px,#fff 3px 6px)";
+      p.style.cssText = "position:fixed;pointer-events:none;left:" + (x-70) + "px;top:" + (y-20) + "px;width:140px;height:40px;z-index:-1;background:repeating-linear-gradient(90deg,#000 0 3px,#fff 3px 6px)";
       target.before(p);
       return { x, y, name, dpr: devicePixelRatio };
     })`);
     try {
       await sleep(250);
       const blurred = await shoot("moss-material-stripes");
-      await w.eval(`document.querySelectorAll(".composer__box").forEach(e => e.style.setProperty("backdrop-filter","none","important"))`);
+      const opaque = await w.eval<boolean>(`(() => { const plain = document.documentElement.hasAttribute("data-opaque"); document.querySelectorAll(".composer__box").forEach(e => { e.style.setProperty("backdrop-filter","none","important"); if (plain) e.style.setProperty("background","transparent","important"); }); return plain; })()`);
       await sleep(250);
       const plain = await shoot("moss-material-stripes-reference");
       for (const probe of probes) {
@@ -1681,11 +1691,12 @@ async function glassRow(s: UnitState): Promise<string> {
           return Math.max(...values) - Math.min(...values);
         };
         const before = range(plain), after = range(blurred);
-        console.log(`MOSS_MATERIAL ${probe.name} stripe range ${before} -> ${after}`);
-        if (before < 4 || after > before / 2) x.fail(`${probe.name}: backdrop did not blur the stripe pattern (${before} to ${after})`);
+        console.log(`MOSS_MATERIAL ${probe.name} stripe range ${before} -> ${after}${opaque ? " (opaque)" : ""}`);
+        if (before < 4 || after > before / 2) x.fail(`${probe.name}: ${opaque ? "the opaque ground did not cover" : "backdrop did not blur"} the stripe pattern (${before} to ${after})`);
+        if (opaque && after >= 4) x.fail(`${probe.name}: the stripe pattern shows through the opaque ground (${after} of 255)`);
       }
     } finally {
-      await w.eval(`document.querySelectorAll("[data-blur-probe]").forEach(e => e.remove()); document.querySelectorAll(".composer__box").forEach(e => e.style.removeProperty("backdrop-filter"))`);
+      await w.eval(`document.querySelectorAll("[data-blur-probe]").forEach(e => e.remove()); document.querySelectorAll(".composer__box").forEach(e => { e.style.removeProperty("backdrop-filter"); e.style.removeProperty("background"); })`);
     }
     if (process.platform === "darwin") await scrollMaterials(w);
     // The newest: scrolled to the end it stands clear above the composer (the bar covers the top only).

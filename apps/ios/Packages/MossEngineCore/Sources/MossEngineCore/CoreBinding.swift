@@ -688,7 +688,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped {
             let r = try await c.screenDisplays(on: on)
             let os = r.os.flatMap(ComputerOs.init(rawValue:))
-            return ComputerDisplays(displays: r.displays.map { Records.display($0, os: os) }, reason: r.computersReason)
+            return ComputerDisplays(displays: r.displays.map { Records.display($0, os: os) }, reason: r.computersReason, away: r.away)
         }
     }
     func watchScreen(display: UInt32, maxKbps: Int?, on: String?) async throws -> ScreenWatching {
@@ -813,9 +813,31 @@ final class ScreenWatchImpl: ScreenWatching, @unchecked Sendable {
         switch await w.nextControlEvent() {
         case .cursor(let x, let y, let shapeId): return .cursor(x: x, y: y, shapeId: shapeId)
         case .cursorShape(let shapeId, let png, let hotspotX, let hotspotY): return .shape(id: shapeId, png: png, hotspot: CGPoint(x: hotspotX, y: hotspotY))
+        case .sharpCursorShape(let shapeId, let png, let scale, let hotspotX, let hotspotY): return .shape(id: shapeId, png: png, hotspot: CGPoint(x: hotspotX, y: hotspotY), scale: scale)
         case .notice(let text): return .notice(text)
+        case .briefNotice(let text): return .notice(text, brief: true)
+        case .session(let sound, let clip, let path, let limit, let locked, let otherUser):
+            return .session(ScreenSession(sound: sound, clip: clip, path: path.flatMap(ScreenPath.init), limit: limit.flatMap(ScreenLimit.init), locked: locked, otherUser: otherUser))
+        case .mark(let id, let atUs): return .mark(id: id, at: atUs)
+        case .copiedText(let text): return .copied(.text(text))
+        case .copiedPicture(let png): return .copied(.picture(png))
         case nil: return nil
         }
+    }
+    func nextSound() async -> Data? { await w.nextSound()?.opus }
+    func setSound(_ on: Bool) { try? w.setSound(on: on) }
+    func takeCopies() { try? w.takeCopies() }
+    func paste(_ clip: ScreenClip) throws {
+        do {
+            switch clip {
+            case .text(let text): try w.pasteText(text: text)
+            case .picture(let png): try w.pastePicture(png: png)
+            }
+        } catch CoreError.Refused(let words) { throw ScreenRefused(words: words) } catch { throw linkError(error) }
+    }
+    func mark(_ id: UInt32) { try? w.mark(id: id) }
+    func report(_ n: ScreenNumbers) {
+        try? w.report(fps: n.fps, width: UInt32(clamping: n.width), height: UInt32(clamping: n.height), delayMs: n.delayMs, decodeMs: n.decodeMs)
     }
     func stop() { w.stop() }
 }
