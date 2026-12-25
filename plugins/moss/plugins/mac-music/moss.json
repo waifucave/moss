@@ -1,0 +1,39 @@
+{
+  "manifest": 1,
+  "name": "Apple Music",
+  "description": "Lets your bots play your music, look through your library and make playlists in Apple's Music on this Mac.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "platforms": [
+    "darwin-arm64"
+  ],
+  "enabledByDefault": false,
+  "helper": {
+    "of": "moss/mac-connect",
+    "asks": "music"
+  },
+  "contributes": {
+    "mcpServers": {
+      "music": {
+        "type": "stdio",
+        "command": "bun",
+        "args": [
+          "${plugin}/server.ts"
+        ],
+        "env": {
+          "MOSS_CONNECT_SOCKET": "${helperSocket}"
+        },
+        "tools": {
+          "*": "on-demand"
+        },
+        "readOnly": [
+          "find_music",
+          "find_playlists",
+          "read_playlist",
+          "now_playing"
+        ]
+      }
+    }
+  }
+}
