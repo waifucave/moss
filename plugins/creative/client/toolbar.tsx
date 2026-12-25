@@ -105,7 +105,7 @@ export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: C
       online: () => ask("share"),
     }}
     {...(view.note !== undefined ? { note: view.note } : {})}
-    {...(view.busy !== undefined ? { busy: view.busy } : {})}
+    {...(view.busy !== undefined ? { busy: view.busy } : {})} {...(view.held === true ? { held: true } : {})}
   />;
 }
 
@@ -157,6 +157,6 @@ export function LibraryToolbar({ view, ctl, canvas, appearance }: { view: Librar
       online: () => undefined,
     }}
     {...(view.note !== undefined ? { note: view.note } : {})}
-    {...(view.busy !== undefined ? { busy: view.busy } : {})}
+    {...(view.busy !== undefined ? { busy: view.busy } : {})} {...(view.held === true ? { held: true } : {})}
   />;
 }

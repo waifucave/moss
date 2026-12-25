@@ -38,6 +38,8 @@ export interface PanelView {
   dirty: boolean;
   note?: { text: string; error?: boolean };
   busy?: string;
+  /** What is being done takes long and holds the page: its words show at once, not after half a second. */
+  held?: true;
   /** A question the person answers before a Save as… (the .svg rewrite notice). */
   sheet?: { text: string };
 }
@@ -68,10 +70,19 @@ export interface ControllerOptions {
 export const WRITE_MS = 40_000;
 /** A large file's write: WRITE_MS and a second for each megabyte, at most this. */
 export const WRITE_MAX_MS = 150_000;
+/** A document of this part of LARGE, or one whose last save took so long, says "Saving…" before the editor makes its file. */
+const HEAVY = 1 / 4;
+const SLOW_MS = 700;
 const lateWrite = (ms: number): string => `the write didn't answer in ${Math.round(ms / 1000)} s; it may still complete`;
 /** A little longer than the engine gives a page (host/read.ts), so its own words arrive. */
 const READ_WAIT_MS = 190_000;
 const ABOUT_WAIT_MS = 60_000;
+
+/** Once the page has drawn what was just changed; a page that isn't drawn (behind another tab) is not waited for. */
+const drawn = (): Promise<void> => new Promise((done) => {
+  setTimeout(done, 150);
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(done, 0));
+});
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
 
@@ -96,6 +107,7 @@ export class PanelController {
   /** The document changed elsewhere than its own file: unsaved until a Save of it, an open or an adopt. */
   #stale = false;
   #sheet?: (yes: boolean) => void;
+  #heavy = false;
   readonly #undo: (() => void)[] = [];
 
   constructor(o: ControllerOptions) {
@@ -295,7 +307,7 @@ export class PanelController {
             } catch (e) {
               return { opened: false, reason: message(e), unread: true };
             } finally {
-              this.#update({ busy: undefined });
+              this.#update({ busy: undefined, held: undefined });
             }
           }
           return this.#openBytes(m.name, file, m.path !== undefined ? { kind: "path", path: m.path } : undefined, m.discard === true);
@@ -352,6 +364,7 @@ export class PanelController {
     }
     this.#openedAt = (this.#o.now ?? Date.now)();
     this.#stale = false;
+    this.#heavy = this.#weighs(bytes);
     const kept = this.#o.app.beside?.includes(extOf(name)) === true ? { name, ...(target?.path !== undefined ? { path: target.path } : {}) } : undefined;
     this.#update({ name, dirty: this.#o.editor.dirty, note: { text: `Opened ${name}.` }, kept, ...(target !== undefined ? { target } : { target: undefined }) });
     return { opened: true };
@@ -367,7 +380,7 @@ export class PanelController {
       } catch (e) {
         this.#update({ note: { text: message(e), error: true } });
       } finally {
-        this.#update({ busy: undefined });
+        this.#update({ busy: undefined, held: undefined });
       }
     });
   }
@@ -411,7 +424,7 @@ export class PanelController {
     } catch (e) {
       this.#update({ note: { text: message(e), error: true } });
     } finally {
-      this.#update({ busy: undefined });
+      this.#update({ busy: undefined, held: undefined });
     }
   }
 
@@ -453,6 +466,19 @@ export class PanelController {
         return false;
       }
     });
+  }
+
+  #weighs = (bytes: Uint8Array): boolean => bytes.length >= (this.#o.largeBytes ?? LARGE) * HEAVY;
+
+  /** The editor's file. An editor makes it on the page's own thread, and nothing is drawn meanwhile: where that takes long, the words
+   *  are on the screen first. */
+  async #make(file: () => Promise<{ name: string; bytes: Uint8Array }>): Promise<{ name: string; bytes: Uint8Array }> {
+    this.#update({ busy: "Saving…", held: this.#heavy || undefined });
+    if (this.#heavy) await drawn();
+    const now = this.#o.now ?? Date.now, began = now();
+    const r = await file();
+    this.#heavy = this.#weighs(r.bytes) || now() - began >= SLOW_MS;
+    return r;
   }
 
   async #write(to: Target, bytes: Uint8Array, fresh = false): Promise<void> {
@@ -499,8 +525,7 @@ export class PanelController {
     const planned = { name: this.view.name, target: this.view.target };
     const wasDirty = this.view.dirty;
     try {
-      this.#update({ busy: "Saving…" });
-      const r = await this.#o.editor.save(plan.format);
+      const r = await this.#make(() => this.#o.editor.save(plan.format));
       if (!looksLike(plan.format, r.bytes)) throw new Error(`the editor's file isn't a .${plan.format} file, so nothing was written`);
       // The document the plan was made for must still be the open one: nothing else may have moved the name or the target.
       if (this.view.name !== planned.name || this.view.target !== planned.target) throw new Error(DIFFERENT_DOCUMENT);
@@ -516,7 +541,7 @@ export class PanelController {
       this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
       return { saved: false, reason: message(e) };
     } finally {
-      this.#update({ busy: undefined });
+      this.#update({ busy: undefined, held: undefined });
     }
   }
 
@@ -535,8 +560,7 @@ export class PanelController {
         this.#update({ note: { text: `${taken}. Choose where to save.` } });
         return { saveAs: plan.suggestedName };
       }
-      this.#update({ busy: "Saving…" });
-      const r = await this.#o.editor.copy(plan.format, plan.suggestedName);
+      const r = await this.#make(() => this.#o.editor.copy(plan.format, plan.suggestedName));
       if (!looksLike(plan.format, r.bytes)) throw new Error(`the editor's file isn't a .${plan.format} file, so nothing was written`);
       const target: Target = { kind: "path", path: plan.path };
       await this.#write(target, r.bytes, true);
@@ -551,7 +575,7 @@ export class PanelController {
       this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
       return { saved: false, reason: message(e) };
     } finally {
-      this.#update({ busy: undefined });
+      this.#update({ busy: undefined, held: undefined });
     }
   }
 
@@ -588,8 +612,7 @@ export class PanelController {
   async #saveAsTo(g: FileGrant, format: string, no: (reason: string, shown?: boolean) => SaveAnswer, apart = false): Promise<SaveAnswer> {
     const wasDirty = this.view.dirty;
     try {
-      this.#update({ busy: "Saving…" });
-      const r = await this.#o.editor.copy(format, g.name);
+      const r = await this.#make(() => this.#o.editor.copy(format, g.name));
       if (!looksLike(format, r.bytes)) throw new Error(`the editor's file isn't a .${format} file, so nothing was written`);
       const { path } = g as { path?: string };
       const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true, ...(path !== undefined ? { path } : {}) };
@@ -610,7 +633,7 @@ export class PanelController {
       this.#stillUnsaved(wasDirty);
       return no(`Not saved: ${message(e)}`);
     } finally {
-      this.#update({ busy: undefined });
+      this.#update({ busy: undefined, held: undefined });
     }
   }
 
@@ -658,7 +681,7 @@ export class PanelController {
       } catch (err) {
         this.#update({ note: { text: `Not saved: ${message(err)}`, error: true } });
       } finally {
-        this.#update({ busy: undefined });
+        this.#update({ busy: undefined, held: undefined });
       }
     });
   }

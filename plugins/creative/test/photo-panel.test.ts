@@ -148,6 +148,19 @@ describe("a large file", () => {
     expect(textOf(w.fs.store.get("home/S/Sea.psd"))).toContain("inverted inverted");
   });
 
+  test("the panel says that it is saving before the editor makes the file, which holds the page", async () => {
+    for (const [w, held] of [[await large(), true], [await start(), undefined]] as const) {
+      await w.tool("CreativeOpen", { path: PSD });
+      await invert(w);
+      const save = w.editor.save.bind(w.editor);
+      let seen: unknown;
+      w.editor.save = (format) => { seen = [w.ctl.view.busy, w.ctl.view.held]; return save(format); };
+      expect((await w.ctl.save())).toMatchObject({ saved: true });
+      expect(seen).toEqual(["Saving…", held]);
+      expect([w.ctl.view.busy, w.ctl.view.held]).toEqual([undefined, undefined]);
+    }
+  });
+
   test("a write MOSS refuses leaves the old file and the unsaved work", async () => {
     const w = await large();
     await w.tool("CreativeOpen", { path: PSD });
