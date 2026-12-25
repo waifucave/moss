@@ -230,7 +230,8 @@ class ChatInteractionTest {
         compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
         // It comes over the page in a window of its own.
         compose.waitForIdle(); compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
-        compose.onNodeWithText("Copy").assertIsDisplayed()
+        try { compose.onNodeWithText("Copy").assertIsDisplayed() }
+        catch (e: Throwable) { println("SEEN " + compose.onAllNodes(androidx.compose.ui.test.isRoot()).printToString(12)); throw e }
         compose.onNodeWithText("Reply").assertIsDisplayed()
         compose.onNodeWithTag("message-menu").onChildren().assertCountEquals(2)
         compose.onNodeWithText("Select text").assertDoesNotExist()

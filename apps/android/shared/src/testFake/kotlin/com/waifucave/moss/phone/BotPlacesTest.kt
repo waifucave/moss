@@ -9,6 +9,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -126,7 +128,8 @@ class BotPlacesTest {
         compose.onNodeWithText("Notifications").assertIsDisplayed()
         compose.onNodeWithTag("conversation-list").assertExists()
         compose.onNodeWithContentDescription("Close").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Notifications").fetchSemanticsNodes().isEmpty() }
+        try { compose.waitUntil(10_000) { compose.onAllNodesWithText("Notifications").fetchSemanticsNodes().isEmpty() } }
+        catch (e: Throwable) { println("SEEN " + compose.onAllNodes(isRoot()).printToString(12)); throw e }
         compose.onNodeWithTag("conversation-list").assertIsDisplayed()
     }
 
