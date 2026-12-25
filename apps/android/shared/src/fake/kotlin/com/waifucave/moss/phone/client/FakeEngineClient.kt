@@ -1251,6 +1251,7 @@ class FakeEngineClient(
         maybeFail()
         val q = extraQuestions[session] ?: when (scenario) {
             Scenario.projects -> SampleData.questions[session].takeUnless { session == "c5" }
+            Scenario.branches -> null
             Scenario.tallQuestion -> SampleData.tallQuestion
             Scenario.severalQuestions -> SampleData.severalQuestions.takeIf { session == "s_luna" }
             Scenario.codePlan -> if (session == "c1") SampleData.plan else SampleData.questions[session]

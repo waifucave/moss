@@ -1585,6 +1585,7 @@ public actor FakeEngineClient: EngineClient {
     public func pendingQuestion(session: String) async throws -> AskQuestion? {
         // The project sample uses c5 for its lead. The tall standalone question belongs to the ordinary c5 sample.
         if scenario == .projects && session == "c5" { return nil }
+        if scenario == .branches { return nil }
         try await maybeFail()
         if scenario == .codeNested, session == "c1" { return answeredQuestions.contains(SampleData.nestedQuestion.callId) ? nil : SampleData.nestedQuestion }
         if scenario == .codePlan, session == "c1" { return answeredQuestions.contains(SampleData.plan.callId) ? nil : SampleData.plan }

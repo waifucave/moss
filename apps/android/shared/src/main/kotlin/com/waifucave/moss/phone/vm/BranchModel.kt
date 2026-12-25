@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
+import com.waifucave.moss.phone.client.MessageBoxNotOffered
 import com.waifucave.moss.phone.model.*
 import kotlinx.coroutines.CancellationException
 

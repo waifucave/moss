@@ -5,7 +5,7 @@ import XCTest
 final class BranchUITests: XCTestCase {
     private func launch(_ session: String, draft: String? = nil) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
-        app.launchArguments = ["-screen", "session", "-open", session, "-scenario", "branches", "-stillMotion"] + (draft.map { ["-draft", $0] } ?? [])
+        app.launchArguments = ["-screen", "session", "-open", session, "-scenario", "branches", "-stillMotion"] + (draft.map { ["-draft", $0, "-focus"] } ?? [])
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)["session-title"].firstMatch.waitForExistence(timeout: 30))
         return app
