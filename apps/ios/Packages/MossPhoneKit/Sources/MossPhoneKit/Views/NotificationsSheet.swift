@@ -6,8 +6,11 @@ struct NotificationsSheet: View {
     @Bindable var cards: CardsModel
     let notices: NoticesModel
     let bot: (Card) -> Bot?
+    /// A coding agent's session, to show from its card.
+    var session: (String) async -> ConversationModel? = { _ in nil }
     let onDone: () -> Void
     @State private var open: String?
+    @State private var linked: LinkedConversation?
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
@@ -51,6 +54,12 @@ struct NotificationsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(action: onDone) { MossGlyph(.close, size: 22) }.accessibilityLabel("Close") } }
         }
+        .environment(\.openCardSession, { id in
+            guard let model = await session(id) else { return false }
+            linked = LinkedConversation(id: id, model: model)
+            return true
+        })
+        .modifier(ShowsLinked(linked: $linked, cards: cards))
         .task { cards.start(); await notices.openedList() }
         .onChange(of: notices.unseen) { _, now in if now > 0 { Task { await notices.openedList() } } }
     }

@@ -30,11 +30,7 @@ public struct ConversationScreen: View {
     @State private var watching: TabWatchModel?
     /// A fetched reply file, shown in the share sheet (Save / Share).
     @State private var openFile: URL?
-    private struct Linked: Identifiable {
-        let id: String
-        let model: ConversationModel
-    }
-    @State private var linked: Linked?
+    @State private var linked: LinkedConversation?
     /// Whether the conversation was at its end before the area below it last changed size (see `.onScrollGeometryChange`).
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var atEnd = true
@@ -505,20 +501,9 @@ public struct ConversationScreen: View {
         .modifier(KeepsSessions(model: model))
         .modifier(TakesHandedFiles(model: model))
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
-        .sheet(item: $linked) { target in
-            NavigationStack {
-                AnyView(ConversationScreen(model: target.model, cards: cards))
-                    .environment(\.botControls, nil)
-                    .environment(\.sessionControls, nil)
-                    .safeAreaInset(edge: .top) {
-                        HStack {
-                            Text(target.model.title).font(.headline).fadesWhenLong(wrapLines: 1)
-                            Spacer()
-                            Button("Done") { linked = nil }
-                        }.padding(.horizontal).padding(.vertical, 8)
-                    }
-            }
-        }
+        .modifier(ShowsLinked(linked: $linked, cards: cards))
+        // A card in a bot's conversation leads to its agent's session; one in that session is there already.
+        .environment(\.openCardSession, topBot == nil ? nil : { await openLinked($0) })
         .quickLookPreview($openFile)
         .modifier(AsksBeforeLarge(kept: model.keptFiles))
         #if DEBUG
@@ -561,11 +546,12 @@ public struct ConversationScreen: View {
         // A card in a bot's reply wears the bot's face colour (the faces kit's own, one of the ten names); an agent's reply has none.
         var accent: String? = nil
         if let b = topBot { accent = CardPalette.botAccent(name: b.name, face: b.face) }
-        return ReplyInterfaceContext(turn: replyTurn, send: { await model.sendPress($0) }, openSession: { id in
-            guard let session = await model.linkedConversation(id) else { return false }
-            linked = Linked(id: id, model: session)
-            return true
-        }, accent: accent)
+        return ReplyInterfaceContext(turn: replyTurn, send: { await model.sendPress($0) }, openSession: { await openLinked($0) }, accent: accent)
+    }
+    private func openLinked(_ id: String) async -> Bool {
+        guard let session = await model.linkedConversation(id) else { return false }
+        linked = LinkedConversation(id: id, model: session)
+        return true
     }
     private var replyTurnNow: ReplyTurn.Now {
         .init(newestReplyID: model.messages.last { $0.role == .bot || $0.role == .agent }?.id, running: model.isRunning, canPress: model.canPress)
@@ -574,6 +560,33 @@ public struct ConversationScreen: View {
     private var emptyText: String {
         if case .bot(let b) = model.source { return "This is the start of your conversation with \(b.name)." }
         return "Nothing has been said in this session yet."
+    }
+}
+
+/// A coding session shown over what points to it.
+struct LinkedConversation: Identifiable {
+    let id: String
+    let model: ConversationModel
+}
+
+struct ShowsLinked: ViewModifier {
+    @Binding var linked: LinkedConversation?
+    let cards: CardsModel
+    func body(content: Content) -> some View {
+        content.sheet(item: $linked) { target in
+            NavigationStack {
+                AnyView(ConversationScreen(model: target.model, cards: cards))
+                    .environment(\.botControls, nil)
+                    .environment(\.sessionControls, nil)
+                    .safeAreaInset(edge: .top) {
+                        HStack {
+                            Text(target.model.title).font(.headline).fadesWhenLong(wrapLines: 1)
+                            Spacer()
+                            Button("Done") { linked = nil }
+                        }.padding(.horizontal).padding(.vertical, 8)
+                    }
+            }
+        }
     }
 }
 

@@ -473,7 +473,7 @@ fun MossApp(
                         }
                     }
                     if (bell) NotificationsSheet(cards, notices, { card -> card.bot?.let { id -> bots.rows.firstOrNull { it.id == id }?.bot } }, owners::of, owners::accent,
-                        opens = launch.screen == AppLaunch.Screen.cards) { bell = false }
+                        opens = launch.screen == AppLaunch.Screen.cards, session = { sessionConversation(it, client, hostID, draftStore) }) { bell = false }
                     if (showNewBot) NewBotSheet(newBot, computerName, onCreated = { bot ->
                         showNewBot = false
                         newBot.name = ""
@@ -859,8 +859,12 @@ fun MossCodeApp(
                                     }
                                     CodeDest.Notices -> NoticesScreen(notices) { stack.removeAt(stack.lastIndex) }
                                     is CodeDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
-                                    CodeDest.NeedsYou -> NeedsYouScreen(cards, owners::of) {
-                                        stack.removeAt(stack.lastIndex)
+                                    CodeDest.NeedsYou -> CompositionLocalProvider(LocalOpenCardSession provides { id ->
+                                        val row = sessions.sessions.firstOrNull { it.id == id }
+                                        if (row != null) { stack.removeAt(stack.lastIndex); selectOnBar(stack, row) }
+                                        row != null
+                                    }) {
+                                        NeedsYouScreen(cards, owners::of) { stack.removeAt(stack.lastIndex) }
                                     }
                                     CodeDest.Settings -> SettingsScreen(
                                         model = settings,

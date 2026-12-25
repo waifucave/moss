@@ -874,8 +874,12 @@ public final class ConversationModel {
     @discardableResult
     /// Resolve only a coding session returned by this paired environment.
     func linkedConversation(_ id: String) async -> ConversationModel? {
-        guard kind == .bot, let rows = try? await client.sessions(),
-              let row = rows.first(where: { $0.id == id && $0.kind == "coding" }), !Task.isCancelled else { return nil }
+        guard kind == .bot else { return nil }
+        return await Self.ofSession(id, client: client, hostID: hostID, draftStore: draftStore)
+    }
+    /// A coding session of this environment, to show beside what points to it.
+    static func ofSession(_ id: String, client: EngineClient, hostID: String, draftStore: HostDraftStore?) async -> ConversationModel? {
+        guard let rows = try? await client.sessions(), let row = rows.first(where: { $0.id == id && $0.kind == "coding" }), !Task.isCancelled else { return nil }
         return ConversationModel(source: .session(row), client: client, hostID: hostID, draftStore: draftStore)
     }
 

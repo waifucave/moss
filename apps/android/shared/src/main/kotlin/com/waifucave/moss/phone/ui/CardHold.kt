@@ -1,10 +1,13 @@
 package com.waifucave.moss.phone.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
@@ -13,11 +16,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.AskQuestion
 import com.waifucave.moss.phone.model.Card
@@ -25,6 +32,7 @@ import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.SecretPrompt
 import com.waifucave.moss.phone.model.SessionRow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** What a conversation draws. */
 internal data class Drawn(val messages: List<ChatMessage>, val cards: List<Card>, val private: List<SecretPrompt>, val question: AskQuestion?, val writing: Boolean, val sent: Long)
@@ -72,6 +80,26 @@ internal val LocalLinkedEnvironment = compositionLocalOf<String?> { null }
 @Composable
 internal fun CardAway(card: Card) {
     card.away?.let { CardLine(MossIcon.Timeout, "$it can’t be reached now. You can answer once it is back.", "card-away") }
+}
+
+/** Opens a coding agent's session from its card; null where the card stands in that session already. */
+internal val LocalOpenCardSession = staticCompositionLocalOf<(suspend (String) -> Boolean)?> { null }
+
+/** Under a coding agent's card, away from its session: what opens that session. The card itself stays as it is. */
+@Composable
+internal fun CardSession(session: String, open: suspend (String) -> Boolean) {
+    val c = MossTheme.colors
+    val scope = rememberCoroutineScope()
+    var opening by remember(session) { mutableStateOf(false) }
+    var failed by remember(session) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !opening, role = Role.Button) {
+        opening = true; failed = false
+        scope.launch { try { failed = !open(session) } finally { opening = false } }
+    }.testTag("card-session"), horizontalArrangement = Arrangement.Center, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(if (failed) "Couldn’t open it." else "Open its session", style = MossType.line, color = c.quiet)
+        Spacer(Modifier.width(6.dp))
+        Icon(MossIcon.Open.vector, null, tint = c.quiet, modifier = Modifier.size(16.dp))
+    }
 }
 
 /** The environment to name for this session, if its card can only be answered there: its MOSS is too old to hand the card on. */

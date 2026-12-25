@@ -111,6 +111,13 @@ class ChatRowsTest {
         assertEquals(listOf("Plan", "Read only", "Ask before every tool", "Ask when needed", "Ask when needed", "Fully automatic"), PermissionLevel.values().map { it.title(true) })
     }
 
+    @Test fun aLevelThatMeansSomethingElseForTheAgentSaysSo() {
+        val notes = mapOf("ask-risky" to "Codex has no mode for this: MOSS answers what it asks.")
+        assertEquals(notes["ask-risky"], PermissionLevel.AskRisky.detail(false, notes))
+        assertEquals(PermissionLevel.Ask.detail(false), PermissionLevel.Ask.detail(false, notes))
+        assertEquals(listOf(true, false), listOf(false, true).map { PermissionLevel.OWN_MODE_LINE in PermissionLevel.more(it) })
+    }
+
     @Test fun theStartIsAChatOrInAFolder() {
         open(AppLaunch.Screen.home)
         fun here(says: String) = compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(says).fetchSemanticsNodes().isNotEmpty() }

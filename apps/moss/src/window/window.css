@@ -523,6 +523,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 
 .card { align-self: stretch; max-width: 560px; margin: 10px 0; }
 .card__said { margin: 10px 4px 0; font-size: 13px; font-weight: 500; }
+.card__session { display: flex; align-items: center; gap: 6px; margin: 8px auto 0; padding: 4px 10px; border: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 13px; }
+.card__session:hover { background: var(--hover); color: var(--text); }
 /* Let the sealed page draw its own corners. As with the docked bar,
    keep neighbouring filters out of the compositor's visibility reading. */
 .card iframe { display: block; width: 100%; border: 0; border-radius: 0; background: transparent; color-scheme: normal; }

@@ -321,7 +321,7 @@ private fun LevelSheet(model: ConversationModel, onConfirm: () -> Unit, onDismis
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)) {
             PermissionLevel.choices(model.isChat, current, model.offers?.plans == true).forEachIndexed { i, level ->
                 if (i > 0) RowLine()
-                SheetRow(level.title(model.isChat), level.detail(model.isChat), selected = level == current, tag = "level-" + level.id, icon = level.icon(), risk = level.needsConfirmation, enabled = current != null) {
+                SheetRow(level.title(model.isChat), level.detail(model.isChat, model.offers?.levelNotes ?: emptyMap()), selected = level == current, tag = "level-" + level.id, icon = level.icon(), risk = level.needsConfirmation, enabled = current != null) {
                     when {
                         level == current -> {}
                         level.needsConfirmation -> onConfirm()

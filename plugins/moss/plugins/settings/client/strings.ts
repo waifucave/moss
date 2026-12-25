@@ -358,9 +358,9 @@ export const S = {
   appsNone: "The apps your bots ask to use show up here.",
   appsHelp: "What bots and coding agents may use on this environment. Always allow and Refuse count for all of them; Ask shows you a card.",
   levels: "Approval level",
-  levelsDetail: "What its bots may do without asking you first. A change raises a card for you to answer.",
+  levelsDetail: "What its bots may do without asking you first. A change raises a card for you to answer. At Fully automatic a coding agent of another maker works in its own mode that asks nothing: your read rules and Always block then hold for MOSS's own tools alone.",
   /** MOSS Code: a change applies at once, and Fully automatic asks once more. */
-  levelsDetailCode: "What bots and agents may do without asking you first. A coding session can have a level of its own.",
+  levelsDetailCode: "What bots and agents may do without asking you first. A coding session can have a level of its own. At Fully automatic an agent of another maker works in its own mode that asks nothing: your read rules and Always block then hold for MOSS's own tools alone.",
   watchScreen: "Watch screen",
   watchScreenOf: (computer: string) => `Watch ${computer}'s screen`,
   levelFor: (computer: string) => `${computer}'s level`,

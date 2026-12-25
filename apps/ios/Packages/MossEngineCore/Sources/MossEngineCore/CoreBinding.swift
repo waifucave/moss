@@ -362,6 +362,7 @@ enum Records {
                                     files: o.files != nil, fileLimit: o.files?.maxBytes, maxFiles: o.files.map { Int($0.perMessage) },
                                     modes: o.modes.map { MossPhoneKit.ComposerMode(option: $0.option, id: $0.id, name: $0.name, selected: $0.selected) })
         offers.plans = o.plans
+        offers.levelNotes = Dictionary(o.levelNotes.map { ($0.level, $0.note) }, uniquingKeysWith: { a, _ in a })
         return offers
     }
     /// A card as the screens draw it, read from its JSON exactly as the core checked it (`CardView.card_json`), every string through

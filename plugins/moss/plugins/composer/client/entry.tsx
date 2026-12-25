@@ -36,7 +36,7 @@ import { FULL, percent } from "./ContextCard";
 import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./slash";
 import type { SlashEntry } from "./slash-rows";
 import { ACTION_TITLES, COMMAND_TITLES, COMMAND_WORDS, keyRows, TAKES } from "./slash-words";
-import { chatLevels, MOSS_LEVELS, PLAN_LEVEL } from "./levels";
+import { chatLevels, levelsOf, PLAN_LEVEL } from "./levels";
 import { isAway, planNote, type PlanReading, putAway, readAway } from "./plan-note";
 import { useHint, type HintId } from "./hints";
 import { S } from "./strings";
@@ -234,6 +234,8 @@ interface Offers {
   changesFolder?: true;
   /** Its agent has a plan mode. */
   plans?: true;
+  /** One line for a level that means something else for its agent, in place of the level's own. */
+  levelNotes?: Partial<Record<string, string>>;
   /** It can split a big task among many agents at once. */
   manyAgents?: { on: boolean; atOnce: number; helpers?: true };
   style?: { now: string; list: { name: string; description: string }[] };
@@ -1025,7 +1027,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
               computer: computer.name,
               // A coding session's own level; without one it follows its computer's.
               level: session?.planning !== undefined ? PLAN_LEVEL.id : session?.level ?? computer.level,
-              ...(session?.chat !== undefined ? { levels: chatLevels(session.level ?? computer.level), words: CHAT_LEVEL_WORDS } : { levels: offers?.plans === true || session?.planning !== undefined ? [PLAN_LEVEL, ...MOSS_LEVELS] : MOSS_LEVELS }),
+              ...(session?.chat !== undefined ? { levels: chatLevels(session.level ?? computer.level), words: CHAT_LEVEL_WORDS } : { levels: levelsOf(offers?.plans === true || session?.planning !== undefined, offers?.levelNotes) }),
               ...(kind === "coding" && host !== undefined ? {
                 follows: computer.level,
                 // The session's view brings the new level; a no in MOSS's own question changes nothing and needs no words.

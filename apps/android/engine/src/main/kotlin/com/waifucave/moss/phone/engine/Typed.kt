@@ -280,7 +280,7 @@ object Typed {
         efforts = o.efforts, effort = o.effort,
         modes = o.modes.map { ComposerMode(it.option, it.id, it.name, it.selected) },
         models = o.models.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf), it.shortName, it.usual, it.endsOn) }, model = o.model,
-        files = o.files != null, fileLimit = o.files?.maxBytes, fileCount = o.files?.perMessage?.toInt(), plans = o.plans,
+        files = o.files != null, fileLimit = o.files?.maxBytes, fileCount = o.files?.perMessage?.toInt(), plans = o.plans, levelNotes = o.levelNotes.associate { it.level to it.note },
     )
 
     /** The signed-in models a session (or a new bot) may use. */

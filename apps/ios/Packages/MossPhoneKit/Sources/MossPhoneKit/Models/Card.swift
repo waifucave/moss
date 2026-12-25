@@ -62,6 +62,8 @@ public struct Card: Identifiable, Hashable, Sendable {
     public var accessRow: String?
     /// The environment that takes the answer, while it can't be reached.
     public var away: String?
+    /// The session of the coding agent that asks: a press on the card opens it.
+    public var agentSession: String? { kind == "agent-permission" ? session : nil }
     /// Something of the card that couldn't be read at all, said in a few words; the card then can't be approved.
     public var unreadable: String?
 

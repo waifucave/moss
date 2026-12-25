@@ -25,6 +25,8 @@ enum class PermissionLevel(val id: String, val title: String, val detail: String
         Ask -> "Ask before every tool"
         AskRisky, AcceptEdits -> "Ask when needed"
     }
+    /** The level's line for one session: the engine's own for its agent, else the level's. */
+    fun detail(chat: Boolean, notes: Map<String, String>): String = notes[id] ?: detail(chat)
     fun detail(chat: Boolean): String = if (!chat) detail else when (this) {
         ReadOnly -> "Reads what you send, never changes anything"
         Ask -> "Connectors, plugins and other apps ask each time"
@@ -47,8 +49,10 @@ enum class PermissionLevel(val id: String, val title: String, val detail: String
         const val CONFIRM_BODY = "This session will run commands and change files without asking. MOSS's own agent can't open your secrets or private files; another maker's agent may."
         /** The question over the levels, and what its "Learn more" opens in place (the iPhone's words). */
         fun question(chat: Boolean): String = "What may this ${if (chat) "chat" else "session"} do without asking?"
+        /** What fully automatic comes to for an agent of another maker. */
+        const val OWN_MODE_LINE = "At fully automatic another maker's agent works in its own mode that asks nothing: your read rules and Always block then hold for MOSS's own tools alone."
         fun more(chat: Boolean): String =
-            "This is for this ${if (chat) "chat" else "session"} alone: your other ${if (chat) "chats and " else ""}sessions keep theirs. You still get a card for whatever it asks about."
+            "This is for this ${if (chat) "chat" else "session"} alone: your other ${if (chat) "chats and " else ""}sessions keep theirs. You still get a card for whatever it asks about.${if (chat) "" else " $OWN_MODE_LINE"}"
         const val APPLIES_LATER = "Applies when this turn ends."
         const val UPDATE_LINE = "Update MOSS on the environment to change this here."
         const val CHANGE_FAILED = "That didn't work."

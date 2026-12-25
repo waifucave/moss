@@ -607,6 +607,13 @@ describe("the composer entry", () => {
     expect(words()).toBe("");
   });
 
+  test("a level that means something else for the session's agent says so in its own line of the menu", async () => {
+    const note = "Codex has no mode for this: MOSS answers what it asks.";
+    await mount(session({ id: "code-9", kind: "coding", bot: undefined, level: "ask" }), { calls: { "session.offers": () => ({ joins: true, compacts: false, commands: [], levelNotes: { "ask-risky": note } }) } });
+    fireEvent.click(screen.getByRole("button", { name: /^Approval level: / }));
+    expect(screen.getAllByRole("menuitemradio").map((e) => e.textContent!.includes(note))).toEqual([false, false, true, false, false]);
+  });
+
   test("a chat's box says Reply, and its levels are told by what they do there", async () => {
     await mount(session({ id: "c1", kind: "coding", bot: undefined, chat: {}, level: "ask-risky" }), { calls: { "session.context": () => null } });
     expect(screen.getByRole("textbox").getAttribute("placeholder")).toBe("Reply");

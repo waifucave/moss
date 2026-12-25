@@ -530,6 +530,8 @@ data class Card(
         children.map { it.id }.toSet().size != children.size -> "Two of its boxes are one and the same."
         else -> null
     }
+    /** The session of the coding agent that asks: a press on the card opens it. */
+    val agentSession: String? get() = session.takeIf { kind == "agent-permission" }
     val title: String get() = text("title") ?: "Needs your answer"
     val what: String? get() = text("what")
     private fun text(name: String): String? = (fields[name] as? SealedValue.Text)?.text
@@ -812,6 +814,8 @@ data class ComposerOffers(
     val modes: List<ComposerMode> = emptyList(),
     /** The session's agent has a plan mode: [PermissionLevel.Plan] can be chosen. */
     val plans: Boolean = false,
+    /** The levels that mean something else for its agent, by id: the line shown in place of the level's own. */
+    val levelNotes: Map<String, String> = emptyMap(),
 ) {
     val isEmpty: Boolean get() = !pictures && !files && commands.isEmpty() && efforts.isEmpty() && models.isEmpty() && modes.isEmpty()
 }
