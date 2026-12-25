@@ -2816,7 +2816,8 @@ export class AgentManager {
     }
     // Fully automatic answers yes, at once and without a card, whatever mode the agent is in and whatever it asks about. (A program that
     // asks in its own mode that asks nothing does it for a rule of its maker's or of the person's own settings there.)
-    if (this.#levelOf(e) === "automatic") {
+    // (A chat's deletion for good is MOSS's own question, which stays at every level.)
+    if (this.#levelOf(e) === "automatic" && !(e.chat === true && askEffect === "delete")) {
       const yes = raw.options.find((o) => o.kind === "allow_once");
       if (yes !== undefined) {
         e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: true, by: "level" });

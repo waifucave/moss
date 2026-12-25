@@ -618,6 +618,23 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     expect(back(api)).toContain("outside this chat's folder");
   }, 60_000);
 
+  test("at fully automatic it works without a card, and deleting for good in an added folder still asks", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    w.level = "automatic";
+    put(join(w.project, "a.txt"), "first a.txt");
+    const { id } = await start(w, "hello");
+    await w.manager.setFolder(id, "home/Studio/project1", true);
+    await say(w, id, call("Read", { file_path: join(w.project, "a.txt") }));
+    await say(w, id, call("Edit", { file_path: join(w.project, "a.txt"), old_string: "first", new_string: "second" }));
+    expect([readFileSync(join(w.project, "a.txt"), "utf8"), w.approvals.cards().length]).toEqual(["second a.txt", 0]);
+    const remove = api.asked.at(-1)!.tools.find((t) => /delete_file/.test(t))!;
+    await w.host.sendUser(id, { text: call(remove, { paths: [join(w.project, "a.txt")], for_good: true }), device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => w.approvals.cards().length === 1, "the card");
+    expect(existsSync(join(w.project, "a.txt"))).toBe(true);
+    await w.manager.stop(id);
+  }, 60_000);
+
   test("a folder added from a paired phone is read by the chat; removed from the phone, it isn't any more", async () => {
     const api = anthropic();
     const w = make(spawn, api.url);
