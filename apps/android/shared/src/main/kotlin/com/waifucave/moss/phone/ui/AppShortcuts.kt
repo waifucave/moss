@@ -60,7 +60,7 @@ internal object AppShortcuts {
         return b.build()
     }
 
-    /** The bot's face at rest, as the system cuts an icon out of it: 108 dp, of which the middle 66 always show. */
+    /** The bot's face at rest, as the system cuts an icon out of it: 108 dp, of which the middle 72 show, round: a square face fits with its corners. */
     internal fun faceIcon(name: String, face: BotFaceSpec?): Bitmap {
         val side = 324
         val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
@@ -70,7 +70,7 @@ internal object AppShortcuts {
         val drawing = FaceDrawing(bot, face?.material)
         CanvasDrawScope().draw(Density(3f), LayoutDirection.Ltr, Canvas(bitmap.asImageBitmap()), Size(side.toFloat(), side.toFloat())) {
             drawRect(Color.White)
-            scale(.62f) { drawing.draw(this, life, 60.0, dark = false, onRail = true) }
+            scale(.52f) { drawing.draw(this, life, 60.0, dark = false, onRail = true) }
         }
         return bitmap
     }
