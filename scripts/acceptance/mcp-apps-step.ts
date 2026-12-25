@@ -2,13 +2,19 @@
 // an MCP server (pasted by URL, so wrapped in a plugin as every added server is) has a tool that names a `ui://` page. The
 // window's code session on MOSS's own agent calls it through the plugin bridge; the result carries the page, the window draws it in an isolated view of its own (`moss-app://`), and
 // the page, which does what a hostile one would, says what it could reach. Its own calls go through the session's approvals.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-files";
+import { resolveEndpoint } from "../../packages/core/src/platform/transport";
+import { MOSS_PROTOCOL_VERSION } from "../../packages/protocol/src/index";
+import { hello } from "./client";
 import { composerDoc } from "./ui-steps";
 import { ISSUE_FORM, ISSUE_WRITTEN, MCP_APP_MARK, REPORT, mcpAppFixture, type McpAppFixture } from "./mcp-app-fixture";
 import { callTurn, fail, sleep, toSessionTab, until, waitToolListed, type ExampleCtx } from "./example-steps";
 
 export const MCP_APPS_VIEW_STEP = "MCP Apps · a tool whose server names a ui:// page: the result carries it, the window draws it in an isolated view of its own (moss-app://), and the page, trying its parent, a navigation away and the network, reaches none of them";
 export const MCP_APPS_CALL_STEP = "MCP Apps · the page's own tool calls: its call raises the session's approval card and runs only after OK, a refused one tells the page and never runs, another server's tool is refused before any card; a forged call id and a page over the size cap are refused";
-export const MCP_APPS_ASKER_STEP = "MCP Apps · a server that offers a form where a page can be shown: asked for by a message from another client the issue is written, and by one sent in MOSS Code's window the form comes, knows the theme, and nothing is written";
+export const MCP_APPS_ASKER_STEP = "MCP Apps · a server that offers a form where a page can be shown: asked for from the command line the issue is written, and by one sent in MOSS Code's window the form comes, knows the theme, and nothing is written";
 export const MCP_APPS_STEPS: readonly string[] = [MCP_APPS_VIEW_STEP, MCP_APPS_ASKER_STEP, MCP_APPS_CALL_STEP];
 
 type Ev = Record<string, unknown> & { type?: string };
@@ -111,6 +117,11 @@ export async function sendInWindow(ctx: Pick<ExampleCtx, "cdp" | "rpc" | "approv
   await sleep(300);
   const send = await until("the send button", 10_000, () => ctx.cdp.centerOf(box.session, "button.cl-composer__send").catch(() => undefined));
   await ctx.cdp.click(box.session, send.x, send.y);
+  await answered(ctx, session, word, done);
+}
+
+/** Waits for `word`'s answer, with every card the session raises meanwhile approved. */
+async function answered(ctx: Pick<ExampleCtx, "rpc" | "approveCard">, session: string, word: string, done: () => boolean): Promise<void> {
   await until(`${word}'s answer`, 90_000, async () => {
     if (done()) return true;
     for (const k of (await ctx.rpc.request<{ cards: Card[] }>("card.list", {})).cards) {
@@ -123,17 +134,23 @@ export async function sendInWindow(ctx: Pick<ExampleCtx, "cdp" | "rpc" | "approv
 
 export async function mcpAppsAskerStep(ctx: ExampleCtx, session: string): Promise<string> {
   const { app } = run ?? fail("the first MCP Apps row didn't leave its page up");
-  // The run's own client is no window: what a phone, the command line or a routine is to the engine.
-  const other = await callTurn(ctx, session, "Issue", {});
-  if (!other.result.text.includes(ISSUE_WRITTEN) || app.issues() !== 1) fail(`asked for from outside the window, Issue answered "${other.result.text.slice(0, 120)}" and was written ${app.issues()} time(s)`);
-  await toSessionTab(ctx, session);
-  const from = ctx.requests().length;
+  let from = ctx.requests().length;
   const answer = () => ctx.requests().slice(from).map((r) => r.toolResult?.text ?? "").find((t) => t.includes("acc-issue-"));
+  // (The run's own client says hello as MOSS Code's window does, so this one is the command line's.)
+  const cli = (await hello(resolveEndpoint(join(ctx.home, "run")).path, "cli", readFileSync(join(ctx.home, "run", HARNESS_TOKEN_FILE), "utf8").trim(), "moss-acceptance", MOSS_PROTOCOL_VERSION)).client;
+  try {
+    await cli.request("session.send", { id: session, message: { text: "ACCEPTANCE-CALL Issue {}", clientMessageId: crypto.randomUUID() } }, 30_000);
+    await answered(ctx, session, "Issue", () => answer() !== undefined);
+  } finally { cli.close(); }
+  if (!answer()!.includes(ISSUE_WRITTEN) || app.issues() !== 1) fail(`asked for from the command line, Issue answered "${answer()!.slice(0, 120)}" and was written ${app.issues()} time(s)`);
+  await until("the turn over", 60_000, async () => ((await ctx.rpc.request<{ sessions: { id: string; status?: string }[] }>("session.list", {})).sessions.find((s) => s.id === session)?.status === "idle" ? true : undefined));
+  await toSessionTab(ctx, session);
+  from = ctx.requests().length;
   await sendInWindow(ctx, session, "ACCEPTANCE-CALL Issue {}", "Issue", () => answer() !== undefined);
   if (!answer()!.includes(ISSUE_FORM) || app.issues() !== 1) fail(`asked for in the window, Issue answered "${answer()!.slice(0, 120)}" and was written ${app.issues()} time(s)`);
   const place = await until("the form's own word of its place", 60_000, async () => /ACC-APP-REPORT issue place [^\n]*/.exec(said(ctx))?.[0], async () => said(ctx).slice(-300));
   if (!/"theme":"(light|dark)","mode":"inline"/.test(place)) fail(`the form was told: ${place}`);
-  return `sent by another client: "${ISSUE_WRITTEN}", written once; sent in the window: the form, nothing more written; ${place.replace(`${REPORT} `, "")}`;
+  return `sent from the command line: "${ISSUE_WRITTEN}", written once; sent in the window: the form, nothing more written; ${place.replace(`${REPORT} `, "")}`;
 }
 
 export async function mcpAppsCallStep(ctx: ExampleCtx, session: string): Promise<string> {

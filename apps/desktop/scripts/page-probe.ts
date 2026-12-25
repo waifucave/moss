@@ -15,7 +15,7 @@ import { toCodingSession } from "../../../scripts/acceptance/ui-steps";
 const OUT = process.env.PICTURES_OUT ?? join(process.cwd(), ".pictures-out");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const say = (line: string) => console.log(`page: ${line}`);
-interface Card { id: string; kind: string; hash: string; session?: string; options: { id: string; kind: string; remember?: string }[] }
+interface Card { id: string; kind: string; hash: string; session?: string; pluginId?: string; options: { id: string; kind: string; remember?: string }[] }
 interface Again { crashEngine(): Promise<void>; startEngine(): Promise<MossClient>; closeApp(quit: (p: { kill(signal?: string): boolean }) => void): Promise<boolean>; openApp(): Promise<{ cdp: Cdp; rpc: MossClient }> }
 interface Box { x: number; y: number; w: number; h: number }
 
@@ -51,7 +51,8 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
       const card = (await rpc.request<{ cards: Card[] }>("card.list", {})).cards.find((c) => c.id === id), option = card?.options.find((o) => o.kind === "approve" && o.remember !== "always");
       if (card === undefined || option === undefined) return;
       const frame = await rpc.request<{ channel: string }>("card.frame", { id });
-      await rpc.request("card.answer", { id, hash: card.hash, option: option.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
+      const r = await rpc.request<{ accepted: boolean; reason?: string }>("card.answer", { id, hash: card.hash, option: option.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
+      say(`the ${card.kind} card: ${r.accepted ? "answered yes" : `not taken (${r.reason ?? "no reason"})`}`);
     };
     await until("the window", 120_000, () => doc(".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
     if (await doc("[data-moss-welcome=skip]") !== undefined) await press("Skip for now", "[data-moss-welcome=skip]");
@@ -59,7 +60,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     const auth = await until("the provider's sign-ins", 90_000, async () => await rpc.request<{ auth: { index: number; method: string }[] }>("plugin.auth.list", { id: plugin }).catch(() => undefined));
     await rpc.request("plugin.auth.signIn", { id: plugin, index: auth.auth.find((a) => a.method === "api-key")!.index, key: ctx.dummyKey });
     const added = await rpc.request<{ id: string; card?: string }>("plugin.install", { source: { from: "wrap", kind: "mcp-url", value: app.url } }, 60_000);
-    const ok = await until("the connector's OK card", 30_000, async () => (await rpc.request<{ cards: Card[] }>("card.list", {})).cards.find((c) => c.kind === "plugin-ok"));
+    const ok = await until("the connector's OK card", 30_000, async () => (await rpc.request<{ cards: Card[] }>("card.list", {})).cards.find((c) => c.kind === "plugin-ok" && (c.id === added.card || c.pluginId === added.id)));
     await approveCard(ok.id);
     await until("the connector on", 60_000, async () => (["running", "enabled"].includes((await rpc.request<{ plugin?: { state?: string } }>("plugin.get", { id: added.id }).catch(() => undefined))?.plugin?.state ?? "") ? true : undefined));
     await until("its tools listed", 60_000, async () => (app.seen.includes("tools/list") ? true : undefined));
