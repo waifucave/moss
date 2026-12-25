@@ -20,6 +20,10 @@ export function placeWindow<C extends { role: string; program?: string; features
   return own.findLast((c) => c.features.includes(OPENS_PLACES)) ?? own.at(-1);
 }
 
+/** Whether a program runs that can be sent to a place. A connection of it that opens none (one that draws no window) is no app to lead the person to: it is started. */
+export const opensPlaces = (conns: Iterable<{ role: string; program?: string; features: readonly string[] }>, program: WindowProgram): boolean =>
+  placeWindow(conns, program)?.features.includes(OPENS_PLACES) === true;
+
 export class EngineProgramOpener implements ProgramOpener {
   readonly #starting = new Map<WindowProgram, Promise<boolean>>();
 
