@@ -8,13 +8,13 @@
 // It is walked by hand before a release (pictures-code.yml, walk_only) and is no gate: what it prints as `FINDING` is for a person to
 // look at with the pictures beside it. A station that can't be reached is said (`NOT WALKED`) and fails the job at its end.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync, appendFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, appendFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Cdp } from "../../../scripts/acceptance/cdp";
 import type { MossClient } from "../../../scripts/acceptance/client";
 import type { FakeProvider } from "../../../scripts/acceptance/fake-anthropic";
-import { startWalkModel, type Call, type Turn, type WalkModel } from "./walk-model";
+import { NOTE, startWalkModel, type Call, type Turn, type WalkModel } from "./walk-model";
 
 interface Again { stopEngine(): Promise<void>; crashEngine(): Promise<void>; startEngine(): Promise<MossClient>; closeApp(quit: (p: { kill(signal?: string): boolean }) => void): Promise<boolean>; openApp(): Promise<{ cdp: Cdp; rpc: MossClient }> }
 interface Ctx { cdp: Cdp; rpc: MossClient; home: string; fake: FakeProvider; root: string; logs: string; dummyKey: string; again: Again }
@@ -263,6 +263,8 @@ export async function run(ctx: Ctx): Promise<void> {
   // What the model does for each thing the person asks.
   const at = (dir: string, ...p: string[]) => join(dir, ...p);
   const read = (f: string): Call => ({ tool: "Read", input: { file_path: at(web, f) } });
+  /** The memory folder the engine made for a project of this walk: its name ends with the project's own. */
+  const memoryOf = (dir: string): string | undefined => [join(ctx.home, "sdk", "projects"), join(ctx.home, "projects")].flatMap((p) => (existsSync(p) ? readdirSync(p).filter((n) => n.endsWith(`-${basename(dir)}`)).map((n) => join(p, n, "memory")) : [])).find((p) => existsSync(p));
   const bash = (command: string, description: string, more: object = {}): Call => ({ tool: "Bash", input: { command, description, ...more } });
   const long = (k: number) => `This is part ${k} of what I found. The page asks for the list twice, once when it opens and once when the header has settled, and the second answer replaces the first a moment later. On a fast line nobody notices; on a slow one the list is drawn, emptied and drawn again.`;
   const turns: Turn[] = [
@@ -306,6 +308,10 @@ export async function run(ctx: Ctx): Promise<void> {
       { text: "It runs beside our work.", calls: [bash("i=0; while [ $i -lt 400 ]; do i=$((i+1)); echo \"page $i served\"; sleep 1; done", "Serve the preview", { run_in_background: true })] },
       { text: "The preview is running. Tell me when you want it stopped." },
     ] },
+    { phrase: "Remember when the shop is closed", title: "The shop's hours", rounds: (k) => k === 0
+      ? { text: "I'll keep that.", calls: [{ tool: "Write", input: { file_path: join(memoryOf(web) ?? join(web, "no-memory-folder"), "MEMORY.md"), content: `- ${NOTE}\n` } }] }
+      : k === 1 ? { calls: [{ tool: "Read", input: { file_path: join(memoryOf(web) ?? join(web, "no-memory-folder"), "MEMORY.md") } }] } : { text: "I have it written down." } },
+    { phrase: "Can I come by next week", title: "A visit", rounds: [{ text: "Yes, on any day but the first Monday." }] },
     { phrase: "What does the limiter do", title: "The limiter", rounds: [{ text: "It lets twenty requests through in a second and turns the rest away.", pace: 20 }] },
     { phrase: "Write a long history of the shop", title: "History of the shop", rounds: [{ text: Array.from({ length: 60 }, (_, i) => `**Year ${i + 1}.** ${long(i + 1)}`).join("\n\n"), pace: 40 }] },
     { phrase: "Count the screens slowly", title: "Screens counted", rounds: (k) => k < 40 ? { text: `Screen ${k + 1}.`, calls: [bash("sleep 3; echo one more", `Count screen ${k + 1}`)] } : undefined },
@@ -467,6 +473,18 @@ export async function run(ctx: Ctx): Promise<void> {
       await step("A command left running", () => ask("Start the preview and leave it running"), { film: 4, settle: 1000 });
       await idle(60_000).catch((e: unknown) => finding("A background command", `the turn did not end while the command runs (${why(e)})`));
       await step("It runs beside the finished turn", async () => undefined, { quiet: true, settle: 2500 });
+    });
+    // The agent keeps a note in the project's memory, and a session after it is given the note (on Windows no project had such a folder until 2026-12-25).
+    await station("a note it keeps", 180_000, async () => {
+      const kept = await start(web, "Remember when the shop is closed"); await sleep(1500); await openRow(kept).catch(() => undefined);
+      await ended(kept, 90_000);
+      await step("A note kept", async () => undefined, { quiet: true });
+      const folder = memoryOf(web), file = folder === undefined ? undefined : join(folder, "MEMORY.md");
+      say(`the project's memory folder: ${folder?.split(/[\\/]/).slice(-2).join("/") ?? "none"}`);
+      if (file === undefined || !existsSync(file) || !readFileSync(file, "utf8").includes(NOTE)) throw new Error("the note isn't in the project's memory folder");
+      const later = await start(web, "Can I come by next week"); await ended(later, 90_000);
+      if (!model.asked().some((a) => a.kind === "turn" && a.said === "Can I come by next week" && a.note)) throw new Error("the session after it wasn't given the note");
+      say("the note was written, read, and given to the session after it");
     });
     await station("dark", 60_000, async () => {
       await step("The Mac goes dark", async () => { seam("MOSS_TEST_APPEARANCE_FILE", "dark"); for (const d of await cdp.documents()) await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] }, d.session).catch(() => undefined); }, { film: 4, settle: 250, quiet: true });
