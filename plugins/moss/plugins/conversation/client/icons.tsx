@@ -8,6 +8,7 @@ export const IconPause = iconComponent("pause", 16, "cl-conv-icon");
 export const IconChevronLeft = iconComponent("chevron-left", 14, "cl-conv-icon");
 export const IconArrowUp = iconComponent("arrow-up", 16, "cl-conv-icon");
 export const IconChevron = iconComponent("chevron-right", 14, "cl-conv-icon");
+export const IconChevronDown = iconComponent("chevron-down", 14, "cl-conv-icon");
 export const IconCopy = iconComponent("copy", 16, "cl-conv-icon");
 export const IconShield = iconComponent("shield", 16, "cl-conv-icon");
 export const IconQuestion = iconComponent("help", 16, "cl-conv-icon");

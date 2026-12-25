@@ -121,9 +121,15 @@ function releaseWords(n: ReleaseNoticeView): { text: string; action?: { label: s
 const releaseBanner = document.getElementById("moss-release")!;
 /** The release notice as a banner over a shell that is showing (the older app that is already open, updating itself). */
 async function drawRelease(): Promise<void> {
-  const state = await root.call("registry.state").catch(() => undefined) as { release?: ReleaseNoticeView } | undefined;
+  const state = await root.call("registry.state").catch(() => undefined) as { release?: ReleaseNoticeView; away?: boolean; down?: boolean } | undefined;
   releaseBanner.replaceChildren();
   // With no shell mounted the stage's note says it (renderOrNote); the banner is for a shell that is showing.
+  if (state?.release === undefined && state?.away === true && shown !== undefined && info.context.surface === undefined) {
+    // The engine went while the window was at work: the window can't know what happened since.
+    releaseBanner.hidden = false;
+    releaseBanner.append(t(state.down === true ? "root.down" : "root.away"));
+    return;
+  }
   if (state?.release === undefined || shown === undefined) { releaseBanner.hidden = true; return; }
   const w = releaseWords(state.release);
   releaseBanner.hidden = false;

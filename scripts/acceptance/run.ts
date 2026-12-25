@@ -6902,7 +6902,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
     if (ids.includes("reopen")) {
       // Its own setup: a failure here is the reopen rows' alone, never the shard's other units'.
       try { await installEcho(c); } catch (err) { for (const r of REOPEN_STEPS) record(stepNumber(FULL_STEPS, r.name), statusOf(err), `the reopen shard's setup (step 4's plugin): ${why(err)}`); echoMissing = true; }
-      // Its turns call the plugin's tool in the code session started before the plugin's OK (the one the window opens on).
+      // Its turns call the plugin's tool in a code session of its own (`reopenSteps`), which its rows open in the window.
     }
     if (ids.includes("models")) {
       // The rows that go over the app's methods with no app (appless): each its own clause, a failure its own row's.
@@ -8943,6 +8943,14 @@ async function reopenSteps(app: { exe: string; args: string[] }): Promise<void> 
     if (d === undefined) return;
     await until("the old daemon to go", ms, () => (alive(d.proc) ? undefined : true), 200).catch(() => undefined);
   };
+  /** A window opens where it was closed, and the first one stood on the setup's own session: the rows' session is pressed in the sidebar, as a person would. */
+  const toRow = (win: Cdp, session: string) => until("the rows' session in the sidebar", 30_000, async () => {
+    for (const d of await treeDocs(win)) {
+      const at = await win.sessionRowCenter(d.session, session).catch(() => undefined);
+      if (at !== undefined) { await win.click(d.session, at.x, at.y); return true; }
+    }
+    return undefined;
+  }, 500);
   try {
     for (const [i, step] of REOPEN_STEPS.entries()) {
       const n = first + i;
@@ -9071,6 +9079,7 @@ async function reopenSteps(app: { exe: string; args: string[] }): Promise<void> 
             let view = "";
             let statuses: string[] = [];
             try {
+              await toRow(win, session!);
               view = await until("the quit turn drawn in the window", 30_000, async () => { const t = await treeText(win).catch(() => ""); return t.includes(tag) ? t : undefined; }, 500);
               await sleep(1_500);
               view = await treeText(win).catch(() => view);
@@ -9120,6 +9129,7 @@ async function reopenSteps(app: { exe: string; args: string[] }): Promise<void> 
             let view = "";
             try {
               // The quit turn's message drawn, then a moment for its turn state to settle.
+              await toRow(win, session!);
               view = await until("the quit turn drawn in the window", 30_000, async () => { const t = await treeText(win).catch(() => ""); return t.includes(tag) ? t : undefined; }, 500);
               await sleep(1_500);
               view = await treeText(win).catch(() => view);

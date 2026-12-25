@@ -63,13 +63,13 @@ test("a phone organizes code sessions, the app sees the changes and can restore 
   s.off();
 });
 
-test("a phone sees where a code session was put: under another one, and at the top level again", async () => {
+test("the app and a phone put a code session under another one, and at the top level again; both see it", async () => {
   const s = await setup();
   s.b.host.open({ id: "c_two", kind: "coding", computer: "Studio", title: "Two" }, new FakeSessionDriver());
   await flush();
-  for (const under of ["c_two", null]) {
-    await s.call(M.sessionOrganize, { id: "c_one", edit: { under } });
-    expect((await s.call(M.sessionList, {}, thePhone)).sessions.find((v) => v.id === "c_one")).toMatchObject({ under });
+  for (const caller of [theApp, thePhone]) for (const under of ["c_two", null]) {
+    await s.call(M.sessionOrganize, { id: "c_one", edit: { under } }, caller);
+    for (const reader of [theApp, thePhone]) expect((await s.call(M.sessionList, {}, reader)).sessions.find((v) => v.id === "c_one")).toMatchObject({ under });
     expect(s.events.at(-1)).toMatchObject({ type: "session_changed", session: { id: "c_one", under } });
   }
   s.off();

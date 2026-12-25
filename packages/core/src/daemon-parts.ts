@@ -124,6 +124,7 @@ import type { ApprovalBroker } from "./contracts/approval-broker";
 import type { FencedSpawner } from "./fence/spawn";
 import { laneMethodHandlers, personMethods, type MossHandler } from "./ipc/moss";
 import { MossUsageCounter } from "./usage/counter";
+import { costsNothing } from "./usage/free";
 import { mossUsageDbPath, UsageLedger } from "./usage/ledger";
 import { usageMethods } from "./usage/rpc";
 import { listedBackendOf, MOSS_BACKEND } from "./runtime-sdk/turn-loop/only-backends";
@@ -305,6 +306,8 @@ export interface DaemonPartsInput {
   /** The MOSS server's `core.event` sender: the terminal panel's output (`terminal_output`) goes to the connection
    *  that opened each terminal. Without it, the app's `terminal.*` methods aren't served. */
   coreEvent?: (event: CoreEventInput, opts?: CoreEventOptions) => number;
+  /** Whether a window of MOSS Code is connected now (private chats, `deletion/private-chats.ts`). */
+  codeWindowOpen?: () => boolean;
   /** Lane RT: the per-program answer keys, for a proof that names its program (`deviceProofVerifier`). */
   programKeys?: ProgramAnswerVerifier;
   /** Whether the person answers approvals on their phones too (Settings); read at each card. */
@@ -465,6 +468,7 @@ export interface DaemonAgentsInput {
   closedSite?: NonNullable<AgentsOptions["panel"]>["closedSite"];
   suggest?: AgentsOptions["suggest"];
   memoryFolder?: AgentsOptions["memoryFolder"];
+  transcript?: AgentsOptions["transcript"];
   /** What the branches MOSS names start with (`agents/places.ts`). */
   branchPrefix?: () => string;
   /** How the plugins reach the agents (spec §9.3, agents/plugin-reach.ts): their tools on the bridge, their skills and
@@ -939,7 +943,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                 home: input.mossHome, os: hostOs(), pluginFolders: () => b.registry.list().map((r) => r.folder),
                 ...(b.otherTools === undefined ? {} : { otherTools: (kind: "agent" | "coding", bot?: string) => b.otherTools!(kind, bot) }),
                 log: (line) => console.error(`[agents] ${line}`),
-                replyFiles: (sess) => replyFilesDepsFor({ tree: n.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: here, personReads, kept: () => keptFiles }, replyCallerOf(sess.sessionId, sess.kind, sess.bot), sess.bot),
+                replyFiles: (sess) => replyFilesDepsFor({ tree: n.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: here, personReads, kept: () => (d.host.get(sess.sessionId)?.private === true ? undefined : keptFiles) }, replyCallerOf(sess.sessionId, sess.kind, sess.bot), sess.bot),
                 getFile: (sess, elsewhere) => getFileOf(sess)(elsewhere),
                 recordReplyFiles: (id, files, caption) => d.host.recordReplyFiles(id, files, caption),
           };
@@ -964,7 +968,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             // MOSS's sandbox is said not to be held to them (its OK card and a notice; fence/person-reads.ts).
             readRules: personReads,
             ...(input.notices === undefined ? {} : { readRulesGap: (backend: string) => { input.notices?.add({ kind: `read-rule.agent-unheld.${backend.toLowerCase().replace(/[^a-z0-9._-]/g, "-").slice(0, 60)}`, text: `Your read rules don't hold for the ${backend} agent: it runs outside MOSS's sandbox, so it can read a file you ruled out. Only MOSS's own agents are held to them.` }); } }),
-            registry: b.registry, levelOf: d.levelOf, pause, userHome: input.userHome, peers,
+            registry: b.registry, levelOf: d.levelOf, plans: () => side?.questions, pause, userHome: input.userHome, peers,
             // The harnesses' group (bridge/group.ts): the door for a session recorded as attached, and the one set of exec tools.
             group: { routing: routingFactory, exec },
             // The plugins' tool.before hooks see an agent's permission requests (best effort, the manager's header).
@@ -998,7 +1002,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               ...(a.local ? { local: { ...a.local, earlier: (id: string) => earlierBlock(earlierMessages(d.host.history(id))), kept: (id: string) => keptConversation(d.host.history(id)) } } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
               ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
-              tasks: { started: (s, t, info) => d.host.taskStarted(s, t, info), ended: (s, t, failed) => d.host.taskEnded(s, t, failed), output: (s, t, file) => d.host.tasks.outputAt(s, t, file), compacted: (s) => agents?.manager.compacted(s), gone: (s) => d.host.tasksGone(s) },
+              tasks: { started: (s, t, info) => d.host.taskStarted(s, t, info), ended: (s, t, failed) => d.host.taskEnded(s, t, failed), output: (s, t, file) => d.host.tasks.outputAt(s, t, file), compacted: (s) => agents?.manager.compacted(s), retrying: (s, retry) => d.host.retrying(s, retry), gone: (s) => d.host.tasksGone(s) },
               // Windows: the daemon's one fenced shell for the in-process agents (`windowsAgent`, above).
               ...(windowsAgent ?? {}),
             },
@@ -1011,6 +1015,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             },
             ...(a.backends ? { backends: a.backends } : {}),
             ...(a.adapterDownload ? { adapterDownload: a.adapterDownload } : {}),
+            ...(a.transcript ? { transcript: a.transcript } : {}),
             ...(a.botWriteRoots ? { botWriteRoots: a.botWriteRoots } : {}),
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
@@ -1081,8 +1086,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         userHome: input.userHome,
         homeReads: { fence, personReads, userHome: input.userHome },
         keptFiles: () => keptFiles,
+        ...(input.codeWindowOpen === undefined ? {} : { codeWindowOpen: input.codeWindowOpen }),
         ...(replyWiring === undefined ? {} : {
-          replyFiles: (meta: SessionMeta) => replyFilesDepsFor(replyWiring, replyCallerOf(meta.id, meta.kind, meta.bot), meta.bot),
+          replyFiles: (meta: SessionMeta) => replyFilesDepsFor(meta.private === true ? { ...replyWiring, kept: () => undefined } : replyWiring, replyCallerOf(meta.id, meta.kind, meta.bot), meta.bot),
           replyRefusal: replyRefusalOf = async (sessionId: string, realPath: string) => {
             const meta = side?.host.get(sessionId);
             return replyRefusal(replyWiring, replyCallerOf(sessionId, meta?.kind ?? "bot", meta?.bot), meta?.bot, realPath);
@@ -1106,6 +1112,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const awake = workspace.awake = awakeWhileWorking(s.host, power);
       closers.push(() => awake.close());
       // A card's headline that names a bot names it as the user sees it (the user layer's name over its plugin's).
+      if (broker) closers.push(broker.setPrivateSessions((id) => s.host.get(id)?.private === true));
       if (broker) closers.push(broker.setBotNames((id) => (s.bots.has(id) ? s.bots.effective(id).name : undefined)));
       if (b.sideUp !== undefined) closers.push(b.sideUp(s));
       closers.push(s.gate.watch(() => pauseChanged.emit()));
@@ -1349,7 +1356,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         closers.push(() => search.close());
         // Lane D's usage rows (`usage.rows`, `usage.summary`): its ledger, counting the bot side's sessions as they run.
         const ledger = new UsageLedger({ path: mossUsageDbPath(input.mossHome), computer: runner.self });
-        const counter = new MossUsageCounter({ ledger, host: s.host, warn: (line) => log(`[usage] ${line}`) });
+        const counter = new MossUsageCounter({ ledger, host: s.host, price: ({ provider }) => (costsNothing(activeCatalog(), provider) ? 0 : undefined), warn: (line) => log(`[usage] ${line}`) });
         void counter.start();
         closers.push(() => {
           counter.stop();

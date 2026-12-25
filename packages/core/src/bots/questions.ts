@@ -19,10 +19,12 @@
 // when the question is asked, as the dispatch child's `dispatchCardTimeoutMs` reads its own.
 import type { CanUseTool, PermissionResult } from "@waifucave/clover-agent-sdk";
 import { codingRoutineRun } from "../contracts/approval-broker";
-import { UNATTENDED_CARD_TIMEOUT_MS, type NewSessionEvent, type TurnOrigin } from "@waifucave/moss-protocol";
+import { PLAN_KEEP, PLAN_QUESTION, PLAN_START, UNATTENDED_CARD_TIMEOUT_MS, type NewSessionEvent, type TurnOrigin } from "@waifucave/moss-protocol";
 import { QuestionBroker } from "../agent/questions";
+import { ContractError } from "../contracts/common";
+import { NO_PARK_TIMEOUT_MS } from "../runtime-sdk/bridge-common";
 import { ASK_USER_QUESTION_TOOL, askUserQuestionBridge, askedQuestions } from "../runtime-sdk/question-bridge";
-import type { DurableSessionHost, OpenQuestion as HeldQuestion } from "../sessions/durable-host";
+import { planOf, type DurableSessionHost, type OpenQuestion as HeldQuestion } from "../sessions/durable-host";
 import { clip, cutQuestion } from "./open-questions";
 
 /** What `answer` makes of an answer: given to the model, or refused (`not_found`: no such question is waiting, the
@@ -97,7 +99,34 @@ export function answerText(card: Pick<HeldQuestion, "questions">, answers: Reado
  *  a question the card didn't ask). */
 export type SettleOutcome = { ok: true; text: string; undo(): void } | { ok: false; code: "not_found" | "invalid"; message: string };
 
+/** A finished plan (`SessionView.planning`) is put to the person as a question of two answers, with the plan in it: every client can show and answer it. */
+const PLAN_MAX = 100_000;
+const planQuestion = (plan: string | undefined) => ({
+  question: PLAN_QUESTION, header: "Plan", multiSelect: false, placeholder: "What should change?",
+  options: [{ label: PLAN_START, description: "The agent does what the plan says." }, { label: PLAN_KEEP, description: "Nothing changes yet." }],
+  // (Its agent may hand it over without its text, which then stands above in what it wrote.)
+  plan: plan === undefined || plan.trim() === "" ? "The plan is in the message above." : clip(plan, PLAN_MAX),
+});
+
+/** What the person said to a plan: started, or not, with their words when they wrote some. */
+export type PlanAnswer = { start: true } | { start: false; words?: string; /** Nobody was asked: the session only reads, so there is nothing to start. */ reads?: true };
+function planAnswer(answers: Readonly<Record<string, string>>, notes?: Readonly<Record<string, string>>): PlanAnswer {
+  const said = (answers[PLAN_QUESTION] ?? "").trim(), note = (notes?.[PLAN_QUESTION] ?? "").trim();
+  if (said === PLAN_START) return { start: true };
+  const words = said === PLAN_KEEP || said === "" ? note : said;
+  return { start: false, ...(words === "" ? {} : { words }) };
+}
+
 export interface BotQuestions {
+  /** Puts a session's finished plan to the person and waits. `stays`: the session plans on its own level, so a turn that ends first (their Stop, a
+   *  quit) leaves the card open, and an answer then is `settlePlan`'s. Undefined: nobody answered while the agent waited. */
+  askPlan(sessionId: string, callId: string, plan: string | undefined, signal: AbortSignal, stays: () => boolean): Promise<PlanAnswer | undefined>;
+  /** Whether the question is a plan's: only the person answers one. */
+  isPlan(sessionId: string, callId: string): boolean;
+  /** The answer to a plan no turn waits on any more, recorded. */
+  settlePlan(sessionId: string, callId: string, given: { answers: Record<string, string>; notes?: Record<string, string> }): PlanAnswer | undefined;
+  /** The session's open plans are out of date: the person wrote on, chose another level, or a newer plan is there. */
+  endPlans(sessionId: string): void;
   /** The open card `callId` of a bot's own conversation, as the log holds it; undefined for anything else (a question still parked on the broker included). */
   openCard(sessionId: string, callId: string): HeldQuestion | undefined;
   /** The person's answer or skip of an open card: recorded (`question_resolved`, by "user", `skipped` set for a skip) before anything is sent. */
@@ -153,8 +182,51 @@ export function botQuestions(o: {
     o.host.recordCore(sessionId, { type: "question_asked", callId, questions: asked.questions });
     return { behavior: "deny", message: ASKED_REPLY };
   };
+  const planCards = (sessionId: string) => o.host.openQuestions(sessionId).filter((q) => planOf(q) !== undefined);
+  const endPlans = (sessionId: string): void => {
+    for (const q of planCards(sessionId)) {
+      if (broker.isPending(sessionId, q.callId)) broker.respond(sessionId, q.callId, {}, "superseded");
+      else o.host.recordCore(sessionId, { type: "question_resolved", callId: q.callId, answers: {}, by: "superseded" });
+    }
+  };
   return {
     broker,
+    endPlans,
+    isPlan: (sessionId, callId) => planCards(sessionId).some((q) => q.callId === callId),
+    async askPlan(sessionId, callId, plan, signal, stays) {
+      if (signal.aborted || o.host.get(sessionId) === undefined) return undefined;
+      endPlans(sessionId);
+      const waiting = broker.wait(sessionId, callId, questionTimeoutMs(o.host.turnOrigin(sessionId), o.unattendedMs, codingRoutineRun(o.host.get(sessionId))) ?? NO_PARK_TIMEOUT_MS);
+      asked.set(key(sessionId, callId), [PLAN_QUESTION]);
+      const over = () => { broker.respond(sessionId, callId, {}, "aborted"); };
+      signal.addEventListener("abort", over, { once: true });
+      let res: Awaited<typeof waiting>;
+      try {
+        o.host.recordCore(sessionId, { type: "question_asked", callId, questions: [planQuestion(plan)] });
+        res = await waiting;
+      } catch (err) {
+        broker.respond(sessionId, callId, {}, "emit-failure");
+        throw err;
+      } finally {
+        signal.removeEventListener("abort", over);
+        asked.delete(key(sessionId, callId));
+      }
+      const said = "answers" in res ? res : undefined;
+      const answered = said !== undefined && (said.skipped === true || Object.keys(said.answers).length > 0);
+      const by = said?.by ?? "timeout";
+      if (!answered && by !== "superseded" && stays()) return undefined;
+      if (o.host.get(sessionId) !== undefined) o.host.recordCore(sessionId, { type: "question_resolved", callId, answers: said?.answers ?? {}, by, ...(said?.notes === undefined ? {} : { notes: said.notes }), ...(said?.skipped === true ? { skipped: true } : {}) });
+      if (!answered || await o.host.settled?.(sessionId) === false) return undefined;
+      return planAnswer(said.answers, said.notes);
+    },
+    settlePlan(sessionId, callId, { answers, notes }) {
+      if (broker.isPending(sessionId, callId) || !planCards(sessionId).some((q) => q.callId === callId)) return undefined;
+      const keys = questionKeys([PLAN_QUESTION], [...Object.keys(answers), ...Object.keys(notes ?? {})]);
+      if (!keys.ok) throw new ContractError("invalid", `question ${callId} ${keys.message}`);
+      settledLately.add(key(sessionId, callId));
+      o.host.recordCore(sessionId, { type: "question_resolved", callId, answers, by: "user", ...(notes === undefined ? {} : { notes }), ...(Object.keys(answers).length === 0 ? { skipped: true } : {}) });
+      return planAnswer(answers, notes);
+    },
     canUseTool(sessionId, inner) {
       const bridge = askUserQuestionBridge({
         sessionId, threadId: sessionId, questions: broker,

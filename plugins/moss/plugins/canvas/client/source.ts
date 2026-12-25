@@ -97,7 +97,7 @@ export function graphReducer(state: GraphState, a: Action): GraphState {
 
 export const isView = (v: unknown): v is SessionView => typeof v === "object" && v !== null && typeof (v as SessionView).id === "string" && typeof (v as SessionView).updatedAt === "number"
   // A side chat is its session's, not a block of its own.
-  && (v as SessionView).sideOf === undefined;
+  && (v as SessionView).sideOf === undefined && (v as SessionView).private === undefined;
 const plainName = (n: unknown): string | undefined => (typeof n === "string" ? n : typeof (n as { en?: unknown } | undefined)?.en === "string" ? (n as { en: string }).en : undefined);
 
 export function useSessionGraph(): GraphState & { waveDone(id: number): void } {

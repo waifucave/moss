@@ -209,7 +209,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     const r = await o.manager.startChat({
       caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: ctx.once ?? randomUUID() }, prompt: p.prompt ?? "", ...(ctx.once === undefined ? {} : { id: startedId(ctx.once) }),
       ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }),
-      ...(ctx.caller.client === "app" || isPhoneCaller(ctx.caller) ? { visual: true } : {}),
+      ...(ctx.caller.client === "app" || isPhoneCaller(ctx.caller) ? { visual: true } : {}), ...(p.private === true ? { private: true as const } : {}),
     }).catch((err: unknown) => { throw aboutStart(err) ?? err; });
     return { session: r.sessionId };
   };
@@ -229,6 +229,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       if (p.computer !== o.computer && (!elsewhere(p.computer) || o.startThere?.() === undefined || o.there?.() === undefined)) throw new ContractError("refused", `a phone starts a session on the environment it is linked to (${o.computer}), not on ${p.computer.slice(0, 80)}`);
     }
     if (o.backends().find((b) => b.id === p.backend)?.userStartable === false) throw new ContractError("refused", `${p.backend.slice(0, 64)} is not an agent a person opens a session with`);
+    if (p.private === true && (p.chat !== true || fromPhone || ctx.caller.client !== "app" || p.computer !== o.computer)) throw new ContractError("refused", "A private chat is started in MOSS Code's own window, on this environment.", { about: "agent" });
     if (p.chat === true) return startChat(p, { caller: ctx.caller, once: ctx.once });
     const { root } = p;
     if (root === undefined) throw new ContractError("invalid", "Choose a folder for the session.", { about: "folder" });

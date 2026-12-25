@@ -40,8 +40,9 @@ export function FilesTitle({ root, computer, name = folderName(root) }: FilesTit
   );
 }
 
+/** Folders first. Git's own store (`.git`, a file in a worktree) is no part of the person's project and isn't shown; other dot files are. */
 function sortEntries(entries: readonly FileEntry[]): FileEntry[] {
-  return [...entries].sort((a, b) => ((a.type === "dir") === (b.type === "dir") ? a.name.localeCompare(b.name) : a.type === "dir" ? -1 : 1));
+  return entries.filter((e) => e.name !== ".git").sort((a, b) => ((a.type === "dir") === (b.type === "dir") ? a.name.localeCompare(b.name) : a.type === "dir" ? -1 : 1));
 }
 
 /** One row the tree shows, in order, with what the keyboard needs to move from it. */

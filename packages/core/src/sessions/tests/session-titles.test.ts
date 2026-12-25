@@ -12,7 +12,7 @@ describe("EngineSessionTitles", () => {
   test("the model a title is asked for: MOSS's own runtime's, never an outside agent's", async () => {
     const asked: (string | undefined)[] = [];
     const t = new EngineSessionTitles({ titler: async () => "A title", lightModelFor: (m) => (asked.push(m), "light") });
-    const ended = (session: string, backend?: string) => t.turnEnded({ session, kind: "agent", model: "openai/gpt-6.1-terra", firstMessage: "fix it", ...(backend === undefined ? {} : { backend }) });
+    const ended = (session: string, backend?: string) => t.wanted({ session, kind: "agent", model: "openai/gpt-6.1-terra", firstMessage: "fix it", ...(backend === undefined ? {} : { backend }) });
     await ended("s_1");
     await ended("s_2", "moss-code");
     await ended("s_3", "moss");
@@ -25,8 +25,8 @@ describe("EngineSessionTitles", () => {
     let asked = 0;
     let release!: (title: string) => void;
     const t = new EngineSessionTitles({ titler: () => { asked++; return new Promise((r) => { release = r; }); }, lightModelFor: () => "light" });
-    const first = t.turnEnded({ session: "s_a", kind: "coding", firstMessage: "fix it" });
-    await t.turnEnded({ session: "s_a", kind: "coding", firstMessage: "fix it" });
+    const first = t.wanted({ session: "s_a", kind: "coding", firstMessage: "fix it" });
+    await t.wanted({ session: "s_a", kind: "coding", firstMessage: "fix it" });
     expect(asked).toBe(1);
     release("Fix it");
     await first;
@@ -36,19 +36,19 @@ describe("EngineSessionTitles", () => {
   test("a light-model lookup that throws is a failed try, never the turn's failure", async () => {
     const warned: string[] = [];
     const t = new EngineSessionTitles({ titler: async () => "x", lightModelFor: () => { throw new Error("no catalog"); }, warn: (l) => warned.push(l) });
-    await t.turnEnded({ session: "s_a", kind: "coding", firstMessage: "fix it" });
+    await t.wanted({ session: "s_a", kind: "coding", firstMessage: "fix it" });
     expect(t.title("s_a")).toBeUndefined();
     expect(warned.length).toBe(1);
     // Every later turn tries again, and says nothing more (titles turned off would say it at each turn).
-    await t.turnEnded({ session: "s_a", kind: "coding", firstMessage: "fix it" });
+    await t.wanted({ session: "s_a", kind: "coding", firstMessage: "fix it" });
     expect(warned.length).toBe(1);
   });
 
   test("an empty first message asks nothing", async () => {
     let asked = 0;
     const t = new EngineSessionTitles({ titler: async () => { asked++; return "x"; }, lightModelFor: () => "light" });
-    await t.turnEnded({ session: "s_a", kind: "coding", firstMessage: "   " });
-    await t.turnEnded({ session: "s_a", kind: "coding" });
+    await t.wanted({ session: "s_a", kind: "coding", firstMessage: "   " });
+    await t.wanted({ session: "s_a", kind: "coding" });
     expect(asked).toBe(0);
   });
 });
@@ -56,7 +56,7 @@ describe("EngineSessionTitles", () => {
 describe("a title is one line of plain text", () => {
   const made = async (answer: string) => {
     const t = new EngineSessionTitles({ titler: async () => answer, lightModelFor: () => "light" });
-    await t.turnEnded({ session: "s_a", kind: "coding", firstMessage: "go" });
+    await t.wanted({ session: "s_a", kind: "coding", firstMessage: "go" });
     return t.title("s_a")?.title;
   };
 

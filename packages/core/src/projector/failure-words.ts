@@ -1,4 +1,5 @@
 import type { ResultFrame } from "./conversation";
+import { accountProviders } from "../runtime-sdk/account-use";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { classifyResult, NOT_OPENED_AGAIN, NOT_STARTED, readableFailureText, runtimeFailureClass, sanitizeDetail, vendorFrameMessage, type AgentErrorCode } from "./errors";
 
@@ -141,7 +142,11 @@ export function failureWords(code: AgentErrorCode, raw?: unknown, provider?: str
   const kind = kindOf(code, raw);
   const who = providerNamed(provider);
   const said = FROM_PROVIDER.has(kind) ? providerSaid(raw) : undefined;
-  return `${SENTENCE[kind](who ?? { name: "the provider", local: false }).replace(/^the /, "The ")}${said === undefined ? "" : ` ${who?.name ?? "It"} said: ${said}`}`;
+  // (A free allowance is no plan of the person's. Where the message waits for it, `allowance-wait.ts` says until when instead.)
+  const words = kind === "plan_used_up" && provider !== undefined && accountProviders().has(provider)
+    ? `${who?.name ?? "This model"} is used up for now. Try again later, or choose another model.`
+    : SENTENCE[kind](who ?? { name: "the provider", local: false }).replace(/^the /, "The ");
+  return `${words}${said === undefined ? "" : ` ${who?.name ?? "It"} said: ${said}`}`;
 }
 
 /** How MOSS's own runtime words a provider's failure: the one text that names its class. */
@@ -161,4 +166,22 @@ export function agentFailureWords(text: string, provider?: string): string {
   if (at < 0) return text;
   const said = text[at] === "<" ? undefined : asSentence(messageIn(text.slice(at)));
   return said === undefined ? "The agent couldn't go on. Try again." : `The agent couldn't go on. It was told: ${said}`;
+}
+
+/** The runtime's failure at the end of what the agent said before it. */
+const FAILURE_LAST = /(?:^|\n)(provider request failed(?: \([a-z_]+\))?: [\s\S]+)$/;
+/** How a failed run's result begins (`sideThreadResult`). */
+const RUN_FAILED = /^The run failed \([a-z-]+\): /;
+
+/**
+ * The person's words for a failed report or run that came as text alone, from a MOSS that sends no sentence with it. Undefined where the
+ * text isn't a provider's failure as it came: an agent's own words stay as they are. Who was asked isn't in it, so no name is said.
+ */
+export function reportWords(text: string): string | undefined {
+  const run = RUN_FAILED.exec(text)?.[0];
+  const own = run === undefined ? text : text.slice(run.length);
+  const failure = FAILURE_LAST.exec(own)?.[1];
+  // A body alone is only another maker's agent's end where it names an error: an answer may hold one too.
+  const words = failure !== undefined ? agentFailureWords(failure) : /"error"\s*:/.test(own) && /[}\]]\s*$/.test(own) ? agentFailureWords(own) : undefined;
+  return words === undefined || words === own ? undefined : run === undefined ? words : `The run failed. ${words}`;
 }

@@ -171,6 +171,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             is SessionEdit.Title -> "title" to JsonPrimitive(edit.value.trim())
             is SessionEdit.Pinned -> "pinned" to JsonPrimitive(edit.value)
             is SessionEdit.Archived -> "archived" to JsonPrimitive(edit.value)
+            is SessionEdit.Under -> "under" to JsonPrimitive(edit.session)
         }
         val payload = JsonObject(mapOf("id" to JsonPrimitive(id), "edit" to JsonObject(mapOf(field))))
         check(call("session.organize", payload)["ok"].bool() == true)

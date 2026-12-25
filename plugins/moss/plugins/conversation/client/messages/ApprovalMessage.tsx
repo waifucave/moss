@@ -21,6 +21,7 @@ import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 import type { MessageContext } from "../context";
 import { IconCheck, IconChevron, IconClock, IconCross, IconDash, IconShield } from "../icons";
 import { S } from "../strings";
+import { useWholeCard } from "../card-whole";
 import { CardAnswers } from "./CardAnswers";
 import type { ApprovalItem, ApprovalOption } from "../types";
 
@@ -113,6 +114,8 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
   const [cutPreview, setCutPreview] = useState(false);
   const [outside, setOutside] = useState(false);
   const cut = cutReason || cutPreview || outside;
+  const whole = useWholeCard(item.cardId, item.state === "pending");
+  const arriving = whole.arriving ? { "data-arriving": "", "aria-busy": true, style: { height: whole.room } } as const : {};
   const moreId = useId();
   // The same container rules that show the open button decide when the sealed title gets one line.
   const openRef = useRef<HTMLButtonElement>(null);
@@ -206,8 +209,8 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
   if (item.access) {
     const options = item.options ?? [];
     return (
-      <section className="cl-conv-approval" data-kind="approval" data-card={item.cardKind ?? "tool"} data-access={item.access} data-state="pending" aria-label={S.approvalPending}>
-        <Card id={item.cardId}>
+      <section className="cl-conv-approval" data-kind="approval" data-card={item.cardKind ?? "tool"} data-access={item.access} data-state="pending" aria-label={S.approvalPending} ref={whole.section} {...arriving}>
+        {whole.hold(<Card id={item.cardId}>
           <div className="cl-conv-approval__card">
             <div className="cl-conv-approval__head">
               <div className="cl-conv-approval__title">
@@ -232,7 +235,7 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
             />
             {all ? <div id={moreId}><Buttons asGiven options={options.filter((o) => o.more)} /></div> : null}
           </div>
-        </Card>
+        </Card>)}
       </section>
     );
   }
@@ -247,8 +250,10 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
       data-card={item.cardKind ?? "tool"}
       data-state="pending"
       aria-label={S.approvalPending}
+      ref={whole.section}
+      {...arriving}
     >
-      <Card id={item.cardId}>
+      {whole.hold(<Card id={item.cardId}>
         <div className="cl-conv-approval__card">
           {/* A capped card is its title row, its words (the only part that scrolls) and its buttons, so the title and the buttons stay in view. */}
           <div className="cl-conv-approval__head">
@@ -334,7 +339,7 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
             </>} />
           )}
         </div>
-      </Card>
+      </Card>)}
     </section>
   );
 }

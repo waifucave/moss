@@ -218,6 +218,35 @@ test("in the short view, a message folded into its turn's line is gone to as wel
   expect(placeOf("on the way 20.")).toBe(0);
 });
 
+test("a found message stays at its place while the rows take their real heights, until the reader moves", async () => {
+  const had = globalThis.ResizeObserver, grown: (() => void)[] = [];
+  globalThis.ResizeObserver = class { constructor(private cb: () => void) {} observe(el: Element) { if (el.classList.contains("cl-conv__column")) grown.push(this.cb); } unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+  const settle = () => acted(async () => { grown.forEach((cb) => cb()); });
+  try {
+    await open(300, { at: { seq: 250 * 6, ask: 1 } });
+    expect(placeOf("question 250.")).toBe(0);
+    // The view is no higher than its window for a moment, and its place falls to the top; then the rows have their heights.
+    scrolled = 0;
+    await settle();
+    expect(placeOf("question 250.")).toBe(0);
+    await acted(async () => { fireEvent.wheel(viewportOf()); });
+    const there = viewportOf().scrollTop + 600;
+    await scrollTo(there);
+    await settle();
+    expect(viewportOf().scrollTop).toBe(there);
+  } finally { globalThis.ResizeObserver = had; }
+});
+
+test("found in another agent's message: it is gone to and stands open, whole", async () => {
+  const all = [...log(300), { type: "agent_message", seq: 1_800, ts: 3_000, agent: "agent_2", text: "The empty cart is still open." }, ...turn(301)] as unknown as CoreEvent[];
+  await open(302, { at: { seq: 1_800, ask: 1 } }, { all });
+  expect(document.querySelector(".cl-conv-report .cl-conv-folded")?.hasAttribute("data-open")).toBe(true);
+  expect(document.querySelector(".cl-conv-report .cl-conv-folded__body")?.textContent).toContain("still open");
+  expect(viewportOf().scrollTop).toBeLessThan(whole());
+  await acted(async () => { document.querySelector<HTMLButtonElement>(".cl-conv-folded__toggle")!.click(); });
+  expect(document.querySelector(".cl-conv-report .cl-conv-folded")?.hasAttribute("data-open")).toBe(false);
+});
+
 test("opened at a message that isn't there, the session stands at its end", async () => {
   await open(300, { at: { seq: 99_999, ask: 1 } });
   expect(viewportOf().scrollTop).toBe(whole() - SIGHT);

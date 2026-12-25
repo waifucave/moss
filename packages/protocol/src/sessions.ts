@@ -250,6 +250,13 @@ export const SessionChat = z.object({
 });
 export type SessionChat = z.infer<typeof SessionChat>;
 
+/** A session's finished plan is put to the person as this question with these two answers (`Question.plan` holds it); words of their own mean the second. */
+export const PLAN_QUESTION = "Start with this plan?";
+export const PLAN_START = "Start";
+export const PLAN_KEEP = "Keep planning";
+export const SessionPlanning = z.object({ then: utf16(32, 1), follows: z.literal(true).optional() });
+export type SessionPlanning = z.infer<typeof SessionPlanning>;
+
 export const SessionView = z.object({
   /** A coding project's id is its lead session's id. Members are independent coding sessions. */
   project: z.object({ id: SessionId, name: utf16(120, 1) }).optional(),
@@ -287,11 +294,19 @@ export const SessionView = z.object({
   attachedComputer: utf16(200).optional(),
   /** It is a chat. Absent: a session in a folder of the person's. */
   chat: SessionChat.optional(),
+  /** A private chat (`agent.start` with `private`): it is deleted when its window closes it (`session.closePrivate`), a minute after the last
+   *  window of MOSS Code is gone, and at an engine's start. No list, search, notification, phone or other environment has it: only the window
+   *  that shows it is told of it. What its model's provider reads is as in any chat. */
+  private: z.literal(true).optional(),
   /** A coding session's own approval level: its environment's when it began, or the one the person chose since (`session.setLevel`); its
    *  value is one of `LEVELS`. Absent: it follows its computer's level (a session saved before this field, an older engine, and
    *  every bot, side thread and bot's agent, which keep their computer's level from Settings). A plain string and not an enum on purpose: a value
    *  a later release records must still parse here, and reads as the computer's level. */
   level: utf16(32).optional(),
+  /** A coding session that plans: its agent reads and thinks, and changes nothing until the person starts its plan. Its `level` is then
+   *  `read-only`, so a MOSS from before this field shows and holds it as that. `then`: the level it goes on with once started, the one it had
+   *  before; `follows`: it had none of its own and follows its environment's again, unless that has become a higher one meanwhile. */
+  planning: SessionPlanning.optional(),
   /** A background agent started from a plugin's agent definition: `<plugin>:<id>`, as the core read it from the
    *  plugin registry (never the bot's words). */
   definition: utf16(200).optional(),
@@ -742,6 +757,8 @@ export const OpenQuestionItem = z.object({
   options: z.array(z.object({ label: utf16(200, 1), description: utf16(1000).optional(), preview: utf16(4000).optional() })).max(4),
   multiSelect: z.boolean(),
   placeholder: utf16(80, 1).optional(),
+  /** The finished plan the question asks about (`Question.plan`), cut when it is very long. */
+  plan: utf16(20_000, 1).optional(),
 });
 /** An `AskUserQuestion` asked and not answered. */
 export const OpenQuestion = z.object({
@@ -1032,6 +1049,8 @@ export const SESSIONS_METHODS = {
       folders: z.array(TreePath).max(20).optional(),
       /** `session.changeFolder` works on it. */
       changesFolder: z.literal(true).optional(),
+      /** Its agent has a plan mode: `session.setLevel` takes `planning`. */
+      plans: z.literal(true).optional(),
       /** The answer style it has, and those there are; absent: none can be chosen. */
       style: z.object({ now: utf16(128, 1), list: z.array(z.object({ name: utf16(128, 1), description: Text })).max(100) }).optional(),
       /** The size its agent lets the conversation reach before it makes it short: the one chosen (null: its own place, `auto`) and those to
@@ -1184,9 +1203,13 @@ export const SESSIONS_METHODS = {
   sessionSetLevel: defineMethod({
     name: "session.setLevel", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
-    params: z.object({ id: SessionId, level: Level.nullable(), confirmed: z.literal(true).optional() }),
+    params: z.object({
+      id: SessionId, level: Level.nullable(), confirmed: z.literal(true).optional(),
+      /** With `level: "read-only"`: the session plans (`SessionView.planning`). `then`: the level it goes on with once the plan is started; absent: the one it has now. */
+      planning: z.object({ then: Level.optional() }).optional(),
+    }),
     result: z.object({ ok: z.literal(true), applies: z.enum(["now", "at-turn-end"]) }),
-    doc: "Sets the approval level of a coding session, or takes it back to following its environment's (`level: null`: it has none of its own again, and a later change of the environment's level reaches it) (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic`, and following an environment that is at `automatic`, need `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
+    doc: "Sets the approval level of a coding session, or takes it back to following its environment's (`level: null`: it has none of its own again, and a later change of the environment's level reaches it) (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic`, and following an environment that is at `automatic`, need `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it. With `planning` the session plans at read-only until the person starts its plan; any level chosen without it ends that.",
   }),
   sessionRead: defineMethod({
     name: "session.read", owner: "D", roles: ["app", "remote"], userOnly: true,
@@ -1457,6 +1480,8 @@ export const SESSIONS_METHODS = {
         variantOf: z.object({ model: utf16(200, 1), label: utf16(32, 1) }).optional(),
       })).max(300),
       modes: z.array(z.object({ option: utf16(128, 1), id: utf16(200, 1), name: Text, selected: z.boolean() })).max(200).optional(),
+      /** Its agent has a plan mode: `session.setLevel` takes `planning`. */
+      plans: z.literal(true).optional(),
       /** The session's model now, always given with `models` (`session.setModel` needs it). */
       model: utf16(200, 1).optional(),
       /** The effort levels of that model and the one set now; empty for a bot. */
@@ -1633,6 +1658,12 @@ export const SESSIONS_METHODS = {
       cursor: Cursor.optional(),
     }),
     doc: "A previous-app session's transcript, read-only; it never becomes a bot's history.",
+  }),
+  sessionClosePrivate: defineMethod({
+    name: "session.closePrivate", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId.optional() }).strict(), result: Ok,
+    doc: "Closes a private chat (`SessionView.private`), which deletes it for good: the conversation, its folder and the files sent into it. Never any other session. Without `id`: every one, as MOSS Code starts or quits.",
   }),
   sessionDelete: defineMethod({
     /** The person only (the deletion lane, item 3; the standing rule: sessions are deleted only by the person): from an
@@ -2008,8 +2039,8 @@ export const SESSIONS_EVENTS = {
     doc: "What a bot is doing right now, in plain words, while its turn runs; null once it answered.",
   }),
   replyBubble: defineEvent({
-    type: "reply_bubble", owner: "D", roles: ["app", "remote", "web"], capability: "conversation.read", scope: "session", schema: ReplyBubbleEvent, transient: true,
+    type: "reply_bubble", owner: "D", roles: ["app", "layer", "remote", "web"], capability: "conversation.read", scope: "session", schema: ReplyBubbleEvent, transient: true,
     fixture: { type: "reply_bubble", seq: 23, sessionId: "s_alpha", ts: 1781270011000, first: true, text: "Egg fried rice. It takes ten minutes and one pan.\n\n" },
-    doc: "The next whole bubbles of the answer a bot is writing.",
+    doc: "The next whole bubbles of the answer a bot is writing; for a code session, the answer so far, told once to whoever starts to follow in the middle of it.",
   }),
 } as const;

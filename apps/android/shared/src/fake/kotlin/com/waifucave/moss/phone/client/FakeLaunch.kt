@@ -73,11 +73,13 @@ private class SampleComputer(private val scenario: FakeEngineClient.Scenario, pr
         FakeEngineClient.Scenario.tabBar -> SampleData.tabBarSessions
         FakeEngineClient.Scenario.tabBarMany -> SampleData.tabBarSessions + SampleData.manySessions(60)
         FakeEngineClient.Scenario.projects -> SampleProjects.sessions
+        FakeEngineClient.Scenario.nested -> SampleData.nested
         FakeEngineClient.Scenario.chats -> SampleChats.sessions
         FakeEngineClient.Scenario.chatVersions -> SampleChats.versions
         FakeEngineClient.Scenario.heldCard -> SampleHeldCard.sessions(there = false)
         FakeEngineClient.Scenario.cardAway, FakeEngineClient.Scenario.answerThere -> SampleHeldCard.sessions(there = true)
         FakeEngineClient.Scenario.newReplies, FakeEngineClient.Scenario.newRepliesDone -> SampleNewReplies.sessions(scenario == FakeEngineClient.Scenario.newReplies)
+        FakeEngineClient.Scenario.codePlan -> SampleData.sessions.map { if (it.id == "c1") it.copy(level = "plan:ask-risky") else it }
         FakeEngineClient.Scenario.noLevel -> SampleData.sessions.map { it.copy(level = null) } + SampleData.longNameSessions
         else -> SampleData.sessions + SampleData.longNameSessions
     }
