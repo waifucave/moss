@@ -101,6 +101,14 @@ mac:
     - Contents/Resources/daemon/
     - Contents/Resources/plugins/
     - Contents/Resources/local-model/
+  extendInfo:
+    CFBundleDocumentTypes:
+      # Any file can go into a message ("Open with", a drop on the Dock's icon). Alternate: never the program a file opens with by itself.
+      - CFBundleTypeName: File
+        CFBundleTypeRole: Viewer
+        LSHandlerRank: Alternate
+        LSItemContentTypes:
+          - public.data
   # Unlike MOSS Code, MOSS keeps its Dock icon while it runs (no LSUIElement): it has no menu-bar icon of its own (the host owns
   # the one, spec item 112), and macOS keeps MOSS running when its window closes (quit.ts), so without the Dock icon and its
   # menu a MOSS whose window was closed could be neither reopened nor quit when no host runs. It adds nothing to the Dock and
@@ -116,6 +124,8 @@ win:
 linux:
   target:
     - target: dir
+  # What "Open with" offers it for. No folders: a desktop with no file manager set would open them all with it.
+  mimeTypes: [image/png, image/jpeg, image/webp, application/pdf, text/plain, text/markdown, text/csv, application/json]
   category: Utility
   # The PNG set, 16 to 512 px, named <n>x<n>.png (build/icons, drawn from build/icon.svg).
   icon: build/icons
@@ -151,8 +161,11 @@ deb:
   desktop:
     entry:
       Name: MOSS
-      Actions: Quit;
+      Actions: New;Quit;
     desktopActions:
+      New:
+        Name: New bot
+        Exec: /opt/moss/moss-app --new-bot
       Quit:
         Name: Quit MOSS
         Exec: /opt/moss/moss-app --quit
@@ -195,8 +208,11 @@ rpm:
   desktop:
     entry:
       Name: MOSS
-      Actions: Quit;
+      Actions: New;Quit;
     desktopActions:
+      New:
+        Name: New bot
+        Exec: /opt/moss/moss-app --new-bot
       Quit:
         Name: Quit MOSS
         Exec: /opt/moss/moss-app --quit

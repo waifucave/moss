@@ -357,6 +357,9 @@ const REDUCED: [string, string][] = [
   [`keys: reading the commands' keys failed: ${SECRET}`, "keys: reading the commands' keys failed"],
   [`keys: moss/shell:new failed: ${SECRET}`, "keys: a command failed"],
   [`keys: a new session didn't open: ${SECRET}`, "keys: a new session didn't open"],
+  [`icon menu: not set (${SECRET})`, "icon menu: not set"],
+  [`icon menu: it didn't open: ${SECRET}`, "icon menu: it didn't open"],
+  [`opened: ${SECRET}`, "opened: what was dropped on the icon or opened with the app didn't reach a message box"],
   [`keys: the engine wasn't told about the key: ${SECRET}`, "keys: the engine wasn't told about the key"],
   [`overlap: no window list (${SECRET}); the in-page check stands alone`, "overlap: no window list; the in-page check stands alone"],
   [`overlap: the OS window list couldn't be read for a press (${SECRET}); the in-page check stands alone`, "overlap: the OS window list couldn't be read for a press; the in-page check stands alone"],
@@ -489,7 +492,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 214, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 218, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 16, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
@@ -506,7 +509,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 2, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 14 });
+    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 14 });
   });
 
   test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {

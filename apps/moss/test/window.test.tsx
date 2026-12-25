@@ -41,11 +41,11 @@ let stopped: string[] = [];
 let sent: { bot: string; text: string }[] = [];
 let placed: { bot: string; pinned: boolean; index?: number }[] = [];
 let opened: string[] = [];
-let handTo: ((bot: string, items: import("../src/shared/view").Attached[], why?: string) => void) | undefined;
 let messageTo: ((bot: string, m: import("../src/shared/view").Message) => void)[] = [];
 let viewTo: ((v: MossView) => void)[] = [];
 let pendingBot: { bot: string } | undefined;
 let showTo: ((w: import("../src/shared/view").ShowWhat) => void)[] = [];
+let handTo: ((bot: string, items: import("../src/shared/view").Attached[], why?: string) => void) | undefined;
 let saidTo: ((cardId: string, words: string) => void)[] = [];
 let frameOf: ((id: string) => string) | undefined;
 let heightTo: ((cardId: string, height: number) => void)[] = [];
@@ -181,6 +181,15 @@ describe("MOSS's window", () => {
     await act(async () => { for (const fn of showTo) fn({ bot: "kite" }); await new Promise((res) => setTimeout(res, 30)); });
     expect(r2.container.querySelector("[data-bot-row=kite]")?.getAttribute("aria-current")).toBe("true");
     r2.unmount();
+  });
+
+  test("New bot in the menu on MOSS's icon opens the panel a bot is made in, with Settings put away; nothing is made by it", async () => {
+    const r = await draw(view(), { bot: "kite", hasMore: false, messages: [] });
+    await act(async () => { for (const fn of showTo) fn({ page: "settings" }); await new Promise((res) => setTimeout(res, 30)); });
+    await act(async () => { for (const fn of showTo) fn({ page: "new-bot" }); await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector("[data-make-bot]")).not.toBeNull();
+    expect(r.container.querySelector("[data-page=settings]")).toBeNull();
+    r.unmount();
   });
 
   test("the app menu's Settings item: the window shows the settings page", async () => {

@@ -100,6 +100,9 @@ import { electronRemoteViewport } from "./browser/remote-viewport";
 import { TabFrameSender, tabStreamData } from "./browser/frame-sender";
 import { NDJSON_MAX_LINE_BYTES, SURFACE_MOUNTS, type HostState, type MountList, type SessionView } from "@waifucave/moss-protocol";
 import { WaitingSessions } from "./waiting";
+import { CODE_ICON_FLAGS, IconMenu, type IconAsk } from "@waifucave/moss-app-release/icon-menu";
+import { OpenedPaths, pathsIn, sorted } from "@waifucave/moss-app-release/opened-paths";
+import { IconSessions } from "./icon-sessions";
 // lane HS: end
 import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs } from "./prefs";
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
@@ -418,8 +421,10 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", (_event, argv) => {
     const second = parseLaunchArgs(argv);
     if (second.quit) void requestQuit("launcher");
-    else if (!headless) void openMainWindow();
+    else if (!headless) { if (second.ask !== undefined) openAsked(second.ask); else void openMainWindow(); if (app.isPackaged) openedPaths.add(pathsIn(argv)); }
   });
+  // Dropped on the Dock's icon or opened with MOSS Code: the Mac says it here, also before the app is ready.
+  app.on("open-file", (event, path) => { event.preventDefault(); if (program === "code" && !quiet) openedPaths.add([path]); });
   app.on("window-all-closed", () => {
     // Closing a window only closes it: the app stays in the menu bar. The preview has no menu-bar icon: closing its window ends it
     // (and the command that started it ends the engine and the fakes it started, and removes its folders).
@@ -654,6 +659,8 @@ async function ready(): Promise<void> {
     shellState: (id, state) => {
       const dialogBefore = shellStates.get(id)?.dialog;
       shellStates.set(id, state);
+      if (state.tab.kind === "agent" && state.tab.id !== undefined) lastSession = state.tab.id;
+      if (openedWaiting.length > 0) void placeOpened().catch((err: unknown) => log(`opened: ${why(err)}`));
       const destination = menuDestinations.get(id);
       if (destination) {
         menuDestinations.delete(id);
@@ -758,6 +765,8 @@ async function ready(): Promise<void> {
       return r.canceled ? undefined : r.filePaths[0];
     },
     grants: fileGrants,
+    handedFiles: takeHandedFiles,
+    handedFolder: (name) => (handedFolder?.name === name ? handedFolder.path : undefined),
     // A plugin page's `files.pickOpen/pickFolder/pickSave` (file-grants.ts): main's own dialog over the window. A headless
     // test-marked or acceptance build takes the paths the harness named (MOSS_TEST_PICK_FILES, a file of one path per
     // line, read at each pick; empty = cancel); a release compiles that out and always opens the real dialog.
@@ -1427,7 +1436,11 @@ async function ready(): Promise<void> {
     }
   }
   // A start by the user opens the window; a start by the daemon or at login doesn't. A headless run opens it hidden.
-  if (start.by === "user" || headless) void openMainWindow();
+  mayOpen = true;
+  if (openedWaiting.length > 0) void placeOpened().catch((err: unknown) => log(`opened: ${why(err)}`));
+  if (start.by === "user" && args.ask !== undefined && !headless) openAsked(args.ask);
+  else if (start.by === "user" || headless) void openMainWindow();
+  if (process.platform === "darwin") tellIconMenu();
   startClock.at("first dial");
   await pair.start();
   if (args.smoke) await smoke();
@@ -1459,6 +1472,22 @@ function tellBell(): void {
   if (program !== "code") return;
   for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
   tellNotices();
+}
+/** The menu on MOSS Code's icon: the Mac's Dock menu (the icon is there while a window is), Windows' tasks. Its lines only open a session or
+ *  the page a new one is begun on. The host has no icon. */
+const iconSessions = new IconSessions();
+const iconMenu = new IconMenu({
+  platform: process.platform, createWords: "New session", flags: CODE_ICON_FLAGS, ...(app.isPackaged ? { program: process.execPath } : {}),
+  setDock: (items) => app.dock?.setMenu(Menu.buildFromTemplate(items)),
+  setTasks: (tasks) => { app.setUserTasks(tasks); },
+  go: (ask) => openAsked(ask),
+  log: (line) => log(line),
+});
+function tellIconMenu(): void {
+  if (program === "code" && !quiet) iconMenu.show(iconSessions.rows(waiting.rows()));
+}
+function openAsked(ask: IconAsk): void {
+  void openFromAnywhere("create" in ask ? { newSession: true } : { session: ask.open }).catch((err: unknown) => log(`icon menu: it didn't open: ${why(err)}`));
 }
 function rememberSession(row: { id?: string; title?: string; backend?: string }): void {
   const name = row.title?.trim() || row.backend;
@@ -2093,6 +2122,8 @@ function makePair(): Pair {
           if (pair.client !== client) return;
           for (const row of sessions) if (!sessionNames.has(row.id)) rememberSession(row);
           if (waiting.list(sessions)) tellBell();
+          iconSessions.list(sessions);
+          tellIconMenu();
         }).catch(() => undefined);
       // The session windows kept from the last run open again (once; a list that can't be read yet is tried on the next connection).
       void restoreSessionWindows(client);
@@ -2309,6 +2340,8 @@ function makePair(): Pair {
       if (row) {
         rememberSession(row);
         if (waiting.hear(row)) tellBell();
+        iconSessions.hear(row);
+        tellIconMenu();
       }
     }
     if (type === "session_removed") {
@@ -2316,6 +2349,8 @@ function makePair(): Pair {
       if (typeof id === "string") {
         if (waiting.gone(id)) tellBell();
         floatNow?.sessionRemoved(id);
+        iconSessions.gone(id);
+        tellIconMenu();
       }
     }
     if (type === "card_requested") {
@@ -2416,7 +2451,7 @@ async function refreshMenuShard(client: DaemonClient) {
   } catch { /* Keep the last known design while settings are unavailable. */ }
 }
 
-type MenuDestination = { session: string; panel?: Floating["of"] } | { newSession: true };
+type MenuDestination = { session: string; panel?: Floating["of"] } | { newSession: true; /** The folder given from outside it is to start in (`handedFolder`). */ handed?: string };
 const menuDestinations = new Map<number, MenuDestination>();
 function sendMenuDestination(id: number, target: MenuDestination) {
   if ("session" in target) runtime.command(id, "open-session", {
@@ -2424,7 +2459,52 @@ function sendMenuDestination(id: number, target: MenuDestination) {
     ...(target.panel?.kind === "page" ? { panel: "browser", page: target.panel.tab } : {}),
     ...(target.panel?.kind === "screen" ? { panel: "screen", computer: target.panel.computer, display: JSON.stringify(target.panel.display) } : {}),
   });
-  else runtime.command(id, "open-new-session");
+  else runtime.command(id, "open-new-session", target.handed !== undefined ? { handed: target.handed } : {});
+}
+
+// Files dropped on MOSS Code's icon or opened with it go into the message box of the session chosen last, unsent; a folder is offered for a
+// new session. The box asks for its files (`files.handed`), when it is told and as it opens, so nothing is lost on a window that is only opening.
+let openedWaiting: string[] = [];
+let mayOpen = false;
+let lastSession: string | undefined;
+/** No session: they are for the box a new one is started from. */
+let handedFiles: { session: string | undefined; paths: string[]; at: number } | undefined;
+let handedFolder: { name: string; path: string } | undefined;
+let handedCount = 0;
+const HANDED_FOR_MS = 60_000;
+const openedPaths = new OpenedPaths((paths) => { openedWaiting.push(...paths); void placeOpened().catch((err: unknown) => log(`opened: ${why(err)}`)); });
+// Windows and Linux put them in this start's own arguments.
+if (app.isPackaged && program === "code" && !quiet) openedPaths.add(pathsIn(process.argv));
+async function placeOpened(): Promise<void> {
+  if (openedWaiting.length === 0 || program !== "code" || quiet || !mayOpen) return;
+  const win = await openMainWindow();
+  // A window that is only opening says where it is in a moment; that brings us back here.
+  const shown = win === undefined ? undefined : shellStates.get(win.id);
+  if (win === undefined || shown === undefined || openedWaiting.length === 0) return;
+  const { files, folders } = sorted(openedWaiting.splice(0));
+  if (files.length > 0) {
+    const session = (shown.tab.kind === "agent" ? shown.tab.id : undefined) ?? lastSession ?? iconSessions.rows(waiting.rows())[0]?.id;
+    handedFiles = { session, paths: files, at: Date.now() };
+    if (session === undefined) {
+      // No session yet: they lie in the box a new one is started from.
+      if (folders.length === 0) sendMenuDestination(win.id, { newSession: true });
+      runtime.command(win.id, "files-handed-new");
+    } else {
+      await openMenuDestination({ session });
+      const own = sessionWindows.windowOf(session);
+      runtime.command(liveWin(own) ? own.id : win.id, "files-handed", { session });
+    }
+  }
+  if (folders.length > 0) {
+    handedFolder = { name: String(++handedCount), path: folders[0]! };
+    sendMenuDestination(win.id, { newSession: true, handed: handedFolder.name });
+  }
+}
+function takeHandedFiles(session: string | undefined): string[] {
+  const h = handedFiles;
+  if (h === undefined || h.session !== session) return [];
+  handedFiles = undefined;
+  return Date.now() - h.at < HANDED_FOR_MS ? h.paths : [];
 }
 
 async function openMenuDestination(target: MenuDestination) {

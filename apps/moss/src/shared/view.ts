@@ -496,8 +496,8 @@ export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | 
  *  (a picture over 10 MB goes as a file). */
 export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string; /** A small picture of it (a data URL), where there is one. */ preview?: string }
 
-/** What the main process asks the window to show: a bot's conversation, or the settings page (the app menu's Settings item). */
-export type ShowWhat = { bot: string } | { page: "settings"; section?: "menu-bar" };
+/** What the main process asks the window to show: a bot's conversation, the settings page (the app menu's Settings item), or the panel a new bot is made in. */
+export type ShowWhat = { bot: string } | { page: "settings"; section?: "menu-bar" } | { page: "new-bot" };
 
 /** The notifier's switches, by its own field names. */
 export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "routineFailed", "sounds"] as const;
