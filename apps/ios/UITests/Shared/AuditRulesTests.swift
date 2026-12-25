@@ -64,20 +64,20 @@ final class AuditRulesTests: XCTestCase {
 
     // MARK: A sliver of a text
 
-    /// A chat of which one text ends just below the screen's top, or begins just above its end: only so little of it is in sight that the system's check
-    /// never ends. More of it, or nothing, is no sliver.
+    /// A chat of which one text ends just above the screen's top, or begins just below its end: only a sliver of the room around it is in sight, and the
+    /// system's check never ends. A text of which a line of pixels is in sight itself is no such one, nor one further out.
     func testASliverIsFoundAtEitherEdge() throws {
         func chat(_ y: CGFloat) -> Node {
             Node(.other, "", CGRect(x: 0, y: 0, width: 402, height: 874), [Node(.scrollView, "", CGRect(x: 0, y: 0, width: 402, height: 874), [
                 Node(.staticText, "Plain", CGRect(x: 24, y: 300, width: 200, height: 60)), Node(.staticText, "Cut", CGRect(x: 24, y: y, width: 181, height: 60)),
             ])])
         }
-        for (y, start) in [(-58.7, true), (872.7, false)] {
+        for (y, start) in [(-61.33, true), (875.33, false)] {
             let found = try XCTUnwrap(AuditRunner.sliver(in: chat(y)), "\(y)")
             XCTAssertEqual(found.element.label, "Cut")
             XCTAssertEqual(found.atStart, start)
         }
-        for y in [-61.0, -57, -20, 400, 870, 875] { XCTAssertNil(AuditRunner.sliver(in: chat(y)), "\(y)") }
+        for y in [-63.0, -59.33, -20, 400, 873, 877] { XCTAssertNil(AuditRunner.sliver(in: chat(y)), "\(y)") }
     }
 
     // MARK: A text its scrolling box cuts off

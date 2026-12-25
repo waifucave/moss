@@ -272,16 +272,18 @@ enum AuditRunner {
         descendants(root).filter { $0.elementType == .navigationBar || ["chrome-composer", "phone-tabs"].contains($0.identifier) }
     }
 
-    /// An element of which less than 2 points are in sight at the edge of a box that scrolls, or of the screen, with that box. The system's contrast check goes
-    /// down the picture of what is in sight in tenths of its height, rounded: below 5 pixels that is a step of nothing, and it never comes to an end
-    /// (iOS 27.2, read from its loop in run 51703804433). After 15 s the audit fails without a verdict, and the check goes on in the simulator.
+    /// The system's contrast check takes a text's picture with 8 pixels of room on every side, as much of it as is in sight, and goes down it in tenths of its
+    /// height, rounded: below 5 pixels that is a step of nothing, and it never comes to an end (iOS 27.2, read from its loop in runs 51703804433 and
+    /// 51715310746: a text that ended 1.33 points above the screen, its room 4 pixels inside). After 15 s the audit fails without a verdict, and the check
+    /// goes on in the simulator. This is such a text, just out of sight at the edge of the screen or of a box that scrolls, with its box.
+    static let pictureRoom: CGFloat = 8 / 3
     static func sliver(in root: XCUIElementSnapshot) -> (element: XCUIElementSnapshot, box: ScrollingBox, atStart: Bool)? {
         var stack: [(XCUIElementSnapshot, [XCUIElementSnapshot])] = [(root, [])]
         while let (node, within) = stack.popLast() {
             for child in node.children { stack.append((child, within + [node])) }
             guard !node.label.isEmpty, node.frame.height >= 2, let own = within.last(where: { scrolls.contains($0.elementType) }) else { continue }
             for edge in within where scrolls.contains(edge.elementType) || edge === root {
-                let seen = node.frame.intersection(edge.frame)
+                let seen = node.frame.insetBy(dx: -pictureRoom, dy: -pictureRoom).intersection(edge.frame)
                 if !seen.isNull, seen.width > 0, seen.height > 0, seen.height < 2 {
                     return (node, ScrollingBox(frame: own.frame, inner: descendants(own).filter { scrolls.contains($0.elementType) }.map(\.frame)), node.frame.minY < edge.frame.minY)
                 }
@@ -290,7 +292,7 @@ enum AuditRunner {
         return nil
     }
 
-    /// Waits until the screen stands, and where a sliver of a text is in sight moves its box a little, so that it goes or can be seen.
+    /// Waits until the screen stands, and moves a box a little in which a text stands so (`sliver`).
     static func stand(_ app: XCUIApplication, name: String, size: String?) throws {
         settle(app, name: name, size: size)
         var last: CGRect?, turned = false
