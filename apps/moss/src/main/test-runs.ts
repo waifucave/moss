@@ -21,6 +21,21 @@ async function until(what: () => boolean | Promise<boolean>, ms: number): Promis
   return false;
 }
 
+/** How many wait behind the bell, as its button says it. */
+const BEHIND_BELL = `Number(/, (\\d+) new/.exec(document.querySelector(".bell > button")?.getAttribute("aria-label") ?? "")?.[1] ?? 0)`;
+/** Opens the bell and its first line, as a person does, and says which card its line shows once that card is painted (none in time: null). */
+const FROM_BELL = `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (what) => { for (let i = 0; i < 100; i++) { const v = what(); if (v) return v; await sleep(100); } return null; };
+  document.querySelector(".bell > button").click();
+  const line = await wait(() => document.querySelector(".bell .notification__line"));
+  if (!line) return null;
+  line.click();
+  const card = await wait(() => document.querySelector(".bell [data-card][data-card-painted] iframe[data-card-frame]"));
+  document.querySelector(".bell > button").click();
+  return card && { says: line.getAttribute("aria-label"), place: card.closest("[data-card]").getAttribute("data-card-place") };
+})()`;
+
 /** What the page drew, read from its own DOM (names and counts only). */
 const PROBE = `(() => {
   const q = (s) => document.querySelectorAll(s);
@@ -57,14 +72,14 @@ export async function runSmoke(o: { win: BrowserWindow; engine: MossEngine; file
   // The router's placements come after the presence report: wait until every card placed in this window is drawn with its
   // frame (a slow runner draws them a beat after the conversation).
   // Every card MOSS knows is placed (one placed early must not end the wait while another's placement is on its way), and
-  // the window draws as many as are placed here, the same for two looks in a row.
+  // the window draws as many as are placed here, the same for two looks in a row. On a Mac another bot's card waits behind the bell, which says how many.
   // The test may say how many cards its fixture places here (MOSS_TEST_CARDS): the wait holds for that many.
   const want = Number.parseInt(process.env.MOSS_TEST_CARDS ?? "1", 10) || 1;
   let last = -1;
   await until(async () => {
     const placed = engine.view().cards.length;
     if (placed < want) return false;
-    const drawn = await win.webContents.executeJavaScript(`document.querySelectorAll("iframe[data-card-frame]").length`).catch(() => -1) as number;
+    const drawn = await win.webContents.executeJavaScript(`document.querySelectorAll("iframe[data-card-frame]").length + ${BEHIND_BELL}`).catch(() => -1) as number;
     const settled = placed > 0 && drawn === placed && engine.unplacedCards() === 0 && placed === last;
     last = drawn === placed && engine.unplacedCards() === 0 ? placed : -1;
     return settled;
@@ -72,13 +87,15 @@ export async function runSmoke(o: { win: BrowserWindow; engine: MossEngine; file
   await sleep(800);
   const probe = async (): Promise<Record<string, unknown>> => await win.webContents.executeJavaScript(PROBE).catch((err: unknown) => ({ error: String(err) })) as Record<string, unknown>;
   const facts = await probe();
+  const behindBell = await win.webContents.executeJavaScript(BEHIND_BELL).catch(() => -1) as number;
+  const fromBell = behindBell > 0 ? await win.webContents.executeJavaScript(FROM_BELL).catch((err: unknown) => String(err)) as unknown : null;
   // The strip shows one thing at a time: its routines after its picture. And a bot no card waits for has its message box.
   const go = async (to: Record<string, unknown>): Promise<Record<string, unknown>> => { await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify(to)})`).catch(() => undefined); await sleep(1_500); return probe(); };
   const routines = await go({ bot: process.env.MOSS_TEST_BOT ?? "", panel: true, side: "routines" });
   const free = process.env.MOSS_TEST_FREE_BOT === undefined ? {} : await go({ bot: process.env.MOSS_TEST_FREE_BOT, panel: false });
   const state = o.connection.state;
   const out = {
-    ok: drew, ...facts, panel: routines.panel, freeComposer: free.composer ?? null,
+    ok: drew, ...facts, behindBell, fromBell, panel: routines.panel, freeComposer: free.composer ?? null,
     hello: state.kind === "connected" ? { surface: state.hello.surface ?? null, mountPoints: state.hello.mount?.points ?? null, release: state.hello.release ?? null } : { state: state.kind },
     view: engine.view(),
     placements: engine.placementsNow(),
