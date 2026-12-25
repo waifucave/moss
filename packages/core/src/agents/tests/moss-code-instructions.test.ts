@@ -118,7 +118,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent, its instruction files and its 
     expect(JSON.stringify(w.host.history(id))).not.toContain("written");
   }, 60_000);
 
-  test("what it notes in one session is in the next one's request, with no card; another project's notes and the rest of MOSS's home stay closed", async () => {
+  test("what it notes in one session is in the next one's request, with no card; below fully automatic another project's notes and the rest of MOSS's home stay closed", async () => {
     const api = anthropic();
     const w = make(spawn, api.url);
     const memory = memoryDirFor(w.project, { mossHome: w.mossHome });
@@ -127,6 +127,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent, its instruction files and its 
     put(other, "notes-of-another-project");
     put(chats, "what-a-bot-said");
     const call = (tool: string, input: object) => `CALL ${tool} ${JSON.stringify(input)}`;
+    w.level = "ask";
     const id = await start(w, [
       call("Write", { file_path: join(memory, "MEMORY.md"), content: "- [tests](tests.md) — the slow suite runs on Fridays" }),
       call("Read", { file_path: other }), call("Read", { file_path: chats }),

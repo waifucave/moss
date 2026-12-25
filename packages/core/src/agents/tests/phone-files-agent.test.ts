@@ -73,15 +73,16 @@ describe("a phone's file to a coding session", () => {
     if (process.platform !== "win32") expect(statSync(real).mode & 0o777).toBe(0o600);
   });
 
-  test("the first version's place could not be read by any agent: a file in outputs/<session>/received/ is refused as the MOSS home, without a card", async () => {
+  test("the first version's place could not be read by any agent: a file in outputs/<session>/received/ is the MOSS home's, so a read of it asks", async () => {
     const s = await setup();
     const old = join(s.w.mossHome, "outputs", s.sessionId, "received", "phone-x");
     mkdirSync(old, { recursive: true });
     writeFileSync(join(old, "notes.txt"), "the phone's note");
+    s.w.level = "ask";
     await s.send("m2", "read [File #1]", [{ n: 1, path: join(old, "notes.txt") }]);
-    const read = await waitFor(() => s.w.report("file-read")[0], "the agent's read");
-    expect(read).toMatchObject({ outcome: "refused" });
-    expect(s.w.approvals.cards()).toEqual([]);
+    const card = await waitFor(() => s.w.approvals.cards()[0], "the card");
+    expect((card.fields["paths"] as { items: string[] }).items).toContain(join(old, "notes.txt"));
+    expect(s.w.report("file-read")).toEqual([]);
   });
 
   test("the real fence leaves the folder readable: the MOSS home is denied whole, and `.moss-received` (whose name begins with the home's own) is not inside that deny, not a fenced path, and a read of it is allowed", () => {

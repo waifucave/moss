@@ -283,7 +283,7 @@ describe("the settings window", () => {
     expect(screen.queryAllByRole("radiogroup")).toEqual([]);
     expect([...document.querySelectorAll("[data-level]")].length).toBeGreaterThan(0);
     fireEvent.focus(screen.getAllByRole("button", { name: "More about this" })[0]!);
-    expect(screen.getByRole("tooltip").textContent).toBe("What bots and agents may do without asking you first. A coding session can have a level of its own.");
+    expect(screen.getByRole("tooltip").textContent).toBe("What bots and agents may do without asking you first. A coding session can have a level of its own. At Fully automatic an agent of another maker works in its own mode that asks nothing: your read rules and Always block then hold for MOSS's own tools alone.");
     cleanup();
     setup({ section: "levels", app: "moss", onRequestLevel: h.onRequestLevel });
     expect(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getAllByRole("radio").some((r) => (r as HTMLButtonElement).disabled)).toBe(false);

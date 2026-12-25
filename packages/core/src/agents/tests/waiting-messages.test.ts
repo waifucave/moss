@@ -30,10 +30,13 @@ async function working(o: WorldOptions) {
   return { w, host, id, say, wake, idle, prompts };
 }
 
+/** The agent is a bot's: the person's first message there tells it that they are there now. */
+const HERE = "\n\n[The person has written in this session themselves: they are here now, and you may ask them.]";
+
 test("an agent that says it takes a message mid-turn gets it in the running turn", async () => {
   const { w, say, wake, idle, prompts } = await working({ says: { steering: true } });
   expect((await say("the staging logs too")).disposition).toBe("folded");
-  expect(await waitFor(() => w.report("steer")[0], "the steer")).toMatchObject({ text: "the staging logs too", turn: true });
+  expect(await waitFor(() => w.report("steer")[0], "the steer")).toMatchObject({ text: `the staging logs too${HERE}`, turn: true });
   wake();
   await idle();
   expect(prompts("staging logs")).toBe(0);
@@ -68,7 +71,7 @@ test("a waiting message sent now joins the running turn where the agent takes it
   const { w, host, id, say, wake, idle, prompts } = await working({ says: { steering: true } });
   const { seq } = await say("use the new key", true);
   await host.sendWaiting(id, seq);
-  expect(await waitFor(() => w.report("steer")[0], "the steer")).toMatchObject({ text: "use the new key" });
+  expect(await waitFor(() => w.report("steer")[0], "the steer")).toMatchObject({ text: `use the new key${HERE}` });
   wake();
   await idle();
   expect(prompts("new key")).toBe(0);
@@ -81,7 +84,7 @@ test("sent now to an agent that takes none mid-turn, it stops the step and is th
   await host.sendWaiting(id, seq);
   await waitFor(() => (prompts("later") === 1 ? true : undefined), "both turns");
   await idle();
-  const order = w.report("prompt").map((p) => String(p["text"])).filter((t) => t === "later" || t === "first");
+  const order = w.report("prompt").map((p) => String(p["text"]).replace(HERE, "")).filter((t) => t === "later" || t === "first");
   expect(order).toEqual(["first", "later"]);
 });
 
