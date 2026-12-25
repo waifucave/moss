@@ -945,7 +945,8 @@ describe("the Linux screen helper, moss-screen, in the Linux packages (x64; arm6
   const exe = (path: string, mode = "-rwxr-xr-x") => `${mode} root/root 100 2026-11-05 12:00 .${path}`;
   const plain = (path: string, mode = "-rw-r--r--") => `${mode} root/root 100 2026-11-05 12:00 .${path}`;
   const scripts = `CLI='${AFTER_INSTALL_MARK}'\napparmor_parser --replace x`;
-  const base = (app: "code" | "moss") => requiredFiles(app).map((f) => (executablesOf(app).includes(f) ? exe(f) : plain(f)));
+  const HOST = "/opt/moss/resources/host/moss-host";
+  const base = (app: "code" | "moss") => requiredFiles(app).map((f) => (f === HOST ? `h${exe(f).slice(1)} link to ./opt/moss/moss-app` : executablesOf(app).includes(f) ? exe(f) : plain(f)));
   const screen = (app: "code" | "moss") => { const root = app === "code" ? code : "/opt/moss"; return [exe(`${root}/resources/daemon/moss-screen`), plain(`${root}/resources/daemon/moss-screen-THIRD-PARTY-NOTICES.txt`)]; };
   const check = (listing: string[], app: "code" | "moss", arch?: "x64" | "arm64") => (buildPackages.checkPackage as (...a: unknown[]) => string[])("deb", listing.join("\n"), scripts.replace(code, app === "code" ? code : "/opt/moss"), app, arch);
 

@@ -371,8 +371,8 @@ describe("an AppImage's host runs from a mount of its own file", () => {
     expect(await appImageOfPeer(process.pid, () => line, async () => new Map([["APPIMAGE", "/opt/moss-code/moss-code"]]))).toBeNull();
     const ids: Record<string, string> = { "/opt/moss-code/moss-code": "7:7", "/a/App.AppImage": "7:7" };
     const check = (installed: string) => hostImageCheck({ home: "/h", env: {}, log: () => {}, os: "linux", dist: true, installed: () => [installed], identityOf: (p) => ids[p] ?? null });
-    expect(check("/opt/moss-code/moss-code")(`${here}${MOUNT_MARK}7:7`).ok).toBe(false);
-    expect(check("/a/App.AppImage")(`${here}${MOUNT_MARK}7:7`).ok).toBe(true);
+    expect(check("/opt/moss-code/moss-code")(`${here}${MOUNT_MARK}7:7`, "/opt/moss-code/moss-code").ok).toBe(false);
+    expect(check("/a/App.AppImage")(`${here}${MOUNT_MARK}7:7`, "/tmp/.mount_App/moss-code").ok).toBe(true);
   });
   test("a peer whose environment can't be read in time is 'could not confirm' (id null), not a refusal and not a stall", async () => {
     if (os !== "linux") return;

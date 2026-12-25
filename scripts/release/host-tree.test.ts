@@ -58,7 +58,8 @@ describe("carryHostTree (MOSS's afterPack on Windows and Linux)", () => {
     });
   }
 
-  test.skipIf(process.platform === "win32")("Linux: the large files the host shares with MOSS are kept once; a differing, a small and the sandbox's own file stay apart", () => {
+  test("Linux: the large files the host shares with MOSS are kept once; a differing, a small and the sandbox's own file stay apart", () => {
+    if (process.platform === "win32") return; // no rights to compare there, and only Linux's packages are linked
     const work = mkdtempSync(join(tmpdir(), "moss-host-tree-"));
     try {
       const big = (c: string) => c.repeat(1024 * 1024 + 1);
