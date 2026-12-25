@@ -443,7 +443,9 @@ public actor FakeEngineClient: EngineClient {
         case .startAgentModel:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentModelCard]
-        case .connectToken: cardList = [SampleData.setUpTokenCard]
+        case .connectToken:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.setUpTokenCard]
         case .connect, .connectHistory, .connectService, .connectSetUp, .connectAll:
             cardList = scenario == .connectAll ? SampleData.connectCards : [SampleData.connectCards[scenario == .connect ? 0 : scenario == .connectHistory ? 1 : scenario == .connectService ? 2 : 3]]
         case .appAccess, .appAccessAll:
