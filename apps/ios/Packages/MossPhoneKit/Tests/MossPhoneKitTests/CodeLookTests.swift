@@ -55,6 +55,10 @@ final class CodeLookTests: XCTestCase {
         let more = try ink(MossIcon.more.template(side: CodeMark.barSide, scale: 3, zoom: CodeMark.more.zoom, weight: CodeMark.more.weight))
         XCTAssertEqual(more.height, 4, accuracy: 0.5)
         XCTAssertEqual(more.width, 17.7, accuracy: 0.8)
+        // The middle dot is whole: a hole in it would show the button's ground.
+        let drawing = MossIcon.more.template(side: CodeMark.barSide, scale: 3, zoom: CodeMark.more.zoom, weight: CodeMark.more.weight)
+        let middle = try XCTUnwrap(drawing.cgImage?.cropping(to: CGRect(x: 29, y: 29, width: 2, height: 2)))
+        XCTAssertEqual(try ink(UIImage(cgImage: middle)).width, 2.0 / 3, accuracy: 0.01)
     }
 
     /// Seven levels on the bar as it stands on the reference's width: the stops 44.7 apart, the ends 24 from the bar's.

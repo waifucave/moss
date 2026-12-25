@@ -79,7 +79,7 @@ extension MarkdownBlock {
 /// opens, the points of a list stay together.
 enum AnswerRhythm {
     /// Between two lines of one text: 17 pt words stand 25.7 points apart.
-    static let line: CGFloat = 5.4
+    static let line: CGFloat = 5
     static let words: CGFloat = 29, heading: CGFloat = 26, opened: CGFloat = 14, point: CGFloat = 7, kept: CGFloat = 8
 
     static func gap(after a: MarkdownBlock, before b: MarkdownBlock) -> CGFloat {

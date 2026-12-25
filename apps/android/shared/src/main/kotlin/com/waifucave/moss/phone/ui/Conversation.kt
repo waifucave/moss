@@ -919,7 +919,7 @@ internal fun MessageRow(
                     val context = LocalContext.current
                     // The two drawings stand 27 dp apart, and each still takes the touch on a whole square of its own.
                     val ink = if (c.dark) androidx.compose.ui.graphics.Color(0xFFCCCCCC) else c.secondary
-                    Row(Modifier.offset(x = (-24).dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.offset(x = (-26).dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = {
                             context.getSystemService(android.content.ClipboardManager::class.java)
                                 ?.setPrimaryClip(android.content.ClipData.newPlainText("Answer", message.text))

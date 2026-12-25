@@ -54,7 +54,7 @@ struct EnvironmentList: View {
                 }
                 if let one = selected ?? (names.count == 1 ? names.first : nil) { EnvironmentScreenRow(name: one).padding(.horizontal, 24) }
                 if !projects.isEmpty {
-                    CodeListHeading(title: "Projects")
+                    CodeListHeading(title: "Projects").padding(.bottom, CodeListRhythm.opened)
                     ForEach(projects) { group in
                         FolderHeading(icon: .people, name: group.project.name, first: group.id == projects.first?.id)
                         ForEach(group.rows) { row($0, grouped: true) }
@@ -66,7 +66,7 @@ struct EnvironmentList: View {
                     ForEach(chats) { row($0, grouped: false) }
                 }
                 if !folders.isEmpty {
-                    CodeListHeading(title: "Folders")
+                    CodeListHeading(title: "Folders").padding(.bottom, CodeListRhythm.opened)
                         .padding(.top, projects.isEmpty && chats.isEmpty ? 0 : CodeListRhythm.folder)
                     ForEach(folders) { group in
                         if let first = group.sessions.first {
@@ -108,6 +108,8 @@ struct EnvironmentList: View {
 enum CodeListRhythm {
     /// Above the environments (the bar brings ten points more) and under them.
     static let chips: CGFloat = 16
+    /// Between a heading and its first folder, beside the room the two rows bring.
+    static let opened: CGFloat = 4
     /// Above a folder that follows another one's sessions.
     static let folder: CGFloat = 10
 }

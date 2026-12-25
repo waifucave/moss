@@ -44,7 +44,8 @@ extension MossIcon {
                 }
             } else {
                 context.addPath(outline.cgPath)
-                context.strokePath()
+                // A pen wider than a dot leaves a hole in its middle.
+                context.drawPath(using: self == .more && weight > 1 ? .fillStroke : .stroke)
             }
         }
         let tinted = image.withRenderingMode(.alwaysTemplate)
@@ -125,7 +126,7 @@ struct MossGlyph: View {
         let ratio = side / MossIcon.gridSize
         let drawing = icon.outline.applying(CGAffineTransform(scaleX: ratio, y: ratio))
         drawing.stroke(style: StrokeStyle(lineWidth: MossIcon.stroke * ratio * weight, lineCap: .round, lineJoin: .round))
-            .background { if icon == .stop { drawing.fill() } }
+            .background { if icon == .stop || icon == .more && weight > 1 { drawing.fill() } }
             .frame(width: side, height: side)
             .flipsForRightToLeftLayoutDirection(icon.mirrored)
     }

@@ -337,7 +337,7 @@ struct EffortOverlay: View {
                  + Text((shown ?? effort).map { " " + EffortWord.label($0) } ?? "").foregroundStyle(Theme.subtle))
                     .font(.title2.weight(.medium))
                     .fadesWhenLong(alwaysFade: true)
-                MossGlyph(.chevronRight, size: 22, weight: 1.4).foregroundStyle(Theme.subtle)
+                MossGlyph(.chevronRight, size: 20, weight: 1.4).foregroundStyle(Theme.subtle)
             }
             .padding(.horizontal, 12).frame(minHeight: 44).contentShape(.rect)
         }
@@ -430,7 +430,7 @@ struct ModelEffortSheet: View {
                                 Text("Model")
                                 Spacer()
                                 Text(group?.title ?? "").fadesWhenLong()
-                                MossGlyph(.chevronsVertical, size: 14, weight: 1.8)
+                                ChoiceArrows()
                             }
                             .foregroundStyle(Color.primary)
                         }
@@ -482,6 +482,21 @@ struct ModelEffortSheet: View {
     private var noteLine: String? {
         let lines = [EffortWord.costsMore(offers.effort) ? EffortWord.costsMoreLine : nil, model.changeNote].compactMap { $0 }
         return lines.isEmpty ? nil : lines.joined(separator: " ")
+    }
+}
+
+/// The two arrows of a choice, as the system draws them on the rows under this one.
+private struct ChoiceArrows: View {
+    @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 1
+    var body: some View {
+        Path { p in
+            p.addLines([CGPoint(x: 0.85, y: 3.85), CGPoint(x: 4.15, y: 0.85), CGPoint(x: 7.45, y: 3.85)])
+            p.addLines([CGPoint(x: 0.85, y: 8.15), CGPoint(x: 4.15, y: 11.15), CGPoint(x: 7.45, y: 8.15)])
+        }
+        .applying(CGAffineTransform(scaleX: unit, y: unit))
+        .stroke(style: StrokeStyle(lineWidth: 1.7 * unit, lineCap: .round, lineJoin: .round))
+        .frame(width: 8.3 * unit, height: 12 * unit)
+        .accessibilityHidden(true)
     }
 }
 
