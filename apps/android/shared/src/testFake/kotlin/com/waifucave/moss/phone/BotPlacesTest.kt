@@ -147,6 +147,8 @@ class BotPlacesTest {
         assertEquals(listOf("Plan.pdf"), foundPieces(said, SearchTab.Files, "plan").map { it.name })
         assertTrue(foundPieces(said, SearchTab.Files, "harbour").isEmpty())
         assertEquals("Read the notes and https://example.org/b.", said.single().words)
+        val part = Found(alpha, ChatMessage("2", MessageRole.bot, "```moss-bot\n{\"type\":\"session\",\"id\":\"c2\"}\n```", 2))
+        assertEquals("what a reply draws is no words", "", part.words)
         val long = "word ".repeat(30) + "needle at the end"
         assertTrue(around(long, "needle").length < long.length && "needle" in around(long, "needle"))
     }

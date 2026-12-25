@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.model.BotState
 import com.waifucave.moss.phone.model.ChatMessage
+import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.byteCount
 import com.waifucave.moss.phone.vm.BotsListModel
 
@@ -45,9 +46,12 @@ internal enum class SearchTab(val title: String, val prompt: String) {
 /** A message found: its words on one line without Markdown's signs, and the web addresses in it, each once. */
 internal class Found(val bot: Bot, val message: ChatMessage) {
     val id = bot.id + "/" + message.id
-    val words: String by lazy { MarkdownParser.plainText(MarkdownParser.parse(message.text)).replace('\n', ' ').trim() }
+    val words: String by lazy { MarkdownParser.plainText(MarkdownParser.parse(message.text).filterNot { it is MdBlock.Code && it.language in PARTS }).replace('\n', ' ').trim() }
     val links: List<String> by lazy { ADDRESS.findAll(message.text).map { it.value.trimEnd('.', ',', ')', ';', ':', '!', '?') }.distinct().toList() }
-    private companion object { val ADDRESS = Regex("https?://[^\\s<>\"\\])]+") }
+    private companion object {
+        /** What a reply draws as a part of its own (a session, a card): no words. */
+        val PARTS = setOf("moss-bot", "openui-lang")
+        val ADDRESS = Regex("https?://[^\\s<>\"\\])]+") }
 }
 /** One picture, file or link of a message. */
 internal class FoundPiece(val id: String, val hit: Found, val name: String, val detail: String? = null, val preview: String? = null, val url: String? = null)
@@ -113,12 +117,20 @@ internal fun BotSearch(model: BotsListModel, onOpen: (Bot) -> Unit, onMatch: (Bo
                     }
                 }
                 items(messages, key = { "said-" + it.id }) { hit ->
-                    Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { onMatch(hit.bot, hit.message.id) }.heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 10.dp).testTag("match-" + hit.message.id), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            NameText(hit.bot.name, MossType.chat.copy(fontWeight = FontWeight.Medium), c.text, Modifier.weight(1f))
-                            Text(TimeText.stamp(hit.message.at, now), style = MossType.footnote, color = c.quiet)
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onMatch(hit.bot, hit.message.id) }.heightIn(min = 56.dp).padding(start = 20.dp).testTag("match-" + hit.message.id)) {
+                        Box(Modifier.padding(top = 12.dp)) { BotFace(hit.bot.name, hit.bot.face, size = 32.dp) }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Column(Modifier.padding(end = 20.dp, top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    NameText(if (hit.message.role == MessageRole.user) "You to ${hit.bot.name}" else hit.bot.name, MossType.chat.copy(fontWeight = FontWeight.Medium), c.text, Modifier.weight(1f))
+                                    Text(TimeText.stamp(hit.message.at, now), style = MossType.footnote, color = c.quiet)
+                                }
+                                var over by remember(hit.id, words) { mutableStateOf(false) }
+                                Text(marked(around(hit.words, words), words, c.text), Modifier.fadeEnd(over), style = MossType.line, color = c.quiet, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Clip, onTextLayout = { over = it.hasVisualOverflow })
+                            }
+                            if (hit !== messages.last()) RowLine(0.dp)
                         }
-                        FadingText(around(hit.words, words), MossType.line, c.quiet, maxLines = 2)
                     }
                 }
                 if (tab == SearchTab.Images) items(pieces.chunked(3), key = { it.first().id }) { line ->
@@ -145,6 +157,13 @@ internal fun around(words: String, typed: String): String {
     val at = if (typed.isEmpty()) -1 else words.indexOf(typed, ignoreCase = true)
     if (at <= 40) return words
     return words.substring(words.lastIndexOf(' ', at - 24).coerceAtLeast(0)).trim()
+}
+
+/** The found words stand out. */
+internal fun marked(words: String, typed: String, ink: Color) = androidx.compose.ui.text.buildAnnotatedString {
+    append(words)
+    val at = if (typed.isEmpty()) -1 else words.indexOf(typed, ignoreCase = true)
+    if (at >= 0) addStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold, color = ink), at, at + typed.length)
 }
 
 @Composable

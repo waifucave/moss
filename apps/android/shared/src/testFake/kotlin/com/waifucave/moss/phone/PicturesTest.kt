@@ -189,6 +189,7 @@ val PICTURES = listOf(
     moss("place-plugins", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Plugins")),
     moss("search", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("places-search")),
     moss("search-chats", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("places-search", "search-Chats")),
+    moss("search-typed", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("places-search")),
     moss("search-links", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("places-search", "search-Links")),
     // An environment's screen: its row, one this phone isn't paired with, and which one when several are there.
     Picture("code-90-environment-screen-row", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments", path = listOf("environment-Studio")),
@@ -545,7 +546,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     }
                     val client = remember {
                         sampleClient.also { fake ->
-                            if (listOf("chat-", "kind-", "place-").any { picture.name.startsWith("moss-$it") }) chatPicture(picture.name, fake)
+                            if (listOf("chat-", "kind-", "place-", "library").any { picture.name.startsWith("moss-$it") }) chatPicture(picture.name, fake)
                             if (picture.name.startsWith("moss-ink-")) fake.setFace("juniper", BotFaceSpec(shape = "tile", color = "ink", eyes = "round"))
                             if (picture.name == "moss-ink-chat") {
                                 val now = com.waifucave.moss.phone.client.SampleData.now
@@ -731,6 +732,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             }
             compose.waitForIdle()
         }
+        if (picture.name == "moss-search-typed") { compose.onNodeWithTag("panel-search").performTextInput("the"); compose.waitForIdle() }
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
@@ -761,6 +763,21 @@ private fun chatPicture(name: String, fake: FakeEngineClient) {
         name == "moss-chat-known-sites" || name == "moss-chat-held-link" -> fake.setConversation("s_wren", listOf(
             ChatMessage("s1", MessageRole.user, "Which commit had the broken links, and is there a video of the fix?", SampleData.now - 120_000),
             ChatMessage("s2", MessageRole.bot, "https://github.com/example/garden/commit/1a2b3c4d5e6f708192a3b4c5d6e7f80912345678 has them.\n\nThe fix is https://github.com/example/garden/pull/42, and the video is at https://youtu.be/dQw4w9WgXcQ. The rest is in [the notes](https://example.com/notes).", SampleData.now - 60_000)))
+        name.startsWith("moss-library") -> {
+            // Older files too, and small pictures of the pictures.
+            val day = 86_400_000L
+            fun item(n: Int, file: String, kind: String, of: String, days: Int, size: Long) = LibraryItem("x$n", file, kind, SampleData.now - days * day, size, "Studio", of = of)
+            fake.libraryItems = (fake.libraryItems + listOf(item(1, "View from the porch.jpg", "picture", "Juniper", 0, 620_000), item(2, "Album page.png", "picture", "Tansy", 1, 540_000),
+                item(3, "Receipts December.csv", "sheet", "Luna", 3, 48_000), item(4, "Dentist form.pdf", "document", "Ember", 4, 190_000), item(5, "Harbour house.jpg", "picture", "Juniper", 5, 240_000),
+                item(6, "Shelf plan.png", "picture", "Fig", 8, 410_000), item(7, "Broken links.md", "document", "Wren", 12, 6_200))).sortedByDescending { it.at }
+            fake.libraryPictures = fake.libraryItems.filter { it.kind == "picture" }.withIndex().associate { (n, it) ->
+                val b = android.graphics.Bitmap.createBitmap(240, 240, android.graphics.Bitmap.Config.ARGB_8888); val cv = android.graphics.Canvas(b); val p = android.graphics.Paint()
+                fun shade(s: Float, v: Float) = android.graphics.Color.HSVToColor(floatArrayOf(n * 95f + 200f, s, v))
+                cv.drawColor(shade(0.3f, 1f)); p.color = android.graphics.Color.WHITE; cv.drawCircle(180f, 60f, 22f, p)
+                p.color = shade(0.55f, 0.8f); cv.drawOval(-60f, 130f, 190f, 330f, p); p.color = shade(0.65f, 0.62f); cv.drawOval(80f, 160f, 330f, 360f, p)
+                it.id to java.io.ByteArrayOutputStream().also { o -> b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o) }.toByteArray()
+            }
+        }
         name == "moss-chat-files" -> {
             KeptFileSamples.states.forEach { fake.keptStates[it.id] = it }
             fake.setConversation("s_alpha", KeptFileSamples.statesConversation)
