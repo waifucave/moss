@@ -1,6 +1,7 @@
 // What a panel frame and the host half say over their channel (`openChannel(api, CHANNEL, { app, session })`), and the
 // one `ui.send` event the host half sends while it serves a bot's tool call. Bytes always travel as the channel
 // message's own bytes, never inside the JSON (and never through `host.call`, whose answers are capped).
+import type { Picked } from "./picked";
 import type { Changed } from "./last-saved";
 import type { Refused } from "./save-guard";
 import type { AppId } from "./apps";
@@ -25,6 +26,8 @@ export interface PanelState {
   /** The open document's name, and where its Save writes (a path, a picked file's name), if anywhere. */
   name?: string;
   target?: string;
+  /** The document's own file, when the person picked it and its place isn't known (office/shared/picked.ts). */
+  picked?: Picked;
   dirty: boolean;
   /** A file the editor handed over that waits for the person's Save as… (an export). */
   held?: string;

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { StandIns } from "../client/light";
 import { flagOf, GUARD_KEY } from "../client/library";
 import { BackupStore } from "../host/library";
+import { TOOLS } from "../host/tools";
 import { BACKUP_FILE, BACKUP_META, BACKUP_PIECE, exportExists, exportFormat, isAddable, LIBRARY, LIBRARY_NOTICE, looksLikeExport, magicOf } from "../shared/library";
 import { cleanTmp, FakeLight, fakeZip, libraryWorld, live, padZip, sleep, tmpDir } from "./library-world";
 
@@ -693,6 +694,32 @@ describe("the bot's tools", () => {
     w.fs.store.set("home/me/junk.zip", enc.encode("not a zip"));
     expect((await w.tool("LibraryRestore", { path: "home/me/junk.zip" })).text).toContain("isn't a backup zip");
     expect(w.confirms).toHaveLength(2);
+  });
+
+  test("LibraryExecute hands a long answer over whole", async () => {
+    const light = new FakeLight({ created: false });
+    const controls = Array.from({ length: 300 }, (_, i) => ({ id: `light.control${i}`, min: -100, max: 100 }));
+    const real = light.command.bind(light);
+    light.command = async (id: string, params?: unknown) => (id === "develop.controls" ? { controls } : real(id, params));
+    const w = await libraryWorld({ light });
+    const r = await w.tool("LibraryExecute", { command: "develop.controls" });
+    expect(r.text.length).toBeGreaterThan(10_000);
+    expect((JSON.parse(r.text) as { controls: unknown[] }).controls).toEqual(controls);
+  });
+
+  test("LibraryList goes on after the photo named, to the last one", async () => {
+    const w = await libraryWorld({ light: new FakeLight({ created: false }) });
+    const first = (await w.tool("LibraryList", {})).text;
+    expect(first).toStartWith("24 of 24 photos (1 to 20):\n1 sample-1.jpg");
+    expect(first).toEndWith("\n4 more: pass after: 20");
+    const rest = (await w.tool("LibraryList", { after: 20 })).text;
+    expect(rest).toBe("24 of 24 photos (21 to 24):\n21 sample-21.jpg\n22 sample-22.jpg\n23 sample-23.jpg\n24 sample-24.jpg");
+    expect((await w.tool("LibraryList", { after: 999 })).text).toContain("photo 999 isn't in this list");
+  });
+
+  test("no tool says that a new library holds sample photos: it is empty", () => {
+    for (const t of TOOLS) expect(t.description).not.toMatch(/sample photos/i);
+    expect(TOOLS.find((t) => t.name === "LibraryList")!.description).toContain("a new library is empty");
   });
 
   test("an error the editor raises reaches the tool as plain text, not a timeout", async () => {

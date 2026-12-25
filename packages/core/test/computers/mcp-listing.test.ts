@@ -238,6 +238,16 @@ describe("RemoteMcpListings: revokes and clashes", () => {
     expect(r.asked()).toBe(0);
   });
 
+  test("a plugin this environment switches off after the other's listing came is found for run_tool at once, and no longer in the ordinary listing's place", async () => {
+    let on = true;
+    const r = rig({ known: (_p, name) => (on ? { server: name } : undefined) });
+    r.hello("studio");
+    await r.answer();
+    expect(r.listings.foreign()).toEqual([]);
+    on = false;
+    expect(r.listings.foreign().map((f) => `${f.device} ${f.listing.plugin}`)).toEqual(["studio acme/blender"]);
+  });
+
   test("a device that doesn't run the engine (a phone) lists nothing for run_tool", async () => {
     const r = rig({ known: () => undefined, runsCore: false });
     r.hello("pocket");

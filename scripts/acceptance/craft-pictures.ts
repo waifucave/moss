@@ -21,14 +21,15 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { dirname, join, resolve } from "node:path";
 import { answerOf, callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
-import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import { richDocx, richXlsx, titledPptx } from "./craft-fixtures";
 import { designRestJson, onePagePdf, paintedPng, smallSvg, solidPng } from "./creative-step";
 import { smallPng } from "./media-step";
 import { pluginDownloadsFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { thisPlatform } from "../../packages/core/src/registry/core";
+import { mochiFolders } from "./mochi-folder-step";
+import { MOCHI_STATES, mochiLook, openMochi, showMochi } from "./mochi-pictures";
 import {
-  ACCENT_FLAG, ALL_PANELS, appearanceProblem, blankPicture, commonestOpaque, contrastRatio, firstFillHex, inkLines, weightProblems, boxColours, DRAWER_WIDTH, expectedPictures, indexMarkdown, nextWindowWidth, outsideHosts, parseEditors, pictureName, pngSize, regionStats, SCHEMES, selectorsOf, systemOfPlatform, themeFollows, toolBarFit, versionOf, WINDOW, widthReached,
+  ACCENT_FLAG, ALL_PANELS, UNRELEASED, appearanceProblem, blankPicture, commonestOpaque, contrastRatio, firstFillHex, inkLines, weightProblems, boxColours, DRAWER_WIDTH, expectedPictures, indexMarkdown, nextWindowWidth, outsideHosts, parseEditors, pictureName, pngSize, regionStats, SCHEMES, selectorsOf, systemOfPlatform, themeFollows, toolBarFit, versionOf, WINDOW, widthReached,
   type EditorSpec, type Measure, type PictureLine, type Rect, type Scheme, type Width,
 } from "./craft-pictures-lib";
 
@@ -547,27 +548,7 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
     }
     case "none": {
       if (e.key === "mochi") {
-        // The Home sheet covers the toolbar in this new, disposable workspace.
-        // Press its standard Close button and wait for the real controls underneath.
-        const home = await until("Mochi Maker's Home sheet", 30_000, async () => {
-          for (const d of await layerDocs(ctx.cdp, e.plugin)) {
-            const at = await ctx.cdp.evaluate(d.session, `(() => {
-              const frame = document.querySelector("iframe");
-              const close = frame?.contentDocument?.querySelector('[data-testid="home"] .float-close[title="Close"]');
-              if (!close) return;
-              const r = close.getBoundingClientRect(), f = frame.getBoundingClientRect();
-              if (r.width && r.height) return [f.left + r.left + r.width / 2, f.top + r.top + r.height / 2];
-            })()`);
-            if (Array.isArray(at)) return { session: d.session, x: Number(at[0]), y: Number(at[1]) };
-          }
-          return undefined;
-        });
-        await ctx.cdp.click(home.session, home.x, home.y);
-        await until("Mochi Maker's controls in the workspace", 30_000, () => inLayer<boolean>(ctx, e.plugin, `(() => {
-          const doc = document.querySelector("iframe")?.contentDocument;
-          return doc && !doc.querySelector('[data-testid="home"]') && !!doc.querySelector('[data-testid="toolbar"]');
-        })()`));
-        return "the modeling tools and the empty model";
+        return openMochi(ctx, e.plugin);
       }
       if (e.key !== "scene") return "no document of the job's: the panel as it opens";
       // Draw the object-specific marks as well as the viewport tools. This is the picture job's
@@ -738,7 +719,7 @@ const sha = (b: Uint8Array): string => createHash("sha256").update(b).digest("he
 export async function pictureOpenEditor(ctx: ExampleCtx, key: string): Promise<void> {
   const out = process.env.MOSS_ACCEPT_RENDERS;
   if (!out) return;
-  const panel = ALL_PANELS.find((e) => e.key === key) ?? fail(`unknown editor ${key}`);
+  const panel = [...ALL_PANELS, ...UNRELEASED].find((e) => e.key === key) ?? fail(`unknown editor ${key}`);
   const file = (scheme: Scheme) => join(out, `editor-${key}-${scheme}.png`);
   if (SCHEMES.every((scheme) => existsSync(file(scheme)))) return;
   if (!(await inTreeHas(ctx, `[data-panel-tab="${panel.plugin}#${panel.panelKey}"] [role=tab][aria-selected=true]`))) return;
@@ -855,34 +836,9 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
       await setScheme(ctx, scheme, panel?.plugin);
       const plugin = panel?.plugin;
       if (panel?.ready === "mochi" && plugin !== undefined) {
-        const icons = await until("Mochi Maker's " + scheme + " controls", 20_000, async () => {
-          const result = await inLayer<string>(ctx, plugin, `(() => {
-            const doc = document.querySelector("iframe")?.contentDocument;
-            if (doc?.documentElement.dataset.mossAppearance !== "${scheme}") return "";
-            const bar = doc.querySelector('[data-testid="toolbar"]');
-            if (!bar) return "";
-            const marks = [...bar.querySelectorAll("button svg[data-moss-icon]")];
-            const valid = marks.every(icon => {
-              const r = icon.getBoundingClientRect(), path = icon.querySelector("path");
-              return r.width > 0 && r.width === r.height && path && parseFloat(doc.defaultView.getComputedStyle(path).strokeWidth) === ${art.stroke};
-            });
-            const filters = [...doc.querySelectorAll('.kind-filter [data-moss-icon]')].map(icon => icon.dataset.mossIcon);
-            const selected = [...doc.querySelectorAll('.dock-tab.on')].filter(tab => tab.getBoundingClientRect().width);
-            const ink = doc.defaultView.getComputedStyle(doc.documentElement).color;
-            const readable = selected.length > 0 && selected.every(tab => doc.defaultView.getComputedStyle(tab).color === ink);
-            return JSON.stringify({ valid, readable, filters, names: marks.map(icon => icon.dataset.mossIcon) });
-          })()`);
-          return result || undefined;
-        });
-        say(`${name} Mochi Maker controls ${icons}`);
-        const bar = JSON.parse(icons) as { valid: boolean; readable: boolean; filters: string[]; names: string[] };
-        if (!bar.readable) into.problems.push(`${name}: the active Mochi Maker tabs lack the panel's text colour`);
-        if (!["layers", "mesh", "warp", "rotate"].every(key => bar.filters.includes(key))) {
-          into.problems.push(`${name}: missing Mochi Maker object filters`);
-        }
-        if (!bar.valid || !["texture", "mesh", "vertex-select", "warp", "rotate", "pointer", "brush", "lasso", "undo", "redo"].every(key => bar.names.includes(key))) {
-          into.problems.push(`${name}: Mochi Maker's modeling icons are missing or squeezed`);
-        }
+        const { line, problems } = await mochiLook(ctx, plugin, scheme);
+        say(`${name} Mochi Maker ${line}`);
+        for (const p of problems) into.problems.push(`${name}: ${p}`);
       }
       if (panel?.ready === "vscode") {
         const icons = await workbenchIcons(ctx, scheme);
@@ -966,7 +922,7 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         const whole = regionStats(png, bodyOf(rect), scale, code);
         const strip = regionStats(png, stripOf(rect), scale, code);
         looks[scheme] = { lightness: whole.lightness, accent: strip.saturated };
-        if ((panel?.ready === "vscode" || panel?.ready === "mochi") && appearanceProblem(name, scheme, whole.lightness)) {
+        if (panel?.ready === "vscode" && appearanceProblem(name, scheme, whole.lightness)) {
           into.problems.push(`${name}: the editor behind the icons didn't switch to ${scheme} (lightness ${whole.lightness.toFixed(3)})`);
         }
         say(`${name}: the panel's body ${Math.round(rect.width)}x${Math.round(rect.height - 96)} lightness ${whole.lightness.toFixed(3)}; top strip saturated ${(strip.saturated * 100).toFixed(2)}%`);
@@ -1201,6 +1157,22 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       }
       await fitPanel(ctx, seams, DRAWER_WIDTH, WINDOW.width);
       await pictureWidth(ctx, o, e, e.key, "drawer", version, taken);
+      // What a person opens over the model, at the panel's usual width and in the wide column.
+      if (e.key === "mochi") {
+        for (const width of ["drawer", "column"] as const) {
+          if (width === "column") await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
+          for (const state of MOCHI_STATES) {
+            await showMochi(ctx, e.plugin, state);
+            await pictureWidth(ctx, o, e, `mochi-${state}`, width, version, taken);
+          }
+          await showMochi(ctx, e.plugin, "model");
+        }
+        // The build under test keeps each project to its own folder on disk (the app's own row, here before the build is released).
+        const kept = await mochiFolders(ctx);
+        say(`mochi folders: ${kept}`);
+        m.facts.push(kept);
+        await openMochi(ctx, e.plugin);
+      }
       // The third layout: the panel at its full size, by its own button, over the conversation (the Files panel closed).
       await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
       await setFiles(ctx, false);

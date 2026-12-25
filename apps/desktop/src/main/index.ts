@@ -4970,6 +4970,7 @@ async function smoke(): Promise<void> {
     conversation: !!document.querySelector(".cl-bot-tab__conversation *"),
     composer: !!document.querySelector(".cl-bot-tab__composer textarea, .cl-bot-tab__composer [contenteditable], .cl-bot-tab__composer iframe"),
     frames: document.querySelectorAll("iframe").length,
+    parts: [...document.querySelectorAll("iframe[data-moss-layer]")].map((f) => ({ layer: f.dataset.mossLayer, height: f.clientHeight, told: f.dataset.mossDrawn !== undefined })),
     rendered: !!document.getElementById("moss-root")?.firstElementChild,
     mediaDragOver: document.body?.dataset.mediaDragOver === "accepted",
     accent: getComputedStyle(document.documentElement).getPropertyValue("--moss-color-accent").trim(),
@@ -4979,7 +4980,7 @@ async function smoke(): Promise<void> {
     bar: (() => { const w = document.querySelector(".cl-window"), b = w?.querySelector(".cl-window__bar"); return b ? { opaque: w.dataset.opaque === "true", blur: getComputedStyle(b).backdropFilter } : undefined; })(),
     text: (document.body.innerText || "").slice(0, location.protocol === "moss-core:" ? 2000 : 600),
   }))()`;
-  type Probe = { mediaDragOver: boolean; origin: string; node: boolean; bridge: string; shell: boolean; sidebar: boolean; conversation: boolean; composer: boolean; frames: number; rendered: boolean; accent: string; insetTop: string; sheets: number; themed: string; bar?: { opaque: boolean; blur: string }; text: string };
+  type Probe = { mediaDragOver: boolean; origin: string; node: boolean; bridge: string; shell: boolean; sidebar: boolean; conversation: boolean; composer: boolean; frames: number; parts: { layer: string; height: number; told: boolean }[]; rendered: boolean; accent: string; insetTop: string; sheets: number; themed: string; bar?: { opaque: boolean; blur: string }; text: string };
   type Probed = Probe & { url: string; osPid: number };
   const probeWindow = async (w: BrowserWindow): Promise<Probed[]> => {
     const out: Probed[] = [];
@@ -5036,7 +5037,8 @@ async function smoke(): Promise<void> {
     const others = new Set(layers.filter((f) => f.origin !== "moss-plugin://moss").map((f) => f.origin));
     webFacts = await probeWeb();
     const texts = [...[...frames, ...surfaceFacts.flatMap((x) => x.frames)].map((f) => f.text), ...webFacts.map((w) => w.text)];
-    const drawn = shell?.shell === true && shell.composer && others.size >= wanted && layers.every((f) => f.rendered);
+    // `MOSS_SMOKE_WAIT_PARTS=1`: until each plugin's frame has told its height too (the shell's own fills the window and tells none).
+    const drawn = (process.env.MOSS_SMOKE_WAIT_PARTS !== "1" || frames.every((f) => f.parts.every((p) => p.told || p.layer === "moss"))) && shell?.shell === true && shell.composer && others.size >= wanted && layers.every((f) => f.rendered);
     // The compositor case (`MOSS_SMOKE_UNRESPONSIVE=1`): the main window is said to be unresponsive while every
     // document in it answers.
     if (drawn && !hung && process.env.MOSS_SMOKE_UNRESPONSIVE === "1") {

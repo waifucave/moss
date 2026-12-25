@@ -15,13 +15,20 @@ export class LastSaved {
   constructor(private readonly keyOf: (path: string) => string) {}
 
   saved(path: string, bytes: Uint8Array, by: string): void {
-    this.#by.set(this.keyOf(path), { hash: hashOf(bytes), by });
+    this.savedAs(path, hashOf(bytes), by);
+  }
+  /** The same for a file whose content is known by its hash only (a large one, written past this half). */
+  savedAs(path: string, hash: string, by: string): void {
+    this.#by.set(this.keyOf(path), { hash, by });
   }
 
   /** What `path` holds now against `was`: undefined while it is the same, the file is gone, or it can't be read (the save then says so itself). */
-  async since(read: (path: string) => Promise<Uint8Array>, path: string, was: string | undefined): Promise<Changed | undefined> {
+  since(read: (path: string) => Promise<Uint8Array>, path: string, was: string | undefined): Promise<Changed | undefined> {
+    return this.sinceHash((p) => read(p).then(hashOf), path, was);
+  }
+  async sinceHash(hash: (path: string) => Promise<string>, path: string, was: string | undefined): Promise<Changed | undefined> {
     if (was === undefined) return undefined;
-    const now = await read(path).then(hashOf, () => undefined);
+    const now = await hash(path).catch(() => undefined);
     if (now === undefined || now === was) return undefined;
     const w = this.#by.get(this.keyOf(path));
     return w?.hash === now ? { by: w.by } : {};

@@ -291,6 +291,19 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect((await w.ctl.save(true)).saved).toBe(true);
     });
 
+    test("a file the person picked in Save as… is the open document's own: a bot's save to its path is that document's save", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+edit");
+      w.picks.save = { grants: [{ token: "grant:Mine", name: `Mine.${ext}`, kind: "file", access: "write" }] };
+      expect((await w.ctl.saveAs()).saved).toBe(true);
+      // The pick's place on the disk: the same file under its own path.
+      w.fs.store.set(`home/S/Mine.${ext}`, w.fs.store.get("grant:Mine")!);
+      w.craft.edit("+more");
+      expect((await w.tool("OfficeSave", { app: appId, path: `home/S/Mine.${ext}` })).text).toStartWith(`Saved Mine.${ext}`);
+      expect(textOf(w.fs.store.get("grant:Mine"))).toBe("A-original+edit+more");
+    });
+
     test("a change made while the editor is asked what it holds is unsaved, though the answer still calls the document clean", async () => {
       const w = await world(appId, { [A]: a0 });
       await w.tool("OfficeOpen", { path: A, app: appId });

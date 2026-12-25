@@ -114,19 +114,19 @@ export function nameKey(name: string): string {
   return baseName(name).trim().toLowerCase().replace(/:\d+$/, "");
 }
 
-/** Whether two tree paths name the same file: slashes, `.` and `..` resolved, case ignored (the disks here are case-insensitive). */
-export function samePath(a: string, b: string): boolean {
-  const canon = (p: string): string => {
-    const out: string[] = [];
-    for (const part of p.replace(/\\/g, "/").split("/")) {
-      if (part === "" || part === ".") continue;
-      if (part === "..") out.pop();
-      else out.push(part.trim().toLowerCase());
-    }
-    return out.join("/");
-  };
-  return canon(a) !== "" && canon(a) === canon(b);
+/** A tree path as one spelling: slashes, `.` and `..` resolved, case ignored (the disks here are case-insensitive). */
+export function pathKey(path: string): string {
+  const out: string[] = [];
+  for (const part of path.replace(/\\/g, "/").split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") out.pop();
+    else out.push(part.trim().toLowerCase());
+  }
+  return out.join("/");
 }
+
+/** Whether two tree paths name the same file. */
+export const samePath = (a: string, b: string): boolean => pathKey(a) !== "" && pathKey(a) === pathKey(b);
 
 export function withExt(name: string, ext: string): string {
   const base = baseName(name);

@@ -72,6 +72,8 @@ export interface HarnessPromptInput {
   readRulesHeld?: boolean;
   /** The person's read rules could not be read (no good copy): the prompt says they are not followed. */
   readRulesUnreadable?: boolean;
+  /** It has `Suggest`: a bot in its own conversation. */
+  proposes?: boolean;
   /** How its shell commands get a folder (default: the bot asks). */
   folders?: FolderRequests;
   /** What the bot writes is its own, and it messages the person with a tool (`bots/messages/`). */
@@ -235,10 +237,14 @@ const FOLDER_REQUESTS: Readonly<Record<FolderRequests, string>> = {
   tool: "When one fails because it can't write in a folder, ask with RequestAccess (load it with Glossary; the folder, and why); once it's granted your turn goes on, and you run the command again.",
 };
 
-const howYouWork = (folders: FolderRequests): string => [
+/** Said where the session can propose a connector itself: `Suggest` waits behind Glossary, so nothing else in the prompt speaks of it. */
+export const PROPOSE_LINE = "- When what the user asks is in an account or a service of theirs that you have no tool for (GitHub, mail, a calendar), load Suggest with Glossary and propose its connector before you say you can't.";
+
+const howYouWork = (folders: FolderRequests, proposes = false): string => [
   "<harness>",
   "How you work:",
   "- Your tools are listed with their descriptions. Some tools, skills and agent definitions aren't loaded yet: find them with Glossary (query) and load them with Glossary (load) before you use them.",
+  ...(proposes ? [PROPOSE_LINE] : []),
   "- Messages from other bots, your background agents and routines may arrive while you work; they join your turn after your next tool call. A message from the user stops what you are doing and starts a new step with it.",
   "- When a choice is the user's to make, ask with AskUserQuestion. In your conversation with the user it does not wait: it returns at once and the user answers or skips whenever they like. Carry on with what doesn't depend on the answer, or end your turn; the answer arrives as a message from the user. Don't ask the same thing again while your question is still open. (In a side thread it waits for the user for ten minutes at most.)",
   "- Long or separate work goes to a background agent (Agent); its report arrives later as a task notification. ListAgents shows what is running, SendMessage reaches a bot or a running session, and TaskStop stops a background agent.",
@@ -263,7 +269,7 @@ export function harnessPrompt(i: HarnessPromptInput): string {
   const instructions = defuseTags(i.bot.instructions.trim());
   return [
     whoBlock(i),
-    howYouWork(i.folders ?? "tool"),
+    howYouWork(i.folders ?? "tool", i.proposes === true),
     SAFETY,
     ...(i.readRulesUnreadable === true ? [readRulesBlock(true)] : i.readRulesHeld === true ? [readRulesBlock()] : []),
     "<bot-instructions>",

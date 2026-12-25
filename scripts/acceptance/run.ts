@@ -138,7 +138,7 @@ import { CANVAS_PROJECT_STEP, canvasProjectStep, CANVAS_BOT_REACH_STEP, canvasBo
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
 import { OFFICE_KEY_STEP, officeKeyStep, OFFICE_LIBRARY_STEP, officeLibraryStep, OFFICE_LIBRARY_NAME_STEP, officeLibraryNameStep, OFFICE_NAME_STEP, officeNameStep, OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_OWN_COPY_STEP, officeOwnCopyStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
-import { CREATIVE_KEY_STEP, creativeKeyStep, CREATIVE_STROKE_STEP, creativeStrokeStep, CREATIVE_LARGE_PDF_STEP, creativeLargePdfStep, CREATIVE_LARGE_VECTOR_STEP, creativeLargeVectorStep, CREATIVE_LARGE_DESIGN_STEP, creativeLargeDesignStep, CREATIVE_VIEW_STEP, creativeViewStep, CREATIVE_LIBRARY_NAME_STEP, creativeLibraryNameStep, CREATIVE_READ_STEP, creativeReadStep, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
+import { CREATIVE_KEY_STEP, creativeKeyStep, CREATIVE_STROKE_STEP, creativeStrokeStep, CREATIVE_LARGE_PDF_STEP, creativeLargePdfStep, CREATIVE_LARGE_VECTOR_STEP, creativeLargeVectorStep, CREATIVE_LARGE_DESIGN_STEP, creativeLargeDesignStep, CREATIVE_VIEW_STEP, creativeViewStep, CREATIVE_LIBRARY_NAME_STEP, creativeLibraryNameStep, CREATIVE_READ_STEP, creativeReadStep, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_PHOTO_OWN_STEP, creativePhotoOwnStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
 import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP, EDITOR_STATE_SET_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
 import { editorStateBackStep, editorStateBackupStep, editorStateSetStep } from "./editor-state-step";
 import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
@@ -175,6 +175,7 @@ import { DRAG_STEP, dragStep } from "./drag-step";
 import { REVIEW_STEP, reviewStep } from "./review-step";
 import { SURFACE_COPY_STEP, surfaceCopyStep } from "./surface-copy-step";
 import { MOCHI_MAKER_STEP, mochiMakerStep } from "./mochi-maker-step";
+import { MOCHI_FOLDER_STEP, mochiFolderStep } from "./mochi-folder-step";
 import { OUTSIDE_SERVERS_STEP, outsideServersStep } from "./outside-servers-step";
 import { OUTSIDE_SPAWNS_STEP, outsideSpawnsStep } from "./outside-spawns-step";
 import { CODE_VOICE_STEP, codeVoiceStep } from "./code-voice-step";
@@ -7251,6 +7252,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CREATIVE_PHOTO_ASK_STEP, () => creativePhotoAskStep(ctx)],
     [CREATIVE_PHOTO_INVERT_STEP, () => creativePhotoInvertStep(ctx)],
     [CREATIVE_PHOTO_CONVERT_STEP, () => creativePhotoConvertStep(ctx)],
+    [CREATIVE_PHOTO_OWN_STEP, () => creativePhotoOwnStep(ctx)],
     // The Media plugin: its Video panel (the engine's download on the runner), the fence, the exports, the discard; then its Motion panel (open and save, the renders, the discard).
     [MEDIA_OPEN_SAVE_STEP, () => mediaOpenSaveStep(ctx)],
     [MEDIA_DEFERRED_STEP, () => mediaDeferredOpenStep(ctx)],
@@ -7298,6 +7300,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [STAGE_COPY_STEP, () => stageCopyStep(ctx, session)],
     // Mochi Maker: its panel drawn in a coding session, the editor booted from the build that comes with MOSS, one bot tool call changing the open model and a second reading it back.
     [MOCHI_MAKER_STEP, () => mochiMakerStep(ctx)],
+    // Its projects' folders: a model made, brought in or dropped while a project is open is saved where the person picks, never over that project.
+    [MOCHI_FOLDER_STEP, () => mochiFolderStep(ctx)],
     // A plugin's own server (host.outside.servers, outside.serve) framed by its sidebar page.
     [OUTSIDE_SERVERS_STEP, () => outsideServersStep(ctx)],
     // A plugin's own spawned program (host.outside.spawns, outside.spawn): a marker through its input and output, a stop, a clean end.

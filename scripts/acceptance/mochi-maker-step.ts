@@ -1,5 +1,5 @@
 // Mochi Maker in MOSS Code, drawn and driven (the plugin at plugins/mochi-maker): a coding session's tab shows the plugin's
-// panel; the panel boots the editor from the build that comes with MOSS (the v0.1.1 release, which the CI job stages into
+// panel; the panel boots the editor from the build that comes with MOSS (the pinned release, which the CI job stages into
 // plugins/mochi-maker/editors/); then ONE bot tool call changes the open model and a second reads it back.
 //
 //  1. A coding session on MOSS's own agent is started (as code-tools-step does) and its tab shown.

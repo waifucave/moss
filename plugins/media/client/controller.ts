@@ -171,6 +171,7 @@ export class PanelController {
       fetched: v.fetched === "unbundled" ? "failed" : v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
       ...(v.name !== undefined ? { name: v.name } : {}),
       ...(v.target !== undefined ? { target: v.target.kind === "path" ? v.target.path : `${v.target.name} (picked${v.target.writable ? "" : ", read-only"})` } : {}),
+      ...(v.target?.kind === "grant" && v.target.writable ? { picked: { token: v.target.token, name: v.target.name } } : {}),
       ...(this.#loaded.length > 0 ? { media: this.#loaded.map((m) => m.tree) } : {}),
       activeAt: this.#activeAt,
     };

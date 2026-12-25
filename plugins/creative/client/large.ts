@@ -19,6 +19,12 @@ function paced<A extends unknown[], R>(f: (...args: A) => Promise<R>, ms: number
   };
 }
 
+/** What a file holds, as the host half tells it (office/shared/last-saved.ts), or nothing where the page can't work it out. */
+export async function heldBy(bytes: Uint8Array): Promise<string | undefined> {
+  const d = await globalThis.crypto?.subtle?.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>);
+  return d === undefined ? undefined : Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /** Whether these files can be written from the page (a test's or an old engine's may not). */
 export const canWriteLarge = (files: Partial<FilesApi> | undefined): files is FilesApi =>
   files?.stat !== undefined && files.writeBegin !== undefined && files.writePiece !== undefined && files.writeEnd !== undefined;

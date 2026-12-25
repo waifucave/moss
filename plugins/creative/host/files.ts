@@ -2,7 +2,9 @@
 // written through the SDK's `writeLarge` (a pieced write: a hidden temp beside the file, moved into its place at the
 // end, so the old file stays whole if a write fails part way). There is no size cap on a write.
 import { writeLarge, type FilesApi } from "@waifucave/moss-plugin-sdk";
-import { LARGE, OPEN_MAX, READ_PIECE, type CreativeApp } from "../shared/apps";
+import { createHash } from "node:crypto";
+import { IN_A_PANEL, LastSaved, type Changed } from "../../office/shared/last-saved";
+import { LARGE, OPEN_MAX, pathKey, READ_PIECE, type CreativeApp } from "../shared/apps";
 import { writeFailure } from "../shared/files";
 
 export { writeFailure };
@@ -41,11 +43,32 @@ export async function readForPanel(files: FileCalls, path: string, app: Creative
 }
 
 /** Writes `bytes` to `path` (a tree path or a save grant's token) in pieces, of any size. The file at `path` is the old
- *  one or the whole new one, never part of either; a failure is thrown with its reason. */
-export async function writeDocument(files: FileCalls, path: string, bytes: Uint8Array): Promise<void> {
+ *  one or the whole new one, never part of either; a failure is thrown with its reason. `by`: the session that saves. */
+export async function writeDocument(files: FileCalls, path: string, bytes: Uint8Array, by: string = IN_A_PANEL): Promise<void> {
   try {
     await writeLarge(files, path, bytes);
   } catch (e) {
     throw writeFailure(e, path);
   }
+  lastSaved.saved(path, bytes, by);
 }
+
+/** Who saved what each file holds, by the file. */
+export const lastSaved = new LastSaved(pathKey);
+
+/** What the file at `path` holds, by its hash; read a piece at a time, so its size is no matter. */
+async function hashAt(files: FileCalls, path: string): Promise<string> {
+  const st = await files.stat(path);
+  if (st === null || st.type !== "file") throw new Error(`${path} isn't a file`);
+  const hash = createHash("sha256");
+  for (let at = 0; at < st.size; ) {
+    const part = await files.readBytes(path, { offset: at, length: Math.min(READ_PIECE, st.size - at) });
+    if (part.length === 0) break;
+    hash.update(part);
+    at += part.length;
+  }
+  return hash.digest("hex");
+}
+
+/** Whether `path` holds something else than `was`, and who saved that. */
+export const changedSince = (files: FileCalls, path: string, was: string | undefined): Promise<Changed | undefined> => lastSaved.sinceHash((p) => hashAt(files, p), path, was);

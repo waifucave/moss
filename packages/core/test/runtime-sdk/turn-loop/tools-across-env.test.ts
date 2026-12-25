@@ -53,13 +53,20 @@ const FORGE: BotMcpServer = {
   tools: [{ name: "build", description: "Builds the project with the forge.", inputSchema: NESTED, load: "on-demand" }],
 };
 
-async function twoEngines(o: { betaHasScreen?: boolean; betaBlocks?: string } = {}) {
+/** One of the person's own apps (`macPart`), on the environments named. */
+const calendar = (computers: string[], more: Partial<BotMcpServer> = {}): BotMcpServer => ({
+  server: "calendar", plugin: "moss/mac-calendar", computers, reachable: true,
+  tools: [{ name: "FindEvents", description: "Looks up the person's appointments between two days.", inputSchema: { type: "object", properties: { from: { type: "string" } } }, load: "on-demand" }], ...more,
+});
+
+async function twoEngines(o: { betaHasScreen?: boolean; betaBlocks?: string; calendarOn?: string[] } = {}) {
   const ran: Ran[] = [];
   cluster = new Cluster();
   const placements = new Map<string, McpServerPlacement>([
     ["screen", { name: "screen", kind: "local", computers: o.betaHasScreen === false ? ["Alpha"] : ["Alpha", "Beta"] }],
     ["notes", { name: "notes", kind: "local", computers: ["Alpha"] }],
     ["forge", { name: "forge", kind: "local", computers: ["Beta"] }],
+    ["calendar", { name: "calendar", kind: "local", computers: o.calendarOn ?? [] }],
   ]);
   const mcp = (name: string) => ({
     placement: (s: string) => placements.get(s),
@@ -93,7 +100,7 @@ let calls = 0;
 
 /** The bot's session on `c`, attached mode. Its plugin servers are home's (`servers`, which records whether it was asked for one
  *  home's list), the tools only Beta has are `FORGE` (`remoteOnly`), and its runner is the computer's own MCP router. */
-function driverOn(c: TestComputer, o: { placements: Map<string, McpServerPlacement>; hooks?: TurnHooks; asked?: ({ oneHome?: boolean } | undefined)[]; visited?: readonly string[]; recorded?: (readonly string[])[] }) {
+function driverOn(c: TestComputer, o: { placements: Map<string, McpServerPlacement>; hooks?: TurnHooks; asked?: ({ oneHome?: boolean } | undefined)[]; visited?: readonly string[]; recorded?: (readonly string[])[]; remote?: BotMcpServer[]; own?: BotMcpServer[] }) {
   const sessionId = "b_luna";
   const bot: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
   const ctx: BotSessionContext & { bot: EffectiveBot } = {
@@ -119,8 +126,8 @@ function driverOn(c: TestComputer, o: { placements: Map<string, McpServerPlaceme
     home: c.mossHome, spawn: (() => { throw new Error("no runtime in this test"); }) as never, canUseTool: allow, sandbox: () => ({}), stopGraceMs: 5_000, log: () => {}, toolHoldMs: 200,
     ...(o.hooks === undefined ? {} : { hooks: o.hooks }),
     mcp: {
-      servers: (_ctx, so) => { o.asked?.push(so); return home(so?.oneHome === true); },
-      remoteOnly: () => [FORGE],
+      servers: (_ctx, so) => { o.asked?.push(so); return [...home(so?.oneHome === true), ...(o.own ?? [])]; },
+      remoteOnly: () => o.remote ?? [FORGE],
       runner: n.mcp! as unknown as McpRunner,
     },
     tree: {
@@ -222,6 +229,41 @@ test("a home plugin's tool is unaffected by the attach: it runs at home", async 
   await s.tool("attach_environment", { environment_id: "Beta" });
   expect(textOf(await s.plugin(notes, "write", { text: "hi" }))).toBe("notes.write ran on Alpha");
   expect(ran.map((x) => x.on)).toEqual(["Alpha"]);
+});
+
+test("the person's calendar at home answers from home whatever the session is attached to; Beta's own is run there when it is named", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, placements, ran } = await twoEngines({ calendarOn: ["Alpha", "Beta"] });
+  const own = calendar(["Alpha", "Beta"]);
+  const s = session(driverOn(alpha, { placements, own: [own], remote: [calendar(["Beta"], { home: true })] }));
+  await s.tool("attach_environment", { environment_id: "Beta" });
+  expect(await s.plugin(own, "FindEvents", { from: "today" })).toMatchObject({ text: "calendar.FindEvents ran on Alpha", isError: false });
+  // The search shows home's own alone, and nothing of it as another environment's.
+  expect((await s.h.glossary({ query: "calendar" })).text).not.toContain("run with run_tool");
+  const there = await s.tool("run_tool", { tool: "mcp__calendar__FindEvents", environment_id: "Beta", arguments: { from: "today" } });
+  expect(there).toMatchObject({ text: "calendar.FindEvents ran on Beta", isError: false });
+  const here = await s.tool("run_tool", { tool: "mcp__calendar__FindEvents", environment_id: "Alpha", arguments: {} });
+  expect(here).toMatchObject({ isError: true, text: "mcp__calendar__FindEvents is one of your tools here: call it directly, not through run_tool." });
+  expect(ran.map((x) => x.on)).toEqual(["Alpha", "Beta"]);
+});
+
+test("only Beta has the calendar: it is found without attaching there, and runs there; once Beta is off, the one line says who has it and that it is off", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, beta, placements, ran } = await twoEngines({ calendarOn: ["Beta"] });
+  const s = session(driverOn(alpha, { placements, remote: [FORGE, calendar(["Beta"])] }));
+  const found = await s.h.glossary({ query: "am I free tonight calendar" });
+  expect(found.text).toContain('mcp__calendar__FindEvents on Beta (run with run_tool: {"tool": "mcp__calendar__FindEvents", "environment_id": "Beta"');
+  // Any other plugin's tool still waits for the attach.
+  expect((await s.h.glossary({ query: "forge build" })).text).not.toContain("mcp__forge__build");
+  const call = () => s.tool("run_tool", { tool: "mcp__calendar__FindEvents", environment_id: "Beta", arguments: { from: "today" } });
+  expect(await call()).toMatchObject({ text: "calendar.FindEvents ran on Beta", isError: false });
+  cluster!.net.partition(alpha.device, beta.device);
+  await until(() => alpha.node.peers.directory().get("Beta")?.online !== true, 5000, "Beta off on Alpha");
+  const off = (await s.h.glossary({ query: "calendar" })).text;
+  expect(off).toContain("Apple Calendar: only Beta has it, and that environment is off now");
+  expect(off).not.toContain("run with run_tool");
+  expect(await call()).toMatchObject({ isError: true, text: "environment offline: Beta is offline, so mcp__calendar__FindEvents didn't run." });
+  expect(ran.map((x) => x.on)).toEqual(["Beta"]);
 });
 
 test("Glossary finds a tool only Beta has once the session attached there, with its schema, marked run with run_tool; the attach answer says so in one line", async () => {

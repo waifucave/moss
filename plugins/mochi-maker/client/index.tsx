@@ -4,6 +4,7 @@
 import { openChannel, useHoldAwake, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { answerRequests } from "./answer";
+import { AskCard, pressFor, type Asking } from "./ask";
 import { CHANNEL_NAME, channelAdapter, type ChannelLike, type HostEvents } from "./channel";
 import { bootEditor, domFrameHost, scriptInFrame, type BootedEditor, type EditorEntry } from "./editor-frame";
 import { MossDesktop, type FilesLike } from "./editor-files";
@@ -11,7 +12,7 @@ import type { PanelChannel } from "./channel";
 import { canvasScaler } from "./images";
 import { exporters, type EditorHandle } from "./run-glue";
 import { runPanelTool, type MochiLike } from "./run-tool";
-import { editorLook, mountControls } from "./controls";
+import { editorLook, mountControls, panelHost } from "./controls";
 
 export interface MochiPanelProps { session?: string }
 
@@ -39,6 +40,7 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
   const [status, setStatus] = useState<Status>({ state: "loading" });
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [asking, setAsking] = useState<Asking>();
   // A tool running, or work not yet saved, keeps the panel from being put to sleep.
   useHoldAwake(busy || dirty);
 
@@ -58,7 +60,7 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
         closeChannel = () => opened.close();
         const link = channelAdapter(opened as unknown as ChannelLike, api.host as unknown as HostEvents);
         channel = link;
-        const desktop = new MossDesktop({ files: files as unknown as FilesLike, channel: link, onDirty: (s) => setDirty(s.dirty) });
+        const desktop = new MossDesktop({ files: files as unknown as FilesLike, channel: link, onDirty: (s) => setDirty(s.dirty), press: pressFor(setAsking) });
         const scaler = canvasScaler();
         await link.request("register", { peer, session: props.session });
         stopAnswering = answerRequests({
@@ -72,7 +74,7 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
         // The host half reads the editor's page (its build comes with MOSS) and says where its files are and which to load.
         const entry = await link.request<EditorEntry>("editorEntry", undefined, { timeoutMs: 60_000 });
         if (stopped || holder.current === null) return;
-        booted = await bootEditor(domFrameHost(), holder.current, desktop, entry, (path, frame) => scriptInFrame(`${entry.base.endsWith("/") ? entry.base : `${entry.base}/`}${path}`, frame));
+        booted = await bootEditor(domFrameHost(), holder.current, desktop, entry, (path, frame) => scriptInFrame(`${entry.base.endsWith("/") ? entry.base : `${entry.base}/`}${path}`, frame), panelHost);
         if (stopped) { booted.stop(); return; }
         setPage(holder.current?.querySelector("iframe")?.contentDocument ?? undefined);
         for (let waited = 0; booted.mochi() === undefined; waited += 100) {
@@ -87,6 +89,7 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
     })();
     return () => {
       stopped = true;
+      setAsking(undefined);
       stopAnswering?.();
       booted?.stop();
       void channel?.request("unregister", { peer }).catch(() => {}).then(() => closeChannel?.()).catch(() => {});
@@ -98,6 +101,7 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
       <div ref={holder} style={{ position: "absolute", inset: 0 }} />
+      {asking !== undefined && <AskCard asking={asking} tokens={tokens} />}
       {status.state !== "ready" && (
         <div role="status" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", padding: 16, textAlign: "center" }}>
           {status.state === "loading" ? "Opening Mochi Maker…" : status.message}

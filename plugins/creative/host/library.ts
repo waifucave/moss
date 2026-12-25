@@ -1,6 +1,7 @@
 // The Photo library's host half: the library's own backup kept in the plugin's data folder (written in pieces, read back in pieces, the
 // old file kept until a new one is whole), the once-only sentence's mark, and the tools a bot uses on the library. The library itself
 // lives in the editor in the panel frame; every tool is relayed to that frame over its channel and answered plainly.
+import { fitted } from "../../office/shared/fit";
 import { appendFile, mkdir, readFile, rename, rm, stat, writeFile, open } from "node:fs/promises";
 import { join } from "node:path";
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
@@ -250,8 +251,14 @@ export async function libraryList(d: LibraryDeps, args: Record<string, unknown>)
   const r = await ask(d, frame, { op: "lib-list", limit: 20_000 });
   const all = (r.msg?.photos ?? []) as { id: number; fileName: string; width?: number; height?: number; edited?: boolean }[];
   const found = q === "" ? all : all.filter((p) => p.fileName.toLowerCase().includes(q));
-  const lines = found.slice(0, limit).map((p) => `${p.id} ${p.fileName} ${dims(p)}${p.edited === true ? " edited" : ""}`.trim());
-  return `${found.length} of ${r.msg?.total ?? all.length} photos${q !== "" ? ` matching "${q}"` : ""}${found.length > limit ? ` (first ${limit})` : ""}:\n${lines.join("\n")}`;
+  let from = 0;
+  if (typeof args.after === "number") {
+    from = found.findIndex((p) => p.id === args.after) + 1;
+    if (from === 0) refuse(`photo ${args.after} isn't in this list${q !== "" ? ` (it has only the photos matching "${q}")` : ""}: pass the id of the last photo you have from it`);
+  }
+  const page = found.slice(from, from + limit), left = found.length - from - page.length;
+  const lines = page.map((p) => `${p.id} ${p.fileName} ${dims(p)}${p.edited === true ? " edited" : ""}`.trim());
+  return `${found.length} of ${r.msg?.total ?? all.length} photos${q !== "" ? ` matching "${q}"` : ""}${from > 0 || left > 0 ? ` (${page.length === 0 ? "none" : `${from + 1} to ${from + page.length}`})` : ""}:\n${lines.join("\n")}${left > 0 ? `\n${left} more: pass after: ${page.at(-1)!.id}` : ""}`;
 }
 
 /** The first number under `name`, wherever it sits in an answer. */
@@ -286,13 +293,7 @@ export async function libraryExecute(d: LibraryDeps, args: Record<string, unknow
   if (NOT_HERE[command] !== undefined) refuse(`${command} isn't run here: ${NOT_HERE[command]}`);
   const frame = await readyLibrary(d);
   const r = await ask(d, frame, { op: "lib-call", command, params: args.params ?? {} }, undefined, 120_000);
-  let t: string;
-  try {
-    t = JSON.stringify(r.msg?.result ?? null);
-  } catch {
-    t = String(r.msg?.result);
-  }
-  return t.length > 1500 ? `${t.slice(0, 1500)}… (cut at 1500 characters)` : t;
+  return fitted(r.msg?.result ?? null);
 }
 
 export async function libraryExport(d: LibraryDeps, args: Record<string, unknown>): Promise<string> {

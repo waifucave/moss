@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { InstallSource, PluginState } from "@waifucave/moss-protocol";
 import type { PluginRecord, RegistryChange } from "../../contracts/plugin-registry";
 import type { Suggestion } from "../../sessions/durable-host";
-import { addableOf, publisherOf, Suggestions, wordsOf, type SuggestDeps } from "../suggest";
+import { addableOf, publisherOf, setUpAwayText, Suggestions, wordsOf, type SuggestDeps } from "../suggest";
 
 const listed = (name: string, url: string | undefined, more: { server?: object; status?: string; remote?: object } = {}) => ({
   server: { name, description: `About ${name}`, version: "1.0.0", ...(url === undefined ? {} : { remotes: [{ type: "streamable-http", url, ...more.remote }] }), ...more.server },
@@ -197,6 +197,18 @@ describe("the person's own apps on a Mac", () => {
     expect([text.includes("own browser"), text.includes("stranger/"), w.asked]).toEqual([true, false, []]);
   });
 
+  test("a service is found by the words somebody would say for it, and no stranger's server beside one that MOSS knows has no way in", async () => {
+    const w = world({ more: { os: "darwin" } });
+    for (const id of ["moss/mac-music", "moss/google-cloud", "moss/meta", "moss/canva", "moss/render"]) w.records.set(id, { id, state: "off", enabled: false, manifest: {} } as never);
+    const says: Record<string, string> = { runpod: "runpod", "run pod": "runpod", gcp: "google-cloud", "google cloud": "google-cloud", s3: "aws", instagram: "meta", "facebook ads": "meta", payments: "stripe", "app builds": "expo", canva: "canva",
+      "apple music": "apple-music", songs: "apple-music", "voice agents": "elevenlabs", "trello boards": "trello",
+      tripo: "tripo", "3d model": "tripo", "text to 3d": "tripo", mesh: "tripo", rig: "tripo" };
+    for (const [words, id] of Object.entries(says)) expect([words, (await w.s.run("s1", { words })).text.includes(`- id "${id}" · `)]).toEqual([words, true]);
+    w.asked.length = 0;
+    for (const words of ["unsplash", "stock photos", "figma", "shopify", "paypal"]) expect((await w.s.run("s1", { words })).text).toContain("in the user's own browser");
+    expect(w.asked).toEqual([]);
+  });
+
   describe("a service the person sets up by hand", () => {
     const byHand = (o: Partial<SuggestDeps> = {}) => {
       const cards: [string, string, string][] = [];
@@ -229,6 +241,17 @@ describe("the person's own apps on a Mac", () => {
       expect(w.told[1]![0]).toBe("s2");
     });
 
+    test("a yes on the person's phone opens nothing there: the session hears where the steps are, and goes on once it is connected", async () => {
+      const w = byHand();
+      await w.s.run("s1", { id: "github", why: "search your repository" });
+      w.s.setUpAnswered("moss/github", true, "Studio");
+      expect(w.told).toEqual([["s1", setUpAwayText("GitHub", "Studio")]]);
+      expect(w.told[0]![1]).toContain("the steps are on Studio, in MOSS, Settings, Plugins, GitHub");
+      Object.assign(w.records.get("moss/github")!, { enabled: true });
+      w.answer("moss/github", "running");
+      expect([w.told.length, w.told[1]?.[1].startsWith("The user connected ")]).toEqual([2, true]);
+    });
+
     test("after a no it is proposed again only when the person names it", async () => {
       let said = "what is open today?";
       const w = byHand({ said: () => said });
@@ -240,10 +263,10 @@ describe("the person's own apps on a Mac", () => {
       expect(w.cards).toHaveLength(2);
     });
 
-    test("one that is set up already is said to be", async () => {
+    test("one that is set up already is said to be; GitHub's token has an end, which is said for when its tools aren't there", async () => {
       const w = byHand();
       Object.assign(w.records.get("moss/github")!, { state: "running", enabled: true });
-      expect([(await w.s.run("s1", { id: "github", why: "read issues" })).text, w.cards]).toEqual(["GitHub is set up already: find its tools with Glossary.", []]);
+      expect([(await w.s.run("s1", { id: "github", why: "read issues" })).text, w.cards]).toEqual(["GitHub is set up already: find its tools with Glossary. If they aren't there, its token has most likely run out (GitHub's page proposes 90 days): say so, and that the user makes a new one with the steps in MOSS, Settings, Plugins, GitHub.", []]);
     });
   });
 
@@ -257,6 +280,20 @@ describe("the person's own apps on a Mac", () => {
     expect(w.told).toHaveLength(1);
     expect(w.told[0]![1]).toContain("The user connected Apple Calendar.");
     expect((await w.s.run("s1", { id: "apple-mail", why: "For your mail" })).isError).toBe(false);
+  });
+
+  test("an app connected on another environment that is on isn't offered again: it says where it is; one that is off doesn't count", async () => {
+    let online = true;
+    for (const os of ["linux", "darwin"]) {
+      online = true;
+      const w = world({ more: { os, elsewhere: (_s, plugin) => (plugin === "moss/mac-calendar" ? [{ name: "MacBook", online }] : []) } });
+      const { text } = await w.s.run("s1", { words: "calendar" });
+      expect(text).toContain("- Apple Calendar · on MacBook");
+      expect(text).not.toContain('id "apple-calendar"');
+      expect((await w.s.run("s1", { id: "apple-calendar", why: "see whether you are free" })).text).toStartWith("Apple Calendar is connected already on MacBook: find its tools with Glossary and run them there with run_tool. Nothing was proposed.");
+      online = false;
+      expect((await w.s.run("s1", { words: "calendar" })).text).not.toContain("MacBook");
+    }
   });
 
   test("what the person said no to isn't proposed there again; a no from macOS is told", async () => {
