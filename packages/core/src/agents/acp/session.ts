@@ -29,6 +29,7 @@
 //
 // The client advertises neither `fs` nor `terminal`: agents use their own tools, inside their own sandbox (§9.3).
 // Reaching the folder tree and Bash under the fence through those doors comes with Gemini CLI, which uses them (M2).
+import { randomUUID } from "node:crypto";
 import type { FileEdit, Level, SessionContextFill } from "@waifucave/moss-protocol";
 import type {
   AgentCommand, AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd, AnswerPoint, SessionFork, SteerOutcome,
@@ -971,6 +972,16 @@ export class AcpAgentSession implements AgentSession {
     if (!mcp || this.#stopping || this.#exited || this.#state === "failed" || this.#state === "stopped") return false;
     const answer = await this.#decide({
       toolCallId: id, toolKind: "other", title, rawInput: input, paths: pathsOf({}, input), mcp,
+      options: [{ optionId: "allow", name: "Allow once", kind: "allow_once" }, { optionId: "reject", name: "Reject", kind: "reject_once" }],
+    }, signal, true);
+    return answer.outcome === "selected" && answer.optionId === "allow";
+  }
+
+  /** An act on GitHub a command of the session's asked for, which the engine runs with the person's sign-in (`github/door.ts`): the sandbox doesn't hold it. */
+  async githubPermission(command: string, signal: AbortSignal): Promise<boolean> {
+    if (this.#stopping || this.#exited || this.#state === "failed" || this.#state === "stopped") return false;
+    const answer = await this.#decide({
+      toolCallId: `github-${randomUUID()}`, toolKind: "execute", title: command, rawInput: { command }, paths: [], onGithub: true,
       options: [{ optionId: "allow", name: "Allow once", kind: "allow_once" }, { optionId: "reject", name: "Reject", kind: "reject_once" }],
     }, signal, true);
     return answer.outcome === "selected" && answer.optionId === "allow";

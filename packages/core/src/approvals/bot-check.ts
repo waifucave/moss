@@ -561,6 +561,9 @@ export function outsideSandboxInputError(tool: string, input: Record<string, unk
 /** The judged session of a command a coding session's agent opens in a terminal tab outside the sandbox (`Terminal`, `outside`): set only by
  *  the core's own door for it (`agentToolJudge`), never by a model's call. */
 export interface OutsideTabContext { outsideTab?: { cwd: string } }
+/** An act on GitHub that a sandboxed command asked for (`github/door.ts`): the engine runs it with the person's own sign-in, so nothing holds it but the level. */
+export interface OnGithubContext { onGithub?: true }
+export const ON_GITHUB_SENTENCE = "It works on GitHub with your own sign-in there.";
 
 /** A coding session's agent starts another session of the person's (`Sessions`), said by the core's own door for it as `outsideTab` is: the folder in
  *  the tree, the agent, and the model where one was named. */
@@ -1027,6 +1030,14 @@ export function botApprovalCheck(
     // A bot's own model's shell call in its main conversation (lane M4): a card for it doesn't hold the turn.
     const deferred = canHold && builtin && opts.deferred?.covers(ctx, tool) === true && !subagentCall(ctx, call) && page === undefined ? opts.deferred : undefined;
     const tab = builtin && OUTSIDE_SANDBOX_TOOLS.has(tool) ? (ctx as OutsideTabContext).outsideTab : undefined;
+    const onGithub = builtin && (ctx as OnGithubContext).onGithub === true;
+    if (onGithub) {
+      const command = (input as Record<string, unknown>).command;
+      if (typeof command !== "string" || shownCode(command).length > CODE_MAX) return { behavior: "deny", message: "That was refused: its words are longer than a card can show in full. Put the text in a file and name it." };
+      req.fields.reason = { type: "text", text: ON_GITHUB_SENTENCE };
+      // (A push names its commits: a kept rule would never meet it again.)
+      if (command.startsWith("git push ")) delete req.ruleKey;
+    }
     if (tab !== undefined) {
       // A tab of the agent's in the person's own shell (the owner, 2026-12-24): the session's level decides, as for any command nothing contains.
       // Automatic runs it, the reviewer is asked where it judges and is told that it is outside, a card shows the exact line where it asks,
@@ -1090,14 +1101,14 @@ export function botApprovalCheck(
       if (typeof input.timeout === "number") req.fields.detail = { type: "text", text: outsideSandboxTimeoutLine(input.timeout) };
     } else if (opts.commandsAlwaysCard && builtin && COMMAND_TOOLS.has(tool)) req.cardAlways = true;
     // A command that stays in the sandbox (`dangerouslyDisableSandbox` absent or `false`) is contained, as before.
-    else if (tab === undefined && opts.commandsSandboxed === true && builtin && BUILTIN_EFFECTS.get(tool) === "execute" && input.dangerouslyDisableSandbox !== true) req.contained = true;
+    else if (tab === undefined && !onGithub && opts.commandsSandboxed === true && builtin && BUILTIN_EFFECTS.get(tool) === "execute" && input.dangerouslyDisableSandbox !== true) req.contained = true;
     // Windows (lane WS9): a read-only command of MOSS's fenced Bash, or of its PowerShell by that shell's equal rule, runs
     // with no card, as the runtime's own Bash does on macOS and Linux (its default-mode pre-approval, which since agent SDK
     // 0.0.86 no host tool of that name gets). Only
     // where the daemon says the fence holds every such command (`fencedReadOnlyCommands`: Windows, its fence set up),
     // the command sandboxed by this computer's fence (`commandsSandboxed`, never `commandsAlwaysCard`), and judged by the
     // runtime's own rule (`fencedReadOnlyCommand`); at every level, as there. Nothing anywhere else changes.
-    if (tab === undefined && escape === "off" && builtin && opts.commandsSandboxed === true && opts.commandsAlwaysCard !== true && opts.fencedReadOnlyCommands?.() === true && fencedReadOnlyCommand(tool, input)) {
+    if (tab === undefined && !onGithub && escape === "off" && builtin && opts.commandsSandboxed === true && opts.commandsAlwaysCard !== true && opts.fencedReadOnlyCommands?.() === true && fencedReadOnlyCommand(tool, input)) {
       return { behavior: "allow", updatedInput: input };
     }
     // What runs is what was shown: the allow carries the canonical judged input the card showed (stable key order),
@@ -1142,13 +1153,15 @@ export function botApprovalCheck(
       // The person allowed exactly this command outside the sandbox (or one asked before allowed commands ran by themselves),
       // in this folder, while it waited: it runs once, under the checks that hold now. (Any other command the person allowed
       // has no grant: it ran by itself.)
-      const used = deferred.use(ctx, tool, input, levelNow);
+      // (An act on GitHub is run by the engine, not by itself in the background: allowed, the bot runs it again.)
+      const held = onGithub ? { ...input, dangerouslyDisableSandbox: true } : input;
+      const used = deferred.use(ctx, tool, held, levelNow);
       if (used !== undefined) return used.ok ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: used.message };
       // Decided with no card (the level, a saved rule, the reviewer): as before. Left to a card: raised without waiting.
       decision = await decideOnly!(req);
       // Stopped while the reviewer judged it: no card is raised, as `request` does.
       if (call.signal.aborted) return { behavior: "deny", message: `${tool} was refused: the turn was stopped.` };
-      if (decision === undefined) return { behavior: "deny", message: deferred.ask(ctx, call.toolUseID, tool, input, req, levelNow) };
+      if (decision === undefined) return { behavior: "deny", message: deferred.ask(ctx, call.toolUseID, tool, held, req, levelNow) };
     }
     try {
       decision ??= await broker.request(req, { signal: call.signal });

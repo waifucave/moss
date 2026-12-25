@@ -132,6 +132,7 @@ import type { DurableSessionHost } from "./sessions/durable-host";
 import { type LightWriter, NextMessages } from "./sessions/next-messages";
 import { sessionPanelMethods, type SessionPanelDeps } from "./sessions/panel-reads";
 import { sessionSearch, type OldSession } from "./sessions/search-rpc";
+import type { GithubDoor } from "./github/door";
 import type { GhRunner } from "./sessions/work/github";
 import { SeenChanges } from "./sessions/work/seen";
 import { type SessionWorkDeps, wireSessionWork } from "./sessions/work/rpc";
@@ -272,6 +273,8 @@ export interface DaemonPartsInput {
   personReads?: () => PersonReadRules;
   /** The person's GitHub CLI, for the pull requests of coding sessions (`personGh`); left out, there are none. */
   github?: GhRunner;
+  /** GitHub for the commands of MOSS's own coding agent (`github/door.ts`). */
+  githubDoor?: Pick<GithubDoor, "session" | "reading">;
   /** The previous app's coding sessions its archive finds, for `session.search`. */
   oldSessions?(query: string): Promise<OldSession[]>;
   /** The MOSS home. */
@@ -987,6 +990,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             attachedOf: (session: string) => { const at = attachments.get(session); return at === undefined ? undefined : (n.registry.byDevice(at) ?? n.registry.get(at))?.device; },
             mossCode: {
               execTool: b.execTool,
+              ...(input.githubDoor === undefined ? {} : { github: input.githubDoor }),
               // A coding session recorded as attached gets the door (agents/moss-code/routing.ts): the same one a bot's calls meet.
               routing: routingFactory,
               chatFiles: (sess) => {

@@ -77,7 +77,7 @@ import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
 import { botModelNames } from "./model-tool-names";
 import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-settings";
 import { SUGGEST_NAME } from "../../registry/suggest";
-import { closedPlaceLine, closedPlaceOf, privatePageLine, privatePageOf, type WayDeps } from "./closed-sign-ins";
+import { closedPlaceLine, closedPlaceOf, privatePageLine, privatePageOf, type WayDeps, wayTo } from "./closed-sign-ins";
 import { RESOURCES_NAME } from "./mcp-resources";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { BackgroundChildren } from "./background";
@@ -99,7 +99,9 @@ import { GET_FILE_TOOL } from "../../sessions/get-file-tool";
 import { FileFormStream, filesInWords, takeFileForms } from "../../bots/file-forms";
 import { RUN_TOOL_NAME, isRunTool, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, runToolDef, withInnerArguments, type OtherTool } from "../../tree/run-tool";
 import { partsServe } from "./only-backends";
-import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFlagOf, windowsFileToolInput } from "../../approvals/bot-check";
+import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFlagOf, windowsFileToolInput, type OnGithubContext } from "../../approvals/bot-check";
+import { runtimeSessionTemp } from "../../fence/runtime-sockets";
+import type { GithubDoor, GithubSession } from "../../github/door";
 import { BOT_KEY_PATHS, RUNTIME_STATE_STORES, RUNTIME_STATE_SUFFIXES, fenceSearchOutput, fileToolFenceRefusal, type FileFence } from "./file-fence";
 import { secretReadPlaces, type Fence } from "../../contracts/fence";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
@@ -349,6 +351,8 @@ export interface BotDriverDeps {
    *  2 December 2026): a command's server is reached by the next command of the session. Its launcher goes into the runtime's sandbox
    *  for every session this driver runs (a bot's conversation and its side threads). Undefined (no bubblewrap or `nsenter`, another
    *  system, an older runtime): each command keeps a network namespace of its own, as before. */
+  /** GitHub for the session's commands, with the person's own sign-in (`github/door.ts`). */
+  github?: Pick<GithubDoor, "session" | "reading">;
   localNetwork?: { open(session: string, owner?: unknown): Promise<{ readonly launcher: unknown; readonly identities?: SessionNetworkFacts["identities"] } | undefined>; close(session: string, owner?: unknown): void };
   /** macOS: the process holder (`EmbeddedSessionDeps.processHolder`); default, the one beside the daemon. */
   processHolder?: string;
@@ -610,6 +614,8 @@ interface Incarnation {
   stopping: Set<string>;
   /** What each task the runtime started runs (its `task_started` description), by task id. */
   taskWhat: Map<string, string>;
+  /** GitHub for its commands. */
+  github?: GithubSession;
   /** Looks at the pause while `tasks` isn't empty. */
   taskWatch?: ReturnType<typeof setInterval>;
 }
@@ -2127,6 +2133,13 @@ export class BotSessionDriver implements SessionDriver {
     return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", ...(name.startsWith("mcp__") ? { updatedMCPToolOutput: carried } : { updatedToolOutput: carried }), ...(onceText !== undefined && typeof result !== "string" ? { additionalContext: onceText } : {}) } };
   }
 
+  /** An act on GitHub one of its commands asked for: judged as the session's own, by its level. Undefined: it may go on. */
+  async #onGithub(command: string, signal: AbortSignal): Promise<string | undefined> {
+    const ctx = Object.assign(Object.create(this.#ctx) as BotSessionContext, { onGithub: true } satisfies OnGithubContext);
+    const answer = await this.#gatedCanUseTool(this.#d.canUseTool(ctx, () => this.#origin))("Bash", { command }, { signal, toolUseID: `github-${crypto.randomUUID()}`, suggestions: [] } as never);
+    return answer === null || answer.behavior === "allow" ? undefined : answer.message;
+  }
+
   /** What stands behind a way to a service through MOSS (`closed-sign-ins.ts`). */
   #ways(): WayDeps {
     const small = this.#d.small;
@@ -2374,6 +2387,7 @@ export class BotSessionDriver implements SessionDriver {
       ...(person === undefined ? {} : person.unreadable !== undefined ? { readRulesUnreadable: true } : person.held.length === 0 ? {} : { readRulesHeld: true }),
       mcpServers: promptServers,
       ...(others().some((t) => t.name === SUGGEST_NAME) && ctx.kind === "bot" ? { proposes: true as const } : {}),
+      ...(this.#d.github === undefined ? {} : { github: true as const }),
       folders: this.#stoppedWrites === undefined ? "tool" : "moss",
     });
     this.#builtMcp = mcpFingerprint(promptServers);
@@ -2503,9 +2517,10 @@ export class BotSessionDriver implements SessionDriver {
     // approval check. Their commands never get launchd to start what the pause can't stop (F8). The user's secret
     // places and the MOSS home's key places are read-denied in it whatever the host gives (`withSecretReads`,
     // `withBotKeyReads`): Read, Grep, Glob and the shell all meet them.
-    const runtimeSandbox = this.#ctx.kind === "bot"
+    const ownSandbox = this.#ctx.kind === "bot"
       ? { ...botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome()), ...BOT_CONVERSATION_SANDBOX }
       : botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome());
+    const runtimeSandbox = this.#d.github === undefined || small !== undefined ? ownSandbox : this.#d.github.reading(ownSandbox as { filesystem?: { allowRead?: string[] } }) as typeof ownSandbox;
     // Linux: THIS session's one private network namespace (keyed by its own session id: a bot's conversation, each side thread and each
     // routine have their own ids, `sessions/ids.ts`), joined by an outer stage before each command's bubblewrap. `lease` is this open's hold on
     // it (taken now: the numbers go into the options now): it goes to the runtime this open starts (below), whose process exit gives it back, or is
@@ -2557,6 +2572,10 @@ export class BotSessionDriver implements SessionDriver {
       notificationPreamble: TASK_NOTIFICATION_FRAME,
       ...(resume ? { resume: state.backendSessionId } : { sessionId: state.backendSessionId }),
     };
+    // GitHub for its commands: its asks lie in the runtime's own temp folder, which every command may write.
+    const asks = this.#d.github === undefined || small !== undefined ? undefined : runtimeSessionTemp({ cwd, sessionId: state.backendSessionId, ...(options.brand === undefined ? {} : { brand: options.brand }) });
+    const github = asks === undefined ? undefined : this.#d.github!.session({ id: ctx.sessionId, asks: join(asks, "github"), env: options.env ?? {}, judge: (command, signal) => this.#onGithub(command, signal), otherwise: () => wayTo("github", this.#ways()) });
+    if (github !== undefined) options.env = { ...options.env, ...github.env };
     // The hold goes to the runtime this open starts: the SDK calls the spawn hook synchronously inside `query()` (`sdk/src/query.ts` 1239), and the
     // process it returns has `exited`, which settles when the Worker has CLOSED (`runtime/src/embedded-host.ts` 190-208), never earlier; the SDK's
     // iterator may end first (it throws `AbortError` without waiting for it, `query.ts` 1820). That exit is the only way the hold comes back.
@@ -2593,7 +2612,7 @@ export class BotSessionDriver implements SessionDriver {
       takeToolDisplay: (callId) => displays.take(callId),
       takeToolApp: (callId) => apps.take(callId),
     });
-    const inc: Incarnation = { names, query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, resumed: resume, tasks: new Set(), stopping: new Set(), taskWhat: new Map(), ended: [], wakes: [] };
+    const inc: Incarnation = { names, query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, resumed: resume, tasks: new Set(), stopping: new Set(), taskWhat: new Map(), ended: [], wakes: [], ...(github === undefined ? {} : { github }) };
     inc.pump = this.#pump(inc);
     this.#rebuild = false;
     return inc;
@@ -3149,6 +3168,7 @@ export class BotSessionDriver implements SessionDriver {
     }
     if (this.#inc === inc) this.#inc = undefined;
     // Its runtime is gone, and its background tasks with it.
+    void inc.github?.close();
     inc.tasks.clear();
     this.#tasksChanged(inc);
   }

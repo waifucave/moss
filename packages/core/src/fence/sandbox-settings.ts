@@ -508,6 +508,9 @@ export function botSandboxSettings(policy: SandboxPolicy, o: BotSandboxOptions):
       allowWrite: covered,
       denyWrite: [...new Set([...(out.filesystem?.denyWrite ?? []), ...runLater])],
       denyRead: [...new Set([...(out.filesystem?.denyRead ?? []), ...secrets])],
+      // `.git/config` is held by the level (`shellRunLaterDenies`, ruled 2026-12-15: a repository the command makes is its own), so the runtime's own
+      // hold on every one under the working folder, which stopped each `git init` and `git clone` there, steps back. With no level both hold.
+      ...(o.level === undefined ? {} : { allowGitConfig: true }),
     },
   };
 }

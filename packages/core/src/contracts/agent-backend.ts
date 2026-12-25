@@ -213,6 +213,8 @@ export interface AgentPermissionAsk {
   mcp?: { server: string; tool: string };
   options: readonly AgentPermissionOption[];
   paths: readonly string[];
+  /** An act on GitHub that the engine runs with the person's sign-in: no sandbox holds it (only MOSS's own agent's session says it). */
+  onGithub?: true;
 }
 
 /** The tool kind a backend hands for a built-in tool it can't classify: the manager cards it every time, at every

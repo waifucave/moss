@@ -3,6 +3,7 @@
 // client talks to it through an in-memory pipe, its writes ask through `session/request_permission` and the approval
 // level, its bridge is in-process, and the pause holds its tool calls, read-only ones too.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { GithubDoor } from "../../github/door";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -59,7 +60,7 @@ function baseOptionsFor(home: string, spawn: SpawnClaudeCodeProcess) {
   };
 }
 
-function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOptions["pause"]; base?: Partial<Options>; query?: MossCodeDeps["query"]; execTool?: MossCodeDeps["execTool"]; many?: MossCodeDeps["many"]; windowsShell?: MossCodeDeps["windowsShell"]; sandboxReady?: () => boolean } = {}): World {
+function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOptions["pause"]; base?: Partial<Options>; query?: MossCodeDeps["query"]; execTool?: MossCodeDeps["execTool"]; github?: MossCodeDeps["github"]; many?: MossCodeDeps["many"]; windowsShell?: MossCodeDeps["windowsShell"]; sandboxReady?: () => boolean } = {}): World {
   let w!: World;
   w = new World({
     ...o,
@@ -73,7 +74,7 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
       // The core always hands a gate (an open one without a switch); with none the backend fails closed.
       pause: o.pause ?? { mayAct: () => true },
       ...(o.query ? { query: o.query } : {}),
-      ...(o.execTool ? { execTool: o.execTool } : {}),
+      ...(o.execTool ? { execTool: o.execTool } : {}), ...(o.github ? { github: o.github } : {}),
       ...(o.many ? { many: o.many, tasks: {
         started: (id: string, task: string, info: never) => (w.host as unknown as DurableSessionHost).taskStarted(id, task, info),
         ended: (id: string, task: string, failed?: boolean) => (w.host as unknown as DurableSessionHost).taskEnded(id, task, failed), gone: () => {},
@@ -88,6 +89,33 @@ function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOp
 const notification = (w: World) => w.parentInputs("task-notification")[0]?.input as { stopReason?: string; text?: string } | undefined;
 
 describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
+  // The runtime's real sandbox, a made-up gh.
+  for (const level of ["automatic", "ask-risky"] as const) test.skipIf(process.platform === "win32")(`a coding session's command reaches GitHub through gh, at ${level}: a look at once, an act by the session's level`, async () => {
+    const ran: string[] = [];
+    const w = make(spawn, { level, github: { session: (s) => door().session(s), reading: (x) => door().reading(x) } });
+    let made: GithubDoor | undefined;
+    const door = () => made ??= new GithubDoor({ home: w.mossHome, os: process.platform === "darwin" ? "macos" : "linux", git: "git", run: async (argv, o) => {
+      const line = argv.slice(1).join(" ");
+      if (!line.endsWith("--help") && !line.startsWith("auth status")) ran.push(line);
+      await Promise.all([Bun.write(o.out, line.startsWith("repo list") ? "acme/thing\n" : "made\n"), Bun.write(o.err, "")]);
+      return 0;
+    } });
+    const { sessionId } = await w.manager.start({
+      caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() },
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: `CALL Bash ${JSON.stringify({ command: "gh repo list | head -1; gh issue create -R acme/thing --title Hello --body b" })}`, model: MODEL,
+    });
+    if (level === "ask-risky") {
+      // The command itself is held by its sandbox and asks nobody; what it does on GitHub is on the card, with its exact words.
+      await waitFor(() => w.approvals.cards().length > 0, "the card");
+      expect(JSON.stringify(w.approvals.cards()[0]!.fields)).toContain("gh issue create -R acme/thing --title Hello --body b");
+      expect(ran).toEqual(["repo list"]);
+      w.approvals.withdrawSession(sessionId);
+    }
+    await waitFor(() => w.host.history(sessionId).some((r) => r.type === "turn_ended"), "the turn");
+    expect(JSON.stringify(w.host.history(sessionId))).toContain("acme/thing");
+    expect(ran).toEqual(level === "automatic" ? ["repo list", "issue create -R acme/thing --title Hello --body b"] : ["repo list"]);
+  });
+
   test("a coding session starts in Script tool when chosen and resumes with Normal tools on the next prompt", async () => {
     let script = true;
     const opened: boolean[] = [];

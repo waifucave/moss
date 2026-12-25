@@ -62,6 +62,7 @@ import { helpersOf } from "./helpers";
 import { ScriptCalls } from "../../projector/script-calls";
 import { botSandbox, isUnknownTask } from "../../runtime-sdk/turn-loop/driver";
 import { ownSocketSandbox, runtimeSessionTemp } from "../../fence/runtime-sockets";
+import type { GithubDoor } from "../../github/door";
 import { hostOsOf } from "../../runtime-sdk/turn-loop/home-deny";
 import { MISPLACED_SANDBOX_FLAG_REFUSAL, fencedReadOnlyCommand, misplacedSandboxFlag, outsideSandboxFlagOf, realFileWriteInput, windowsFileToolInput } from "../../approvals/bot-check";
 import { botChildSandboxOf, botChildWriteRefusal, type BotChildSandbox } from "../../runtime-sdk/turn-loop/subagent-backend";
@@ -155,6 +156,8 @@ export interface MossCodeDeps {
   /** The base options of a session on the embedded runtime (lane A's `embeddedSessionOptions`): the brand on the MOSS
    *  home, an allow-listed environment, the embedded spawn hook, no settings files. */
   baseOptions(o: { model: string; effort?: string; cwd: string }): Options;
+  /** GitHub for a session's commands, with the person's own sign-in (`github/door.ts`). */
+  github?: Pick<GithubDoor, "session" | "reading">;
   /** The person's read rules as they bind a session now (`fence/person-reads.ts`): the runtime holds the rules it started
    *  with, so a session whose signature changed starts again (resuming) before its next turn. */
   readRules?(): ({ signature: string } & Partial<PersonReadRules>) | undefined;
@@ -1026,6 +1029,16 @@ export class MossCodeBackend implements AgentBackend {
         const temp = runtimeSessionTemp({ cwd: o.cwd ?? spec.root, sessionId: o.sessionId ?? o.resume, ...(o.brand === undefined ? {} : { brand: o.brand }) });
         chatTemp = temp === undefined ? undefined : realPathOf(temp, spec.root);
         options.sandbox = o.sandbox = chatSandbox(drawn, { ...chat, os: denyOs, ...(chatTemp === undefined ? {} : { temp: chatTemp }) });
+      }
+      const asks = deps.github === undefined || small || chat !== undefined || nativeTools.includes("Bash") === false ? undefined : runtimeSessionTemp({ cwd: o.cwd ?? spec.root, sessionId: o.sessionId ?? o.resume, ...(o.brand === undefined ? {} : { brand: o.brand }) });
+      if (asks !== undefined) {
+        const github = deps.github!.session({ id: spec.shellSession, asks: join(asks, "github"), env: o.env ?? {}, judge: async (command, signal) => {
+          const ok = await spec.session?.()?.githubPermission(command, AbortSignal.any([signal, abort.signal]));
+          return ok === true && (await holdWhilePaused(gate, AbortSignal.any([signal, abort.signal]))) ? undefined : "this was refused: the session's level doesn't allow it, or the person said no.";
+        } });
+        o.env = { ...o.env, ...github.env };
+        Object.assign(o, { sandbox: deps.github!.reading((o.sandbox ?? {}) as { filesystem?: { allowRead?: string[] } }), sandboxFromHost: true });
+        abort.signal.addEventListener("abort", () => void github.close(), { once: true });
       }
       const own = shellTools !== undefined ? undefined : ownSocketSandbox(o, spec.root, deps.socketRoots?.({ shellSession: spec.shellSession, ...(spec.bot !== undefined ? { bot: spec.bot } : {}) }) ?? []);
       if (spec.background && bridge) {

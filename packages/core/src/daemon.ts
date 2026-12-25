@@ -260,6 +260,8 @@ import { projectsPath, ProjectStore } from "./projects/store";
 import { projectSuggester } from "./projects/suggest";
 import { startProjectSync, type ProjectSync } from "./projects/sync";
 import { personGh } from "./sessions/work/github";
+import { GithubDoor, personRun } from "./github/door";
+import { gitProgram } from "./platform/git-program";
 import { startBotSync, type BotSync } from "./sync/bots";
 import { PluginReviews } from "./registry/plugin-review";
 import { pluginDataFolder } from "./plugin-host/paths";
@@ -2948,6 +2950,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     tell: (_session, text) => void engineNotices.add({ kind: "local-ports-unavailable", text }),
   });
   const localNetwork = sessionNetworks;
+  // GitHub for sandboxed commands, by the person's own gh: never where the person's tools are left alone (every test's daemon).
+  const githubDoor = hostOs() === "windows" || loginShellPathDisabled(process.env) ? undefined : new GithubDoor({ home: mossHome, os: hostOs(), git: gitProgram(), run: personRun, log: (line) => console.error(line) });
   const mossDrivers: MossSessionDrivers = createMossSessionDrivers({
     ...(localNetwork === undefined ? {} : { localNetwork }),
     // What the person is told outside a chat (a session's own folders the shell can't use on this computer).
@@ -6775,6 +6779,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const botDeps: BotDriverDeps = {
         home: mossHome,
         execTool: (bot) => scriptToolFrom(settings, bot),
+        ...(githubDoor === undefined ? {} : { github: githubDoor }),
         readRules: personReads,
         ...(localNetwork === undefined ? {} : { localNetwork }),
         ...(sessionMounts === undefined ? {} : { mounts: sessionMounts }),
@@ -7304,6 +7309,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         mossHome, userHome: p.userHome ?? homedir(), clock: partsClock, links, handlers: mossLaneHandlers, notices: engineNotices, personReads,
         // The person's own GitHub sign-in, by their GitHub CLI: never where the person's tools are left alone (every test's daemon).
         ...(loginShellPathDisabled(process.env) ? {} : { github: personGh }),
+        ...(githubDoor === undefined ? {} : { githubDoor }),
         oldSessions: async (query) => oldCodeSessions(await archiveMethods({ store })["archive.list"]!({ query, limit: 50 }, { caller: { kind: "user", client: "app" } })),
         // A card from another computer needs an answer a device signs (lane XC): this computer's apps' keys (MOSS Code's
         // single key, MOSS's, the host's), or a paired phone's or desktop's.

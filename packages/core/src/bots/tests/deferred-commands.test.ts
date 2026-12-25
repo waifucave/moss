@@ -236,6 +236,19 @@ describe("a bot's command that needs the person doesn't hold its turn", () => {
     expect(answerMessage("Bash", "echo ```x```", false)).toContain("````sh\necho ```x```\n````");
   });
 
+  test("an act on GitHub is not run by itself in the background: allowed, the bot runs it again, once", async () => {
+    const w = await world();
+    const ctx = Object.assign(Object.create(w.ctx) as BotSessionContext, { onGithub: true });
+    const line = "gh issue create --title a --body b";
+    expect((await w.call("Bash", cmd(line), {}, w.check(ctx))).message).toBe(WAITING_REPLY_OUTSIDE);
+    expect(await w.answer(w.cards()[0]!, "approve")).toBe("accepted");
+    await flush();
+    expect(w.jobs).toHaveLength(0);
+    expect((await w.call("Bash", cmd(line), {}, w.check(ctx))).behavior).toBe("allow");
+    expect((await w.call("Bash", cmd(line), {}, w.check(ctx))).message).toBe(WAITING_REPLY_OUTSIDE);
+    await w.shutdown();
+  });
+
   test("two devices answering run it once: the second answer is refused and nothing more starts or is told", async () => {
     const w = await world();
     await w.call("Bash", cmd("make deploy"));

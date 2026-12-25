@@ -43,6 +43,15 @@ workflow "connector sign-ins".
 The app is named MOSS at the maker's: a service that reads who asks at an address is given MOSS's own page (`https://moss.waifucave.com/oauth-client.json`), and one that
 registers the app is given the same name by the agent SDK (from 0.0.143).
 
+## GitHub from a session's own shell
+
+A bot's commands, and MOSS's coding agent's, stay in the sandbox: no network, and the person's sign-ins closed. `gh` and `git` to github.com work there all the same, by the person's own `gh`
+(`packages/core/src/github/`): two small stand-ins on the session's PATH hand each call to the engine through the session's temp folder, and the engine runs that one program. A look runs at
+once; what changes something on GitHub is judged by the session's level, on the ordinary card for a command; `gh auth`, `config`, `alias`, extensions and keys are not part of it, so the token never
+comes into the conversation. Files a call names are read, and what it downloads is written, by the sandbox's side; `git` works against a copy the engine keeps in `<home>/github/repos` (two weeks
+after its last use it goes), and a push reaches the engine as a pack. It opens two things: everything the person's sign-in can read, private repositories included, and one way out, to GitHub
+alone. Where nobody is signed in the answer names the connector instead. macOS and Linux; on Windows a bot still reads the line about the closed sign-in and proposes the connector.
+
 ## Which Mac answers
 
 The person's own apps (`MAC_PARTS`) answer from the session's home when home has them connected, whatever it is attached to: only a part with a helper of its own, which acts on a screen,

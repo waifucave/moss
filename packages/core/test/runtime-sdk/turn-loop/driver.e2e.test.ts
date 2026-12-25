@@ -14,6 +14,7 @@ import { modelApi } from "../../../src/plugin-host/api/model";
 import { createApiRouter } from "../../../src/plugin-host/api/router";
 import type { AgentManager } from "../../../src/agents/manager";
 import { afterAll, describe, expect, test } from "bun:test";
+import { GithubDoor, personRun } from "../../../src/github/door";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -1401,6 +1402,50 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       const said = JSON.stringify(end);
       expect(said).toContain("Operation not permitted");
       expect(said).toContain("this command was stopped at the GitHub CLI's sign-in (~/.config/gh), which is closed to bots. MOSS connects GitHub itself: ");
+    } finally {
+      await driver.stop();
+    }
+  }, 90_000);
+
+  // In the runtime's real sandbox, which has no network and can't read the sign-in: the engine runs a made-up `gh` and a made-up GitHub for the command.
+  for (const level of ["ask", "automatic"] as const) test.skipIf(process.platform === "win32")(`gh and git to GitHub work in a sandboxed command at ${level}: a pipe, a clone into its own folder; an act is judged first, and refused it doesn't run`, async () => {
+    const home = realpathSync(tempHome()), person = realpathSync(tempHome());
+    const ctx = context(home, "winter-test/calls");
+    mkdirSync(ctx.paths.scratch, { recursive: true });
+    const sh = (line: string) => { const r = Bun.spawnSync(["sh", "-c", line], { cwd: person, env: { PATH: process.env.PATH ?? "", HOME: person, GIT_CONFIG_NOSYSTEM: "1" } }); if (r.exitCode !== 0) throw new Error(r.stderr.toString()); };
+    writeFileSync(join(person, ".gitconfig"), `[url "${person}/hub/"]\n\tinsteadOf = https://github.com/\n[user]\n\tname = Sam\n\temail = sam@example.com\n`);
+    writeFileSync(join(person, "gh"), `#!/bin/sh\necho "$*" >> "${person}/calls"\ncase "$*" in *--help) printf '  -t, --title string   T\\n  -b, --body string   B\\n';; "repo list"*) printf 'acme/thing\\nacme/other\\n';; "repo view"*) echo '{"nameWithOwner":"acme/thing","parent":null}';; "auth status"*) echo in;; *) echo "ran $*";; esac\n`, { mode: 0o755 });
+    sh("git init -q -b main seed && cd seed && echo one > a.txt && git add . && git commit -qm one && cd .. && mkdir -p hub/acme && git clone -q --bare seed hub/acme/thing.git");
+    // A repository that was there before the command.
+    sh(`git clone -q hub/acme/thing.git ${JSON.stringify(join(ctx.paths.scratch, "old"))}`);
+    const github = new GithubDoor({ home, os: process.platform === "darwin" ? "macos" : "linux", git: "git",
+      run: (argv, o) => personRun(argv[0] === "gh" ? [join(person, "gh"), ...argv.slice(1)] : argv, { ...o, env: { ...o.env, HOME: person, GIT_CONFIG_NOSYSTEM: "1" } }) });
+    const judged: string[] = [];
+    const fence = new MossFence({ home: person, mossHome: home, temp: join(person, "fence-temp") });
+    const driver = new BotSessionDriver(ctx, deps(home, spawn, {
+      github, fileFence: botFileFence(fence, home, process.platform === "darwin" ? "macos" : "linux", person),
+      sandbox: (c: BotSessionContext) => botSandboxSettings(fence.forCaller(c.caller).policy(), { mossHome: home, userHome: person, level }),
+      canUseTool: (c) => async (_name, input) => {
+        if ((c as { onGithub?: true }).onGithub !== true) return { behavior: "allow", updatedInput: input as Record<string, unknown> };
+        const asked = (input as { command: string }).command;
+        judged.push(asked);
+        if (asked.startsWith("git push ")) return { behavior: "allow", updatedInput: input as Record<string, unknown> };
+        return { behavior: "deny", message: "Bash was refused: the person declined it." };
+      },
+    }));
+    try {
+      const command = "gh repo list | head -1; gh repo clone acme/thing && cat thing/a.txt; gh issue create -R acme/thing -t Hello -b there; cd thing && git checkout -qb new && echo two > b.txt && git add b.txt && git -c user.name=B -c user.email=b@example.com commit -qm two && git push origin new; cd ../old && git config moss.note yes; echo over";
+      const said = JSON.stringify(await driver.turn(user(`CALL Bash ${JSON.stringify({ command })}`), control()));
+      expect(said).toContain("acme/thing");
+      expect(said).toContain("one");
+      expect(said).toContain("moss: Bash was refused: the person declined it.");
+      expect(said).toContain("over");
+      expect(readFileSync(join(ctx.paths.scratch, "thing", "a.txt"), "utf8")).toBe("one\n");
+      expect(judged).toEqual(["gh issue create -R acme/thing -t Hello -b there", expect.stringMatching(/^git push https:\/\/github\.com\/acme\/thing\.git [0-9a-f]{40}:refs\/heads\/new$/)]);
+      expect(Bun.spawnSync(["git", "-C", join(person, "hub", "acme", "thing.git"), "log", "-1", "--format=%s", "new"]).stdout.toString()).toBe("two\n");
+      expect(readFileSync(join(person, "calls"), "utf8")).not.toContain("issue create -R");
+      // Its settings stay as they were, but at fully automatic.
+      expect(readFileSync(join(ctx.paths.scratch, "old", ".git", "config"), "utf8").includes("note = yes")).toBe(level === "automatic");
     } finally {
       await driver.stop();
     }

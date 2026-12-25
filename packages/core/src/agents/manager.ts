@@ -2814,7 +2814,7 @@ export class AgentManager {
       return option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" };
     }
     // A chat's command, held by its sandbox, and a change in its own folder (`agents/chat.ts`). A plugin's tool is none of these.
-    if (e.chat === true && raw.mcp === undefined && (askEffect !== "execute" || e.sandboxHeld === true) && this.#levelOf(e) !== "read-only" && freeInChat(askEffect, resolved.paths, e.rootPath, this.#foldersOf(e))) {
+    if (e.chat === true && raw.mcp === undefined && raw.onGithub !== true && (askEffect !== "execute" || e.sandboxHeld === true) && this.#levelOf(e) !== "read-only" && freeInChat(askEffect, resolved.paths, e.rootPath, this.#foldersOf(e))) {
       const allow = raw.options.find((o) => o.kind === "allow_once");
       if (allow !== undefined) {
         e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: true, by: "own-folder" });
@@ -2849,7 +2849,7 @@ export class AgentManager {
       ...(this.#routineLevelOf(e) === undefined ? {} : { level: this.#routineLevelOf(e)! }),
       effect,
       // R5: a command of an agent whose sandbox MOSS admitted runs inside it (never unsandboxed), so it is contained.
-      ...(e.sandboxHeld === true && effect === "execute" ? { contained: true } : {}),
+      ...(e.sandboxHeld === true && effect === "execute" && raw.onGithub !== true ? { contained: true } : {}),
       paths: ask.paths,
       // No rule from a bot's agent's card (the adversarial review): its request carries its bot's id, so an "always" saved
       // there would answer the bot's own calls too. Without a rule key the card offers no "always".
