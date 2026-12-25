@@ -83,8 +83,30 @@ data class AskedQuestion(
     val closing: Boolean = false,
     /** Every question of the call, in order. */
     val parts: List<Part> = if (text.isNotEmpty()) listOf(Part(header, text, options)) else emptyList(),
+    /** What the person gave for a coding session's question that is over, drawn in its own row (none given: an empty list). None for a
+     *  bot's, whose answer is the person's own message. */
+    val given: List<QuestionAnswer>? = null,
 ) {
-    data class Part(val header: String? = null, val text: String, val options: List<String> = emptyList())
+    /** [multi]: several choices may be taken. */
+    data class Part(val header: String? = null, val text: String, val options: List<String> = emptyList(), val multi: Boolean = false, val plan: String? = null) {
+        /** What was given, one entry a row: several choices come as one text, joined with ", " and the person's own words last. A choice's
+         *  "(Recommended)" is the agent's mark while it asks, and no part of the answer. */
+        fun rows(answer: String): List<String> {
+            if (plan != null) return listOf(when (answer) { AskQuestion.START -> "Started"; AskQuestion.KEEP_PLANNING -> "Kept planning"; else -> answer })
+            fun shown(label: String) = label.replace(Regex("\\s*\\(recommended\\)\\s*$", RegexOption.IGNORE_CASE), "")
+            if (!multi) return listOf(if (answer in options) shown(answer) else answer)
+            val left = options.filter { it.isNotEmpty() }.sortedByDescending { it.length }.toMutableList()
+            val rows = mutableListOf<String>()
+            var rest = answer
+            while (rest.isNotEmpty()) {
+                val label = left.firstOrNull { rest == it || rest.startsWith("$it, ") }
+                if (label == null) { rows += rest; break }
+                rows += shown(label); left -= label
+                rest = rest.drop(label.length + 2)
+            }
+            return rows
+        }
+    }
 }
 
 /** What the person gave for one question: the answer as they chose or wrote it, with their note under it. */
@@ -286,7 +308,7 @@ fun foldQuestions(messages: List<ChatMessage>): List<ChatMessage> {
         val q = m.question
         if (q != null && q.closing) {
             val i = out.indexOfLast { o -> o.question?.let { it.callId == q.callId && !it.closing } == true }
-            if (i >= 0) { out[i] = out[i].copy(question = out[i].question!!.copy(state = q.state)); continue }
+            if (i >= 0) { out[i] = out[i].copy(question = out[i].question!!.copy(state = q.state, given = q.given)); continue }
         }
         out.add(m)
     }
@@ -727,6 +749,8 @@ data class ComposerOffers(
     /** How many files one message may carry. */
     val fileCount: Int? = null,
     val modes: List<ComposerMode> = emptyList(),
+    /** The session's agent has a plan mode: [PermissionLevel.Plan] can be chosen. */
+    val plans: Boolean = false,
 ) {
     val isEmpty: Boolean get() = !pictures && !files && commands.isEmpty() && efforts.isEmpty() && models.isEmpty() && modes.isEmpty()
 }
@@ -754,12 +778,18 @@ data class AskQuestion(
         this(callId, listOf(Part(header, text, options, multiSelect)))
 
     /** One question of the call: its header, its text, its options. */
-    data class Part(val header: String? = null, val text: String, val options: List<Option>, val multiSelect: Boolean = false)
+    data class Part(val header: String? = null, val text: String, val options: List<Option>, val multiSelect: Boolean = false,
+        /** The finished plan it asks about (markdown): drawn with its two answers (`PlanComposer`). */ val plan: String? = null)
 
     /** `detail` is the option's description and `preview` its preview (a snippet drawn beside it): the computer's text, plain. */
     data class Option(val label: String, val detail: String? = null, val preview: String? = null)
     val id: String get() = callId
 
+    companion object {
+        /** The two answers to a finished plan; words of the person's own mean the second. */
+        const val START = "Start"
+        const val KEEP_PLANNING = "Keep planning"
+    }
 }
 
 /**

@@ -60,7 +60,7 @@ describe("the three views", () => {
     await act(() => settle());
     expect(text()).not.toContain("Now the tests.");
     const line = document.querySelector<HTMLElement>(".cl-conv-tools__summary")!;
-    expect(line.textContent).toBe("Read a file, edited a file, and ran a command+2−1");
+    expect(line.textContent).toBe("Read a file, edited a file, ran a command+2−1");
     fireEvent.click(line);
     expect(text()).toContain("Now the tests.");
     expect(document.querySelectorAll(".cl-conv-edits")).toHaveLength(1);
@@ -76,7 +76,7 @@ describe("the three views", () => {
     expect(line().textContent).toBe("Read cart.tscart.ts1 line");
     fireEvent.click(line());
     rerender(live(7));
-    expect(line().textContent).toContain("Read a file, edited a file, and ran a command");
+    expect(line().textContent).toContain("Read a file, edited a file, ran a command");
     expect(line().getAttribute("aria-expanded")).toBe("true");
     expect(text()).toContain("Now the tests.");
     rerender(view("short"));

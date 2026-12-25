@@ -103,6 +103,14 @@ export const MOSS_CODE_TOOLS: readonly string[] = [
   ...(process.platform === "win32" ? ["PowerShell"] : []),
 ];
 
+const EXIT_PLAN_MODE_TOOL = "ExitPlanMode";
+/** What the agent hears when the person doesn't start its plan. */
+const PLAN_READS = "This session only reads, so there is nothing to start. Give the plan in your reply.";
+const PLAN_OF_A_HELPER = "Give the plan in your reply: it goes to the agent that sent you.";
+const planKept = (words: string | undefined): string => words === undefined
+  ? "The person didn't start the plan. You are still planning: nothing may be changed yet. End your turn and wait for what they write."
+  : `The person didn't start the plan and wrote: ${JSON.stringify(words)}\nYou are still planning: revise the plan with that and present it again with ExitPlanMode.`;
+
 /** A chat's (`agents/chat.ts`): the same without plan mode, and without the shells and their tasks where it has no commands. */
 const NOT_IN_A_CHAT: ReadonlySet<string> = new Set(["EnterPlanMode", "ExitPlanMode"]);
 const COMMAND_TOOLS: ReadonlySet<string> = new Set(["Bash", "PowerShell", "Monitor", "TaskOutput", "TaskStop"]);
@@ -219,6 +227,8 @@ export interface SessionTaskReporter {
   output?(session: string, task: string, file: string): void;
   /** The session's conversation was compacted. */
   compacted?(session: string): void;
+  /** The provider didn't answer the session's own request, or refused it for now: it is asked again after a while. */
+  retrying?(session: string, retry: ProviderRetry): void;
   /** The agent's runtime ended: none of its tasks will wake the session. */
   gone(session: string): void;
 }
@@ -502,6 +512,7 @@ export class MossCodeBackend implements AgentBackend {
         }
         if (prop === "setLevel") return (level: Parameters<AcpAgentSession["setLevel"]>[0]) => { remember("level", () => current.setLevel(level)); return current.setLevel(level); };
         if (prop === "setReadOnly") return (on: boolean) => { remember("readOnly", () => current.setReadOnly(on)); return current.setReadOnly(on); };
+        if (prop === "setPlanning") return (on: boolean) => { remember("planning", () => current.setPlanning(on)); return current.setPlanning(on); };
         if (prop === "setOption") return (id: string, value: string) => { remember(`option:${id}`, () => current.setOption(id, value)); return current.setOption(id, value); };
         if (prop === "setConfig") {
           return async (option: "model" | "effort", value: string): Promise<void> => {
@@ -577,6 +588,7 @@ export class MossCodeBackend implements AgentBackend {
       },
       output: (task, file) => tasks?.output?.(spec.sessionId, task, file),
       compacted: () => tasks?.compacted?.(spec.sessionId),
+      retrying: (retry) => tasks?.retrying?.(spec.sessionId, retry),
       gone: () => tasks?.gone(spec.sessionId),
     }, scripts, edits, usage.spent);
     const files = await this.#instructionFiles(spec);
@@ -675,7 +687,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "coordinating">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "coordinating" | "planAsked">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
@@ -894,6 +906,23 @@ export class MossCodeBackend implements AgentBackend {
           if (answer?.behavior === "allow" && !(await holdWhilePaused(gate, AbortSignal.any([opts.signal, abort.signal])))) return { behavior: "deny", message: PAUSED };
           return answer;
         }
+        // An agent it sent off has nobody to start its plan: that goes back to the one that sent it.
+        if (name === EXIT_PLAN_MODE_TOOL && spec.planAsked !== undefined && opts.agentID !== undefined) return { behavior: "deny", message: PLAN_OF_A_HELPER };
+        // The plan it has finished goes to the person as a card of its own, and what they say to it back as the tool's result.
+        if (name === EXIT_PLAN_MODE_TOOL && spec.planAsked !== undefined && opts.agentID === undefined) {
+          asked++;
+          let said: Awaited<ReturnType<NonNullable<AcpStartSpec["planAsked"]>>>;
+          try {
+            said = await spec.planAsked(opts.toolUseID, given, AbortSignal.any([opts.signal, abort.signal]));
+          } finally {
+            asked--;
+          }
+          if (said !== undefined) {
+            if (!said.start) return { behavior: "deny", message: said.reads === true ? PLAN_READS : planKept(said.words) };
+            if (!(await holdWhilePaused(gate, AbortSignal.any([opts.signal, abort.signal])))) return { behavior: "deny", message: PAUSED };
+            return { behavior: "allow", updatedInput: given as Record<string, unknown> };
+          }
+        }
         // A call the door answered on another computer (it already ran there, judged by that computer) and the session's own
         // computer tools (nothing of them runs here): let through once, after the pause.
         // (`delete_file` asks by itself, for what needs it: `agents/chat.ts`.)
@@ -1069,6 +1098,18 @@ function stoppingTasksWhilePaused(q: AcpQuery, gate: AgentPauseGate | undefined,
   });
 }
 
+/** The runtime's word that it asks the provider again (`api_retry`), of the session's own requests: numbers and the kind of failure, never a text of
+ *  the provider's. `status` is null when no answer came at all (no connection). */
+export interface ProviderRetry { attempt: number; maxRetries: number; retryDelayMs: number; status: number | null; message: string }
+export function providerRetryOf(raw: unknown): ProviderRetry | undefined {
+  const m = raw as { type?: unknown; subtype?: unknown; parent_tool_use_id?: unknown; attempt?: unknown; max_retries?: unknown; retry_delay_ms?: unknown; error_status?: unknown; error?: unknown };
+  if (m?.type !== "system" || m.subtype !== "api_retry" || (typeof m.parent_tool_use_id === "string" && m.parent_tool_use_id !== "")) return undefined;
+  const whole = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : undefined);
+  const attempt = whole(m.attempt), maxRetries = whole(m.max_retries);
+  if (attempt === undefined || maxRetries === undefined) return undefined;
+  return { attempt: Math.max(1, attempt), maxRetries, retryDelayMs: whole(m.retry_delay_ms) ?? 0, status: whole(m.error_status) ?? null, message: typeof m.error === "string" ? m.error.slice(0, 200) : "" };
+}
+
 /** One session's background tasks, as `reportingTasks` tells them. */
 export interface TaskFrames {
   started(task: string, info?: TaskInfo): void;
@@ -1076,6 +1117,7 @@ export interface TaskFrames {
   output?(task: string, file: string): void;
   /** The runtime compacted the session's own conversation. */
   compacted?(): void;
+  retrying?(retry: ProviderRetry): void;
   gone(): void;
 }
 
@@ -1160,6 +1202,8 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
             for await (const m of target) {
               const msg = m as { type?: unknown; subtype?: unknown; task_id?: unknown; is_backgrounded?: unknown; parent_tool_use_id?: unknown; patch?: { is_backgrounded?: unknown; status?: unknown } };
               if (log !== undefined) say(() => noteToolFrames(m, names, log));
+              const retry = providerRetryOf(m);
+              if (retry !== undefined) say(() => tell.retrying?.(retry));
               if (msg?.type === "system" && msg.subtype === "compact_boundary" && !(typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "")) say(() => tell.compacted?.());
               if (msg?.type === "system" && typeof msg.task_id === "string") {
                 // Kinds and ids only (never a command or its output): what the runtime told, for a session that reads as not waiting.

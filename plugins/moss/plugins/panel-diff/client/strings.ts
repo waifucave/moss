@@ -31,6 +31,7 @@ export const S = {
   rest: "Show the rest of the file",
   target: "Compare with",
   none: "No changes",
+  reading: "Reading the changes",
   whatLong: "Everything this session changed so far, not one turn alone",
   turnLong: "What these steps changed, whatever the files are now",
   shows: "What it shows",

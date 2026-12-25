@@ -274,7 +274,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
   const single = others.length === 1 && own.length === 0 ? others[0] : undefined;
   const detail = single && (!single.children || sendsAgent(single)) ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
   const meta = single ? resultMeta(single) : undefined;
-  useDropWhole(summary, ".cl-conv-tools__sentence, .cl-conv-tools__detail", `${toolSentence(others)}|${detail ?? ""}|${computer ?? ""}`);
+  useDropWhole(summary, ".cl-conv-tools__sentence, .cl-conv-tools__detail", `${toolSentence(others, false, ctx.atWork)}|${detail ?? ""}|${computer ?? ""}`);
   // A run of one call has nothing to choose from: opened, it shows the call's result at once.
   const alone = calls.length === 1;
   function action(call: ToolCall, nested = false): ReactNode {
@@ -297,6 +297,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
           {call.command === undefined && (call.edits?.length ?? 0) < 2 && ((!nested && alone) || callWords(call) === undefined) && <CallDetail call={call} ctx={ctx} />}
           <DiffChip call={call} ctx={ctx} />
           {away(call.computer) && !computer && <span className="cl-conv-call__computer">{S.toolOnComputer(call.computer!)}</span>}
+          {ctx.atWork?.has(call.callId) === true && <span className="cl-conv-tools__working">{S.agentAtWork}</span>}
           {call.reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
         </>}
       >
@@ -316,9 +317,9 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
         title={expanded ? S.toolHideDetails : S.toolShowDetails}
         onClick={onToggle}
       >
-        {(status === "running" || status === "waiting") && !line && <RunningDots />}
+        {(status === "running" || status === "waiting" || calls.some((c) => ctx.atWork?.has(c.callId) === true)) && !line && <RunningDots />}
         <RunMark name={kind} status={status} picture={pictureOf(calls, ctx)} />
-        {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true)}>{toolSentence(others)}{failed > 0 && calls.length > 1 && S.toolSomeFailed(failed)}</span>}
+        {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true, ctx.atWork)}>{toolSentence(others, false, ctx.atWork)}{failed > 0 && calls.length > 1 && S.toolSomeFailed(failed)}</span>}
         {detail !== undefined && detail !== "" && <span className="cl-conv-tools__detail"><bdi>{detail}</bdi></span>}
         {meta !== undefined && <span className="cl-conv-tools__meta"><bdi>{meta}</bdi></span>}
         {own.length > 0 && (

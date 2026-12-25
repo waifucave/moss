@@ -118,7 +118,7 @@ import { grantFiles, pluginGrantMethods, PluginGrants } from "./fence/plugin-gra
 import { closeAllPiecedWrites, dropPluginPiecedWrites, usePiecedRecord } from "./files-pieced/pieced";
 import { dropPluginServers, migrateBrowserPermission, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
 import { EngineToolSettings, LoadsForgotten } from "./approvals/tool-settings";
-import { createMossServer, laneMethodHandlers, MossRpcError, personMethods, type MossHandler, type MossServer } from "./ipc/moss";
+import { createMossServer, isCodeWindow, laneMethodHandlers, MossRpcError, personMethods, type MossHandler, type MossServer } from "./ipc/moss";
 import { activityMossHandlers } from "./activity/api";
 import { ActivityTracker } from "./activity/derive";
 import { EngineActivityFeed } from "./activity/feed";
@@ -329,7 +329,7 @@ import { defaultPlace, ReleaseService, releaseHandlers } from "./update/release-
 import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
-import { AGENTS_METHODS, BROWSER_METHODS, SCREEN_METHODS, SESSIONS_METHODS, APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
+import { AGENTS_METHODS, BROWSER_METHODS, SCREEN_METHODS, SESSIONS_METHODS, APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE, PRIVATE_CHATS_FEATURE } from "@waifucave/moss-protocol";
 import { SecretPrompts } from "./settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
@@ -4403,6 +4403,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       instructions: async () => { const text = await projectTexts.read({}).catch(() => undefined); return text === undefined || text.length > 8_000 ? undefined : text; },
       setInstructions: (text) => projectTexts.set({}, text),
       memory: memoryEnabledHot, setMemory: async (on) => { updateSdkSettings(mossHome, (s) => ({ ...s, autoMemoryEnabled: on })); },
+      transcript: () => settings?.coding?.transcript ?? "standard",
+      setTranscript: async (view) => writeSettings((s) => { const { transcript: _was, ...coding } = s.coding ?? {}; return { ...s, coding: view === "standard" ? coding : { ...coding, transcript: view } }; }),
       branchPrefix, setBranchPrefix: async (typed) => { const prefix = branchPrefixOf(typed); writeSettings((s) => ({ ...s, coding: { ...s.coding, branchPrefix: prefix } })); },
     },
     agentsPerBot: () => agentsPerBotFrom(settings),
@@ -4838,7 +4840,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     processes: sessionProcesses,
     serverVersion: CORE_VERSION,
     // What the engine serves that a client asks about before relying on it (`app.unsavedHold`): an older engine lists none.
-    features: [UNSAVED_HOLD_FEATURE, SETTINGS_LIST_FEATURE],
+    features: [UNSAVED_HOLD_FEATURE, SETTINGS_LIST_FEATURE, PRIVATE_CHATS_FEATURE],
     // `app.openIn` to a program that isn't running (lane CA, spec revision 20, §9.5): the way the engine already starts an app (the
     // home's app records, through the OS). A test's engine passes its own (`opts.launchProgram`: the acceptance run's leaves a marker
     // and starts its own app from source); a test never starts a real app.
@@ -5119,7 +5121,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     windowFront: () => mossServer?.surfaces.router.front() ?? false,
   });
   // A closed connection drops only its own unsaved-work hold.
-  mossServer.onClosed((conn) => { unsavedHolds.drop(conn.connId); talks.dropped(conn.connId); });
+  mossServer.onClosed((conn) => { unsavedHolds.drop(conn.connId); talks.dropped(conn.connId); if (isCodeWindow(conn)) daemonParts?.bots?.privateChats.windowClosed(); });
   if (hostSupervision) {
     const hs = hostSupervision;
     Object.assign(mossLaneHandlers, hs.handlers);
@@ -6111,7 +6113,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           sessionSockets.end(view.id); // the sockets its commands made (`fence/socket-table.ts`) end with it
           // Windows (lane PW, should-fix c): the write grants its commands' current plan named, no other caller's, go.
           if (process.platform === "win32") windowsSessionEnded(view.id, (line) => console.error(line));
-        });
+        }, { private: true });
         // The core's own updates for the notifiers (a bot's message, an agent's report, a routine's result, a card or a
         // question that waits), through the notify service (`notify/core-updates.ts`).
         const notices = coreNotices = notifyService === undefined ? undefined : new CoreNotices({ host: side.host, sink: notifyService, phone: (u, preview, title) => { void phoneAlerts.notify(u, preview, title).catch(() => {}); }, standing: (u) => phoneAlerts.standing(u), log: (line) => console.error(line) });
@@ -6790,7 +6792,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         aboutAgent: (id) => aboutSession(side()?.host.get(id), environmentsNow),
         // `send_file` (sessions/send-file-tool.ts): the same checks the reply scan uses, per bot session.
         replyFiles: (ctx) => node === undefined ? undefined : replyFilesDepsFor(
-          { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads, kept: () => daemonParts?.keptFiles },
+          { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads, kept: () => (side()?.host.get(ctx.sessionId)?.private === true ? undefined : daemonParts?.keptFiles) },
           ctx.caller, ctx.botId,
         ),
         getFile: (ctx, elsewhere) => daemonParts?.getFile?.({ sessionId: ctx.sessionId, bot: ctx.botId })(elsewhere),
@@ -7428,6 +7430,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           suggest: async (id, input) => (await suggestions?.run(id, input)) ?? { text: "The plugins are still starting. Try again in a moment.", isError: true },
           memoryFolder: (root) => (memoryEnabledHot() ? memoryDirOf(root) : undefined),
           branchPrefix,
+          transcript: () => settings?.coding?.transcript,
           // The bots' plugin hooks (made with the bot side), so an in-process delegation's tool calls and an agent's
           // permission requests meet them too; none to wait for when plugins are off or their registry gave up.
           hooks: agentHookSource({ hooks: () => agentTurnHooks, plugins: () => opts.plugins !== false, registryGaveUp: () => pluginsGaveUp, ownBots: () => opts.parts?.bots === undefined }),
@@ -7445,6 +7448,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
         // The MOSS server's core events: the terminal panel's output (owner-scoped: the opener only), and the broker's
         // cards to the app, remote clients and plugins with `approvals` (C-M3 item 2), from before the bot side starts.
+        codeWindowOpen: () => (mossServer?.connections() ?? []).some(isCodeWindow),
         coreEvent: (event, o) => { if (event.type === "bots_paused") for (const fn of [...pauseListeners]) fn(); return mossServer?.coreEvent(event, o) ?? 0; },
         // Lane RT: program-named answers verify with their program's key; the broker's cards go to the router.
         programKeys,

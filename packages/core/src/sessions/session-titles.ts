@@ -1,10 +1,10 @@
 // The engine's session titles (spec revision 20, §9.5 "Titles"; contract `SessionTitles`, contracts/session-titles.ts).
 // Owner: lane CG.
 //
-// A code session (`coding` or `agent`) with no title is titled once a turn of it ends, from its first message, on the
+// A code session (`coding` or `agent`) with no title is titled as its agent first answers, from its first message, on the
 // light model of its own model's family (`lightModelFor`: lane LM's light model, the default's as the fallback). The
 // person's title and a spawn's are never replaced by the engine; a titler that fails, or answers nothing, leaves the
-// session untitled and is tried again at its next turn's end (one try in flight per session). A bot's conversation and a
+// session untitled and is tried again at the turn's end and with each later turn (one try in flight per session). A bot's conversation and a
 // side thread are never titled. A title is one line, trimmed, at most 200 characters (`titleLine`).
 //
 // Where titles live is the store's (`TitleStore`): the session host keeps them in each session's meta, with who gave
@@ -70,7 +70,7 @@ export class EngineSessionTitles implements SessionTitles {
     this.#warn = o.warn ?? (() => {});
   }
 
-  async turnEnded(s: { session: string; kind: TitleKind; model?: string; backend?: string; firstMessage?: string }): Promise<void> {
+  async wanted(s: { session: string; kind: TitleKind; model?: string; backend?: string; firstMessage?: string }): Promise<void> {
     if (s.kind !== "coding" && s.kind !== "agent") return;
     if (this.#store.get(s.session) !== undefined || this.#inFlight.has(s.session)) return;
     const first = s.firstMessage?.trim() ?? "";
@@ -86,10 +86,10 @@ export class EngineSessionTitles implements SessionTitles {
         model = this.#lightModelFor(s.backend === undefined || listedBackendOf(s.backend) === MOSS_BACKEND ? s.model : undefined);
         made = titleText(await this.#titler(first, model), ENGINE_TITLE_MAX);
       } catch (err) {
-        // Never the turn's failure: the session stays untitled and its next turn's end tries again (said once a session).
+        // Never the turn's failure: the session stays untitled and a later try follows (said once a session).
         if (this.#said.has(s.session)) return;
         this.#said.add(s.session);
-        this.#warn(`session ${s.session}: no title yet (${err instanceof Error ? err.message.slice(0, 200) : "the titler failed"}); tried again after its next turn`);
+        this.#warn(`session ${s.session}: no title yet (${err instanceof Error ? err.message.slice(0, 200) : "the titler failed"}); tried again later`);
         return;
       }
       // Titled meanwhile (the person, a spawn): theirs stays.

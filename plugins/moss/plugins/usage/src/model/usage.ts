@@ -66,6 +66,7 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export function sourceTitle(source: string): string {
+  if (source === "private-chats") return t("moss.usage.source.private-chats");
   return USAGE_SOURCES.includes(source as UsageSource) ? t(`moss.usage.source.${source}`) : source;
 }
 

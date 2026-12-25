@@ -174,10 +174,13 @@ async function routeComposerOp(r: ComposerRoute): Promise<unknown> {
   }
   if (op === "setLevel") {
     if (c.own !== true) return refuse("only MOSS's own composer sets a session's level");
-    const wanted = (r.args ?? {}) as { level?: unknown };
+    const wanted = (r.args ?? {}) as { level?: unknown; planning?: unknown };
     if (wanted.level !== null && !(LEVELS as readonly unknown[]).includes(wanted.level)) return refuse("not an approval level");
     const level = wanted.level as Level | null;
+    if (wanted.planning === true && level !== "read-only") return refuse("a session plans at read-only");
     if (!r.takeGesture(c.windowId)) return refuse("setLevel goes only right after the user's own key press or click");
+    // Plan: the session goes on afterwards with the level it has now, so nothing is raised.
+    if (wanted.planning === true) return r.asApp("session.setLevel", { id: c.session, level, planning: {} });
     const session = ((await r.asApp("session.get", { id: c.session })) as { session?: { computer?: unknown; level?: unknown } } | undefined)?.session;
     const listed = (await r.asApp("computer.list", {})) as { computers?: { name?: unknown; level?: unknown; link?: unknown }[] } | undefined;
     const at = listed?.computers?.find((x) => x.name === session?.computer);

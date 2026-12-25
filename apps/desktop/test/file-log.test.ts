@@ -194,6 +194,7 @@ const KEPT: string[] = [
   "unsaved: the engine does not take the report; not sent on this connection",
   "unsaved: the report did not reach the engine; trying again",
   "unsaved: the engine could not be told nothing is held",
+  "unsaved: the engine could not be told that the private chats are closed",
   "layers: m3 (moss/shell) already holds 8 parts, the most it may: a sidebar instance of it gets no part placed and shows its fallback",
   "layers: refused moss/shell: its layer is shell, not sidebar",
   "layers: moss/pill may not place the browser view (it needs the browser capability)",
@@ -492,7 +493,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 218, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 219, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 16, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });

@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ProjectsPage } from "../client/ProjectsPage";
-import { agoOf, projectSource, projectsShown } from "../client/project-source";
+import { agoOf, projectFor, projectSource, projectsShown } from "../client/project-source";
 import { startSource } from "../client/start";
 import { NOW, SAMPLE_PROJECTS } from "../gallery/projects";
 import { SAMPLE_DOOR } from "../gallery/new-session";
@@ -78,6 +78,15 @@ test("a new project is made with its look, goal and folders, and opens", async (
   expect(said).toEqual({ name: "Shop", icon: "leaf", colour: "purple", goal: "Sell chairs", backend: "moss-code", computer: "Studio" });
   expect([typeof root, folders.length, typeof model, typeof effort]).toEqual(["string", 1, "string", "string"]);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a project made for a session takes it in; one that can't go in is said, and the project stays", async () => {
+  const asked: [string, unknown][] = [], answers: object[] = [{ ok: true }, { refused: { about: "session", why: "It works on Laptop." } }];
+  const calls = projectFor("alone", projectSource(async (method, params) => { asked.push([method, params]); return method === "projects.create" ? { project: "shop" } : answers.shift(); }));
+  const request = { name: "Shop", agent: "moss-code", computer: "Studio", folder: { token: "f1", name: "shop" }, folders: [] } as never;
+  expect(await calls.create(request)).toEqual({ project: "shop" });
+  expect(asked[1]).toEqual(["projects.moveSession", { session: "alone", project: "shop" }]);
+  expect(await calls.create(request)).toEqual({ project: "shop", note: "The project is there. The session couldn't go into it: It works on Laptop." });
 });
 
 test("a refusal is said in the dialog, and what was written stays", async () => {

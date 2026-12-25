@@ -41,6 +41,10 @@ import type { MethodContext } from "../rpc/handler";
 import { deviceOfConn, sendCoreEvent, type CoreEventInput, type CoreEventOptions } from "./core-events";
 
 /** A thrown JSON-RPC error; the server's pump reads `code`, `message` and `data` off it. */
+/** Whether a connection is MOSS Code's window. */
+export function isCodeWindow(conn: Pick<MossConn, "role" | "program" | "surface">): boolean {
+  return conn.role === "app" && (conn.program ?? conn.surface) === "code";
+}
 /** Whether a connection is one of our programs' windows: role `app`, program MOSS or MOSS Code (never the host). */
 export function isWindowConn(conn: Pick<MossConn, "role" | "program">): boolean {
   return conn.role === "app" && conn.program !== undefined && (WINDOW_PROGRAMS as readonly string[]).includes(conn.program);

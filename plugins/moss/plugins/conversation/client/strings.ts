@@ -66,6 +66,7 @@ export const S = {
   /** The person is using an app the agent needs: it goes on by itself when they stop. */
   waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
   commandsRunning: (count: number) => n(count, "1 background command running", "# background commands running"),
+  turnUnreachable: (attempt: number, max: number) => `Can't reach the provider, trying again (${attempt} of ${max})`,
   turnRetrying: (attempt: number, max: number) => `Provider busy, retrying (${attempt} of ${max})`,
 
   // Messages.
@@ -113,6 +114,8 @@ export const S = {
   /** After a run's sentence, when some of its calls failed. */
   toolSomeFailed: (count: number) => `, ${count} failed`,
   toolInterrupted: "Interrupted",
+  /** In the row of a call whose agent works on in the background. */
+  agentAtWork: "Working",
   toolReviewing: "Safety check",
   toolOnComputer: (computer: string) => `on ${computer}`,
   toolNoOutput: "No output",
@@ -186,6 +189,16 @@ export const S = {
   questionGoOn: "Next",
   questionSend: "Send",
   questionSendAll: "Send all",
+  plan: "Plan",
+  planStart: "Start",
+  planKeep: "Keep planning",
+  planSend: "Send",
+  planWords: "What should change?",
+  planThen: "Goes on with",
+  planThenIs: (level: string) => `Once started it goes on with: ${level}`,
+  planStarted: "Started",
+  planKept: "Kept planning",
+  planOver: "Not started",
   questionOwnAnswer: "Answer with your own words",
 
   // Routines.

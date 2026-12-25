@@ -3,6 +3,7 @@
    rows at 13 px, and the viewer's note centred. */
 
 .cl-files {
+  container-type: inline-size;
   display: flex;
   flex: 1 1 auto;
   min-height: 0;
@@ -121,6 +122,12 @@
   width: 237px;
   min-height: 0;
   border-left: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+
+/* No room for both, and nothing open: the tree has all of it, not a note squeezed beside it. */
+@container (max-width: 420px) {
+  .cl-files__viewer:has(> .cl-files__empty) { display: none; }
+  .cl-files__viewer:has(> .cl-files__empty) + .cl-files__side { flex: 1 1 auto; width: auto; border-left: 0; }
 }
 
 .cl-files__filter {

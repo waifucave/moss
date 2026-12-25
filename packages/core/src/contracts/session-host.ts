@@ -186,6 +186,10 @@ export interface SessionSpec {
   level?: string;
   /** A chat (`SessionView.chat`), recorded when the session is first made. */
   chat?: SessionView["chat"];
+  /** How much of its work it shows at first (`SessionView.transcript`), recorded when a coding session is first made; `organize` changes it. */
+  transcript?: "short" | "all";
+  /** A private one (`SessionView.private`). */
+  private?: true;
 }
 
 export interface TurnEnd {
@@ -306,7 +310,7 @@ export interface SessionHost {
   list(filter?: { bot?: string; kind?: SessionKind; parent?: string }): SessionView[];
   get(id: string): SessionView | undefined;
   /** Changes what a session's view says about it (here only its `level`); a host that cannot says nothing. */
-  update?(id: string, patch: { level?: string | null; model?: string; effort?: string | null }): SessionView;
+  update?(id: string, patch: { level?: string | null; planning?: SessionView["planning"] | null; model?: string; effort?: string | null }): SessionView;
   /** The user's message. Its `sentAt` is clamped to the host's clock plus or minus `SENT_AT_WINDOW_MS` first (N5). */
   sendUser(id: string, input: Omit<UserInput, "from">): Promise<{ disposition: Disposition }>;
   /** Another session's, a routine's or a plugin's input. A `deliveryId` the session has already recorded answers the first

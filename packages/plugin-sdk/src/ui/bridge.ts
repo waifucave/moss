@@ -273,6 +273,9 @@ export type PanelFloat =
   | { kind: "page"; tab: string }
   | { kind: "screen"; computer: string; display: { id: number; width: number; height: number; os?: "macos" | "windows" | "linux" } };
 
+/** What the app kept of this window (its shell's own data), and of every box: the words, and how many files stood by them. */
+export interface KeptHere { window?: unknown; boxes: Record<string, { words: string; files: number }> }
+
 /** What a window's shell asks of the app about a session in a window of its own: open it there (a shift-click, a menu's item),
  *  a tab let go after a drag (`outside`: the page saw it end outside its window), bring its window forward, move it back to the
  *  main window, bring the main window forward (at a session, or the start page), or the session window's title. And about what the panel
@@ -448,6 +451,13 @@ export interface LayerBridge {
   /** The window's shell only (the part the core mounted in `app.root`): a session in a window of its own (`SessionWindowAsk`).
    *  Main takes it only from that part of that window, and decides each ask itself (a drop by where the pointer let go). */
   sessionWindow?(mount: string, ask: SessionWindowAsk): void;
+  /** The app's own parts only (main checks it): what this window had open and what stands in its boxes, kept on this computer for when a window opens
+   *  again (`useKeptHere`). `kept` answers at once, so a window's first frame has it; `keepFile` gives a word for a file the person attached, whose
+   *  place only main knows; `keptFiles` reads the files that stood in a box, without those that are gone. */
+  kept?(mount: string): KeptHere | undefined;
+  keep?(mount: string, what: { window: unknown } | { box: string; words: string; files: readonly string[] }): void;
+  keepFile?(mount: string, file: File | string): Promise<string | undefined>;
+  keptFiles?(mount: string, box: string): Promise<{ id: string; file: { name: string; data: Uint8Array } }[]>;
   /** A plugin-API call to the core, on this part's own plugin's connection (the daemon checks it as that plugin). One the engine can't take
    *  yet (its side is still starting; nothing ran) fails as `NOT_YET_ERROR`. */
   api(mount: string, method: string, params?: unknown): Promise<unknown>;

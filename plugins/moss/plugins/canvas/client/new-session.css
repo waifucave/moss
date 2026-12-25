@@ -255,6 +255,10 @@
   cursor: pointer;
 }
 
+.cv-start__pill[aria-pressed="true"] {
+  background: var(--moss-color-selected);
+}
+
 .cv-start__pill > svg {
   flex: none;
 }

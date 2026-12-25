@@ -327,6 +327,7 @@ export class SessionMoves {
     if (this.o.host.handing(v.id) !== undefined) return "This session is being moved already.";
     if (!this.o.host.keptHere(v.id)) return `This session is on ${v.computer}. Move it there.`;
     if (v.kind !== "coding" || v.bot !== undefined || v.root === undefined || agent === undefined) return "This session can't be moved.";
+    if (v.private === true) return "A private chat stays here until you close it.";
     if (v.sideOf !== undefined) return "A side chat stays beside its session.";
     if (v.project !== undefined && !whole && v.project.id !== v.id) return "This session belongs to a project. Move the project, or take the session out of it first.";
     if (!agent.movable) return `Sessions of ${agent.name} can't be moved yet: MOSS doesn't know how it keeps its conversations.`;

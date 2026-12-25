@@ -32,6 +32,7 @@ const ENTRIES: ListedSetting[] = [
   entry("ui.codeTheme", { title: "Colours of code", kind: "choice", choices: [{ value: "theme", title: "The theme's" }, { value: "warm", title: "Warm" }], value: "theme" }),
   entry("ui.codeFont", { title: "Font of code", kind: "text", value: "" }),
   entry("coding.memory", { title: "Memory", kind: "toggle", value: true }),
+  entry("coding.transcript", { title: "New sessions show", kind: "choice", choices: [{ value: "standard", title: "Standard" }, { value: "all", title: "Every step" }], value: "standard" }),
   entry("coding.branchPrefix", { title: "New branches start with", kind: "text", value: "moss/", belongs: "person" }),
   entry("plugin:moss/web.blockedDomains", { title: "Blocked domains", kind: "text", value: "example.test", belongs: "person" }),
   entry("plugin:moss/web.maxVideoMB", { title: "Largest video", kind: "number", min: 0, max: 100, value: 5, belongs: "person" }),

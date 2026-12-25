@@ -41,6 +41,7 @@ describe("words and numbers", () => {
 
   test("sources and windows by their names", () => {
     expect(sourceTitle("claude-code")).toBe("Claude Code");
+    expect(sourceTitle("private-chats")).toBe("Private chats");
     expect(sourceTitle("someone-else")).toBe("someone-else");
     expect(["5h", "weekly", "7d", "daily", "monthly", "session"].map(windowTitle)).toEqual(["5-hour", "Weekly", "Weekly", "Daily", "Monthly", "session"]);
   });

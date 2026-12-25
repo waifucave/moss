@@ -25,7 +25,7 @@ import { BotMessage } from "./messages/BotMessage";
 import { LeftNote } from "./messages/LeftNote";
 import { FilesMessage } from "./messages/FilesMessage";
 import { NoteMessage } from "./messages/NoteMessage";
-import { CodeQuestion } from "./messages/CodeQuestion";
+import { CodeAsk } from "./messages/PlanCard";
 import { RoutineResult } from "./messages/RoutineResult";
 import { TaskNotification } from "./messages/TaskNotification";
 import { askedOf } from "./messages/asked";
@@ -86,7 +86,7 @@ export const DEFAULT_RENDERERS: MessageRenderers = {
   bot: BotMessage,
   tool: ToolRun,
   approval: ApprovalMessage,
-  question: CodeQuestion,
+  question: CodeAsk,
   "routine-result": RoutineResult,
   "task-notification": TaskNotification,
   "agent-report": AgentReport,
@@ -97,7 +97,7 @@ export interface ConversationViewProps extends ConversationActions {
   /** Agent sessions started from this one, by session id, from the sessions area (live status for the agent cards). */
   agentStatus?: Readonly<Record<string, AgentStatus>>;
   /** What goes on in the background, as counts: agents at work and commands still running. */
-  background?: { agents: number; commands: number; /** The app the person is using, which it waits for. */ app?: string };
+  background?: { /** The calls that sent off those of its own agents that work now. */ atWork?: ReadonlySet<string>; agents: number; commands: number; /** The app the person is using, which it waits for. */ app?: string };
   /** Where a new session can go on from: any finished reply, or the last one only. */
   branchFrom?: "answer" | "end";
   /** Opens the panel that lists them; none: the count is words alone. */
@@ -129,6 +129,8 @@ export interface ConversationViewProps extends ConversationActions {
   format?: ConversationFormat;
   /** The sessions of the project this conversation leads, live. */
   members?: MessageContext["members"];
+  /** The level the session goes on with once its plan is started. */
+  planThen?: string;
   /** What stands at the conversation's very beginning, in place of the line an empty one has (a project's welcome). */
   opening?: () => ReactNode;
   /** Whether the host has read the transcript yet (its first page answered). Until then the view draws no empty state:
@@ -197,13 +199,26 @@ export function workingText(turn: TurnState | undefined, botName: string, last: 
     case "compacting":
       return S.turnCompacting;
     case "retrying":
-      return turn.retry ? S.turnRetrying(turn.retry.attempt, turn.retry.maxRetries) : S.turnWorking(botName);
+      return turn.retry ? (turn.retry.status === null ? S.turnUnreachable : S.turnRetrying)(turn.retry.attempt, turn.retry.maxRetries) : S.turnWorking(botName);
     case "waiting":
       return S.turnWaiting(botName);
   }
   if (last?.type === "message" && last.item.kind === "bot" && last.item.streaming) return undefined;
   if (last?.type === "thinking" && last.item.live) return undefined;
   return turn.phase === "working" ? S.turnWorking(botName) : S.turnThinking(botName);
+}
+
+/** The turn, with a provider that was asked again taken as answering once no newer word of it comes. */
+function useRetryOver(turn: TurnState | undefined): TurnState | undefined {
+  const retry = turn?.running === true && turn.phase === "retrying" ? turn.retry : undefined;
+  const key = retry === undefined ? undefined : `${turn!.startedAt} ${retry.attempt}`;
+  const [over, setOver] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (key === undefined || retry?.forMs === undefined) return;
+    const t = setTimeout(() => setOver(key), retry.forMs);
+    return () => clearTimeout(t);
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return key !== undefined && over === key ? { ...turn!, phase: "working" } : turn;
 }
 
 function MessageUnit({
@@ -371,7 +386,7 @@ export function ConversationView(props: ConversationViewProps) {
   const {
     bot,
     items,
-    turn,
+    turn: said,
     device,
     hasEarlier,
     loaded = true,
@@ -388,6 +403,8 @@ export function ConversationView(props: ConversationViewProps) {
     initialExpanded,
     onAnswerQuestion,
     onSkipQuestion,
+    onAnswerPlan,
+    onPlanLevel,
     onAnswerProposal,
     onOpenLink,
     onOpenFile,
@@ -411,6 +428,7 @@ export function ConversationView(props: ConversationViewProps) {
     onPin,
     agentStatus,
   } = props;
+  const turn = useRetryOver(said);
   // The clock the view was opened at, when the host passes none: never a new one per render.
   const [openedAt] = useState(() => Date.now());
   const now = props.now ?? openedAt;
@@ -431,7 +449,7 @@ export function ConversationView(props: ConversationViewProps) {
   }, [items, now, format.locale, format.timeZone, editsLive, show]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(props);
   latest.current = props;
-  const handlers = { onAnswerQuestion, onSkipQuestion, onAnswerProposal, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenTerminal, onRunLine, followTerminal, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onVersion, onSendOn, onPin };
+  const handlers = { onAnswerQuestion, onSkipQuestion, onAnswerPlan, onPlanLevel, onAnswerProposal, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenTerminal, onRunLine, followTerminal, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onVersion, onSendOn, onPin };
   const present = (Object.keys(handlers) as (keyof typeof handlers)[]).filter((k) => handlers[k] !== undefined).join(",");
   const actions = useMemo<ConversationActions>(() => {
     const out: Record<string, unknown> = {};
@@ -449,6 +467,7 @@ export function ConversationView(props: ConversationViewProps) {
     if (!sameData(next, keptAgents.current)) keptAgents.current = next;
     return keptAgents.current;
   }, [items, agentStatus]);
+  const atWork = props.background?.atWork;
   const keyCard = keyCardOf(units);
   const running = turn?.running === true;
   const branchKey = onBranch === undefined ? undefined : JSON.stringify(branchableOf(items, running, props.branchFrom));
@@ -456,8 +475,8 @@ export function ConversationView(props: ConversationViewProps) {
   const askedKey = onAgain === undefined && onEditMessage === undefined && onVersion === undefined ? undefined : JSON.stringify(askedOf(items, running, props.hasEarlier === true, props.versions));
   const asked = useMemo(() => (askedKey === undefined ? undefined : (JSON.parse(askedKey) as NonNullable<MessageContext["asked"]>)), [askedKey]);
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(props.members === undefined ? {} : { members: props.members }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.terminals === undefined ? {} : { terminals: props.terminals }), ...(props.ran === undefined ? {} : { ran: props.ran }), ...(props.windowsThere === true ? { windowsThere: true } : {}), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.terminals, props.ran, props.windowsThere, props.connectors, props.pinned, actions, agents, messageActions, mic, keyCard, branchable, props.members, asked],
+    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(atWork === undefined ? {} : { atWork }), ...(props.members === undefined ? {} : { members: props.members }), ...(props.planThen === undefined ? {} : { planThen: props.planThen }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.terminals === undefined ? {} : { terminals: props.terminals }), ...(props.ran === undefined ? {} : { ran: props.ran }), ...(props.windowsThere === true ? { windowsThere: true } : {}), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.terminals, props.ran, props.windowsThere, props.connectors, props.pinned, actions, agents, atWork, messageActions, mic, keyCard, branchable, props.members, props.planThen, asked],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a
@@ -599,7 +618,8 @@ export function ConversationView(props: ConversationViewProps) {
       // A tab that had no size when its first page came has one now.
       readBackNow.current();
     });
-    observer.observe(inner);
+    // Its edge with its padding: the message box's height is in that, and a box that grows (pictures put in it) covered the end without a word of it.
+    observer.observe(inner, { box: "border-box" });
     return () => observer.disconnect();
   }, []);
   // A card that starts waiting comes into view at the view's lower edge, even when the reader had scrolled away.

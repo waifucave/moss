@@ -104,8 +104,11 @@ class ChatRowsTest {
     @Test fun aChatHasItsOwnWordsForTheLevels() {
         assertEquals(listOf("read-only", "ask", "ask-risky", "automatic"), PermissionLevel.choices(true, null).map { it.id })
         assertEquals(listOf("read-only", "ask", "accept-edits", "automatic"), PermissionLevel.choices(true, PermissionLevel.AcceptEdits).map { it.id })
-        assertEquals(PermissionLevel.values().toList(), PermissionLevel.choices(false, PermissionLevel.Ask))
-        assertEquals(listOf("Read only", "Ask before every tool", "Ask when needed", "Ask when needed", "Fully automatic"), PermissionLevel.values().map { it.title(true) })
+        assertEquals(PermissionLevel.values().drop(1), PermissionLevel.choices(false, PermissionLevel.Ask))
+        // Plan stands first where the session's agent has that mode, and never in a chat.
+        assertEquals(PermissionLevel.values().toList(), PermissionLevel.choices(false, PermissionLevel.Ask, plans = true))
+        assertEquals(false, PermissionLevel.Plan in PermissionLevel.choices(true, null, plans = true))
+        assertEquals(listOf("Plan", "Read only", "Ask before every tool", "Ask when needed", "Ask when needed", "Fully automatic"), PermissionLevel.values().map { it.title(true) })
     }
 
     @Test fun theStartIsAChatOrInAFolder() {

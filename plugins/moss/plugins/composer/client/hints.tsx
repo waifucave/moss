@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { IconReturn } from "./icons";
 
-export type HintId = "compact" | "commands" | "attach" | "rewind" | "diff" | "add-dir" | "queue" | "queue-only" | "btw" | "stop";
+export type HintId = "compact" | "commands" | "attach" | "rewind" | "diff" | "add-dir" | "queue" | "queue-only" | "btw" | "stop" | "card";
 
 const onMac = (): boolean => typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
 const Key = ({ children }: { children: ReactNode }) => <kbd className="cl-composer__key">{children}</kbd>;
@@ -23,6 +23,7 @@ const hints = (mac: boolean): Readonly<Record<HintId, { shows: ReactNode; says: 
   queue: { shows: <><Key>{mac ? "\u2318" : "Ctrl+"}</Key>{RETURN} to queue</>, says: `The agent is working. Return sends a message in after its next step, ${mac ? "Command" : "Control"} Return queues it until the turn is over.` },
   "queue-only": { shows: <>{RETURN} to queue</>, says: "The agent is working. Return queues a message until the turn is over." },
   btw: { shows: <>/btw to ask on the side</>, says: "Type /btw to ask something on the side while the agent works." },
+  card: { shows: <>Answer the card to go on</>, says: "The agent waits for your answer on the card." },
   stop: { shows: <><Key>Esc</Key> to stop</>, says: "Press Escape to stop the agent." },
 });
 export const hintOf = (id: HintId, mac = onMac()): { shows: ReactNode; says: string } => hints(mac)[id];

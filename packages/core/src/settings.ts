@@ -671,8 +671,8 @@ export const Settings = z.object({
     /** What a routine does then, unless its own file says (`offline:`): wait for the connection (the default), run on the local model, skip the run. */
     routines: z.enum(ROUTINES_OFFLINE).optional(),
   }).optional(),
-  /** MOSS's coding agent: what the branches MOSS names start with (none written: `moss/`). */
-  coding: z.object({ branchPrefix: z.string().max(60).optional() }).optional(),
+  /** Coding sessions: what the branches MOSS names start with (none written: `moss/`), and how much of its work a new one shows (none written: the usual). */
+  coding: z.object({ branchPrefix: z.string().max(60).optional(), transcript: z.enum(["short", "all"]).optional() }).optional(),
   /** Talking with a session aloud (`talks/service.ts`). Off unless the person turned it on: no real provider has been tried yet. Live. */
   talks: z.object({ enabled: z.boolean().optional() }).optional(),
   toolTypes: z.object({
