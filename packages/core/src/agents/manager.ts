@@ -269,8 +269,8 @@ export interface AgentManagerOptions {
   /** Whether the bot holds its child's root (a RequestAccess grant covering it, the conversation's or a kept one, or
    *  inside the bot's own shell write roots as drawn now at the child's level; agents/bot-child.ts): then the child's
    *  commands run in its bot-built sandbox with no card, as the bot's own.
-   *  Otherwise, and without this, every command a bot's agent asks to run asks on a card (the coordinator's ruling on
-   *  stage 2's review: a child is never wider than its bot). Asked at each command. */
+   *  Otherwise, and without this, every command a bot's agent asks to run at ask is a card (from ask for risky actions up
+   *  the reviewer reads it, as the bot's own). Asked at each command. */
   childCommandsHeld?: (child: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => boolean;
   /** Test seam: the PATH folders a bot's agent's exec sandbox holds by name (`execSandboxOf`). Default: this machine's, read at each draw
    *  (agents/bot-child.ts `hostShellHeldFolders`). */
@@ -2848,10 +2848,11 @@ export class AgentManager {
     // (A deletion stays one: it asks at every level below fully automatic as it is.)
     const effect: ActionEffect = special && own !== "delete" ? "other" : own;
     const unlisted = over || ((effect === "move" || effect === "delete") && namesUnlistedPaths(raw.rawInput));
-    // A bot's agent's command asks on a card every time unless its backend draws the child by the bot's builder and the
+    // At ask a bot's agent's command is a card every time unless its backend draws the child by the bot's builder and the
     // bot holds the child's root (a grant covering it), asked now: a grant withdrawn mid-run cards again. Fails closed.
+    // From ask for risky actions up it is judged as the bot's own commands are: the harmless at once, the reviewer reads the rest.
     // A built-in tool the in-process backend can't classify: a card every time, for every agent (never "other").
-    const alwaysCard = ask.toolKind === UNCLASSIFIED_TOOL_KIND || (e.chat === true && effect === "delete") || (e.bot !== undefined && effect === "execute" && !(await this.#childCommandsHeld(e)));
+    const alwaysCard = ask.toolKind === UNCLASSIFIED_TOOL_KIND || (e.chat === true && effect === "delete") || (e.bot !== undefined && effect === "execute" && !REVIEWED.has(this.#levelOf(e)) && !(await this.#childCommandsHeld(e)));
     // At accept edits a coding session's file edit is free only where its sandbox writes (the owner's ruling, 2026-12-01):
     // a path outside those folders asks on a card (the broker, `outsideWriteRoots`). A bot's OWN coding agent is judged the same way,
     // against its sandbox's write folders (`writable`: its policy's, or its root), as the owner's "tie them" ruling reaches it too.
@@ -4237,6 +4238,9 @@ function sealedText(s: string, max: number): string {
   const w = s.toWellFormed();
   return w.length > max ? w.slice(0, max) : w;
 }
+
+/** The levels at which the reviewer reads what isn't known to be harmless, and only what is really risky comes to a card. */
+const REVIEWED: ReadonlySet<Level | undefined> = new Set<Level>(["ask-risky", "accept-edits"]);
 
 /** The card's sealed fields, in the shape a bot's tool card has (approvals/bot-check.ts `botToolRequest`), so it reads like
  *  any other tool card (the app's card-summary.ts): the tool in MOSS's names (`what`: a built-in's as text, a server's
