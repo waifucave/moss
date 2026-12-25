@@ -98,6 +98,7 @@ import { ERR } from "@waifucave/moss-protocol";
 import type { BotSide, BotSideOptions, ComposerSources } from "./bots/wiring";
 import { commandViews } from "./commands/views";
 import { createBotSide } from "./bots/wiring";
+import { environmentNames } from "./tree/environment-names";
 import { LeaseMainComputer, soleComputer, type MainComputer } from "./bots/main-computer";
 import { plainText, type DriverFactory } from "./bots/service";
 import type { MossCodeDeps } from "./agents/moss-code/backend";
@@ -547,6 +548,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
   let sessionWatches: SessionWatches | undefined;
   let openPage: ((session: string, page: { url: string; tab?: string }) => Promise<TabView>) | undefined;
   const phones = (): readonly PhoneEnvironment[] => phoneEnvironments();
+  /** How every tool and message names an environment (`tree/environment-names.ts`). */
+  const namesOf = (n: ComputerNode) => environmentNames({ directory: n.peers.directory(), names: () => n.registry.list().map((c) => c.name), phones });
   // What goes to a session another environment runs, once the bot side is made.
   let toOthers: LinkOutbox | undefined;
   closers.push(() => setPluginFenceReadDenies(undefined));
@@ -927,7 +930,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           });
           closers.push(agentTabs.onOutput((out) => sharedTerminals?.said(out)), () => agentTabs.closeAll());
           const made = createAgents({
-            home: input.mossHome, computer: here, socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,
+            home: input.mossHome, computer: here, environments: namesOf(n), socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,
             // The person's read rules: their plain places go to a fenced agent's sandbox, and an agent that starts outside
             // MOSS's sandbox is said not to be held to them (its OK card and a notice; fence/person-reads.ts).
             readRules: personReads,
@@ -1024,6 +1027,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       await bashSpawner?.look?.().catch(() => undefined);
       const s = blocking("parts: the bot side made", () => createBotSide({
         home: input.mossHome, computer: runner.self, clock: input.clock, registry: b.registry, main: runner,
+        ...(node === undefined ? {} : { environments: namesOf(node) }),
         drivers: b.drivers({ side: () => side, node, main: runner, broker, fence, agents: () => agents, attachments, phones }),
         // Lane XC: the memory block speaks of the live folder only where this computer can have one (as the driver's
         // devices block, from the same reading).

@@ -120,7 +120,7 @@ describe("the chat of 2026-12-22, the same calls in the same order", () => {
     expect(second.text).toContain("fits 2 of fake's models");
     const third = await c.call({ worker: "fake", root: asWritten(w) });
     expect(third).toMatchObject({ asked: 1, ok: true });
-    expect(third.text).toContain("in home/Studio/.moss/scratch/alpha.");
+    expect(third.text).toContain("\nfolder: home/Studio/.moss/scratch/alpha\n");
     expect(c.cards).toHaveLength(1);
     await waitFor(() => running(w).length === 1, "the agent running");
   });
@@ -128,7 +128,7 @@ describe("the chat of 2026-12-22, the same calls in the same order", () => {
   test("only one model has that word: the first call is the one card and the running agent, on that model", async () => {
     const w = world();
     const c = chat(w, { models: list("acme/nova-ember", "x/other") });
-    expect(await c.call({ worker: "fake/ember", root: asWritten(w) })).toMatchObject({ asked: 1, ok: true, text: expect.stringContaining("(fake/acme/nova-ember)") });
+    expect(await c.call({ worker: "fake/ember", root: asWritten(w) })).toMatchObject({ asked: 1, ok: true, text: expect.stringContaining("\nworker: fake/acme/nova-ember\n") });
     expect(running(w)).toHaveLength(1);
     expect(w.report("config")).toMatchObject([{ option: "model", value: "acme/nova-ember" }]);
   });
@@ -270,7 +270,7 @@ describe("the model on the card", () => {
     const rows = [row("acme/nova-ember-2"), row("relay/nova/nova-ember-2"), row("other/nova-ember-2")];
     const c = chat(world(), { name: "Fake Agent", models: offers(rows, "relay/anything") });
     const r = await c.call({ worker: "fake/ember" });
-    expect(r).toMatchObject({ asked: 1, ok: true, text: expect.stringContaining("(fake/relay/nova/nova-ember-2)") });
+    expect(r).toMatchObject({ asked: 1, ok: true, text: expect.stringContaining("\nworker: fake/relay/nova/nova-ember-2\n") });
     expect(c.said().ask).toBe("Alpha wants to start Fake Agent with Nova Ember 2 on Studio");
     expect(c.cards[0]!.fields.command).toEqual({ type: "code", code: "relay/nova/nova-ember-2" });
   });
@@ -487,7 +487,7 @@ describe("another environment", () => {
     expect(await c.call({ worker: "fake", root: "home/Laptop/nowhere" })).toMatchObject({ asked: 0, ok: false, text: expect.stringContaining("there is no folder home/Laptop/nowhere") });
     const r = await c.call({ worker: "fake", computer: "Laptop" });
     expect(r).toMatchObject({ asked: 1, ok: true });
-    expect(r.text).toContain("in home/Laptop/.moss/scratch/alpha.");
+    expect(r.text).toContain("\nenvironment: Laptop\nfolder: home/Laptop/.moss/scratch/alpha\n");
     expect(c.cards[0]!.computers).toEqual(["Laptop"]);
     expect(c.cards[0]!.fields.computer).toEqual({ type: "code", code: "Laptop" });
     expect(c.broker.rules().map((x) => x.computers)).toEqual([["Laptop"]]);

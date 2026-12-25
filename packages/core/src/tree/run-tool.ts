@@ -30,17 +30,17 @@ export const RUN_TOOL_SCHEMA = {
   type: "object",
   properties: {
     tool: { type: "string", description: "The tool's name as the tool search gave it (mcp__<server>__<tool>)." },
-    environment: { type: "string", description: "The environment that has the tool: its environment_id or its name, as list_environments gives them." },
+    environment_id: { type: "string", description: "The environment that has the tool, by its environment_id from list_environments, or its name." },
     arguments: { type: "object", description: "The tool's own arguments, by the input schema the tool search gave." },
   },
-  required: ["tool", "environment", "arguments"],
+  required: ["tool", "environment_id", "arguments"],
   additionalProperties: false,
 } as const;
 
 export const RUN_TOOL_DESCRIPTION = [
   "Runs a tool that only another of your environments has (a plugin installed there and not here): the tool search finds it",
   "once you have attached to that environment, and gives its name, environment and input schema. `tool` is that name,",
-  "`environment` the environment's environment_id or name, `arguments` the tool's own arguments. It runs on that environment,",
+  "`environment_id` that environment, `arguments` the tool's own arguments. It runs on that environment,",
   "under its rules. A tool you have here is called directly, never through run_tool.",
 ].join(" ");
 
@@ -84,7 +84,7 @@ export function otherToolText(t: OtherTool, environment: string): string {
   let schema = "{}";
   try { schema = JSON.stringify(t.inputSchema); } catch { /* a schema that can't be written is shown empty */ }
   return [
-    `${t.full} on ${environment} (${RUN_WITH_RUN_TOOL}: {"tool": ${JSON.stringify(t.full)}, "environment": ${JSON.stringify(environment)}, "arguments": {…}})`,
+    `${t.full} on ${environment} (${RUN_WITH_RUN_TOOL}: {"tool": ${JSON.stringify(t.full)}, "environment_id": ${JSON.stringify(environment)}, "arguments": {…}})`,
     ...(t.description === undefined || t.description.trim() === "" ? [] : [t.description.trim()]),
     `Input schema: ${schema}`,
   ].join("\n");
@@ -245,12 +245,13 @@ export type RunToolPrepared = { error: string } | { tool: OtherTool; at: string;
 export function prepareRunTool(d: Omit<RunToolDeps, "run">, input: unknown): RunToolPrepared {
   const i = (input ?? {}) as Record<string, unknown>;
   if (typeof i.tool !== "string" || i.tool === "") return { error: "run_tool takes tool: the tool's name as the tool search gave it." };
-  if (typeof i.environment !== "string" || i.environment === "") return { error: "run_tool takes environment: the environment_id or name of the environment that has the tool." };
+  const wanted = i.environment_id ?? i.environment;
+  if (typeof wanted !== "string" || wanted === "") return { error: "run_tool takes environment_id: the environment that has the tool, by its id or name." };
   if (i.arguments === null || typeof i.arguments !== "object" || Array.isArray(i.arguments)) return { error: "run_tool takes arguments: an object with the tool's own arguments." };
   const name = i.tool;
   const args = i.arguments as Record<string, unknown>;
   if (d.home().has(name)) return { error: `${name} is one of your tools here: call it directly, not through run_tool.` };
-  const env = d.environment(i.environment);
+  const env = d.environment(wanted);
   if ("refused" in env) return { error: env.refused };
   if ("phone" in env) return { error: `${env.phone} is a phone, which has MOSS's built-in browser only: ${name} doesn't run there. Nothing ran.` };
   if (env.computer === d.self()) return { error: `${name} isn't one of this environment's tools. Nothing ran.` };
