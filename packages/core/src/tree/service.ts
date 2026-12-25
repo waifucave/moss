@@ -14,8 +14,7 @@
 // Bulk calls (reads, writes, glob, grep, and the direct path's transfers) run at most `BULK_PER_DEVICE` at once per
 // calling computer, with a short queue behind them, so one computer's burst can't fill this one's memory or disk
 // (review minor 5, check 2's N3); one write carries at most `TREE_IO_MAX`. A running call is known by its device, session and call id (minor 7).
-import { realpathSync } from "node:fs";
-import { lstat, readdir } from "node:fs/promises";
+import { lstat, readdir, realpath } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import { z } from "zod";
 import {
@@ -507,11 +506,11 @@ export class TreeService {
   }
 
   /** A session's command where the level here has no sandbox (`peer-open.ts`). */
-  #judgeOpen(level: Level, call: HolderCall, method: string, params: unknown, command: string, cwd?: string): Promise<PeerPass> {
+  async #judgeOpen(level: Level, call: HolderCall, method: string, params: unknown, command: string, cwd?: string): Promise<PeerPass> {
     const { userHome, mossHome, os } = this.#o.holder.peerFloor;
-    const real = (p: string) => { try { return realpathSync.native(p); } catch { return p; } };
+    const real = (p: string) => realpath(p).catch(() => p);
     const review = this.#o.reviewer;
-    const harmless = level !== "automatic" && cwd !== undefined && harmlessHere(command, { cwd, roots: [], userHome: real(userHome), mossHome: real(mossHome), os });
+    const harmless = level !== "automatic" && cwd !== undefined && harmlessHere(command, { cwd, roots: [], userHome: await real(userHome), mossHome: await real(mossHome), os });
     return judgeOpenPeer(level, harmless, {
       computer: this.#o.holder.name, method, params, as: call.as, now: this.#o.clock.now(),
       ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.answers ? { answers: this.#o.answers } : {}),
