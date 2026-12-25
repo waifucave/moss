@@ -450,6 +450,7 @@ public struct MossRoot: View {
         keys.search = { railOpen = false; showSearch = true }
         keys.settings = { railOpen = false; showSettings = true }
         if sideOpen { keys.close = { if sideFull { sideFull = false } else { sideOpen = false } } } else if railOpen { keys.close = { railOpen = false } }
+        else if let threads = AttachedKeyboard.shared.threads, threads.openThread != nil { keys.close = { threads.closeThread() } }
         return keys
     }
 
