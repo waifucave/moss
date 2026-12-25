@@ -74,6 +74,8 @@ export interface AgentSessionFacts {
   off?: readonly string[];
   /** How this agent is given an on-demand tool (`agents/exposure.ts`); absent: up front, as every tool was. */
   exposure?: import("../exposure").AgentExposure;
+  /** The model it runs on now, as the catalog names it. */
+  model?: string;
   /** The bridge names of the on-demand tools this session has loaded (`exposure: "list"`): the manager's own set, so a load
    *  made after the facts were read is in it. */
   loaded?: Set<string>;
