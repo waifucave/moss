@@ -501,9 +501,7 @@ public struct ConversationScreen: View {
         .modifier(KeepsSessions(model: model))
         .modifier(TakesHandedFiles(model: model))
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
-        .modifier(ShowsLinked(linked: $linked, cards: cards))
-        // A card in a bot's conversation leads to its agent's session; one in that session is there already.
-        .environment(\.openCardSession, topBot == nil ? nil : { await openLinked($0) })
+        .modifier(ShowsLinked(linked: $linked, cards: cards, open: cardSession))
         .quickLookPreview($openFile)
         .modifier(AsksBeforeLarge(kept: model.keptFiles))
         #if DEBUG
@@ -548,6 +546,11 @@ public struct ConversationScreen: View {
         if let b = topBot { accent = CardPalette.botAccent(name: b.name, face: b.face) }
         return ReplyInterfaceContext(turn: replyTurn, send: { await model.sendPress($0) }, openSession: { await openLinked($0) }, accent: accent)
     }
+    /// A card in a bot's conversation leads to its agent's session; one in that session is there already.
+    private var cardSession: (@MainActor (String) async -> Bool)? {
+        guard topBot != nil else { return nil }
+        return { id in await openLinked(id) }
+    }
     private func openLinked(_ id: String) async -> Bool {
         guard let session = await model.linkedConversation(id) else { return false }
         linked = LinkedConversation(id: id, model: session)
@@ -572,8 +575,10 @@ struct LinkedConversation: Identifiable {
 struct ShowsLinked: ViewModifier {
     @Binding var linked: LinkedConversation?
     let cards: CardsModel
+    /// What a coding agent's card under it opens its session with.
+    let open: (@MainActor (String) async -> Bool)?
     func body(content: Content) -> some View {
-        content.sheet(item: $linked) { target in
+        content.environment(\.openCardSession, open).sheet(item: $linked) { target in
             NavigationStack {
                 AnyView(ConversationScreen(model: target.model, cards: cards))
                     .environment(\.botControls, nil)

@@ -54,16 +54,16 @@ struct NotificationsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(action: onDone) { MossGlyph(.close, size: 22) }.accessibilityLabel("Close") } }
         }
-        .environment(\.openCardSession, { id in
-            guard let model = await session(id) else { return false }
-            linked = LinkedConversation(id: id, model: model)
-            return true
-        })
-        .modifier(ShowsLinked(linked: $linked, cards: cards))
+        .modifier(ShowsLinked(linked: $linked, cards: cards, open: openSession))
         .task { cards.start(); await notices.openedList() }
         .onChange(of: notices.unseen) { _, now in if now > 0 { Task { await notices.openedList() } } }
     }
 
+    private func openSession(_ id: String) async -> Bool {
+        guard let model = await session(id) else { return false }
+        linked = LinkedConversation(id: id, model: model)
+        return true
+    }
     private func press(_ id: String) { move { open = open == id ? nil : id } }
     private func move(_ change: () -> Void) { withAnimation(still || Motion.stillForTests ? nil : .smooth(duration: 0.3), change) }
 }
