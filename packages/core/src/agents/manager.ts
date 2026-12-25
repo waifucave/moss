@@ -74,7 +74,7 @@ import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissi
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, WRITE_EFFECTS, acpOutcomeFor, writesRunLater } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
-import { ContractError, isContractError } from "../contracts/common";
+import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import { secretReadPlaces, type Fence, type SandboxPolicy } from "../contracts/fence";
 import { prepareMemberFiles, ProjectKeysRefusal, projectRootsOffLoop } from "../runtime-sdk/project-keys";
 import { RESUMABLE_STOP_REASONS, type SessionSpec, type SessionDriver, type SessionHost, type TurnInput } from "../contracts/session-host";
@@ -423,7 +423,7 @@ type AtRest = Pick<Entry, "id" | "backend" | "daemon" | "bot" | "model" | "said"
 /** The turn a session is in: who started it, and with what. */
 export interface SessionTurn { origin(): TurnOrigin; started?: TurnInput }
 
-interface Entry extends ReadState {
+interface Entry extends ReadState, Waits {
   /** What started its turn. */
   began?: TurnInput;
   /** The running turn is the person's own from a window of MOSS Code, and nothing else joined it (`mcp-apps/window-words.ts`). */
@@ -508,9 +508,6 @@ interface Entry extends ReadState {
   news?: WeakMap<TurnInput, readonly string[]>;
   /** It was told that the person is there now. */
   toldHere?: true;
-  /** Its permission requests that wait for the person, and whether its bot was told that it waits. */
-  waits?: number;
-  waitTold?: true;
   /** What its running process was started by for its level (`#startKey`). */
   startedAt?: string;
   /** A raise of the chosen level waits for the running turn's end: the level in force until then. */
@@ -537,8 +534,10 @@ export interface PeerHostedAgent {
 /** An agent this computer's bot placed on another computer (A's side of remote.ts): its session is in this host. */
 /** Whether an agent has read all that was sent to its session (`#withUnread`); not known until the session's record was looked through once. */
 interface ReadState { allRead?: boolean }
+/** An agent's permission requests that wait for the person, and whether its bot was told that it waits. */
+interface Waits { waits?: number; waitTold?: true }
 
-export interface RemoteAgentEntry extends ReadState {
+export interface RemoteAgentEntry extends ReadState, Waits {
   id: string;
   computer: string;
   device: string;
@@ -2959,12 +2958,31 @@ export class AgentManager {
    *  something else or say so to the person. It can't answer for them. Returns what to call when the answer is there. */
   #waitsForPerson(e: Entry, what: string): () => void {
     const parent = this.#o.host.get(e.id)?.parent;
+    // (One run here for another environment: that one shows the card too, and tells its bot, `followCards`.)
     if (e.bot === undefined || e.peer !== undefined || parent === undefined) return () => {};
+    return this.#botHearsIt(e, () => !e.gone.signal.aborted, parent, `Your agent "${lineOf(e.title ?? e.backend.id, 120)}" (${e.id}) waits for the person's answer: it asked to ${what}.`);
+  }
+
+  /** The same for an agent run for this environment on another one (remote.ts): what it waits on is that one's card, which this one shows too
+   *  (approvals/cards-there.ts). Its own word there comes to its bot no other way. */
+  followCards(cards: Pick<ApprovalBroker, "watch">): Unsubscribe {
+    const waiting = new Map<string, () => void>();
+    const off = cards.watch((ev) => {
+      if (ev.type === "resolved") { waiting.get(ev.cardId)?.(); waiting.delete(ev.cardId); return; }
+      const { id, kind, session } = ev.card;
+      const r = session === undefined ? undefined : this.#remote.get(session);
+      if (kind !== "agent-permission" || r?.bot === undefined || r.parent === undefined || waiting.has(id)) return;
+      waiting.set(id, this.#botHearsIt(r, () => this.#remote.get(r.id) === r, r.parent, `Your agent "${lineOf(this.#o.host.get(r.id)?.title ?? r.backend, 120)}" (${r.id}) on ${r.computer} waits for the person's answer to a card.`));
+    });
+    return () => { off(); for (const end of waiting.values()) end(); waiting.clear(); };
+  }
+
+  #botHearsIt(e: Waits & { id: string }, there: () => boolean, parent: string, says: string): () => void {
     e.waits = (e.waits ?? 0) + 1;
     const timer = this.#o.clock.setTimeout(() => {
-      if (e.waitTold === true || e.gone.signal.aborted) return;
+      if (e.waitTold === true || !there()) return;
       e.waitTold = true;
-      void this.#o.host.deliver(parent, { from: "notice", label: "Its agent waits", text: `Your agent "${lineOf(e.title ?? e.backend.id, 120)}" (${e.id}) waits for the person's answer: it asked to ${what}. It goes on by itself once they have answered; you can't answer for them. Go on with something else meanwhile, or tell them.` })
+      void this.#o.host.deliver(parent, { from: "notice", label: "Its agent waits", text: `${says} It goes on by itself once they have answered; you can't answer for them. Go on with something else meanwhile, or tell them.` })
         .catch((err: unknown) => this.#o.log?.(`[agents] ${e.id}: its bot wasn't told that it waits: ${err instanceof Error ? err.message : String(err)}`));
     }, BOT_TOLD_AFTER_MS);
     return () => {
