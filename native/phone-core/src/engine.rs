@@ -313,7 +313,7 @@ pub struct SessionRow {
     #[uniffi(default = None)]
     pub side_of: Option<String>,
     /// The person put it somewhere in their list (`SessionView.under`): under the session `under` names, or at the top level with none. `false`: it stands
-    /// where it came from (`parent`).
+    /// where it came from (`parent`, `started_by`).
     #[uniffi(default = false)]
     pub placed: bool,
     #[uniffi(default = None)]
@@ -328,6 +328,10 @@ pub struct SessionRow {
     /// Another version of a chat (`SessionView.chat.version`): a message of the person's was written anew, and this one goes on from there.
     #[uniffi(default = None)]
     pub version: Option<ChatVersion>,
+    /// The session whose agent started this one (`SessionView.startedBy`), of the person's own sessions: it stands under that one until they put it
+    /// elsewhere. `None`: nobody's, or a member of a project, which stands in its project.
+    #[uniffi(default = None)]
+    pub started_by: Option<String>,
 }
 
 /// All versions of a chat are one chat to the person: they have `root` in common, the first one.
@@ -377,7 +381,10 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         Some((lead.to_owned(), name))
     });
     let (project_id, project_name) = project.unzip();
+    let started_by = get(v, "startedBy").filter(|b| project_id.is_none() && raw_str(b, "kind") == Some("session"))
+        .and_then(|b| raw_str(b, "session")).filter(|s| is_session_id(s) && *s != id).map(str::to_string);
     Some(SessionRow {
+        started_by,
         project_id,
         project_name,
         side_of: raw_str(v, "sideOf").filter(|id| is_session_id(id)).map(str::to_string),
@@ -2784,6 +2791,7 @@ impl SessionRow {
             + opt(&self.project_name)
             + opt(&self.side_of)
             + opt(&self.under)
+            + opt(&self.started_by)
             + 64
     }
 }

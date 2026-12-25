@@ -527,6 +527,21 @@ fn a_session_says_where_the_person_put_it() {
 }
 
 #[test]
+fn a_session_says_whose_agent_started_it() {
+    let row = |more: Value| {
+        let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle" });
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        engine::session_row(&v).unwrap().started_by
+    };
+    assert_eq!(row(json!({ "startedBy": { "kind": "session", "session": "c_lead" } })).as_deref(), Some("c_lead"));
+    // The person's own, a routine's run, itself, and one this core can't read.
+    for by in [json!({ "kind": "user" }), json!({ "kind": "routine", "routine": "r_1" }), json!({ "kind": "session", "session": "c_one" }), json!({ "kind": "session", "session": "not an id" })] {
+        assert_eq!(row(json!({ "startedBy": by })), None);
+    }
+    assert_eq!(row(json!({})), None);
+}
+
+#[test]
 fn a_session_says_how_far_the_person_has_seen_it() {
     let row = |more: Value| {
         let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle" });

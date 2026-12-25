@@ -32,7 +32,7 @@ struct SessionNest {
     /// The one `row` stands under now, when it is there to stand under.
     static func upper(of row: SessionRow, in rows: [SessionRow]) -> SessionRow? {
         guard row.nests, row.pinned != true, let id = row.standsUnder else { return nil }
-        return rows.first { $0.id == id && $0.nests }
+        return rows.first { $0.id == id && ($0.nests || $0.isBots && $0.archived != true) }
     }
 
     /// Those of the lists it can be put under, the last used first: not itself, and none that stands below it.

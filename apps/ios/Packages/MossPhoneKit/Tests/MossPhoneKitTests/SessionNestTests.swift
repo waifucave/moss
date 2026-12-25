@@ -45,6 +45,20 @@ final class SessionNestTests: XCTestCase {
         XCTAssertEqual(depth("c4"), 1)
     }
 
+    @MainActor func testASessionStandsUnderTheOneThatStartedItABotsOwnToo() async throws {
+        let model = SessionsListModel(client: FakeEngineClient(scenario: .nested))
+        await model.load()
+        func started(_ id: String, kind: String = "coding", bot: String? = nil, by: String? = nil) -> SessionRow {
+            SessionRow(id: id, kind: kind, bot: bot, computer: "Studio", title: id, status: .idle, startedAt: 0, updatedAt: 0, root: "home/Studio/shop", startedBy: by)
+        }
+        for row in [started("mine"), started("own", by: "mine"), started("bots", kind: "agent", bot: "alpha"), started("tests", by: "bots"), started("idle", kind: "agent", bot: "alpha")] { model.apply(.sessionChanged(row)) }
+        let shop = model.groups.first { $0.project == "shop" }!.sessions, nest = SessionNest(shop)
+        // A bot's session with nothing under it is seen with its bot.
+        XCTAssertEqual(Set(shop.map(\.id)), ["mine", "own", "bots", "tests"])
+        XCTAssertEqual(["mine", "own", "bots", "tests"].map { id in nest.depth(shop.first { $0.id == id }!) }, [0, 1, 0, 1])
+        XCTAssertEqual(SessionNest.upper(of: shop.first { $0.id == "tests" }!, in: model.rows)?.id, "bots")
+    }
+
     func testAnAgentsSessionIsListedOnceThePersonGaveItAPlace() {
         XCTAssertFalse(row("a", parent: "lead").isListed)
         XCTAssertTrue(row("a", parent: "lead", placed: true).isListed)

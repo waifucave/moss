@@ -35,6 +35,11 @@ describe("which session stands under which", () => {
     expect(drawn(nested(list.map((x) => row(x.id)), parents))).toEqual(["lead", "  child", "    deep", "alone"]);
   });
 
+  test("one that a bot's session started stands under that one", () => {
+    const list = [s("tests", { startedBy: { kind: "session", session: "bots" }, updatedAt: 9 }), s("bots", { kind: "agent", bot: "alpha", parent: "b_alpha", startedBy: { kind: "bot", bot: "alpha", session: "b_alpha" } })];
+    expect(drawn(nested(list.map((x) => row(x.id)), parentsIn(list)))).toEqual(["bots", "  tests"]);
+  });
+
   test("one that goes on from another stands under that one, beside those its agent started; its origin gone, it stands by itself", () => {
     const list = [s("lead"), s("child", { parent: "lead" }), s("branch", { branchOf: "child", parent: "lead" }), s("orphan", { branchOf: "gone", parent: "lead" })];
     expect(drawn(nested(list.map((x) => row(x.id)), parentsIn(list)))).toEqual(["lead", "  child", "    branch", "orphan"]);

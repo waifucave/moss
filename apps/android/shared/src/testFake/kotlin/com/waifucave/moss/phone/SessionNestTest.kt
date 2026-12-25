@@ -2,6 +2,7 @@ package com.waifucave.moss.phone
 
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.model.CodeDirectory
+import com.waifucave.moss.phone.model.EngineEvent
 import com.waifucave.moss.phone.model.SessionEdit
 import com.waifucave.moss.phone.model.SessionNest
 import com.waifucave.moss.phone.model.SessionRow
@@ -24,6 +25,19 @@ class SessionNestTest {
         // Its upper one gone from the list, pinned, or in a round: at the top level, never out of sight.
         assertEquals(listOf("b", "c", "p"), drawn(row("b", placed = true, under = "gone"), row("c"), row("p", placed = true, under = "c", pinned = true)))
         assertEquals(listOf("a", "b", "c"), drawn(row("a", placed = true, under = "b"), row("b", placed = true, under = "a"), row("c", placed = true, under = "a")))
+    }
+
+    @Test fun aSessionStandsUnderTheOneThatStartedItABotsOwnToo() = runTest {
+        val model = SessionsListModel(FakeEngineClient(FakeEngineClient.Scenario.nested))
+        model.load()
+        fun started(id: String, kind: String = "coding", bot: String? = null, by: String? = null) =
+            SessionRow(id = id, kind = kind, bot = bot, computer = "Studio", title = id, status = SessionStatus.idle, startedAt = 0, updatedAt = 0, root = "home/Studio/shop", startedBy = by)
+        listOf(started("mine"), started("own", by = "mine"), started("bots", "agent", "alpha"), started("tests", by = "bots"), started("idle", "agent", "alpha")).forEach { model.apply(EngineEvent.SessionChanged(it)) }
+        val shop = model.groups.first { it.project == "shop" }.sessions
+        // A bot's session with nothing under it is seen with its bot.
+        assertEquals(setOf("mine", "own", "bots", "tests"), shop.map { it.id }.toSet())
+        assertEquals(listOf(0, 1, 0, 1), listOf("mine", "own", "bots", "tests").map { id -> SessionNest(shop).depth(shop.first { it.id == id }) })
+        assertEquals("bots", SessionNest.upper(shop.first { it.id == "tests" }, model.rows)?.id)
     }
 
     @Test fun anAgentsSessionIsListedOnceThePersonGaveItAPlace() {
