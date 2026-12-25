@@ -738,7 +738,7 @@ When step 4 decides, Settings shows a conflict badge on that spot with a picker.
 * **LSP:** a plugin with an MCP server.
 * **Usage tracking:** the counting is core; each computer reads its own apps' usage (§12); the views are UI plugins.
 * **The settings screen, the plugin index browser and the archive of old Winter sessions:** bundled UI plugins in MOSS Code's window; MOSS's Plugins page is built in (§6.10). Sensitive changes made from them still end in a sealed card (§5.5).
-* **Desktop notifications:** a bundled plugin contributing to `notifiers`.
+* **Desktop notifications:** a bundled plugin contributing to `notifiers`. One program shows each: the background host while it runs, else a window. The click leads to where the thing is, whichever program showed it: a bot's conversation (its question or card, answered there) in MOSS, a coding session in MOSS Code, the app started first when it isn't running. What was deleted since only brings its app forward, where it was.
 * **A browser tool before opensky:** a bundled plugin over the MOSS Browser's API (§12.1), removed on 2026-12-22: opensky is the one computer use tool, and the MOSS Browser is one more browser it uses.
 
 

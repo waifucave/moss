@@ -31,7 +31,7 @@ import { SystemClock } from "../clock/system-clock";
 import type { Clock } from "../contracts/clock";
 import { EngineCardRouter } from "../surfaces/card-router";
 import { EngineSurfaceDoor } from "../surfaces/door";
-import { EngineProgramOpener, placeWindow } from "./program-opener";
+import { EngineProgramOpener, opensPlaces, placeWindow } from "./program-opener";
 import { OlderCopies } from "../update/older-copies";
 import { resolveMossProfile } from "../profile";
 import type { DaemonPair, PairStopReason } from "../platform/pair/policy";
@@ -640,7 +640,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
 
   // `app.openIn` (lane CA, spec revision 20, §9.5): the person's press in one program's window opens a place in the other.
   const openers = new EngineProgramOpener({
-    connected: (program) => [...conns.values()].some((c) => isWindowConn(c) && c.program === program),
+    connected: (program) => opensPlaces(conns.values(), program),
     show: async (program, what) => {
       const target = placeWindow(conns.values(), program);
       if (target === undefined) throw new Error(`${program === "moss" ? "MOSS" : "MOSS Code"} isn't open`);
@@ -652,7 +652,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       const finish = (ok: boolean) => { if (done) return; done = true; clearTimeout(timer); off(); resolve(ok); };
       const timer = setTimeout(() => finish(false), withinMs);
       (timer as { unref?: () => void }).unref?.();
-      const off = door.watch((live) => { if (live.some((l) => l.program === program)) setTimeout(() => finish(true), 0); });
+      const off = door.watch(() => setTimeout(() => { if (opensPlaces(conns.values(), program)) finish(true); }, 0));
       deps.launchProgram(program).catch(() => finish(false));
     }),
   }, deps.openInStartMs);

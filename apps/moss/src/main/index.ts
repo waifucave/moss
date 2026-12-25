@@ -28,7 +28,7 @@ import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-loo
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
 import { WINDOW_PAUSED_CHANNEL, WINDOW_PAUSED_SYNC_CHANNEL, WindowPauseTracker } from "@waifucave/moss-app-release/window-pause";
-import { bringWindowForward, needsYouShown, OwnChangeNotifier } from "./needs-you";
+import { bringWindowForward, KeptNotices, needsYouShown, OwnChangeNotifier } from "./needs-you";
 import { NOTIFICATION_KEYS, type NotificationKey } from "../shared/view";
 import { fileLine } from "./file-log";
 import { takeEraseResult } from "./erase-outcome";
@@ -1585,19 +1585,20 @@ function wireBridge(): void {
   engine.onMessage((bot, m) => { mainWindow?.webContents.send("moss:message", bot, m); menuPanel?.window?.webContents.send("moss:message", bot, m); });
   engine.onConversationReset((bot) => { mainWindow?.webContents.send("moss:conversation-reset", bot); menuPanel?.window?.webContents.send("moss:conversation-reset", bot); });
   // Never nowhere: a bot's card no window or island draws (no host, MOSS not in front) is told with one notification;
-  // its click brings MOSS forward, where the router then places the card in the bot's conversation to be pressed.
+  // its click brings MOSS forward at that bot, where the router then places the card in the conversation to be pressed.
+  const notices = new KeptNotices<Notification>();
   engine.onElsewhere((card) => {
     const who = card.botName ?? "A bot";
     // The person's needsYou switch off: no notification (said in the log as the other reasons are).
-    void needsYouShown(() => engine.notifications()).then((on) => { needsYou(card.id, who, on); });
+    void needsYouShown(() => engine.notifications()).then((on) => { needsYou(card.id, who, on, card.bot); });
   });
-  const needsYou = (id: string, who: string, on: boolean): void => {
+  const needsYou = (id: string, who: string, on: boolean, bot?: string): void => {
     const card = { id };
     if (!on || headless || !Notification.isSupported()) { log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" (not shown: ${!on ? "off" : headless ? "headless" : "no notifications"})`); return; }
     log(`card: ${card.id} is drawn nowhere now; the notification "${who} needs you" shown`);
     try {
-      const n = new Notification({ title: `${who} needs you`, body: "Open MOSS to answer.", silent: true });
-      n.on("click", () => { bringWindowForward(() => mainWindow, openWindow); });
+      const n = notices.keep(new Notification({ title: `${who} needs you`, body: "Open MOSS to answer.", silent: true }));
+      n.on("click", () => { if (bot !== undefined && engine.hasBot(bot)) showInWindow({ bot }); else bringWindowForward(() => mainWindow, openWindow); });
       n.show();
     } catch { /* the desktop has no notifications */ }
   };
@@ -1616,7 +1617,7 @@ function wireBridge(): void {
     },
     bringForward: () => { bringWindowForward(() => mainWindow, openWindow); },
     showNotification: (payload, onClick) => {
-      const n = new Notification(payload);
+      const n = notices.keep(new Notification(payload));
       n.on("click", onClick);
       n.show();
     },

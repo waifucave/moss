@@ -107,6 +107,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`layers: ${REF} \(${REF}\): its client changed, but it holds unsaved work; it keeps its document until it lets go`),
   kp(String.raw`layers: ${REF} holds unsaved work or an open dialog: ${REF} is placed once it lets go`),
   kp(String.raw`layers: ${REF} loaded again, but hasn't drawn all it shows after ${N} s: it takes the window all the same`),
+  kp(String.raw`notify: a click goes to MOSS(?: Code)?(?:, what it was about is gone)?`),
   kp(String.raw`test: quit seam asks for a Quit \((?:cancel|quit)\)`),
   // main's own question before "Fully automatic", answered by a test's file: a session's only (an environment's names it)
   kp(String.raw`test: main asked Set this session to Fully automatic\?`),
@@ -223,6 +224,8 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^card: \S+ .*/, "card: a card (text not kept)"],
   [/^router: \S+ placed ([a-z-]{1,16})\b.*/, "router: a card was placed ($1)"],
   [/^notify: closed\b.*/, "notify: closed"],
+  [/^notify: a click opened nothing: .*/, "notify: a click opened nothing"],
+  [/^test: notification \S+ (pressed|isn't there)$/, "test: a notification $1"],
   [/^notify: (a headless run shows no notification|this desktop has no notifications) \(.*\)$/, "notify: $1"],
   [/^browser: the tab events refused \(.*\); the host's state only$/, "browser: the tab events refused; the host's state only"],
   [/^browser: (shutdown|start|[\w.-]{1,40}) failed: .*/, "browser: $1 failed"],

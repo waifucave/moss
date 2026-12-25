@@ -228,7 +228,8 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       // confirmed (or has not said ready).
       if (host?.connId !== conn.connId) throw new MossRpcError(ERR.RETRY, "the host says it is ready first");
       if (p.action === "open-moss" || p.action === "open-code") {
-        if (p.action === "open-moss") await deps.openApp("moss");
+        // (With a session, `open-moss` is at that session's bot: a click on a notification about it.)
+        if (p.action === "open-moss") await (p.session ? deps.openApp("moss", { session: p.session }) : deps.openApp("moss"));
         else if (p.session) await deps.openApp("code", { session: p.session });
         else if (p.newSession) await deps.openApp("code", { newSession: true });
         else await deps.openApp("code");

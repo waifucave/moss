@@ -7,6 +7,7 @@ import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeHostWorld } from "../../contracts/fakes/host-supervisor";
 import type { MossConn } from "../../ipc/moss";
 import { hostDoor, viewMayShow, viewTakesInput } from "../door";
+import { openAtSession } from "../engine";
 import { EngineHostSupervisor } from "../supervisor";
 import { EngineTabFrames, pagesOwner, FixtureTabFrames } from "../tab-frames";
 import { APP_BROWSER_FEATURE } from "../../browser/app-port";
@@ -141,12 +142,21 @@ describe("the host door", () => {
   });
 });
 
+test("an app at a session, for the host: MOSS Code shows it, MOSS its bot; a bot MOSS doesn't have leaves MOSS where it was", async () => {
+  const went: unknown[] = [];
+  const o = { botOf: (s: string) => (s === "b_gone" ? undefined : s.slice(2)), log: () => {}, openPlace: async (program: string, what: { kind: string; bot?: string }) => { went.push([program, what]); if (what.bot === "nova") throw new Error("MOSS has no bot by that id"); } };
+  for (const [program, session] of [["code", "agent_1"], ["moss", "b_luna"], ["moss", "b_gone"], ["moss", "b_nova"]] as const) await openAtSession(o, program, session);
+  expect(went).toEqual([["code", { kind: "session", session: "agent_1" }], ["moss", { kind: "bot", bot: "luna" }], ["moss", { kind: "window" }], ["moss", { kind: "bot", bot: "nova" }], ["moss", { kind: "window" }]]);
+});
+
 test("the host menu carries a selected session or the request for a new one to Code", async () => {
   const calls: unknown[] = [];
   const t = setup({ openApp: async (app, target) => { calls.push([app, target]); } });
   await t.supervisor.boot();
   const h = conn("host");
   await t.call(h.c, "host.ready", ready);
+  await t.call(h.c, "host.menu", { action: "open-moss", session: "b_luna" });
+  expect(calls.splice(0)).toEqual([["moss", { session: "b_luna" }]]);
   await t.call(h.c, "host.menu", { action: "open-code", session: "s_1" });
   await t.call(h.c, "host.menu", { action: "open-code", newSession: true });
   expect(calls).toEqual([["code", { session: "s_1" }], ["code", { newSession: true }]]);
