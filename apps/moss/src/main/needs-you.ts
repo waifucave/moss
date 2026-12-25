@@ -67,6 +67,17 @@ export interface OwnChangeDeps {
   appName?: string;
 }
 
+/** Notifications kept while they can still be pressed: one nobody holds is collected, and its click with it. A closed one may lie in the system's list and be pressed
+ *  there, so they go by number, not by their closing. */
+export class KeptNotices<N> {
+  readonly #kept: N[] = [];
+  keep(n: N): N {
+    this.#kept.push(n);
+    if (this.#kept.length > 20) this.#kept.shift();
+    return n;
+  }
+}
+
 /** Handles an arriving own-change card without ever raising, showing, restoring, focusing or opening a window.
  *  When the window is in front, does nothing (the card draws in the window). Otherwise shows ONE silent notification
  *  per card (unless headless, notifications are unsupported, or the needsYou switch is off). */
