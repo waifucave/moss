@@ -81,9 +81,17 @@ export function servePanel(channel: Channel, files: () => FileCalls, library: ()
       }
       return void (await reply({ ok: true }));
     }
+    if (m?.op === "there" && typeof m.path === "string") {
+      try {
+        return void (await reply({ there: (await files().stat(m.path)) !== null }));
+      } catch (e) {
+        return void (await reply.fail(e instanceof Error ? e.message : String(e)));
+      }
+    }
     if (m?.op !== "write") return;
     if (bytes === undefined) return void reply.fail("no bytes to write");
     const to = m.to.kind === "path" ? m.to.path : m.to.token;
+    if (m.fresh === true && (await files().stat(to)) !== null) return void reply.fail(`${baseName(to)} is already there`);
     await writeDocument(files(), to, bytes);
     await reply({ ok: true, bytes: bytes.length });
   });

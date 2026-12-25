@@ -1,6 +1,6 @@
 # Creative
 
-The Vector, PDF and Design panels beside a session run real editors: Vector (.svg, .ai, .eps, .pdf, .vectorcraft), PDF (.pdf) and Design (.figcraft, .fig, .json). These tools reach the one the person has open, live.
+The Vector, PDF, Design and Photo panels beside a session run real editors: Vector (.svg, .ai, .eps, .pdf, .vectorcraft), PDF (.pdf), Design (.figcraft, .fig, .json) and Photo (.psd and pictures). These tools reach the one the person has open, live.
 
 - Start with `CreativeStatus`: which panels are open and showing, and which file each holds.
 - Open a file with `CreativeOpen {path}`. If its panel isn't open, ask the person to open it (its button in the session's bar); the file waits there.
@@ -13,9 +13,12 @@ The Vector, PDF and Design panels beside a session run real editors: Vector (.sv
 - Save with CreativeSave. Don't use the editors' own save or export commands to save: Creative writes nothing they hand over, except the person's own Ctrl/Cmd+S in Design, which the panel writes to the open .figcraft.
 - The editors answer only while their panel shows. A call that timed out may still apply later: inspect before you repeat it.
 - Design: a .figcraft opens and saves in place (CreativeSave with no path, or with its own path). A .fig is opened as a copy and a REST .json read-only; neither is written in place: a .fig is opened as a copy; save as .figcraft, or export a .fig under another name. A .figcraft Save as makes that file the document's own. A .fig, .png, .jpg, .webp, .svg or .pdf is an export under another name, never the document's file. A Figma-written .fig may lose effects, images and prototype data. Design's file commands take no path in the browser: save with CreativeSave, not `file.save` or `file.export`.
-- `app` is `vector`, `pdf` or `design`.
+- Photo: a .psd saves in place. A picture (.png, .jpg, .webp, .tif, .bmp, .gif) stays as it is: CreativeSave with no path writes a .psd beside it, which is the document from then on; a path ending in a picture format is a copy under another name, never over the picture that was opened. Find commands with CreativeCommands (over a thousand: always give `search`).
+- `app` is `vector`, `pdf`, `design` or `photo`.
 
-## Photo (no panel)
+## Pictures with no panel
+
+- With the Photo panel open, use the Creative tools above: the person sees every change. These tools are for work with no panel.
 
 - Pictures (.png, .jpg, .webp, .tif, .bmp, .gif, .psd, .pcraft) are edited by PhotoCraft's command-line program, never a window: `PhotoOpen {path}` copies the picture in, `PhotoExecute {command, params}` changes the copy (find ids with `PhotoCommands {search}`; `path` also opens the file), `PhotoInspect` reads it, and only `PhotoSave` writes: no path saves over the file in its own format (a .psd or .pcraft only as itself), a path makes a copy in the format its extension names.
 - The first PhotoOpen or PhotoExecute asks the person to download the program. If they say no, nothing is downloaded: say so, and don't ask again unless they want it. PhotoStatus, PhotoCommands and PhotoInspect never ask. The editor's MCP server is not used.

@@ -39,13 +39,13 @@ export const RESTART_WAIT_MS = 60_000;
 /** How long CreativeStatus asks an editor for a document's name it hasn't been told. */
 export const STATUS_ASK_MS = 3_000;
 
-const APP_PARAM = { type: "string", description: "The editor: vector, pdf or design (vectorcraft, pdfcraft, figcraft also work)." };
+const APP_PARAM = { type: "string", description: "The editor: vector, pdf, design or photo (vectorcraft, pdfcraft, figcraft, photocraft also work)." };
 const PHOTO_PATH = { type: "string", description: "The picture the program works on (opened if it isn't already)." };
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false });
 
 export const TOOLS: readonly ToolDef[] = [
-  { name: "CreativeStatus", description: "Which Creative panels (Vector, PDF, Design) are open and showing, and each one's open file and unsaved state. Their editors are bundled with MOSS.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
-  { name: "CreativeOpen", description: "Opens a .svg, .ai, .eps, .pdf or .vectorcraft file in Vector, a .pdf file in PDF (the default for .pdf), or a .figcraft, .fig or .json file in Design, in its editor's panel. If the panel isn't open, the file waits there and the answer says to ask the person to open the panel.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a document with unsaved changes (they are lost; the replaced one is closed in the editor)." } }, ["path"]) },
+  { name: "CreativeStatus", description: "Which Creative panels (Vector, PDF, Design, Photo) are open and showing, and each one's open file and unsaved state. Their editors are bundled with MOSS.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
+  { name: "CreativeOpen", description: "Opens a .svg, .ai, .eps, .pdf or .vectorcraft file in Vector, a .pdf file in PDF (the default for .pdf), a .figcraft, .fig or .json file in Design, or a picture (.psd, .png, .jpg, .webp, .tif, .bmp, .gif) in Photo, in its editor's panel. If the panel isn't open, the file waits there and the answer says to ask the person to open the panel.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a document with unsaved changes (they are lost; the replaced one is closed in the editor)." } }, ["path"]) },
   { name: "CreativeCommands", description: "The editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with CreativeExecute.", inputSchema: obj({ app: APP_PARAM, search: { type: "string" } }, ["app"]), annotations: { readOnlyHint: true } },
   { name: "CreativeInspect", description: "The open document's structure (`what: \"document\"`, the default) or the editor's interface state (`\"ui\"`), as JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["document", "ui"] }, params: { type: "object" } }, ["app"]), annotations: { readOnlyHint: true } },
   { name: "CreativeExecute", description: "Runs one of the editor's commands (from CreativeCommands) on the open document, with its parameters.", inputSchema: obj({ app: APP_PARAM, command: { type: "string" }, params: { type: "object" } }, ["app", "command"]) },
@@ -89,7 +89,7 @@ const refuse = (m: string): never => {
 
 function appOf(args: Record<string, unknown>): CreativeApp {
   const name = typeof args.app === "string" ? args.app : "";
-  return appNamed(name) ?? refuse(`there's no Creative editor called "${name.slice(0, 40)}": use vector, pdf or design`);
+  return appNamed(name) ?? refuse(`there's no Creative editor called "${name.slice(0, 40)}": use vector, pdf, design or photo`);
 }
 
 const button = (app: CreativeApp) => `its "${app.title}" button in the session's bar`;
@@ -268,7 +268,7 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   const r = await d.frames.open(app, { name: baseName(path), path, bytes }, frame, args.discard === true);
   // Vector never writes the file it opened in place: say what its saves are.
   const says = inPlaceRefusal(app, path);
-  const notes = app.inPlace.includes(extOf(path)) ? "" : says !== undefined ? ` ${says[0]!.toUpperCase()}${says.slice(1)}.` : ` ${app.title} never saves a .${extOf(path)} in place: saving it needs CreativeSave with a path ending .${app.copies[0]}.`;
+  const notes = app.inPlace.includes(extOf(path)) ? "" : app.beside?.includes(extOf(path)) === true ? ` ${baseName(path)} stays as it is: a save with no path writes a .${app.copies[0]} beside it.` : says !== undefined ? ` ${says[0]!.toUpperCase()}${says.slice(1)}.` : ` ${app.title} never saves a .${extOf(path)} in place: saving it needs CreativeSave with a path ending .${app.copies[0]}.`;
   if (r.delivered) return `Opened ${baseName(path)} in ${app.title}.${notes}`;
   if (!r.delivered && "restarting" in r && r.restarting === true) {
     // The panel starts its editor again to drop the unsaved work; the file opens in the frame that comes back.
@@ -306,9 +306,12 @@ async function save(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   if (path === undefined || (own && app.inPlace.includes(extOf(path)))) {
     if (app.inPlace.length === 0) return refuse(`${app.title} never saves a file in place: save with a path ending .${app.copies[0]}.`);
     const answer = (await relay(d, frame, { op: "save" }, d.saveTimeoutMs ?? SAVE_RELAY_MS)).msg as SaveAnswer;
-    if (answer?.saved === true) return `Saved ${answer.name} to ${answer.to}.`;
+    if (answer?.saved === true) return `Saved ${answer.name} to ${answer.to}.${answer.kept !== undefined ? ` ${answer.kept} stays as it is; the document is ${answer.name} from now on.` : ""}`;
     return refuse(`Not saved: ${answer?.reason ?? "the panel didn't say why"}`);
   }
+  // The picture the person opened is kept: only they write over it (Save a copy in the panel, which asks).
+  const kept = frame.state?.kept ?? (own && app.beside?.includes(extOf(path)) === true ? target : undefined);
+  if (kept !== undefined && samePath(path, kept)) return refuse(`${baseName(path)} is the picture that was opened, and it stays as it is: save with no path (a .${app.copies[0]} beside it), or give the copy another name`);
   const f = copyFormat(app, path);
   if ("refused" in f) return refuse(own ? `${baseName(path)} is never saved in place: save a .${app.copies[0]} instead (a path ending .${app.copies[0]}). ${f.refused}` : f.refused);
   // The copy is the editor's, of the document Creative opened (it refuses when the editor shows another); the write is ours,

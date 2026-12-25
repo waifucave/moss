@@ -1,4 +1,4 @@
-// The Creative plugin's components: the three panels (Vector, PDF, Design), each one editor parameterised by its app, and the Files
+// The Creative plugin's components: the four panels (Vector, PDF, Design, Photo), each one editor parameterised by its app, and the Files
 // panel's preview of a file the plugin opens, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useEntry, useHoldAwake, useRestartFrame, useTabTitle, usePluginApi, useTokens } from "@waifucave/moss-plugin-sdk/ui";
@@ -114,6 +114,7 @@ const panelFor = (id: AppId) => {
 export const VectorPanel = panelFor("vectorcraft");
 export const PdfPanel = panelFor("pdfcraft");
 export const DesignPanel = panelFor("figcraft");
+export const PhotoPanel = panelFor("photocraft");
 
 /** The Files panel's preview of a file the plugin opens: its name and a button that opens it in its panel. */
 export function CreativePreview({ props }: { props: { path: string; mediaType: string } }) {
@@ -130,6 +131,10 @@ export function PdfOpen({ props }: { props: { path: string; extension?: string }
 
 export function DesignOpen({ props }: { props: { path: string; extension?: string } }) {
   return <OpenIn app={appById("figcraft")} path={props.path} wayIn />;
+}
+
+export function PhotoOpen({ props }: { props: { path: string; extension?: string } }) {
+  return <OpenIn app={appById("photocraft")} path={props.path} wayIn />;
 }
 
 function OpenIn({ app, path, mediaType, wayIn }: { app: CreativeApp | undefined; path: string; mediaType?: string; wayIn?: boolean }) {
@@ -344,6 +349,7 @@ const viewFor = (id: AppId) => {
 export const PdfView = viewFor("pdfcraft");
 export const VectorView = viewFor("vectorcraft");
 export const DesignView = viewFor("figcraft");
+export const PhotoView = viewFor("photocraft");
 
 /** A file of the person's own, in no session (`file.edit`): the panel's editor, with its first save where the page says. */
 export function CreativeEdit({ app, props, editor }: { app: CreativeApp; props: EditProps; editor?: EditorLike }) {
@@ -381,3 +387,4 @@ const editFor = (id: AppId) => {
 export const PdfEdit = editFor("pdfcraft");
 export const VectorEdit = editFor("vectorcraft");
 export const DesignEdit = editFor("figcraft");
+export const PhotoEdit = editFor("photocraft");

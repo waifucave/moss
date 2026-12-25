@@ -11,7 +11,7 @@ import type { Bundled } from "../../../vendor/craft/bundle";
 import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, extOf, nameKey, OPEN_MAX, type CreativeApp } from "../shared/apps";
-import { inPlaceRefusal, looksLike, noteFor, planSave, targetName, type Target } from "../shared/save";
+import { inPlaceRefusal, looksLike, noteFor, planSave, targetName, type Target, keptWords } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
 import { glueLoaderOf, type EditorLike, type PersonSave } from "./editor";
 import { systemReader } from "./reader";
@@ -21,6 +21,8 @@ import { DIFFERENT_DOCUMENT, unsavedReason } from "./identity";
 import { renamedPath } from "../shared/rename";
 
 export interface PanelView {
+  /** The picture the document was opened from, which is kept as it is (`CreativeApp.beside`). */
+  kept?: { name: string; path?: string };
   /** A file of the person's own, on its own page: no other file is opened in its place. */
   aside?: true;
   /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button). */
@@ -156,6 +158,7 @@ export class PanelController {
       app: this.#o.app.id, ...(this.#session !== undefined ? { session: this.#session } : {}),
       fetched: v.fetched === "checking" ? "absent" : v.fetched === "unbundled" ? "failed" : v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
       ...(v.name !== undefined ? { name: v.name } : {}),
+      ...(v.kept?.path !== undefined ? { kept: v.kept.path } : {}),
       ...(v.target !== undefined ? { target: v.target.kind === "path" ? v.target.path : `${v.target.name} (picked${v.target.writable ? "" : ", read-only"})` } : {}),
       activeAt: this.#activeAt,
     };
@@ -332,7 +335,8 @@ export class PanelController {
     }
     this.#openedAt = (this.#o.now ?? Date.now)();
     this.#stale = false;
-    this.#update({ name, dirty: this.#o.editor.dirty, note: { text: `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
+    const kept = this.#o.app.beside?.includes(extOf(name)) === true ? { name, ...(target?.path !== undefined ? { path: target.path } : {}) } : undefined;
+    this.#update({ name, dirty: this.#o.editor.dirty, note: { text: `Opened ${name}.` }, kept, ...(target !== undefined ? { target } : { target: undefined }) });
     return { opened: true };
   }
 
@@ -433,12 +437,12 @@ export class PanelController {
     });
   }
 
-  async #write(to: Target, bytes: Uint8Array): Promise<void> {
+  async #write(to: Target, bytes: Uint8Array, fresh = false): Promise<void> {
     const ch = this.#channel;
     if (ch === undefined) throw new Error("the Creative plugin isn't connected; try again in a moment");
     const wire = to.kind === "path" ? { kind: "path" as const, path: to.path } : { kind: "grant" as const, token: to.token };
     try {
-      await ch.request({ op: "write", to: wire }, bytes, { timeoutMs: WRITE_MS });
+      await ch.request({ op: "write", to: wire, ...(fresh ? { fresh: true as const } : {}) }, bytes, { timeoutMs: WRITE_MS });
     } catch (e) {
       if ((e as { code?: unknown }).code === "timeout") throw new Error(`the write didn't answer in ${WRITE_MS / 1000} s; it may still complete`);
       throw e;
@@ -464,6 +468,7 @@ export class PanelController {
       }
       return { saved: false, reason: says ?? `${plan.reason}; save it with a path ending .${a.copies[0]}` };
     }
+    if (plan.action === "beside") return this.#saveBeside(plan, fromPress);
     const planned = { name: this.view.name, target: this.view.target };
     const wasDirty = this.view.dirty;
     try {
@@ -479,6 +484,41 @@ export class PanelController {
       this.#fromEditor();
       this.#update({ note: { text: `Saved to ${to}.` } });
       return { saved: true, name: targetName(plan.target), to };
+    } catch (e) {
+      this.#stillUnsaved(wasDirty);
+      this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
+      return { saved: false, reason: message(e) };
+    } finally {
+      this.#update({ busy: undefined });
+    }
+  }
+
+  /** The first Save of a picture that is kept as it is: a document beside it, only where nothing is yet; the document is that file
+   *  from then on. With a file of that name there already, the person says where (a bot is told). */
+  async #saveBeside(plan: { path: string; format: string; suggestedName: string }, fromPress: boolean): Promise<SaveAnswer | { saveAs: string }> {
+    const wasDirty = this.view.dirty;
+    const from = this.view.name ?? "the picture";
+    const taken = `${plan.suggestedName} is already there`;
+    try {
+      const ch = this.#channel;
+      if (ch === undefined) throw new Error("the Creative plugin isn't connected; try again in a moment");
+      // Looked at first, while the person's press still counts for the picker.
+      if (((await ch.request({ op: "there", path: plan.path }, undefined, { timeoutMs: 10_000 })).msg as { there?: unknown }).there === true) {
+        if (!fromPress) return { saved: false, reason: `${taken}: save with a path of another name ending .${plan.format}` };
+        this.#update({ note: { text: `${taken}. Choose where to save.` } });
+        return { saveAs: plan.suggestedName };
+      }
+      this.#update({ busy: "Saving…" });
+      const r = await this.#o.editor.copy(plan.format, plan.suggestedName);
+      if (!looksLike(plan.format, r.bytes)) throw new Error(`the editor's file isn't a .${plan.format} file, so nothing was written`);
+      const target: Target = { kind: "path", path: plan.path };
+      await this.#write(target, r.bytes, true);
+      this.#stale = false;
+      await this.#o.editor.saved(plan.suggestedName);
+      await this.#o.editor.bindActive(plan.suggestedName);
+      this.#fromEditor();
+      this.#update({ target, name: plan.suggestedName, note: { text: `${keptWords(from, plan.suggestedName)}.` } });
+      return { saved: true, name: plan.suggestedName, to: plan.path, kept: from };
     } catch (e) {
       this.#stillUnsaved(wasDirty);
       this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
@@ -512,7 +552,8 @@ export class PanelController {
     const words = formats.map((c) => `.${c}`).join(", ").replace(/, ([^,]*)$/, " or $1");
     if (!formats.includes(ext)) return no(`${a.title} ${mode === "export" ? "exports" : "saves"} ${words} files; choose a name ending in ${words}`);
     // An export is a copy under another name: never over the document's own file (a .fig opened as a copy, above all).
-    if (mode !== "save" && from !== undefined && nameKey(g.name) === nameKey(from)) return no(inPlaceRefusal(a, from) ?? `${mode === "copy" ? "a copy" : "an export"} goes under another name than ${from}`);
+    // A picture that was opened and kept may be the one picked: the person chose its name, and the picker asked about replacing it.
+    if (mode !== "save" && from !== undefined && nameKey(g.name) === nameKey(from) && !(mode === "export" && a.beside?.includes(ext) === true)) return no(inPlaceRefusal(a, from) ?? `${mode === "copy" ? "a copy" : "an export"} goes under another name than ${from}`);
     return this.#serial(() => this.#saveAsTo(g, ext, no, mode === "copy"));
   }
 

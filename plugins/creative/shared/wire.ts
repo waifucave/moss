@@ -20,6 +20,8 @@ export interface PanelState {
   hidden: boolean;
   name?: string;
   target?: string;
+  /** The picture the document was opened from and that is kept as it is (`CreativeApp.beside`), where MOSS knows its place. */
+  kept?: string;
   /** The shown document's own unsaved report. */
   dirty: boolean;
   activeAt: number;
@@ -49,7 +51,10 @@ export type ToHost =
   /** The person's own Open… over unsaved work: the editor restarts to drop it, and this file (it comes as the bytes) waits at the host for the new frame. */
   | { op: "keep"; name: string; at: number }
   | import("./rename").RenameMsg
-  | { op: "write"; to: { kind: "path"; path: string } | { kind: "grant"; token: string } }
+  /** `fresh`: only where there is no file yet. */
+  | { op: "write"; to: { kind: "path"; path: string } | { kind: "grant"; token: string }; fresh?: true }
+  /** Whether there is a file at a path. */
+  | { op: "there"; path: string }
   // The library's own backup, kept in the plugin's data folder: written in pieces (begin, each piece at its offset, end), read back in pieces.
   | { op: "backup-begin"; total: number; photos?: number }
   | { op: "backup-piece"; offset: number }
@@ -65,4 +70,4 @@ export type ToHost =
   | { op: "read-page"; id: number; language?: string }
   | { op: "read-stop"; id: number };
 
-export type SaveAnswer = { saved: true; name: string; to: string } | { saved: false; reason: string };
+export type SaveAnswer = { saved: true; name: string; to: string; /** The picture that was kept as it is, when this Save made the document beside it. */ kept?: string } | { saved: false; reason: string };

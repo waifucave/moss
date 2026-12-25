@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "creative",
   "name": "Creative",
-  "description": "Vector, PDF, Design and Photo library panels beside a session: a vector drawing editor for .svg, .ai, .eps, .pdf and .vectorcraft files, a PDF editor for .pdf files, a design editor for .figcraft files (a .fig opens as a copy, a REST .json read-only), and a photo library for .jpg, .png, .webp and .tif photos (each is added as a copy inside the library, whose files on disk are never changed; Export writes a new file; the library is kept inside MOSS and comes back after a restart). All four editors are bundled with MOSS, in MOSS's own builds of them. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open drawing, PDF or design with its tools. Bots can also edit and convert pictures (.png, .jpg, .psd and more) with no panel, using PhotoCraft's command-line program, which is downloaded the first time they edit one, after you say yes.",
+  "description": "Vector, PDF, Design, Photo and Photo library panels beside a session: a vector drawing editor for .svg, .ai, .eps, .pdf and .vectorcraft files, a PDF editor for .pdf files, a design editor for .figcraft files (a .fig opens as a copy, a REST .json read-only), a photo editor for .psd, .png, .jpg, .webp, .tif, .bmp and .gif pictures (a picture that isn't a .psd stays as it is: the work is saved as a .psd beside it, and a copy goes back into the picture's own format), and a photo library for .jpg, .png, .webp and .tif photos (each is added as a copy inside the library, whose files on disk are never changed; Export writes a new file; the library is kept inside MOSS and comes back after a restart). All five editors are bundled with MOSS, in MOSS's own builds of them. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open drawing, PDF, design or picture with its tools. Bots can also edit and convert pictures (.png, .jpg, .psd and more) with no panel, using PhotoCraft's command-line program, which is downloaded the first time they edit one, after you say yes.",
   "version": "1.0.0",
   "engines": {
     "moss": "^1.0.0"
@@ -111,6 +111,14 @@
       },
       {
         "spot": "panel",
+        "id": "photo",
+        "key": "photo",
+        "title": "Photo",
+        "icon": "assets/photo.svg",
+        "component": "PhotoPanel"
+      },
+      {
+        "spot": "panel",
         "id": "photos",
         "key": "photos",
         "title": "Photo library",
@@ -156,6 +164,23 @@
       },
       {
         "spot": "file.open",
+        "id": "open-photo",
+        "title": "Photo",
+        "extensions": [
+          "psd",
+          "png",
+          "jpg",
+          "jpeg",
+          "webp",
+          "tif",
+          "tiff",
+          "bmp",
+          "gif"
+        ],
+        "component": "PhotoOpen"
+      },
+      {
+        "spot": "file.open",
         "id": "open-photos",
         "title": "Photo library",
         "extensions": [
@@ -196,6 +221,14 @@
         "component": "DesignView"
       },
       {
+        "spot": "file.view",
+        "id": "view-photo",
+        "extensions": [
+          "psd"
+        ],
+        "component": "PhotoView"
+      },
+      {
         "spot": "file.edit",
         "id": "edit-vector",
         "title": "Vector",
@@ -218,6 +251,15 @@
         ],
         "makes": "figcraft",
         "component": "DesignEdit"
+      },
+      {
+        "spot": "file.edit",
+        "id": "edit-photo",
+        "title": "Photo",
+        "extensions": [
+          "psd"
+        ],
+        "component": "PhotoEdit"
       },
       {
         "spot": "file.edit",

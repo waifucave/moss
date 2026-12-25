@@ -2,7 +2,7 @@
 // editor keeps out of sight (its layers, its options, Share) is asked of it there.
 import { shortcut, type Appearance } from "../../../vendor/craft/host-theme";
 import { askQuiet, QuietTop, useQuiet, useWants, type QuietItem } from "./quiet";
-import type { AppId, CreativeApp } from "../shared/apps";
+import { extOf, type AppId, type CreativeApp } from "../shared/apps";
 import type { PanelView } from "./controller";
 import type { LibraryView } from "./library";
 import { LIBRARY } from "../shared/library";
@@ -24,6 +24,13 @@ interface Words {
   /** What the black button's card offers before the copy: an export the panel writes, or a command of the editor's own. */
   keep: readonly { id: string; label: string; save?: string; run?: string }[];
 }
+
+/** The picture format a copy of the document goes back into: the one it was opened from, else a PNG. */
+export function pictureFormat(app: CreativeApp, kept: string | undefined): string {
+  const ext = kept === undefined ? "" : extOf(kept);
+  return app.exports.includes(ext) ? ext : "png";
+}
+const FORMAT_WORDS: Record<string, string> = { png: "a PNG", jpg: "a JPG", jpeg: "a JPG", webp: "a WebP", tif: "a TIFF", tiff: "a TIFF", bmp: "a BMP", gif: "a GIF" };
 
 const WORDS: Partial<Record<AppId, Words>> = {
   figcraft: {
@@ -49,12 +56,19 @@ const WORDS: Partial<Record<AppId, Words>> = {
       { id: "print", label: "Print…", run: "print.dialog" },
     ],
   },
+  photocraft: {
+    left: "Layers",
+    file: [["image.imageSize", "Image size…"], ["file.fileInfo", "About this picture"]],
+    keep: [],
+  },
 };
 
 export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: CreativeApp; view: PanelView; ctl: FileActions; canvas?: HTMLCanvasElement; appearance: Appearance }) {
   const name = view.name ?? `Untitled ${app.untitled.toLowerCase()}`;
   const stem = name.replace(/\.[^.]*$/, "");
   const words = WORDS[app.id];
+  // A picture goes back into its own format from the black button: "Save a copy as a PNG…".
+  const picture = app.beside === undefined ? undefined : pictureFormat(app, view.kept?.name);
   const state = useQuiet(canvas, appearance);
   const ask = (what: string) => { if (canvas !== undefined) askQuiet(canvas, app.id, what); };
   // The keyboard stays with the editor after a press up here: its own keys go on working.
@@ -84,6 +98,7 @@ export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: C
     redo={{ id: "redo", label: "Redo", run: () => history("redo"), keys: shortcut("Z", true), data: command("redo") }}
     share={{
       keep: [
+        ...(picture === undefined ? [] : [{ id: "picture", label: `Save a copy as ${FORMAT_WORDS[picture]}…`, run: () => ctl.saveAs(`${stem}.${picture}`, "export"), data: { "data-quiet-share": "picture" } as const }]),
         ...words.keep.map((k) => ({ id: k.id, label: k.label, run: () => k.run !== undefined ? ask(`run:${k.run}`) : ctl.saveAs(`${stem}.${k.save}`, "export"), data: { "data-quiet-share": k.id } })),
         { id: "keep", label: "Save a copy…", run: () => ctl.saveAs(undefined, "copy"), data: { "data-quiet-share": "copy" } },
       ],
