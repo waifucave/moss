@@ -68,6 +68,13 @@ final class WidePictures: XCTestCase {
             line.tap()
             XCTAssertTrue(identified("reply-thread").waitForExistence(timeout: 10))
             try shot("thread")
+            // The chat again, and one of its messages held: the reactions over it and what can be done with it.
+            app.buttons["Close thread"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+            XCTAssertTrue(identified("reply-thread").waitForNonExistence(timeout: 10))
+            let last = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'platform 3, not 5'")).firstMatch
+            last.press(forDuration: 1)
+            XCTAssertTrue(app.buttons["Another reaction"].waitForExistence(timeout: 10))
+            try shot("held")
         }
     }
 }

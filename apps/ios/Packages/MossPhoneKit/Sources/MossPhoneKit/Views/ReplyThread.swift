@@ -113,6 +113,7 @@ struct ThreadOver: View {
     @State private var settled = false
     @State private var seats = ThreadFlight()
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.escapeCloses) private var escapeCloses
 
     var body: some View {
         GeometryReader { g in
@@ -149,7 +150,13 @@ struct ThreadOver: View {
                 .padding(.horizontal, ReplyStyle.bubbles.sideMargin).padding(.bottom, ChatRhythm.endGap)
                 .inReadingColumn()
                 .frame(minHeight: g.size.height, alignment: .bottom)
-                .background { Color.clear.contentShape(.rect).onTapGesture { model.closeThread() } }
+                // Beside the messages a tap closes it; to VoiceOver, Voice Control and a switch the same place is a button with a name, after the
+                // messages. Escape does it wherever the cursor is, unless something beside the page is open: that closes first.
+                .background {
+                    Button { model.closeThread() } label: { Color.clear.contentShape(.rect) }
+                        .buttonStyle(.plain).keyboardShortcut(escapeCloses ? nil : KeyboardShortcut(.escape, modifiers: []))
+                        .accessibilityLabel("Close thread").accessibilitySortPriority(-1)
+                }
                 .animation(still ? nil : .smooth(duration: 0.32), value: messages.map(\.id))
                 .animation(still ? nil : .smooth(duration: 0.32), value: step == nil)
             }
@@ -162,7 +169,9 @@ struct ThreadOver: View {
         .onChange(of: messages.map(\.id)) { _, ids in if here { model.flight.inThread = Set(ids); model.flight.linesAway = Set(ids) } }
         .onChange(of: model.saidBeside) { _, beside in if beside != nil { model.closeThread() } }
         .onChange(of: model.threadCloses) { _, closes in if closes { close() } }
-        .accessibilityAddTraits(.isModal).accessibilityAction(.escape) { model.closeThread() }
+        // No modal: the message box under it answers in the thread, so it stays in reach. (The chat behind is out of it: ConversationScreen.)
+        .accessibilityElement(children: .contain).accessibilityLabel("Thread")
+        .accessibilityAction(.escape) { model.closeThread() }
         .accessibilityIdentifier("reply-thread")
     }
 
@@ -186,6 +195,7 @@ struct ThreadOver: View {
         model.flight.lifted = ("", 0)
         here = true
         model.flight.inThread = Set(messages.map(\.id))
+        AccessibilityNotification.ScreenChanged().post()
         // One picture of them exactly over the chat's, and off they go.
         await FrameClock.presented()
         withAnimation(still ? nil : .easeOut(duration: 0.18)) { model.flight.linesAway = Set(messages.map(\.id)) }
