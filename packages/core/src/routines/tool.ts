@@ -17,6 +17,7 @@ import { isContractError } from "../contracts/common";
 import { botSegment } from "../sessions/ids";
 import { strictestLevel } from "../contracts/approval-broker";
 import type { CoreToolDef } from "../bots/tools";
+import { outcomeWord } from "./outcome-word";
 import { routineFilePath, WEBHOOKS_UNAVAILABLE, type RoutineEngine } from "./engine";
 import { mintRoutineId, parseRoutine, routineFileName, serializeRoutine } from "./file";
 import { environmentOf, PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
@@ -50,7 +51,7 @@ function lineOf(r: RoutineView, deps: RoutineToolDeps): string {
   return `- ${[
     r.id, quoted(r.name, 200), `on ${(deps.environments ?? PLAIN_ENVIRONMENTS).said(r.computer)}`, ...r.triggers.map((t) => t.summary), r.state, `level ${r.level}`,
     ...(r.model === undefined ? [] : [`model ${r.model}${r.effort === undefined ? "" : ` ${r.effort}`}`]), ...(deps.routines.running(r.id) ? ["running now"] : []),
-    ...(r.nextRunAt === undefined ? [] : [`next ${timeWords(r.nextRunAt)}`]), ...(last === undefined ? [] : [`last ${timeWords(last.startedAt)}, ${last.outcome}`]),
+    ...(r.nextRunAt === undefined ? [] : [`next ${timeWords(r.nextRunAt)}`]), ...(last === undefined ? [] : [`last ${timeWords(last.startedAt)}, ${outcomeWord(last.outcome)}`]),
   ].join(" · ")}`;
 }
 
@@ -69,7 +70,7 @@ async function ownRoutines(doing: Exclude<(typeof DOING)[number], "create">, i: 
   if (doing === "read") {
     const { runs, next } = routines.runs(id, { limit: 10 });
     return yes([lineOf(routine, deps), `What each run is told:\n${instructions.trim()}`, runs.length === 0 ? (routines.running(id) ? "Its first run is going on now." : "It hasn't run yet.")
-      : `Its runs, the latest first:\n${runs.map((r) => `- ${timeWords(r.startedAt)} · ${r.outcome} · session ${r.session}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n")}${next === undefined ? "" : "\n(older runs are not shown)"}`].join("\n\n"));
+      : `Its runs, the latest first:\n${runs.map((r) => `- ${timeWords(r.startedAt)} · ${outcomeWord(r.outcome)} · session ${r.session}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n")}${next === undefined ? "" : "\n(older runs are not shown)"}`].join("\n\n"));
   }
   if (doing === "remove") {
     await routines.remove(id);
