@@ -84,4 +84,13 @@ describe("side cards give a name the room, then fade it, never an ellipsis (docs
   test("a task's steps stand 36 apart in small words, its row's end 10 from the card's", () => {
     expect([decl(".cl-tasks .cl-tasks__step", "min-height"), decl(".cl-tasks .cl-tasks__step", "font-size"), decl(".cl-tasks__inside", "padding"), decl(".cl-tasks__row", "padding-right")]).toEqual(["36px", "var(--moss-font-size-label)", "0", "10px"]);
   });
+
+  test("the line between two parts of the overview is fainter than the panel's own", () => {
+    expect(decl(".cl-session__section + .cl-session__section", "--cl-between")).toContain("var(--moss-color-text) 6%");
+  });
+
+  test("a project's sessions: the search in a row with its line, 12 in, and the empty list's words 14", () => {
+    expect([decl(".cl-members__head", "padding"), decl(".cl-members__head", "border-bottom"), decl(".cl-members__find", "padding"), decl(".cl-members__find", "gap")]).toEqual(["4px 8px", "1px solid var(--moss-color-hairline)", "0 12px", "10px"]);
+    expect([decl(".cl-members__none > strong", "font-size"), decl(".cl-members__none > strong", "line-height")]).toEqual(["var(--moss-font-size-control)", "20px"]);
+  });
 });

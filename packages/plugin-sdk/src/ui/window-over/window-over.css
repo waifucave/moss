@@ -39,7 +39,7 @@
   line-height: var(--moss-font-line-tight);
 }
 
-.cl-over :where(button, input, select, textarea) {
+:where(.cl-over) :where(button, input, select, textarea) {
   font: inherit;
 }
 

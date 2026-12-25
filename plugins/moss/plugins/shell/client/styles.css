@@ -701,7 +701,7 @@ button.cl-tab--start[data-selected] {
 
 .cl-window .cl-tab {
   flex: 0 1 auto;
-  max-width: 220px;
+  max-width: 225px;
   color: var(--moss-color-text);
 }
 
@@ -2287,6 +2287,12 @@ button.cl-tab--start[data-selected] {
   --cl-inset-top: 0px;
 }
 
+/* A project's box stands 26 from the edges, its words 14 inside it. */
+.cl-window__content .cl-agent-tab[data-place="main"] > .cl-bot-tab:has(.cl-project) {
+  --cl-composer-edge: 26px;
+  --cl-prose-edge: 10px;
+}
+
 .cl-project {
   display: flex;
   align-items: center;
@@ -2433,14 +2439,14 @@ button.cl-tab--start[data-selected] {
   gap: 12px;
   margin-bottom: 14px;
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-label);
+  line-height: 20px;
 }
 
-.cl-opening__day::before,
-.cl-opening__day::after {
-  content: "";
-  flex: 1;
-  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+.cl-opening__day > svg {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--moss-color-hairline);
 }
 
 .cl-opening__card {

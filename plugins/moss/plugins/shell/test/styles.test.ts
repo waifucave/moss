@@ -218,7 +218,7 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-tabs", "align-self")).toBe("stretch");
     expect(decl(".cl-tabs", "align-items")).toBe("center");
     expect(decl(".cl-tab", "flex")).toBe("0 1 180px");
-    expect([decl(".cl-window .cl-tab", "flex"), decl(".cl-window .cl-tab", "max-width")]).toEqual(["0 1 auto", "220px"]);
+    expect([decl(".cl-window .cl-tab", "flex"), decl(".cl-window .cl-tab", "max-width")]).toEqual(["0 1 auto", "225px"]);
     expect(decl(".cl-tab", "min-width")).toBe("120px");
     expect(decl(".cl-tab", "max-width")).toBe("180px");
     expect(decl(".cl-tabs__scroll", "overflow-x")).toBe("auto");
@@ -469,6 +469,12 @@ describe("the sidebar hidden", () => {
 
   test("a button's own class says its size: the window's rule for buttons has no weight", () => {
     expect(rules.filter((r) => /\.cl-window(\)|) button$/.test(r.prelude)).map((r) => r.prelude)).toEqual([":where(.cl-window) button"]);
+  });
+
+  test("a project's box stands 26 from the edges, its words 14 inside it, its day small between two waves", () => {
+    const tab = '.cl-window__content .cl-agent-tab[data-place="main"] > .cl-bot-tab:has(.cl-project)';
+    expect([decl(tab, "--cl-composer-edge"), decl(tab, "--cl-prose-edge")]).toEqual(["26px", "10px"]);
+    expect([decl(".cl-opening .cl-opening__day", "font-size"), decl(".cl-opening__day > svg", "color")]).toEqual(["var(--moss-font-size-label)", "var(--moss-color-hairline)"]);
   });
 
   test("a small sign keeps a line of 1.2 points whatever its size", () => {

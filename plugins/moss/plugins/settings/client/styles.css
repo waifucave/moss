@@ -545,13 +545,9 @@
 
 /* The language chooser: a search box, then three columns of languages, each named in itself and in the
    app's language. */
-.cl-languages .cl-over__head {
-  padding-top: 21px;
-}
-
 .cl-languages .cl-over__body {
-  gap: 17px;
-  padding-top: 40px;
+  gap: 15px;
+  padding-top: 37px;
   padding-bottom: 0;
   overflow: hidden;
 }

@@ -6,13 +6,13 @@
 .cl-conv__column {
   --cl-text-inset: 4px;
   max-width: 768px;
-  padding-inline: 16px;
+  padding-inline: var(--cl-prose-edge, 16px);
 }
 
 @container style(--cl-dock-measured: yes) {
   .cl-conv__column {
     max-width: none;
-    padding-inline: 16px;
+    padding-inline: var(--cl-prose-edge, 16px);
   }
 }
 

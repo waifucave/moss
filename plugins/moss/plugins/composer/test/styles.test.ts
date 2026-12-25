@@ -99,6 +99,10 @@ describe("the footer row stays on one line", () => {
     expect(onButtons).toEqual([":where(.cl-composer) button"]);
   });
 
+  test("in the slash menu the row whose second menu is open keeps its whole ground", () => {
+    expect(decl('.cl-slash__menu .cl-menu__item[aria-expanded="true"]:not(:hover):not(:focus-visible)', "background")).toBe("var(--cl-menu-row)");
+  });
+
   test("the effort word goes first, then the places are icons, then the cross goes, then the level's word, and last the model", () => {
     for (const s of ['.cl-composer__under:not([data-drop="0"]) [data-drop-order="1"]', '.cl-composer__under:is([data-drop="2"], [data-drop="3"], [data-drop="4"], [data-drop="5"]) [data-drop-order="2"]',
       '.cl-composer__under:is([data-drop="3"], [data-drop="4"], [data-drop="5"]) .cl-composer__follow', '.cl-composer__under:is([data-drop="4"], [data-drop="5"]) [data-level] [data-short]', '.cl-composer__under[data-drop="5"] [data-model]'])

@@ -63,6 +63,7 @@ describe("the settings stylesheet", () => {
   test("a language: its own name 14, the other under it 13, in a row of 53", () => {
     const of = (selector: string, property: string) => parseCss(css).filter((r) => r.prelude === selector).flatMap((r) => r.declarations).filter((d) => d.property === property).pop()?.value;
     expect([of(".cl-languages__option", "font-size"), of(".cl-languages__name", "font-size"), of(".cl-languages__option", "min-height"), of(".cl-languages__option", "row-gap")]).toEqual(["var(--moss-font-size-control)", "var(--moss-font-size-label)", "53px", "2px"]);
+    expect([of(".cl-languages .cl-over__body", "padding-top"), of(".cl-languages .cl-over__body", "gap")]).toEqual(["37px", "15px"]);
   });
 
   test("animations stop for reduced motion", () => {

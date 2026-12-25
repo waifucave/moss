@@ -26,9 +26,10 @@
   padding: 8px 0;
 }
 
-/* The line between two sections is as wide as their words. */
+/* The line between two sections is as wide as their words, and fainter than the panel's own. */
 .cl-session__section + .cl-session__section {
-  background: linear-gradient(var(--moss-color-hairline), var(--moss-color-hairline)) 8px 0 / calc(100% - 16px) 1px no-repeat;
+  --cl-between: light-dark(var(--moss-color-hairline), color-mix(in srgb, var(--moss-color-text) 6%, transparent));
+  background: linear-gradient(var(--cl-between), var(--cl-between)) 8px 0 / calc(100% - 16px) 1px no-repeat;
 }
 
 .cl-session__heading {
@@ -879,7 +880,7 @@ button.cl-session__row[aria-current="true"] {
   gap: 6px;
   box-sizing: border-box;
   height: 100%;
-  padding: 8px;
+  padding: 0 8px 8px;
   overflow-y: auto;
   color: var(--moss-color-text);
   font-family: var(--moss-font-sans);
@@ -890,24 +891,28 @@ button.cl-session__row[aria-current="true"] {
   font: inherit;
 }
 
+/* A row of 36 with its line, as under every panel's tabs. */
 .cl-members__head {
   display: flex;
   flex: none;
   align-items: center;
   gap: 4px;
+  margin: 0 -8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--moss-color-hairline);
 }
 
 .cl-members__find {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   box-sizing: border-box;
   min-width: 0;
   height: 28px;
-  padding: 0 8px;
+  padding: 0 12px;
   border-radius: var(--moss-radius-medium);
-  background: var(--moss-color-control);
+  background: light-dark(var(--moss-color-control), var(--moss-color-raised));
   color: var(--moss-color-text-muted);
 }
 
@@ -938,7 +943,7 @@ button.cl-session__row[aria-current="true"] {
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
-  color: var(--moss-color-text-secondary);
+  color: var(--moss-color-text);
   cursor: pointer;
 }
 
@@ -1037,6 +1042,8 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-members__none > strong {
   max-width: 260px;
+  font-size: var(--moss-font-size-control);
+  line-height: 20px;
   font-weight: var(--moss-font-weight-regular);
 }
 

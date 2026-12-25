@@ -13,7 +13,7 @@
   flex-direction: column;
   gap: var(--moss-space-xs);
   width: 100%;
-  max-width: calc(var(--cl-input-width, 768px) + 64px);
+  max-width: calc(var(--cl-input-width, 768px) + 2 * var(--cl-composer-edge, var(--moss-space-xxl)));
   margin: 0 auto;
   padding: 0 var(--cl-composer-edge, var(--moss-space-xxl)) var(--cl-composer-foot, 0px);
   color: var(--moss-composer-text);
@@ -841,6 +841,11 @@
 
 .cl-composer__menu-place[data-onward] > .cl-composer__context {
   align-self: flex-start;
+}
+
+/* The keys stay in the list while a second menu is open, so its row keeps the whole ground. */
+.cl-slash__menu .cl-menu__item[aria-expanded="true"]:not(:hover):not(:focus-visible) {
+  background: var(--cl-menu-row);
 }
 
 /* The slash menu, over the whole composer without taking its presses: the first menu stands on the box with its left edge on the box's, the
