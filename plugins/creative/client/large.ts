@@ -4,8 +4,6 @@ import { writeLarge } from "@waifucave/moss-plugin-sdk/ui";
 import type { FilesApi } from "@waifucave/moss-plugin-sdk";
 import { writeFailure } from "../shared/files";
 
-/** From here a file goes past the channel. */
-export const LARGE = 8 * 1024 * 1024;
 const PIECE = 1_000_000;
 /** The engine takes 20 calls a second from a plugin's pages; the panel's own small ones need some of them. */
 const CALL_EVERY_MS = 65;

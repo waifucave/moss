@@ -263,9 +263,9 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   const path = typeof args.path === "string" ? args.path : refuse("CreativeOpen needs a path");
   const app = typeof args.app === "string" && args.app !== "" ? appOf(args) : appForFile(path) ?? refuse(`${baseName(path)}: no Creative editor opens .${extOf(path) || "(no extension)"} files`);
   if (!app.opens.includes(extOf(path))) refuse(`${app.title} doesn't open .${extOf(path) || "(no extension)"} files`);
-  const bytes = await readForPanel(d.files, path, app);
+  const file = await readForPanel(d.files, path, app);
   const frame = await d.frames.choose(app.id);
-  const r = await d.frames.open(app, { name: baseName(path), path, ...(bytes !== undefined ? { bytes } : {}) }, frame, args.discard === true);
+  const r = await d.frames.open(app, { name: baseName(path), path, ...file }, frame, args.discard === true);
   // Vector never writes the file it opened in place: say what its saves are.
   const says = inPlaceRefusal(app, path);
   const notes = app.inPlace.includes(extOf(path)) ? "" : app.beside?.includes(extOf(path)) === true ? ` ${baseName(path)} stays as it is: a save with no path writes a .${app.copies[0]} beside it.` : says !== undefined ? ` ${says[0]!.toUpperCase()}${says.slice(1)}.` : ` ${app.title} never saves a .${extOf(path)} in place: saving it needs CreativeSave with a path ending .${app.copies[0]}.`;

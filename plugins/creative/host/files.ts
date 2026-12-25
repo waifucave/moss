@@ -2,7 +2,7 @@
 // written through the SDK's `writeLarge` (a pieced write: a hidden temp beside the file, moved into its place at the
 // end, so the old file stays whole if a write fails part way). There is no size cap on a write.
 import { writeLarge, type FilesApi } from "@waifucave/moss-plugin-sdk";
-import { OPEN_MAX, READ_PIECE, type CreativeApp } from "../shared/apps";
+import { LARGE, OPEN_MAX, READ_PIECE, type CreativeApp } from "../shared/apps";
 import { writeFailure } from "../shared/files";
 
 export { writeFailure };
@@ -29,13 +29,15 @@ export async function readWhole(files: FileCalls, path: string, piece = READ_PIE
   return out;
 }
 
-/** A file for a panel: its bytes, or none where it is too large for the panel's channel (the panel then reads it itself, by its path). */
-export async function readForPanel(files: FileCalls, path: string, app: CreativeApp): Promise<Uint8Array | undefined> {
+/** A file for a panel: its bytes, or from LARGE on none: the panel reads it by its path, far quicker than through its channel. The first
+ *  byte is read here all the same, so whoever asked must be allowed to read it; `read` is the old way, for a panel that can't. */
+export async function readForPanel(files: FileCalls, path: string, app: CreativeApp): Promise<{ bytes: Uint8Array } | { read: () => Promise<Uint8Array> }> {
   const max = app.openMax ?? OPEN_MAX;
   const st = await files.stat(path);
-  if (st === null || st.type !== "file" || st.size <= OPEN_MAX) return readWhole(files, path);
+  if (st === null || st.type !== "file" || st.size < LARGE) return { bytes: await readWhole(files, path) };
   if (st.size > max) throw new Error(`${path} is ${mb(st.size)}; ${app.title} opens files of up to ${mb(max)}`);
-  return undefined;
+  await files.readBytes(path, { offset: 0, length: 1 });
+  return { read: () => readWhole(files, path) };
 }
 
 /** Writes `bytes` to `path` (a tree path or a save grant's token) in pieces, of any size. The file at `path` is the old

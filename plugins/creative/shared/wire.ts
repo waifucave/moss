@@ -29,7 +29,8 @@ export interface PanelState {
   library?: LibraryState;
 }
 
-export type OpenAnswer = { opened: true } | { opened: false; reason: string; unsaved?: true; restarting?: true };
+/** `unread`: the panel couldn't read the file by its path; nothing in it changed. */
+export type OpenAnswer = { opened: true } | { opened: false; reason: string; unsaved?: true; restarting?: true; unread?: true };
 
 export type ToPanel =
   | { op: "open"; name: string; path?: string; discard?: boolean; at?: number }

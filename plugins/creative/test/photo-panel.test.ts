@@ -3,7 +3,7 @@
 // PanelController, Frames and tools over a fake page (world.ts).
 import { afterEach, describe, expect, test } from "bun:test";
 import { readForPanel } from "../host/files";
-import { appById, OPEN_MAX } from "../shared/apps";
+import { appById, LARGE, OPEN_MAX } from "../shared/apps";
 import { live, photoFile, textOf, world, type FakePhoto, type World } from "./world";
 
 afterEach(() => {
@@ -159,10 +159,16 @@ describe("a large file", () => {
     expect(w.fs.store.get(PSD)).toEqual(work);
   });
 
-  test("past what the channel carries, the panel reads it by its path; past Photo's own limit it is refused in words", async () => {
+  test("the panel reads it by its path, or gets its bytes where it can't; past the editor's limit it is refused in words", async () => {
     const photo = appById("photocraft")!, vector = appById("vectorcraft")!;
-    const sized = (size: number) => ({ ...{} as Parameters<typeof readForPanel>[0], stat: async (path: string) => ({ path, type: "file", size, modifiedAt: 0, executable: false }) as never });
-    expect(await readForPanel(sized(OPEN_MAX + 1), PSD, photo)).toBeUndefined();
+    const asked: unknown[] = [];
+    const sized = (size: number) => ({ ...{} as Parameters<typeof readForPanel>[0], readBytes: async (_: string, o?: unknown) => { asked.push(o); return new Uint8Array(1); }, stat: async (path: string) => ({ path, type: "file", size, modifiedAt: 0, executable: false }) as never });
+    expect(await readForPanel(sized(OPEN_MAX + 1), PSD, photo)).toEqual({ read: expect.any(Function) });
+    expect(await readForPanel(sized(LARGE), "home/S/A.svg", vector)).toEqual({ read: expect.any(Function) });
+    // Whoever asked read a byte of it: a file they may not read is refused to them, large or not.
+    expect(asked).toEqual([{ offset: 0, length: 1 }, { offset: 0, length: 1 }]);
+    const closed = { ...sized(LARGE), readBytes: async () => { throw new Error("home/S/Work.psd: not yours to read"); } };
+    expect(readForPanel(closed, PSD, photo)).rejects.toThrow("not yours to read");
     expect(readForPanel(sized(photo.openMax! + 1), PSD, photo)).rejects.toThrow("Photo opens files of up to 512.0 MB");
     expect(readForPanel(sized(OPEN_MAX + 1), "home/S/A.svg", vector)).rejects.toThrow("Vector opens files of up to 127.9 MB");
     const w = await large();
@@ -170,5 +176,7 @@ describe("a large file", () => {
     expect(w.ctl.view).toMatchObject({ name: "Work.psd", dirty: false, target: { kind: "path", path: PSD } });
     expect(await w.frames.open(photo, { name: "Gone.psd", path: "home/S/Gone.psd" })).toMatchObject({ delivered: false, failed: expect.stringContaining("isn't there any more") });
     expect(w.ctl.view.name).toBe("Work.psd");
+    expect(await w.frames.open(photo, { name: "Sent.psd", path: "home/S/Sent.psd", read: async () => work })).toMatchObject({ delivered: true });
+    expect(w.ctl.view.name).toBe("Sent.psd");
   });
 });

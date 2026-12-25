@@ -148,6 +148,8 @@ export const creditOf = (app: CreativeApp): string => `Based on ${app.editor} ${
 
 /** The largest file an editor opens: what one message of the panel's channel carries. */
 export const OPEN_MAX = 128 * 1024 * 1024 - 64 * 1024;
+/** From here a file goes past the panel's channel: the panel reads and writes it itself (client/large.ts). */
+export const LARGE = 8 * 1024 * 1024;
 export const PENDING_OPEN_MS = 10 * 60_000;
 export const READ_PIECE = 1024 * 1024;
 

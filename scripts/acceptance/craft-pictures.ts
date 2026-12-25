@@ -411,16 +411,22 @@ async function largePhoto(ctx: ExampleCtx, run: Run): Promise<string> {
   };
   writeFileSync(join(run.folder, name), paintedPng(w, h, colourAt));
   const mb = (file: string): number => Math.round(readFileSync(join(run.folder, file)).length / 1_000_000);
+  // When MOSS begins to write (its hidden file beside the document's): what is before is the editor's work, what is after the write's.
+  let began = 0;
+  const known = new Set(readdirSync(run.folder));
+  const watching = setInterval(() => { if (began === 0 && readdirSync(run.folder).some((f) => f.startsWith(".") && !known.has(f))) began = Date.now(); }, 50);
   const timed = async (what: string, input: Record<string, unknown>): Promise<number> => {
     const t = Date.now();
     await tool(ctx, run, what, { app: "photo", ...input });
     return Date.now() - t;
   };
   const before = largestWindowMB();
+  try {
   const openMs = await timed("CreativeOpen", { path: await treePath(ctx, name), discard: true });
   const open = largestWindowMB();
   await timed("CreativeExecute", { command: "image.adjustments.invert", params: {} });
-  const saveMs = await timed("CreativeSave", {});
+  began = 0;
+  const saveMs = await timed("CreativeSave", {}), saveWrite = began === 0 ? undefined : Date.now() - began;
   await timed("CreativeSave", { path: await treePath(ctx, copy) });
   const after = largestWindowMB();
   const png = readPng(readFileSync(join(run.folder, copy)));
@@ -432,10 +438,12 @@ async function largePhoto(ctx: ExampleCtx, run: Run): Promise<string> {
   // With a second layer the file is about twice as large: saved in its place, and opened again after another picture.
   const psd = name.replace(".png", ".psd"), one = mb(psd);
   await timed("CreativeExecute", { command: "layer.duplicate", params: {} });
-  const secondMs = await timed("CreativeSave", {});
+  began = 0;
+  const secondMs = await timed("CreativeSave", {}), secondWrite = began === 0 ? undefined : Date.now() - began;
   await timed("CreativeOpen", { path: await treePath(ctx, DOCS.photoB) });
   const againMs = await timed("CreativeOpen", { path: await treePath(ctx, psd) });
-  return `a photo of 24 megapixels (${mb(name)} MB): opened in ${openMs} ms, saved as a .psd of ${one} MB in ${saveMs} ms; with a second layer ${mb(psd)} MB, saved in ${secondMs} ms and opened again in ${againMs} ms; the largest window process held ${before} MB before, ${open} MB with it open, ${after} MB after two saves and ${largestWindowMB()} MB at the end`;
+  return `a photo of 24 megapixels (${mb(name)} MB): opened in ${openMs} ms, saved as a .psd of ${one} MB in ${saveMs} ms (the write ${saveWrite ?? "unseen"} ms of it); with a second layer ${mb(psd)} MB, saved in ${secondMs} ms (the write ${secondWrite ?? "unseen"} ms of it) and opened again in ${againMs} ms; the largest window process held ${before} MB before, ${open} MB with it open, ${after} MB after two saves and ${largestWindowMB()} MB at the end`;
+  } finally { clearInterval(watching); }
 }
 
 /** Opens the editor's small document through the coding session's own tool (as a bot does), and says what the panel then shows. */

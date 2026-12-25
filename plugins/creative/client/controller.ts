@@ -10,13 +10,13 @@
 import type { Bundled } from "../../../vendor/craft/bundle";
 import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
-import { baseName, extOf, nameKey, OPEN_MAX, type CreativeApp } from "../shared/apps";
+import { baseName, extOf, LARGE, nameKey, OPEN_MAX, type CreativeApp } from "../shared/apps";
 import { inPlaceRefusal, looksLike, noteFor, planSave, targetName, type Target, keptWords } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
 import { glueLoaderOf, type EditorLike, type PersonSave } from "./editor";
 import { systemReader } from "./reader";
 import type { Reads } from "../host/read";
-import { canWriteLarge, LARGE, readFromPage, writeFromPage } from "./large";
+import { canWriteLarge, readFromPage, writeFromPage } from "./large";
 import { onSaveKey, savesInPage } from "../../../vendor/craft/save-key";
 import { DIFFERENT_DOCUMENT, unsavedReason } from "./identity";
 import { renamedPath } from "../shared/rename";
@@ -293,7 +293,7 @@ export class PanelController {
             try {
               file = await readFromPage(this.#o.api.files!, large!);
             } catch (e) {
-              return { opened: false, reason: message(e) };
+              return { opened: false, reason: message(e), unread: true };
             } finally {
               this.#update({ busy: undefined });
             }
