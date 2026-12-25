@@ -73,6 +73,8 @@ const KEPT: string[] = [
   "pair: the daemon doesn't serve usage.list yet; the app runs without it and asks again",
   "pair: setting up the connection failed; given up after 4 tries",
   "updater: the daemon was still answering after 15000 ms; installing anyway",
+  "leaving: 3 answer(s) to the app's pages were still going out; stopped after 52 ms",
+  "leaving: 3 answer(s) to the app's pages were still going out; 1 still are after 800 ms",
   "release: the engine wasn't put under the home; this app starts its own copy",
   "release: the engine starts from the home's copy (release 0.125.0, the login item re-registered from it)",
   "release: the update downloaded but did not start installing; checking again later",
@@ -499,7 +501,7 @@ describe("what MOSS Code writes to its log file", () => {
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
     // audio line, `placeLine` and a refused press's `pressRefusal` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.
-    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 11, "ui/electron.ts": 1, "ui/ipc-stats.ts": 1 });
+    expect(dynamic).toEqual({ "answer-key.ts": 1, "index.ts": 12, "ui/electron.ts": 1, "ui/ipc-stats.ts": 1 });
   });
 
   // The release and updater code is shared with MOSS (packages/app-release) and logs through the app's `log`, so its lines are classed here too.
@@ -510,7 +512,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 14 });
+    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 2, "icon-menu.ts": 1, "leaving.ts": 1, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 14 });
   });
 
   test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {
