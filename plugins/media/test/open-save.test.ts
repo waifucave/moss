@@ -4,6 +4,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { clipsIn, live, projectFile, world } from "./world";
 import { commandKey } from "../../../vendor/craft/host-theme";
 
+/** What MediaInspect answers after its first line, which names the project. */
+const told = (text: string) => JSON.parse(text.replace(/^In [^\n]* \(the (?:Video|Motion) panel\):\n/, ""));
+
 /** The person's save key, pressed over the editor: what reaches the editor's own canvas is `reached`. */
 function pressSave(canvas: HTMLElement): { reached: boolean } {
   const seen = { reached: false };
@@ -34,11 +37,11 @@ describe("a project with its clip beside it", () => {
     expect(r.text).toContain("1 media file(s) loaded from beside the project");
     expect(w.film.items[0]!.path).toBe("/files/clip.png");
     expect(w.ctl.view.dirty).toBe(false);
-    const info = JSON.parse((await w.tool("MediaInspect", {})).text);
+    const info = told((await w.tool("MediaInspect", {})).text);
     expect(info.media[0]).toMatchObject({ name: "clip.png", status: "online" });
     expect(info.beside.loaded).toEqual([{ file: "home/S/work/clip.png", editorPath: "/files/clip.png" }]);
     expect(info.beside.missing).toEqual([]);
-    expect(JSON.parse((await w.tool("MediaInspect", { what: "beside" })).text)).toEqual({ beside: { loaded: info.beside.loaded, missing: [], steps: expect.any(Array) } });
+    expect(told((await w.tool("MediaInspect", { what: "beside" })).text)).toEqual({ beside: { loaded: info.beside.loaded, missing: [], steps: expect.any(Array) } });
   });
 
   test("Rename… gives the project's file another name: its clip stays beside it, and the next Save writes the renamed file", async () => {
@@ -155,13 +158,13 @@ describe("the short inspect modes", () => {
   test("clips: how many items each track holds; media: the project line and the media; exports: the editor's own list, short", async () => {
     const w = await world({ "home/S/work/Edit.fcproj": projectFile([{ name: "clip.png", path: "clip.png" }], 3), "home/S/work/clip.png": png(1) });
     await w.tool("MediaOpen", { path: "home/S/work/Edit.fcproj" });
-    const clips = JSON.parse((await w.tool("MediaInspect", { what: "clips" })).text);
+    const clips = told((await w.tool("MediaInspect", { what: "clips" })).text);
     expect(clips.videoItems).toBe(3);
-    const media = JSON.parse((await w.tool("MediaInspect", { what: "media" })).text);
+    const media = told((await w.tool("MediaInspect", { what: "media" })).text);
     expect(media.media[0]).toMatchObject({ name: "clip.png", status: "online" });
-    expect(JSON.parse((await w.tool("MediaInspect", { what: "beside" })).text).beside.loaded).toHaveLength(1);
+    expect(told((await w.tool("MediaInspect", { what: "beside" })).text).beside.loaded).toHaveLength(1);
     expect(media.project.path).toBe("/projects/Edit.fcproj");
-    expect(JSON.parse((await w.tool("MediaInspect", { what: "exports" })).text)).toEqual([]);
+    expect(told((await w.tool("MediaInspect", { what: "exports" })).text)).toEqual([]);
   });
 });
 
@@ -173,7 +176,7 @@ describe("the fence", () => {
     expect(r.text).toContain("1 media file(s) loaded");
     expect(r.text).toContain("2 missing");
     expect(r.text).toContain("use Import…");
-    const info = { ...JSON.parse((await w.tool("MediaInspect", {})).text), ...JSON.parse((await w.tool("MediaInspect", { what: "beside" })).text) };
+    const info = { ...told((await w.tool("MediaInspect", {})).text), ...told((await w.tool("MediaInspect", { what: "beside" })).text) };
     expect(info.media.map((m: { name: string; status: string }) => `${m.name}=${m.status}`)).toEqual(["in.png=online", "up.png=missing", "abs.png=missing"]);
     expect(info.beside.missing.map((m: { why: string }) => m.why)).toEqual(["a path with .. is never read", "an absolute path is never read: only files in the project's own folder or below it"]);
     expect(w.fs.reads.filter((p) => p !== "home/S/work/F.fcproj")).toEqual(["home/S/work/in.png"]);
@@ -233,8 +236,8 @@ describe("a project opened while the panel's editor is not up yet", () => {
     for (let i = 0; i < 400 && w.ctl.view.note?.text === undefined; i++) await new Promise((r) => setTimeout(r, 5));
     // The open is done when its note says what it loaded.
     for (let i = 0; i < 400 && !(w.ctl.view.note?.text ?? "").includes("media file"); i++) await new Promise((r) => setTimeout(r, 5));
-    const info = JSON.parse((await w.tool("MediaInspect", {})).text);
-    const beside = JSON.parse((await w.tool("MediaInspect", { what: "beside" })).text).beside;
+    const info = told((await w.tool("MediaInspect", {})).text);
+    const beside = told((await w.tool("MediaInspect", { what: "beside" })).text).beside;
     expect(`${asked.text}`.length).toBeGreaterThan(0);
     expect(info.project.path).toBe("/projects/Edit.fcproj");
     // The file is there beside the project: the entry is online, and the import's own copy is gone.

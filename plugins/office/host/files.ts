@@ -40,6 +40,17 @@ export function writeFailure(err: unknown, path = ""): Error {
   return err instanceof Error ? err : new Error(text);
 }
 
+/** Who wrote each file last through this plugin (a session's id, or `PANEL`: the person's own Save), numbered in order: a copy made before
+ *  such a write doesn't undo it unasked. */
+export const PANEL = "";
+const writes = new Map<string, { n: number; by: string }>();
+let written = 0;
+export const writesNow = (): number => written;
+export function writtenSince(path: string, seen: number): { by: string } | undefined {
+  const w = writes.get(keyOf(path));
+  return w !== undefined && w.n > seen ? { by: w.by } : undefined;
+}
+
 /** How the last save was written, for OfficeStatus: always `pieced` (`writeLarge`). */
 export interface WriteRecord { via: "pieced"; bytes: number }
 let last: WriteRecord | undefined;
@@ -48,12 +59,13 @@ export const lastWrite = (): WriteRecord | undefined => last;
 /** Writes `bytes` to `path` (a tree path or a save grant's token), of any size, by the pieced write: a hidden temp beside the
  *  file, moved into place at the end (the old file or the whole new one, never part of either). A failure is thrown with its
  *  reason, as the engine words it. */
-export async function writeDocument(files: FileCalls, path: string, bytes: Uint8Array): Promise<WriteRecord> {
+export async function writeDocument(files: FileCalls, path: string, bytes: Uint8Array, by: string = PANEL): Promise<WriteRecord> {
   try {
     await writeLarge(files, path, bytes);
   } catch (e) {
     throw writeFailure(e, path);
   }
+  writes.set(keyOf(path), { n: ++written, by });
   last = { via: "pieced", bytes: bytes.length };
   return last;
 }
@@ -300,9 +312,9 @@ async function originalOf(files: FileCalls, path: string): Promise<{ manifest: M
  *  baseline is held under (the panel's own target, when `path` is another spelling of it). A document with no baseline here
  *  (the host half started after it opened, or the baseline was let go) is compared with the file as it is on disk: never
  *  written unchecked. */
-export async function writeInPlace(files: FileCalls, guards: SaveGuards, path: string, bytes: Uint8Array, key = path): Promise<Written> {
+export async function writeInPlace(files: FileCalls, guards: SaveGuards, path: string, bytes: Uint8Array, key = path, by: string = PANEL): Promise<Written> {
   if (!GUARDED.includes(extOf(path))) {
-    await writeDocument(files, path, bytes);
+    await writeDocument(files, path, bytes, by);
     return { written: true };
   }
   let c = await guards.check(key, bytes);
@@ -320,7 +332,7 @@ export async function writeInPlace(files: FileCalls, guards: SaveGuards, path: s
   }
   if ("refused" in c) return { written: false, refused: c.refused };
   if ("original" in c) return { written: false, refused: { kinds: "", how: "unchecked" } };
-  await writeDocument(files, path, bytes);
+  await writeDocument(files, path, bytes, by);
   if (c.next !== undefined) guards.rebase(key, c.next);
   else if (fresh) guards.adopted(key);
   return { written: true };

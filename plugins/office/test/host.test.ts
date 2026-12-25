@@ -118,8 +118,11 @@ describe("the office tools", () => {
     const cmds = textOf(await runTool(deps(frames), "OfficeCommands", { app: "sheets", search: "cell" }));
     expect(cmds).toStartWith(`1 of 3 commands matching "cell":`);
     expect(cmds).toContain("cell.set");
-    expect(JSON.parse(textOf(await runTool(deps(frames), "OfficeInspect", { app: "sheets" })))).toEqual({ ok: "docInspect" });
-    expect(JSON.parse(textOf(await runTool(deps(frames), "OfficeInspect", { app: "sheets", what: "ui" })))).toEqual({ ok: "uiInspect" });
+    const said = async (args: Record<string, unknown>) => textOf(await runTool(deps(frames), "OfficeInspect", args)).split("\n");
+    expect((await said({ app: "sheets" }))[0]).toBe("In a document with no file yet (the Sheets panel):");
+    expect(JSON.parse((await said({ app: "sheets" })).slice(1).join("\n"))).toEqual({ ok: "docInspect" });
+    p.asked.pop();
+    expect(JSON.parse((await said({ app: "sheets", what: "ui" })).slice(1).join("\n"))).toEqual({ ok: "uiInspect" });
     await runTool(deps(frames), "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A1", input: "42" } });
     await runTool(deps(frames), "OfficeRequest", { app: "gridcraft", method: "cell.get", params: { cell: "A1" } });
     expect(p.asked.map((a) => a.m)).toEqual([
@@ -135,7 +138,7 @@ describe("the office tools", () => {
     const frames = new Frames();
     await panel(frames, "wordcraft", { answer: () => ({ result: { data: "iVBORw0KGgo=" } }) });
     const r = await runTool(deps(frames), "OfficeScreenshot", { app: "documents" });
-    expect(r.content).toEqual([{ type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }]);
+    expect(r.content).toEqual([{ type: "text", text: "In a document with no file yet (the Documents panel):" }, { type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }]);
   });
 
   test("Screenshot falls back to the editor's ui.render when no frame was presented", async () => {
@@ -152,7 +155,7 @@ describe("the office tools", () => {
     });
     await pair.ui.request({ op: "state", state: state("deckcraft") });
     const r = await runTool(deps(frames), "OfficeScreenshot", { app: "slides" });
-    expect(r.content).toEqual([{ type: "image", data: "UkVOREVS", mimeType: "image/png" }]);
+    expect(r.content.slice(1)).toEqual([{ type: "image", data: "UkVOREVS", mimeType: "image/png" }]);
     expect(asked).toEqual([{}, "ui.render"]);
   });
 
@@ -305,7 +308,7 @@ describe("opening and saving", () => {
     expect(files.store.get("home/S/bot/Out.xlsx")!.length).toBe(bytes.length);
     const old = new TextEncoder().encode("OLD");
     const bad = fakeFiles({ "home/S/bot/Out.xlsx": old }, { failPiece: 2 });
-    const r = await runTool(deps(frames, bad), "OfficeSave", { app: "sheets", path: "home/S/bot/Out.xlsx" });
+    const r = await runTool(deps(frames, bad), "OfficeSave", { app: "sheets", path: "home/S/bot/Out.xlsx", replace: true });
     expect(r.isError).toBe(true);
     expect(textOf(r)).toBe("Not saved: the fake disk failed writePiece #2");
     expect(bad.store.get("home/S/bot/Out.xlsx")).toEqual(old);
@@ -387,7 +390,7 @@ describe("opening and saving", () => {
     const files = fakeFiles();
     const p = await panel(frames, "wordcraft", { state: { target: "home/S/Report.docx", name: "Report.docx" }, answer: (m) => (m.op === "copy" ? new TextEncoder().encode("%PDF-1.7") : { ok: true }) });
     const r = await runTool(deps(frames, files), "OfficeSave", { app: "documents", path: "home/S/bot/Report.pdf" });
-    expect(textOf(r)).toBe("Saved Report.pdf (8 bytes) at home/S/bot/Report.pdf. The open document keeps its own file.");
+    expect(textOf(r)).toBe("Saved Report.pdf (8 bytes) at home/S/bot/Report.pdf. Report.docx stays the open document.");
     expect(p.asked.map((a) => a.m.op)).toEqual(["copy"]);
   });
 });
@@ -634,7 +637,7 @@ describe("the save guard on the host half", () => {
     const d = deps(frames, files, { guards });
     await runTool(d, "OfficeOpen", { path: PATH });
     const r = await runTool(d, "OfficeSave", { app: "documents", path: "home/S/p/Report-copy.docx" });
-    expect(textOf(r)).toBe(`Saved Report-copy.docx (${lossy.length} bytes) at home/S/p/Report-copy.docx. The open document keeps its own file.`);
+    expect(textOf(r)).toBe(`Saved Report-copy.docx (${lossy.length} bytes) at home/S/p/Report-copy.docx. Report.docx stays the open document.`);
     expect(files.store.get("home/S/p/Report-copy.docx")).toEqual(lossy);
     expect(files.store.get(PATH)).toBe(original);
   });

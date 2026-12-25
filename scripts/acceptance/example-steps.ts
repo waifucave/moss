@@ -412,6 +412,9 @@ export async function listedNote(ctx: Pick<ExampleCtx, "rpc">, tool: string): Pr
 }
 
 /** One turn on a session: its one tool call (the fake's ACCEPTANCE-CALL) and its result, and the cards it raised. */
+/** An editor tool's answer without its first line, which names the document (`In A.xlsx (the Sheets panel):`). */
+export const answerOf = (text: string): string => text.replace(/^In .*?\((?:the [^)]*|without the panel)\):\s+/, "");
+
 export async function callTurn(ctx: ExampleCtx, session: string, tool: string, input: Record<string, unknown>, opts: { always?: boolean; deny?: boolean; pressAlways?: boolean; answer?: (card: Card) => string } = {}): Promise<{ called: string; result: { text: string; isError: boolean }; cards: string[]; changes: string[]; events: Ev[] }> {
   const seen = ctx.requests().length;
   // A directive inside the input (an agent's brief, `ACCEPTANCE-CHILD …`) is written as JSON's escape, so the fake reads

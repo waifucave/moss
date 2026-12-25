@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { deflateSync } from "node:zlib";
-import { callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { answerOf, callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { recordsFootage } from "../../plugins/media/shared/ecproj";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 import { savedByKey } from "./save-key";
@@ -353,7 +353,7 @@ async function tool(ctx: ExampleCtx, name: string, input: Record<string, unknown
 function capJson<T>(r: { text: string }, what: string): T {
   if (r.text.length >= 1990) fail(`${what}: the answer is ${r.text.length} characters, which the row's capture may have cut (it keeps 2000): ask for a shorter part`);
   try {
-    return JSON.parse(r.text) as T;
+    return JSON.parse(answerOf(r.text)) as T;
   } catch {
     return fail(`${what} answered no JSON (${r.text.length} characters): ${r.text.slice(0, 160)}`);
   }
