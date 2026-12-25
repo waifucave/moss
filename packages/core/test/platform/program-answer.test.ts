@@ -28,7 +28,7 @@ for (const [how, ask] of [["blocking", async (...a: Parameters<typeof programAns
 
   test(`${how}: it comes when the program ends, though one it started lives on with its output open; and at its limit there is none`, async () => {
     const lives = script("lives.ts", "await Bun.sleep(12_000);");
-    const leaves = script("leaves.ts", `Bun.spawn([process.execPath, ${JSON.stringify(lives)}], { stdio: ["ignore", "inherit", "ignore"] }).unref(); console.log("answer"); process.exit(0);`);
+    const leaves = script("leaves.ts", `Bun.spawn([process.execPath, ${JSON.stringify(lives)}], { stdio: ["ignore", "inherit", "ignore"], detached: true, windowsHide: true }).unref(); console.log("answer"); process.exit(0);`);
     let at = Date.now();
     expect((await ask(bun, [leaves], { limitMs: 11_000 })).stdout.trim()).toBe("answer");
     expect(Date.now() - at).toBeLessThan(8_000);
@@ -49,9 +49,20 @@ test("waiting leaves the thread free", async () => {
 /** Says one thing on each of its outputs and ends, while a program it started lives on with both open. */
 const leavesBoth = (): string => {
   const lives = script("lives-on.ts", "await Bun.sleep(14_000);");
-  return script("leaves-both.ts", `Bun.spawn([process.execPath, ${JSON.stringify(lives)}], { stdio: ["ignore", "inherit", "inherit"] }).unref(); await Bun.write(Bun.stderr, "last words"); await Bun.write(Bun.stdout, "answer"); process.exit(Number(process.argv[2] ?? 0));`);
+  return script("leaves-both.ts", `Bun.spawn([process.execPath, ${JSON.stringify(lives)}], { stdio: ["ignore", "inherit", "inherit"], detached: true, windowsHide: true }).unref(); await Bun.write(Bun.stderr, "last words"); await Bun.write(Bun.stdout, "answer"); process.exit(Number(process.argv[2] ?? 0));`);
 };
-const soon = async <T>(ask: () => Promise<T>): Promise<T> => { const at = Date.now(), r = await ask(); expect(Date.now() - at).toBeLessThan(9_000); return r; };
+// (`detached`: on Windows what a program started ends with it otherwise, and held nothing.)
+/** The answer, which came soon; and that something did hold the output, as the engine's log says then. */
+const soon = async <T>(ask: () => Promise<T>): Promise<T> => {
+  const said: string[] = [], real = console.error;
+  console.error = (...a: unknown[]) => { said.push(a.join(" ")); };
+  try {
+    const at = Date.now(), r = await ask();
+    expect(Date.now() - at).toBeLessThan(9_000);
+    expect(said.filter((l) => l.includes("its output stayed open")).length).toBeGreaterThan(0);
+    return r;
+  } finally { console.error = real; }
+};
 
 test("read as it runs, a program's answer comes at its end though what it started holds its outputs: whole, with its code and its last words", async () => {
   const f = leavesBoth();
@@ -69,7 +80,7 @@ test("read as it runs, a program's answer comes at its end though what it starte
 
 test("its time limit and a stop end the wait too, though its outputs are held", async () => {
   const lives = script("lives-on.ts", "await Bun.sleep(14_000);");
-  const f = script("stays.ts", `Bun.spawn([process.execPath, ${JSON.stringify(lives)}], { stdio: ["ignore", "inherit", "inherit"] }).unref(); await Bun.write(Bun.stdout, "so far"); await Bun.sleep(30_000);`);
+  const f = script("stays.ts", `Bun.spawn([process.execPath, ${JSON.stringify(lives)}], { stdio: ["ignore", "inherit", "inherit"], detached: true, windowsHide: true }).unref(); await Bun.write(Bun.stdout, "so far"); await Bun.sleep(30_000);`);
   expect((await soon(() => run([bun, f], { cwd: root, timeoutMs: 3_000 }))).ok).toBe(false);
   const stop = new AbortController();
   setTimeout(() => stop.abort(), 3_000);
@@ -90,7 +101,7 @@ test("the engine's reads of a repository come back the same way, and each gives 
 test("nothing of a large answer is lost, though this thread stands still as the program ends", async () => {
   const size = 32 * 1024 * 1024;
   const lives = script("lives-on.ts", "await Bun.sleep(14_000);");
-  const f = script("large.ts", `const b = new Uint8Array(${size}); for (let i = 0; i < b.length; i++) b[i] = 33 + (i * 7 + (i >> 9)) % 90; Bun.spawn([process.execPath, ${JSON.stringify(lives)}], { stdio: ["ignore", "inherit", "ignore"] }).unref(); await Bun.write(Bun.stdout, b); process.exit(0);`);
+  const f = script("large.ts", `const b = new Uint8Array(${size}); for (let i = 0; i < b.length; i++) b[i] = 33 + (i * 7 + (i >> 9)) % 90; Bun.spawn([process.execPath, ${JSON.stringify(lives)}], { stdio: ["ignore", "inherit", "ignore"], detached: true, windowsHide: true }).unref(); await Bun.write(Bun.stdout, b); process.exit(0);`);
   const want = new Uint8Array(size);
   for (let i = 0; i < size; i++) want[i] = 33 + (i * 7 + (i >> 9)) % 90;
   // It stands still for a third of a second, again and again, while the answer comes and as it ends.
@@ -115,7 +126,7 @@ test("one who takes the answer slowly, longer than what is left behind may go on
 
 test("what is left behind and goes on writing doesn't keep the answer for good", async () => {
   const more = script("more.ts", 'for (const until = Date.now() + 25_000; Date.now() < until; await Bun.sleep(50)) await Bun.write(Bun.stdout, "more ");');
-  const f = script("leaves-more.ts", `Bun.spawn([process.execPath, ${JSON.stringify(more)}], { stdio: ["ignore", "inherit", "ignore"] }).unref(); await Bun.write(Bun.stdout, "answer "); process.exit(0);`);
+  const f = script("leaves-more.ts", `Bun.spawn([process.execPath, ${JSON.stringify(more)}], { stdio: ["ignore", "inherit", "ignore"], detached: true, windowsHide: true }).unref(); await Bun.write(Bun.stdout, "answer "); process.exit(0);`);
   const at = Date.now();
   const r = await run([bun, f], { cwd: root, timeoutMs: 40_000 });
   expect([r.ok, r.out.startsWith("answer "), Date.now() - at < 20_000]).toEqual([true, true, true]);
