@@ -1,7 +1,8 @@
 // A coding session's repository as its folder says it, and what its changes are compared with. Read only (`readGit`): the
 // names a client may pick (a base, a target, a branch) are always looked up in this list, so a word a client sends never
 // reaches git as a revision or an option.
-import { basename, isAbsolute, resolve } from "node:path";
+import { lstat, readFile } from "node:fs/promises";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import type { SessionBranch } from "@waifucave/moss-protocol";
 import { readGit } from "./git";
 
@@ -44,16 +45,46 @@ export interface Repo {
 
 const line = async (dir: string, args: string[]): Promise<string | undefined> => (await readGit(dir, args))?.out.trim() || undefined;
 
-/** The repository `dir` is in, or undefined for a folder with none. */
-export async function repoOf(dir: string): Promise<Repo | undefined> {
+/** `HEAD` as git wrote it: the branch it is on, or the commit itself. Undefined where only git can say (another store of refs, a link, no file). */
+async function headOf(gitDir: string): Promise<{ branch: string } | { commit: string } | undefined> {
+  const file = join(gitDir, "HEAD");
+  const text = await lstat(file).then((st) => (st.isFile() ? readFile(file, "utf8") : undefined)).catch(() => undefined);
+  const branch = /^ref: refs\/heads\/([^\s].*?)\s*$/.exec(text ?? "")?.[1];
+  if (branch !== undefined) return branch === ".invalid" ? undefined : { branch };
+  const commit = /^([0-9a-f]{40}|[0-9a-f]{64})\s*$/.exec(text ?? "")?.[1];
+  return commit === undefined ? undefined : { commit };
+}
+
+/** The readings under way, by folder, and the one that follows for whoever asked meanwhile. */
+const readings = new Map<string, { now: Promise<Repo | undefined>; next?: Promise<Repo | undefined> }>();
+
+/** The repository `dir` is in, or undefined for a folder with none. Several that ask at the same time share a reading, and always one that began after they
+ *  asked, so it holds what was done just before: each is a handful of programs, and on Windows each program takes its time to start. */
+export function repoOf(dir: string): Promise<Repo | undefined> {
+  const r = readings.get(dir);
+  if (r === undefined) {
+    const now = readRepo(dir);
+    const entry: { now: Promise<Repo | undefined>; next?: Promise<Repo | undefined> } = { now };
+    readings.set(dir, entry);
+    const over = () => { if (entry.next === undefined && readings.get(dir) === entry) readings.delete(dir); };
+    now.then(over, over);
+    return now;
+  }
+  return r.next ??= r.now.catch(() => undefined).then(() => { readings.delete(dir); return repoOf(dir); });
+}
+
+async function readRepo(dir: string): Promise<Repo | undefined> {
   const where = (await readGit(dir, ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"]))?.out.split("\n");
   if (where === undefined || !where[0] || !where[1]) return undefined;
-  const [head, branch, listed, urls] = await Promise.all([
-    line(dir, ["rev-parse", "--verify", "-q", "HEAD"]),
-    line(dir, ["symbolic-ref", "-q", "--short", "HEAD"]),
+  const at = await headOf(where[1]);
+  const [listed, urls] = await Promise.all([
     readGit(dir, ["for-each-ref", "--sort=-committerdate", "--count=2000", "--format=%(refname)%00%(objectname)%00%(symref)%00%(worktreepath)%00%(committerdate:unix)", "refs/heads", "refs/remotes"]),
     readGit(dir, ["config", "--local", "--get-regexp", "^remote\\..*\\.url$"]),
   ]);
+  const branch = at === undefined ? await line(dir, ["symbolic-ref", "-q", "--short", "HEAD"]) : "branch" in at ? at.branch : undefined;
+  // The commit of the branch it is on stands in the list; git is asked for one that isn't there (a branch with no commit yet, or past the list's end).
+  const ofBranch = branch === undefined ? undefined : listed?.out.split("\n").find((l) => l.startsWith(`refs/heads/${branch}\0`))?.split("\0")[1];
+  const head = at !== undefined && "commit" in at ? at.commit : ofBranch || await line(dir, ["rev-parse", "--verify", "-q", "HEAD"]);
   const remotes: { name: string; url: string }[] = [];
   for (const l of urls?.out.split("\n") ?? []) {
     const m = /^remote\.(.+)\.url (.+)$/.exec(l);
