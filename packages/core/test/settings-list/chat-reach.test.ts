@@ -70,7 +70,7 @@ describe("every control in Settings, against MOSS's own tools", () => {
     expect([unknown(ios), unknown(android)]).toEqual([[], []]);
     // What a phone keeps itself is its own page, "This phone".
     const page = /listOf\(("Environments"[^)]*)\)/.exec(read("apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/SettingsScreen.kt"))![1]!;
-    expect([...page.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(["Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version", "Built"]);
+    expect([...page.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(["Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "MOSS folder", "Unpair", "About", "Version", "Built"]);
     expect(BY_HAND.phone.where).toContain("On the phone");
   });
 
