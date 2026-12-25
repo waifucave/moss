@@ -1,15 +1,17 @@
 ---
 title: Pairing your devices
-description: Pair your environments with a code, or a phone with a picture of it, then compare four words on both screens. No account needed. This page also covers the list of your devices and removing one.
+description: Pair your environments with a code, or a phone with a picture of it, then compare four words on both screens. No account needed. This page also covers the list of your devices, leaving, removing one and choosing the main environment.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
 Pair two of your environments once, and a bot can work on either of them: its files and commands run on the environment that holds them, under that environment's own approval level. You don't need an account to pair.
 
+Your devices are one group. Pair a new one with any of them, confirm it once, and all of them have it. When two groups pair, they become one.
+
 ## Pair two environments
 
-On both environments, open MOSS's Settings (press **You** at the bottom of the list of bots) and find **Devices**, then **Pair a device**.
+On both environments, open **Settings** and **Devices**, then find **Pair a device**. In MOSS, Settings is behind the person button (**You**) at the foot of the strip of bots. MOSS Code has the same page.
 
 1. On the first environment, press **Show a code**. MOSS shows a code, a picture of it to scan with a phone's camera, and until when it works. A code works for up to 10 minutes.
 2. On the second environment, type the code in **Code from another device** and press **Join**.
@@ -21,10 +23,16 @@ On [iPhone and Android](/docs/phones/), scan the QR code and compare the four wo
 
 ## Your devices
 
-**Devices** shows each device’s kind and whether it is online or when it was last seen. The environment you are on says *(this environment)*.
+**Devices** shows each device’s kind and whether it is online or when it was last seen. The one you are on says *This device*, and the [main environment](/docs/computers/#the-main-environment) says *Main*.
 
 Your devices talk to each other over one encrypted link per pair, directly where they can and through a relay where they can't. [Relays](/docs/relays/) says how to choose one, and [What leaves your environment](/docs/privacy/#paired-devices) what each service involved can see.
 
-## Removing a device
+## Changing the group
 
-Press **Remove** beside it and answer the card. The environment ends that device's pairing and cuts its link at once; the device can't reach it again until it is paired anew. Do this for a lost phone or an environment you no longer use.
+Each change asks you on a card first.
+
+- **Remove**, beside another device, puts it out of the group. Your devices that are on cut their links to it at once, and one that is off does so as soon as it is back and hears of it. Do this for a lost phone or an environment you no longer use.
+- **Leave**, beside the device you are on, takes that one out.
+- **Transfer main**, beside the main environment, makes another environment the main one. While you have other environments, the main one can leave or be removed only after that.
+
+A device that is out can come back by being paired again. Keys and sign-ins it already had can't be taken back from a lost device: change those at their providers.

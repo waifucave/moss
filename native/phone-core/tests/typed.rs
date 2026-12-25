@@ -502,6 +502,22 @@ fn a_side_chat_names_the_session_it_stands_beside() {
 }
 
 #[test]
+fn a_session_says_where_the_person_put_it() {
+    let row = |more: Value| {
+        let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle", "parent": "c_lead" });
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let r = engine::session_row(&v).unwrap();
+        (r.placed, r.under)
+    };
+    assert_eq!(row(json!({ "under": "c_two" })), (true, Some("c_two".to_string())));
+    // At the top level.
+    assert_eq!(row(json!({ "under": null })), (true, None));
+    // Never moved, or by an older engine, and one this core can't read: it stands where it came from.
+    assert_eq!(row(json!({})), (false, None));
+    assert_eq!(row(json!({ "under": "not an id" })), (false, None));
+}
+
+#[test]
 fn a_session_says_how_far_the_person_has_seen_it() {
     let row = |more: Value| {
         let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle" });

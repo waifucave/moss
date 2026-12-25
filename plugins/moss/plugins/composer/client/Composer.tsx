@@ -43,6 +43,7 @@ import { hintOf, writtenMod } from "./hints";
 import { PlanNote as PlanNoteLine } from "./PlanNote";
 import { Talk } from "./Talk";
 import { PluginMark } from "./PluginMark";
+import { useOwn } from "./own";
 import { S } from "./strings";
 import type { ComposerActionId, ComposerContext, ComposerProps } from "./types";
 
@@ -121,6 +122,7 @@ export function Composer(props: ComposerProps) {
     mac,
     autoFocus,
     typesOn,
+    of = "",
     fieldRef,
     renderAction,
     added,
@@ -152,13 +154,13 @@ export function Composer(props: ComposerProps) {
   const hintId = useId();
   const [dragging, setDragging] = useState(false);
   // The model menu shows the signed-in providers' models; the rest of the catalog (a thousand more) is one press away.
-  const [allModels, setAllModels] = useState(false);
-  const [find, setFind] = useState("");
+  const [allModels, setAllModels] = useOwn(of, false);
+  const [find, setFind] = useOwn(of, "");
   const optionPills = useRef(new Map<string, HTMLButtonElement | null>());
-  const [menu, setMenu] = useState<"add" | "model" | "level" | "attached" | "folder" | "environment" | "branch" | "context" | `option:${string}` | null>(() =>
+  const [menu, setMenu] = useOwn<"add" | "model" | "level" | "attached" | "folder" | "environment" | "branch" | "context" | `option:${string}` | null>(of, null, { first: () =>
     initialMenu === "model" && model ? "model" : initialMenu === "level" && level ? "level" : initialMenu === "environment" && environments ? "environment" : null,
-  );
-  const closeMenu = useCallback(() => { setMenu(null); setFind(""); }, []);
+  });
+  const closeMenu = useCallback(() => { setMenu(null); setFind(""); }, [setFind, setMenu]);
   const addButton = useRef<HTMLButtonElement>(null);
   const folderPill = useRef<HTMLButtonElement>(null);
   const branchPill = useRef<HTMLButtonElement>(null);
@@ -167,7 +169,7 @@ export function Composer(props: ComposerProps) {
   const tooMany = attachments.length > maxAttachments;
   const sendable = !sending && canSend(value, attachments.length, maxAttachments, asleep !== undefined);
   const empty = value.trim().length === 0 && attachments.length === 0;
-  const [slashDismissed, setSlashDismissed] = useState(false);
+  const [slashDismissed, setSlashDismissed] = useOwn(of, false);
   const line = slash ? slashLine(value) : undefined;
   const slashOpen = slash !== undefined && line !== undefined && !slashDismissed && !cardPending;
   // A line that is no longer a command line forgets an Esc.
@@ -196,7 +198,7 @@ export function Composer(props: ComposerProps) {
   }, [cardPending]);
 
   // Two rows once the words need them, or pictures ride along; one again only when the box is empty, so it doesn't jump while one types.
-  const [long, setLong] = useState(false);
+  const [long, setLong] = useOwn(of, false);
   const tall = !controlsInside && (long || attachments.length > 0);
   // Grow with the text, up to a bound.
   useLayoutEffect(() => {
@@ -204,16 +206,16 @@ export function Composer(props: ComposerProps) {
     if (!el) return;
     // Typing more at the end rarely changes the height: then one read decides, with no write and no relayout of the sheet.
     // A shorter text, or one that no longer fits, is measured from "auto" as before.
-    const grew = value.length > measured.current.length;
-    measured.current = value;
+    const grew = measured.current.of === of && value.length > measured.current.value.length;
+    measured.current = { of, value };
     if (value === "") setLong(false);
     else if (value.includes("\n")) setLong(true);
     if (grew && el.style.height !== "" && el.scrollHeight <= el.clientHeight) return;
     el.style.height = "auto";
     if (value !== "" && el.scrollHeight > ONE_LINE) setLong(true);
     el.style.height = `${Math.min(el.scrollHeight, MAX_FIELD_HEIGHT)}px`;
-  }, [value, tall]);
-  const measured = useRef("");
+  }, [value, tall, of]); // eslint-disable-line react-hooks/exhaustive-deps
+  const measured = useRef({ of, value: "" });
 
   const send = (wait = false) => {
     // A command line is its command's, never a message: Send runs the one picked, as Enter does.
@@ -345,7 +347,8 @@ export function Composer(props: ComposerProps) {
         aria-haspopup="menu"
         aria-expanded={menu === `option:${o.id}`}
         aria-label={S.option(o.name, label)}
-        disabled={cardPending}
+        disabled={cardPending || o.later === true}
+        data-later={o.later}
         onClick={() => setMenu((m) => (m === `option:${o.id}` ? null : `option:${o.id}`))}
       >
         <span className="cl-composer__pill-label">{o.name}</span>

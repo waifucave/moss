@@ -217,6 +217,18 @@ function shardMoodsScene(): SessionSceneStep[] {
     { at: 0, event: { type: "session_changed", ts: T0, session: { id: "s_juno", kind: "bot", bot: "juno", computer: "Studio", status: "idle", startedAt: T0, updatedAt: T0, title: "Juno" } } },
   ];
 }
+/** What a session's block says at a glance, on one agent: it needs the person, is still, works, waits on a job. */
+function statesScene(): SessionSceneStep[] {
+  const v = (id: string, title: string, status: SessionView["status"], extra: Partial<SessionView> = {}): SessionSceneStep =>
+    ({ at: 0, event: { type: "session_changed", ts: T0, session: { id, kind: "coding", computer: "Studio", status, startedAt: T0, updatedAt: T0, title, backend: "moss-code", model: "anthropic/claude-opus-5-5", startedBy: { kind: "user" }, ...extra } } });
+  return [
+    v("st_needs", "Cart total", "prompting", { needsYou: { cards: 1, questions: 0 } }),
+    v("st_still", "The limiter", "idle"),
+    v("st_run", "History of the shop", "prompting"),
+    v("st_run2", "Screens counted", "prompting"),
+    v("st_wait", "Nightly build", "idle", { waiting: { tasks: 1, children: 0 } }),
+  ];
+}
 /** Thirty sessions, and a few messages crossing between them once it opens. */
 function manyScene(): SessionSceneStep[] {
   const sessions = Object.values(manySessions(30));
@@ -251,6 +263,7 @@ export const STORIES: Story[] = [
       />
     ),
   },
+  { id: "states", title: "Needs you beside running", notes: "All on MOSS's own agent, whose gold is near the attention colour: one waits on a card, one is still, two work, one waits on a job.", render: () => <World scene={statesScene()} live={false} /> },
   { id: "trips", title: "A message crossing", notes: "The three receivers and the two senders side by side, over each block's own running light. Replay, slow it down, try it dark.", render: () => <Trips /> },
   ...CASES.map((c) => ({ id: `trip-${c.kind}`, title: c.title, notes: `${c.notes} (pinned at a moment for the pictures with #t=<seconds>)`, render: () => <World scene={tripScene(c.kind, 60)} /> })),
   { id: "bots", title: "Bots, idle", notes: "Three bots with their records' faces, drawn by MOSS's own faces kit (the gallery's build feeds it in where the plugin will take the SDK's BotFace).", render: () => <World scene={botsScene()} live={false} botState="idle" /> },

@@ -64,6 +64,8 @@ describe("an update's restart", () => {
     await main.coordinator.chooseSelf();
     await waitFor(() => service.record.holder === studio.id && main.lease.canAct() && other.choice.current() === studio.id);
     const epoch = service.record.epoch;
+    // (The laptop may have had the free lease first, and let it go for the person's choice: that is before the update.)
+    const set = service.log.length;
 
     // Some time into the lease, as at any update: the gate runs lane H's hook, a fresh renew.
     const gate = new Gate();
@@ -97,7 +99,8 @@ describe("an update's restart", () => {
     // The new daemon renews the same lease: same epoch, no hand-over, nothing released.
     await waitFor(() => main.lease.canAct());
     expect(service.record).toMatchObject({ holder: studio.id, epoch });
-    expect(service.log.filter((l) => /release|takeover/.test(l))).toEqual([]);
+    expect(service.log.slice(set).map((l) => l.split(" ")[1])).toEqual(expect.arrayContaining(["renew"]));
+    expect(service.log.slice(set).filter((l) => /acquire|release|takeover/.test(l))).toEqual([]);
     expect(other.lease.canAct()).toBe(false);
   }, 20_000);
 });

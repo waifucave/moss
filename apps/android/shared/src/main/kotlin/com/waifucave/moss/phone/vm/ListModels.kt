@@ -301,7 +301,7 @@ class SessionsListModel(private val client: EngineClient) {
     /** Groups ordered by their newest session; sessions inside newest first. Archived sessions and bots' own threads stay out. */
     val groups: List<SessionGroup>
         get() {
-            val visible = rows.filter { it.archived != true && it.bot == null && it.parent == null }
+            val visible = rows.filter { it.archived != true && it.isListed }
             return visible.groupBy { it.project }
                 .map { (k, v) -> SessionGroup(k.ifEmpty { "No folder" }, v.sortedByDescending { it.updatedAt }) }
                 .sortedWith(compareByDescending<SessionGroup> { it.sessions.firstOrNull()?.updatedAt ?: 0 }.thenBy { it.project })

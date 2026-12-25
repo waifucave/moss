@@ -80,6 +80,9 @@ export interface LinkTransportOptions {
    *  path moved while it was up: where the peer was reached, to keep for a start with no directory (`KnownAddresses`). */
   onPeerPath?: (peer: string, path: PathInfo) => void;
   features?: readonly string[];
+  /** Whether a pairing with this device is confirmed here and being written down. A removed device that dials in then (the other side wrote it
+   *  down first) hears "not yet", as at a first pairing, and dials again; it gets no link before it is written down here. */
+  pairing?: (peer: string) => boolean;
   /** The person's devices as one group (links/one-group.ts): what a computer that is out hears at this door in place of a
    *  bare refusal, and what this one makes of it when it is told so elsewhere. A removed device gets no link either way. */
   group?: {
@@ -243,8 +246,6 @@ export class MossLinkTransport implements LinkTransport {
     this.#offs.push(opts.wire.onIncoming(ALPN_LINK, (conn) => void this.#accept(conn)));
     this.#offs.push(opts.registry.watch((c) => {
       if (c.type === "revoked") this.#revoked(c.id, c.parted === true);
-      // Back after a removal: a link of its own, with nothing of the one that was cut.
-      else if (c.type === "added" && this.#links.get(c.device.id)?.revoked === true) this.#links.delete(c.device.id);
     }));
     this.#schedule();
   }
@@ -424,6 +425,10 @@ export class MossLinkTransport implements LinkTransport {
 
   #link(peer: string): PeerLink {
     let l = this.#links.get(peer);
+    // Back after a removal: a link of its own, with nothing of the one that was cut. Its record says it is back, also while whoever
+    // paired it hasn't been told yet (the drive still takes it).
+    const d = l?.revoked === true ? this.#o.registry.get(peer) : undefined;
+    if (d !== undefined && d.revokedAt === undefined) l = undefined;
     if (!l) {
       l = new PeerLink(peer, this);
       this.#links.set(peer, l);
@@ -438,12 +443,14 @@ export class MossLinkTransport implements LinkTransport {
     }
     const peer = await deviceIdFor(conn.peerKey);
     const d = this.#o.registry.get(peer);
-    if (d !== undefined && d.revokedAt !== undefined && this.#o.group?.told(peer) === true) {
+    const pairing = d?.revokedAt !== undefined && this.#o.pairing?.(peer) === true;
+    if (d !== undefined && d.revokedAt !== undefined && !pairing && this.#o.group?.told(peer) === true) {
       new Session(conn, new PeerLink(peer, this), this, this.#o.group).start();
       return;
     }
     if (!d || d.revokedAt !== undefined) {
-      conn.close(d ? CLOSE_REVOKED : CLOSE_UNPAIRED, d ? "the device was revoked" : "not a paired device");
+      const revoked = d !== undefined && !pairing;
+      conn.close(revoked ? CLOSE_REVOKED : CLOSE_UNPAIRED, revoked ? "the device was revoked" : "not a paired device");
       return;
     }
     const link = this.#link(peer);

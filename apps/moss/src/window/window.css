@@ -706,3 +706,10 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
     border-color: var(--muted);
   }
 }
+
+/* Drawn without graphics (the preload's `data-opaque`): a wide blur then lets a share of the sharp page through, so what lies under a bar could be read. */
+:root[data-opaque] :is(.conversation, .page):not(:has(.card)) > :is(.conversation__head, .page__head), :root[data-opaque] .panel__head, :root[data-opaque] .conversation__capsule, :root[data-opaque] .conversation[data-floating] .composer__box {
+  background: var(--cl-solid, var(--surface));
+  backdrop-filter: none;
+  will-change: auto;
+}

@@ -7,14 +7,26 @@ name: wm-win-mount-rows
 # a developer's computer.
 on:
   workflow_dispatch:
+    inputs:
+      keep:
+        description: "true: a newer run of this workflow on the branch does not end this one"
+        type: boolean
+        default: false
   push:
     # Kept proven after it merges: every push to main that touches these paths, and twice a day on the integration branch (nightly-lane-int.yml).
     branches: ["lane/wm-win-mount", "lane/wm-win-winfsp-setup", "main"]
     paths: [".github/workflows/wm-win-mount-rows.yml", "native/mount/src/**", "native/mount/ci/windows/**", "native/mount/Cargo.*", "packages/core/src/fence/win-winfsp.ts", "packages/core/test/fence/win-winfsp.e2e.test.ts", "packages/core/src/mount/**", "packages/core/src/fence/win-fenced.ts", "packages/core/src/runtime-sdk/turn-loop/file-fence.ts", "packages/core/test/mount/windows-mount*.ts", "packages/protocol/src/mount.ts", "scripts/release/winfsp-msi.ts", "scripts/release/build.ts", "apps/desktop/electron-builder.yml", "apps/moss/electron-builder.yml"]
 
+run-name: ${{ inputs.keep && 'wm-win-mount-rows · kept' || '' }}
+
 permissions:
   contents: read
   packages: read
+
+concurrency:
+  # (By hand only: a push's run stands alone, as before.)
+  group: wm-win-mount-rows-${{ github.ref }}${{ (inputs.keep || github.event_name != 'workflow_dispatch') && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
 
 env:
   RUST_TOOLCHAIN: "1.99.1"

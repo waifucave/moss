@@ -117,6 +117,8 @@ export const S = {
   recentFiles: "Recent files",
   allFiles: "Show all",
   findSession: "Find a session",
+  findOutside: "Find other sessions",
+  findOutsideAbout: "Look for conversations your agents had outside MOSS.",
   findSessionAbout: "Search the sessions by name and by what was said in them.",
   dialogHeld: "Answer the waiting card first, then open it again.",
   // The panel host and its toggles.

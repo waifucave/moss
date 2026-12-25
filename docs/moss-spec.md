@@ -381,7 +381,7 @@ Why not inside the daemon: a buggy plugin would freeze or crash the always-on da
 | `models`, `hooks` | every computer running a session (§6.4); started when first needed |
 | Local MCP servers: `stdio`, and `host` servers bound to their computer | each computer they are installed on (§9.1) |
 | Remote MCP servers: `http`, and every other `host` server | the computer running the session, or the one that holds a call's `saveTo` folder (§9.1) |
-| `triggers` | each computer, started at once |
+| `triggers` | each computer with an enabled routine that uses the trigger: started at once there, with the engine or as the routine arrives or is switched on; not started where no routine uses it |
 | `computerProviders`, `notifiers`, `companions`, `commands` | the main, or the takeover computer while the main is offline, unless the entry's `runsOn` says otherwise (desktop notifications say `each`) |
 | `relays` | every device that uses them; a relay a computer serves (the cloud computer) runs there |
 | `agentBackends` | the computer the agent is placed on |

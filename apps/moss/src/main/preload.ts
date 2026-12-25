@@ -53,6 +53,13 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
   };
   markMaterial(ipcRenderer.sendSync("moss:material"));
   listen<[string]>("moss:material", markMaterial);
+  // The app draws without graphics, where a blur lets the sharp page through: the page's bars are opaque.
+  const markOpaque = (opaque: unknown): void => {
+    const set = (): void => { document.documentElement.toggleAttribute("data-opaque", opaque === true); };
+    if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
+  };
+  markOpaque(ipcRenderer.sendSync("moss:opaque"));
+  listen<[boolean]>("moss:opaque", markOpaque);
   const markPaused = (paused: unknown): void => {
     const on = paused === true;
     const set = (): void => {

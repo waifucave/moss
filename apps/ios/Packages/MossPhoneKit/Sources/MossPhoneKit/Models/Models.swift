@@ -333,6 +333,9 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var failure: String?
     /// A side chat: the coding session it stands beside. It is that session's, shown there and in no list of sessions.
     public var sideOf: String?
+    /// The person put it somewhere in their list: under the session `under` names, or at the top level with none. Else it stands where it came from.
+    public var placed: Bool?
+    public var under: String?
     /// The last of its events the person has seen, on any device: what came after it is new. `nil`: never opened, or an older environment.
     public var seen: Int64?
     /// A chat: it has a folder of its own that says nothing to the person, so none is shown and it is listed with the chats.
@@ -351,15 +354,19 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
                 title: String? = nil, status: SessionStatus, startedAt: Int64, updatedAt: Int64, backend: String? = nil,
                 model: String? = nil, root: String? = nil, branch: String? = nil, changes: Int? = nil,
                 needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil, pinned: Bool? = nil, icon: String? = nil, level: String? = nil,
-                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil, seen: Int64? = nil, chat: Bool = false, version: ChatVersion? = nil) {
+                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil, placed: Bool? = nil, under: String? = nil, seen: Int64? = nil, chat: Bool = false, version: ChatVersion? = nil) {
         self.id = id; self.kind = kind; self.bot = bot; self.parent = parent; self.computer = computer; self.title = title
         self.status = status; self.startedAt = startedAt; self.updatedAt = updatedAt; self.backend = backend
         self.model = model; self.root = root; self.branch = branch; self.changes = changes; self.needsYou = needsYou
         self.waiting = waiting; self.archived = archived; self.pinned = pinned; self.icon = icon; self.level = level
-        self.codingProject = codingProject; self.failure = failure; self.sideOf = sideOf; self.seen = seen; self.chat = chat; self.version = version
+        self.codingProject = codingProject; self.failure = failure; self.sideOf = sideOf; self.placed = placed; self.under = under; self.seen = seen; self.chat = chat; self.version = version
     }
 
     public var motion: SessionMotion { sessionMotion(status: status, waiting: waiting) }
+    /// The session it stands under: where the person put it, else the one it came from.
+    var standsUnder: String? { placed == true ? under : parent }
+    /// Whether the lists show it: one an agent started is that session's (the map joins them) until the person gives it a place.
+    var isListed: Bool { bot == nil && (parent == nil || placed == true) }
     /// What it is called while it has no title.
     var untitled: String { chat ? "New chat" : "Untitled" }
     /// What stands beside its environment: its folder, or that it is a chat.

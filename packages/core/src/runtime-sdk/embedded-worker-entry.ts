@@ -5,7 +5,9 @@
 // engine it runs, and evaluating it is what gives each session its own realm.
 import { fileURLToPath } from "node:url";
 import { setHostLinuxConfinementLauncher } from "@waifucave/clover-agent-runtime";
+import { isMainThread } from "node:worker_threads";
 import { isCompiledBinary } from "../build-kind";
+import { EMBEDDED_LOADED } from "./embedded-loaded";
 import "@waifucave/clover-agent-runtime/embedded-worker";
 
 // The runtime gets our own workflow worker command. On Linux it also needs
@@ -18,3 +20,6 @@ if (process.platform === "linux") {
     args: compiled ? [] : [fileURLToPath(new URL("./linux-confine-entry.ts", import.meta.url))],
   });
 }
+
+// Heard by `embedded.ts` alone: a session's thread that never gets here is replaced, not waited for.
+if (!isMainThread) (globalThis as unknown as { postMessage(m: unknown): void }).postMessage(EMBEDDED_LOADED);

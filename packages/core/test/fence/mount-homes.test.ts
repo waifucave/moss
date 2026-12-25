@@ -19,6 +19,17 @@ import { darwinTest } from "../helpers/darwin-only";
 beforeEach(() => setEntryRecords(undefined));
 
 describe("the other MOSS homes on this account (the security review's question)", () => {
+  test("an engine that stops lets go of those it named, and leaves what another engine named since", () => {
+    try {
+      const first = setOtherMossHomes(["/u/a"]);
+      const second = setOtherMossHomes(["/u/b"]);
+      first();
+      expect(deniedMossHomes("/m")).toEqual(["/m", ...defaultMossHomeSpellings(), "/u/b"]);
+      second();
+      expect(deniedMossHomes("/m")).toEqual(["/m", ...defaultMossHomeSpellings()]);
+    } finally { setOtherMossHomes([]); }
+  });
+
   test("every caller's policy denies the default homes' and every recorded home's live folders too, and the engine records' folder", () => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), "mount-homes-others-")));
     try {

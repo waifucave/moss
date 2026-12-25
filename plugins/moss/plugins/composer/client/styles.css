@@ -275,6 +275,10 @@
 }
 
 /* Its room before the first answer: the meter's own width. */
+.cl-composer__pill[data-later] {
+  visibility: hidden;
+}
+
 .cl-composer__meter-room {
   flex: none;
   width: 32px;

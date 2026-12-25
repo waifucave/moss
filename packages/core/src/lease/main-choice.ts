@@ -13,7 +13,7 @@
 import { join } from "node:path";
 import { Listeners, type Unsubscribe } from "../contracts/common";
 import type { DeviceRecord } from "../contracts/device-registry";
-import { readJsonFile, writeJsonFile } from "../devices/json-file";
+import { jsonFileKept, readJsonFile, writeJsonFile } from "../devices/json-file";
 
 export interface MainChoiceRecord {
   device: string;
@@ -90,6 +90,9 @@ export class MainChoice {
   readonly #path: string;
   readonly #listeners = new Listeners<string | null>();
   #record: MainChoiceRecord | undefined;
+  /** The person's choice of this computer, while the drive still takes it. */
+  #coming: MainChoiceRecord | undefined;
+  #making: Promise<void> = Promise.resolve();
   #lastRunner: string | undefined;
   readonly #born: number;
 
@@ -152,7 +155,7 @@ export class MainChoice {
   noteRunner(device: string): void {
     if (device === "" || device === this.#lastRunner) return;
     this.#lastRunner = device;
-    this.#write();
+    void this.#write();
   }
 
   /** Who should run the bots when nobody holds the lease: the computer the person chose, else the one that last ran them, else the automatic one. */
@@ -187,12 +190,44 @@ export class MainChoice {
     return r !== undefined && this.current() === r.device;
   }
 
-  /** The user made this computer the main one (here, or by an answer this computer checked). */
-  chooseSelf(at: number): MainChoiceRecord {
-    // Later than any choice this computer knows, so its claim wins at every peer even within the same millisecond.
-    this.#set({ device: this.#o.self, at: Math.max(Math.floor(at), (this.#record?.at ?? 0) + 1), via: "user" });
-    return this.#record!;
+  /** The user made this computer the main one (here, or by an answer this computer checked): followed and told once the drive holds it. Until then,
+   *  and when the drive refuses it, the choice is as it was (nothing starts the bots for a choice nobody has heard of). */
+  chooseSelf(at: number): Promise<MainChoiceRecord> {
+    const choosing = this.#choose(at);
+    this.#making = choosing.then(() => undefined, () => undefined);
+    return choosing;
   }
+
+  async #choose(at: number): Promise<MainChoiceRecord> {
+    // Later than any choice this computer knows, so its claim wins at every peer even within the same millisecond.
+    const mine: MainChoiceRecord = { device: this.#o.self, at: Math.max(Math.floor(at), (this.#newest()?.at ?? 0) + 1), via: "user" };
+    this.#coming = mine;
+    try {
+      await this.#write();
+    } catch (err) {
+      if (this.#coming === mine) {
+        this.#coming = undefined;
+        void this.#write();
+      }
+      throw err;
+    }
+    // (A later choice may have come meanwhile: it stands.)
+    if (this.#coming === mine) {
+      this.#coming = undefined;
+      this.#record = mine;
+      this.#listeners.emit(this.current());
+    }
+    return mine;
+  }
+
+  /** The choice this computer has, or the later one the drive still takes. */
+  #newest(): MainChoiceRecord | undefined { return this.#coming ?? this.#record; }
+
+  /** Resolves once the choice stands: at once, or when the drive has taken or refused the one being made. */
+  made(): Promise<void> { return this.#making; }
+
+  /** Resolves once the drive holds the choice as it is now. */
+  kept(): Promise<void> { return jsonFileKept(this.#path); }
 
   /** A peer says it is the main one. Taken only about the sender itself, from a paired computer, and only when later
  *   than the choice this computer has. Two choices made in the same millisecond are decided by the device id, the same
@@ -200,7 +235,9 @@ export class MainChoice {
   acceptClaim(from: string, at: number): boolean {
     if (!Number.isFinite(at) || from === this.#o.self) return false;
     if (!this.#o.devices().some((d) => d.id === from && d.runsCore && d.revokedAt === undefined)) return false;
-    if (this.#record && (this.#record.at > at || (this.#record.at === at && !(from < this.#record.device)))) return false;
+    const newest = this.#newest();
+    if (newest && (newest.at > at || (newest.at === at && !(from < newest.device)))) return false;
+    this.#coming = undefined;
     this.#set({ device: from, at, via: "claim" });
     return true;
   }
@@ -209,7 +246,7 @@ export class MainChoice {
   forget(device: string): void {
     if (this.#record?.device !== device) return;
     this.#record = undefined;
-    this.#write();
+    void this.#write();
     this.#listeners.emit(this.current());
   }
 
@@ -217,13 +254,13 @@ export class MainChoice {
     return this.#listeners.add(fn);
   }
 
-  #write(): void {
-    writeJsonFile(this.#path, { ...(this.#record ?? {}), ...(this.#lastRunner === undefined ? {} : { lastRunner: this.#lastRunner }) });
+  #write(): Promise<void> {
+    return writeJsonFile(this.#path, { ...(this.#newest() ?? {}), ...(this.#lastRunner === undefined ? {} : { lastRunner: this.#lastRunner }) });
   }
 
   #set(r: MainChoiceRecord): void {
     this.#record = r;
-    this.#write();
+    void this.#write();
     this.#listeners.emit(this.current());
   }
 }

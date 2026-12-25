@@ -1,6 +1,6 @@
 ---
 title: MOSS Code and coding agents
-description: MOSS Code runs the coding agents you already use, each in a session of its own, side by side on one canvas. This page covers starting a session, the canvas, the cards, and adding an agent.
+description: MOSS Code runs the coding agents you already use, each in a session of its own, side by side on one canvas. This page covers starting a session, chats, side chats, commands, search, the library, routines, the canvas, the cards, and adding an agent.
 ---
 
 > **Not released yet.** This page describes MOSS Code as it is being built for the first release.
@@ -9,7 +9,7 @@ description: MOSS Code runs the coding agents you already use, each in a session
 
 MOSS Code is the app for working with coding agents. A session in it is a conversation with one coding agent, the one you pick, working in one folder. Its window has a sidebar of your sessions, the conversation, the box you type in, and panels beside it: a terminal, the changes the agent made, the session's files, and a browser.
 
-Its window is made of plugins, so it can be restyled and rearranged. There are no bots in MOSS Code; they live in MOSS.
+Its window is made of plugins, so it can be restyled and rearranged. You talk to your bots in MOSS. In MOSS Code you see only the coding sessions they start.
 
 You can [design your shard](/docs/shard/) in the first-run guide or Settings. To get a finished file from an agent, ask it to [attach the file to its reply](/docs/reply-files/).
 
@@ -41,7 +41,18 @@ If an agent isn't installed, MOSS Code says so, in those words: *"opencode isn't
 
 ## Starting a session
 
-Press **+**, then pick the agent, its model and effort, and the folder it works in. Each is already set to what you used last, or to the default. The session opens in a tab of its own.
+Press **New session** in the sidebar, write what you want done, and choose under the box:
+
+- **Folder**: a recent one, any other, or one of your GitHub repositories, which MOSS Code clones for you.
+- **Runs on**: the environment it works on.
+- **Own worktree**, in a folder under git: the session gets a copy and a branch of its own, so your files stay as they are.
+- **The agent and its model.** Each choice is already set to what you used last, or to the default.
+
+Send, and the session opens in a tab of its own. **+** on the canvas starts one with the agent, the model and the folder alone.
+
+**While it works,** you can write on. With MOSS's own agent, and others that can take it, your message goes in after the step that is running; with the rest it waits for the end of the turn. A message that waits stands over the box, where you can send it now, edit it or take it back.
+
+[Working with your sessions](/docs/sessions/) says how to name, sort, nest, move and put away the sessions you have.
 
 **Faster modes.** Some providers offer a faster mode of a model, such as *fast* or *ultrafast* for some Anthropic, OpenAI and Codex models. Each mode is a model of its own. In a session on MOSS's own coding agent, the model menu in the message box lists each model once, and for a model with faster modes it adds a **Speed** section: **Standard**, then each mode by its provider's word for it. A Codex mode shows only when your Codex account's own model list offers that tier. A faster mode is never picked for you as a default.
 
@@ -53,6 +64,42 @@ moss code ~/code/web-app --computer Studio --backend opencode -p "Fix the flaky 
 
 `--computer` is this environment's name in MOSS, the one Settings shows beside its approval level (here, *Studio*); with `MOSS_COMPUTER` set in your shell you can leave it out. The folder must be inside your home folder. `--backend` is the agent's id (`claude-code`, `codex`, `opencode` and so on); `--model` and `--effort` pick the rest.
 
+## Chats
+
+A chat is a conversation with MOSS's own coding agent that needs no folder of yours. The switch at the top of the sidebar goes between **Chats** and **Code**. A chat gets an empty folder of its own, and what you send is put there. It sees no other files of yours unless you add a folder under the box. Commands in a chat have no internet; the web tools do. On Windows a chat can't run commands yet.
+
+You can change an earlier message where it stands, and the chat goes on from there. The version before stays: arrows at the message go between them.
+
+## Side chats
+
+Ask something beside a session while its agent works on. It is for a quick question that shouldn't disturb the work, such as *“What does this function do?”* A side chat knows the conversation so far and only reads the folder. Nothing in it reaches the session unless you choose **Send to the main conversation** under an answer. Open one from the side panel's **+**, with **Ask about this in a side chat** beside an answer, or type `/btw` and your question. **Earlier side chats** brings back the ones you had. It works with MOSS's own agent and with others that can copy their conversation; for the rest, MOSS Code says that it can't.
+
+## Commands
+
+Type `/` in the message box for the commands of MOSS, the session's agent and your plugins, and for the agent's skills. Type on to narrow the list. Some that help often:
+
+- `/model` changes the model, and `/permissions` what the agent may do without asking.
+- `/compact` sums up the conversation to make room, and `/context` says how full it is.
+- `/rewind` takes the files back to how they were before one of your messages, in a folder under git.
+- `/fork` goes on from here in a session of its own.
+- `/help` lists the keys of the box.
+
+A command a session can't use is left out of the menu, or says why.
+
+## Search
+
+**⌘K**, or **Ctrl+K** on Windows and Linux, opens one search window over your sessions and what was said in them, your projects, files, routines and settings, and what the window can do. What was said on an environment that is off may be missing; the window says so.
+
+## The library
+
+**Library** in the sidebar lists what your agents made and showed you, and the files you and your bots sent, from all your environments. [Files and pictures in replies](/docs/reply-files/#the-library) says how long they stay.
+
+## Routines
+
+**Routines** in the sidebar is for coding work that comes back, such as *“Update the packages, run the tests, and say what broke.”* Choose **New routine**, say what it should do, and pick a folder, an agent and a time: every hour, every day, on weekdays, every week, or a schedule of your own. Every run starts a new session with your words and is told how the last run went. When a run needs an answer it waits for you, and no other run starts meanwhile.
+
+The page lists each routine with its runs. **Run now** starts one at once, and **Pause** stops its schedule. Deleting a routine keeps the sessions of its runs. A bot's [routines](/docs/routines/) are its own, in MOSS.
+
 ## Tabs and windows
 
 Each session you open gets a tab in the bar at the top of the window, after the start page's tab. Closing a tab closes only the tab: the session stays in the sidebar. **Ctrl+Tab** and **Ctrl+Shift+Tab** move between the tabs.
@@ -61,7 +108,7 @@ A session can also have a window of its own, with the same conversation, message
 
 - Drag its tab out of the bar and let go outside the window. The new window opens where you let go.
 - Shift-click its tab, or its row in the sidebar.
-- Choose **Open in its own window** from the tab's menu or the row's menu (a right-click).
+- Right-click its tab and choose **Open in its own window**, or its row in the sidebar and choose **Open in**, then **A window of its own**.
 
 A session is in one place at a time. While it has a window of its own, it has no tab in the main window, and its row in the sidebar has a small window mark. Clicking the row brings its window to the front.
 

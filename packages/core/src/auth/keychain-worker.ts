@@ -8,6 +8,7 @@
 // The worker is a Blob made from `keychainWorkerMain`'s source, so it needs no entry point of its own in the
 // compiled core (the same way `__fetch-probe --worker` runs); that function therefore uses only its parameters.
 // Errors cross as (operation, status) and are thrown here as `KeychainFfiError`, never with a value in them.
+import { threadThatLoads, type Thread } from "../loaded-thread";
 import { KeychainFfiError, type KeychainFile } from "./keychain-ffi";
 
 type Op = "get" | "set" | "delete";
@@ -94,19 +95,29 @@ function keychainWorkerMain(ffi: typeof import("bun:ffi")): void {
       scope.postMessage({ id, ok: false, operation: f.operation, status: f.status });
     }
   };
+  scope.postMessage({ ready: true });
 }
 
-/** Bun's Worker keeps the process alive only while `ref`'d (its typings don't show `ref`/`unref`). */
-type BunWorker = Worker & { ref(): void; unref(): void };
-let worker: BunWorker | undefined;
+// (Bun's Worker keeps the process alive only while `ref`'d.)
+let worker: Thread | undefined;
+let made: { source: string; silentMs?: number } | undefined;
+/** Tests: another thread in the place of the real one, and how long it may be silent; none puts them back. */
+export function setKeychainThreadForTests(thread?: { source: string; silentMs?: number }): void {
+  made = thread;
+  worker?.terminate();
+  worker = undefined;
+}
 let nextId = 0;
 const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void; account: string }>();
 
-function keychainWorker(): BunWorker {
+function keychainWorker(): Thread {
   if (worker !== undefined) return worker;
-  const source = `import * as ffi from "bun:ffi";\n(${keychainWorkerMain.toString()})(ffi);\n`;
+  const source = made?.source ?? `import * as ffi from "bun:ffi";\n(${keychainWorkerMain.toString()})(ffi);\n`;
   const url = URL.createObjectURL(new Blob([source], { type: "application/javascript" }));
-  const w = new Worker(url) as BunWorker;
+  // Only its loading has a limit: a call may wait on the person, who answers macOS's own prompt.
+  const w = threadThatLoads(() => new Worker(url), {
+    loaded: (m) => (m as { ready?: boolean }).ready === true, ...(made?.silentMs === undefined ? {} : { silentMs: made.silentMs }), said: (line) => console.error(`[keychain] ${line}`),
+  });
   // Nothing else may start a worker from this source: the URL goes once the worker has loaded it (its first answer
   // or its failure; revoked at once, the worker could not load it, measured).
   let revoked = false;
@@ -121,14 +132,18 @@ function keychainWorker(): BunWorker {
     else waiting.reject(new KeychainFfiError(reply.operation ?? "keychain", reply.status ?? -1, waiting.account));
     if (pending.size === 0) w.unref();
   };
-  w.onerror = (e) => {
+  const gone = (why: string) => {
     revoke();
+    if (worker !== w) return;
     // A worker that failed takes its calls with it; the next call starts a fresh one.
-    for (const [, waiting] of pending) waiting.reject(new KeychainFfiError(`keychain worker (${e.message})`, -1, waiting.account));
+    worker = undefined;
+    const calls = [...pending.values()];
     pending.clear();
-    if (worker === w) worker = undefined;
+    for (const waiting of calls) waiting.reject(new KeychainFfiError(`keychain worker (${why})`, -1, waiting.account));
     w.terminate();
   };
+  w.onerror = (e) => gone(e.message);
+  w.addEventListener("close", () => gone("it ended"));
   w.unref();
   worker = w;
   return w;

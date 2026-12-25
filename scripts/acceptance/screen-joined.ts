@@ -44,7 +44,7 @@ const arg = (name: string): string => {
   if (v === undefined || !existsSync(v)) { console.error(`screen-joined: --${name} <path> is missing or names no file`); process.exit(2); }
   return resolve(v);
 };
-const RELAY = process.argv.includes("--relay"), PAGE = process.argv.includes("--page"), SESSIONS = process.argv.includes("--sessions");
+const RELAY = process.argv.includes("--relay"), PAGE = process.argv.includes("--page"), SESSIONS = process.argv.includes("--sessions"), LOOKS = process.argv.includes("--looks");
 if (RELAY && process.env.GITHUB_ACTIONS !== "true") throw new Error("--relay sends pictures through a public relay: a runner only");
 const HELPER = arg("helper"), HARNESS = arg("harness"), LINK = arg("link");
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -197,13 +197,16 @@ const watchCanvas = (points: number): string => `(() => {
   const P = CanvasRenderingContext2D.prototype, real = P.drawImage;
   const small = new OffscreenCanvas(42, 1).getContext("2d", { willReadFrequently: true });
   const smallDraw = OffscreenCanvasRenderingContext2D.prototype.drawImage;
-  const w = window.__joined = { pictures: [], presses: [], last: undefined, sizes: {} };
+  const w = window.__joined = { pictures: [], presses: [], last: undefined, sizes: {}, unread: false, given: [], drawn: [], configured: [] };
   const D = window.VideoDecoder?.prototype, decode = D?.decode, handed = new Map();
-  if (D) D.decode = function (chunk) { handed.set(chunk.timestamp, performance.now()); return decode.call(this, chunk); };
+  const configure = D?.configure;
+  if (D) D.configure = function (c) { w.configured.push(Date.now()); return configure.call(this, c); };
+  if (D) D.decode = function (chunk) { w.given.push([Date.now(), chunk.timestamp, chunk.byteLength, chunk.type]); handed.set(chunk.timestamp, performance.now()); return decode.call(this, chunk); };
   const crc8 = (v) => { let c = 0; for (let s = 24; s >= 0; s -= 8) { c ^= (v >>> s) & 255; for (let i = 0; i < 8; i++) c = (c & 128) ? ((c << 1) ^ 7) & 255 : (c << 1) & 255; } return c; };
   P.drawImage = function (img, ...a) {
     const r = real.call(this, img, ...a);
-    if (this.canvas.classList.contains("cl-screen__canvas")) {
+    if (this.canvas.classList.contains("cl-screen__canvas")) w.drawn.push([Date.now(), img.timestamp]);
+    if (this.canvas.classList.contains("cl-screen__canvas") && !w.unread) {
       const now = Date.now(), given = handed.get(img.timestamp), decoder = given === undefined ? null : performance.now() - given, width = img.displayWidth ?? img.width, height = img.displayHeight ?? img.height, k = width / ${points};
       for (const ts of handed.keys()) if (ts <= img.timestamp) handed.delete(ts);
       w.sizes[width + "x" + height] = (w.sizes[width + "x" + height] ?? 0) + 1;
@@ -258,15 +261,49 @@ const noticeText = async (session: string): Promise<string> => String(await cdp.
 const noticeOf = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-relay-notice]")?.innerText ?? "(no notice)"`));
 
 /** Counts what the panel hands to the speaker: the loudest sample, and how often the loud pieces cross zero (a tone's pitch). */
-const HEAR = `(() => { const w = window.__heard = { pieces: 0, peak: 0, seconds: 0, signs: 0, swings: 0, holes: 0, first: undefined }; let low = false, quiet = 0;
+const HEAR = `(() => { const w = window.__heard = { pieces: 0, peak: 0, seconds: 0, signs: 0, swings: 0, holes: 0, first: undefined, came: [], played: [], out: [], stood: [] }; let low = false, quiet = 0, context;
+  // Each packet as the panel gets it: when, the watched Mac's own stamp, and the player's clock then. Where a piece was lost shows in which of them has the hole.
+  const decode = AudioDecoder.prototype.decode, make = BaseAudioContext.prototype.createBuffer;
+  BaseAudioContext.prototype.createBuffer = function (...a) { context = this; return make.apply(this, a); };
+  // (The panel lets go of each piece the moment the decoder gave it, played or not. Its decoder is open by now.)
+  const now = () => performance.timeOrigin + performance.now(), close = AudioData.prototype.close;
+  AudioData.prototype.close = function () { w.out.push(now()); return close.call(this); };
+  let tick = now(); setInterval(() => { const t = now(); if (t - tick > 80) w.stood.push([t, t - tick]); tick = t; }, 20);
+  AudioDecoder.prototype.decode = function (chunk) { w.came.push([performance.timeOrigin + performance.now(), chunk.timestamp / 1000, context?.currentTime ?? null]); return decode.call(this, chunk); };
   AudioBufferSourceNode.prototype.start = function () { const d = this.buffer.getChannelData(0); let peak = 0, signs = 0, swings = 0;
     // A swing goes from well below nothing to well above it: what a coder leaves in the silence at the tone's two ends changes its sign too, and is no swing.
     for (let i = 0; i < d.length; i++) { peak = Math.max(peak, Math.abs(d[i])); if (i > 0 && d[i - 1] < 0 && d[i] >= 0) signs++; if (d[i] < -0.05) low = true; else if (low && d[i] > 0.05) { low = false; swings++; } }
-    w.pieces++; w.peak = Math.max(w.peak, peak);
+    w.pieces++; w.played.push(performance.timeOrigin + performance.now()); w.peak = Math.max(w.peak, peak);
     if (peak > 0.05) { w.first ??= performance.timeOrigin + performance.now(); w.seconds += this.buffer.duration; w.signs += signs; w.swings += swings; w.holes += quiet; quiet = 0; } else if (w.first !== undefined) quiet++; }; })()`;
 
+/** The plugins each engine started since `from`: a new home asks every plugin once what it has, and that work stands beside what is watched. */
+const startedSince = (engines: Engine[], from: number): string => engines.map((e) => {
+  const lines = ["daemon.log.1", "daemon.log"].flatMap((f) => { try { return readFileSync(join(e.home, "logs", f), "utf8").split("\n"); } catch { return []; } });
+  const at = lines.flatMap((l) => { const m = /^(\S+) .*\[plugin-host\] (\S+) is running$/.exec(l), t = m === null ? NaN : Date.parse(m[1]!) - from; return t >= 0 ? [`${m![2]!} ${(t / 1000).toFixed(1)}`] : []; });
+  return `${e.name}: ${at.join(", ") || "none"}`;
+}).join(" | ");
+
+/** Where sound was lost: on the watched Mac (a hole in the packets' own stamps), on the way (a stretch with none, and how many came at once after it), or
+ *  here (came and not played, or a player's clock that stood). Times from when the tone was started. */
+function soundWay({ came, played, out, stood }: { came: [number, number, number | null][]; played: number[]; out: number[]; stood: [number, number][] }, at: number): void {
+  const steps = came.slice(1).map((c, i) => ({ at: Math.round(c[0] - at), way: c[0] - came[i]![0], stamp: c[1] - came[i]![1], clock: c[2] === null || came[i]![2] === null ? undefined : (c[2] - came[i]![2]!) * 1000 }));
+  const said = (xs: typeof steps, ms: (s: (typeof steps)[number]) => number) => xs.map((s) => `${Math.round(ms(s))} ms at ${s.at}`).join(", ") || "none";
+  row("sound_holes_in_the_capture", said(steps.filter((s) => s.stamp > 45), (s) => s.stamp));
+  row("sound_waits_on_the_way", said(steps.filter((s) => s.way > 100), (s) => s.way));
+  row("sound_player_clock_stood", said(steps.filter((s) => s.clock !== undefined && s.way - s.clock > 60), (s) => s.way - s.clock!));
+  row("sound_page_stood", stood.map(([t, ms]) => `${Math.round(ms)} ms at ${Math.round(t - at)}`).join(", ") || "none");
+  const half = (ts: number[]) => { const n = new Map<number, number>(); for (const t of ts) { const k = Math.floor((t - at) / 500); n.set(k, (n.get(k) ?? 0) + 1); } return [...n].sort((a, b) => a[0] - b[0]).filter(([k]) => k >= 0).map(([k, c]) => `${k / 2}s:${c}`).join(" "); };
+  row("sound_packets_came", half(came.map((c) => c[0])));
+  row("sound_packets_decoded", half(out));
+  row("sound_packets_played", half(played));
+  // The player's clock: seconds of its own in each second of ours. Below 1 it has no time to play what comes.
+  const ticks = came.filter((c) => c[2] !== null), rate = new Map<number, [number, number, number, number]>();
+  for (const c of ticks) { const k = Math.floor((c[0] - at) / 500), r = rate.get(k); if (r === undefined) rate.set(k, [c[0], c[2]!, c[0], c[2]!]); else { r[2] = c[0]; r[3] = c[2]!; } }
+  row("sound_player_clock_speed", [...rate].filter(([k, r]) => k >= 0 && r[2] - r[0] > 100).map(([k, r]) => `${k / 2}s:${(((r[3] - r[1]) * 1000) / (r[2] - r[0])).toFixed(2)}`).join(" "));
+}
+
 /** A tone on the watched Mac, and what of it the panel gets. A runner without an output has none to capture, which is said and not judged. */
-async function sound(page: string): Promise<void> {
+async function sound(page: string, engines: Engine[]): Promise<void> {
   const file = join(root, "tone.wav"), rate = 48_000, seconds = 4, samples = new Int16Array(rate * seconds);
   for (let i = 0; i < samples.length; i++) samples[i] = Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 12_000);
   const head = Buffer.alloc(44);
@@ -274,11 +311,18 @@ async function sound(page: string): Promise<void> {
   head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(samples.byteLength, 40);
   writeFileSync(file, Buffer.concat([head, Buffer.from(samples.buffer)]));
   row("sound_button", String(await cdp.evaluate(page, `document.querySelector("[data-screen-sound]")?.getAttribute("data-screen-sound") ?? "none"`)));
-  const at = Date.now();
+  // The pictures drawn meanwhile are not read (nobody looks at those readings, see the caller): reading them back held the panel's page for a tenth to a
+  // fifth of a second at a time, and the sound's decoder with it. In one run 192 of 251 pieces were played with it and 248 without.
+  await cdp.evaluate(page, "window.__joined.unread = true");
+  const roots = { [String(process.pid)]: "this script", ...Object.fromEntries(children.map((c) => [String(c.proc.pid), c.name])) }, before = used(roots), at = Date.now();
   const played = spawnSync("/usr/bin/afplay", [file], { encoding: "utf8", timeout: 15_000 });
   await sleep(1_000);
-  const heard = (await cdp.evaluate(page, "window.__heard")) as { pieces: number; peak: number; seconds: number; signs: number; swings: number; holes: number; first?: number };
-  row("sound", J({ ...heard, first: heard.first === undefined ? "never" : `${Math.round(heard.first - at)} ms after the player was started` }));
+  await cdp.evaluate(page, "window.__joined.unread = false");
+  const heard = (await cdp.evaluate(page, "window.__heard")) as { pieces: number; peak: number; seconds: number; signs: number; swings: number; holes: number; first?: number; came: [number, number, number | null][]; played: number[]; out: number[]; stood: [number, number][] };
+  soundWay(heard, at);
+  row("sound_plugins_started", startedSince(engines, at));
+  row("sound_processor_seconds", `${busiest(before, roots)} (${cpus().length} cores)`);
+  row("sound", J({ ...heard, came: heard.came.length, played: heard.played.length, out: heard.out.length, stood: heard.stood.length, first: heard.first === undefined ? "never" : `${Math.round(heard.first - at)} ms after the player was started` }));
   if (played.status !== 0) { row("sound_not_judged", `this runner plays nothing: ${played.stderr.trim().slice(0, 200)}`); return; }
   const pitch = heard.seconds > 0 ? heard.swings / heard.seconds : 0;
   check("a_tone_there_is_heard_here", heard.seconds > 3 && Math.abs(pitch - 440) < 15, `${heard.seconds.toFixed(2)} s at ${pitch.toFixed(0)} Hz`);
@@ -691,6 +735,27 @@ async function pageRows(alpha: Engine, beta: Engine): Promise<void> {
   }
 }
 
+/** From the press on the computer's name to a screen that moves: when the stream was there, when the decoder had its first packet, when the first picture
+ *  stood, and from when on two seconds went by with no more than a fifth of a second between two pictures and none half a second in the decoder. */
+let seenLines = 0;
+async function look(name: string, page: string): Promise<void> {
+  await cdp.evaluate(page, "Object.assign(window.__joined, { unread: true, presses: [], given: [], drawn: [], configured: [] }); true");
+  await press("Beta in the picker", "[data-computer=Beta]");
+  await sleep(9_000);
+  const s = (await cdp.evaluate(page, "(() => { const w = window.__joined; return { presses: w.presses, given: w.given, drawn: w.drawn, configured: w.configured }; })()")) as { presses: number[]; given: [number, number, number, string][]; drawn: [number, number][]; configured: number[] };
+  const from = s.presses[0] ?? 0, since = (t: number | undefined): string => (t === undefined ? "never" : String(t - from)), handed = new Map(s.given.map((g) => [g[1], g[0]]));
+  const drawn = s.drawn.map(([at, ts]) => ({ at, late: at - (handed.get(ts) ?? at) }));
+  const even = drawn.findIndex((d, i) => { const rest = drawn.slice(i).filter((x) => x.at <= d.at + 2_000); return rest.length > 5 && rest.at(-1)!.at > d.at + 1_700 && rest.every((x, n) => x.late < 500 && (n === 0 || x.at - rest[n - 1]!.at <= 200)); });
+  row(`look_${name}_ms`, `the stream ${since(s.configured[0])}, the first packet ${since(s.given[0]?.[0])}, the first picture ${since(drawn[0]?.at)}, even from ${since(even < 0 ? undefined : drawn[even]!.at)}`);
+  row(`look_${name}_first_pictures`, drawn.slice(0, 14).map((d) => `${d.at - from} (${d.late} in the decoder)`).join(", ") || "none");
+  row(`look_${name}_first_packets`, s.given.slice(0, 14).map((g) => `${g[0] - from}${g[3] === "key" ? ` key ${g[2]} bytes` : ""}`).join(", ") || "none");
+  row(`look_${name}_each_second`, `given ${[...Array(9).keys()].map((k) => s.given.filter((g) => Math.floor((g[0] - from) / 1000) === k).length).join(" ")}, drawn ${[...Array(9).keys()].map((k) => drawn.filter((d) => Math.floor((d.at - from) / 1000) === k).length).join(" ")}`);
+  for (const l of logOf("Beta").split("\n").filter((x) => /\[screen\] (displays listed|watch \S+ of display|capture started)/.test(x)).slice(seenLines)) { seenLines++; row(`look_${name}_there`, l.replace(/^.*\[screen\] /, "").slice(0, 300)); }
+  await press("Stop watching", "[data-screen-stop]");
+  await until("the picker again", 15_000, () => docWith("[data-computer=Beta]:not([disabled])"));
+  await sleep(2_000);
+}
+
 async function main(): Promise<void> {
   const fake = startFakeAnthropic({ key: dummyKey, writePath: join(root, "w.txt"), writeContent: "x\n" });
   const [alpha, beta] = await Promise.all([
@@ -738,16 +803,41 @@ async function main(): Promise<void> {
     const cardCount = (what: string): number => Number([...cardSaid.matchAll(new RegExp(`${what}:(\\d+)`, "g"))].at(-1)?.[1] ?? 0);
     await until("the card on the screen", 20_000, () => cardSaid.includes("card_up=true"));
 
+    if (LOOKS) {
+      for (const name of ["first", "second", "third"]) await look(name, page);
+      // The watched Mac's capture program goes to rest half a minute after the last use: how somebody who looks now and then finds it.
+      await sleep(40_000);
+      await look("after_a_rest", page);
+      // The app begun anew: its own processes start again, what the system keeps of them is still there.
+      const app = children.find((c) => c.name === "app")!;
+      cdp.close();
+      try { process.kill(-app.proc.pid!, "SIGTERM"); } catch { /* gone */ }
+      await sleep(5_000);
+      const next = startApp("app-again", alpha);
+      cdp = await until("the app's devtools", 90_000, () => Cdp.connect(next).catch(() => undefined), 500);
+      await until("the window's shell", 120_000, () => docWith(".cl-window, .cl-sidebar"));
+      if ((await docWith("[data-computer=Beta]")) === undefined) {
+        await press("the session's row", sessionRowSelector(session), 60_000);
+        if ((await until("the panel", 5_000, () => docWith("[data-computer=Beta]")).catch(() => undefined)) === undefined) { await press("the panel button", "button[data-panel-button]"); await press("the Screen panel", "[data-panel-option$=\"#screen\"]"); }
+      }
+      const again = await until("the panel's page", 20_000, () => docWith("[data-computer=Beta]:not([disabled])"));
+      await cdp.evaluate(again, watchCanvas(display.width));
+      await sleep(3_000);
+      await look("in_the_app_begun_anew", again);
+      return;
+    }
     // Watch: live from the first second, and no press reaches the card before the person takes over.
     await press("Beta in the picker", "[data-computer=Beta]");
     await until("the first picture", 30_000, () => docWith("[data-screen-view][data-phase=live]"));
     await sleep(500);
     await take(page);
     const roots = { [String(process.pid)]: "this script", ...Object.fromEntries(children.map((c) => [String(c.proc.pid), c.name])) }, before = used(roots);
+    const watchedFrom = Date.now();
     await sleep(6_000);
     const seen = await take(page), watchedSizes = seen.sizes;
     const watched = pictureRows("watch", seen, 6);
     row("watch_processor_seconds_of_6", `${busiest(before, roots)} (${cpus().length} cores)`);
+    row("watch_plugins_started", startedSince([alpha, beta], watchedFrom));
     row("watch_panel_says", await numbersOf(page));
     if (RELAY) check("watch_is_the_smaller_video", Object.keys(watchedSizes).every((s) => Number(s.split("x")[0]) <= 1280) && /Through a relay/.test(await numbersOf(page)), await noticeOf(page));
     check("watch_shows_video", watched.fps >= (RELAY ? 2 : 5), `${watched.fps} a second; the window's decoder had each picture for ${watched.decoder} ms`);
@@ -757,7 +847,7 @@ async function main(): Promise<void> {
     await cdp.evaluate(page, HEAR);
     await press("Take over", "[data-screen-take]");
     await sleep(1_500);
-    await sound(page);
+    await sound(page, [alpha, beta]);
     await take(page);
     await sleep(15_000);
     const video = pictureRows("control", await take(page), 15);

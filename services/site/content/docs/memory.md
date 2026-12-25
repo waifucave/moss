@@ -1,6 +1,6 @@
 ---
 title: Memory
-description: Each bot keeps notes for itself in a memory folder of its own, as ordinary files. This page says where they are, how a bot uses them, how to read them, and how MOSS Code keeps its own notes.
+description: Each bot keeps notes for itself in a memory folder of its own, as ordinary files. This page says where they are, how a bot uses them, how to read them, and what MOSS's coding agent notes of your projects.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
@@ -21,9 +21,15 @@ Open the bot's settings and its **Memory** tab: every file the bot keeps, with i
 
 ## MOSS Code's memory
 
-MOSS Code's dispatch session, where you hand out work to coding agents, has a memory of its own. At most every two hours, once enough has happened, MOSS reads the recent conversation there and turns it into a few memory files: lasting things such as your preferences, your work and the decisions made, never a copy of what was said. It is told never to keep secrets, keys or passwords, and when you ask it to forget something, it deletes it and doesn't write it again.
+In MOSS Code, MOSS's own coding agent notes what is worth knowing of a project and reads it in its next session there. Other agents, such as Claude Code and Codex, keep their own memory in their own way.
 
-These files are in `~/.moss/memory/`. MOSS keeps a record of which of them changed and when, in `~/.moss/memory/audit.jsonl`, never what one says. Writing them uses your model provider. [What leaves your environment](/docs/privacy/#your-model-provider) says how much it reads at a time.
+Open **Settings**, **Coding agent**:
+
+- **Memory** turns this on or off.
+- **Projects** lists the folders your coding sessions work in, each with its instruction file and the agent's notes. Open one to read or change it.
+- **Instructions for every project** is what the agent should always know, in your own words. A project's own file counts more.
+
+Chats and bots' agents don't use these notes.
 
 ## Archived bots
 
