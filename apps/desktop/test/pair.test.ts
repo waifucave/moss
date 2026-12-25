@@ -628,6 +628,18 @@ describe("quit with unsaved work", () => {
     expect(unsavedQuitQuestion([""]).detail).toContain("A panel has changes");
   });
 
+  test("a Mac that is ending the session: the question also says what Keep open does to it; any other quit doesn't", async () => {
+    const q = unsavedQuitQuestion(["Sheets"], "os", true);
+    expect(q.detail).toBe("Sheets has changes that aren't saved. Quitting loses them.\n\nIf you keep MOSS open, the Mac won't log out, restart or shut down. It can take up to a minute to say so.");
+    expect(q.buttons.map((b) => b.label)).toEqual(["Keep open", "Quit anyway"]);
+    const asked: string[] = [];
+    const ask = async (x: { detail: string }): Promise<"cancel"> => { asked.push(x.detail); return "cancel"; };
+    expect(await mayLeave({ shuttingDown: false, source: "os", titles: ["Sheets"], ends: true, ask })).toBe(false);
+    expect(await mayLeave({ shuttingDown: false, source: "os", titles: ["Sheets"], ends: false, ask })).toBe(false);
+    expect(asked).toEqual([q.detail, "Sheets has changes that aren't saved. Quitting loses them."]);
+    expect(unsavedQuitQuestion([], "os", true).ask).toBe(false);
+  });
+
   test("a quit the Mac asks for is the system's right after it said it is ending, and the person's otherwise", () => {
     const now = 1_000_000;
     expect(systemEnds(now - 1_000, now)).toBe(true);

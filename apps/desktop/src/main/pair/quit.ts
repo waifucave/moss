@@ -50,16 +50,21 @@ export function quitQuestion(raw: unknown): QuitQuestion {
   return { ask: true, message: "Quit MOSS Code?", detail: lines.join("\n\n"), buttons };
 }
 
+/** What Keep open means while the Mac is ending the session. */
+export const KEPT_OPEN_AT_END = "If you keep MOSS open, the Mac won't log out, restart or shut down. It can take up to a minute to say so.";
+
 /** What Quit asks when a panel holds work the person has not saved (`useHoldAwake`): which panels, by the title they show, and
- *  Quit anyway / Cancel (the tone of the panel's own "Close anyway"). `titles` is empty when nothing is held: no question. */
-export function unsavedQuitQuestion(titles: readonly string[], source?: string): QuitQuestion {
+ *  Quit anyway / Cancel (the tone of the panel's own "Close anyway"). `titles` is empty when nothing is held: no question.
+ *  `ends`: the Mac asks because it is logging out, restarting or shutting down. Electron has no way to tell it "cancelled", so after Keep open
+ *  the Mac waits out its 45 seconds, showing nothing, before it says it stopped: the question says that beforehand. */
+export function unsavedQuitQuestion(titles: readonly string[], source?: string, ends = false): QuitQuestion {
   const shown = [...new Set(titles.filter((t) => t !== ""))];
   if (titles.length === 0) return { ask: false, message: "", detail: "", buttons: [{ id: "quit", label: "Quit" }] };
   const which = shown.length === 0 ? "A panel" : shown.length === 1 ? shown[0]! : shown.length === 2 ? `${shown[0]} and ${shown[1]}` : `${shown.slice(0, 2).join(", ")} and ${shown.length - 2} more`;
   const has = shown.length > 1 ? "have" : "has";
   // An update that restarts the app (source `update`) says so; Quit says Quit.
   if (source === "update") return { ask: true, message: "Update MOSS now?", detail: `${which} ${has} changes that aren't saved. Updating restarts MOSS and loses them.`, buttons: [{ id: "cancel", label: "Keep open" }, { id: "quit", label: "Update anyway" }] };
-  return { ask: true, message: "Quit MOSS?", detail: `${which} ${has} changes that aren't saved. Quitting loses them.`, buttons: [{ id: "cancel", label: "Keep open" }, { id: "quit", label: "Quit anyway" }] };
+  return { ask: true, message: "Quit MOSS?", detail: `${which} ${has} changes that aren't saved. Quitting loses them.${ends ? `\n\n${KEPT_OPEN_AT_END}` : ""}`, buttons: [{ id: "cancel", label: "Keep open" }, { id: "quit", label: "Quit anyway" }] };
 }
 
 /** How long after the Mac said it is shutting down or logging out a quit still counts as the system's: it asks every app to quit right after it said so. */
@@ -75,9 +80,9 @@ export function systemEnds(saidAt: number, now: number): boolean {
 /** Whether the app may go on to quit or restart, asking once first when a panel holds unsaved work. `ask` shows the question (a native
  *  dialog, or a test's answer) and answers the button's id. A logout or shutdown, and a quit another process asked for (`launcher`,
  *  `smoke`), never ask: no person is at a card, and a system waiting on one only kills the app. */
-export async function mayLeave(o: { shuttingDown: boolean; source: string; titles: readonly string[]; ask: (q: QuitQuestion) => Promise<QuitChoice>; log?: (line: string) => void }): Promise<boolean> {
+export async function mayLeave(o: { shuttingDown: boolean; source: string; titles: readonly string[]; ends?: boolean; ask: (q: QuitQuestion) => Promise<QuitChoice>; log?: (line: string) => void }): Promise<boolean> {
   if (o.shuttingDown || o.source === "launcher" || o.source === "smoke" || o.source === "signal") return true;
-  const q = unsavedQuitQuestion(o.titles, o.source);
+  const q = unsavedQuitQuestion(o.titles, o.source, o.ends);
   if (!q.ask) return true;
   const answer = await o.ask(q);
   o.log?.(`quit (${o.source}): unsaved work in ${o.titles.length} panel(s), ${answer === "cancel" ? "kept open" : "quit anyway"}`);
