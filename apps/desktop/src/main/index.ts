@@ -127,7 +127,7 @@ import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
 import { KeptWindows, MAIN } from "./kept-windows";
 import { PrivateChatsHere } from "./private-chats";
-import { onceQuiet } from "./quiet-end";
+import { mayLoad, onceQuiet } from "./quiet-end";
 import { cleanAsk, dropDecision, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
@@ -3066,7 +3066,7 @@ async function requestQuit(source: string): Promise<void> {
   // lane HS: with a background host owning the screen, quitting MOSS Code quits this window's program alone: the engine,
   // the host and the bots keep working (spec §3.1). Stand-in until the pair is retired (lanes RT, RL, then HS).
   if (program === "code" && mountNow.tray === "none" && pair?.client !== undefined) { await privateChats.end(pair.client); log(`quit (${source}): MOSS Code only (the engine and the host keep working)`); exitApp(); return; }
-  if (ends) { log(`quit (${source}): the system ends the app (the engine is not told to quit)`); exitApp(); return; }
+  if (ends) { log(`quit (${source}): the system ends the app (the engine is not told to quit)`); exitApp(true); return; }
   const client = pair?.client;
   let status: unknown, answers = true;
   try {
@@ -3107,12 +3107,13 @@ async function restart(safe: boolean): Promise<void> {
   exitApp();
 }
 
-function exitApp(): void {
+function exitApp(atOnce = false): void {
   leaveApp();
-  // (`quiet-end.ts`. Any other quit ends at once, as ever.)
-  const loading = () => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.isLoading());
-  if (process.platform !== "win32" || (Date.now() - engineBackAt > 10_000 && !loading())) return app.exit(0);
-  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.hide();
+  // (`quiet-end.ts`. MOSS Code's own windows alone: a web page in the browser's panel that is slow keeps nobody.)
+  const windows = () => BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed());
+  if (atOnce || !mayLoad(engineBackAt, Date.now()) || windows().length === 0) return app.exit(0);
+  const loading = () => windows().some((w) => w.webContents.isLoading());
+  for (const w of windows()) w.hide();
   onceQuiet({ loading, now: Date.now, later: (fn, ms) => void setTimeout(fn, ms) }, () => app.exit(0));
 }
 
