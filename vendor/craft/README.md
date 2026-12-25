@@ -76,10 +76,13 @@ lies on paper in its preview, as its ink is black.
 in a written PDF is MOSS's own. The colours in the PDF are the same; a program that looks for the makers' name for them won't find it.
 
 `libs/patches/0015-sentence-case.patch` (Photo only), in `crates/i18n/src` (`sentence.rs`, `lib.rs`, `words.rs`): in MOSS's panel English
-words show with only the first letter large. Short forms, keys and names (PNG, Shift, Gaussian) stay, and so does every other language.
+words, and in `crates/ui-contract/src/runtime/commands/board.rs` the commands' names, show with only the first letter large. Short forms, keys and names (PNG, Shift, Gaussian) stay, and so does every other language.
 
 `libs/patches/0016-hosted-task-bar.patch` (Photo only), in `crates/ui-canvas/src/canvas_controls` (`task_bar.rs`, `mod.rs`): the bars that hang
 at the picture show under the panel's cards, menus and bubbles, on the ground the panel paints, and not where a card is.
+
+`libs/patches/0017-layer-rows-and-page-shadow.patch` (Photo only), in `crates/layers/src/ui/panel/row.rs`, `crates/ui-widgets/src/list/row/show.rs` and
+`crates/ui-canvas/src/canvas/pasteboard/mod.rs`: a layer's row is rounded, its picture is framed only beside a mask, and the page's shadow fades out.
 
 `libs/patches/0013-quiet-menu-row.patch` (PDF only), in `crates/ui-widgets/src/list/row/style.rs`: a menu's row under the pointer is grey.
 Documents' newer library lets the app choose that (`CommandHighlight::Hover`, in its `app.rs`).
@@ -87,7 +90,8 @@ Documents' newer library lets the app choose that (`CommandHighlight::Hover`, in
 ### PhotoCraft
 
 The Photo panel. Its shared patches are `0002-theme-name`, `0005-vector-control-names`, `0006-moss-disclosures` and
-`0014-spot-plates-name`, `0015-sentence-case` and `0016-hosted-task-bar`.
+`0014-spot-plates-name`, `0015-sentence-case`, `0016-hosted-task-bar` and
+`0017-layer-rows-and-page-shadow`.
 
 `photocraft/patches/0001-the-page-keeps-the-documents.patch` adds `apps/photocraft-web/src/host.rs` and changes its `src/main.rs`,
 `src/web.rs` and `Cargo.toml`: a canvas with `data-host="page"` gets its files from the page (`photocraft:open`) and hands
@@ -114,6 +118,9 @@ page, its messages and the app's own name say Photo.
 picture has the panel down to its foot and is fitted over the bar; the bar at the picture gives way to a card; the layers are mode, opacity
 and the list, with fill, the locks and the filter by kind in the card's menu; a card is as tall as what is in it; the keys are the
 person's computer's own (in a browser the build can't know it).
+
+`photocraft/patches/0009-quiet-details.patch`: the tool's options in a card as wide as they are, on two lines in a narrow panel and without Home;
+buttons without an outline; quick actions named for what they do; and no question for a list of fonts, which MOSS doesn't serve beside Photo.
 
 ### FigCraft
 

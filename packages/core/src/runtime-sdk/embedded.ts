@@ -2,7 +2,7 @@ import { embeddedHostPathProtection, validWalkStop, withWorkshopOpen, embeddedFi
 import * as embeddedHostApi from "@waifucave/clover-agent-runtime/embedded-host";
 import { isCompiledBinary } from "../build-kind";
 import { threadThatLoads } from "../loaded-thread";
-import { EMBEDDED_LOADED, EMBEDDED_SILENT_MS } from "./embedded-loaded";
+import { EMBEDDED_BEGINS, EMBEDDED_LOADED, EMBEDDED_SILENT_MS } from "./embedded-loaded";
 import { hostStorageFloorDescriptor, registerHostStoragePolicyConsumer } from "./host-storage-fence";
 // WS-23 (ruling R1): CHAT AND DISPATCH RUN THE MOSS RUNTIME EMBEDDED — one Bun Worker per session,
 // inside `moss-core`. A-M1 (spec §3.3): CODE SESSIONS DO TOO. No session spawns the `winter` binary
@@ -193,7 +193,7 @@ export interface EmbeddedSessionHostDeps {
   /** Observer for tests (WS-23 review I-2): every engine start and every Worker close, in order. */
   onLifecycle?: (event: EmbeddedLifecycleEvent) => void;
   /** Test seam: a session's thread as `make` makes it, and how long it may take to load (`EMBEDDED_SILENT_MS`). */
-  thread?: { make(real: () => Worker): Worker; silentMs: number };
+  thread?: { make(real: () => Worker): Worker; silentMs: number; beginsMs?: number; endsMs?: number };
   /** Test seams; production derives both from `isCompiledDaemon()`. */
   workerEntry?: string;
   workflowWorkerCommand?: () => EmbeddedWorkflowWorkerCommand;
@@ -329,6 +329,13 @@ type ProtectedWorkerOptions = SpawnEmbeddedWorkerOptions & { hostCodeProtection?
  *  for one shell spawn, asked of the host before it, and the hook that runs once its spawn is over. */
 export type EmbeddedPerCommand = Pick<SpawnEmbeddedWorkerOptions, "sandboxFor" | "sandboxForEnded" | "sandboxForTimeoutMs">;
 
+
+/** With the engine's own `MOSS_TMPDIR`, where it is set: the runtime keeps the session's temp folder under it. The engine names that folder as well
+ *  (`runtimeSessionTemp`: a root of the session's sandbox, and what goes when the session is deleted), so both have to read the same. */
+function withEngineTemp(options: SpawnRuntimeOptions): SpawnRuntimeOptions {
+  const temp = process.env.MOSS_TMPDIR;
+  return temp === undefined || temp === "" ? options : { ...options, env: { ...options.env, MOSS_TMPDIR: temp } };
+}
 
 export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): EmbeddedSessionHost {
   const log = deps.log ?? ((): void => {});
@@ -475,12 +482,13 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
     const startAfter = bootstrap ? Promise.all([bootstrap, predecessorExited ?? Promise.resolve()]) : predecessorExited;
     const prepared: ProtectedWorkerOptions = {
       workerEntry: deps.workerEntry ?? embeddedWorkerEntry(),
-      spawn: options,
+      spawn: withEngineTemp(options),
       workflowWorkerCommand,
       killGraceMs: deps.killGraceMs ?? EMBEDDED_KILL_GRACE_MS,
       // (Another entry says nothing when it has loaded.)
       ...(deps.workerEntry !== undefined ? {} : { createWorker: (entry: string, env: Record<string, string>) => threadThatLoads(() => { const real = () => new Worker(entry, { env } as WorkerOptions); return deps.thread?.make(real) ?? real(); }, {
-        loaded: (m) => (m as { kind?: unknown }).kind === EMBEDDED_LOADED.kind, silentMs: deps.thread?.silentMs ?? EMBEDDED_SILENT_MS, said: (line) => log(`embedded session ${sessionId}: ${line}`),
+        loaded: (m) => (m as { kind?: unknown }).kind === EMBEDDED_LOADED.kind, silentMs: deps.thread?.silentMs ?? EMBEDDED_SILENT_MS,
+        begins: { ...EMBEDDED_BEGINS, ...(deps.thread?.beginsMs === undefined ? {} : { silentMs: deps.thread.beginsMs }) }, ...(deps.thread?.endsMs === undefined ? {} : { endsMs: deps.thread.endsMs }), said: (line) => log(`embedded session ${sessionId}: ${line}`),
       }) }),
       ...(startAfter !== undefined ? { startAfter } : {}),
       ...(policy ? { hostCodeProtection: policy } : {}),

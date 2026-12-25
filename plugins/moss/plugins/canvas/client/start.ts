@@ -6,6 +6,7 @@
 // there yet: the first list of folders tells (`wide`). Without them the page offers this computer, its recent folders and the app's own
 // folder dialog, as before.
 import type { AgentOptions, BackendRow, FolderToken, RecentStart } from "./preselect";
+import { S } from "./strings";
 
 export const RENEW_MS = 4 * 60_000;
 
@@ -63,6 +64,15 @@ export class Refused extends Error {
   constructor(readonly refusal: Refusal) { super(refusal.why); }
 }
 
+/** The window's own word for a press it did not see: nothing was asked of the engine, so nothing chosen on the page is spent. */
+export const notPressed = (err: unknown): boolean => /goes only right after the user's own key press or click/.test(err instanceof Error ? err.message : String(err));
+/** Why something the page asked for didn't happen, as a person reads it: the engine's own sentence. */
+export function plainReason(err: unknown): string {
+  if (notPressed(err)) return S.pressAgain;
+  const text = (err instanceof Error ? err.message : String(err)).replace(/^the engine said:\s*/, "").trim();
+  return text === "" ? S.notStarted : text;
+}
+
 /** What goes along with the first message, as the app takes it: the bytes themselves. */
 export interface StartImage { mediaType: string; data: Uint8Array }
 export interface StartFile { name: string; data: Uint8Array }
@@ -72,6 +82,8 @@ export interface StartRequest {
   /** A chat has a folder of its own: one named here is added to it. */
   folder?: FolderToken;
   chat?: true;
+  /** A private one: deleted when it is closed. */
+  private?: true;
   computer?: string;
   worktree?: { base?: string };
   model?: string;
@@ -81,6 +93,8 @@ export interface StartRequest {
   files?: readonly StartFile[];
   projectName?: string;
 }
+
+export interface HandedFile { name: string; size?: number; data?: Uint8Array }
 
 export interface StartSource {
   /** Whether folders of any environment, worktrees, repositories and pictures can be asked for; known once `folders` has answered. */
@@ -94,6 +108,10 @@ export interface StartSource {
   folders(computer: string | undefined, at?: string): Promise<FolderList>;
   /** The folder of the person's own library files, on this computer. */
   library(computer: string): Promise<StartFolder | undefined>;
+  /** A folder given to the app from outside (dropped on its icon), by the name the app gave the page for it; none when it isn't held any more. */
+  handed(computer: string, name: string): Promise<StartFolder | undefined>;
+  /** Files given to the app from outside while there is no session to put them into. Without `data`: over the bound (its `size` says so) or not readable. */
+  handedFiles(): Promise<readonly HandedFile[]>;
   /** The app's own folder dialog, for this computer. Inside the press that asks for it. */
   dialog(): Promise<FolderToken | undefined>;
   repositories(computer: string, refresh?: boolean): Promise<{ signedIn: boolean; repositories: readonly Repository[] }>;
@@ -152,6 +170,8 @@ export function startSource(call: Call): StartSource {
       }
     },
     library: async (computer) => (await asked<FolderList>("agent.folders", { computer, library: true })).folder,
+    handed: async (computer, name) => (await asked<FolderList>("agent.folders", { computer, handed: name })).folder,
+    handedFiles: () => call("files.handed", { start: true }).then((r) => (r as { files?: HandedFile[] } | undefined)?.files ?? [], () => []),
     dialog: () => call("ui.pick", { kind: "folder", use: "agent.start" }).then(picked),
     repositories: (computer, refresh) => asked("agent.repositories", { computer, ...(refresh ? { refresh: true } : {}) }),
     clone: async (computer, repo) => (await asked<{ clone: string }>("agent.clone", { computer, repo })).clone,
@@ -159,7 +179,7 @@ export function startSource(call: Call): StartSource {
     cloneStop: async (computer, clone) => { await asked("agent.cloneStop", { computer, clone }); },
     start: async (r) => {
       const got = await asked<{ session?: string; unsent?: string; note?: string }>("agent.start", {
-        backend: r.agent, ...(r.chat ? { chat: true } : {}), ...(r.folder !== undefined ? { root: r.folder.token } : {}),
+        backend: r.agent, ...(r.chat ? { chat: true } : {}), ...(r.private ? { private: true } : {}), ...(r.folder !== undefined ? { root: r.folder.token } : {}),
         ...(wide && r.computer !== undefined ? { computer: r.computer, ...(r.worktree !== undefined ? { worktree: r.worktree } : {}), ...(r.images?.length ? { images: r.images } : {}), ...(r.files?.length ? { files: r.files } : {}) } : {}),
         ...(r.model !== undefined ? { model: r.model } : {}), ...(r.effort !== undefined ? { effort: r.effort } : {}),
         ...(r.prompt !== undefined && r.prompt !== "" ? { prompt: r.prompt } : {}), ...(r.projectName !== undefined ? { projectName: r.projectName } : {}),

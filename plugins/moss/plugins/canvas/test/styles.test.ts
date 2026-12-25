@@ -69,6 +69,19 @@ describe("the canvas stylesheet", () => {
     expect(rules.filter((r) => r.prelude.startsWith(".cv-port[data-port")).length).toBe(4);
   });
 
+  test("the new session page: buttons 8 in from the box's edge, words 16, a choice's arrow of 16 quiet, and a project's state in small words", () => {
+    const of = (prelude: string, property: string) => rules.find((r) => r.context.length === 0 && r.prelude === prelude && r.declarations.some((d) => d.property === property))?.declarations.find((d) => d.property === property)?.value;
+    expect([of(".cv-start__box", "padding"), of(".cv-start__field", "padding"), of(".cv-start__field", "min-height"), of(".cv-start__under", "margin-top")]).toEqual(["7px", "3px 8px 0", "53px", "8px"]);
+    expect([of('.cv-start__pill > svg[data-moss-icon^="chevron"]', "width"), of('.cv-start__pill > svg[data-moss-icon^="chevron"]', "color")]).toEqual(["16px", "var(--moss-color-text-muted)"]);
+    expect([of(".cv-projects__open", "font-size"), of(".cv-projects__state", "font-size")]).toEqual(["var(--moss-font-size-control)", "var(--moss-font-size-label)"]);
+  });
+
+  test("a new project's window: its labels 14, what is optional 13, its box's names 15, its buttons 10 beside their words", () => {
+    const of = (prelude: string, property: string) => rules.filter((r) => r.context.length === 0 && r.prelude === prelude).flatMap((r) => r.declarations).filter((d) => d.property === property).pop()?.value;
+    expect([of(".cv-project__label", "font-size"), of(".cv-project__label small,\n.cv-project__suggested", "font-size"), of(".cv-project__context :is(.cv-start__pill, .cv-project__offer, .cv-project__folder)", "font-size")]).toEqual(["var(--moss-font-size-control)", "var(--moss-font-size-label)", "var(--moss-font-size-body)"]);
+    expect([of(".cv-project__button", "padding"), of(".cv-project__button", "height"), of(".cv-project__context", "border-radius")]).toEqual(["0 10px", "28px", "11px"]);
+  });
+
   test("the room a block feels the cursor in lies under every block's card, so a press on a block close to another is that block's own", () => {
     const of = (prelude: string, property: string) => rules.find((r) => r.context.length === 0 && r.prelude === prelude)?.declarations.find((d) => d.property === property)?.value;
     // A block is no layer of its own: its card is one, above the "near" area of any other.
@@ -106,11 +119,11 @@ describe("the canvas stylesheet", () => {
     expect(css).not.toContain("@property");
   });
 
-  test("reduced motion: the ring is solid, the dashes and dots still, a wave a brief highlight", () => {
+  test("reduced motion: the ring's light stands on its side, never the whole frame of a block that needs the person, the dashes and dots still, a wave a brief highlight", () => {
     const reduced = rules.filter((r) => r.context.includes("@media (prefers-reduced-motion: reduce)"));
     const decl = (prelude: string) => reduced.find((r) => r.prelude === prelude)?.declarations ?? [];
     expect(decl(".cv-ring::before")).toContainEqual({ property: "animation", value: "none" });
-    expect(decl(".cv-ring::before")).toContainEqual({ property: "background", value: "linear-gradient(135deg, var(--c1), var(--c2))" });
+    expect(decl(".cv-ring::before").map((d) => d.property)).toEqual(["animation"]);
     expect(decl(".cv-node[data-motion=\"running\"] .cv-dot,\n  .cv-node[data-motion=\"waiting\"] .cv-dot,\n  .cv-march__rect")).toContainEqual({ property: "animation", value: "none" });
     // A message: each stretch in turn (its own delay), a brief highlight, no travel.
     expect(decl(".cv-mlight")).toContainEqual({ property: "display", value: "none" });
@@ -123,6 +136,13 @@ describe("the canvas stylesheet", () => {
     const clear = css.match(/color-mix\(in srgb, var\(--[a-z0-9-]+\) \d+%, transparent\)/g)?.length ?? 0;
     expect(all).toBeGreaterThan(0);
     expect(clear).toBe(all);
+  });
+
+  test("in a small window the choices under a new session's box stand closer, so their words stay whole", () => {
+    const small = parseCss(css).filter((r) => r.context.some((c) => c.startsWith("@container") && c.includes("max-width: 580px")));
+    const of = (prelude: string) => small.find((r) => r.prelude === prelude)?.declarations.map((d) => `${d.property}: ${d.value}`);
+    expect(of(".cv-start__under .cv-start__pill")).toEqual(["gap: 4px", "padding: 0 6px"]);
+    expect(of('.cv-start__under .cv-start__pill > svg[data-moss-icon^="chevron"][width]')).toEqual(["margin-left: 0"]);
   });
 
   test("a hidden window pauses every animation", () => {

@@ -8,7 +8,7 @@ const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 
 /** Leaves that may move or fade: they never hold a sealed frame. */
 // A name's fade (a mask over its end) is on text, which holds nothing.
-const LEAVES: string[] = [".cl-sidebar-icon", ".cl-sidebar__title", ".cl-sidebar__project-name", ".cl-sidebar__account-detail",
+const LEAVES: string[] = [".cl-sidebar-icon", ".cl-sidebar__title", ".cl-sidebar__tree-name", ".cl-sidebar__project-name", ".cl-sidebar__account-detail",
   // The list fades into the account row while there is more below: it holds session rows, never a sealed frame.
   ".cl-sidebar__scroll",
   // A session's state mark: an empty span (Sidebar.tsx, role img), so its turning ring can hold nothing.
@@ -73,6 +73,38 @@ describe("as in the owner's pictures", () => {
     expect(decl('.cl-sidebar__agent:has(> [aria-current="page"]) > .cl-sidebar__close', "color")).toBe("var(--moss-color-text)");
     expect(decl(".cl-sidebar__top > .cl-sidebar__icon-button", "color")).toBe("var(--moss-color-text)");
     expect([decl(".cl-sidebar__avatar", "background"), decl(".cl-sidebar__avatar", "color")]).toEqual(["var(--cl-person, var(--moss-color-control))", "var(--cl-person-ink, var(--moss-color-text-secondary))"]);
+  });
+});
+
+describe("the sidebar's places, as measured in the look reference (points)", () => {
+  const rules = parseCss(css);
+  const decl = (selector: string, property: string) => rules.find((r) => r.context.length === 0 && r.prelude.split(",").map((x) => x.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
+
+  test("a row's words stand in its middle: its line is a whole number of points", () => {
+    const line = Number.parseFloat(decl(".cl-sidebar__row", "line-height")!), row = Number.parseFloat(decl(".cl-sidebar__row", "min-height")!);
+    expect([line, row, Number.isInteger((row - line) / 2)]).toEqual([18, 32, true]);
+  });
+
+  test("an action's sign stands a point further out, its words where they were; a row's dots end 16 from the sidebar's edge", () => {
+    expect(decl(".cl-sidebar__action > svg", "margin")).toBe("0 1px 0 -1px");
+    expect([decl(".cl-sidebar__agent > .cl-sidebar__close", "margin-right"), decl(".cl-sidebar__close", "width")]).toEqual(["4px", "24px"]);
+  });
+
+  test("a row's mark is 6 across, and its dots keep a ground while their menu is open", () => {
+    expect([decl(".cl-sidebar__state", "width"), decl(".cl-sidebar__state", "height")]).toEqual(["6px", "6px"]);
+    expect(decl(".cl-sidebar__agent[data-menu] > .cl-sidebar__close:last-child", "background")).toContain("6%");
+  });
+
+  test("both halves of the switch are drawn in the words' colour, and an arrow with nowhere to go at half of it", () => {
+    expect(decl(".cl-sidebar__switch-option", "color")).toBe("var(--moss-color-text)");
+    expect(decl(".cl-sidebar__places > .cl-sidebar__icon-button:disabled", "color")).toBe("color-mix(in srgb, var(--moss-color-text) 50%, transparent)");
+  });
+
+  test("the foot is 44 under its line, and the plan's ring is 14 across", () => {
+    expect([decl(".cl-sidebar__footer", "height"), decl(".cl-sidebar__footer", "border-top")]).toEqual(["45px", "1px solid var(--moss-color-hairline)"]);
+    const ring = readFileSync(join(import.meta.dir, "../client/AccountMenu.tsx"), "utf8");
+    const r = [...ring.matchAll(/<circle [^>]* r="([\d.]+)"/g)].map((m) => Number(m[1]));
+    expect(r.map((x) => 2 * x + Number.parseFloat(decl(".cl-sidebar__plan circle", "stroke-width")!))).toEqual([14, 14]);
   });
 });
 

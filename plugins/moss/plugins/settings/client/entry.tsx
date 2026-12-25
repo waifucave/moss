@@ -244,17 +244,24 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   useEffect(() => {
     if (section !== "keys" || core === undefined || loaded === undefined) return;
     let live = true;
-    const call = core.call as (m: string, p: unknown) => Promise<{ auth?: { index: number; method: KeyRow["method"]; state: string; account?: string; secret?: string }[] }>;
+    const call = core.call as (m: string, p: unknown) => Promise<{ auth?: { index: number; method: KeyRow["method"]; state: string; account?: string; reason?: string; secret?: string }[] }>;
     void Promise.all(loaded.plugins.filter((p) => p.enabled).map((p) => call("plugin.auth.list", { id: p.id }).then((r) => (r.auth ?? []).map((a): KeyRow => {
       const connected = a.state === "signed-in";
       // A plugin with several sign-ins (Conversation's live-source keys) names each row by its secret,
       // or every row would read alike and none could be found by its source's name.
       const pluginName = plain(p.name);
       const name = (r.auth?.length ?? 0) > 1 && a.secret ? `${pluginName} · ${secretName(a.secret)}` : pluginName;
-      return { id: `${p.id}#${a.index}`, name, method: a.method, connected, status: a.account ?? (a.method === "api-key" ? S.keysSaved : S.keysSignedIn) };
+      return { id: `${p.id}#${a.index}`, name, method: a.method, connected, status: a.account ?? (a.method === "api-key" ? S.keysSaved : S.keysSignedIn), ...(a.method === "core" && !connected ? { byAccount: { signedIn: a.account !== undefined, waiting: a.state === "refreshing", ...(a.reason !== undefined ? { why: a.reason } : {}) } } : {}) };
     }), () => [] as KeyRow[]))).then((all) => live && setKeys(all.flat()));
     return () => { live = false; };
   }, [section, core, loaded, keysRev]);
+  // One that waits for the person's account goes on once the browser came back: read again meanwhile.
+  const waitsForAccount = section === "keys" && keys?.some((k) => k.byAccount?.waiting === true) === true;
+  useEffect(() => {
+    if (!waitsForAccount) return;
+    const t = setInterval(() => setKeysRev((n) => n + 1), props.accountTimers?.pollMs ?? 2_000);
+    return () => clearInterval(t);
+  }, [waitsForAccount]);
   // Whether this host lets Settings reach the sign-ins: the tab is listed from the first paint (the list never moves under a
   // press), and its buttons come once one read has answered, so a host whose core keeps `plugin.auth.*` to the app's own
   // window shows no button that could only fail.
@@ -409,6 +416,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       environments: environments ?? [],
       changed: () => new Promise<void>((done) => { listRead.current.push(done); setAttachRev((n) => n + 1); }),
       openKey: (id, key) => call("ui.secret", { id, key }),
+      openLink: (url) => void openLink(url),
     });
   }, [core, environments]);
   const pairCall = (m: string, p: unknown): Promise<any> => (core!.call as (m: string, p: unknown) => Promise<unknown>)(m, p);

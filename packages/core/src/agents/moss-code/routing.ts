@@ -129,7 +129,7 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
     let attached: string | undefined;
     let attachedDevice: string | undefined;
     let lost = false;
-    // A phone the session was attached to (its device recorded): it starts there again, with the built-in browser only.
+    // A phone the session was attached to (its device recorded): it starts there again, in the files of its MOSS folder.
     const onPhone = s.attachedComputer === undefined ? undefined : tree.phones?.().find((p) => p.device === s.attachedComputer);
     const phone = onPhone === undefined ? undefined : { device: onPhone.device, name: onPhone.name };
     if (phone === undefined && s.attachedComputer !== undefined && tree.nameOfDevice !== undefined) {

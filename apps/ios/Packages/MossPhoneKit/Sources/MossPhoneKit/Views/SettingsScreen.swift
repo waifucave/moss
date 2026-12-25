@@ -333,6 +333,8 @@ public struct SettingsScreen: View {
                 } footer: { Text("Watch and control \(c.name)'s screen from this phone.").foregroundStyle(Theme.subtle) }
             }
 
+            if model.app == .moss { MossFolderSection() }
+
             Section {
                 if model.leavesAll { Button("Leave your devices", role: .destructive) { Task { await model.leave() } }.accessibilityIdentifier("settings-leave") }
                 else {
@@ -510,6 +512,8 @@ struct SettingEntryRow: View {
     private var editable: Bool { model.canEdit(entry) }
     private var hereLine: String? { entry.change == .here ? entry.hereLine : nil }
     private var errorText: String? { model.error(for: entry) }
+    /// The local model's download says where it stands in a sentence: under its label, whole.
+    private var saysItsState: Bool { entry.id == "model.localFiles" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -553,7 +557,7 @@ struct SettingEntryRow: View {
                 } else {
                     let options = model.choices(for: entry)
                     let current = model.displayTitle(forChoice: entry)
-                    rowLayout {
+                    rowLayout(under: saysItsState) {
                         if editable {
                             FadingMenuPicker(
                                 accessibilityLabel: entry.title,
@@ -561,12 +565,17 @@ struct SettingEntryRow: View {
                                 options: options.map { choice in
                                     MenuOption(id: choice.id, title: choice.title, selected: choice.value == entry.value)
                                 },
+                                whole: saysItsState,
                                 onSelect: { pickedId in
                                     if let choice = options.first(where: { $0.id == pickedId }) {
                                         Task { await model.choose(entry, value: choice.value, choice: choice) }
                                     }
                                 }
                             )
+                        } else if saysItsState {
+                            Text(current)
+                                .foregroundStyle(Theme.subtle)
+                                .fixedSize(horizontal: false, vertical: true)
                         } else {
                             Text(current)
                                 .foregroundStyle(Theme.subtle)
@@ -716,9 +725,9 @@ struct SettingEntryRow: View {
     }
 
     @ViewBuilder
-    private func rowLayout<Control: View>(@ViewBuilder control: () -> Control) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 6) {
+    private func rowLayout<Control: View>(under: Bool = false, @ViewBuilder control: () -> Control) -> some View {
+        if under || dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: under ? 0 : 6) {
                 titleBar
                 control()
             }
@@ -885,22 +894,22 @@ struct FadingMenuPicker: View {
     let accessibilityLabel: String
     let currentTitle: String
     let options: [MenuOption]
+    /// The title is a sentence with the row to itself: read to its end, on as many lines as it takes.
+    var whole = false
     let onSelect: (String) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private var leading: Bool { whole || dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
         HStack(spacing: 4) {
-            Text(currentTitle)
-                .foregroundStyle(Theme.subtle)
-                .fadesWhenLong(wrapLines: 2)
-                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+            title
             MossGlyph(.chevronsVertical, size: 14)
                 .font(.caption2)
                 .foregroundStyle(Theme.subtle)
                 .fixedSize()
                 .accessibilityHidden(true)
         }
-        .frame(minWidth: 44, minHeight: 44, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+        .frame(minWidth: 44, minHeight: 44, alignment: leading ? .leading : .trailing)
         .accessibilityHidden(true)
         .overlay {
             SystemMenuOverlay(
@@ -909,6 +918,20 @@ struct FadingMenuPicker: View {
                 options: options,
                 onSelect: onSelect
             )
+        }
+    }
+
+    @ViewBuilder
+    private var title: some View {
+        if whole {
+            Text(currentTitle)
+                .foregroundStyle(Theme.subtle)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text(currentTitle)
+                .foregroundStyle(Theme.subtle)
+                .fadesWhenLong(wrapLines: 2)
+                .multilineTextAlignment(leading ? .leading : .trailing)
         }
     }
 }

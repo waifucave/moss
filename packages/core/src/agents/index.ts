@@ -99,6 +99,8 @@ export { WRITERS, codexWriter, claudeCodeWriter } from "./sandbox/writers";
 export { FileAgentOks, MemoryAgentOks, agentOksPath, type AgentOks, type AgentOkKey } from "./sandbox/oks";
 
 export interface AgentsOptions {
+  /** The manager's `environments`. */
+  environments?: AgentManagerOptions["environments"];
   home: string;
   /** The fetch for an agent's adapter tarballs (the pinned https fetch with the plugin downloads' limits by default; tests
    *  pass a fake registry's). */
@@ -106,6 +108,8 @@ export interface AgentsOptions {
   /** The bot's own shell write roots for a conversation at a level, as its sandbox draws them now, with its
    *  RequestAccess grants (the conversation's and its kept ones): a bot's agent whose root they cover runs its commands
    *  with no card (the manager's `childCommandsHeld`); without it every command of a bot's agent asks on a card. */
+  /** What a new coding session shows of its work (the manager's `transcript`). */
+  transcript?: () => "short" | "all" | undefined;
   botWriteRoots?: (conversation: string | undefined, bot: string, level: Level | undefined) => readonly string[];
   /** What an agent here offers to start with (`agent.options`), for a bot on another environment that means this one. */
   startOptions?: AgentManagerOptions["startOptions"];
@@ -132,6 +136,8 @@ export interface AgentsOptions {
   glossary?: AgentManagerOptions["glossary"];
   /** A computer's level, for the read-only mode of an agent that acts without asking; read-only when unknown. */
   levelOf?: (computer: string) => Level | undefined;
+  /** Where a session's finished plan is put to the person (`AgentManagerOptions.plans`). */
+  plans?: import("./manager").AgentManagerOptions["plans"];
   /** The person's stored `computers.mode`, live (`AgentManagerOptions.shellMode`). */
   shellMode?: () => string | undefined;
   /** This computer's judgement of a harness transfer's reads and writes on this disk (`AgentManagerOptions.judgeHere`). */
@@ -251,6 +257,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
   let backends: () => AgentBackend[] = () => [];
   const manager: AgentManager = new AgentManager({
     home: o.home, computer: o.computer, host: o.host, approvals: o.approvals, tree: o.tree, fence: o.fence, clock: o.clock, tokens,
+    ...(o.environments === undefined ? {} : { environments: o.environments }),
     ...(o.userHome === undefined ? {} : { userHome: o.userHome }),
     ...(o.readRules ? { readRules: o.readRules } : {}),
     ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
@@ -273,8 +280,10 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.contextWindowOf ? { contextWindowOf: o.contextWindowOf } : {}),
     ...(o.hooks ? { hooks: o.hooks } : {}),
     ...(o.levelOf ? { levelOf: o.levelOf } : {}),
+    ...(o.plans ? { plans: o.plans } : {}),
     ...(o.watchLevels ? { watchLevels: o.watchLevels } : {}),
     ...(o.pause ? { pause: o.pause } : {}),
+    ...(o.transcript ? { transcript: o.transcript } : {}),
     ...(o.botWriteRoots ? { childCommandsHeld: (c: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => grantsCover(o.botWriteRoots!(c.parent, c.bot, c.level), c.rootPath, botChildHomes.os) } : {}),
     childRunsLater: (c, path) => botChildRunsLater(c.fence, { ...botChildHomes, root: c.rootPath, level: c.level }, path),
     ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
@@ -323,6 +332,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(c.bundled && c.id in place ? { place: place[c.id as keyof typeof place] } : {}),
     ...(c.file.readOnlyMode ? { readOnlyMode: c.file.readOnlyMode } : {}),
     ...(c.modelList ? { modelList: c.modelList } : {}),
+    ...(c.savedSessions ? { savedSessions: c.savedSessions } : {}),
     ...(c.adapter ? { adapter: c.adapter, adapters, runtime: () => pluginBunForStart(o.home) } : {}),
   });
   const cache = new ContributedBackendCache(build);

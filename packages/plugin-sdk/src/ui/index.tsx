@@ -24,7 +24,7 @@ import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream,
 import type { SealedLook, UserSendMessage,
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
-import { CALLBACK_KEY, NOT_YET_ERROR, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk, type WaitingSession } from "./bridge";
+import { CALLBACK_KEY, NOT_YET_ERROR, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk, type WaitingSession, type KeptHere } from "./bridge";
 import { EMPTY_STRINGS, translate } from "./strings";
 import type { BotFaceProps } from "./marks";
 export { AgentMark, SessionIdentity } from "./SessionIdentity";
@@ -193,6 +193,15 @@ function trackFocus(): void {
   typing = follow((el) => { lastFocused = el; });
 }
 let typing: ReturnType<typeof follow> | undefined;
+/** What had the keyboard is taken away (a sealed card answered with a press in it): this document has it again, at the element it last had. Nobody left, yet
+ *  without this a key went nowhere and the document read as one nobody looks at, until the next press. */
+function keepFocus(): void {
+  if (typeof document === "undefined" || (document.activeElement !== null && document.activeElement !== document.body)) return;
+  restoreFocus();
+  if (document.activeElement !== null && document.activeElement !== document.body) return;
+  if (!document.body.hasAttribute("tabindex")) document.body.tabIndex = -1;
+  document.body.focus({ preventScroll: true });
+}
 function restoreFocus(): void {
   if (typeof document === "undefined") return;
   const active = document.activeElement;
@@ -1474,6 +1483,8 @@ export function usePluginApi(): PluginApi {
         onDrop: (listener: (grants: unknown[], refused?: string) => void): Unsubscribe => onLayerMessage((m) => {
           if (m.type === "files-dropped") listener([...m.grants], m.refused);
         }),
+        // The app's own message box only (main answers no other part): what the person gave the app from outside for this session.
+        handed: (session: string) => call<unknown>("files.handed", { session }),
         url: (token: string) => {
           const id = /^grant:([0-9a-f-]{36})$/.exec(token)?.[1];
           if (id === undefined) throw new Error("not a file token");
@@ -1831,6 +1842,52 @@ export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; els
   return { ask, elsewhere, notices, floating, ...(waiting !== undefined ? { waiting } : {}) };
 }
 
+/** What a window keeps is told to the app this often at most, never at each key; the app writes it to the disk later still. Short, because an app that is quit asks no page
+ *  for its last words: what was typed until then is with it already. */
+const KEEP_LATE_MS = 150;
+const keepLater = new Map<string, () => void>();
+let keepTimer: ReturnType<typeof setTimeout> | undefined;
+let keepsAtTheEnd = false;
+function keepNow(): void {
+  if (keepTimer !== undefined) clearTimeout(keepTimer);
+  keepTimer = undefined;
+  const all = [...keepLater.values()];
+  keepLater.clear();
+  for (const say of all) say();
+}
+function keepLate(name: string, say: () => void): void {
+  // The window goes, or the person turns to something else: what waits is told at once.
+  if (!keepsAtTheEnd && typeof addEventListener === "function") { keepsAtTheEnd = true; addEventListener("pagehide", keepNow); addEventListener("blur", keepNow); }
+  keepLater.set(name, say);
+  keepTimer ??= setTimeout(keepNow, KEEP_LATE_MS);
+}
+
+/** The app's own parts only (main takes it from no other): what this window had open, and the words and files that stand in its boxes and were not sent, kept on this
+ *  computer for the next time a window opens. A box is a session's by its id, or `new`. Where nothing is kept (a test, an older app) it reads as nothing. */
+export function useKeptHere(): {
+  /** What is kept now, with what this document said last. */
+  read(): KeptHere;
+  window(state: unknown): void;
+  box(name: string, words: string, files: readonly string[]): void;
+  /** The word for a file the person attached (the file itself, or its grant's token); none where it lies nowhere (a pasted picture). */
+  file(file: File | string): Promise<string | undefined>;
+  files(box: string): Promise<{ id: string; file: { name: string; data: Uint8Array } }[]>;
+} {
+  const part = useContext(PartContext);
+  const mount = part?.mount;
+  return useMemo(() => {
+    const bridge = mount === undefined ? undefined : runtime?.bridge;
+    const nothing = Promise.resolve(undefined);
+    return {
+      read: () => { keepNow(); try { return bridge?.kept?.(mount!) ?? { boxes: {} }; } catch { return { boxes: {} }; } },
+      window: (state) => { if (bridge?.keep !== undefined) keepLate("window", () => bridge.keep!(mount!, { window: state })); },
+      box: (name, words, files) => { if (bridge?.keep !== undefined) keepLate(`box:${name}`, () => bridge.keep!(mount!, { box: name, words, files: [...files] })); },
+      file: (file) => bridge?.keepFile?.(mount!, file).catch(() => undefined) ?? nothing,
+      files: (name) => bridge?.keptFiles?.(mount!, name).catch(() => []) ?? Promise.resolve([]),
+    };
+  }, [mount]);
+}
+
 /** The user's own words, sent from inside the key press or click that sends them (lane B's `useUserSend`; the
  *  Dispatch pill's). The entry in the `composer` spot has it (whichever plugin's, to its own session only); any other part
  *  has it with the `user.send` capability (the OK card says "sends messages to your bots and sessions as you, with text it chooses"), and the app refuses the
@@ -1874,8 +1931,8 @@ export interface ComposerHost {
    *  own press only, the engine's `session.setConfig`; the agent may refuse it. */
   setOption(option: string, value: string): Promise<unknown>;
   /** The session's own approval level, or `null` to follow its environment's again: the person's own press only, and a step to Fully
-   *  automatic is confirmed in the app's own dialog. MOSS's own composer only (another plugin's entry is refused). */
-  setLevel(level: string | null): Promise<unknown>;
+   *  automatic is confirmed in the app's own dialog. `planning`, with `read-only`: the session plans. MOSS's own composer only (another plugin's entry is refused). */
+  setLevel(level: string | null, planning?: true): Promise<unknown>;
   interrupt(): Promise<void>;
   stop(): Promise<void>;
   /** The slash menu's commands: those of plugins that are on, OK'd and running, the bot's own plugin's first. The
@@ -1919,7 +1976,7 @@ export function useComposerHost(): ComposerHost | undefined {
       models: () => ask("models") as ReturnType<ComposerHost["models"]>,
       setModel: (model, effort) => ask("setModel", { model, ...(effort !== undefined ? { effort } : {}) }),
       setOption: (option, value) => ask("setOption", { option, value }),
-      setLevel: (level) => ask("setLevel", { level }),
+      setLevel: (level, planning) => ask("setLevel", { level, ...(planning === undefined ? {} : { planning }) }),
       interrupt: () => ask("interrupt").then(() => undefined),
       stop: () => ask("stop").then(() => undefined),
       commands: () => ask("commands") as ReturnType<ComposerHost["commands"]>,
@@ -2329,6 +2386,12 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
     const t = setTimeout(() => { if (!byPage.current) setGuessed(true); setBox((b) => (b.height !== undefined ? b : { ...b, height: Math.ceil(fontPx * 1.4 * (kind === "field" ? Math.min(lines ?? 3, 3) : 2)), ...(kind === "button" && b.width === undefined ? { width: Math.ceil(fontPx * 8) } : {}) })); }, 1200);
     return () => clearTimeout(t);
   }, [src, loaded, box.height, kind, lines, fontPx]);
+  const drawnFrame = absent || src === undefined ? undefined : src;
+  useLayoutEffect(() => {
+    const at = frame.current;
+    // (Read as it goes: once it is out of the document, nothing says that the keyboard was in it.)
+    return () => { if (at !== null && document.activeElement === at) queueMicrotask(keepFocus); };
+  }, [drawnFrame]);
   const ready = src !== undefined && loaded && box.height !== undefined;
   useEffect(() => {
     onReady?.(absent || ready);

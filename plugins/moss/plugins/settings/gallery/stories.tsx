@@ -126,6 +126,7 @@ function CodingDemo({ open, press = open === true ? ["Open: garden"] : [], other
       { id: "computer.level", section: "levels", title: "Approval level", kind: "choice", value: "ask-risky", change: "yes", choices: [{ value: "ask-risky", title: "Ask before risky actions" }, { value: "accept-edits", title: "Accept edits" }] },
       entry("coding.instructions", "Instructions for every project", "text", "Answer in short sentences.\nAsk before you add a dependency.", "Its rules and what it should know of you."),
       entry("coding.memory", "Memory", "toggle", true, "MOSS's agent notes what is worth knowing of a project."),
+      { ...entry("coding.transcript", "New sessions show", "choice", "standard", "How much of an agent's work stands between its answers."), choices: [{ value: "short", title: "Short: the answers" }, { value: "standard", title: "Standard: steps in one line" }, { value: "all", title: "Every step" }] },
       entry("coding.branchPrefix", "New branches start with", "text", "moss/", "The branch of a new worktree."),
     ] }] });
   });
@@ -179,6 +180,7 @@ function ListedDemo({ section }: { section: "models" | "notifications" | "privac
     return settingsDoor(async (method) => answers[method] ?? {}, { changed: async () => {}, environments: [{ computer: "Studio", self: true, online: true, entries: [
       entry("model.default", "Default model", "choice", "a/opus", { choicesFrom: "models", help: "What a new bot and a new session begin with." }),
       entry("model.local", "Local model", "toggle", true, { help: "A small model on this environment, for when no provider is there." }),
+      entry("model.localFiles", "Local model download", "choice", "coming", { choices: [{ value: "coming", title: "Downloading, 42% of 1.2 GB" }, { value: "paused", title: "Pause" }, { value: "removed", title: "Remove" }] }),
       entry("model.offline", "When there is no internet", "choice", "ask", { choices: [{ value: "ask", title: "Ask" }, { value: "always", title: "Use the local model" }, { value: "never", title: "Never" }] }),
       entry("opensky:foreground", "Your mouse and keyboard", "choice", "ask", { choices: APP_CHOICES }),
       entry("opensky:com.example.notebook", "Notebook", "choice", "always", { choices: APP_CHOICES }),

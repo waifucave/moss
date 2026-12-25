@@ -408,6 +408,23 @@ describe("model, voice and actions", () => {
     expect(document.querySelector(".cl-composer__menu-place")).toBeNull();
     expect((screen.getByRole("button", { name: /^Model:/ }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: /^Approval level/ }) as HTMLButtonElement).disabled).toBe(true);
+    // One tried meanwhile says why nothing opens, until the card is answered.
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.pointerDown(screen.getByRole("button", { name: /^Model:/ }));
+    expect(screen.getByRole("status").textContent).toBe("Answer the card first. Then menus and commands work again.");
+    rerender(<Composer {...props} />);
+    expect(screen.queryByRole("status")).toBeNull();
+    rerender(<Composer {...props} cardPending />);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  test("a press on Send leaves the cursor in the box, so the next words go there; a finger's press doesn't bring the keyboard up", () => {
+    setup({ value: "and use staging" });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(document.activeElement).toBe(screen.getByRole("textbox"));
+    (document.activeElement as HTMLElement).blur();
+    fireEvent(screen.getByRole("button", { name: "Send" }), Object.assign(new MouseEvent("click", { bubbles: true, cancelable: true }), { pointerType: "touch" }));
+    expect(document.activeElement).toBe(document.body);
   });
 
   test("Send and Stop never look alike", () => {

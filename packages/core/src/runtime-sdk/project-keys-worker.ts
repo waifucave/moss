@@ -10,6 +10,7 @@ import { writeJsonAtomic } from "../sessions/atomic-file";
 import { sessionMetaPath, sessionLogPath } from "../sessions/ids";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
 import { repoRootFor } from "../agent/memory-dir";
+import { GitSlow } from "../platform/git-ask";
 import { askGitTop } from "./git-top";
 
 // One-shot preparation of a fresh member, through the same compiled session-start worker.
@@ -28,6 +29,8 @@ export interface ProjectKeysAnswer {
   ok: boolean;
   keys?: { transcriptProjectKey: string; memoryProjectKey: string; tempProjectKey: string; mossMemoryRoot: string; gitTop: string | null };
   error?: string;
+  /** Git gave no answer in time (`GitSlow`). */
+  slow?: true;
 }
 
 declare const self: { onmessage: ((e: { data: { cwd: string } | MemberFiles }) => void) | null; postMessage(m: unknown): void };
@@ -55,7 +58,7 @@ self.onmessage = (e) => {
     const answer: ProjectKeysAnswer = { ok: true, keys: { transcriptProjectKey: k.transcriptProjectKey, memoryProjectKey: k.memoryProjectKey, tempProjectKey: k.tempProjectKey, mossMemoryRoot: repoRootFor(e.data.cwd), gitTop: askGitTop(e.data.cwd) } };
     self.postMessage(answer);
   } catch (err) {
-    self.postMessage({ ok: false, error: err instanceof Error ? err.message : String(err) } satisfies ProjectKeysAnswer);
+    self.postMessage({ ok: false, error: err instanceof Error ? err.message : String(err), ...(err instanceof GitSlow ? { slow: true as const } : {}) } satisfies ProjectKeysAnswer);
   }
 };
 self.postMessage({ ready: true });

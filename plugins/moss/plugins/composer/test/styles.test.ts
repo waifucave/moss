@@ -38,6 +38,43 @@ describe("the composer stylesheet", () => {
   });
 });
 
+describe("the box, as measured in the look reference (points)", () => {
+  const rules = parseCss(css);
+  const decl = (selector: string, property: string) =>
+    rules.find((r) => r.context.length === 0 && r.prelude.split(",").map((x) => x.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
+  const px = (v: string | undefined) => (v ?? "").split(" ").map((x) => Number.parseFloat(x));
+
+  test("the hint stands where what is typed will: 44 in from the box and in the middle of its line", () => {
+    const [over, beside] = px(decl(".cl-composer__field", "padding"));
+    expect([over, beside]).toEqual([3.5, 4]);
+    expect(decl(".cl-composer__hint", "left")).toBe("calc(7px + 28px + var(--moss-space-xs) + 4px)");
+    // The row starts 7 over the box's foot and is 28 high: the hint's line lies as high in it as the field's.
+    expect(px(decl(".cl-composer__hint", "bottom"))[0]).toBe(7 + over!);
+  });
+
+  test("in light the rim lies round the box, in dark on it; what has the focus takes both", () => {
+    expect([decl(".cl-composer__box", "border"), decl(".cl-composer__box", "outline")]).toEqual(["1px solid light-dark(var(--moss-composer-background), var(--cl-box-edge))", "1px solid light-dark(var(--cl-box-edge), transparent)"]);
+    expect(decl(".cl-composer__box:focus-within", "--cl-box-edge")).toBe("var(--cl-field-edge, var(--moss-composer-rim))");
+  });
+
+  test("the row under the box: its middle 20 under the box, its first sign under the +", () => {
+    expect(px(decl(".cl-composer__under", "padding"))).toEqual([2, 7, 6, 6]);
+  });
+
+  test("the context card: 14 for its name and what is used, 13 under them, its lists 6 apart, a corner of 12", () => {
+    expect([decl(".cl-composer__context", "font-size"), decl(".cl-composer__context", "border-radius"), decl(".cl-composer__context-scroll", "gap"), decl(".cl-composer__context-scroll", "padding")]).toEqual(["var(--moss-font-size-label)", "var(--moss-radius-large)", "6px", "9px 16px 4px"]);
+    expect([decl(".cl-composer__context-part", "grid-template-columns"), decl(".cl-composer__context-compact", "height"), decl(".cl-composer__context-sizes", "width")]).toEqual(["10px 1fr auto 47px", "24px", "207px"]);
+  });
+
+  test("the slash menu: what a row is set to in 12, its second menu as wide as its longest name, 240 to 430", () => {
+    expect([decl(".cl-slash__value", "font-size"), decl(".cl-menu.cl-slash__second", "width"), decl(".cl-menu.cl-slash__second", "min-width")]).toEqual(["var(--moss-font-size-caption)", "max-content", "240px"]);
+  });
+
+  test("a small button and the level's box have the small corner", () => {
+    for (const s of [".cl-composer__level[data-own]", ".cl-composer__context-compact"]) expect([s, decl(s, "border-radius")]).toEqual([s, "var(--cl-small-button-radius, var(--moss-radius-small))"]);
+  });
+});
+
 describe("the footer row stays on one line", () => {
   const rules = parseCss(css);
   const decl = (selector: string, property: string) =>
@@ -60,6 +97,10 @@ describe("the footer row stays on one line", () => {
     expect(decl(".cl-composer__pill", "font-size")).toBe("var(--moss-font-size-label)");
     const onButtons = rules.filter((r) => /\bbutton\b/.test(r.prelude) && r.declarations.some((d) => d.property === "font" || d.property === "font-size")).map((r) => r.prelude.trim());
     expect(onButtons).toEqual([":where(.cl-composer) button"]);
+  });
+
+  test("in the slash menu the row whose second menu is open keeps its whole ground", () => {
+    expect(decl('.cl-slash__menu .cl-menu__item[aria-expanded="true"]:not(:hover):not(:focus-visible)', "background")).toBe("var(--cl-menu-row)");
   });
 
   test("the effort word goes first, then the places are icons, then the cross goes, then the level's word, and last the model", () => {

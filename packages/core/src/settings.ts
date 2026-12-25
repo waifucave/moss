@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { advanceAuthorityRevision } from "./authority-revision";
 import { legacyImportOn } from "./migration/legacy-imports";
 import { z } from "zod";
+import { MODEL_FILES_CHOICES, type ModelFilesChoice } from "./local-model/files-choice";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "./local-model/offline";
 import { activeCatalog, activeCatalogGeneration } from "./runtime-sdk/model-plugins/catalog-source";
 import { modelEnded } from "@waifucave/clover-provider-catalog";
@@ -28,6 +29,7 @@ import { effortVocabularyFor, implicitEffortFor, internalEffortNoEscalationFor, 
 // are static imports rather than a lazy hop.
 import { credentialInventory } from "./runtime-sdk/keychain";
 import { internalDrivableAdapterIds } from "./providers/internal-adapters";
+import { accountProviders } from "./runtime-sdk/account-use";
 import { liveSdkGlobalConfig, liveSdkSettings } from "./sdk-files";
 import { sdkSettingsPath } from "./agent/paths";
 import { McpOAuthSetting, McpVersionNegotiationSetting, mcpOAuthIssue } from "./agent/mcp/project-file";
@@ -655,20 +657,22 @@ export const Settings = z.object({
   computers: z.object({
     mode: z.string().max(32).optional(),
   }).optional(),
-  /** "Agents per bot": how many agents one bot of this environment may have (`agentsPerBotFrom`, live at each start). A plain
+  /** "Agents at once": how many agents one bot of this environment may have (`agentsPerBotFrom`, live at each start). A plain
    *  number on purpose: a value outside the range never makes this file invalid, and is read as the nearest one in it. */
   botAgents: z.object({ perBot: z.number().optional() }).optional(),
   phoneAlerts: z.record(z.string(), z.boolean()).optional(),
   /** The model MOSS runs itself (`local-model/service.ts`): on unless the person turned it off, on this computer. Live. */
   localModel: z.object({
     enabled: z.boolean().optional(),
+    /** Its files, which are fetched by themselves unless the person paused that or removed them (`local-model/files.ts`). */
+    files: z.enum(MODEL_FILES_CHOICES).optional(),
     /** With no internet: ask on a card (the default), always answer on the local model, or never (`local-model/offline.ts`). */
     whenOffline: z.enum(WHEN_OFFLINE).optional(),
     /** What a routine does then, unless its own file says (`offline:`): wait for the connection (the default), run on the local model, skip the run. */
     routines: z.enum(ROUTINES_OFFLINE).optional(),
   }).optional(),
-  /** MOSS's coding agent: what the branches MOSS names start with (none written: `moss/`). */
-  coding: z.object({ branchPrefix: z.string().max(60).optional() }).optional(),
+  /** Coding sessions: what the branches MOSS names start with (none written: `moss/`), and how much of its work a new one shows (none written: the usual). */
+  coding: z.object({ branchPrefix: z.string().max(60).optional(), transcript: z.enum(["short", "all"]).optional() }).optional(),
   /** Talking with a session aloud (`talks/service.ts`). Off unless the person turned it on: no real provider has been tried yet. Live. */
   talks: z.object({ enabled: z.boolean().optional() }).optional(),
   toolTypes: z.object({
@@ -981,7 +985,7 @@ export const DEVICE_LOCAL_SETTINGS_KEYS = [
   "usage",
   "links",
   "gitBashPath",
-  // "Agents per bot" is this environment's own: how many agents it can carry at once.
+  // "Agents at once" is this environment's own: how many agents it can carry at once.
   "botAgents",
   // A talk is with this environment's microphone, in its own window.
   "talks",
@@ -1543,8 +1547,8 @@ export const cleanerEnabledFrom = (s: Settings): boolean => s.cleaner?.enabled !
  *  the mode a new session records (not set: the default, `attached`; an unknown value reads as `by-folder`). */
 export const computersModeFrom = (s: Settings | null | undefined): string | undefined => s?.computers?.mode;
 
-/** The setting's name, as Settings and what a bot is told of it say it. */
-export const AGENTS_PER_BOT_TITLE = "Agents per bot";
+/** The setting's name, as Settings and what a bot is told of it say it. One number for a bot and for a coding session with many agents (the owner's word, 2026-12-24). */
+export const AGENTS_PER_BOT_TITLE = "Agents at once";
 export const AGENTS_PER_BOT_DEFAULT = 6;
 export const AGENTS_PER_BOT_MIN = 1;
 export const AGENTS_PER_BOT_MAX = 20;
@@ -1554,6 +1558,7 @@ export function agentsPerBotFrom(s: Settings | null | undefined): number {
   return n === undefined || !Number.isFinite(n) ? AGENTS_PER_BOT_DEFAULT : Math.min(AGENTS_PER_BOT_MAX, Math.max(AGENTS_PER_BOT_MIN, Math.trunc(n)));
 }
 /** Whether MOSS may run its own local model on this computer. The ONE reader; default on. */
+export const localModelFilesFrom = (s: Settings | null | undefined): ModelFilesChoice | undefined => s?.localModel?.files;
 export const localModelEnabledFrom = (s: Settings | null | undefined): boolean => s?.localModel?.enabled !== false;
 /** What a turn does with no internet, and a routine with no choice of its own. The ONE reader of each. */
 export const whenOfflineFrom = (s: Settings | null | undefined): WhenOffline => s?.localModel?.whenOffline ?? "ask";
@@ -2457,8 +2462,11 @@ export function internalEligibleProviderIds(): ReadonlySet<string> {
   const withSlots = new Set(credentialSlotProviderIds());
   const drivable = internalDrivableAdapterIds();
   const out = new Set<string>();
+  const byAccount = accountProviders();
   for (const p of permittedProviders()) {
     if (excluded.has(p.providerId)) continue;
+    // Reached with the person's MOSS account: no slot, and its own plugin's adapter.
+    if (byAccount.has(p.providerId)) { out.add(p.providerId); continue; }
     if (!withSlots.has(p.providerId)) continue;
     const adapterId = activeCatalog().providers.find((c) => c.id === p.providerId)?.adapterId;
     if (adapterId === undefined || !drivable.has(adapterId)) continue;

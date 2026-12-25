@@ -73,13 +73,13 @@ async function world(o: { confirms: boolean; modules?: boolean; source?: "bundle
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask" });
   const book = new AttachmentBook();
   const access = new AppAccess({ store: { load: () => [], save: () => {} }, broker: () => broker, computer: () => "Studio", now: () => 1 });
-  const noticed: unknown[] = [];
+  const noticed: unknown[] = [], over: string[] = [];
   const kept = o.home === undefined ? undefined : KeptListings.open({ home: o.home, macKey: new Uint8Array(32).fill(7) });
   const mcp = new PluginMcp({
     ...(o.home === undefined ? {} : { kept: async () => kept }),
     registry: registry as never, host: { openMcp: async () => { throw new Error("no host server here"); } } as never, stdio: { openMcp: sky.open } as never, self: () => "Studio", computers: () => ["Studio"],
     appAccess: {
-      meta: ACCESS_META, version: ACCESS_VERSION, takes: { blocked: true }, notice: (said) => noticed.push(said),
+      meta: ACCESS_META, version: ACCESS_VERSION, takes: { blocked: true }, notice: (said) => noticed.push(said), over: (c) => over.push(c.session),
       answer: async (q, c) => {
         const as = c.as as { bot?: string };
         const phone = attachedPhoneName(book, PHONES, c.session);
@@ -94,7 +94,7 @@ async function world(o: { confirms: boolean; modules?: boolean; source?: "bundle
     const r = await mcp.call({ server, tool: "js", input, as: caller(session), session });
     return r.content.map((c) => (c as { text: string }).text).join("\n");
   };
-  return { mcp, sky, broker, access, server, js, book, noticed };
+  return { mcp, sky, broker, access, server, js, book, noticed, over };
 }
 
 describe("the question over MCP", () => {
@@ -103,6 +103,15 @@ describe("the question over MCP", () => {
     expect(w.sky.hellos).toEqual([{ experimental: { [ACCESS_META]: { version: 1, blocked: true } } }]);
     expect(await w.js("s_alpha")).toBe("told cancel");
     expect(w.broker.cards().map((c) => [c.session, c.bot, c.access])).toEqual([["s_alpha", "alpha", "app"]]);
+  });
+
+  test("the end of a session's last call there is told, and nothing of a server that doesn't ask", async () => {
+    const w = await world();
+    await Promise.all([w.js("s_alpha"), w.js("s_alpha"), w.js("s_beta")]);
+    expect(w.over.sort()).toEqual(["s_alpha", "s_beta"]);
+    const silent = await world({ confirms: false });
+    await silent.js("s_alpha");
+    expect(silent.over).toEqual([]);
   });
 
   test("a word of its own accord under that name is heard; any other notification is left alone", async () => {
@@ -170,7 +179,7 @@ describe("resting, listed by what it last said", () => {
 });
 
 describe("attached to a phone", () => {
-  const LINE = "Nothing was done: you are attached to Sam-s-iPhone, a phone, where only MOSS's built-in browser works, so to use apps, the screen or the person's own browser, call attach_environment with a computer first.";
+  const LINE = "Nothing was done: you are attached to Sam-s-iPhone, a phone, whose apps and screen you can't use: to use apps, the screen or the person's own browser, call attach_environment with a computer first.";
 
   test("an app is refused in one plain sentence, with no card and nothing kept; back on a computer the kept answer counts again", async () => {
     const w = await world();

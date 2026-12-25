@@ -94,7 +94,7 @@ export function mainWindowPlan(input: {
       options: {
         ...base,
         titleBarStyle: "hiddenInset",
-        trafficLightPosition: { x: 16, y: 15 },
+        trafficLightPosition: { x: 17, y: 15 },
         ...windowBackdrops.vibrancy,
       },
     };

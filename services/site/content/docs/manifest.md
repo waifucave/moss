@@ -32,6 +32,7 @@ A path in the manifest is relative to the plugin's folder and must stay inside i
 | `botCode` | Folders of a runtime that runs code the bot writes, such as a JavaScript REPL (below). |
 | `capabilities` | What it may do through the plugin API, such as `conversation.read`, `notify` or `network:<host>`. Its OK card names them. |
 | `settings` | Its settings (below). |
+| `guide` | What you do before it works, at most 16 steps: each a `text` and, where there is one, the `url` of the page it is done on. Its page shows them as a numbered list. |
 | `auth` | Sign-ins for its own service. |
 | `addons` | It runs add-ons of its own, in a format it chooses: `description` says what they are. |
 | `downloads` | Big files its pages need (a web build, a WebAssembly engine), by name, at most 8: each an https `url`, the archive's `sha256` and exact `size` (at most 256 MiB), `unpack` (`zip`, `tar.gz` or `none`), an optional `root` folder inside it and a `title`. MOSS fetches one only when the plugin first asks (`downloads.fetch`), checks its size and hash before unpacking anything, and serves its files to the plugin's own pages; the host half can read one of them, such as its `index.html` (`downloads.read`). The OK card names each one, and a change to one asks again. Top level only. |

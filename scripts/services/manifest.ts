@@ -28,6 +28,8 @@ export const ENV_NAMES: readonly EnvName[] = [
   // The sign-in project (accounts)
   { name: "MOSS_SUPABASE_URL", kind: "var", required: true },
   { name: "MOSS_SUPABASE_ANON_KEY", kind: "var", required: true },
+  // Optional: it switches on the deletion of accounts.
+  { name: "MOSS_SUPABASE_SERVICE_ROLE_KEY", kind: "secret", required: false },
   { name: "MOSS_SIGNING_JWKS", kind: "secret", required: true, generate: "signing-jwks" },
   // Webhook forwarder
   { name: "MOSS_TAG_KEYS", kind: "secret", required: true, generate: "tag-keys" },
@@ -48,21 +50,36 @@ export const ENV_NAMES: readonly EnvName[] = [
   // The relay (the owner's own Cloudflare account; not part of the default deploy)
   { name: "MOSS_RELAY_ORIGIN", kind: "var", required: false },
   { name: "MOSS_RELAY_KEY", kind: "secret", required: false, generate: "random" },
+  // MOSS Cloud (only with --only cloud; services/cloud/README.md)
+  { name: "MOSS_CLOUD_HOST", kind: "var", required: false },
+  { name: "MOSS_CLOUD_UPSTREAM_URL", kind: "var", required: false },
+  { name: "MOSS_CLOUD_UPSTREAM_MODEL", kind: "var", required: false },
+  { name: "MOSS_CLOUD_UPSTREAM_KEY", kind: "secret", required: false },
+  { name: "MOSS_CLOUD_PERSON_KEY", kind: "secret", required: false, generate: "random" },
+  { name: "MOSS_CLOUD_STATUS_KEY", kind: "secret", required: false, generate: "random" },
+  { name: "MOSS_CLOUD_ACCESS", kind: "var", required: false },
+  { name: "MOSS_CLOUD_ACCOUNTS", kind: "var", required: false },
+  { name: "MOSS_CLOUD_OWNERS", kind: "var", required: false },
+  { name: "MOSS_CLOUD_MONTH_DOLLARS", kind: "var", required: false },
+  { name: "MOSS_CLOUD_MONTH_STARTS_ON", kind: "var", required: false },
+  { name: "MOSS_CLOUD_DAY_DOLLARS", kind: "var", required: false },
 ];
 
 /** What wrangler reads for a real deploy, and the script needs only then. Never in the template file. */
 export const CLOUDFLARE_CREDENTIALS = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"] as const;
 
-export type ServiceId = "accounts" | "handshake" | "push" | "forwarder" | "web" | "relay";
+export type ServiceId = "accounts" | "handshake" | "push" | "forwarder" | "web" | "relay" | "cloud";
 
 export interface Settings {
   domain: string;
-  hosts: { accounts: string; hooks: string; handshake: string; push: string; web: string };
+  hosts: { accounts: string; hooks: string; handshake: string; push: string; web: string; cloud: string };
   /** `https://<domain>/auth`, or `https://<accounts host>` when MOSS_ACCOUNTS_HOST is set. */
   issuer: string;
   accountsPrefix: string;
   jwksUrl: string;
   env: Readonly<Record<string, string | undefined>>;
+  /** The services that run once this deploy is done: those in it, and those Cloudflare has already. Unset until the deploy has looked. */
+  running?: readonly ServiceId[];
 }
 
 export interface Route {
@@ -83,8 +100,9 @@ export interface ServiceSpec {
   id: ServiceId;
   dir: string;
   summary: string;
-  /** `default`: part of the owner's deploy. `own-account`: each user runs it in their own Cloudflare account, so the owner's deploy leaves it out unless named with --only. */
-  group: "default" | "own-account";
+  /** `default`: part of the owner's deploy. `own-account`: each user runs it in their own Cloudflare account, so the owner's deploy leaves it out unless named with --only.
+   *  `by-name`: the owner's own, and deployed only when named with --only: it spends money, so an ordinary deploy never starts it. */
+  group: "default" | "own-account" | "by-name";
   /** Services that must be deployed before this one, and why. */
   after: readonly ServiceId[];
   why: string;
@@ -94,6 +112,8 @@ export interface ServiceSpec {
   routes(s: Settings): Route[];
   /** The page is built first (web only). */
   build?: { command: readonly string[]; outDir: string };
+  /** It holds something of an account: its name among the steps of an account's deletion (services/accounts/src/deletion.ts). */
+  wipes?: "hooks" | "push" | "handshake" | "cloud";
   /** How a deployed one is checked from outside, no account needed. */
   smoke: SmokeSpec;
 }
@@ -107,6 +127,11 @@ export type SmokeSpec =
 const secret = (remote: string, env: string, required = true): SecretSpec => ({ remote, env, required });
 const https = (host: string) => `https://${host}`;
 
+export const cloudSetUp = (s: Settings): boolean => (s.env.MOSS_CLOUD_UPSTREAM_URL ?? "").trim() !== "";
+/** A Worker's variable taken from the owner's settings where they set one; else the production profile's stands. */
+const given = (s: Settings, names: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(Object.entries(names).flatMap(([variable, name]) => { const v = (s.env[name] ?? "").trim(); return v === "" ? [] : [[variable, v]]; }));
+
 export const SERVICES: readonly ServiceSpec[] = [
   {
     id: "accounts",
@@ -115,13 +140,16 @@ export const SERVICES: readonly ServiceSpec[] = [
     group: "default",
     after: [],
     why: "the others hold a service binding to it (Cloudflare refuses a binding to a Worker that does not exist) and read its keys at their first request",
-    secrets: [secret("SIGNING_JWKS", "MOSS_SIGNING_JWKS")],
+    // The second deletes a person's sign-in with their account; without it the Worker refuses every deletion.
+    secrets: [secret("SIGNING_JWKS", "MOSS_SIGNING_JWKS"), secret("AUTH_SERVICE_ROLE_KEY", "MOSS_SUPABASE_SERVICE_ROLE_KEY", false)],
     vars: (s) => ({
       ISSUER: s.issuer,
       PATH_PREFIX: s.accountsPrefix,
       AUTH_URL: s.env.MOSS_SUPABASE_URL ?? "",
       AUTH_ANON_KEY: s.env.MOSS_SUPABASE_ANON_KEY ?? "",
-      AUDIENCES: [s.hosts.hooks, s.hosts.push, s.hosts.handshake].join(","),
+      // MOSS Cloud's is the fourth, and only where it is set up.
+      AUDIENCES: [s.hosts.hooks, s.hosts.push, s.hosts.handshake, ...(cloudSetUp(s) ? [s.hosts.cloud] : [])].join(","),
+      DELETION_SERVICES: SERVICES.flatMap((x) => (x.wipes !== undefined && s.running?.includes(x.id) === true ? [x.wipes] : [])).join(","),
     }),
     routes: (s) =>
       s.accountsPrefix === ""
@@ -136,6 +164,7 @@ export const SERVICES: readonly ServiceSpec[] = [
   {
     id: "handshake",
     dir: "services/handshake",
+    wipes: "handshake",
     summary: "introduces two devices to each other (pairing, the short code, dial-now, WebRTC signalling, all sealed between them) and holds the main computer's lease",
     group: "default",
     after: ["accounts"],
@@ -154,6 +183,7 @@ export const SERVICES: readonly ServiceSpec[] = [
   {
     id: "push",
     dir: "services/push",
+    wipes: "push",
     summary: "the content-free push: an empty \"you have N updates\" to the account's phones (APNs) and browsers (Web Push); never sees what happened",
     group: "default",
     after: ["accounts"],
@@ -176,6 +206,7 @@ export const SERVICES: readonly ServiceSpec[] = [
   {
     id: "forwarder",
     dir: "services/forwarder",
+    wipes: "hooks",
     summary: "takes routines' webhooks, seals them to the account's computers on arrival and holds them (7 days) until the routine's computer fetches them",
     group: "default",
     after: ["accounts"],
@@ -219,6 +250,32 @@ export const SERVICES: readonly ServiceSpec[] = [
     routes: () => [],
     smoke: { kind: "worker-refusal", path: "/v1/none" },
   },
+  {
+    id: "cloud",
+    dir: "services/cloud",
+    wipes: "cloud",
+    summary: "MOSS Cloud: the model MOSS offers with a free daily allowance; passes a signed-in account's model requests to the upstream set here and counts what they cost",
+    group: "by-name",
+    after: ["accounts"],
+    why: "binds to the accounts Worker for its keys, and the accounts Worker hands out tokens for it once its address is among the audiences (deploy both: --only accounts,cloud)",
+    secrets: [secret("UPSTREAM_KEY", "MOSS_CLOUD_UPSTREAM_KEY"), secret("PERSON_KEY", "MOSS_CLOUD_PERSON_KEY"), secret("STATUS_KEY", "MOSS_CLOUD_STATUS_KEY")],
+    vars: (s) => ({
+      ACCOUNT_ISSUER: s.issuer,
+      ACCOUNT_JWKS_URL: s.jwksUrl,
+      CLOUD_AUDIENCE: s.hosts.cloud,
+      UPSTREAM_URL: s.env.MOSS_CLOUD_UPSTREAM_URL ?? "",
+      UPSTREAM_MODEL: s.env.MOSS_CLOUD_UPSTREAM_MODEL ?? "",
+      // The list, unless the owner writes "everyone": nothing else opens the service.
+      ACCESS: s.env.MOSS_CLOUD_ACCESS?.trim() === "everyone" ? "everyone" : "list",
+      ALLOWED_ACCOUNTS: s.env.MOSS_CLOUD_ACCOUNTS ?? "",
+      OWNER_ACCOUNTS: s.env.MOSS_CLOUD_OWNERS ?? "",
+      ...given(s, {
+        MONTH_FOR_ALL: "MOSS_CLOUD_MONTH_DOLLARS", MONTH_STARTS_ON: "MOSS_CLOUD_MONTH_STARTS_ON", DAY_PER_PERSON: "MOSS_CLOUD_DAY_DOLLARS",
+      }),
+    }),
+    routes: (s) => [{ pattern: s.hosts.cloud, custom_domain: true }],
+    smoke: { kind: "worker-refusal", path: "/v1/none" },
+  },
 ];
 
 export function serviceById(id: string): ServiceSpec | undefined {
@@ -240,5 +297,6 @@ export const PARKED_PLUGINS: readonly { plugin: string; reason: string; needs: r
   { plugin: "companion-web", reason: "pairing-registry", needs: ["accounts", "handshake", "web"], stillNeeds: "its `availability` line comes out of moss.json once pairing through the handshake has been checked live" },
   { plugin: "companion-ios", reason: "pairing-registry", needs: ["accounts", "handshake"], stillNeeds: "the iPhone app (not in the first build, spec §10) and the same live pairing check" },
   { plugin: "forwarder", reason: "webhook-keys", needs: ["accounts", "forwarder"], stillNeeds: "the key store for webhook signing keys (not a deploy step); trigger-webhook is parked on the same reason" },
+  { plugin: "model-moss-cloud", reason: "service-not-live", needs: ["accounts", "cloud"], stillNeeds: "a look at the first test in services/cloud/README.md with the dev copy, which has it already; then its `availability` line comes out of plugins/moss/plugins/model-moss-cloud/moss.json" },
   { plugin: "relay-cloudflare", reason: "device-id", needs: ["relay"], stillNeeds: "a host API that gives a plugin this computer's device id (not a deploy step)" },
 ];

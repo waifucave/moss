@@ -84,6 +84,15 @@ describe("a row's branch and pull requests", () => {
     expect(screen.getByLabelText("1 pull request, draft").textContent).toBe("");
   });
 
+  test("sessions in worktrees stand under their project, each with the branch's sign, and with its name where two rows share a title", async () => {
+    const at = (id: string, name: string, title: string) => ({ ...s(id, { kind: "coding", root: `home/Studio/MOSS/worktrees/moss/${name}`, title }), branch: `moss/${name}`, worktree: true });
+    await mount(undefined, { list: async () => [SESSIONS.find((x) => x.id === "code-1")!, at("t1", "soft-comet", "The limiter"), at("t2", "quiet-reef", "The limiter"), at("t3", "warm-dune", "The menu")] });
+    expect([...document.querySelectorAll(".cl-sidebar__project-name")].map((e) => e.textContent)).toEqual(["moss"]);
+    const marks = [...document.querySelectorAll<HTMLElement>(".cl-sidebar__tree")];
+    expect(marks.map((e) => [e.closest<HTMLElement>("[data-session]")!.dataset.session, e.getAttribute("aria-label"), e.textContent])).toEqual([
+      ["t1", "In a worktree of its own, on moss/soft-comet", "soft-comet"], ["t2", "In a worktree of its own, on moss/quiet-reef", "quiet-reef"], ["t3", "In a worktree of its own, on moss/warm-dune", ""]]);
+  });
+
   test("a session whose folder has no git shows neither", async () => {
     await mount();
     expect(document.querySelector(".cl-sidebar__branch")).toBeNull();
@@ -228,10 +237,20 @@ describe("the sidebar entry", () => {
       await mount(undefined, { computers: TWO });
       expect(await openMenu("code-1")).toContain("Move");
       fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
-      expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Laptop"]);
+      expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Laptop", "New project"]);
       cleanup();
       await mount(undefined, { computers: TWO });
       expect(await openMenu("agent-1")).not.toContain("Move");
+    });
+
+    test("what its agent's own program keeps back is said before the press", async () => {
+      const left = "Codex keeps the pictures of this conversation apart from it.";
+      let stand: unknown = null;
+      await mount(undefined, { computers: TWO, calls: { "session.moveStatus": () => stand, "session.move": () => { stand = { ...ready, left: [left] }; return { ok: true }; } } as never });
+      await open("code-1", "Laptop");
+      fireEvent.click(screen.getByRole("button", { name: "Continue without asking" }));
+      await act(() => settle());
+      expect([screen.queryByText(left) !== null, screen.queryByRole("button", { name: "Move to Laptop" }) !== null]).toEqual([true, true]);
     });
 
     test("nothing is asked before a press; then the list, and exactly what is ticked goes along", async () => {
@@ -309,10 +328,12 @@ describe("the sidebar entry", () => {
     test("a chat another environment runs can be brought here, while that one can be reached", async () => {
       const chat = (id: string, computer: string) => s(id, { kind: "coding", chat: {}, computer, root: `home/${computer}/.moss-chats/${id}`, title: id });
       await mount(undefined, { computers: TWO, props: { side: "chat", onSide: () => undefined }, list: async () => [chat("chat-1", "Laptop"), chat("chat-2", "Attic")] });
-      expect(await openMenu("chat-2")).not.toContain("Move");
-      expect(await openMenu("chat-1")).toContain("Move");
-      fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
-      expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Studio"]);
+      const places = () => { fireEvent.click(screen.getByRole("menuitem", { name: "Move" })); return [...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent); };
+      await openMenu("chat-2");
+      expect(places()).toEqual(["New project"]);
+      for (const _ of [1, 2]) fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+      await openMenu("chat-1");
+      expect(places()).toEqual(["Studio", "New project"]);
     });
 
     test("a refusal is shown in the engine's words and the page stays; Escape closes it and stops nothing", async () => {
@@ -379,7 +400,7 @@ describe("the sidebar entry", () => {
     const { core } = await mount(undefined, { list: async () => [row, s("old-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Put away", archived: true })] });
     fireEvent.contextMenu(document.querySelector(`[data-session="${row.id}"]`)!);
     await act(() => settle());
-    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Mark as unread", "Rename", "Label", "Save as a file", "Transcript", "Permission mode", "More", "Archive", "Delete"]);
+    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Mark as unread", "Rename", "Label", "Move", "Save as a file", "Transcript", "Permission mode", "More", "Archive", "Delete"]);
     // A row with more to it has a menu of its own.
     fireEvent.click(screen.getByRole("menuitem", { name: "More" }));
     expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Copy session ID", "Copy branch name"]);
@@ -891,6 +912,15 @@ test("a project is one row for all its sessions: it says what any of them needs,
   cleanup();
   await mount({ route: "agent", params: { session: "ui" } }, { list });
   expect(screen.getByText("Store").closest("button")!.getAttribute("aria-current")).toBe("page");
+});
+
+test("with no project yet a session's Move makes one that takes it in", async () => {
+  const { routes } = await mount(undefined, { list: async () => [s("alone", { kind: "coding", title: "Alone" })], calls: { "projects.list": () => ({ projects: [] }) } });
+  await act(() => settle());
+  fireEvent.click(document.querySelector('button[data-session-menu="alone"]')!);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "New project" }));
+  expect(routes).toEqual([{ route: "projects", params: { new: "1", join: "alone" } }]);
 });
 
 test("a session goes into a project from its row's menu, and a refusal is said; one in a project and a finished project aren't offered", async () => {

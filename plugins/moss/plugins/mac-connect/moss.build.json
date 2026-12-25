@@ -1,0 +1,15 @@
+{
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts). Read only by the release and build scripts, never by the engine.",
+  "build": 1,
+  "helper": {
+    "darwin-arm64": {
+      "command": ["bun", "scripts/build-helper.ts"],
+      "app": "helper/MOSS Connect.app",
+      "entitlements": [
+        "com.apple.security.automation.apple-events",
+        "com.apple.security.personal-information.addressbook",
+        "com.apple.security.personal-information.calendars"
+      ]
+    }
+  }
+}

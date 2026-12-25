@@ -2,11 +2,13 @@
 // day, a table grouped by source, model, bot or computer, and every plan reading. One series in the chart, so one
 // hue and no legend; the table is the chart's numbers as text; plan states come with words, never colour alone.
 
+import { ownTimeZone } from "@waifucave/moss-plugin-sdk/own-day";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useState, type ReactElement } from "react";
 import {
   breakdown,
   compactCount,
+  costWords,
   dayBars,
   formatCost,
   planRows,
@@ -32,6 +34,8 @@ export interface UsageViewProps {
   range?: UsageRange;
   metric?: Metric;
   by?: GroupBy;
+  /** Whose days the chart shows; without it, those of the computer the page is on. */
+  timeZone?: string;
   /** The gallery's: a day shown as under the pointer, by its index from the oldest. */
   hoveredDay?: number;
 }
@@ -57,7 +61,7 @@ function LevelGlyph({ level }: { level: PlanLevel }): ReactElement | null {
   return <MossIcon name={level === "out" ? "slash-circle" : "warning"} size={12} />;
 }
 
-/** A day as the user's language writes it short ("Oct 29", "29 oct.", "10月29日"); English as drawn. */
+/** A day (`DayBar.at`) as the user's language writes it short ("Oct 29", "29 oct.", "10月29日"); English as drawn. */
 function shortDate(at: number): string {
   const d = new Date(at);
   if (isEnglish()) return `${d.toLocaleString("en-US", { month: "short", timeZone: "UTC" })} ${d.getUTCDate()}`;
@@ -80,9 +84,10 @@ export function UsageView(props: UsageViewProps): ReactElement {
     api,
     async (a) => {
       const at = now();
+      const timeZone = props.timeZone ?? ownTimeZone();
       const period = rangeOf(range, at);
-      const [days, groups, plans] = await Promise.all([a.summary({ ...period, groupBy: "day" }), a.summary({ ...period, groupBy: by }), a.plans()]);
-      return { days, groups, plans, period, at };
+      const [days, groups, plans] = await Promise.all([a.summary({ ...period, groupBy: "day", timeZone }), a.summary({ ...period, groupBy: by }), a.plans()]);
+      return { days, groups, plans, period, at, timeZone };
     },
     `${range}:${by}`,
   );
@@ -104,37 +109,39 @@ export function UsageView(props: UsageViewProps): ReactElement {
     );
   }
 
-  const { days, groups, plans, period, at } = state.data;
+  const { days, groups, plans, period, at, timeZone } = state.data;
   const sum = totals(groups);
-  const bars = dayBars(days, period.from, period.to, metric);
+  // Where all of it was free the cost draws an empty chart and shares of 0: how much was used says something.
+  const drawn: Metric = metric === "cost" && sum.costUsd === 0 ? "tokens" : metric;
+  const bars = dayBars(days, period.from, period.to, drawn, timeZone);
   const max = Math.max(...bars.map((b) => b.value), 0);
-  const rows = breakdown(groups, by, metric);
+  const rows = breakdown(groups, by, drawn);
   const plansShown = planRows(plans, at);
-  const amount = (v: number) => (metric === "cost" ? formatCost(v) : t("moss.usage.tokens", { count: compactCount(v) }));
-  const hero = metric === "cost" ? formatCost(sum.costUsd) : t("moss.usage.tokens", { count: compactCount(sum.inputTokens + sum.outputTokens) });
+  const amount = (b: (typeof bars)[number]) => (drawn === "tokens" ? t("moss.usage.tokens", { count: compactCount(b.value) }) : b.costUsd === 0 ? costWords(b) : formatCost(b.value));
+  const hero = metric === "cost" ? costWords(sum) : t("moss.usage.tokens", { count: compactCount(sum.inputTokens + sum.outputTokens) });
 
   return (
     <div className="cl-usage">
       {filters}
 
-      <div className="cl-usage__totals">
+      {groups.length === 0 ? null : <div className="cl-usage__totals">
         <span className="cl-usage__hero">{hero}</span>
         <span className="cl-usage__muted">
           {t("moss.usage.totalIn", { count: compactCount(sum.inputTokens) })} · {t("moss.usage.totalOut", { count: compactCount(sum.outputTokens) })}
-          {metric === "tokens" && sum.costUsd !== undefined ? ` · ${formatCost(sum.costUsd)}` : ""}
+          {metric === "tokens" && sum.costUsd !== undefined ? ` · ${costWords(sum)}` : ""}
         </span>
         {metric === "cost" && sum.partlyPriced ? <span className="cl-usage__muted">{t("moss.usage.partlyPriced")}</span> : null}
-      </div>
+      </div>}
 
       {groups.length === 0 ? (
         <p className="cl-usage__empty">{t("moss.usage.none")}</p>
       ) : (
         <>
-          <section className="cl-usage__chart" aria-label={t(`moss.usage.perDay.${metric}`)}>
-            <h4 className="cl-usage__subhead">{t(`moss.usage.perDay.${metric}`)}</h4>
+          <section className="cl-usage__chart" aria-label={t(`moss.usage.perDay.${drawn}`)}>
+            <h4 className="cl-usage__subhead">{t(`moss.usage.perDay.${drawn}`)}</h4>
             <div className="cl-usage__plot" role="list" onMouseLeave={() => setHovered(null)}>
               {bars.map((bar, i) => {
-                const words = t("moss.usage.dayTip", { date: shortDate(bar.at), amount: amount(bar.value) });
+                const words = t("moss.usage.dayTip", { date: shortDate(bar.at), amount: amount(bar) });
                 return (
                   <div key={bar.key} className="cl-usage__day" role="listitem" aria-label={words} data-hovered={hovered === i || undefined} onMouseEnter={() => setHovered(i)}>
                     <span style={{ height: max > 0 && bar.value > 0 ? `max(${(bar.value / max) * 100}%, 2px)` : 0 }} />
@@ -143,7 +150,7 @@ export function UsageView(props: UsageViewProps): ReactElement {
               })}
               {hovered !== null && bars[hovered] ? (
                 <div className="cl-usage__tip" style={{ left: `${((hovered + 0.5) / bars.length) * 100}%` }}>
-                  {t("moss.usage.dayTip", { date: shortDate(bars[hovered]!.at), amount: amount(bars[hovered]!.value) })}
+                  {t("moss.usage.dayTip", { date: shortDate(bars[hovered]!.at), amount: amount(bars[hovered]!) })}
                 </div>
               ) : null}
             </div>
@@ -170,7 +177,7 @@ export function UsageView(props: UsageViewProps): ReactElement {
                     <td title={row.title}>{row.title}</td>
                     <td>{compactCount(row.inputTokens)}</td>
                     <td>{compactCount(row.outputTokens)}</td>
-                    <td>{formatCost(row.costUsd)}</td>
+                    <td>{costWords(row)}</td>
                     <td>
                       <span className="cl-usage__share" aria-hidden="true">
                         <span style={{ width: `${row.share * 100}%` }} />
@@ -202,6 +209,7 @@ export function UsageView(props: UsageViewProps): ReactElement {
                 <span style={{ width: `${row.fraction * 100}%` }} />
               </span>
               {row.detail ? <span className="cl-usage__muted">{row.detail}</span> : null}
+              {row.note ? <span className="cl-usage__muted" data-plan-note>{row.note}</span> : null}
             </div>
           ))}
         </div>

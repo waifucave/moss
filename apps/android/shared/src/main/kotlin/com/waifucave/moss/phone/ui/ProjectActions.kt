@@ -93,13 +93,13 @@ internal fun FinishProjectDialog(row: SessionRow, sessions: SessionsListModel, c
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     if (failed) {
-        AlertDialog(onDismissRequest = close, title = { Text("Couldn’t confirm the finish") },
-            text = { Text("Check the environment and wait for the main agent to finish or stop it first.") },
+        AlertDialog(onDismissRequest = close, title = { Text("Couldn’t finish the project") },
+            text = { Text("Stop the main agent or wait until it is done, and check that its environment is on.") },
             confirmButton = { TextButton(onClick = close) { Text("OK") } })
         return
     }
     AlertDialog(onDismissRequest = { if (!busy) close() }, title = { Text("Finish project?") },
-        text = { Text("The main agent stops. All conversations stay in Sessions. Members keep working.") },
+        text = { Text("The main agent stops. Every session stays and goes on by itself.") },
         confirmButton = {
             TextButton(enabled = !busy, onClick = {
                 busy = true

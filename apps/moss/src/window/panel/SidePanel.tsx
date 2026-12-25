@@ -4,6 +4,7 @@
 // says it reached nothing (watch only) and sends nothing on. Where the screen is a bot's browser tab and main serves the
 // take-over port, the person can take it over (`TakeOverScreen.tsx`, the owner's ruling of 2026-12-10): their input goes to the
 // tab, which holds it, and "Give back" returns it. Every other picture stays watch only (a tool's screen, item 106).
+import { dragOf } from "../drags";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
@@ -153,7 +154,6 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
               : pictures === undefined ? <span>…</span>
               : (
                 <span className="ma2-none">
-                  <strong>Nothing on {name}'s screen</strong>
                   <span>When {name} uses a tool that shows its work, like the browser, you can watch it here.</span>
                 </span>
               )}
@@ -221,7 +221,7 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
   );
 }
 
-function BotHome({ bot }: { bot: string }) {
+export function BotHome({ bot, title = "Home", onFile }: { bot: string; /** Its name while the folder itself is shown. */ title?: string; /** Takes a file that is pressed; without it the file shows here. */ onFile?: (path: string) => void }) {
   const [path, setPath] = useState("");
   const [revision, setRevision] = useState(0);
   const [view, setView] = useState<BotHomeView>();
@@ -237,7 +237,7 @@ function BotHome({ bot }: { bot: string }) {
   return <section data-bot-home="">
     <header>
       {path && <button type="button" onClick={() => setPath(path.split("/").slice(0, -1).join("/"))}>Back</button>}
-      <h3><bdi>{path || "Home"}</bdi></h3>
+      <h3><bdi>{path || title}</bdi></h3>
       <button type="button" onClick={() => setRevision(n => n + 1)}>Refresh</button>
     </header>
     {!view ? <p role="status">Loading</p>
@@ -245,7 +245,7 @@ function BotHome({ bot }: { bot: string }) {
       : "text" in view ? <pre className="ma2-memory__text">{view.text}</pre>
       : !view.entries.length ? <p className="muted">This folder is empty.</p>
       : view.entries.map(({ name, folder }) =>
-        <button key={name} type="button" data-home-entry={name} onClick={() => setPath(path ? path + "/" + name : name)}>
+        <button key={name} type="button" data-home-entry={name} {...(folder ? {} : dragOf({ bot, name, kind: "file", path: path ? path + "/" + name : name }))} onClick={() => { const to = path ? path + "/" + name : name; if (folder || onFile === undefined) setPath(to); else onFile(to); }}>
           {folder ? <IconFolder /> : documentIcon(name)}<bdi>{name}</bdi>
         </button>)}
   </section>;
@@ -276,7 +276,7 @@ const STATE_WORDS: Record<RoutineRow["state"], string> = {
 
 /** The bot's routines, each usable: run now, pause or resume, edit. A change is the person's own press (main checks it);
  *  the engine's why shows beside the routine when it refuses. */
-function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readAgain?: number }) {
+export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readAgain?: number }) {
   const [routines, setRoutines] = useState<RoutineRow[] | "waiting" | undefined>(undefined);
   const [away, setAway] = useState<string[]>([]);
   const [said, setSaid] = useState<{ id: string; words: string } | undefined>(undefined);
@@ -315,7 +315,7 @@ function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readA
     <section className="routines" aria-label={`${name}'s routines`}>
       <h3>Routines</h3>
       {routines === "waiting" ? <p className="routines__note">Waiting for the engine's routines.</p> : null}
-      {Array.isArray(routines) && routines.length === 0 ? <p className="routines__note">{name} has no routines yet. Ask {name} to make one.</p> : null}
+      {Array.isArray(routines) && routines.length === 0 ? <p className="side__none">Ask {name} to make one.</p> : null}
       <ul>
         {Array.isArray(routines) ? routines.map((r) => (
           <li key={r.id} className={`routine${r.paused ? " is-paused" : ""}`} data-routine={r.id} data-paused={r.paused ? "true" : "false"} data-state={r.state}>

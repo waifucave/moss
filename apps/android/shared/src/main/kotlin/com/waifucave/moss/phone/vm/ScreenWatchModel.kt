@@ -8,6 +8,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.H264SurfaceDecoder
+import com.waifucave.moss.phone.ui.ScreenSoundChange
+import com.waifucave.moss.phone.ui.ScreenSounding
 import com.waifucave.moss.phone.ui.decodeCursorPng
 import com.waifucave.moss.phone.ui.decodeTabJpeg
 import kotlinx.coroutines.CancellationException
@@ -15,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The displays of the person's computer this phone may watch and drive (`screen.displays`). */
@@ -30,10 +33,15 @@ class ScreenDisplaysModel(private val client: EngineClient, /** Another environm
     var state by mutableStateOf<State>(State.Loading)
         private set
 
+    /** What can't be done from elsewhere while no one is there, once the displays are known. */
+    var away by mutableStateOf<List<String>>(emptyList())
+        private set
+
     suspend fun load() {
         state = State.Loading
         try {
             val list = client.computerDisplays(on)
+            away = list.away
             state = if (list.displays.isEmpty()) {
                 State.Empty(list.reason?.let { "Your environment can't share its screen: $it" } ?: noDisplayWords)
             } else {
@@ -94,9 +102,9 @@ class ScreenWatchModel(
         data class Failed(val words: String) : State()
     }
 
-    /** A cursor shape's picture and hotspot; the picture's pixels are display points. */
-    class CursorShape(val image: ImageBitmap?, val hotspot: Pt, val width: Int, val height: Int) {
-        val size: Dim get() = Dim(width.toDouble(), height.toDouble())
+    /** A cursor shape's picture and hotspot; [scale] of the picture's pixels are a display point. */
+    class CursorShape(val image: ImageBitmap?, val hotspot: Pt, val width: Int, val height: Int, val scale: Double = 1.0) {
+        val size: Dim get() = Dim(width / scale, height / scale)
     }
 
     var state by mutableStateOf<State>(State.Starting)
@@ -129,6 +137,35 @@ class ScreenWatchModel(
     var computerNotice by mutableStateOf<String?>(null)
         private set
     private var controllable by mutableStateOf(false)
+    /** What the computer offers and what is on its screen; `null` until it says so (an older one never does). */
+    var session by mutableStateOf<ScreenSession?>(null)
+        private set
+    /** The person hears the computer. Off at every opening. */
+    var hears by mutableStateOf(false)
+        private set
+    /** A line about what the person just did, over the picture for a moment. */
+    var said by mutableStateOf<String?>(null)
+        private set
+    /** How the watch runs, taken once a second. */
+    var numbers by mutableStateOf<ScreenNumbers?>(null)
+        private set
+
+    /** What plays the sound, and where a copy goes (true: the phone shows by itself that something was copied): the view's, or a test's. */
+    var makeSpeaker: (((ScreenSoundChange) -> Unit) -> ScreenSounding)? = null
+    var putOnClipboard: (suspend (ScreenClip) -> Boolean)? = null
+    /** The sound is wanted again as soon as it can be: the app was away, or another display of the same computer is shown. */
+    var wantsSound = false
+    private var speaker: ScreenSounding? = null
+    /** Which turning on of the sound a word about it belongs to. */
+    private var soundTurn = 0
+    private var soundJob: Job? = null
+    private var countJob: Job? = null
+    private var saidJob: Job? = null
+    private var copyJob: Job? = null
+    private var takesCopies = false
+    private var meter = ScreenMeter(0.0)
+    private var streamWidth = 0
+    private var streamHeight = 0
 
     /** The phone's idea of the pointer and the buttons it holds down. */
     val pointer = ScreenPointer(display.size)
@@ -157,6 +194,11 @@ class ScreenWatchModel(
         generation += 1
         job?.cancel(); job = null
         cursorJob?.cancel(); cursorJob = null
+        // Its last figures go to the logs with it.
+        numbers?.let { if (session != null && state == State.Live) watch?.report(it) }
+        endBeside()
+        saidJob?.cancel(); saidJob = null
+        said = null
         val w = watch
         watch = null
         controllable = false
@@ -179,12 +221,104 @@ class ScreenWatchModel(
         watch?.requestKeyframe()
     }
 
+    /** The app left the front: the sound goes with it, and [back] brings it again. */
+    fun rest() {
+        if (!hears) return
+        turnSound(false)
+        wantsSound = true
+    }
+
+    /** The app is in front again. */
+    fun back() { if (wantsSound && canHear) turnSound(true) }
+
     /** The input can reach the computer. */
     val canControl: Boolean get() = state == State.Live && controllable
 
     fun useDirectTouch(on: Boolean) {
         directTouch = on
         pointer.direct = on
+    }
+
+    // The sound
+
+    /** There is something to hear: the computer can send what it plays. */
+    val canHear: Boolean get() = state == State.Live && session?.sound == true && makeSpeaker != null
+
+    /** Hears the computer, or no longer. The phone's own sound is touched only here, on the person's press. */
+    fun turnSound(on: Boolean) {
+        wantsSound = false
+        if (on == hears) return
+        if (!on) {
+            watch?.setSound(false)
+            quiet()
+            return
+        }
+        val w = watch ?: return
+        val make = makeSpeaker ?: return
+        if (!canHear) return
+        soundTurn += 1
+        val turn = soundTurn
+        speaker = make { change -> scope.launch { soundChanged(change, turn) } }
+        hears = true
+        w.setSound(true)
+    }
+
+    private fun soundChanged(change: ScreenSoundChange, turn: Int) {
+        if (!hears || turn != soundTurn) return
+        when (change) {
+            // Nothing is sent for nobody while a call has the phone.
+            ScreenSoundChange.held -> watch?.setSound(false)
+            ScreenSoundChange.back -> watch?.setSound(true)
+            ScreenSoundChange.gone -> turnSound(false)
+            ScreenSoundChange.refused -> { turnSound(false); say(noSoundWords) }
+        }
+    }
+
+    /** The phone's sound is given back. */
+    private fun quiet() {
+        speaker?.close(); speaker = null
+        hears = false
+    }
+
+    // Copy and paste
+
+    /** The computer takes a paste and sends what is copied there, and the person is working on it. */
+    val canShareClipboard: Boolean get() = canControl && session?.clip == true
+
+    /**
+     * Copies what is marked there: the computer's own copy keys, and what it then sends goes on the clipboard here. A Windows or Linux computer gets Ctrl+Insert,
+     * which copies as Ctrl+C does and never stops a program in a terminal.
+     */
+    fun copy() {
+        if (!canShareClipboard) return
+        pressPlain(if (display.isPc) ScreenKeys.INSERT else ScreenKeys.C)
+        copyJob?.cancel()
+        copyJob = scope.launch {
+            delay(COPY_WAIT_MS)
+            copyJob = null
+            say(nothingCopiedWords)
+        }
+    }
+
+    /** Pastes something there: on its clipboard first, then its paste keys. `null`: there was nothing the phone could read. */
+    fun paste(clip: ScreenClip?) {
+        if (!canShareClipboard) return
+        val w = watch ?: return
+        if (clip == null) return say(nothingToPasteWords)
+        try { w.paste(clip) } catch (e: Exception) { return say((e as? ScreenRefused)?.words?.ifEmpty { null } ?: notReachedWords) }
+        pressPlain(ScreenKeys.V)
+    }
+
+    /** A key with the computer's own shortcut modifier, whatever is held for the next one. */
+    private fun pressPlain(code: Int) {
+        val flags = listOf(if (display.isPc) ScreenModifier.control else ScreenModifier.command)
+        send(listOf(ScreenInput.KeyDown(code, flags), ScreenInput.KeyUp(code, flags)))
+    }
+
+    private fun say(words: String, forMs: Long = SAID_MS) {
+        said = words
+        saidJob?.cancel()
+        saidJob = scope.launch { delay(forMs); said = null }
     }
 
     // Input
@@ -197,7 +331,10 @@ class ScreenWatchModel(
             for (input in inputs) w.sendInput(input)
         } catch (e: Exception) {
             controlNote = notReachedWords
+            return
         }
+        // What an answer in the picture can be measured by; only for a computer that knows the mark.
+        if (session != null && inputs.any { it.asksForAPicture }) meter.pressed(clock())?.let { w.mark(it) }
     }
 
     /** A touch (or a mouse) on the picture, in the surface's own pixels. */
@@ -304,11 +441,28 @@ class ScreenWatchModel(
             is ScreenCursorEvent.Shape -> {
                 val pic = decodeCursor(e.png) ?: return
                 if (shapes.size >= SHAPES_MAX && e.id !in shapes) shapes.clear()
-                val shape = CursorShape(pic.image, e.hotspot, pic.width, pic.height)
+                val shape = CursorShape(pic.image, e.hotspot, pic.width, pic.height, if (e.scale > 0) e.scale else 1.0)
                 shapes[e.id] = shape
                 if (cursorShapeId == e.id) cursorShape = shape
             }
-            is ScreenCursorEvent.Notice -> computerNotice = e.text.ifEmpty { null }
+            is ScreenCursorEvent.Notice -> if (e.brief) {
+                // About the copy he just asked for: it is the answer.
+                copyJob?.cancel(); copyJob = null
+                if (e.text.isNotEmpty()) say(e.text)
+            } else computerNotice = e.text.ifEmpty { null }
+            is ScreenCursorEvent.Session -> {
+                session = e.session
+                e.session.path?.let { relayed = it == ScreenPath.relay }
+                if (e.session.clip && !takesCopies && putOnClipboard != null) { takesCopies = true; watch?.takeCopies() }
+                if (hears && !e.session.sound) { turnSound(false); wantsSound = true }
+                back()
+            }
+            is ScreenCursorEvent.Mark -> meter.answered(e.id, e.at)
+            is ScreenCursorEvent.Copied -> {
+                copyJob?.cancel(); copyJob = null
+                val shown = try { putOnClipboard?.invoke(e.clip) ?: return } catch (x: CancellationException) { throw x } catch (x: Exception) { return say(notKeptWords) }
+                if (!shown) say(copiedWords, COPIED_MS)
+            }
             is ScreenCursorEvent.Cursor -> {
                 val p = Pt(e.x, e.y)
                 if (cursor != p) cursor = p
@@ -336,6 +490,24 @@ class ScreenWatchModel(
         relayed = w.relayed
         controllable = w.canControl
         if (!controllable) controlNote = watchOnlyWords
+        // (The same screen once more, as pictures, comes through here a second time.)
+        soundJob?.cancel(); countJob?.cancel()
+        session = null; takesCopies = false
+        meter = ScreenMeter(clock())
+        soundJob = scope.launch {
+            while (true) {
+                val packet = w.nextSound() ?: break
+                if (g != generation) return@launch
+                speaker?.packet(packet)
+            }
+        }
+        countJob = scope.launch {
+            while (true) {
+                delay(1_000)
+                if (g != generation) return@launch
+                count()
+            }
+        }
         cursorJob = scope.launch {
             while (true) {
                 val e = w.nextCursorEvent() ?: break
@@ -351,6 +523,8 @@ class ScreenWatchModel(
                 is TabPiece.Config -> {
                     codec = piece.codec
                     relayed = w.relayed
+                    streamWidth = piece.width; streamHeight = piece.height
+                    meter.newStream()
                     if (piece.codec == TabVideoCodec.vp8) {
                         failed(w, noVideoWords)
                         return
@@ -394,8 +568,26 @@ class ScreenWatchModel(
         finish()
     }
 
+    /** What runs beside the pictures ends with them: the sound, the figures, a copy still waited for. */
+    private fun endBeside() {
+        soundJob?.cancel(); soundJob = null
+        countJob?.cancel(); countJob = null
+        copyJob?.cancel(); copyJob = null
+        session = null; numbers = null; takesCopies = false; wantsSound = false
+        quiet()
+    }
+
+    /** The figures of the last second (the watch's own clock calls it; a test may). */
+    fun count() {
+        if (state != State.Live) return
+        val (n, report) = meter.count(clock(), streamWidth, streamHeight, session, relayed)
+        numbers = n
+        if (report && session != null) watch?.report(n)
+    }
+
     private fun finish() {
         computerNotice = null
+        endBeside()
         watch = null
         job = null
         controllable = false
@@ -407,9 +599,10 @@ class ScreenWatchModel(
 
     /** Shows one frame; true when the phone has no decoder for the stream. */
     private suspend fun show(codec: TabVideoCodec?, f: TabPiece.Frame, w: ScreenWatching): Boolean {
+        val began = clock()
         when (codec) {
             TabVideoCodec.h264 -> when (video.decode(f.data, f.key, f.timestamp)) {
-                DecodeResult.shown -> shown()
+                DecodeResult.shown -> shown(f.timestamp, began)
                 // A frame the decoder lost: the computer is asked for another (a delta frame that merely waits for the first
                 // keyframe is not a loss).
                 DecodeResult.lost -> w.requestKeyframe()
@@ -420,7 +613,7 @@ class ScreenWatchModel(
                 val image = decodeJpeg(f.data)
                 if (image != null) {
                     picture = image
-                    shown()
+                    shown(f.timestamp, began)
                 }
             }
             TabVideoCodec.vp8, null -> {}
@@ -428,9 +621,11 @@ class ScreenWatchModel(
         return false
     }
 
-    private fun shown() {
+    private fun shown(timestamp: Long, began: Double) {
+        val now = clock()
+        meter.drew(timestamp, now - began, now)
         framesShown += 1
-        if (state != State.Live) state = State.Live
+        if (state != State.Live) { state = State.Live; back() }
     }
 
     companion object {
@@ -450,6 +645,17 @@ class ScreenWatchModel(
         }
         const val watchOnlyWords = "You can watch this screen, but not control it from here right now."
         const val notReachedWords = "That didn't reach your environment."
+        /** Under the picture while touches and keys go to the computer, as beside the desktop's. */
+        const val inControlWords = "You're in control"
+        const val copiedWords = "Copied"
+        const val nothingCopiedWords = "Nothing came from there. Is something marked?"
+        const val notKeptWords = "What you copied there couldn't be put on this phone's clipboard."
+        const val nothingToPasteWords = "Only text and pictures can be pasted there."
+        const val noSoundWords = "This phone can't play it right now. A call may have its sound."
+        /** How long a copy may take to arrive before it is said that none did, and how long a line stays. */
+        const val COPY_WAIT_MS = 5_000L
+        private const val SAID_MS = 6_000L
+        private const val COPIED_MS = 2_000L
         const val noVideoWords = "This phone can't show the video your environment sends. Try again, or update MOSS on the environment."
 
         /** Why a watch ended, in plain words; the computer's own sentence follows when it gave one for a failure. */

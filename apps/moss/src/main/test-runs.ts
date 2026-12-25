@@ -8,7 +8,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
-import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "./render-marker";
+import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LOCAL_FILES_FILE, type LocalFiles, LONG_MODELS_FILE, TURN_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -20,6 +20,21 @@ async function until(what: () => boolean | Promise<boolean>, ms: number): Promis
   }
   return false;
 }
+
+/** How many wait behind the bell, as its button says it. */
+const BEHIND_BELL = `Number(/, (\\d+) new/.exec(document.querySelector(".bell > button")?.getAttribute("aria-label") ?? "")?.[1] ?? 0)`;
+/** Opens the bell and its first line, as a person does, and says which card its line shows once that card is painted (none in time: null). */
+const FROM_BELL = `(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const wait = async (what) => { for (let i = 0; i < 100; i++) { const v = what(); if (v) return v; await sleep(100); } return null; };
+  document.querySelector(".bell > button").click();
+  const line = await wait(() => document.querySelector(".bell .notification__line"));
+  if (!line) return null;
+  line.click();
+  const card = await wait(() => document.querySelector(".bell [data-card][data-card-painted] iframe[data-card-frame]"));
+  document.querySelector(".bell > button").click();
+  return card && { says: line.getAttribute("aria-label"), place: card.closest("[data-card]").getAttribute("data-card-place") };
+})()`;
 
 /** What the page drew, read from its own DOM (names and counts only). */
 const PROBE = `(() => {
@@ -37,7 +52,7 @@ const PROBE = `(() => {
     cards: [...q("[data-card]")].map((e) => e.getAttribute("data-card-place")),
     cardFrames: q("iframe[data-card-frame]").length,
     composer: (q("[data-composer] textarea")[0] || {}).placeholder || null,
-    panel: q("[data-col=panel] [data-routine]").length,
+    panel: q(".side [data-routine]").length,
     picture: q("[data-picture] img").length,
     scripts: q("script").length,
   };
@@ -57,23 +72,30 @@ export async function runSmoke(o: { win: BrowserWindow; engine: MossEngine; file
   // The router's placements come after the presence report: wait until every card placed in this window is drawn with its
   // frame (a slow runner draws them a beat after the conversation).
   // Every card MOSS knows is placed (one placed early must not end the wait while another's placement is on its way), and
-  // the window draws as many as are placed here, the same for two looks in a row.
+  // the window draws as many as are placed here, the same for two looks in a row. On a Mac another bot's card waits behind the bell, which says how many.
   // The test may say how many cards its fixture places here (MOSS_TEST_CARDS): the wait holds for that many.
   const want = Number.parseInt(process.env.MOSS_TEST_CARDS ?? "1", 10) || 1;
   let last = -1;
   await until(async () => {
     const placed = engine.view().cards.length;
     if (placed < want) return false;
-    const drawn = await win.webContents.executeJavaScript(`document.querySelectorAll("iframe[data-card-frame]").length`).catch(() => -1) as number;
+    const drawn = await win.webContents.executeJavaScript(`document.querySelectorAll("iframe[data-card-frame]").length + ${BEHIND_BELL}`).catch(() => -1) as number;
     const settled = placed > 0 && drawn === placed && engine.unplacedCards() === 0 && placed === last;
     last = drawn === placed && engine.unplacedCards() === 0 ? placed : -1;
     return settled;
   }, 15_000);
   await sleep(800);
-  const facts = await win.webContents.executeJavaScript(PROBE).catch((err: unknown) => ({ error: String(err) })) as Record<string, unknown>;
+  const probe = async (): Promise<Record<string, unknown>> => await win.webContents.executeJavaScript(PROBE).catch((err: unknown) => ({ error: String(err) })) as Record<string, unknown>;
+  const facts = await probe();
+  const behindBell = await win.webContents.executeJavaScript(BEHIND_BELL).catch(() => -1) as number;
+  const fromBell = behindBell > 0 ? await win.webContents.executeJavaScript(FROM_BELL).catch((err: unknown) => String(err)) as unknown : null;
+  // The strip shows one thing at a time: its routines after its picture. And a bot no card waits for has its message box.
+  const go = async (to: Record<string, unknown>): Promise<Record<string, unknown>> => { await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify(to)})`).catch(() => undefined); await sleep(1_500); return probe(); };
+  const routines = await go({ bot: process.env.MOSS_TEST_BOT ?? "", panel: true, side: "routines" });
+  const free = process.env.MOSS_TEST_FREE_BOT === undefined ? {} : await go({ bot: process.env.MOSS_TEST_FREE_BOT, panel: false });
   const state = o.connection.state;
   const out = {
-    ok: drew, ...facts,
+    ok: drew, ...facts, behindBell, fromBell, panel: routines.panel, freeComposer: free.composer ?? null,
     hello: state.kind === "connected" ? { surface: state.hello.surface ?? null, mountPoints: state.hello.mount?.points ?? null, release: state.hello.release ?? null } : { state: state.kind },
     view: engine.view(),
     placements: engine.placementsNow(),
@@ -195,6 +217,8 @@ export interface Scene {
   /** Who runs the bots for this scene (the fake engine's `main.get` reads the marker file in the render folder):
    *  `running`: another computer runs them; `paused`: it can't be reached. With the question mark open in `paused`. */
   lease?: "running" | "paused";
+  /** Where the local model's files stand in this scene's Settings (the render script has the fake engine follow the marker). */
+  localFiles?: LocalFiles;
   /** The engine's `models.list` names Juniper's model with a title of about 140 characters, with a fast mode (the marker file, as `account`'s). */
   models?: "long";
   /** The waiting cards this scene draws (the render script has the fake engine raise and resolve cards to match): Cobalt's third beside the two, or Juniper's with one long one. Default: the two. */
@@ -546,6 +570,8 @@ const POLISH_NAMES = `(async () => {
   }
 })()`;
 // 8: the strip is as wide as the iPhone's (LIST_WIDTH), in every window; each face stands 66 points under the last.
+/** Opens the first routine to be edited, in the strip on the right. */
+const ROUTINE_EDIT = `(async () => { for (let i = 0; i < 60; i++) { const b = document.querySelector(".side [data-routine-edit]"); if (b) { b.click(); return; } await new Promise((r) => setTimeout(r, 100)); } throw new Error("no routine to edit"); })()`;
 const POLISH_WIDTH = `(async () => {
   await new Promise((r) => setTimeout(r, 300));
   const w = Math.round(document.querySelector(".list").getBoundingClientRect().width);
@@ -597,6 +623,27 @@ const MENU_LIST_CHECK = `(async () => {
   check(true);
 })()`;
 
+/** The guide's row for MOSS Cloud, opened. */
+const CLOUD_GUIDE = `(async () => {
+  for (let i = 0; i < 40; i++) {
+    const row = document.querySelector('[data-setup-provider="moss/model-moss-cloud"]');
+    if (row && !row.classList.contains("is-open")) row.querySelector(".setup__provider-head").click();
+    if (row && row.classList.contains("is-open")) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  if (!document.querySelector('[data-setup-provider="moss/model-moss-cloud"].is-open')) throw new Error("no MOSS Cloud in the guide");
+  await new Promise((r) => setTimeout(r, 500));
+})()`;
+/** MOSS Cloud on Keys and sign-ins: under "Add a provider" while it is off, in the list once it is on. */
+const CLOUD_ROW = (add: boolean): string => `(async () => {
+  await new Promise((r) => setTimeout(r, 900));
+  const b = document.querySelector("[data-keys-add-open]");
+  if (${add} && b) b.click();
+  await new Promise((r) => setTimeout(r, 500));
+  const row = document.querySelector('[data-key-row^="moss/model-moss-cloud"]');
+  if (!row) throw new Error("no MOSS Cloud on Keys and sign-ins");
+  row.scrollIntoView({ block: "center" });
+})()`;
 /** Presses one control on the open Settings page once it is there, and brings what it opened into view. */
 const SETTINGS_PRESS = (selector: string): string => `(async () => {
   for (let i = 0; i < 80; i++) {
@@ -612,6 +659,9 @@ export const SCENES: readonly Scene[] = [
   { name: "menu-bar-code", go: { menu: "code" }, run: MENU_LIST_CHECK },
   { name: "menu-bar-flight", go: { menu: "flight" } },
   { name: "menu-bar-marks", go: { menu: "marks" } },
+  { name: "menu-bar-work", go: { menu: "work" } },
+  { name: "menu-bar-work-code", go: { menu: "code-work" } },
+  { name: "menu-bar-work-marks", go: { menu: "work-marks" } },
   { name: "menu-bar-card", go: { menu: "juniper" } },
   // The conversation with its file and its own card whole (the strip has a scene of its own).
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
@@ -652,9 +702,12 @@ export const SCENES: readonly Scene[] = [
   { name: "question-open-later", go: { bot: "kite", panel: false, strip: false }, run: SHOW_OPEN_QUESTION },
   { name: "question-two-open", go: { bot: "juniper", panel: false, strip: false }, run: SHOW_OPEN_QUESTION },
   // Lane MA2's pages (the side panel, Plugins, Settings), written as `ma2-<scene>-<theme>-<size>.png`.
-  { name: "ma2-panel", go: { bot: "juniper", panel: true }, run: `document.querySelector("[data-panel-tab=screen] [role=tab]").click()` },
-  { name: "ma2-panel-routines", go: { bot: "juniper", panel: true }, run: `document.querySelector("[data-panel-tab=routines] [role=tab]").click()` },
-  { name: "ma2-panel-picker", go: { bot: "juniper", panel: true }, run: `document.querySelector(".cl-panel-tabs__new").click()` },
+  { name: "ma2-panel", go: { bot: "juniper", panel: true } },
+  { name: "ma2-panel-routines", go: { bot: "juniper", panel: true, side: "routines" } },
+  { name: "ma2-panel-library", go: { bot: "juniper", panel: true, side: "files" } },
+  { name: "ma2-panel-memory", go: { bot: "juniper", panel: true, side: "memory" } },
+  { name: "ma2-panel-agents", go: { bot: "juniper", panel: true, side: "agents" } },
+  { name: "ma2-panel-names", go: { bot: "juniper", panel: true }, run: `document.querySelector('.side__rail [aria-label="Screen"]').click()` },
   { name: "ma2-plugins", go: { page: "plugins", strip: false } },
   { name: "ma2-settings-account", go: { page: "settings", strip: false } },
   { name: "ma2-settings-account-signed-out", go: { page: "settings", strip: false }, account: "signed-out" },
@@ -722,14 +775,26 @@ export const SCENES: readonly Scene[] = [
   { name: "model-refused", cards: "retention", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
   { name: "no-internet-settings", go: { page: "settings", section: "models", strip: false } },
   { name: "no-internet-settings-help", go: { page: "settings", section: "models", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-item='model.local'] [data-help-mark] button"); if (!m) throw new Error("no question mark on the Local model row"); m.click(); })()` },
-  { name: "no-internet-routine", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-panel-tab=routines] [role=tab]").click(); document.querySelector("[data-routine-edit]").click()` },
-  { name: "routine-edit", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-panel-tab=routines] [role=tab]").click(); document.querySelector("[data-routine-edit]").click()` },
+  // The local model's download, its one line in Settings (MOSS_RENDER_SCENES=local-files).
+  ...(["waiting", "battery", "coming", "paused", "no-room", "here", "removed"] as const).map((at): Scene => ({ name: `local-files-${at}`, localFiles: at, go: { page: "settings", section: "models", strip: false }, run: `(async () => { for (let i = 0; i < 100 && !document.querySelector("[data-item='model.localFiles']"); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 1500)); })()` })),
+  { name: "no-internet-routine", go: { bot: "juniper", panel: true, side: "routines", strip: false }, run: ROUTINE_EDIT },
+  { name: "routine-edit", go: { bot: "juniper", panel: true, side: "routines", strip: false }, run: ROUTINE_EDIT },
   { name: "memory", go: { page: "settings", bot: "juniper", botTab: "memory", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
   { name: "new-bot", go: { bot: "juniper", panel: false, strip: false }, run: `(() => { document.querySelector('button[aria-label="New bot"]').click(); setTimeout(() => { const i = document.querySelector(".new-bot input"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "Sparrow"); i.dispatchEvent(new Event("input", { bubbles: true })); const t = document.querySelector(".new-bot textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "Plan our meals for the week and write the shopping list. We don't eat fish."); t.dispatchEvent(new Event("input", { bubbles: true })); }, 300); })()` },
   // Who runs the bots (the lease): another computer runs them, and can't be reached (the question mark open).
   { name: "lease-running", lease: "running", go: { bot: "juniper", panel: false, strip: false } },
   { name: "lease-paused", lease: "paused", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); document.querySelector("[data-person]").click(); await new Promise((r) => setTimeout(r, 200)); const m = document.querySelector("[data-bots-run] [data-help-mark] button"); if (!m) throw new Error("no question mark on the paused line"); m.focus(); })()` },
   // Whether a bot may use an app: the small card, its other answers open, one that can run commands, the mouse and keyboard, and the list in Settings.
+  // Connecting the person's own apps on a Mac, and a service with a sign-in: the engine's own cards, where a bot proposed them.
+  { name: "connect-calendar", cards: "connect", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "connect-messages", cards: "connect", go: { bot: "kite", panel: false, strip: false } },
+  { name: "connect-linear", cards: "connect", go: { bot: "cobalt", panel: false, strip: false } },
+  // A service the person sets up by hand: the card with a letter and with its maker's logo, its place in Settings, its page before and after it is on.
+  { name: "connect-set-up-google", cards: "connect", go: { bot: "maple", panel: false, strip: false } },
+  { name: "connect-set-up-github", cards: "connect", go: { bot: "onyx", panel: false, strip: false } },
+  { name: "connect-settings-list", cards: "connect", go: { page: "settings", section: "plugins", strip: false } },
+  { name: "connect-settings-steps", cards: "connect", go: { page: "settings", section: "plugins", item: "plugin:moss/google.", strip: false } },
+  { name: "connect-settings-signed", cards: "connected", go: { page: "settings", section: "plugins", item: "plugin:moss/google.", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); [...document.querySelectorAll("[data-set-up-sign-in]")].at(-1)?.scrollIntoView({ block: "end" }); })()` },
   { name: "app-access", cards: "app", go: { bot: "juniper", panel: false, strip: false } },
   { name: "app-access-more", cards: "app", go: { bot: "juniper", panel: false, strip: false }, card: `document.querySelector(".access-more").open = true` },
   { name: "app-access-commands", cards: "app", go: { bot: "kite", panel: false, strip: false } },
@@ -741,7 +806,6 @@ export const SCENES: readonly Scene[] = [
   // or line fades; 8, the list's default width.
   { name: "polish-lines", go: { bot: "juniper", panel: true }, run: POLISH_LINES },
   { name: "polish-lines-settings", go: { page: "settings", strip: false }, run: POLISH_LINES },
-  { name: "polish-drag-panel", go: { bot: "maple", panel: true, strip: false }, pointer: "panel" },
   { name: "polish-names", go: { bot: "onyx", panel: false, strip: false }, run: POLISH_NAMES },
   { name: "polish-list-width", go: { bot: "juniper", panel: false, strip: false }, run: POLISH_WIDTH },
   // The README's pictures (MOSS_RENDER_SCENES=readme-, the fake engine's README world): light, the usual size, `<scene>.png`
@@ -749,6 +813,14 @@ export const SCENES: readonly Scene[] = [
   // The website's pictures of the setup guide (MOSS_RENDER_SCENES=site-setup-, a fake engine that serves the guide).
   { name: "site-setup-provider", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Anthropic/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide lists no provider"); })()` },
   { name: "site-setup-model", go: { bot: "juniper", panel: false, strip: false, guide: "model" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Claude Opus 5\\.6/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide shows no default model"); })()` },
+  // MOSS Cloud (MOSS_RENDER_SCENES=cloud-): its choice in the guide with nobody signed in to an account and with one signed in, its row in
+  // Settings off and on with what is left today, and the line under a message once the day is used up.
+  { name: "cloud-guide-out", cards: "cloud-out", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
+  { name: "cloud-settings-out", cards: "cloud-out", go: { page: "settings", section: "keys", strip: false, guide: false }, run: CLOUD_ROW(true) },
+  { name: "cloud-guide-off", cards: "cloud-off", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
+  { name: "cloud-settings-on", cards: "cloud-on", go: { page: "settings", section: "keys", strip: false, guide: false }, run: CLOUD_ROW(false) },
+  { name: "cloud-guide-on", cards: "cloud-on", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
+  { name: "cloud-used-up", cards: "cloud-on", go: { bot: "juniper", panel: false, strip: false, guide: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
   { name: "readme-bot-settings", go: { page: "settings", bot: "juniper", botTab: "model", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); if (!document.querySelector("[data-settings=effort]")) throw new Error("no Effort on Juniper's page"); })()` },
   { name: "readme-plugins", go: { page: "plugins", strip: false } },
@@ -766,6 +838,10 @@ export function partOf<T>(scenes: readonly T[], part: string | undefined): reado
 
 /** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
+  // MOSS's look in one short run: a chat, one read half way, a card, a question, the strip's pages, the settings and a bot's look.
+  if (only === "design") return SCENES.filter((x) => ["conversation", "long-scrolled", "question", "ma2-panel", "ma2-panel-routines", "ma2-panel-library", "settings-screen", "ma2-settings-bot"].includes(x.name))
+    // The first window's card takes a moment to say how high it is.
+    .map((x) => x.name !== "conversation" || x.run !== undefined ? x : { ...x, run: `(async () => { for (let i = 0; i < 100 && !(document.querySelector(".card iframe")?.offsetHeight > 100); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 600)); })()` });
   // The bot in the neutral colour: in the list between the others, over its conversation with a card in its colour, in its own
   // settings, and in the menu bar's panel.
   if (only === "face-ink") return [
@@ -781,8 +857,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only?.startsWith("sidebar")) {
     const go = { bot: "luna", panel: false, strip: false };
     const all: Scene[] = [
-      // The first picture waits for the start page to have left.
-      { name: "sidebar-chat", go, run: `(async () => { for (const id of ["luna", "juniper", "tansy"]) window.moss.pinBot(id, false); for (let i = 0; i < 300 && document.getElementById("moss-start"); i++) await new Promise((r) => setTimeout(r, 100)); })()` },
+      { name: "sidebar-chat", go, run: `(async () => { for (const id of ["luna", "juniper", "tansy"]) window.moss.pinBot(id, false); })()` },
       { name: "sidebar-name", go, hover: '[data-bot-row="alpha"]' },
       { name: "sidebar-find", go, press: "[data-find-open]", opens: { row: ".finder .find", name: ".row__name" } },
       { name: "sidebar-new", go, press: '[aria-label="New bot"]' },
@@ -827,24 +902,24 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   // Another environment's screen in the side panel: what + offers, the environments, one with two displays, the screen in the panel and
   // in control of it, with another bot open, and as large as the window. Opening one is the person's press.
   if (only?.startsWith("environment-screen")) {
-    const go = { bot: "juniper", panel: true, strip: false };
+    const go = { bot: "juniper", panel: true, side: "environment", strip: false };
     const steps = (body: string) => `(async () => {
       const find = async (selector) => { for (let i = 0; i < 60; i++) { const e = document.querySelector(selector); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("nothing at " + selector); };
       ${body}
     })()`;
-    const close = `const tab = document.querySelector('[data-panel-tab="environment-screen"] [role=tab]'); if (tab) { tab.click(); await new Promise((r) => setTimeout(r, 200)); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "w", metaKey: true, bubbles: true })); await new Promise((r) => setTimeout(r, 300)); }`;
-    const list = `${close} (await find(".cl-panel-tabs__new")).click(); (await find('[data-panel-option="environment-screen"]')).click(); await find('[data-computer="Laptop"]');`;
+    // Another entry of the strip closes it, so each scene begins with the list.
+    const close = `(await find('.side__rail [aria-label="Memory"]')).click(); await new Promise((r) => setTimeout(r, 200)); (await find('.side__rail [aria-label="Computer"]')).click(); await new Promise((r) => setTimeout(r, 200));`;
+    const list = `${close} await find('[data-computer="Laptop"]');`;
     const laptop = '[data-computer="Laptop"]';
     const live = `await find("[data-screen-view][data-phase=live]"); await new Promise((r) => setTimeout(r, 1500));`;
     const control = `${live} (await find("[data-screen-take]")).click(); await find("[data-screen-control]");`;
     return [
-      { name: "environment-screen-new-tab", go, run: steps(`${close} (await find(".cl-panel-tabs__new")).click(); await find('[data-panel-option="environment-screen"]');`) },
       { name: "environment-screen-list", go, run: steps(list) },
       { name: "environment-screen-two-displays", go, run: steps(list), press: '[data-computer="Mini"]', after: steps(`if ((await find("[data-screen-displays]")).querySelectorAll("[data-display]").length !== 2) throw new Error("not its two displays");`) },
       { name: "environment-screen-panel", go, run: steps(list), press: laptop, after: steps(live) },
       { name: "environment-screen-control", go, run: steps(list), press: laptop, after: steps(control) },
-      { name: "environment-screen-other-bot", go, run: steps(list), press: laptop, after: steps(`${live} const drawn = document.querySelector("[data-screen-view] canvas"); (await find('[data-bot-row="maple"]')).click(); await new Promise((r) => setTimeout(r, 800)); if (document.querySelector("[data-screen-view][data-phase=live] canvas") !== drawn) throw new Error("the screen did not stay with another bot");`) },
-      { name: "environment-screen-large", go, run: steps(list), press: laptop, after: steps(`${control} (await find('button[aria-label="Fill the window with the panel"]')).click(); await new Promise((r) => setTimeout(r, 500)); if (!document.querySelector(".bot-tabs[data-full]")) throw new Error("the panel did not fill the window");`) },
+      { name: "environment-screen-other-bot", go, run: steps(list), press: laptop, after: steps(`${live} const drawn = document.querySelector("[data-screen-view] canvas"); window.__mossTest.go({ bot: "maple", panel: true, side: "environment" }); await new Promise((r) => setTimeout(r, 800)); if (document.querySelector("[data-screen-view][data-phase=live] canvas") !== drawn) throw new Error("the screen did not stay with another bot");`) },
+      { name: "environment-screen-large", go, run: steps(list), press: laptop, after: steps(`${control} (await find('.side__head button[aria-label="Fill the window"]')).click(); await new Promise((r) => setTimeout(r, 500)); if (!document.querySelector(".window[data-side-full]")) throw new Error("the panel did not fill the window");`) },
     ];
   }
   if (only === "bot-blocks") return [...([["choices", "maple"], ["links", "fern"], ["map", "cobalt"], ["session", "onyx"], ["photos", "kite"], ["choices", "brook"], ["choices", "juniper"], ["map", "ada"]] as const).map(([part, bot]) => ({
@@ -897,8 +972,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   }
   // A reply's files that lie on other environments (scripts/render.ts says which).
   if (only === "bot-files") return [{ name: only, go: { bot: "maple", panel: false, strip: false }, run: `(async () => {
-    for (let i = 0; i < 80 && (document.querySelector(".reply-files__get") === null || document.getElementById("moss-start") !== null); i++) await new Promise((r) => setTimeout(r, 100));
-    await new Promise((r) => setTimeout(r, 1500)); // (the opening's own page fades)
+    for (let i = 0; i < 80 && document.querySelector(".reply-files__get") === null; i++) await new Promise((r) => setTimeout(r, 100));
     if (document.querySelectorAll(".reply-files__chip").length !== 4 || document.querySelector(".reply-files__get") === null) throw new Error("Missing the files");
   })()` }];
   if (only === "openui-transcript") return [{
@@ -947,7 +1021,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       if (!document.querySelector("[data-bot-panel] [data-eyes=capsule][aria-checked=true]")) throw new Error("Capsule eyes were not selected");
     })()`,
   }];
-  return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-") && !x.name.startsWith("pair-") && !x.name.startsWith("site-")) : SCENES.filter((x) => x.name.startsWith(only));
+  return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-") && !x.name.startsWith("pair-") && !x.name.startsWith("site-") && !x.name.startsWith("cloud-")) : SCENES.filter((x) => x.name.startsWith(only));
 }
 
 /** Words that must never be in a README picture: the test world's phrases, temp and home paths, a runner's or a machine's name,
@@ -1009,6 +1083,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   }, 30_000);
   const written: string[] = [];
   const measured: Record<string, unknown>[] = [];
+  /** The window has loaded and no picture was taken since (`opened`). */
+  let loaded = true;
   // A scene that opened a form or said a refusal leaves the window as it was found for the next one.
   const reset = async (scene: Scene): Promise<void> => {
     if (scene.account !== undefined) rmSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), { force: true });
@@ -1024,8 +1100,25 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       t.dispatchEvent(new Event("input", { bubbles: true }));
     })()`).catch(() => undefined);
     win.webContents.reload();
+    loaded = true;
     await sleep(500);
     await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
+  };
+  /** After a load, MOSS's opening page has left the window, and the frames show it. The bots are drawn under that page while it still plays its way
+   *  out; and a runner's first frames come seconds after what they show, so a picture was of the page's empty ground, or of its fading, long after it
+   *  was gone. So a mark is put in the page until a frame has it, and taken away until a frame is without it. */
+  const opened = async (): Promise<boolean> => {
+    if (!loaded) return true;
+    loaded = false;
+    if (!(await until(async () => await win.webContents.executeJavaScript(`document.getElementById("moss-start") === null`).catch(() => false) === true, 30_000))) return false;
+    const marked = async (): Promise<boolean> => {
+      const [red, green, blue] = meanOf(await win.webContents.capturePage({ x: 0, y: 0, width: 8, height: 8 }), 1, { x: 2, y: 2, w: 4, h: 4 });
+      return red! > 180 && green! < 90 && blue! > 180;
+    };
+    await win.webContents.executeJavaScript(`(() => { const m = document.documentElement.appendChild(document.createElement("div")); m.id = "moss-frame-mark"; m.style.cssText = "position:fixed;left:0;top:0;width:16px;height:16px;background:#f0f;z-index:2147483647"; })()`);
+    const shown = await until(marked, 30_000);
+    await win.webContents.executeJavaScript(`document.getElementById("moss-frame-mark")?.remove()`);
+    return shown && await until(async () => !(await marked()), 30_000);
   };
   let scriptFailed = false;
   if (ready) {
@@ -1072,6 +1165,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             // The engine answers signed out from the next read: the window reads it afresh.
             writeFileSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), "signed-out");
             win.webContents.reload();
+            loaded = true;
             await sleep(500);
             await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
           }
@@ -1079,9 +1173,11 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             // The engine's `main.get` answers this lease from the next read: the window reads it afresh.
             writeFileSync(join(o.dir, LEASE_FILE), scene.lease);
             win.webContents.reload();
+            loaded = true;
             await sleep(500);
             await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
           }
+          if (scene.localFiles !== undefined) { writeFileSync(join(o.dir, LOCAL_FILES_FILE), scene.localFiles); await sleep(1_000); }
           // The long model list: read by the bot panel when it opens (the scene's `go`), so no reload is needed first.
           if (scene.models === "long") writeFileSync(join(o.dir, LONG_MODELS_FILE), "long");
           const wantCards = scene.cards ?? "default";
@@ -1090,7 +1186,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             cardSetNow = wantCards;
             await sleep(1_500);
           }
-          if (only?.startsWith("sidebar")) {
+          if (only?.startsWith("sidebar") || only?.startsWith("connect") || only === "design") {
             // A runner may ask for less transparency; the strip's pictures are of a computer that asks for nothing the scene doesn't say.
             const page = win.webContents.debugger;
             if (!page.isAttached()) page.attach("1.3");
@@ -1098,6 +1194,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             win.webContents.setZoomFactor(scene.zoom ?? 1);
           }
           await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ calm: true, ...scene.go })})`).catch(() => undefined);
+          if (!(await opened())) { scriptFailed = true; console.error("MOSS's opening page did not leave the frames", scene.name); }
           let approvalReport = "";
           const menuCard = scene.name.startsWith("menu-bar-card") && process.env.MOSS_RENDER_MEASURE !== "1";
           if (menuCard) {
@@ -1628,6 +1725,24 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
   const thinking = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   console.log(`moss: THINKING-MEASURE ${process.platform} ${String(thinking.framesPerSec)} fps, CPU seconds ${JSON.stringify(thinkingCpu.byType)}`);
 
+  // The same over a conversation longer than its page, read at its end: what stands under the top goes soft there (the window's blurred edge), and the
+  // bot's face moves right over it. The window is made low for it, so the fixture's few messages are enough.
+  const [wide, high] = win.getSize() as [number, number], [leastWide, leastHigh] = win.getMinimumSize() as [number, number];
+  win.setMinimumSize(leastWide, 200);
+  win.setSize(wide, 400);
+  await sleep(1_500);
+  const soft = await win.webContents.executeJavaScript(`(() => { const m = document.querySelector(".messages"); m.scrollTop = m.scrollHeight; return m.scrollHeight > m.clientHeight + 40; })()`).catch(() => false) as boolean;
+  await sleep(1_000);
+  const edge = await win.webContents.executeJavaScript(`(() => { const e = document.querySelector(".soft-edge--top"); return e !== null && getComputedStyle(e).display !== "none"; })()`).catch(() => false) as boolean;
+  await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
+  const softBefore = snapshotCpu();
+  await sleep(10_000);
+  const softCpu = diffCpu(softBefore, snapshotCpu());
+  const longer = { ...await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>, soft: soft && edge, cpuByType: softCpu.byType };
+  win.setSize(wide, high);
+  win.setMinimumSize(leastWide, leastHigh);
+  await sleep(500);
+
   // Keep the active turn running through both hide paths.
   // Phase 2a: hidden via main-process `hide` event (`data-moss-paused` / `moss:visibilitychange`), 2 s.
   win.emit("hide");
@@ -1674,6 +1789,7 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
     idle: { ...idle, cpuSeconds20s: idleCpu.total, cpuByType20s: idleCpu.byType },
     hidden,
     thinking: { ...thinking, visible: thinkingVisible, cpuByType20s: thinkingCpu.byType },
+    longer,
     reference: { drawn: reference.reduce((n, r) => n + r.drawn, 0), gpuSeconds: Math.round(reference.reduce((n, r) => n + r.gpuSeconds, 0) * 1000) / 1000, parts: reference },
     working,
     log: o.logLines.slice(-80),

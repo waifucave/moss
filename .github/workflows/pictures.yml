@@ -7,6 +7,7 @@ name: pictures
 #                              (scripts/ci/acceptance-unit.ts writes them under <out>/renders): the setup guide, the canvas start
 #                              pages, the Plugins page; a red row still prints what was drawn, and its failed-step picture
 #   pictures · the README's MOSS Code  (readme_code) the gallery's `screen/readme`, light and dark, and the README's own page on GitHub
+#   pictures · measured        (measure) the gallery's whole windows on a Mac at a laptop's size, each with every element's place and styles as JSON
 #   pictures · galleries       (ten legs, 1 to 10 of 10) the plugins' own galleries (a pretend world in Chromium, not the app): the canvas and the shell's whole-window screens
 #
 # The README's MOSS pictures (`readme-*.png`, light, 1280x820, the fake engine's README world) are drawn in `pictures · moss`, each
@@ -31,9 +32,9 @@ on:
         type: string
         default: ""
       systems:
-        description: "With scenes: the runners that draw them. mac (the default), others: a Linux and a Windows runner in its place, for how the page looks there; or real-mac: MOSS's own window on a Mac's screen with the system's window buttons and, with app_from, what the window costs at rest now and at that commit"
+        description: "With scenes: the runners that draw them. mac (the default), others: a Linux and a Windows runner in its place, for how the page looks there; or real-mac: MOSS's own window on a Mac's screen with the system's window buttons and, with app_from, what the window costs at rest now and at that commit; or mock: the working mockup of MOSS on a Mac (apps/moss/mock; scenes: mock)"
         type: choice
-        options: [mac, others, real-mac]
+        options: [mac, others, real-mac, mock]
         default: mac
       app_from:
         description: "With scenes: draw this head's scenes with the app of this earlier commit (its apps/moss/src, packages and plugins), for a picture of how it was before"
@@ -51,6 +52,10 @@ on:
         description: "Only the README's picture of MOSS Code (assets/readme/), light and dark, drawn on a Mac"
         type: boolean
         default: false
+      measure:
+        description: "Only the measured windows: a regex on the stories' ids (for example ^screen/look-), each drawn at 1512 x 949 on a Mac (or at a size before it: 800x640 ^screen/search$), dark and light, with every element's place and styles"
+        type: string
+        default: ""
       stories:
         description: "Which gallery pictures the galleries job prints: a regex on each picture's path under the gallery folder"
         type: string
@@ -96,7 +101,7 @@ env:
 jobs:
   moss:
     name: pictures · moss ${{ matrix.part }}
-    if: ${{ !inputs.readme_code && !inputs.galleries_only && (inputs.systems == '' || inputs.systems == 'mac') }}
+    if: ${{ inputs.measure == '' && !inputs.readme_code && !inputs.galleries_only && (inputs.systems == '' || inputs.systems == 'mac') }}
     runs-on: macos-latest
     # Every scene in light and dark at three sizes is more than one run's twenty minutes: three share them.
     strategy:
@@ -332,9 +337,39 @@ jobs:
         if: ${{ !cancelled() }}
         run: PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/real" moss-real
 
+  # The working mockup of MOSS on a Mac (`systems: mock`, apps/moss/mock): what it can show, and that it can be worked in.
+  moss-mock:
+    name: pictures · the mockup
+    if: ${{ inputs.scenes != '' && inputs.systems == 'mock' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      MOSS_PINNED_BUN: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Its libraries are in the runner's image (which carries Chrome).
+      - name: A browser
+        working-directory: plugins/moss/plugins/shell
+        run: node node_modules/playwright/cli.js install chromium
+      - name: Take the mockup's pictures
+        run: |
+          (cd apps/moss && bun run mock/serve.ts 4178 > "$RUNNER_TEMP/mock.log" 2>&1 &)
+          for _ in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:4178/ && break; sleep 0.5; done
+          node apps/moss/mock/shoot.mjs "$RUNNER_TEMP/pictures/mock" || { cat "$RUNNER_TEMP/mock.log"; exit 1; }
+      - name: Print the pictures
+        if: ${{ !cancelled() }}
+        run: bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/mock" moss-mock
+
   acceptance:
     name: pictures · ${{ matrix.unit }}
-    if: ${{ !inputs.readme_code && !inputs.readme_only && !inputs.galleries_only && inputs.scenes == '' }}
+    if: ${{ inputs.measure == '' && !inputs.readme_code && !inputs.readme_only && !inputs.galleries_only && inputs.scenes == '' }}
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
@@ -397,6 +432,51 @@ jobs:
         run: |
           [ "$UNIT" != failure ] || { echo "::error::the step 'Acceptance · ${{ matrix.unit }} (for its renders)' failed"; exit 1; }
 
+  measured:
+    name: pictures · measured ${{ matrix.part }} of 4
+    if: ${{ inputs.measure != '' }}
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Draw and measure
+        id: measured
+        continue-on-error: true
+        working-directory: plugins/moss/plugins/shell
+        env:
+          MEASURE: ${{ inputs.measure }}
+          MEASURE_PART: ${{ matrix.part }}/4
+        run: |
+          bun gallery/build.ts "$RUNNER_TEMP/site"
+          node node_modules/playwright/cli.js install chromium
+          node gallery/measure.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/measured" "$MEASURE"
+      - name: Print the measures and the pictures (2000 wide, as a laptop's screenshot is)
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/measured" || exit 1
+          for f in */*.json; do
+            echo "@@JSON $f"; gzip -9c "$f" | base64 | tr -d '\n' | fold -w 3000 | sed 's/^/@@J /'; echo; echo "@@ENDJSON $f"
+          done
+          for f in */*.png; do sips --resampleWidth 2000 "$f" >/dev/null; done
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/measured" "measured-${{ matrix.part }}"
+      - name: Fail the job when a story wasn't drawn
+        if: ${{ always() }}
+        env:
+          MEASURED: ${{ steps.measured.outcome }}
+        run: |
+          [ "$MEASURED" != failure ] || { echo "::error::the step 'Draw and measure' failed (its log above names the stories)"; exit 1; }
+
   readme-code:
     name: pictures · the README's MOSS Code
     if: ${{ inputs.readme_code }}
@@ -428,7 +508,7 @@ jobs:
   # galleries-<i>of10. The stories filter only controls which finished pictures are printed.
   galleries:
     name: pictures · galleries (pretend world) ${{ matrix.shard }} of 10
-    if: ${{ !inputs.readme_code && !inputs.readme_only && inputs.scenes == '' }}
+    if: ${{ inputs.measure == '' && !inputs.readme_code && !inputs.readme_only && inputs.scenes == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     strategy:

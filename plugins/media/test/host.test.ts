@@ -62,16 +62,16 @@ describe("the media tools", () => {
     for (const t of TOOLS) expect(t.name).toStartWith("Media");
   });
 
-  test("MediaStatus: what is downloaded, which panels are open, their file and unsaved state, the offered exports", async () => {
+  test("MediaStatus: where the editors are from, which panels are open, their file and unsaved state, the offered exports", async () => {
     const frames = new Frames();
     await panel(frames, { session: "s1", state: { name: "A.fcproj", target: "home/S/A.fcproj", dirty: true, media: ["home/S/clip.mov"] } });
     const s = JSON.parse(textOf(await runTool(deps(frames), "MediaStatus", {})));
-    expect(s.video.downloaded).toBe("ready");
+    expect(s.video.downloaded).toBe("comes with MOSS");
     expect(s.video.panels).toEqual([{ session: "s1", editor: "ready", showing: true, file: "A.fcproj", savesTo: "home/S/A.fcproj", unsaved: true, mediaLoaded: ["home/S/clip.mov"] }]);
     expect(s.exports.video.offered.map((e: { format: string }) => e.format)).toEqual(["gif", "prores", "dnxhr", "apv", "mjpeg", "mxf-op1a", "mxf-opatom", "wav", "aiff", "aac", "mp3", "flac", "edl", "otio", "fcp7xml", "aaf"]);
     expect(s.exports.video.note).toContain("MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are");
     expect(s.exports.motion.offered.map((e: { format: string }) => e.format)).toEqual(["gif", "webm"]);
-    expect(s.motion.downloaded).toBe("absent");
+    expect(s.motion.downloaded).toBe("comes with MOSS");
     expect(s.motion.panels).toEqual([]);
   });
 

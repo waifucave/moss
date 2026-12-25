@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A session behind MOSS Code's icon: a prompt on a plain round. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#F1F1F1" android:pathData="M24 2 A22 22 0 1 1 24 46 A22 22 0 1 1 24 2 Z" />
+    <path android:strokeColor="#1B1B1B" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M16 17 L22.5 23.5 L16 30 M25.5 31 H32.5" />
+</vector>

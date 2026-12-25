@@ -106,7 +106,7 @@ const fixtures: Record<string, unknown> = {
   // present/absent one — a Swift-side implementation that confused the two fields would fail this
   // fixture's round-trip content check even though both are merely optional Ints on the wire.
   "turn_completed_with_contextTokens": { ...base, threadId: "main", type: "turn_completed", stopReason: "end_turn", inputTokens: 900, outputTokens: 40, contextTokens: 300 },
-  "agent_error": { ...base, threadId: "main", type: "agent_error", message: "provider unavailable" },
+  "agent_error": { ...base, threadId: "main", type: "agent_error", message: "Anthropic is busy or not working right now. Try again in a moment.", detail: "the provider is unavailable or overloaded: HTTP 529 — Overloaded", code: "server" },
   "directory_added": { ...base, threadId: "main", type: "directory_added", path: "/opt/data", persisted: true },
   "bg_task_started": { ...base, threadId: "main", type: "bg_task_started", taskId: "bg_a1", command: "npm run dev" },
   "bg_task_output":  { ...base, threadId: "main", type: "bg_task_output",  taskId: "bg_a1", chunk: "listening on :3000\n" },

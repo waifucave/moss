@@ -3302,6 +3302,10 @@
                   "note": {
                     "type": "string",
                     "maxLength": 2000
+                  },
+                  "said": {
+                    "type": "string",
+                    "maxLength": 1000000
                   }
                 },
                 "required": [
@@ -3344,6 +3348,10 @@
                     ]
                   },
                   "text": {
+                    "type": "string",
+                    "maxLength": 1000000
+                  },
+                  "said": {
                     "type": "string",
                     "maxLength": 1000000
                   },
@@ -3529,7 +3537,8 @@
               "agent.begin",
               "session.offer",
               "session.cards",
-              "list.changed"
+              "list.changed",
+              "session.terminals"
             ]
           },
           "params": {

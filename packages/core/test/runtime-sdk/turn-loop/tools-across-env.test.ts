@@ -22,7 +22,7 @@ import { AttachmentBook } from "../../../src/tree/computer-tools";
 import type { McpResult, McpServerPlacement } from "../../../src/computers/mcp";
 import { otherComputersLine } from "../../../src/bots/prompt";
 import { devicesBlock } from "../../../src/runtime-sdk/turn-loop/prompt";
-import { phoneOnlyLine } from "../../../src/tree/route";
+import { phoneNoShellLine } from "../../../src/tree/route";
 import { toolsNamedIn } from "../../helpers/named-tools";
 import { Cluster, type TestComputer, until } from "../../tree/cluster-support";
 
@@ -182,7 +182,7 @@ test("what an attached bot reads about its environments names no tool it doesn't
     textOf(await s.tool("list_environments")),
     textOf(await s.tool("attach_environment", { environment_id: "Beta" })),
     textOf(await s.tool("attach_environment", { environment_id: "Alpha" })),
-    phoneOnlyLine("Sam-s-iPhone", "Alpha"),
+    phoneNoShellLine("Sam-s-iPhone", "Alpha"),
   ];
   expect(read.flatMap((text) => toolsNamedIn(text).filter((name) => !has.has(name)))).toEqual([]);
   // The rule sees a name it should: the sentence that stood here before.
@@ -233,7 +233,7 @@ test("Glossary finds a tool only Beta has once the session attached there, with 
   const attached = await s.tool("attach_environment", { environment_id: "Beta" });
   expect(attached.text).toContain("Beta has 1 tool this environment doesn't: the tool search finds it");
   const found = await s.h.glossary({ query: "forge build" });
-  expect(found.text).toContain('mcp__forge__build on Beta (run with run_tool: {"tool": "mcp__forge__build", "environment": "Beta"');
+  expect(found.text).toContain('mcp__forge__build on Beta (run with run_tool: {"tool": "mcp__forge__build", "environment_id": "Beta"');
   expect(found.text).toContain(`Input schema: ${JSON.stringify(NESTED)}`);
   // Coming back home keeps it findable (the session attached there once).
   await s.tool("attach_environment", { environment_id: "Alpha" });

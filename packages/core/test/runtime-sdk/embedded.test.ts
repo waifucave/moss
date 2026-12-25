@@ -198,6 +198,33 @@ describe("createEmbeddedSessionHost — workerProcess() over a real Worker", () 
     expect(host.live()).toEqual([]);
   }, 30_000);
 
+  test("a session whose thread stands still in a blocking call is answered by a fresh one, once; and one that is let go of while it stands still doesn't keep the session's next runtime waiting", async () => {
+    // It has loaded, is set to work and never gets to its first line: a program it waits for, as git's answer that never came on Windows.
+    const stuck = join(temp("stuck"), "stuck.ts");
+    writeFileSync(stuck, `onmessage = (e) => { if (e.data.kind === "start") Bun.spawnSync([process.execPath, "-e", "await Bun.sleep(20000)"]); }; postMessage({ kind: "moss-loaded" });`);
+    let made = 0;
+    const logged: string[] = [];
+    const host = createEmbeddedSessionHost({ log: (l) => logged.push(l), thread: { silentMs: 15_000, beginsMs: 1_000, make: (real) => (++made === 1 ? new Worker(stuck) : real()) } });
+    const options = (h: typeof host, id: string, cwd: string) => ({ model: "winter-test/tooluse", sessionId: id, cwd, ...session(), spawnClaudeCodeProcess: (o: Parameters<typeof h.spawn>[0]) => h.spawn(o) });
+    const messages = await drain(query({ prompt: "go", options: options(host, crypto.randomUUID(), temp("cwd")) }));
+    expect(messages.filter((m) => (m as { type?: string }).type === "result").length).toBe(1);
+    expect(resultOf(messages)).toMatchObject({ subtype: "success", result: "tool round done" });
+    expect([made, logged.filter((l) => l.includes("has answered nothing for")).length]).toEqual([2, 1]);
+
+    // The next message of the same session, while its first runtime still stands still.
+    let second = 0;
+    const slow = createEmbeddedSessionHost({ log: (l) => logged.push(l), killGraceMs: 100, thread: { silentMs: 15_000, beginsMs: 60_000, endsMs: 500, make: (real) => (++second === 1 ? new Worker(stuck) : real()) } });
+    const id = crypto.randomUUID(), cwd = temp("cwd"), stop = new AbortController();
+    const first = drain(query({ prompt: "go", options: { ...options(slow, id, cwd), abortController: stop } })).catch(() => "ended");
+    await Bun.sleep(1_500);
+    stop.abort();
+    const at = Date.now();
+    expect(resultOf(await drain(query({ prompt: "go", options: options(slow, id, cwd) })))).toMatchObject({ subtype: "success" });
+    expect(Date.now() - at).toBeLessThan(15_000);
+    await first;
+    expect(logged.filter((l) => l.includes("told to end hasn't closed")).length).toBe(1);
+  }, 60_000);
+
   test("a session whose thread never loads runs on a fresh one; with none that loads it ends before its first word, and the next session runs", async () => {
     const never = join(temp("never"), "never.ts");
     writeFileSync(never, "onmessage = () => {};");
@@ -394,6 +421,21 @@ describe("WS-24: process groups a Worker leaves behind are killed when it closes
     expect(seen[0]!.sandboxFor).toBe(sandboxFor);
     expect(seen[0]!.sandboxForEnded).toBe(sandboxForEnded);
     expect("sandboxFor" in seen[1]!).toBe(false);
+    worker.close();
+    await worker.proc.exited;
+  });
+
+  test("a session's Worker is told where the engine keeps the sessions' temp folders, and nothing where that isn't set", async () => {
+    const seen: { spawn: { env: Record<string, string | undefined> } }[] = [], own = process.env.MOSS_TMPDIR;
+    const worker = fakeWorker(() => []);
+    const host = createEmbeddedSessionHost({ spawnWorker: (o) => (seen.push(o as never), worker.proc) });
+    try {
+      process.env.MOSS_TMPDIR = "/tmp/elsewhere";
+      host.spawn(spawnOptions("told"));
+      delete process.env.MOSS_TMPDIR;
+      host.spawn(spawnOptions("not-set"));
+    } finally { if (own === undefined) delete process.env.MOSS_TMPDIR; else process.env.MOSS_TMPDIR = own; }
+    expect(seen.map((s) => s.spawn.env.MOSS_TMPDIR)).toEqual(["/tmp/elsewhere", undefined]);
     worker.close();
     await worker.proc.exited;
   });

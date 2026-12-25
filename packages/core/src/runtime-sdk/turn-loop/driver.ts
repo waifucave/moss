@@ -33,6 +33,7 @@
 //   main-loop request's whole prompt, cache included (lane D's ask).
 // * **Records** are the inherited session events, projected from the runtime's frames by the core's projector: tool
 //   calls and results, the reply, thinking and the streaming deltas (which the host never logs).
+import { addsToolsAtEnd } from "../search-loads";
 import { junctionHint } from "./junction-hint";
 import { runtimeStderrSink } from "./runtime-stderr";
 import { constants as fsConstants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
@@ -67,7 +68,9 @@ import { rowForTag, testProviderNameFor, toolsRefusedFor } from "../provider-sel
 import { modelProviderKey } from "../model-plugins";
 import { sessionKept } from "../session-kept";
 import { MEMORY_GONE } from "../../agents/heard";
-import { earlyReason, RuntimeNeverUp } from "../../projector/errors";
+import type { ResultFrame } from "../../projector/conversation";
+import { classifyResult, earlyReason, RuntimeNeverUp } from "../../projector/errors";
+import { failureWords } from "../../projector/failure-words";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
@@ -78,7 +81,7 @@ import { RESOURCES_NAME } from "./mcp-resources";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
-import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "./input";
+import { formatTurnInput, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
 import { besideMessage } from "../../bots/basic-replies";
 import { botPageCalls, type PageCallDoors } from "./page-calls";
 import { embeddedSessionOptions, fillProvider } from "./embedded-session";
@@ -361,6 +364,8 @@ export interface BotDriverDeps {
   canUseTool(ctx: BotSessionContext, origin: () => TurnOrigin | undefined): CanUseTool;
   /** The device line due before a user's message (`sessions/device-line.ts`); undefined when none is due. */
   deviceLine?(ctx: BotSessionContext, input: TurnInput): string | undefined;
+  /** What is known of an agent whose message or report comes in: its title and environment. */
+  aboutAgent?(session: string): AgentAbout | undefined;
   /** The session's conversation as MOSS keeps it (`agents/heard.ts`), for a runtime that begins without a record of its own. Undefined: nothing
    *  was said in it yet. */
   kept?(ctx: BotSessionContext): string | undefined;
@@ -1062,7 +1067,7 @@ export class BotSessionDriver implements SessionDriver {
     // older build that holds a NAME is resolved by that name once.
     let attached: string | undefined;
     let attachedDevice: string | undefined;
-    // A phone the session was attached to (its device recorded): it starts there again, with the built-in browser only.
+    // A phone the session was attached to (its device recorded): it starts there again, in the files of its MOSS folder.
     let phone: { device: string; name: string } | undefined;
     if (deps.tree !== undefined && shell === "attached") {
       const recorded = ctx.attachedComputer ?? (ctx.parentSession === undefined ? undefined : deps.tree.attachments?.get(ctx.parentSession));
@@ -2316,8 +2321,9 @@ export class BotSessionDriver implements SessionDriver {
     });
     this.#builtMcp = mcpFingerprint(promptServers);
     const glossary = glossaryTool({
+      searchLoads: () => addsToolsAtEnd(this.#builtModel === undefined ? bot.model : modelOf(this.#builtModel)),
       modelName: names.model,
-      tools: () => [...ON_DEMAND_BUILTINS, ...others(), ...mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((s) => s.tools.map((t) => ({ name: names.model(`mcp__${s.server}__${t.name}`), ...(t.description === undefined ? {} : { description: t.description }), inputSchema: t.inputSchema })))],
+      tools: () => [...ON_DEMAND_BUILTINS.map((t) => ({ ...t, held: true })), ...others().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, held: ON_DEMAND_CORE_TOOLS.has(t.name) })), ...mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((s) => s.tools.map((t) => ({ name: names.model(`mcp__${s.server}__${t.name}`), ...(t.description === undefined ? {} : { description: t.description }), inputSchema: t.inputSchema, held: t.load === "on-demand" })))],
       ...(this.#d.registry === undefined ? {} : { registry: this.#d.registry }),
       // A plugin's skills and agent definitions reach the session its `scope` serves (`servesScope`: an `agents` plugin's
       // no bot's, an `own-bot` one's only its own bot's) and, for an agent's or a coding session, only from plugins whose
@@ -2781,7 +2787,14 @@ export class BotSessionDriver implements SessionDriver {
       }
       const isError = msg.is_error === true || (typeof msg.subtype === "string" && msg.subtype.startsWith("error_"));
       if (terminal === "refusal") t.finish({ reason: "refusal", usage: { ...t.usage }, ...(t.text === undefined ? {} : { text: t.text }) });
-      else if (isError) t.finish({ reason: "failed", failure: "error", usage: { ...t.usage }, text: typeof msg.result === "string" && msg.result !== "" ? msg.result : `the turn failed (${String(msg.subtype)})` });
+      else if (isError) {
+        const failed = classifyResult(msg as unknown as ResultFrame);
+        this.#log(`bot driver ${this.#ctx.sessionId}: a turn failed (${failed.code}): ${failed.message}`);
+        t.finish({
+          reason: "failed", failure: "error", usage: { ...t.usage }, text: typeof msg.result === "string" && msg.result !== "" ? msg.result : `the turn failed (${String(msg.subtype)})`,
+          said: failureWords(failed.code, msg.result, providerOfModel(this.#ctx.current().model)),
+        });
+      }
       else t.finish({ reason: "end_turn", usage: { ...t.usage }, ...(t.text === undefined ? {} : { text: t.text }) });
     }
   }
@@ -3289,7 +3302,7 @@ export class BotSessionDriver implements SessionDriver {
   #inputText(input: TurnInput): string {
     const small = this.#d.small;
     const line = this.#deviceLine(input);
-    if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line);
+    if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line, (id) => { try { return this.#d.aboutAgent?.(id); } catch { return undefined; } });
     const { images, ...rest } = input;
     return [formatTurnInput(rest, this.#ctx.kind, line), ...images.map((img) => small.picture(img.n, img.path))].join("\n");
   }

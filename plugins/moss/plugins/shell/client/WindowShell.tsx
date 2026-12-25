@@ -5,9 +5,10 @@
 // and the user's press), which chrome parts a bot's plugin provides (`shell-provides`), the window's material behind
 // its sidebar, and its title areas that move it. A command goes to its place as a press in the window would.
 import { useState } from "react";
-import { useLayerMessage, useMountContext, useSessionWindows, useShellReport, useWindowDrag } from "@waifucave/moss-plugin-sdk/ui";
+import { useKeptHere, useLayerMessage, useMountContext, useSessionWindows, useShellReport, useWindowDrag } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryProps } from "@waifucave/moss-plugin-sdk";
 import { Held } from "./held";
+import { keptShell } from "./kept-window";
 import type { ScreenShown } from "./Shell";
 import { Shell, type AskedPanel, type ShellProps, type ShellRoute } from "./Shell";
 
@@ -50,7 +51,7 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
       go({ route: "settings", params: { ...(args.section !== undefined ? { section: args.section } : {}), ...(args.item !== undefined ? { item: args.item } : {}) } });
     }
     if (m.name === "open-bot" && args.bot !== undefined) go({ route: "bot", params: { bot: args.bot } });
-    if (m.name === "open-new-session") go({ route: "new", params: {} });
+    if (m.name === "open-new-session") go({ route: "new", params: args.handed !== undefined ? { handed: args.handed } : {} });
     if (m.name === "open-session" && args.session !== undefined) {
       // A bot's main conversation is its tab; any other session is an agent's or a coding session's.
       const main = /^([a-z0-9-]+):main$/.exec(args.session);
@@ -61,6 +62,9 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
   // Sessions in windows of their own: which are (the app says), and the asks about them. A session window's own session is the
   // `session` prop the app gives `app.root` in that window.
   const windows = useSessionWindows();
-  const shell: ShellProps = { ...props, ...(project ? { firstChoice: project, clearFirstChoice: () => setProject(undefined) } : {}), elsewhere: windows.elsewhere, notices: windows.notices, floating: windows.floating, ...(windows.waiting !== undefined ? { waiting: windows.waiting } : {}), onWindow: windows.ask, ...(escape > 0 ? { panelEscape: escape } : {}), held, report, provides, translucent: ctx.material !== "none", ...(ctx.opaque === true ? { opaque: true } : {}), ...(asked !== undefined ? { asked } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
+  // What the window had open when it was last closed, there from its first frame.
+  const here = useKeptHere();
+  const [kept] = useState(() => keptShell(here.read().window));
+  const shell: ShellProps = { ...props, ...(project ? { firstChoice: project, clearFirstChoice: () => setProject(undefined) } : {}), ...(kept === undefined ? {} : { kept }), onKeep: here.window, elsewhere: windows.elsewhere, notices: windows.notices, floating: windows.floating, ...(windows.waiting !== undefined ? { waiting: windows.waiting } : {}), onWindow: windows.ask, ...(escape > 0 ? { panelEscape: escape } : {}), held, report, provides, translucent: ctx.material !== "none", ...(ctx.opaque === true ? { opaque: true } : {}), ...(asked !== undefined ? { asked } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
   return <Shell props={shell} tokens={tokens} entry={entry} />;
 }

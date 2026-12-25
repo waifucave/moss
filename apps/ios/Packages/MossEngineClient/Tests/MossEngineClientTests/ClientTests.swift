@@ -243,7 +243,11 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         throw notOffered()
     }
     func sessions() async throws -> [SessionRow] { lock.withLock { sessionRows } }
-    func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage { LinkPage(session: session, items: [], hasMore: false) }
+    func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {
+        // Its own page where a row gives one for this session; a bot's pages are read by `conversation`.
+        if let p = pages?[beforeSeq], p.session == session { return p }
+        return LinkPage(session: session, items: [], hasMore: false)
+    }
     func stop(session: String) async throws {}
     func setMode(session: String, option: String, mode: String) async throws {}
     func setModel(session: String, model: String, effort: String?) async throws {}
@@ -658,6 +662,17 @@ final class ClientTests: XCTestCase {
         let mine = page.messages.filter { $0.role == .user }
         XCTAssertEqual(mine[0].answers, [.init(question: "Which folder?", answer: "Work"), .init(question: "What should it do?", answer: "Anything")])
         XCTAssertEqual(mine.map(\.text), ["Which folder?\nWork\n\nWhat should it do?\nAnything", "Work", "Skipped"])
+    }
+
+    /// A coding session's answer is told nowhere but in the end of its question: it stands with the question, on a page and live.
+    func testACodingSessionsAnswerStandsWithItsQuestion() async throws {
+        let conn = FakeConnection()
+        let asked = ChatMessage(id: "c1#1", role: .question, text: "Which one?", at: 1, question: AskedQuestion(callId: "q", parts: [.init(text: "Which one?", options: ["Postgres"])]))
+        conn.pages = [nil: LinkPage(session: "c1", items: [(1, .message(asked)), (2, .questionResolved(callId: "q", state: .answered, answers: [.init(question: "Which one?", answer: "Postgres")]))], hasMore: false)]
+        let (c, _) = client(conn)
+        let page = try await c.history(session: "c1", before: nil, limit: 60)
+        XCTAssertEqual(page.messages.first?.question?.given, [.init(question: "Which one?", answer: "Postgres")])
+        XCTAssertEqual(page.messages.first?.question?.state, .answered)
     }
 
     func testSearchingDoesNotFollowOrAdvanceAConversation() async throws {

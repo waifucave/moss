@@ -1,4 +1,6 @@
 import { MenuFlight, downImage, menuImage } from "../../../desktop/src/main/menu-flight";
+import { workSign } from "../../../desktop/src/main/work-sign";
+import { workPixels } from "../../../../packages/app-release/src/menu-work";
 import { release } from "node:os";
 import { app, BrowserWindow, globalShortcut, nativeTheme, screen, Tray, type BrowserWindowConstructorOptions } from "electron";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -29,6 +31,7 @@ export class MenuPanel {
   private anchor?: Electron.Rectangle;
   private area?: Electron.Rectangle;
   private refresh = () => this.update(this.view());
+  private sign = workSign(this.refresh);
 
   constructor(private view: () => MossView, private options: BrowserWindowConstructorOptions, private pending: () => boolean, private wire: (w: BrowserWindow) => void) {
     try {
@@ -66,6 +69,7 @@ export class MenuPanel {
       this.tray?.destroy();
       this.tray = undefined;
       this.iconKey = "";
+      this.sign.show(false);
       return;
     }
     this.refresh();
@@ -75,11 +79,15 @@ export class MenuPanel {
   update(v: MossView) {
     if (!this.prefs.enabled) return;
     const bot = currentBot(v.bots, this.prefs.selected);
+    // While the panel is open its own line says it, and the item is the chevron that closes it.
+    const working = (v.atWork?.length ?? 0) > 0 && !this.opened;
+    if (working !== this.sign.on) { this.sign.show(working); return; }
+    const press = this.sign.press;
     const lit = needsAttention(v.bots, this.pending() || v.cards.length > 0);
     const dark = process.platform === "win32" ? nativeTheme.shouldUseDarkColorsForSystemIntegratedUI : process.platform !== "darwin" && nativeTheme.shouldUseDarkColors;
-    const key = JSON.stringify([bot?.name, lit, dark, this.opened]);
+    const key = JSON.stringify([bot?.name, lit, dark, this.opened, working, press]);
     if (key === this.iconKey) return;
-    const image = this.opened ? downImage() : menuImage((white, scale) => botPixels(lit, white, scale));
+    const image = this.opened ? downImage() : menuImage((white, scale) => working ? workPixels(botPixels(lit, white, scale), white, scale, press) : botPixels(lit, white, scale));
     if (!this.tray) {
       try { this.tray = new Tray(image); } catch { return; }
       this.tray.on("click", () => {

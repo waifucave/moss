@@ -34,7 +34,7 @@ export const GROUP_DESCRIPTIONS: Readonly<Record<GroupToolName, string>> = {
   write_stdin: "Sends input to a command exec_command left running, in the environment it runs in, or reads its new output.",
   apply_patch: "Applies a patch to files in the environment you are attached to (where this session runs when you are not). Its paths are that environment's, outside its home too. `environment_id` patches elsewhere for this one call; the attachment stays.",
   view_image: "Shows a picture file from the environment you are attached to (where this session runs when you are not). `environment_id` is for this one call; the attachment stays.",
-  transfer_files: "Copies or moves files between the user's environments, straight from one to the other; a folder goes whole and nothing already there is overwritten.",
+  transfer_files: "Copies or moves files between the user's environments, straight from one to the other; a folder goes whole and nothing already there is overwritten. On a phone it also moves and copies within its MOSS folder, and delete: true deletes what from names.",
 };
 
 const ENVIRONMENT_ARG = { type: "string", description: "Act in this environment (its environment_id, from list_environments) for this call only; the session stays attached where it is." };
@@ -59,7 +59,8 @@ const SCHEMAS: Readonly<Record<"exec_command" | "write_stdin" | "apply_patch" | 
       session_id: { type: "number", description: "The running command's session id, from exec_command." },
       chars: { type: "string", description: "What to write to its input; empty to only read new output." },
       eof: { type: "boolean", description: "End its input after chars, so a command that reads until the end of its input (sort, cat) can finish." },
-      yield_time_ms: { type: "number" }, max_output_tokens: { type: "number" },
+      yield_time_ms: { type: "number", description: "How long to wait for output before answering with what there is." },
+      max_output_tokens: { type: "number", description: "The most output to return." },
     },
     required: ["session_id"], additionalProperties: false,
   },
@@ -203,7 +204,7 @@ export class HarnessGroup {
       case "exec_command": return { kind: "command", label, value: clip(String(input["cmd"] ?? "").split("\n")[0]!.trim() || "command", 120) };
       case "apply_patch": return { kind: "edit", label, value: "files patched" };
       case "view_image": return { kind: "image", label, value: clip(String(input["path"] ?? "picture"), 120) };
-      case "transfer_files": return { kind: "transfer", label, value: clip(`${String(input["from"] ?? "")} → ${String(input["to"] ?? "")}`, 120) };
+      case "transfer_files": return { kind: "transfer", label, value: clip(input["delete"] === true ? `${String(input["from"] ?? "")} deleted` : `${String(input["from"] ?? "")} → ${String(input["to"] ?? "")}`, 120) };
       case "attach_environment": return { kind: "computer", label: "attached", value: clip(String(input["environment_id"] ?? input["list_index"] ?? "environment"), 120) };
       default: return undefined;
     }
@@ -217,15 +218,15 @@ export class HarnessGroup {
       await mkdir(this.#o.spillDir, { recursive: true });
       await writeFile(file, t, { mode: 0o600 });
     } catch {
-      return `${t.slice(0, OUTPUT_LIMIT)}\n… (cut at ${OUTPUT_LIMIT} characters; the rest couldn't be saved)`;
+      return `${t.slice(0, OUTPUT_LIMIT)}\n… (cut at ${OUTPUT_LIMIT} of ${t.length} characters; the rest couldn't be saved)`;
     }
     return `${t.slice(0, OUTPUT_LIMIT)}\n… (cut at ${OUTPUT_LIMIT} of ${t.length} characters; the whole output is saved at ${file})`;
   }
 
   async #run(tool: string, input: Record<string, unknown>, ctx: { callId: string; signal: AbortSignal }): Promise<GroupResult> {
     const exec = this.#o.exec;
-    // A phone has a browser only: a command, a patch or a picture there answers one line, before any check or card.
-    if (tool === "exec_command" || tool === "apply_patch" || tool === "view_image") {
+    // A phone has no shell: a command there answers one line, before any check or card. A patch and a picture are its MOSS folder's.
+    if (tool === "exec_command") {
       const own = input["environment_id"];
       const line = this.#o.routing.door.phoneLineFor(typeof own === "string" && own !== "" ? own : undefined);
       if (line !== undefined) return text(line, true);

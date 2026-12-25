@@ -30,6 +30,7 @@ function world(o: { home?: string; standing?: string[]; about?: (id: string) => 
   const cards: Card[] = [];
   const settled: string[] = [];
   const told: [string, string][] = [];
+  const work: string[] = [];
   let changed = 0;
   let now = 1_000;
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: o.levels ?? (() => "automatic") });
@@ -38,13 +39,30 @@ function world(o: { home?: string; standing?: string[]; about?: (id: string) => 
   const access = new AppAccess({
     store: fileAccessStore(dir), icons: fileIconStore(dir), broker: () => broker, computer: () => "Studio", now: () => now++, agentWaitMs: o.wait ?? 30,
     standing: () => o.standing ?? ["foreground", "browser-extension"], ...(o.about !== undefined ? { about: o.about } : {}), tell: (s, t) => told.push([s, t]), changed: () => { changed++; },
+    acted: (q, who) => work.push(`${who.session} ${q.action} ${q.name}`), ended: (s) => work.push(`${s} ended`),
   });
   const answer = async (card: Card, option: string) => {
     expect(await broker.answer(card.id, { optionId: option, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" })).toBe("accepted");
     await Bun.sleep(0);
   };
-  return { dir, broker, access, cards, settled, told, answer, changes: () => changed };
+  return { dir, broker, access, cards, settled, told, work, answer, changes: () => changed };
 }
+
+describe("who is at work", () => {
+  test("only an act that was let through is told, and the end of its turn and of its session", async () => {
+    const w = world();
+    expect(await w.access.ask(question(), bot())).toBe("cancel");
+    expect(w.work).toEqual([]);
+    await w.answer(w.cards[0]!, "always");
+    expect(await w.access.ask(question(), bot())).toBe("accept");
+    expect(w.work).toEqual(["s_alpha click TextEdit"]);
+    w.access.turnEnded("s_alpha");
+    w.access.set(TEXTEDIT, "refuse");
+    expect(await w.access.ask(question(), bot())).toBe("decline");
+    w.access.sessionEnded("s_alpha");
+    expect(w.work).toEqual(["s_alpha click TextEdit", "s_alpha ended", "s_alpha ended"]);
+  });
+});
 
 describe("the card", () => {
   test("one question with the bot's name, Always allow in view and the other answers behind More options, at every level", async () => {

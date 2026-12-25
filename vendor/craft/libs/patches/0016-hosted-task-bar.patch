@@ -12,7 +12,7 @@ index f56a40e..315034b 100644
  
  // Brush overlays.
 diff --git a/crates/ui-canvas/src/canvas_controls/task_bar.rs b/crates/ui-canvas/src/canvas_controls/task_bar.rs
-index 97f7199..16d6b2b 100644
+index 97f7199..dd8b51a 100644
 --- a/crates/ui-canvas/src/canvas_controls/task_bar.rs
 +++ b/crates/ui-canvas/src/canvas_controls/task_bar.rs
 @@ -131,6 +131,34 @@ pub struct TaskBar<'a> {
@@ -59,7 +59,16 @@ index 97f7199..16d6b2b 100644
  }
  
  impl MoreMenu {
-@@ -259,9 +289,12 @@ impl MoreMenu {
+@@ -252,16 +282,20 @@ impl MoreMenu {
+             return;
+         }
+         let words = Arc::clone(&self.words);
+-        let more = IconButton::new(IconId::new("more")).popup(PopupKind::Menu).label(words.task_bar_more.clone()).show(ui);
++        let more = IconButton::new(IconId::new("more")).popup(PopupKind::Menu).label(words.task_bar_more.clone());
++        let more = if self.hosted { more.glyphs(crate::style::GlyphRole::Tool) } else { more }.show(ui);
+         let mut pick = None;
+         let rows = [
+             (MenuPick::Hide, "eye_off", &words.task_bar_hide, false),
              (MenuPick::Pin, "pin", &words.task_bar_pin, self.pinned),
              (MenuPick::Reset, "reset", &words.task_bar_reset, false),
          ];
@@ -73,7 +82,7 @@ index 97f7199..16d6b2b 100644
                  if MenuItem::new(name.clone()).icon(IconSpec::svg(IconId::new(icon))).check(checked).show(ui).ran {
                      pick = Some(row);
                  }
-@@ -369,6 +402,8 @@ impl<'a> TaskBar<'a> {
+@@ -369,6 +403,8 @@ impl<'a> TaskBar<'a> {
          let env = Env::of(ui);
          let words = env.words::<CanvasControlWords>();
          let movable = kind == TaskBarKind::Task;
@@ -82,7 +91,7 @@ index 97f7199..16d6b2b 100644
          let room = area.is_finite() && area.is_positive();
          let hung = match hang {
              Hang::Points(anchor) => {
-@@ -400,12 +435,16 @@ impl<'a> TaskBar<'a> {
+@@ -400,12 +436,16 @@ impl<'a> TaskBar<'a> {
              _ => TaskBarPlace::default(),
          };
          let rtl = env.layer_direction().is_rtl();
@@ -100,7 +109,7 @@ index 97f7199..16d6b2b 100644
          // Only the task bar moves, so only it starts with the grip.
          let grip = movable.then(|| words.task_bar_move.clone());
          let mut shown = layer.show(ui, |ui, layer| {
-@@ -460,6 +499,55 @@ impl<'a> TaskBar<'a> {
+@@ -460,6 +500,55 @@ impl<'a> TaskBar<'a> {
      }
  }
  

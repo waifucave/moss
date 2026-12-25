@@ -1,5 +1,5 @@
 diff --git a/crates/i18n/src/lib.rs b/crates/i18n/src/lib.rs
-index f703ddf..ae1f994 100644
+index f703ddf..9b4b874 100644
 --- a/crates/i18n/src/lib.rs
 +++ b/crates/i18n/src/lib.rs
 @@ -23,6 +23,7 @@ mod message;
@@ -14,7 +14,7 @@ index f703ddf..ae1f994 100644
  
  pub use bidi::{file_name, isolate, ltr, path, strip_isolates};
  pub use message::MessageMatch;
-+pub use sentence::sentence_case;
++pub use sentence::{sentence_case, shown};
  use message::{KEPT_VALUE, MAX_MESSAGE_LEN, MESSAGE_DEPTH, Template, insert_template, sort_templates};
  
  mod blob;
@@ -47,7 +47,7 @@ index f703ddf..ae1f994 100644
      /// Translates a filled-in English message. An exact `@msg` row wins; otherwise the first matching
 diff --git a/crates/i18n/src/sentence.rs b/crates/i18n/src/sentence.rs
 new file mode 100644
-index 0000000..177b16a
+index 0000000..6eddcfd
 --- /dev/null
 +++ b/crates/i18n/src/sentence.rs
 @@ -0,0 +1,83 @@
@@ -79,7 +79,7 @@ index 0000000..177b16a
 +];
 +
 +/// `text` as it shows: itself unless it is on and the text has a large letter too many.
-+pub(crate) fn shown(text: &str) -> &str {
++pub fn shown(text: &str) -> &str {
 +    if !ON.get() {
 +        return text;
 +    }
@@ -147,3 +147,21 @@ index 706d016..7d78836 100644
              } else {
                  words.t(lang, word.english)
              };
+diff --git a/crates/ui-contract/src/runtime/commands/board.rs b/crates/ui-contract/src/runtime/commands/board.rs
+index d734ddd..d21058d 100644
+--- a/crates/ui-contract/src/runtime/commands/board.rs
++++ b/crates/ui-contract/src/runtime/commands/board.rs
+@@ -868,8 +868,12 @@ impl Board {
+             && matches!(reach, Reach::Chain(chain) if !chain.ids().any(|at| self.is_modal_root(at)));
+         let chord = self.keymap.as_ref().and_then(|cache| cache.keymap.shown_chord(command));
+         let chord_text = chord.and_then(|chord| self.keymap.as_ref()?.shown_text.get(&chord).cloned());
++        let title = shown.and_then(|s| s.title_ref().cloned()).unwrap_or_else(|| Arc::from(def.map_or(command.id.as_str(), |def| def.label.as_str())));
++        // MOSS: a command's name shows as the other words do.
++        let written = craft_i18n::shown(&title);
++        let title = if *written == *title { title } else { Arc::from(written) };
+         let resolved = ResolvedCommand {
+-            label: shown.and_then(|s| s.title_ref().cloned()).unwrap_or_else(|| Arc::from(def.map_or(command.id.as_str(), |def| def.label.as_str()))),
++            label: title,
+             catalog_label: def.map(|def| Arc::from(def.label.as_str())),
+             icon: shown.and_then(|s| s.icon_ref().cloned()).or_else(|| def.and_then(|def| def.icon.clone())),
+             chord,

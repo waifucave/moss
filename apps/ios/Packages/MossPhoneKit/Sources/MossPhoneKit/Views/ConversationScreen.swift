@@ -293,7 +293,7 @@ public struct ConversationScreen: View {
                     ChatHeader(bar: BotTopBar(bot: topBot,
                         portrait: headerPose?.0 == portrait ? headerPose?.1 : nil, session: sessionControls,
                         waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
-                        working: model.turnLine != nil, edge: edges, mood: botMood,
+                        working: model.turnLine != nil, edge: edges, mood: botMood, messageBox: { [room] in room.field.minY },
                         onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
                         siteIcon: model.browserTab?.icon), reconnecting: model.reconnecting)
                     if let controls = sessionControls, let project = controls.row.codingProject {
@@ -482,9 +482,17 @@ public struct ConversationScreen: View {
                                 // Deleted on the computer: nothing to send to.
                                 EmptyView()
                             } else if let q = drawn.question {
+                                if !model.handed.isEmpty { HandedLine(model: model, behindQuestion: true) }
                                 // A bot's question can always be skipped; an agent's where its environment takes a skip.
-                                QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
-                                                     onSkip: model.canSkipQuestion ? { drawn in await model.skipQuestion(drawn) } : nil)
+                                Group {
+                                    if let plan = q.questions.first?.plan {
+                                        PlanComposerView(question: q, plan: plan, then: PermissionLevel.then(level: model.level), onThen: { await model.setPlanThen($0, confirmed: $1) },
+                                                         onAnswer: { drawn, answers in await model.answerQuestion(answers, to: drawn) })
+                                    } else {
+                                        QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
+                                                             onSkip: model.canSkipQuestion ? { drawn in await model.skipQuestion(drawn) } : nil)
+                                    }
+                                }
                                     // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
                                     .id(q.callId)
                             } else {
@@ -525,6 +533,7 @@ public struct ConversationScreen: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .modifier(KeepsSessions(model: model))
+        .modifier(TakesHandedFiles(model: model))
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
         .sheet(item: $linked) { target in
             NavigationStack {
@@ -1048,7 +1057,9 @@ struct MessageRow: View, Equatable {
                     .frame(maxWidth: .infinity, alignment: .center)
             }
         case .question:
-            if let q = message.question { AskedQuestionRow(question: q, asker: botName) }
+            if let q = message.question {
+                if let given = q.given { AnsweredQuestionRow(question: q, given: given, asker: botName) } else { AskedQuestionRow(question: q, asker: botName) }
+            }
         case .thinking:
             if let t = message.thinking { ThinkingRow(block: t, turnRunning: visual?.running ?? false) }
         }
@@ -1109,6 +1120,7 @@ struct ReplyFilesRow: View {
     @Environment(\.keptFiles) private var library
     private var kept: KeptFiles { library ?? KeptFiles(client: NoEngineClient()) }
     private func image(_ f: ChatReplyFile) -> UIImage? {
+        if let id = f.file, let small = library?.small[id] { return small }
         guard f.picture, let p = f.preview, let d = Data(base64Encoded: p) else { return nil }
         return UIImage(data: d)
     }
@@ -1120,10 +1132,11 @@ struct ReplyFilesRow: View {
             }
             ForEach(message.files, id: \.n) { f in
                 let shut = kept.shut(f), key = KeptFiles.key(f, message), coming = kept.coming[key], line = kept.line(f, in: message), said = ([f.name] + (line.map { [$0] } ?? [])).joined(separator: " · ")
-                if let img = image(f) {
+                let img = image(f)
+                if img != nil || (library != nil && kept.pictured(f)) {
                     Button { if coming != nil { kept.stop(key) } else { onOpen?(f) } } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: 280).clipShape(RoundedRectangle(cornerRadius: 12))
+                            MessagePicture(image: img, shown: f.shown).clipShape(RoundedRectangle(cornerRadius: 12))
                                 .overlay { if let coming { FetchRing(coming: coming).padding(12).background(.regularMaterial, in: Circle()) } }
                             if let word = kept.word(f) ?? kept.refused[key] { Text(word).font(.footnote).foregroundStyle(Theme.subtle) }
                         }
@@ -1154,6 +1167,33 @@ struct ReplyFilesRow: View {
             }
         }
         .task(id: message.files.compactMap(\.file)) { await library?.follow(message.files.compactMap(\.file)) }
+        // (Again when the environment it lies on is back.)
+        .task(id: message.files.map { $0.file.flatMap { kept.states[$0] }?.state == .away }) {
+            for f in message.files { await library?.look(f) }
+        }
+    }
+}
+
+/// A picture of a message. One the person sent has its place, in its own shape, before its small picture is here, so nothing below it moves.
+struct MessagePicture: View {
+    let image: UIImage?
+    let shown: CGSize?
+    static let most = CGSize(width: 280, height: 320)
+    /// As large as fits, in its own shape.
+    static func fits(_ shown: CGSize) -> CGSize {
+        let by = min(most.width / shown.width, most.height / shown.height)
+        return CGSize(width: max(1, shown.width * by), height: max(1, shown.height * by))
+    }
+    var body: some View {
+        if let shown, shown.width > 0, shown.height > 0 {
+            let size = Self.fits(shown)
+            Color.primary.opacity(0.06)
+                .overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
+                .clipped()
+                .aspectRatio(size, contentMode: .fit).frame(maxWidth: size.width)
+        } else if let image {
+            Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: Self.most.width)
+        }
     }
 }
 
@@ -1253,6 +1293,72 @@ struct AskedQuestionRow: View {
         .contentShape(.rect).onTapGesture { whole.toggle() }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(asker) asked: \(question.parts.map(\.text).joined(separator: " ")). \(question.state.status.map { s in s.detail.map { "\(s.title): \($0)" } ?? s.title } ?? "Waiting for your answer")")
+    }
+}
+
+
+/// A coding session's question that is over, where it was asked: a thin frame, the question in grey, and what the person gave in a filled
+/// row of its own under it, with a tick. Several choices are a row each, own words one more; without an answer the row says why in grey.
+struct AnsweredQuestionRow: View {
+    let question: AskedQuestion
+    let given: [QuestionAnswer]
+    let asker: String
+    /// A long answer is kept short in the conversation; a press shows the rest of it.
+    @State private var whole = false
+
+    private var parts: [AskedQuestion.Part] { question.parts.isEmpty ? given.map { .init(text: $0.question, options: []) } : question.parts }
+    private var ended: String { question.state.status?.title ?? "Closed" }
+    private func rows(_ part: AskedQuestion.Part) -> [String] {
+        given.first { $0.question == part.text && !$0.answer.isEmpty }.map { part.rows($0.answer) } ?? []
+    }
+    /// Why there is none: at each question left out of an answer, or once under the last.
+    private func none(_ i: Int) -> String? {
+        if !rows(parts[i]).isEmpty { return nil }
+        if parts[i].plan != nil { return "Not started" }
+        if parts.contains(where: { !rows($0).isEmpty }) { return "Skipped" }
+        return i == parts.count - 1 ? ended : nil
+    }
+    private var spoken: String {
+        parts.isEmpty ? ended : parts.indices.map { i in ([parts[i].text] + rows(parts[i]) + [none(i)].compactMap { $0 }).joined(separator: " ") }.joined(separator: " ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if parts.isEmpty { row(ended, given: false) }
+            ForEach(parts.indices, id: \.self) { i in
+                VStack(alignment: .leading, spacing: 4) {
+                    Group {
+                        // A plan that is over: its first part, and the rest at a press.
+                        if let plan = parts[i].plan { MarkdownText(plan).frame(maxHeight: whole ? nil : 140, alignment: .top).clipped() } else {
+                            Text(verbatim: parts[i].text).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.horizontal, 10).padding(.bottom, 3)
+                    let answers = rows(parts[i])
+                    ForEach(answers.indices, id: \.self) { row(answers[$0], given: true) }
+                    if let why = none(i) { row(why, given: false) }
+                }
+            }
+        }
+        .font(.subheadline)
+        .padding(EdgeInsets(top: 12, leading: 6, bottom: 6, trailing: 6))
+        .frame(maxWidth: 480, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect).onTapGesture { whole.toggle() }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(asker) asked: \(spoken)")
+        .accessibilityIdentifier("answered-question")
+    }
+
+    private func row(_ text: String, given: Bool) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(verbatim: text).foregroundStyle(given ? Color.primary : Theme.subtle).modifier(Folded(open: whole, lines: 8))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if given { MossGlyph(.check, size: 17).foregroundStyle(Theme.subtle).padding(.top, 1).accessibilityHidden(true) }
+        }
+        .padding(EdgeInsets(top: 12, leading: 10, bottom: 12, trailing: 14))
+        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 

@@ -58,6 +58,22 @@ class ComposerControlsLogicTest {
         assertEquals("ask-risky", m.level)
     }
 
+    /** While it plans the level names the one it goes on with; the plan's box changes that, and fully automatic only once confirmed. */
+    @Test fun aSessionThatPlansKeepsTheLevelItGoesOnWith() = runTest {
+        val c = FakeEngineClient(Scenario.composerControls)
+        val m = model(c)
+        m.loadComposer()
+        m.setPermission(PermissionLevel.Ask)
+        m.setPermission(PermissionLevel.Plan)
+        assertEquals(PermissionLevel.Plan to PermissionLevel.Ask, PermissionLevel.of(m.level) to PermissionLevel.then(m.level))
+        m.setPlanThen(PermissionLevel.Automatic)
+        assertEquals(PermissionLevel.Ask, PermissionLevel.then(m.level))
+        m.setPlanThen(PermissionLevel.Automatic, confirmed = true)
+        assertEquals(PermissionLevel.Automatic, PermissionLevel.then(m.level))
+        assertEquals(listOf("ask" to false, "plan" to false, "plan:automatic" to true), c.levelCalls.map { it.second to it.third })
+        assertNull(PermissionLevel.then("ask"))
+    }
+
     @Test fun retryPreservesSessionChoicesAndMessageIdentity() = runTest {
         val c = FakeEngineClient(Scenario.composerControls)
         val m = model(c)
@@ -79,7 +95,7 @@ class ComposerControlsLogicTest {
     }
 
     @Test fun theFiveLevelsAreInTheDesktopsOrderAndOnlyFullyAutomaticAsksFirst() {
-        assertEquals(listOf("read-only", "ask", "ask-risky", "accept-edits", "automatic"), PermissionLevel.values().map { it.id })
+        assertEquals(listOf("plan", "read-only", "ask", "ask-risky", "accept-edits", "automatic"), PermissionLevel.values().map { it.id })
         assertEquals(listOf(PermissionLevel.Automatic), PermissionLevel.values().filter { it.needsConfirmation })
         for (l in PermissionLevel.values()) assertEquals(l, PermissionLevel.of(l.id))
     }
@@ -93,8 +109,8 @@ class ComposerControlsLogicTest {
         assertNull(absent.level)
         val unknown = model(c) { it.copy(level = "from-a-newer-engine") }
         assertNull(unknown.level)
-        assertEquals("Follows Studio's level", PermissionLevel.followsLine(absent.computerName))
-        assertEquals("Follows your environment's level", PermissionLevel.followsLine(null))
+        assertEquals("Same as Studio", PermissionLevel.followsLine(absent.computerName))
+        assertEquals("Same as your environment", PermissionLevel.followsLine(null))
         assertEquals("ask-risky", model(c).level)
     }
 
@@ -256,19 +272,19 @@ class ComposerControlsUiTest {
     @Test fun aSessionWithNoLevelSaysItFollowsItsComputerAndTicksNone() {
         session(controls = "level", scenario = Scenario.noLevel)
         waitFor("level-follows")
-        compose.onAllNodesWithText("Follows", substring = true, useUnmergedTree = true).fetchSemanticsNodes().let { assertFalse(it.isEmpty()) }
+        compose.onAllNodesWithText("Same as", substring = true, useUnmergedTree = true).fetchSemanticsNodes().let { assertFalse(it.isEmpty()) }
         for (t in listOf("level-read-only", "level-ask", "level-ask-risky", "level-accept-edits", "level-automatic")) {
             val selected = compose.onNodeWithTag(t, useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected)
             assertFalse("no level is ticked: $t", selected == true)
         }
     }
 
-    @Test fun theConfirmationIsOnePlainSentenceWithTwoButtons() {
+    @Test fun theConfirmationIsTwoPlainSentencesWithTwoButtons() {
         session(controls = "confirm")
         waitFor("confirm-sheet")
         compose.onNodeWithTag("confirm-yes", useUnmergedTree = true)
         compose.onNodeWithTag("confirm-no", useUnmergedTree = true)
         compose.onAllNodesWithText(PermissionLevel.CONFIRM_BODY, useUnmergedTree = true).fetchSemanticsNodes().let { assertEquals(1, it.size, "one sentence") }
-        assertTrue(PermissionLevel.CONFIRM_BODY.count { it == '.' } == 1)
+        assertTrue(PermissionLevel.CONFIRM_BODY.count { it == '.' } == 2)
     }
 }

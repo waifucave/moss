@@ -34,7 +34,7 @@
 
 /* The first row: the window's own controls draw over its start (`--cl-safe-left`, their reach: the traffic lights on macOS, nothing on
    Windows and Linux), and the window is taken hold of by it wherever no button stands. At least 32 px stay free between two of its buttons, the bell
-   aside (the reference has 76 at 320), and the bell has its place 90 px after the window's controls, 28 wide, 8 at least from the switch, which the app
+   aside (the reference has 76 at 320), and the bell has its place 88 px after the window's controls, 28 wide, 8 at least from the switch, which the app
    draws it in whatever the sidebar's width: under 290 the buttons go closer; under 262 the two arrows go (their keys stay) and the switch
    shows only the side to go to, right after the sidebar's button. */
 .cl-sidebar__top {
@@ -42,14 +42,18 @@
   flex: none;
   align-items: center;
   align-self: stretch;
+  box-sizing: border-box;
   height: var(--moss-plugin-moss-bar-height);
+  /* The bar beside it keeps its last pixel for its line: both rows have one middle. */
+  padding-bottom: 1px;
   container: cl-sidebar-top / inline-size;
   -webkit-app-region: drag;
 }
 
 .cl-sidebar__controls {
   flex: none;
-  width: max(0px, calc(var(--cl-safe-left, 80px) - var(--moss-space-s)));
+  /* 4 more where there are such controls: the sidebar's button and the two after it stand 28 apart from there. */
+  width: max(0px, calc(var(--cl-safe-left, 80px) - var(--moss-space-s) + min(4px, var(--cl-safe-left, 80px))));
 }
 
 .cl-sidebar__brand {
@@ -80,18 +84,18 @@
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
-  color: var(--moss-color-text-muted);
+  color: var(--moss-color-text);
   cursor: pointer;
 }
 
-.cl-sidebar__switch-option:hover {
-  color: var(--moss-color-text);
+/* Drawn at 20, with the pen of the signs beside them. */
+.cl-sidebar__switch-option [data-moss-icon] path {
+  stroke-width: 1.45;
 }
 
 .cl-sidebar__switch-option[aria-pressed="true"] {
   background: light-dark(var(--moss-color-surface), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
   box-shadow: inset 0 0 0 1px light-dark(var(--moss-color-hairline), transparent);
-  color: var(--moss-color-text);
 }
 
 /* The other side has something that waits for the person: a dot at the icon's corner. */
@@ -124,8 +128,21 @@
   border-radius: var(--moss-radius-medium);
   background: transparent;
   color: var(--moss-color-text);
+  /* A whole number: with half a point left over the words stand half a point under the row's middle. */
+  line-height: 18px;
   text-align: left;
   cursor: pointer;
+}
+
+/* A place's sign beside a heading: as strong as its words. */
+.cl-sidebar__project-toggle [data-moss-icon="monitor"] path {
+  stroke-width: 1.8;
+}
+
+/* An action's sign stands over the headings' and names' edge, its words where they were. */
+.cl-sidebar__action > svg {
+  flex: none;
+  margin: 0 1px 0 -1px;
 }
 
 .cl-sidebar__row:hover {
@@ -179,12 +196,11 @@
 .cl-sidebar__places {
   display: inline-flex;
   flex: none;
-  margin-left: 2px;
 }
 
 .cl-sidebar__places > .cl-sidebar__icon-button:disabled {
   background: transparent;
-  color: color-mix(in srgb, var(--moss-color-text) 26%, transparent);
+  color: color-mix(in srgb, var(--moss-color-text) 50%, transparent);
   cursor: default;
 }
 
@@ -205,11 +221,16 @@
   }
 
   .cl-sidebar__switch {
-    margin-left: 2px;
+    margin-left: 0;
   }
 
   .cl-sidebar__switch-option {
     width: 28px;
+  }
+
+  /* Here every point is needed to take hold of the window by. */
+  .cl-sidebar__controls {
+    width: max(0px, calc(var(--cl-safe-left, 80px) - var(--moss-space-s)));
   }
 }
 
@@ -256,6 +277,7 @@
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
   font-weight: var(--moss-font-weight-medium);
+  line-height: 16px;
 }
 
 /* Looking for sessions started outside MOSS: after the folders, quiet. */
@@ -314,6 +336,7 @@
 
 /* A name that does not fit fades out over its end (docs/brand.md, "the fade"), never an "…": Fade marks it `data-cut`. */
 .cl-sidebar__title[data-cut],
+.cl-sidebar__tree-name[data-cut],
 .cl-sidebar__project-name[data-cut],
 .cl-sidebar__account-detail[data-cut] {
   -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
@@ -523,7 +546,7 @@
 .cl-sidebar__agent > .cl-sidebar__close {
   grid-row: 1;
   z-index: 1;
-  margin-right: 5px;
+  margin-right: 4px;
 }
 
 .cl-sidebar__agent > .cl-sidebar__close:nth-last-child(1) { grid-column: 3; }
@@ -575,8 +598,8 @@
   display: none;
   flex: none;
   box-sizing: border-box;
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--moss-color-text-muted);
 }
@@ -711,10 +734,6 @@
   --cl-menu-line: color-mix(in srgb, var(--moss-color-text) 16%, transparent);
 }
 
-.cl-sidebar__menu[data-row] .cl-menu__value + .cl-menu__end:empty {
-  display: none;
-}
-
 /* Nothing waits in the window: the menu may lie over a narrow one's drawer too. */
 .cl-sidebar__menu[data-over] {
   z-index: 5;
@@ -799,12 +818,18 @@
   color: var(--moss-color-text);
 }
 
+/* While its menu is open the row's ... keeps a ground of its own. */
+.cl-sidebar__agent[data-menu] > .cl-sidebar__close:last-child {
+  background: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
+  color: var(--moss-color-text);
+}
+
 /* (Said with the sidebar, so the window's own rule for buttons, `.cl-window button`, doesn't give it the rows' size.) */
 .cl-sidebar .cl-sidebar__project-toggle {
   display: inline-flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
   min-height: 32px;
   padding: 0 10px;
@@ -816,6 +841,8 @@
   font-weight: var(--moss-font-weight-medium);
   text-align: left;
   cursor: pointer;
+  /* Even, so the words stand in the row's middle to the half point. */
+  line-height: 16px;
 }
 
 .cl-sidebar__project-toggle:hover {
@@ -836,6 +863,17 @@
   gap: 3px;
   color: var(--moss-plugin-moss-branch);
   font-size: var(--moss-font-size-label);
+}
+
+/* A worktree of its own: the branch's sign in the quiet text colour, the branch's name beside it where two rows share a title. */
+.cl-sidebar__tree {
+  min-width: 0;
+}
+
+.cl-sidebar__tree-name {
+  overflow: hidden;
+  max-width: 88px;
+  white-space: nowrap;
 }
 
 /* Its pull requests: open is lit, over is quiet, a failed check is the one that asks for a look. */
@@ -921,7 +959,7 @@
   align-items: center;
   align-self: stretch;
   gap: var(--moss-space-xs);
-  height: 44px;
+  height: 45px;
   margin: 0 calc(-1 * var(--moss-space-s));
   padding: 0 var(--moss-space-s);
   border-top: 1px solid var(--moss-color-hairline);
@@ -975,11 +1013,11 @@
   white-space: nowrap;
 }
 
-/* What is used of the plan: a ring of 13 that fills, in the attention colour near its end. */
+/* What is used of the plan: a ring of 14 that fills, in the attention colour near its end. */
 .cl-sidebar__plan circle {
   fill: none;
   stroke: color-mix(in srgb, var(--moss-color-text) 22%, transparent);
-  stroke-width: 2.5;
+  stroke-width: 2;
 }
 
 .cl-sidebar__plan .cl-sidebar__plan-part {

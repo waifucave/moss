@@ -13,6 +13,11 @@
 //!   each at most `CONTROL_LINE_MAX` bytes with its newline. Phone to computer: `ScreenInput` (`send_input`, one link frame
 //!   a line; moves and wheel steps may be dropped when it backs up, clicks, keys and text never are). Computer to phone:
 //!   `cursor` and `cursorShape` (`next_control_event`: every shape, in order, and only the newest cursor position).
+//! * Sound (`set_sound`, `next_sound`): Opus packets between the pictures (kind 7), sent only while this phone asks. They wait
+//!   in a short queue of their own whose oldest goes first: the pictures never wait for the sound, and none is acknowledged.
+//! * Copy and paste: what the person pastes here goes as parts on the control stream, whole or not at all, before the paste
+//!   keys (`paste_text`, `paste_picture`); what he copies there comes the same way and is put together here (`CopiedText`,
+//!   `CopiedPicture`), once the app said that it takes copies (`take_copies`). Its content is never logged.
 //! * What the computer sends is bounded and never trusted, as on a tab's stream; a frame that isn't one ends that watch
 //!   and resets its stream, never the link.
 //! * A watch ends with exactly one `Ended`: the stream's own ended frame, the computer's `screen_ended` event for it, the
@@ -22,7 +27,7 @@
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         Arc, Mutex as StdMutex, PoisonError,
     },
     time::Duration,
@@ -35,7 +40,7 @@ use tokio::sync::{mpsc, oneshot, watch, Notify, OwnedSemaphorePermit, Semaphore}
 use super::tab_watch::{ack_frame, ack_with, parse_frame, PathNote, TabEnd, TabFrame, MAX_PAYLOAD};
 use super::{Inner, Session, DIAL_TIMEOUT, HELLO_TIMEOUT};
 use crate::{
-    bytes::from_b64,
+    bytes::{b64, from_b64},
     cbor::{encode, Cbor},
     engine::{screen_displays, whose},
     error::CoreError,
@@ -82,6 +87,17 @@ const SHAPE_ID_MAX: usize = 128;
 const NOTICE_UNITS: usize = 256;
 /// A point's magnitude in display points, as the protocol allows (`Point`), and a wheel step's.
 const POINT_MAX: f64 = 1_000_000.0;
+/// A stream frame's kind that carries one Opus packet (`SCREEN_FRAME_SOUND`), and the longest one read.
+const KIND_SOUND: u8 = 7;
+const SOUND_PACKET_MAX: usize = 8 * 1024;
+/// The packets of 20 ms that wait for the app: half a second. Older sound is worth nothing.
+const SOUND_WAITING_MAX: usize = 25;
+/// The most base64 a line of a copy carries, the most bytes a copy has, and the most through a relay, where only text goes
+/// (`SCREEN_CLIP_PART`, `SCREEN_CLIP_MAX`, `SCREEN_CLIP_RELAY_MAX`).
+const CLIP_PART: usize = 24_000;
+const CLIP_MAX: usize = 8 * 1024 * 1024;
+const CLIP_RELAY_MAX: usize = 256 * 1024;
+const PNG_HEAD: &[u8] = b"\x89PNG\r\n\x1a\n";
 const WHEEL_MAX: f64 = 100_000.0;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -100,6 +116,28 @@ pub enum ScreenControlEvent {
     /// One plain sentence from the computer about the watch (input it can't carry out, for one): the computer's words, cut
     /// to `NOTICE_UNITS` UTF-16 units and cleaned. A newer notice replaces an older one.
     Notice { text: String },
+    /// A notice about what the person did just now (a copy that couldn't be taken): shown for a moment, then gone.
+    BriefNotice { text: String },
+    /// What this computer offers and what is on its screen; said once the watch runs and again when it changes. `sound`: it can
+    /// send what it plays (`set_sound`). `clip`: it takes a paste and sends what is copied there. `path`: the way the link runs
+    /// now (`lan`, `direct`, `relay`). `limit`: why there are no more pictures, one of the protocol's words (`ScreenLimit`).
+    /// `locked`: the pictures are of its lock screen. `other_user`: another user's session is on that screen.
+    Session { sound: bool, clip: bool, path: Option<String>, limit: Option<String>, locked: bool, other_user: bool },
+    /// The answer to `mark`: the stream's own time when it arrived. The first picture stamped at or after it was taken after the
+    /// input before the mark.
+    Mark { id: u32, at_us: i64 },
+    /// A shape as `CursorShape`, its picture with `scale` pixels to a display point, for a sharp display; the hotspot is in points.
+    SharpCursorShape { shape_id: String, png: Vec<u8>, scale: f64, hotspot_x: f64, hotspot_y: f64 },
+    /// What the person copied there just now, as it is: it belongs on his clipboard here, never on the screen.
+    CopiedText { text: String },
+    CopiedPicture { png: Vec<u8> },
+}
+
+/// One Opus packet of what the computer plays (48 kHz, stereo, 20 ms), stamped by the pictures' clock.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ScreenSound {
+    pub timestamp_us: i64,
+    pub opus: Vec<u8>,
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -241,13 +279,149 @@ pub fn parse_control_line(line: &[u8]) -> Option<ScreenControlEvent> {
     match v.get("ev").and_then(Value::as_str)? {
         "cursor" => Some(ScreenControlEvent::Cursor { x: num(v.get("x"))?, y: num(v.get("y"))?, shape_id: shape_id(&v)? }),
         "cursorShape" => {
-            let png = from_b64(v.get("png").and_then(Value::as_str)?)?;
             let h = v.get("hotspot")?;
-            Some(ScreenControlEvent::CursorShape { shape_id: shape_id(&v)?, png, hotspot_x: num(h.get("x"))?, hotspot_y: num(h.get("y"))? })
+            let (shape_id, hotspot_x, hotspot_y) = (shape_id(&v)?, num(h.get("x"))?, num(h.get("y"))?);
+            let sharp = v.get("sharp").and_then(|s| {
+                let scale = num(s.get("scale")).filter(|n| *n > 1.0 && *n <= 8.0)?;
+                Some((from_b64(s.get("png").and_then(Value::as_str)?).filter(|p| !p.is_empty())?, scale))
+            });
+            if let Some((png, scale)) = sharp {
+                return Some(ScreenControlEvent::SharpCursorShape { shape_id, png, scale, hotspot_x, hotspot_y });
+            }
+            let png = from_b64(v.get("png").and_then(Value::as_str)?)?;
+            Some(ScreenControlEvent::CursorShape { shape_id, png, hotspot_x, hotspot_y })
         }
-        "notice" => notice_text(v.get("text")?.as_str()?).map(|text| ScreenControlEvent::Notice { text }),
+        "notice" => {
+            let text = notice_text(v.get("text")?.as_str()?)?;
+            Some(if v.get("brief").and_then(Value::as_bool) == Some(true) { ScreenControlEvent::BriefNotice { text } } else { ScreenControlEvent::Notice { text } })
+        }
+        "stats" => {
+            let says = |k: &str| v.get(k).and_then(Value::as_bool) == Some(true);
+            let word = |k: &str, known: &[&str]| v.get(k).and_then(Value::as_str).filter(|w| known.contains(w)).map(str::to_string);
+            Some(ScreenControlEvent::Session {
+                sound: says("sound"),
+                clip: says("clip"),
+                path: word("path", &["lan", "direct", "relay"]),
+                limit: word("limit", &["relay", "shared", "preview", "encoder", "link", "busy", "quiet"]),
+                locked: says("locked"),
+                other_user: says("otherUser"),
+            })
+        }
+        "mark" => Some(ScreenControlEvent::Mark { id: v.get("id").and_then(Value::as_u64)?.try_into().ok()?, at_us: num(v.get("at"))? as i64 }),
         _ => None,
     }
+}
+
+/// A stream frame that is sound: its time and its packet. `None` for any other frame, and for a packet that isn't one.
+pub fn sound_of(f: &[u8]) -> Option<ScreenSound> {
+    let head: &[u8; HEADER] = f.get(..HEADER)?.try_into().ok()?;
+    let len = u32::from_be_bytes([head[12], head[13], head[14], head[15]]) as usize;
+    if head[0] != 1 || head[1] != KIND_SOUND || len == 0 || len > SOUND_PACKET_MAX || f.len() != HEADER + len {
+        return None;
+    }
+    let timestamp_us = i64::from_be_bytes([head[4], head[5], head[6], head[7], head[8], head[9], head[10], head[11]]);
+    Some(ScreenSound { timestamp_us, opus: f[HEADER..].to_vec() })
+}
+
+/// Puts the parts of a copy together (`ScreenControlClip`). One at a time: a part of another copy drops what was begun, and one
+/// that is longer than a copy may be is dropped whole.
+#[derive(Default)]
+pub struct ClipReader {
+    id: Option<u64>,
+    picture: bool,
+    data: String,
+    too_long: bool,
+}
+
+impl ClipReader {
+    /// One line of the control stream; the whole copy with its last part, `None` for every other line.
+    pub fn push(&mut self, line: &[u8]) -> Option<ScreenControlEvent> {
+        let v: Value = serde_json::from_slice(line).ok()?;
+        if v.get("ev").and_then(Value::as_str) != Some("clip") {
+            return None;
+        }
+        let id = v.get("id").and_then(Value::as_u64)?;
+        let picture = match v.get("type").and_then(Value::as_str)? {
+            "text" => false,
+            "png" => true,
+            _ => return None,
+        };
+        let data = v.get("data").and_then(Value::as_str)?;
+        if self.id != Some(id) {
+            *self = ClipReader { id: Some(id), picture, ..Default::default() };
+        }
+        if self.data.len() + data.len() > CLIP_MAX.div_ceil(3) * 4 {
+            self.too_long = true;
+            self.data = String::new();
+        }
+        if !self.too_long {
+            self.data.push_str(data);
+        }
+        if v.get("last").and_then(Value::as_bool) != Some(true) {
+            return None;
+        }
+        let whole = std::mem::take(self);
+        if whole.too_long {
+            return None;
+        }
+        let bytes = from_b64(&whole.data)?;
+        if whole.picture {
+            bytes.starts_with(PNG_HEAD).then_some(ScreenControlEvent::CopiedPicture { png: bytes })
+        } else {
+            String::from_utf8(bytes).ok().filter(|t| !t.is_empty()).map(|text| ScreenControlEvent::CopiedText { text })
+        }
+    }
+}
+
+/// Why this isn't pasted there, for the person (the desktop's own sentences), or None when it is.
+pub fn paste_problem(picture: bool, bytes: usize, relayed: bool) -> Option<&'static str> {
+    if relayed && picture {
+        return Some("Pictures aren't pasted while the connection goes through a relay.");
+    }
+    if relayed && bytes > CLIP_RELAY_MAX {
+        return Some("Not pasted: that is more than 256 KB, the most through a relay.");
+    }
+    (bytes > CLIP_MAX).then_some("Not pasted: that is more than 8 MB.")
+}
+
+/// Something pasted, as the control stream's lines (`ScreenViewerClip`).
+pub fn clip_lines(id: u32, picture: bool, bytes: &[u8]) -> Vec<Vec<u8>> {
+    let parts: Vec<&[u8]> = if bytes.is_empty() { vec![bytes] } else { bytes.chunks(CLIP_PART / 4 * 3).collect() };
+    let count = parts.len();
+    parts
+        .into_iter()
+        .enumerate()
+        .map(|(i, part)| {
+            let mut o = json!({ "kind": "clip", "id": id, "type": if picture { "png" } else { "text" }, "data": b64(part) });
+            if i + 1 == count {
+                o["last"] = json!(true);
+            }
+            note_line(&o)
+        })
+        .collect()
+}
+
+/// This phone's figures as the protocol's `report`, each within its bounds.
+fn report_note(fps: f64, width: u32, height: u32, delay_ms: Option<f64>, decode_ms: Option<f64>) -> Value {
+    let tenth = |n: f64, max: f64| {
+        let n = if n.is_finite() { n.clamp(0.0, max) } else { 0.0 };
+        (n * 10.0).round() / 10.0
+    };
+    let mut o = json!({ "kind": "report", "fps": tenth(fps, 1000.0), "width": width.min(100_000), "height": height.min(100_000) });
+    if let Some(d) = delay_ms {
+        o["delayMs"] = json!(tenth(d, 60_000.0).round());
+    }
+    if let Some(d) = decode_ms {
+        o["decodeMs"] = json!(tenth(d, 60_000.0));
+    }
+    o
+}
+
+/// A line of this phone's own that is no input.
+fn note_line(o: &Value) -> Vec<u8> {
+    let mut line = serde_json::to_vec(o).expect("JSON");
+    line.push(b'\n');
+    line
 }
 
 /// A notice's text: cut at `NOTICE_UNITS` UTF-16 units (never inside a character), a hidden character drawn as its escape
@@ -353,6 +527,21 @@ impl LineQueue {
         Ok(())
     }
 
+    /// Lines that mean something only together (the parts of a paste): all of them, or none and why.
+    pub fn push_all(&self, lines: Vec<Vec<u8>>) -> Result<(), CoreError> {
+        let mut g = self.state();
+        if g.closed {
+            return Err(CoreError::offline("the screen isn't being controlled from here any more"));
+        }
+        if g.q.len() + lines.len() > INPUT_HARD_MAX {
+            return Err(CoreError::refused("Not pasted: what you pasted before is still on its way. Try again in a moment."));
+        }
+        g.q.extend(lines.into_iter().map(|l| (false, l)));
+        drop(g);
+        self.notify.notify_one();
+        Ok(())
+    }
+
     async fn next(&self) -> Option<Vec<u8>> {
         loop {
             let notified = self.notify.notified();
@@ -401,13 +590,16 @@ struct EventState {
     shape_bytes: usize,
     /// Only the newest position waits: an older one is never worth showing.
     cursor: Option<ScreenControlEvent>,
-    /// Only the newest notice waits too.
+    /// Only the newest notice waits too, the newest copy, and the newest word about the session.
     notice: Option<ScreenControlEvent>,
+    copied: Option<ScreenControlEvent>,
+    session: Option<ScreenControlEvent>,
+    mark: Option<ScreenControlEvent>,
     closed: bool,
 }
 
-/// The computer's control events waiting for the app: every shape in the order it came, then the newest notice and the
-/// newest cursor.
+/// The computer's control events waiting for the app: every shape in the order it came, then the newest of each other kind,
+/// the cursor last.
 pub struct EventQueue {
     s: StdMutex<EventState>,
     notify: Notify,
@@ -415,7 +607,7 @@ pub struct EventQueue {
 
 impl Default for EventQueue {
     fn default() -> Self {
-        EventQueue { s: StdMutex::new(EventState { shapes: VecDeque::new(), shape_bytes: 0, cursor: None, notice: None, closed: false }), notify: Notify::new() }
+        EventQueue { s: StdMutex::new(EventState { shapes: VecDeque::new(), shape_bytes: 0, cursor: None, notice: None, copied: None, session: None, mark: None, closed: false }), notify: Notify::new() }
     }
 }
 
@@ -429,16 +621,16 @@ impl EventQueue {
         if g.closed {
             return;
         }
-        let picture = match &e {
-            ScreenControlEvent::CursorShape { png, .. } => Some(png.len()),
-            ScreenControlEvent::Cursor { .. } | ScreenControlEvent::Notice { .. } => None,
-        };
-        match picture {
-            None if matches!(e, ScreenControlEvent::Notice { .. }) => g.notice = Some(e),
-            None => g.cursor = Some(e),
-            Some(n) => {
+        match &e {
+            ScreenControlEvent::Cursor { .. } => g.cursor = Some(e),
+            ScreenControlEvent::Notice { .. } | ScreenControlEvent::BriefNotice { .. } => g.notice = Some(e),
+            ScreenControlEvent::CopiedText { .. } | ScreenControlEvent::CopiedPicture { .. } => g.copied = Some(e),
+            ScreenControlEvent::Session { .. } => g.session = Some(e),
+            ScreenControlEvent::Mark { .. } => g.mark = Some(e),
+            ScreenControlEvent::CursorShape { png, .. } | ScreenControlEvent::SharpCursorShape { png, .. } => {
+                let n = png.len();
                 while !g.shapes.is_empty() && (g.shapes.len() >= SHAPES_MAX || g.shape_bytes + n > SHAPE_BYTES_MAX) {
-                    if let Some(ScreenControlEvent::CursorShape { png: old, .. }) = g.shapes.pop_front() {
+                    if let Some(ScreenControlEvent::CursorShape { png: old, .. } | ScreenControlEvent::SharpCursorShape { png: old, .. }) = g.shapes.pop_front() {
                         g.shape_bytes -= old.len();
                     }
                 }
@@ -450,16 +642,17 @@ impl EventQueue {
         self.notify.notify_one();
     }
 
-    /// Takes the next event without waiting: a shape first, then the newest notice, then the cursor.
+    /// Takes the next event without waiting: a shape first, then the mark, the session, the copy, the notice, and last the cursor.
     pub fn take(&self) -> Option<ScreenControlEvent> {
         let mut g = self.state();
         if let Some(e) = g.shapes.pop_front() {
-            if let ScreenControlEvent::CursorShape { png, .. } = &e {
+            if let ScreenControlEvent::CursorShape { png, .. } | ScreenControlEvent::SharpCursorShape { png, .. } = &e {
                 g.shape_bytes -= png.len();
             }
             return Some(e);
         }
-        g.notice.take().or_else(|| g.cursor.take())
+        let first = g.mark.take().or_else(|| g.session.take()).or_else(|| g.copied.take());
+        first.or_else(|| g.notice.take()).or_else(|| g.cursor.take())
     }
 
     /// The next event, waiting for one; None once closed and empty.
@@ -481,6 +674,75 @@ impl EventQueue {
 
     pub fn close(&self) {
         self.state().closed = true;
+        self.notify.notify_one();
+    }
+}
+
+#[derive(Default)]
+struct SoundState {
+    q: VecDeque<ScreenSound>,
+    /// The person wants to hear the computer.
+    on: bool,
+    closed: bool,
+}
+
+/// The computer's sound waiting for the app: at most half a second of it, the oldest dropped first; none while it is off.
+#[derive(Default)]
+pub struct SoundQueue {
+    s: StdMutex<SoundState>,
+    notify: Notify,
+}
+
+impl SoundQueue {
+    fn state(&self) -> std::sync::MutexGuard<'_, SoundState> {
+        self.s.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn turn(&self, on: bool) {
+        let mut g = self.state();
+        g.on = on;
+        g.q.clear();
+    }
+
+    pub fn push(&self, p: ScreenSound) {
+        let mut g = self.state();
+        if g.closed || !g.on {
+            return;
+        }
+        while g.q.len() >= SOUND_WAITING_MAX {
+            g.q.pop_front();
+        }
+        g.q.push_back(p);
+        drop(g);
+        self.notify.notify_one();
+    }
+
+    pub fn take(&self) -> Option<ScreenSound> {
+        self.state().q.pop_front()
+    }
+
+    /// The next packet, waiting for one; None once the watch is over.
+    async fn next(&self, stop: &mut watch::Receiver<bool>) -> Option<ScreenSound> {
+        loop {
+            let notified = self.notify.notified();
+            if self.state().closed || *stop.borrow() {
+                return None;
+            }
+            if let Some(p) = self.take() {
+                return Some(p);
+            }
+            tokio::select! {
+                _ = notified => {}
+                _ = stop.changed() => {}
+            }
+        }
+    }
+
+    pub fn close(&self) {
+        let mut g = self.state();
+        g.closed = true;
+        g.q.clear();
+        drop(g);
         self.notify.notify_one();
     }
 }
@@ -524,6 +786,9 @@ pub(super) struct ScreenShared {
     /// The input going to the computer, once the control stream is open.
     control: StdMutex<Option<Arc<LineQueue>>>,
     events: EventQueue,
+    sound: SoundQueue,
+    /// The pastes of this watch, counted: each has an id of its own.
+    pastes: AtomicU32,
 }
 
 impl ScreenShared {
@@ -549,6 +814,8 @@ impl ScreenShared {
             path: StdMutex::new(PathNote::default()),
             control: StdMutex::new(None),
             events: EventQueue::default(),
+            sound: SoundQueue::default(),
+            pastes: AtomicU32::new(0),
         });
         (w, arrived_rx)
     }
@@ -570,6 +837,7 @@ impl ScreenShared {
     fn stop(&self) {
         self.take_control();
         self.events.close();
+        self.sound.close();
         let _ = self.stop_tx.send(true);
         self.acks.lock().unwrap_or_else(PoisonError::into_inner).out = None;
     }
@@ -716,6 +984,7 @@ impl ScreenBook {
             w.deliver_end(TabFrame::Ended { reason, computers_message: message }).await;
             w.take_control();
             w.events.close();
+            w.sound.close();
         });
     }
 }
@@ -848,6 +1117,7 @@ impl Inner {
         // The watch is over: the control stream ends (the computer lets go of what it still held).
         w.take_control();
         w.events.close();
+        w.sound.close();
         w.tx.lock().unwrap_or_else(PoisonError::into_inner).take();
         w.acks.lock().unwrap_or_else(PoisonError::into_inner).out = None;
     }
@@ -875,6 +1145,11 @@ async fn pump(s: &Session, w: &ScreenShared, recv: &mut RecvStream) -> (Option<T
             Err(_) => return (Some(lost()), false),
         };
         s.heard();
+        // Never through the pictures' queue, which may be full: late sound is worth nothing.
+        if let Some(p) = sound_of(&f) {
+            w.sound.push(p);
+            continue;
+        }
         match parse_frame(&f, have_config) {
             // A screen's stream ends `stopped` or `failed`; a word the protocol doesn't have reads as failed.
             Ok(Some(TabFrame::Ended { reason, computers_message })) => {
@@ -933,6 +1208,8 @@ async fn control_writer(q: Arc<LineQueue>, mut send: SendStream, done: oneshot::
 async fn control_reader(w: Arc<ScreenShared>, mut recv: RecvStream) {
     let mut stop = w.stop_rx.clone();
     let mut cut = LineCutter::default();
+    let mut clip = ClipReader::default();
+    let mut session = None;
     loop {
         let read = tokio::select! {
             r = net::read_frame(&mut recv, CONTROL_LINE_MAX) => r,
@@ -942,9 +1219,18 @@ async fn control_reader(w: Arc<ScreenShared>, mut recv: RecvStream) {
             Ok(Some(f)) => {
                 let Some(lines) = cut.push(&f) else { break };
                 for line in lines {
-                    if let Some(e) = parse_control_line(&line) {
-                        w.events.push(e);
+                    let Some(e) = parse_control_line(&line).or_else(|| clip.push(&line)) else { continue };
+                    if let ScreenControlEvent::Session { path, .. } = &e {
+                        // Said every second: the app hears it when it changes.
+                        if session.as_ref() == Some(&e) {
+                            continue;
+                        }
+                        if let Some(path) = path {
+                            w.path.lock().unwrap_or_else(PoisonError::into_inner).relayed = path == "relay";
+                        }
+                        session = Some(e.clone());
                     }
+                    w.events.push(e);
                 }
             }
             Ok(None) | Err(CoreError::Offline { .. }) => return,
@@ -1045,8 +1331,53 @@ impl ScreenWatch {
         }
     }
 
-    /// The next thing the computer says about the pointer: every shape's picture first, then its newest position. None once
-    /// the watch has ended or was stopped. Safe to abandon.
+    /// Hears the computer, or no longer. Only after it said that it can be heard (`Session`): an older one skips the line.
+    pub fn set_sound(&self, on: bool) -> Result<(), CoreError> {
+        self.shared.sound.turn(on);
+        self.note(&json!({ "kind": "sound", "on": on }))
+    }
+
+    /// The next packet of what the computer plays, waiting for one while the sound is off or nothing plays. At most half a
+    /// second waits, the newest. None once the watch has ended or was stopped. Safe to abandon.
+    pub async fn next_sound(&self) -> Option<ScreenSound> {
+        let mut stop = self.shared.stop_rx.clone();
+        self.shared.sound.next(&mut stop).await
+    }
+
+    /// This phone puts what the person copies there on his clipboard here: from now on the computer sends it, after his own
+    /// press only (`CopiedText`, `CopiedPicture`). Only after it said that it can (`Session`).
+    pub fn take_copies(&self) -> Result<(), CoreError> {
+        self.note(&json!({ "kind": "clips" }))
+    }
+
+    /// Asks for the stream's time right after an input (`Mark` answers with the same id): what measures the delay from an input to
+    /// its picture. Only after a `Session`, as `report`.
+    pub fn mark(&self, id: u32) -> Result<(), CoreError> {
+        self.note(&json!({ "kind": "mark", "id": id % (1 << 31) }))
+    }
+
+    /// How this phone sees the watch, for the computers' logs: pictures drawn a second, the size they come in, the delay from an
+    /// input to its picture and the time a picture takes to decode, in milliseconds, when they were measured.
+    pub fn report(&self, fps: f64, width: u32, height: u32, delay_ms: Option<f64>, decode_ms: Option<f64>) -> Result<(), CoreError> {
+        self.note(&report_note(fps, width, height, delay_ms, decode_ms))
+    }
+
+    /// Text the person pastes: it is on the computer's clipboard before anything sent after it arrives, so the paste keys follow
+    /// it. Refused whole, in words for the person, when it is too long for the way it goes.
+    pub fn paste_text(&self, text: String) -> Result<(), CoreError> {
+        self.paste(false, text.as_bytes())
+    }
+
+    /// A picture the person pastes (PNG), as `paste_text`.
+    pub fn paste_picture(&self, png: Vec<u8>) -> Result<(), CoreError> {
+        if !png.starts_with(PNG_HEAD) {
+            return Err(CoreError::invalid("a picture is pasted as PNG"));
+        }
+        self.paste(true, &png)
+    }
+
+    /// The next thing the computer says on the control stream: every shape's picture first, then what it offers, what was copied
+    /// there, its notice, and the pointer's newest position. None once the watch has ended or was stopped. Safe to abandon.
     pub async fn next_control_event(&self) -> Option<ScreenControlEvent> {
         let mut stop = self.shared.stop_rx.clone();
         self.shared.events.next(&mut stop).await
@@ -1066,6 +1397,26 @@ impl ScreenWatch {
         if !over {
             stop_call(self.session.clone(), &self.shared, control);
         }
+    }
+}
+
+impl ScreenWatch {
+    fn queue(&self) -> Result<Arc<LineQueue>, CoreError> {
+        let q = self.shared.control.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        q.ok_or_else(|| CoreError::offline("this screen can't be controlled from here right now"))
+    }
+
+    fn note(&self, o: &Value) -> Result<(), CoreError> {
+        self.queue()?.push(false, note_line(o))
+    }
+
+    fn paste(&self, picture: bool, bytes: &[u8]) -> Result<(), CoreError> {
+        if let Some(why) = paste_problem(picture, bytes.len(), self.relayed()) {
+            return Err(CoreError::refused(why));
+        }
+        let q = self.queue()?;
+        let id = self.shared.pastes.fetch_add(1, Ordering::AcqRel) % (1 << 31);
+        q.push_all(clip_lines(id, picture, bytes))
     }
 }
 
@@ -1217,6 +1568,156 @@ mod tests {
         q.push(notice("second"));
         assert_eq!(q.take(), Some(notice("second")));
         assert_eq!(q.take(), Some(cursor));
+        assert_eq!(q.take(), None);
+    }
+
+    #[test]
+    fn what_the_computer_offers_is_read_from_its_own_line_a_second() {
+        let quiet = ScreenControlEvent::Session { sound: false, clip: false, path: Some("lan".into()), limit: None, locked: false, other_user: false };
+        assert_eq!(parse_control_line(br#"{"ev":"stats","path":"lan","fps":30,"kbps":8000,"maxKbps":8000}"#), Some(quiet));
+        let all = ScreenControlEvent::Session { sound: true, clip: true, path: Some("relay".into()), limit: Some("relay".into()), locked: true, other_user: true };
+        assert_eq!(parse_control_line(br#"{"ev":"stats","path":"relay","fps":3.5,"kbps":600,"maxKbps":600,"limit":"relay","locked":true,"otherUser":true,"sound":true,"clip":true}"#), Some(all));
+        assert_eq!(parse_control_line(br#"{"ev":"mark","id":4,"at":1234567.5}"#), Some(ScreenControlEvent::Mark { id: 4, at_us: 1_234_567 }));
+        // A word this phone doesn't know is left out, the rest is read.
+        assert!(matches!(parse_control_line(br#"{"ev":"stats","path":"pigeon","limit":"moon","clip":true}"#), Some(ScreenControlEvent::Session { path: None, limit: None, clip: true, .. })));
+        assert_eq!(parse_control_line(br#"{"ev":"notice","text":"Files aren't copied between the two screens.","brief":true}"#), Some(ScreenControlEvent::BriefNotice { text: "Files aren't copied between the two screens.".into() }));
+    }
+
+    #[test]
+    fn a_sharp_shape_is_taken_in_the_place_of_the_plain_one() {
+        let (plain, sharp) = (b64(&[1, 2]), b64(&[3, 4, 5]));
+        let line = |scale: &str| format!(r#"{{"ev":"cursorShape","shapeId":"a","png":"{plain}","hotspot":{{"x":4,"y":5}},"sharp":{{"png":"{sharp}","scale":{scale}}}}}"#);
+        assert_eq!(parse_control_line(line("2").as_bytes()), Some(ScreenControlEvent::SharpCursorShape { shape_id: "a".into(), png: vec![3, 4, 5], scale: 2.0, hotspot_x: 4.0, hotspot_y: 5.0 }));
+        assert_eq!(parse_control_line(line("0").as_bytes()), Some(ScreenControlEvent::CursorShape { shape_id: "a".into(), png: vec![1, 2], hotspot_x: 4.0, hotspot_y: 5.0 }));
+    }
+
+    #[test]
+    fn a_report_stays_within_the_protocols_bounds() {
+        assert_eq!(report_note(29.96, 1920, 1080, Some(81.4), Some(3.24)), json!({ "kind": "report", "fps": 30.0, "width": 1920, "height": 1080, "delayMs": 81.0, "decodeMs": 3.2 }));
+        assert_eq!(report_note(f64::NAN, 1, 200_000, Some(1e9), None), json!({ "kind": "report", "fps": 0.0, "width": 1, "height": 100_000, "delayMs": 60_000.0 }));
+    }
+
+    fn sound_frame(kind: u8, timestamp_us: i64, opus: &[u8]) -> Vec<u8> {
+        let mut f = vec![1, kind, 0, 0];
+        f.extend(timestamp_us.to_be_bytes());
+        f.extend((opus.len() as u32).to_be_bytes());
+        f.extend(opus);
+        f
+    }
+
+    #[test]
+    fn a_sound_packet_is_read_with_its_time_and_a_picture_is_not_one() {
+        assert_eq!(sound_of(&sound_frame(7, 20_000, &[1, 2, 3])), Some(ScreenSound { timestamp_us: 20_000, opus: vec![1, 2, 3] }));
+        assert_eq!(sound_of(&sound_frame(2, 20_000, &[1, 2, 3])), None);
+        assert_eq!(sound_of(&sound_frame(7, 0, &[])), None);
+        assert_eq!(sound_of(&sound_frame(7, 0, &vec![0; SOUND_PACKET_MAX + 1])), None);
+        assert_eq!(sound_of(&[1, 7, 0]), None);
+        // Whatever this doesn't read, the pictures' reader skips.
+        assert_eq!(parse_frame(&sound_frame(7, 0, &[]), true), Ok(None));
+    }
+
+    #[test]
+    fn half_a_second_of_sound_waits_the_newest_and_none_while_it_is_off() {
+        let q = SoundQueue::default();
+        let p = |i: i64| ScreenSound { timestamp_us: i, opus: vec![1] };
+        q.push(p(0));
+        assert_eq!(q.take(), None, "nobody asked for it");
+        q.turn(true);
+        for i in 0..40 {
+            q.push(p(i));
+        }
+        assert_eq!(q.take(), Some(p(15)));
+        q.turn(false);
+        assert_eq!(q.take(), None, "what waited goes with the sound");
+        q.turn(true);
+        q.close();
+        q.push(p(1));
+        assert_eq!(q.take(), None);
+    }
+
+    fn there(line: &[u8]) -> Vec<u8> {
+        // The computer's lines differ from the phone's only in their first key.
+        String::from_utf8(line.to_vec()).unwrap().replacen(r#""kind":"clip""#, r#""ev":"clip""#, 1).into_bytes()
+    }
+
+    #[test]
+    fn a_paste_goes_as_lines_of_the_protocol_and_a_copy_is_put_together_again() {
+        let text = "Straße, 你好\n".repeat(4_000);
+        let lines = clip_lines(3, false, text.as_bytes());
+        assert!(lines.len() > 1);
+        for (i, l) in lines.iter().enumerate() {
+            assert!(l.len() <= CONTROL_LINE_MAX && l.last() == Some(&b'\n'));
+            let v: Value = serde_json::from_slice(l).unwrap();
+            assert_eq!((v["kind"].as_str(), v["id"].as_u64(), v["type"].as_str()), (Some("clip"), Some(3), Some("text")));
+            assert!(v["data"].as_str().unwrap().len() <= CLIP_PART);
+            assert_eq!(v.get("last"), (i + 1 == lines.len()).then_some(&json!(true)));
+        }
+        let mut r = ClipReader::default();
+        let got: Vec<_> = lines.iter().filter_map(|l| r.push(&there(l))).collect();
+        assert_eq!(got, vec![ScreenControlEvent::CopiedText { text }]);
+        let png = [PNG_HEAD, &[7; 40_000]].concat();
+        let got: Vec<_> = clip_lines(4, true, &png).iter().filter_map(|l| r.push(&there(l))).collect();
+        assert_eq!(got, vec![ScreenControlEvent::CopiedPicture { png }]);
+        let one: Value = serde_json::from_slice(&clip_lines(0, false, b"")[0]).unwrap();
+        assert_eq!(one, json!({ "kind": "clip", "id": 0, "type": "text", "data": "", "last": true }));
+    }
+
+    #[test]
+    fn a_copy_that_is_broken_off_too_long_or_not_what_it_says_is_dropped_whole() {
+        let mut r = ClipReader::default();
+        assert_eq!(r.push(br#"{"ev":"clip","id":1,"type":"text","data":"YWJj"}"#), None);
+        assert_eq!(r.push(br#"{"ev":"clip","id":2,"type":"text","data":"ZGVm","last":true}"#), Some(ScreenControlEvent::CopiedText { text: "def".into() }));
+        assert_eq!(r.push(br#"{"ev":"clip","id":3,"type":"png","data":"ZGVm","last":true}"#), None, "not a PNG");
+        assert_eq!(r.push(br#"{"ev":"clip","id":4,"type":"text","data":"/w==","last":true}"#), None, "not text");
+        assert_eq!(r.push(br#"{"ev":"clip","id":5,"type":"text","data":"not base64","last":true}"#), None);
+        assert_eq!(r.push(br#"{"ev":"cursor","x":1,"y":1,"shapeId":"a"}"#), None);
+        let mut got = vec![];
+        for l in clip_lines(6, false, &vec![b'a'; CLIP_MAX + 3]) {
+            got.extend(r.push(&there(&l)));
+        }
+        assert_eq!(got, vec![]);
+        assert_eq!(r.push(br#"{"ev":"clip","id":7,"type":"text","data":"b2s=","last":true}"#), Some(ScreenControlEvent::CopiedText { text: "ok".into() }));
+    }
+
+    #[test]
+    fn what_is_too_much_to_paste_says_so() {
+        assert_eq!(paste_problem(false, CLIP_MAX, false), None);
+        assert_eq!(paste_problem(true, CLIP_MAX, false), None);
+        assert_eq!(paste_problem(true, CLIP_MAX + 1, false), Some("Not pasted: that is more than 8 MB."));
+        assert_eq!(paste_problem(false, CLIP_RELAY_MAX, true), None);
+        assert_eq!(paste_problem(false, CLIP_RELAY_MAX + 1, true), Some("Not pasted: that is more than 256 KB, the most through a relay."));
+        assert_eq!(paste_problem(true, 10, true), Some("Pictures aren't pasted while the connection goes through a relay."));
+    }
+
+    #[test]
+    fn a_paste_goes_whole_or_not_at_all_and_its_keys_come_after_it() {
+        let q = LineQueue::default();
+        let largest = clip_lines(1, true, &vec![0; CLIP_MAX]);
+        assert!(largest.len() * 2 < INPUT_HARD_MAX);
+        q.push_all(largest.clone()).unwrap();
+        q.push(false, b"keys\n".to_vec()).unwrap();
+        assert_eq!(q.state().q.back().unwrap().1, b"keys\n".to_vec());
+        q.push_all(largest.clone()).unwrap();
+        let before = q.len();
+        assert!(matches!(q.push_all(largest.clone()), Err(CoreError::Refused { .. })));
+        assert_eq!(q.len(), before, "nothing of it is sent");
+        q.close();
+        assert!(matches!(q.push_all(vec![b"x\n".to_vec()]), Err(CoreError::Offline { .. })));
+    }
+
+    #[test]
+    fn only_the_newest_copy_and_session_wait_and_they_come_before_the_cursor() {
+        let q = EventQueue::default();
+        let session = |sound: bool| ScreenControlEvent::Session { sound, clip: true, path: None, limit: None, locked: false, other_user: false };
+        let copied = |t: &str| ScreenControlEvent::CopiedText { text: t.into() };
+        q.push(ScreenControlEvent::Cursor { x: 1.0, y: 1.0, shape_id: "arrow".into() });
+        q.push(copied("one"));
+        q.push(session(false));
+        q.push(copied("two"));
+        q.push(session(true));
+        assert_eq!(q.take(), Some(session(true)));
+        assert_eq!(q.take(), Some(copied("two")));
+        assert!(matches!(q.take(), Some(ScreenControlEvent::Cursor { .. })));
         assert_eq!(q.take(), None);
     }
 

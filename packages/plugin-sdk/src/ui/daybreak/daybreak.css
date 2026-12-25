@@ -84,8 +84,8 @@
 .day-guide .day-words li::marker { color:var(--dawn-gold); }
 .day-art svg { stroke:none; }
 
-/* A fixed reading area keeps the actions within reach as the contents change. */
-.day-guide { --guide-height:min(520px,calc(100dvh - 100px)); }
+/* A fixed reading area keeps the actions within reach as the contents change: as tall as its longest step needs, where the window has the room. */
+.day-guide { --guide-height:min(680px,calc(100dvh - 100px)); }
 .setup.day-guide .setup__card,.day-guide.moss-page {
   height:var(--guide-height); min-height:0; max-height:var(--guide-height);
   overflow:hidden; padding-block:0; justify-content:flex-start;
@@ -95,6 +95,12 @@
 .day-guide .day-content,.day-guide .moss-page__body {
   min-height:0; overflow:auto; flex:1 1 0; display:flex; flex-direction:column; gap:12px;
   padding:4px; scroll-padding:6px; scrollbar-gutter:stable;
+  /* More below: it fades out over its last 28px, so no row or word is cut through the middle; nothing fades at the end, or when all of it fits. */
+  animation:day-more linear both; animation-timeline:scroll(self block);
+}
+@keyframes day-more {
+  0%,99.9% { -webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 28px),transparent); mask-image:linear-gradient(to bottom,#000 calc(100% - 28px),transparent); }
+  100% { -webkit-mask-image:none; mask-image:none; }
 }
 .day-guide .day-content > *, .day-guide .moss-page__body > * { flex:none; }
 .day-guide .day-footer,.day-guide .moss-page__actions { flex:none; padding:4px; }

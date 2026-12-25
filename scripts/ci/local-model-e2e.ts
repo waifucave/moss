@@ -1,11 +1,13 @@
 // The local model for real, on a GitHub runner (`.github/workflows/local-model.yml`): MOSS's engine from source on a throwaway home with
-// nothing set up, the pinned engine and model staged as a build stages them (scripts/local-model.ts), and a person's messages sent as an
+// nothing set up, the pinned engine staged as a build stages it (scripts/local-model.ts), the model fetched from its release as the engine fetches it
+// for a person, paused on the way and gone on with, and a person's messages sent as an
 // app sends them. What comes back is judged by a plain check, and the times and sizes are printed as one JSON line.
 //
 //   bun scripts/ci/local-model-e2e.ts <app's resources folder>
 //
 // On a runner only: it starts the model. Never on a person's computer.
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { modelsRoot } from "../../packages/core/src/local-model/where";
 import { cpus, totalmem } from "node:os";
 import { join } from "node:path";
 import { folderBytes } from "../local-model";
@@ -17,7 +19,36 @@ const error = console.error;
 console.error = (...said: unknown[]) => { log.push(said.join(" ")); error(...said); };
 const begunAnew = (): number => log.filter((l) => /bot driver \S+: reopening:/.test(l)).length;
 
+/** The one line in Settings: where the model's files stand, in its words. */
+const line = async (): Promise<string> => {
+  const row = (await request("settings.list", {})).computers.find((c: { self: boolean }) => c.self)?.entries.find((e: { id: string }) => e.id === "model.localFiles") as { value: string; choices: { value: string; title: string }[] } | undefined;
+  return row?.choices.find((c) => c.value === row.value)?.title ?? "";
+};
+const percent = (text: string): number => Number(/(\d+)% of/.exec(text)?.[1] ?? 0);
+const waitFor = async (what: () => Promise<boolean>, ms: number): Promise<boolean> => { for (const until = Date.now() + ms; Date.now() < until; await Bun.sleep(200)) if (await what()) return true; return false; };
+
+/** The model, from its release on GitHub, as a person has it fetched. */
+async function bring(): Promise<void> {
+  const early = await request("setup.state", {});
+  check("nothing promises the model before it is here", early.localModel === undefined && /isn't on this environment yet/.test(early.localNotHere ?? ""), early);
+  await waitFor(async () => (await line()) !== "", 60_000);
+  check("Settings says it comes by itself", (await line()) === "Starts by itself in a few minutes", await line());
+  const at = performance.now();
+  const set = (value: string) => request("settings.set", { computer: "Studio", id: "model.localFiles", value });
+  await set("on");
+  check("it is on its way", await waitFor(async () => percent(await line()) >= 5, 300_000), await line());
+  await set("paused");
+  const paused = await line();
+  check("paused on the way", /^Paused, \d+% of 1\.2 GB$/.test(paused), paused);
+  await set("on");
+  check("it goes on where it was", await waitFor(async () => /^Downloading/.test(await line()), 60_000) && percent(await line()) >= percent(paused), [paused, await line()]);
+  check("it is here", await waitFor(async () => (await line()) === "On this environment, 1.2 GB", 900_000), await line());
+  const [folder] = readdirSync(modelsRoot(home));
+  console.log(`     fetched and checked in ${Math.round((performance.now() - at) / 1000)} s: ${readdirSync(join(modelsRoot(home), folder!)).join(", ")}`);
+}
+
 await prove(async () => {
+  await bring();
   const state = await request("setup.state", {});
   const model = state.localModel as { model: string; name: string } | undefined;
   check("the engine says this computer has a local model", model !== undefined, state);

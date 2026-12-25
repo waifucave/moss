@@ -23,7 +23,7 @@ import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, t
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
-import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
+import { APP_METHODS, AtWorkChangedEvent, COMPUTERS_METHODS, type AtWork, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
 import { BROWSER_ASSETS, createBrowserHost, isBrowserContents, type BrowserHost } from "./browser/index";
@@ -36,6 +36,7 @@ import { HANG_COMPOSITOR_MS, HANG_PING_MS, HangWatch, hangVerdict, type PingResu
 import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREFIX, UI_PARTITION } from "./identity";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
 import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./release";
+import { EngineAway } from "./engine-away";
 import { Pair, type PairState } from "./pair/pair";
 import { mayLeave, quitQuestion, systemEnds, type QuitChoice } from "./pair/quit";
 import { appHello, devOverridesAllowed, pairEnv, readAppToken, readStartInfo } from "./pair/start";
@@ -98,8 +99,11 @@ import { electronFloatWindow } from "./float/window";
 import { streamCommandOf } from "./browser/stream-command";
 import { electronRemoteViewport } from "./browser/remote-viewport";
 import { TabFrameSender, tabStreamData } from "./browser/frame-sender";
-import { NDJSON_MAX_LINE_BYTES, SURFACE_MOUNTS, type HostState, type MountList, type SessionView } from "@waifucave/moss-protocol";
+import { NDJSON_MAX_LINE_BYTES, PRIVATE_CHATS_FEATURE, SURFACE_MOUNTS, type HostState, type MountList, type SessionView } from "@waifucave/moss-protocol";
 import { WaitingSessions } from "./waiting";
+import { CODE_ICON_FLAGS, IconMenu, type IconAsk } from "@waifucave/moss-app-release/icon-menu";
+import { OpenedPaths, pathsIn, sorted } from "@waifucave/moss-app-release/opened-paths";
+import { IconSessions } from "./icon-sessions";
 // lane HS: end
 import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs } from "./prefs";
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
@@ -121,6 +125,9 @@ import { WebViews, isWebViewContents, webSpec } from "./ui/web-views";
 import type { Os } from "./ui/spots";
 import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
+import { KeptWindows, MAIN } from "./kept-windows";
+import { PrivateChatsHere } from "./private-chats";
+import { onceQuiet } from "./quiet-end";
 import { cleanAsk, dropDecision, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
@@ -333,14 +340,14 @@ const ownBundle = ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACC
 const unsavedReport = new UnsavedReporter({
   // The host (no window, no panel) holds nothing: it never reports.
   enabled: program !== "host",
-  count: () => runtime?.heldTitles().length ?? 0,
+  count: () => unsavedPanels().length,
   after: (ms, fn) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
   log: (line) => log(line),
 });
 /** An update that restarts the app or its engine (the catch-up's install, "Switch now") while a panel holds unsaved work: the one question
  *  (`unsavedAllowed`, naming the files), asked once; on the yes the engine is told nothing is held. */
 const updateConsent = new UpdateConsent({
-  panels: () => runtime?.heldTitles().length ?? 0,
+  panels: () => unsavedPanels().length,
   ask: () => unsavedAllowed("update"),
   release: () => unsavedReport.release(),
 });
@@ -418,8 +425,10 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", (_event, argv) => {
     const second = parseLaunchArgs(argv);
     if (second.quit) void requestQuit("launcher");
-    else if (!headless) void openMainWindow();
+    else if (!headless) { if (second.ask !== undefined) openAsked(second.ask); else void openMainWindow(); if (app.isPackaged) openedPaths.add(pathsIn(argv)); }
   });
+  // Dropped on the Dock's icon or opened with MOSS Code: the Mac says it here, also before the app is ready.
+  app.on("open-file", (event, path) => { event.preventDefault(); if (program === "code" && !quiet) openedPaths.add([path]); });
   app.on("window-all-closed", () => {
     // Closing a window only closes it: the app stays in the menu bar. The preview has no menu-bar icon: closing its window ends it
     // (and the command that started it ends the engine and the fakes it started, and removes its folders).
@@ -520,7 +529,7 @@ async function ready(): Promise<void> {
     // macOS: an app with unsaved work holds a logout and asks (the quit the system then asks for goes through `requestQuit`, whose Keep
     // open stops it, and the system says the app stopped the logout). The question is shown even with no window (the native dialog).
     // Linux: the system gives a delay lock of seconds, not time to answer, so no block there: it goes through as before.
-    if (process.platform === "darwin" && unsavedPanels().length > 0) { systemEndsAt = Date.now(); return; }
+    if (process.platform === "darwin" && heldPanels().length > 0) { systemEndsAt = Date.now(); return; }
     shuttingDown = true;
   });
   // A TERM, INT or HUP (a logout on Linux, a kill, a terminal) is no person at a card: the app leaves at once, asks nothing and doesn't tell the engine to quit.
@@ -654,6 +663,8 @@ async function ready(): Promise<void> {
     shellState: (id, state) => {
       const dialogBefore = shellStates.get(id)?.dialog;
       shellStates.set(id, state);
+      if (state.tab.kind === "agent" && state.tab.id !== undefined) lastSession = state.tab.id;
+      if (openedWaiting.length > 0) void placeOpened().catch((err: unknown) => log(`opened: ${why(err)}`));
       const destination = menuDestinations.get(id);
       if (destination) {
         menuDestinations.delete(id);
@@ -669,6 +680,13 @@ async function ready(): Promise<void> {
       if (mainWindow !== undefined && !mainWindow.isDestroyed() && id === mainWindow.id && presence.showingChanged(showingOf(state))) void reportPresence();
     },
     sessionWindow: (id, ask) => sessionWindowAsk(id, ask),
+    kept: {
+      here: (id) => keptWindows().here(keptNameOf(id)),
+      window: (id, state) => keptWindows().keepWindow(keptNameOf(id), state),
+      box: (box, words, files) => keptWindows().keepBox(box, words, files),
+      file: (at) => { const path = "path" in at ? at.path : fileGrants.get(at.pluginId, at.token)?.path; return path === undefined ? undefined : keptWindows().placed(path); },
+      files: (box) => keptWindows().files(box),
+    },
     rootCommand: (_id, name) => {
       if (name === "join-computer") runtime.command(_id, "open-settings", { section: "devices", item: "setup-join" });
       if (name === "retry-engine") pair.retryNow();
@@ -681,6 +699,7 @@ async function ready(): Promise<void> {
     surfaceEnvironment: (id) => surfaceEnvironment(id),
     open: (pluginId, target) => openFor(pluginId, target),
     // A part's link (checked: http or https, the person's press): the person's browser; a headless run opens nothing.
+    privateChats: () => privateChats.known,
     openLink: (_pluginId, url) => { if (!quiet) void shell.openExternal(url); },
     // A part's word that the person used its view counts only after main saw their mouse-down there.
     viewFrame: (windowId, mount, name, bounds, used) => views.report(name, mount, windowId, bounds, used && bounds !== undefined && pointers.pressedIn(windowId, bounds)),
@@ -758,6 +777,8 @@ async function ready(): Promise<void> {
       return r.canceled ? undefined : r.filePaths[0];
     },
     grants: fileGrants,
+    handedFiles: takeHandedFiles,
+    handedFolder: (name) => (handedFolder?.name === name ? handedFolder.path : undefined),
     // A plugin page's `files.pickOpen/pickFolder/pickSave` (file-grants.ts): main's own dialog over the window. A headless
     // test-marked or acceptance build takes the paths the harness named (MOSS_TEST_PICK_FILES, a file of one path per
     // line, read at each pick; empty = cancel); a release compiles that out and always opens the real dialog.
@@ -1405,7 +1426,7 @@ async function ready(): Promise<void> {
         void installs.downloaded(version);
       },
     }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
-    tray = withCodePanel(new AppTray<import("./tray-menu").TrayActions>(join(here, "icons"), { open: () => void openMainWindow(), quit: () => void requestQuit("tray"), restart: (s) => void restart(s), managePlugins: () => void openPage("plugins"), line: (ref) => runTrayLine(ref), toggleFourFingerTap: () => setFourFingerTap(!prefs.fourFingerTap), toggleSoundMute: () => setSoundMuted(!prefs.soundMuted) }, log));
+    tray = withCodePanel(new AppTray<import("./tray-menu").TrayActions>(join(here, "icons"), { open: () => void openMainWindow(), quit: () => void requestQuit("tray"), restart: (s) => void restart(s), managePlugins: () => void openPage("plugins"), line: (ref) => runTrayLine(ref), toggleFourFingerTap: () => setFourFingerTap(!prefs.fourFingerTap), toggleSoundMute: () => setSoundMuted(!prefs.soundMuted), stopWork }, log));
     trayState = { safeMode, strings: runtime.coreStrings(), soundMuted: prefs.soundMuted };
     syncFourFingerTap();
     refreshTray();
@@ -1427,7 +1448,11 @@ async function ready(): Promise<void> {
     }
   }
   // A start by the user opens the window; a start by the daemon or at login doesn't. A headless run opens it hidden.
-  if (start.by === "user" || headless) void openMainWindow();
+  mayOpen = true;
+  if (openedWaiting.length > 0) void placeOpened().catch((err: unknown) => log(`opened: ${why(err)}`));
+  if (start.by === "user" && args.ask !== undefined && !headless) openAsked(args.ask);
+  else if (start.by === "user" || headless) void openMainWindow();
+  if (process.platform === "darwin") tellIconMenu();
   startClock.at("first dial");
   await pair.start();
   if (args.smoke) await smoke();
@@ -1459,6 +1484,25 @@ function tellBell(): void {
   if (program !== "code") return;
   for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
   tellNotices();
+}
+/** The private chats of this app's window: deleted as it closes or quits, asked about before an update or a restart (`private-chats.ts`). */
+const privateChats = new PrivateChatsHere({ log, changed: () => unsavedReport.changed() });
+const PRIVATE_CHAT_HELD = "Your private chat";
+/** The menu on MOSS Code's icon: the Mac's Dock menu (the icon is there while a window is), Windows' tasks. Its lines only open a session or
+ *  the page a new one is begun on. The host has no icon. */
+const iconSessions = new IconSessions();
+const iconMenu = new IconMenu({
+  platform: process.platform, createWords: "New session", flags: CODE_ICON_FLAGS, ...(app.isPackaged ? { program: process.execPath } : {}),
+  setDock: (items) => app.dock?.setMenu(Menu.buildFromTemplate(items)),
+  setTasks: (tasks) => { app.setUserTasks(tasks); },
+  go: (ask) => openAsked(ask),
+  log: (line) => log(line),
+});
+function tellIconMenu(): void {
+  if (program === "code" && !quiet) iconMenu.show(iconSessions.rows(waiting.rows()));
+}
+function openAsked(ask: IconAsk): void {
+  void openFromAnywhere("create" in ask ? { newSession: true } : { session: ask.open }).catch((err: unknown) => log(`icon menu: it didn't open: ${why(err)}`));
 }
 function rememberSession(row: { id?: string; title?: string; backend?: string }): void {
   const name = row.title?.trim() || row.backend;
@@ -2089,10 +2133,13 @@ function makePair(): Pair {
       void refreshMenuShard(client);
       sessionNames.clear();
       void client.request<{ sessions: SessionView[] }>("session.list", { kinds: ["coding", "agent"] })
-        .then(({ sessions }) => {
+        .then((all) => {
           if (pair.client !== client) return;
+          const sessions = all.sessions.filter((s) => s.private !== true);
           for (const row of sessions) if (!sessionNames.has(row.id)) rememberSession(row);
           if (waiting.list(sessions)) tellBell();
+          iconSessions.list(sessions);
+          tellIconMenu();
         }).catch(() => undefined);
       // The session windows kept from the last run open again (once; a list that can't be read yet is tried on the next connection).
       void restoreSessionWindows(client);
@@ -2110,6 +2157,7 @@ function makePair(): Pair {
         if (program === "host") tellSurfaces();
         restack();
       });
+      if (program === "code") privateChats.connected(client, hello.features?.includes(PRIVATE_CHATS_FEATURE) === true);
       // lane HS: once the registry is in, the mount applies; the host then says it is up.
       // A reading that fails (the engine answered later than 10 s) is asked again, on a growing wait, while this connection is the
       // app's; the first failure lets this setup return, as it did, and the window's mount is applied when a try succeeds.
@@ -2306,16 +2354,24 @@ function makePair(): Pair {
     }
     if (type === "session_changed") {
       const row = (params as { session?: SessionView }).session;
-      if (row) {
+      // (A private chat is no session of the bell's or the menus'.)
+      if (row?.private === true) privateChats.hear(row.id);
+      else if (row) {
         rememberSession(row);
         if (waiting.hear(row)) tellBell();
+        iconSessions.hear(row);
+        tellIconMenu();
       }
     }
     if (type === "session_removed") {
       const id = (params as { id?: unknown }).id;
       if (typeof id === "string") {
+        privateChats.gone(id);
         if (waiting.gone(id)) tellBell();
         floatNow?.sessionRemoved(id);
+        keptWindows().forget(id);
+        iconSessions.gone(id);
+        tellIconMenu();
       }
     }
     if (type === "card_requested") {
@@ -2325,6 +2381,10 @@ function makePair(): Pair {
     }
     // lane HS: the host's state, so a window lets the screen's parts go once a host owns them, and takes them back after.
     if (type === "host_changed") hostStatusHeard(params);
+    if (type === "computers_at_work_changed") {
+      const change = AtWorkChangedEvent.safeParse(params);
+      if (change.success) { atWorkHeard = true; workNow(change.data.list); }
+    }
     // lane HS: the host's tabs, for the panel that shows them while the window runs no pages.
     if (type === "tab_changed" && program === "code") { const t = TabChangedEvent.safeParse(params); if (t.success) remoteViews().tabChanged(t.data.tab); }
     if (type === "tab_closed" && program === "code") { const t = TabClosedEvent.safeParse(params); if (t.success) { remoteViews().tabClosed(t.data.id); floatNow?.tabClosed(t.data.id); } }
@@ -2412,7 +2472,7 @@ async function refreshMenuShard(client: DaemonClient) {
   } catch { /* Keep the last known design while settings are unavailable. */ }
 }
 
-type MenuDestination = { session: string; panel?: Floating["of"] } | { newSession: true };
+type MenuDestination = { session: string; panel?: Floating["of"] } | { newSession: true; /** The folder given from outside it is to start in (`handedFolder`). */ handed?: string };
 const menuDestinations = new Map<number, MenuDestination>();
 function sendMenuDestination(id: number, target: MenuDestination) {
   if ("session" in target) runtime.command(id, "open-session", {
@@ -2420,7 +2480,52 @@ function sendMenuDestination(id: number, target: MenuDestination) {
     ...(target.panel?.kind === "page" ? { panel: "browser", page: target.panel.tab } : {}),
     ...(target.panel?.kind === "screen" ? { panel: "screen", computer: target.panel.computer, display: JSON.stringify(target.panel.display) } : {}),
   });
-  else runtime.command(id, "open-new-session");
+  else runtime.command(id, "open-new-session", target.handed !== undefined ? { handed: target.handed } : {});
+}
+
+// Files dropped on MOSS Code's icon or opened with it go into the message box of the session chosen last, unsent; a folder is offered for a
+// new session. The box asks for its files (`files.handed`), when it is told and as it opens, so nothing is lost on a window that is only opening.
+let openedWaiting: string[] = [];
+let mayOpen = false;
+let lastSession: string | undefined;
+/** No session: they are for the box a new one is started from. */
+let handedFiles: { session: string | undefined; paths: string[]; at: number } | undefined;
+let handedFolder: { name: string; path: string } | undefined;
+let handedCount = 0;
+const HANDED_FOR_MS = 60_000;
+const openedPaths = new OpenedPaths((paths) => { openedWaiting.push(...paths); void placeOpened().catch((err: unknown) => log(`opened: ${why(err)}`)); });
+// Windows and Linux put them in this start's own arguments.
+if (app.isPackaged && program === "code" && !quiet) openedPaths.add(pathsIn(process.argv));
+async function placeOpened(): Promise<void> {
+  if (openedWaiting.length === 0 || program !== "code" || quiet || !mayOpen) return;
+  const win = await openMainWindow();
+  // A window that is only opening says where it is in a moment; that brings us back here.
+  const shown = win === undefined ? undefined : shellStates.get(win.id);
+  if (win === undefined || shown === undefined || openedWaiting.length === 0) return;
+  const { files, folders } = sorted(openedWaiting.splice(0));
+  if (files.length > 0) {
+    const session = (shown.tab.kind === "agent" ? shown.tab.id : undefined) ?? lastSession ?? iconSessions.rows(waiting.rows())[0]?.id;
+    handedFiles = { session, paths: files, at: Date.now() };
+    if (session === undefined) {
+      // No session yet: they lie in the box a new one is started from.
+      if (folders.length === 0) sendMenuDestination(win.id, { newSession: true });
+      runtime.command(win.id, "files-handed-new");
+    } else {
+      await openMenuDestination({ session });
+      const own = sessionWindows.windowOf(session);
+      runtime.command(liveWin(own) ? own.id : win.id, "files-handed", { session });
+    }
+  }
+  if (folders.length > 0) {
+    handedFolder = { name: String(++handedCount), path: folders[0]! };
+    sendMenuDestination(win.id, { newSession: true, handed: handedFolder.name });
+  }
+}
+function takeHandedFiles(session: string | undefined): string[] {
+  const h = handedFiles;
+  if (h === undefined || h.session !== session) return [];
+  handedFiles = undefined;
+  return Date.now() - h.at < HANDED_FOR_MS ? h.paths : [];
 }
 
 async function openMenuDestination(target: MenuDestination) {
@@ -2453,11 +2558,14 @@ function takeNewSessionKey(settings: { newSessionKey?: UiSettings["newSessionKey
   if (tray !== undefined && !quiet && (program === "code" || program === "host")) newSessionKey.set(systemKey(settings.newSessionKey, process.platform));
 }
 
+let codePanel: CodePanel | undefined;
 function withCodePanel<A extends { open?(): void }>(item: AppTray<A>) {
   if (runtime.safeMode) return item;
-  return item.withPanel(new CodePanel(here, () => pair?.client, sends, async session => {
+  codePanel = new CodePanel(here, () => pair?.client, sends, async session => {
     await openFromAnywhere(session === undefined ? { newSession: true } : { session });
-  }));
+  });
+  codePanel.stopWork = stopWork;
+  return item.withPanel(codePanel);
 }
 
 function hostTrayActions(): HostTrayActions {
@@ -2471,6 +2579,7 @@ function hostTrayActions(): HostTrayActions {
     line: (ref) => runTrayLine(ref),
     toggleFourFingerTap: () => setFourFingerTap(!prefs.fourFingerTap),
     toggleSoundMute: () => setSoundMuted(!prefs.soundMuted),
+    stopWork,
   };
 }
 
@@ -2690,6 +2799,7 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
   // A new connection's router starts the book afresh before its events can come (it is followed already, at the connection's
   // first subscription); a registry reload on the same one keeps what its events said.
   enginePlaces.follow(client);
+  void readAtWork(client);
   // A surface's `when.setting` is read again on each connection (a setting changed while away sent no event here).
   surfaceSettings.clear();
   await client.request("events.subscribe", { areas: [...APP_EVENT_AREAS] }).catch(() => undefined);
@@ -2736,6 +2846,7 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     layerLinks.closeGone(new Set(plugins.map((p) => p.id)));
   } else log("pair: an empty UI list while a shell is showing; keeping it until it lasts");
   runtime.setChoices((settings.success ? settings.data : { picks: [], lists: [] }) as never);
+  if (gate.apply && engineAway.takeBack()) { engineBackAt = Date.now(); runtime.engineBack(); }
   if (settings.success) {
     // An engine that has just come up hears again what was said before it.
     if (tray !== undefined && newSessionKey.isTaken !== undefined) sayKeyTaken(newSessionKey.isTaken);
@@ -2814,6 +2925,7 @@ const pageDeps = {
   environment: () => hostname().split(".")[0],
   unverified: () => pair.state.kind === "unverified",
   daemonDown: () => pair.stuck !== undefined || pair.state.kind === "unavailable" || pair.state.kind === "unverified",
+  engineAway: () => engineAway.away,
   releaseNotice,
   // "Switch now" restarts the engine under a panel that holds unsaved work: the same one question first; a press is a fresh ask.
   switchNow: () => void (async () => { updateConsent.fresh(); if (await updateConsent.mayGo()) await bringWatch.switchNow(); })(),
@@ -2865,6 +2977,14 @@ async function maybeWelcome(client: DaemonClient): Promise<void> {
   await openPage("welcome");
 }
 
+/** The engine went while a window was showing: said over it once it lasts, and the windows are drawn anew by the next one (`loadRegistry`). */
+/** When the windows were last drawn anew for an engine that came back. */
+let engineBackAt = 0;
+const engineAway = new EngineAway({
+  later: (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
+  changed: () => { for (const w of appWindows()) runtime.rootMessage(w.id, { type: "respot" }); },
+});
+
 function stateChanged(s: PairState): void {
   // What the placement read at launch is for the first start only: once an engine answered (connected, ahead or behind: an update's
   // engine swap comes through the last two), a later start asks the OS afresh.
@@ -2873,6 +2993,8 @@ function stateChanged(s: PairState): void {
   bringWatch.connection(s.kind === "connected" || s.kind === "ahead" || s.kind === "behind");
   // The layers' connections go with the pair's; each opens again on its plugin's next call.
   updateConsent.reset();
+  engineAway.said(s.kind);
+  if (s.kind !== "connected") workNow([]);
   if (s.kind !== "connected") { layerLinks.closeAll(); unsavedReport.disconnected(); floatScreensNow?.connectionLost(); floatNow?.lost("engine"); }
   // A new connection asks the daemon afresh: the earlier run of empty answers and its waits don't carry over.
   else {
@@ -2887,7 +3009,7 @@ function stateChanged(s: PairState): void {
   // again when one comes), it is asked to draw again, so it says so instead.
   for (const w of appWindows()) runtime.rootMessage(w.id, { type: "respot" });
   const status = pairStatusLine(s, pair.stuck !== undefined);
-  tray?.show({ safeMode: runtime.safeMode, strings: runtime.coreStrings(), ...(status !== undefined ? { status } : {}) });
+  tray?.show({ safeMode: runtime.safeMode, strings: runtime.coreStrings(), atWork: atWorkRows, ...(status !== undefined ? { status } : {}) });
 }
 
 /** The daemon asks the app to open a window or a place in it (§3.1, lane B's `app.show`), checked against its schema. */
@@ -2916,14 +3038,15 @@ async function openFor(pluginId: string, target: OpenTarget): Promise<void> {
  *  (`UiRuntime.heldTitles`, from each frame's `useHoldAwake`). What Quit and the app's own restart ask about, and what an install's gate reads. */
 /** A test's one answer to the unsaved-work question (the quit seam below): set for the one quit it asks for. */
 let testQuitAnswer: QuitChoice | undefined;
-const unsavedPanels = (): string[] => runtime.heldTitles();
+const heldPanels = (): string[] => [...(runtime?.heldTitles() ?? [])];
+const unsavedPanels = (): string[] => [...heldPanels(), ...Array.from({ length: privateChats.size }, () => PRIVATE_CHAT_HELD)];
 
 /** One question for the whole app before it quits or restarts: it names every panel that holds unsaved work, in any window, and Keep open
  *  cancels. Nothing held: no question. A logout or a shutdown (`shuttingDown`, on macOS, Windows and Linux alike) never asks (the system would only kill the app waiting on
  *  a card), and a headless run answers from MOSS_TEST_QUIT_CHOICE (cancel keeps the app; anything else quits). True: go on. */
 async function unsavedAllowed(source: string): Promise<boolean> {
   return mayLeave({
-    shuttingDown: shuttingDown || signalled, source, titles: unsavedPanels(), log,
+    shuttingDown: shuttingDown || signalled, source, titles: source === "update" || source === "restart" ? unsavedPanels() : heldPanels(), log,
     ask: async (q) => {
       if (preview) return "quit";
       if (testQuitAnswer !== undefined) return testQuitAnswer;
@@ -2942,14 +3065,14 @@ async function requestQuit(source: string): Promise<void> {
   if (program === "host") { if (source === "tray") await hostStopEverything(); else await leaveFor(hostDeps(), "quit-everything"); return; }
   // lane HS: with a background host owning the screen, quitting MOSS Code quits this window's program alone: the engine,
   // the host and the bots keep working (spec §3.1). Stand-in until the pair is retired (lanes RT, RL, then HS).
-  if (program === "code" && mountNow.tray === "none" && pair?.client !== undefined) { log(`quit (${source}): MOSS Code only (the engine and the host keep working)`); exitApp(); return; }
+  if (program === "code" && mountNow.tray === "none" && pair?.client !== undefined) { await privateChats.end(pair.client); log(`quit (${source}): MOSS Code only (the engine and the host keep working)`); exitApp(); return; }
   if (ends) { log(`quit (${source}): the system ends the app (the engine is not told to quit)`); exitApp(); return; }
   const client = pair?.client;
-  let status: unknown;
+  let status: unknown, answers = true;
   try {
     status = client === undefined ? undefined : await client.request<unknown>("pair.status", {}, 3_000);
   } catch {
-    status = undefined;
+    answers = false;
   }
   // A status that isn't one falls back to a plain Quit.
   const q = quitQuestion(status);
@@ -2966,6 +3089,8 @@ async function requestQuit(source: string): Promise<void> {
   }
   log(`quit (${source}): ${choice}`);
   if (choice === "cancel") return;
+  // (An engine that has just not answered isn't waited for once more: it deletes them by itself, at its next start at the latest.)
+  if (answers) await privateChats.end(client);
   if (client !== undefined) await pair.quit(choice === "handover");
   // With an update downloaded, the Quit installs it (the pair has stopped: nothing runs), without starting the app again.
   if (await installs.quitting()) return;
@@ -2975,6 +3100,7 @@ async function requestQuit(source: string): Promise<void> {
 /** Leaves on purpose for a restart (into safe mode or out of it), telling the daemon first (§3.1). */
 async function restart(safe: boolean): Promise<void> {
   if (!(await unsavedAllowed("restart"))) return;
+  if (program === "code") await privateChats.end(pair.client);
   await pair.exiting("restart");
   const rest = process.argv.slice(1).filter((a) => a !== "--safe-mode" && !a.startsWith("--moss-started-by="));
   app.relaunch({ args: [...rest, ...(safe ? ["--safe-mode"] : [])] });
@@ -2983,12 +3109,17 @@ async function restart(safe: boolean): Promise<void> {
 
 function exitApp(): void {
   leaveApp();
-  app.exit(0);
+  // (`quiet-end.ts`. Any other quit ends at once, as ever.)
+  const loading = () => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.isLoading());
+  if (process.platform !== "win32" || (Date.now() - engineBackAt > 10_000 && !loading())) return app.exit(0);
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.hide();
+  onceQuiet({ loading, now: Date.now, later: (fn, ms) => void setTimeout(fn, ms) }, () => app.exit(0));
 }
 
 /** Everything of leaving but the exit itself (an update's install quits the app its own way). */
 function leaveApp(): void {
   leaving = true;
+  keptNow?.flush(); // (`app.exit` tells nobody `will-quit`.)
   floatNow?.close();
   unsavedReport.stop();
   installs.stop();
@@ -3174,6 +3305,14 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   win.on("resize", () => runtime.setWindowWidth(id, win.getContentBounds().width));
   if (process.platform === "darwin") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 80, end: 0 });
   else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 }); // the system frame carries the window buttons
+  // A private chat goes with its window, without a question.
+  let closing = false;
+  win.on("close", (event) => {
+    if (privateChats.size === 0 || closing || leaving || shuttingDown) return;
+    event.preventDefault();
+    win.hide();
+    void privateChats.end(pair.client).finally(() => { if (!win.isDestroyed()) { closing = true; win.close(); } });
+  });
   win.on("closed", () => {
     runtime.closeWindow(id);
     menuDestinations.delete(id);
@@ -3190,7 +3329,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   // the question shows, and Windows lists MOSS as the app preventing it; Keep open leaves that to the person's choice there. Without
   // unsaved work nothing is delayed. (Electron takes no reason text for that list.)
   win.on("query-session-end", (event) => {
-    if (unsavedPanels().length === 0) return;
+    if (heldPanels().length === 0) return;
     event.preventDefault();
     void unsavedAllowed("session").then((go) => { if (go) { shuttingDown = true; app.quit(); } });
   });
@@ -3613,6 +3752,11 @@ if (process.type === "browser") setInterval(() => void reportPresence(), PRESENC
 
 /** The choices this computer keeps across restarts (the surfaces put away). */
 const prefsFile = (): string => join(app.getPath("userData"), "prefs.json");
+/** What the windows had open and the words not sent (kept-windows.ts): read as the first window asks, written once more as the app goes. */
+let keptNow: KeptWindows | undefined;
+const keptWindows = (): KeptWindows => (keptNow ??= new KeptWindows({ file: join(app.getPath("userData"), "windows.json"), now: () => Date.now(), log }));
+const keptNameOf = (windowId: number): string => runtime.sessionOfWindow(windowId) ?? MAIN;
+app.on?.("will-quit", () => keptNow?.flush());
 let prefs: AppPrefs = process.type === "browser" ? readPrefs(prefsFile()) : { ...DEFAULT_PREFS };
 let trayState: TrayState | undefined;
 
@@ -3621,6 +3765,28 @@ const surfaceModes = new Map<string, PutAway>();
 const modeOf = (s: Surface): PutAway => surfaceModes.get(s.ref) ?? (prefs.hiddenSurfaces.includes(s.ref) ? "hidden" : "auto");
 /** The tray lines plugins added that toggle a surface (`app.tray` with `toggles`), by the surface's ref. */
 const trayToggleOf = (ref: string) => runtime.trayEntries().find((t) => t.surface === ref);
+
+/** Who uses an app or the screen of this computer now, for the menu bar item, its panel and its menu. */
+let atWorkRows: AtWork[] = [];
+let atWorkHeard = false;
+function workNow(list: AtWork[]): void {
+  if (list.length === 0 && atWorkRows.length === 0) return;
+  atWorkRows = list;
+  if (codePanel !== undefined) codePanel.atWork = list;
+  refreshTray();
+}
+/** The list now; an event that came first is newer. An engine that is older has none. */
+async function readAtWork(client: DaemonClient): Promise<void> {
+  if (tray === undefined) return;
+  atWorkHeard = false;
+  await client.request("events.subscribe", { areas: ["computers"] }, 5_000).catch(() => undefined);
+  const r = COMPUTERS_METHODS.computersAtWork.result.safeParse(await client.request("computers.atWork", {}, 5_000).catch(() => undefined));
+  if (r.success && !atWorkHeard && pair.client === client) workNow(r.data.list);
+}
+/** The person's Stop: the ordinary one, which the engine takes to where the turn runs. When it can't, the list says so. */
+function stopWork(id: string): void {
+  void pair?.client?.request("session.interrupt", { id }, 15_000).catch((err: unknown) => log(`tray: a stop wasn't done (${why(err)})`));
+}
 
 /** The tray's menu as the plugins' lines and the surfaces' states say. */
 function refreshTray(): void {
@@ -3632,7 +3798,7 @@ function refreshTray(): void {
     return { ref: t.ref, title: t.title, hidden: s !== undefined && modeOf(s) === "hidden" };
   });
   const tapTitles = [...surfaces.values()].filter((s) => s.tap).map((s) => trayToggleOf(s.ref)?.title ?? s.id);
-  trayState = { ...trayState, lines, tapTitles, ...(touches !== null && touches !== undefined ? { fourFingerTap: prefs.fourFingerTap } : {}) };
+  trayState = { ...trayState, lines, tapTitles, atWork: atWorkRows, ...(touches !== null && touches !== undefined ? { fourFingerTap: prefs.fourFingerTap } : {}) };
   tray?.show(trayState);
 }
 

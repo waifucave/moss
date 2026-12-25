@@ -22,6 +22,7 @@ import { IconGlobe } from "./icons";
 import { useMadeCount } from "./made-count";
 import { handOver } from "./handed";
 import * as T from "./panel-tabs";
+import { toKeep, type KeptShell } from "./kept-window";
 import { SHARED_VIEW_KINDS, type PanelTabs } from "./panel-tabs";
 import { usePageHost } from "./page-host";
 import { SiteIcon } from "./SiteIcon";
@@ -49,7 +50,7 @@ import { NewSession } from "./NewSession";
 import { TasksView } from "./TasksView";
 import { Waiting, waitingSessions } from "./Waiting";
 import { SessionTabs, markOf, type OpenTab } from "./SessionTabs";
-import { useCloseGuard } from "./close-guard";
+import { CloseConfirm, useCloseGuard } from "./close-guard";
 import { Bell } from "./Bell";
 import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { FoundKind } from "./find";
@@ -149,6 +150,10 @@ export interface ShellProps {
   waiting?: readonly WaitingSession[];
   /** What of a panel floats in a small window now, as the app last said, and whether this system can (`cannot`: why not). */
   floating?: FloatingNow;
+  /** What this window had open when it was last closed (`kept-window.ts`); a reload of its document has its own, newer. */
+  kept?: KeptShell;
+  /** What it has open now, for the next time. */
+  onKeep?: (state: KeptShell) => void;
   /** Asks the app about a session in a window of its own (open, a drop, focus, move back, the main window, the title). */
   onWindow?: (ask: SessionWindowAsk) => void;
 }
@@ -181,7 +186,7 @@ function NothingHere({ title }: { title: string }) {
  *  none live, the newest that has stopped (it stays in the lists, marked). An archived one never. */
 export function newestCoding(sessions: readonly SessionView[]): SessionView | undefined {
   const newest = (list: readonly SessionView[]) => list.reduce<SessionView | undefined>((a, x) => (a === undefined || x.startedAt > a.startedAt ? x : a), undefined);
-  const mine = sessions.filter((x) => x.kind === "coding" && x.archived !== true && x.sideOf === undefined);
+  const mine = sessions.filter((x) => x.kind === "coding" && x.archived !== true && x.sideOf === undefined && x.private !== true);
   return newest(mine.filter((x) => x.status !== "stopped")) ?? newest(mine);
 }
 
@@ -234,7 +239,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // document: installing, turning on or updating a plugin with its own layer loads it again, and the window shows the
   // same place from its first frame (`useKept`, the window's own session storage). A kept route that names a bot (from
   // before bots left this window) is dropped.
-  const [keptRoute, setRoute] = useKept<ShellRoute | null>("shell.route", () => props.start?.route ?? (props.session !== undefined ? { route: "agent", params: { session: props.session } } : null));
+  const [keptRoute, setRoute] = useKept<ShellRoute | null>("shell.route", () => props.start?.route ?? (props.session !== undefined ? { route: "agent", params: { session: props.session } } : props.kept?.route ?? null));
   // A session window shows its one session, or Settings over it; nothing else.
   const pinned = props.session;
   const pinnedRoute: ShellRoute | undefined = pinned !== undefined ? { route: "agent", params: { session: pinned } } : undefined;
@@ -245,11 +250,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const under = pinnedRoute ?? keptRouteOf(keptUnder);
   const startTab = props.start?.route?.route === "settings" ? props.start.under : props.start?.route;
   // Each session tab's side column (beside the conversation; `session` in its list) and its panel's tabs (`panel-tabs.ts`).
-  const [panels, setPanels] = useKept<Record<string, string[]>>("shell.panels", () => (startTab && props.start?.panels?.includes("session") ? { [tabKey(startTab)]: ["session"] } : {}));
-  const [tabStates, setTabStates] = useKept<Record<string, PanelTabs>>("shell.panelTabs", () => (startTab && props.start?.chat ? { [tabKey(startTab)]: T.openChat(T.fromKinds(props.start.panels ?? []), props.start.chat) } : startTab && props.start?.options ? { [tabKey(startTab)]: { ...T.fromKinds(props.start.panels ?? []), front: null, shown: true } } : startTab && props.start?.panels ? { [tabKey(startTab)]: T.setFull(T.fromKinds(props.start.panels), props.start.full === true) } : {}));
+  const [panels, setPanels] = useKept<Record<string, string[]>>("shell.panels", () => (startTab && props.start?.panels?.includes("session") ? { [tabKey(startTab)]: ["session"] } : props.kept?.panels ?? {}));
+  const [tabStates, setTabStates] = useKept<Record<string, PanelTabs>>("shell.panelTabs", () => (startTab && props.start?.chat ? { [tabKey(startTab)]: T.openChat(T.fromKinds(props.start.panels ?? []), props.start.chat) } : startTab && props.start?.options ? { [tabKey(startTab)]: { ...T.fromKinds(props.start.panels ?? []), front: null, shown: true } } : startTab && props.start?.panels ? { [tabKey(startTab)]: T.setFull(T.fromKinds(props.start.panels), props.start.full === true) } : props.kept?.panelTabs ?? {}));
   // The open session tabs in the top bar's strip, in the order they were opened: a session the window shows has one (added below), and closing
   // a tab only drops it from here. Kept with the route, so a reload of this document shows the same strip.
-  const [keptTabs, setTabs] = useKept<string[]>("shell.tabs", () => props.start?.tabs ?? []);
+  const [keptTabs, setTabs] = useKept<string[]>("shell.tabs", () => props.start?.tabs ?? props.kept?.tabs ?? []);
   // A session in a window of its own has no tab here (one place at a time); a session window's bar holds its own session alone.
   const tabs = useMemo(() => (pinned !== undefined ? [pinned] : elsewhere.size === 0 ? keptTabs : keptTabs.filter((id) => !elsewhere.has(id))), [pinned, keptTabs, elsewhere]);
   const [agents] = useKept<Record<string, string | undefined>>("shell.agents", () => (startTab && props.start?.agent ? { [tabKey(startTab)]: props.start.agent } : {}));
@@ -311,6 +316,16 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // twice at most: once the list has loaded, and once more after the list next changes. What it finds joins the list; the list's own view wins.
   const [byId, setById] = useState<SessionView[]>([]);
   const askedFor = useRef(new Map<string, number>());
+  /** The session this window was closed at, gone since (deleted, its environment left): it doesn't come back, and the window opens at another of its tabs, or as a
+   *  fresh one does. Only that first place: a session that goes while it is looked at says so itself. */
+  const openedAt = useRef(pinned === undefined ? props.kept?.route?.params.session : undefined);
+  const goneSince = (id: string) => {
+    if (openedAt.current !== id) return;
+    openedAt.current = undefined;
+    const other = tabs.findLast((t) => t !== id && listed?.some((x) => x.id === t));
+    dropTab(id);
+    setRoute((at) => (at?.route === "agent" && at.params.session === id ? other === undefined ? null : { route: "agent", params: { session: other } } : at));
+  };
   const asking = useRef(false);
   const wanted = (route?.route === "settings" ? under : route);
   const wantedId = wanted?.route === "agent" ? wanted.params.session : undefined;
@@ -321,8 +336,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     askedFor.current.set(wantedId, n + 1);
     asking.current = true;
     void (async () => api.sessions?.get?.(wantedId))().then(
-      (found) => { if (found) setById((l) => (l.some((x) => x.id === found.id) ? l : [...l, found])); },
-      () => undefined,
+      (found) => { if (found) setById((l) => (l.some((x) => x.id === found.id) ? l : [...l, found])); else goneSince(wantedId); },
+      () => goneSince(wantedId),
     ).finally(() => { asking.current = false; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantedId, listed]);
@@ -373,6 +388,20 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const [note, setNote] = useState<Omit<ShellTrail, "kind">>({ n: 0 });
   // What stands beside a coding session: its side chats (sessions of their own, which only this tab's panel shows), and what its agent can do.
   const core = useCore();
+  // A private chat (`SessionView.private`) is in no list: this window alone hears of it, and drops it once it is deleted.
+  useEffect(() => {
+    if (core === undefined) return;
+    const heard = core.on("session_changed", (e) => { const s = (e as { session?: SessionView }).session; if (s?.private === true) setById((l) => (l.some((x) => x.id === s.id) ? l.map((x) => (x.id === s.id ? s : x)) : [...l, s])); });
+    const gone = core.on("session_removed", (e) => { const id = (e as { id?: string }).id; setById((l) => (l.some((x) => x.id === id) ? l.filter((x) => x.id !== id) : l)); });
+    return () => { heard?.(); gone?.(); };
+  }, [core]);
+  const isPrivate = (id: string | undefined): boolean => sessions?.some((x) => x.id === id && x.private === true) === true;
+  // A private chat is deleted as it closes, without a question. Only one that couldn't be is said, and stays open.
+  const [endsPrivate, setEndsPrivate] = useState<{ id: string; then: () => void } | undefined>(undefined);
+  const endPrivate = (id: string, then: () => void) => {
+    setEndsPrivate(undefined);
+    (core === undefined ? Promise.reject(new Error("no engine")) : core.call("session.closePrivate", { id })).then(then, () => setEndsPrivate({ id, then }));
+  };
   const besideAgent = useBesideAgent(core as never, session?.kind === "coding" ? session.backend : undefined);
   const sideChats = useMemo(() => sideChatsOf(sessions ?? [], session?.id), [sessions, session?.id]);
   const [sideAsks, setSideAsks] = useState<Readonly<Record<string, SideAsk>>>({});
@@ -617,6 +646,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // or the start page with none; a panel of the tab shown that holds unsaved work asks first, as the sidebar's close does.
   const closeSessionTab = (id: string) => {
     if (shownId !== id) {
+      if (isPrivate(id)) return endPrivate(id, () => dropTab(id));
       dropTab(id);
       return;
     }
@@ -624,7 +654,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const rest = openTabs.filter((t) => t.id !== id);
     const next = rest[at] ?? rest[at - 1];
     const to: ShellRoute = next !== undefined ? { route: "agent", params: { session: next.id } } : { route: "start", params: {} };
-    const finish = () => { dropTab(id); go(to); };
+    const leave = () => { dropTab(id); go(to); };
+    const finish = isPrivate(id) ? () => endPrivate(id, leave) : leave;
     const heldId = viewIds.find((v) => guard.holds(elOfView(v)));
     if (heldId === undefined) finish();
     else guard.request(titleOfView(heldId), elOfView(heldId), finish);
@@ -657,7 +688,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // A tab's menu: open it in a window of its own (the main window), or move it back (a session window's own tab).
   const menu = useMenu();
   const tabMenu = (id: string, at: { x: number; y: number }) => {
-    if (props.onWindow === undefined) return;
+    // (A private chat stays in the window it was begun in.)
+    if (props.onWindow === undefined || isPrivate(id)) return;
     const items = pinned !== undefined ? [{ id: "back", label: S.moveBack }] : [{ id: "window", label: S.openInWindow }];
     void Promise.resolve(menu(items, at)).then((picked) => {
       if (picked === "back" && pinned !== undefined) props.onWindow?.({ op: "back", session: pinned });
@@ -669,8 +701,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     <SessionTabs
       tabs={openTabs}
       single={pinned !== undefined}
-      {...(props.onWindow !== undefined ? { onDropOut: (id: string, outside: boolean) => props.onWindow?.({ op: "drop", session: id, ...(outside ? { outside: true } : {}) }), onMenu: tabMenu } : {})}
-      {...(props.onWindow !== undefined && pinned === undefined ? { onOpenWindow: (id: string) => props.onWindow?.({ op: "open", session: id }) } : {})}
+      {...(props.onWindow !== undefined ? { onDropOut: (id: string, outside: boolean) => { if (!isPrivate(id)) props.onWindow?.({ op: "drop", session: id, ...(outside ? { outside: true } : {}) }); }, onMenu: tabMenu } : {})}
+      {...(props.onWindow !== undefined && pinned === undefined ? { onOpenWindow: (id: string) => { if (!isPrivate(id)) props.onWindow?.({ op: "open", session: id }); } } : {})}
       selected={shownId}
       startSelected={shown?.route === "start"}
       page={stripPage}
@@ -830,6 +862,15 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [leads, filled.has("members"), key]); // eslint-disable-line react-hooks/exhaustive-deps
   // The browser's pages, as this panel's tabs: the one browser view told which page to show and reporting its pages back.
   const pages = usePageHost({ model, setModel, kind });
+  // What it has open goes to the app for the next time, once the sessions are known (a private chat leaves nothing).
+  const addresses = useRef<Record<string, { url: string }>>({});
+  for (const [page, i] of Object.entries(pages.info)) if (i.url !== "") addresses.current[page] = { url: i.url };
+  const { onKeep } = props;
+  const keeping = onKeep === undefined || sessions === undefined || route === undefined ? undefined : JSON.stringify(toKeep({
+    route: shown, tabs: pinned === undefined ? tabIds : [], panels, panelTabs: tabStates, pages: addresses.current,
+    leaves: (id) => sessions.some((x) => x.id === id && (x as { private?: boolean }).private === true),
+  }));
+  useEffect(() => { if (keeping !== undefined) onKeep!(JSON.parse(keeping) as KeptShell); }, [keeping]); // eslint-disable-line react-hooks/exhaustive-deps
   // What each view's part says it shows (`useTabTitle`): its tab's title in place of the panel's name. A browser page's comes from the page.
   const tabTitles = useTabTitles();
   // One drawn view for all the tabs of a kind that shares one (the browser's pages); every other tab, a terminal among them, is a view of its own.
@@ -890,7 +931,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
                 <Spot name="panel" spotKey="tasks" props={{ ...panelProps(tabKind), setTitle: tabTitles.setterFor(id), onTranscript: (of: string, title: string, stop?: () => void) => setInTasks({ of: tabSession!, session: of, title, ...(stop !== undefined ? { stop } : {}) }), tools: usedLast && taskShown === undefined ? tools : null, ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}) }} fallback={empty} />
               </TasksView>
             ) : (
-              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), ...(tabKind === "screen" ? screenLinks() : {}), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast), ...(kind === "coding" && tabSession !== undefined ? { onPointed: (part: unknown) => handOver(tabSession, part) } : {}) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) }, ...((of) => (of === undefined ? {} : { agentTab: { id: of.id, title: of.title } }))(session?.terminals?.find((x) => x.id === mine[0]!.terminal)) } : {}) }} fallback={empty} />
+              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), ...(tabKind === "screen" ? screenLinks() : {}), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast), ...(kind === "coding" && tabSession !== undefined ? { onPointed: (part: unknown) => handOver(tabSession, part) } : {}) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) }, ...((of) => (of === undefined ? {} : { agentTab: { id: of.id, title: of.title, ...(of.away === true ? { away: session!.computer } : {}) }, ...(typeAsk?.terminal === of.id ? { typeAsk: typeAsk.n } : {}) }))(session?.terminals?.find((x) => x.id === mine[0]!.terminal)) } : {}) }} fallback={empty} />
             ),
           };
         })
@@ -970,7 +1011,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     showVersion(r.id);
   };
   const versions = useMemo(() => (session?.chat === undefined ? [] : versionsIn(session.id, sessions ?? [])), [session?.id, session?.chat, sessions]);
-  const beside = session?.kind !== "coding" || besideAgent === undefined ? {} : {
+  const beside = session?.kind !== "coding" || session.private === true || besideAgent === undefined ? {} : {
     ...(besideAgent.sideChats === true ? { onSideChat: openBeside } : { sideChatOff: S.sideChatOff(besideAgent.name) }),
     ...(besideAgent.branches !== undefined ? { onBranch: branchFrom, branchFrom: besideAgent.branches, ...(session.chat !== undefined && besideAgent.branches === "answer" ? { onEditMessage: editMessage } : {}), ...(versions.length > 0 ? { versions, onVersion: (id: string, at: number) => { setFound({ session: id, seq: at, ask: ++foundAsk.current, later: true }); showVersion(id); } } : {}) } : { forkOff: S.forkOff(besideAgent.name) }),
   };
@@ -997,7 +1038,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   useEffect(() => {
     if (session?.kind === "coding" && filled.has("terminal")) setModel((m) => T.agentTerminals(m, agentTabs));
   }, [agentTabsKey, key, session?.id, filled.has("terminal")]); // eslint-disable-line react-hooks/exhaustive-deps
-  /** Brings a terminal of the agent's to the front, the panel with it. */
+  /** The terminal the person goes to type in (a command of a reply waits for them): it takes the cursor. */
+  const [typeAsk, setTypeAsk] = useState<{ terminal: string; n: number } | undefined>();
+  /** Brings a terminal that holds a command to the front, the panel with it. */
   const frontTerminal = (id: string) => setModel((m) => { const all = T.agentTerminals(m, agentTabs); const tab = all.tabs.find((t) => t.terminal === id); return tab === undefined ? all : T.front(all, tab.id); });
   const askOf = (s: SessionView | undefined) => {
     const a = s?.kind === "coding" ? s.shows : undefined;
@@ -1095,9 +1138,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   // What a panel holds now, as the session's own row says it.
   const madeCount = useMadeCount(core, kind && madeHere && model.shown && T.frontTab(model) === undefined ? tabSession : undefined);
-  const noteOf = (id: string): Pick<PanelOption, "note"> => {
+  const noteOf = (id: string) => {
     const added = session?.added ?? 0, removed = session?.removed ?? 0;
-    const on = (session?.waiting?.tasks ?? 0) + (session?.subagents ?? []).filter((a) => a.state === "running").length;
+    const on = Math.max(session?.waiting?.tasks ?? 0, (session?.subagents ?? []).filter((a) => a.state === "running").length); // (An agent in the background is one of its tasks too.)
     if (id === "diff" && added + removed > 0) return { note: <>{added > 0 && <span className="cl-panel-options__added">+{added.toLocaleString("en-US")}</span>}{removed > 0 && <span className="cl-panel-options__removed">−{removed.toLocaleString("en-US")}</span>}</> };
     if (id === "outputs" && madeCount !== undefined) return { note: madeCount };
     return id === "tasks" && on > 0 ? { note: S.tasksOn(on) } : {};
@@ -1227,7 +1270,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       <RecentFiles ask={core.call as (m: string, p: unknown) => Promise<unknown>} onFile={(item) => navigate({ route: "library", params: { item, title: S.library } })} onAll={() => navigate({ route: "library", params: { title: S.library } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}), ...(kind === "coding" && filled.has("terminal") ? { terminals: agentTabs, onOpenTerminal: (id: string) => { showAskNow.current(); frontTerminal(id); } } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}), ...(kind === "coding" && filled.has("terminal") ? { terminals: agentTabs, onOpenTerminal: (id: string, type?: true) => { showAskNow.current(); frontTerminal(id); if (type) setTypeAsk({ terminal: id, n: Date.now() }); } } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
   // Each in a box of its own, so that a page left for a look keeps all it holds.
   const main = [...looks.filter((l) => l.place !== place), undefined].map((l) => (
@@ -1408,7 +1451,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       {...(pinned === undefined ? { places: walkable } : {})}
       {...(searching !== undefined && !asksOverAll ? { search: { cards: cardPending, onClose: closeSearch, content: (beside: boolean) => (
         <SearchWindow beside={beside}
-          sessions={sessions ?? []} {...(shownId !== undefined ? { shown: shownId } : {})} waits={cardSessions} off={offlineComputers} {...(here !== undefined ? { here } : {})}
+          sessions={(sessions ?? []).filter((x) => x.private !== true)} {...(shownId !== undefined ? { shown: shownId } : {})} waits={cardSessions} off={offlineComputers} {...(here !== undefined ? { here } : {})}
           actions={searched()}
           {...(core ? { ask: (method: string, params: unknown) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, params) } : {})}
           {...(searching.kind !== undefined ? { kind: searching.kind } : {})}
@@ -1451,6 +1494,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       {main}
     </Window>
     {guard.dialog}
+    {endsPrivate !== undefined && (
+      <CloseConfirm title="" words={{ text: S.privateNotClosed, close: S.closeAgain }} onKeep={() => setEndsPrivate(undefined)} onClose={() => endPrivate(endsPrivate.id, endsPrivate.then)} />
+    )}
     {wantsSettings && pinned === undefined && (
       <div hidden data-settings-rows=""><Spot name="main" spotKey="settings" props={{ route: "settings", params: {}, navigate, onActions: setSettingActions }} /></div>
     )}

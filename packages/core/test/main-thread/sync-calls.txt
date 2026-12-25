@@ -42,10 +42,10 @@ agent/dreamer.ts | readFileSync | 3 | NOT YET JUDGED (LS)
 agent/dreamer.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 agent/dreamer.ts | renameSync | 1 | NOT YET JUDGED (LS)
 agent/dreamer.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
-agent/git-exclude.ts | Bun.spawnSync | 1 | NOT YET JUDGED (LS)
 agent/git-exclude.ts | appendFileSync | 1 | NOT YET JUDGED (LS)
 agent/git-exclude.ts | existsSync | 2 | NOT YET JUDGED (LS)
 agent/git-exclude.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
+agent/git-exclude.ts | programAnswer | 1 | kept sync: the command line's own (`ensureGlobalGitExclude`, `migrate-project`); the engine takes `ensureGlobalGitExcludeLater`, which waits for git without blocking
 agent/git-exclude.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 agent/git-exclude.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 agent/legacy-project-files.ts | existsSync | 2 | NOT YET JUDGED (LS)
@@ -67,7 +67,7 @@ agent/mcp/server-names.ts | readFileSync | 5 | NOT YET JUDGED (LS)
 agent/mcp/server-names.ts | readdirSync | 2 | NOT YET JUDGED (LS)
 agent/mcp/server-names.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agent/mcp/server-names.ts | statSync | 3 | NOT YET JUDGED (LS)
-agent/memory-dir.ts | Bun.spawnSync | 4 | NOT YET JUDGED (LS)
+agent/memory-dir.ts | askGit | 4 | kept sync: repoRootFor's first question for a folder, then from memory, as gitRootFor's (runtime-sdk/git-top.ts says who seeds it off the loop, and what is left)
 agent/memory-dir.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agent/memory-file-ops.ts | existsSync | 1 | NOT YET JUDGED (LS)
 agent/memory-file-ops.ts | mkdirSync | 2 | NOT YET JUDGED (LS)
@@ -709,10 +709,11 @@ daemon-log-file.ts | statSync | 1 | NOT YET JUDGED (LS)
 daemon-log-file.ts | writeSync | 1 | NOT YET JUDGED (LS)
 daemon-parts.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 daemon.ts | existsSync | 4 | NOT YET JUDGED (LS)
-daemon.ts | mkdirSync | 3 | NOT YET JUDGED (LS)
-daemon.ts | readFileSync | 1 | NOT YET JUDGED (LS)
+daemon.ts | mkdirSync | 4 | NOT YET JUDGED (LS)
+daemon.ts | readFileSync | 2 | NOT YET JUDGED (LS)
 daemon.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 daemon.ts | realpathSync | 3 | NOT YET JUDGED (LS)
+daemon.ts | writeFileSync | 1 | a few bytes, at most once a day (a proposal nobody asked for)
 deletion/erase-home.ts | closeSync | 1 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | existsSync | 3 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | lstatSync | 5 | NOT YET JUDGED (LS)
@@ -785,12 +786,12 @@ fence/fenced-process.ts | rmSync | 1 | NOT YET JUDGED (LS)
 fence/fenced-process.ts | spawnSync | 1 | NOT YET JUDGED (LS)
 fence/fenced-process.ts | unlinkSync | 4 | NOT YET JUDGED (LS)
 fence/fenced-process.ts | writeFileSync | 3 | NOT YET JUDGED (LS)
-fence/git-bash.ts | Bun.spawnSync | 1 | NOT YET JUDGED (LS)
 fence/git-bash.ts | existsSync | 1 | kept sync: a shell's program file, never a live folder, and only one no look has seen yet (the fence looks at them off the main thread as the engine starts)
+fence/git-bash.ts | programAnswer | 1 | kept sync: only where Windows' own registry call gives nothing; reg.exe on the registry, 5 s at most, kept for 30 s
 fence/git-bash.ts | statSync | 1 | NOT YET JUDGED (LS)
 fence/git-config.ts | mkdtempSync | 1 | NOT YET JUDGED (LS)
+fence/git-config.ts | programAnswer | 1 | kept sync: the check of a git config a sandboxed command changed reads, compares and puts back in one piece; asked only when the file changed, 10 s at most, then MOSS's own reader
 fence/git-config.ts | rmSync | 1 | NOT YET JUDGED (LS)
-fence/git-config.ts | spawnSync | 1 | NOT YET JUDGED (LS)
 fence/git-config.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 fence/holder-folders.ts | lstatSync | 1 | NOT YET JUDGED (LS)
 fence/holder-folders.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
@@ -914,8 +915,8 @@ fence/run-later.ts | closeSync | 1 | NOT YET JUDGED (LS)
 fence/run-later.ts | fstatSync | 1 | NOT YET JUDGED (LS)
 fence/run-later.ts | lstatSync | 2 | NOT YET JUDGED (LS)
 fence/run-later.ts | openSync | 1 | NOT YET JUDGED (LS)
+fence/run-later.ts | programAnswer | 1 | kept sync: only where Windows' own registry call gives nothing; reg.exe on the registry, 5 s at most, then from memory
 fence/run-later.ts | readSync | 1 | NOT YET JUDGED (LS)
-fence/run-later.ts | spawnSync | 1 | NOT YET JUDGED (LS)
 fence/run-later.ts | statSync | 1 | NOT YET JUDGED (LS)
 fence/runtime-deny-forms.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 fence/sandbox-settings.ts | closeSync | 1 | NOT YET JUDGED (LS)
@@ -1011,13 +1012,13 @@ fence/win-marks.ts | ffi CloseHandle | 2 | kept sync: closes the handle of a nam
 fence/win-ports-notice.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 fence/win-project-rules.ts | lstatSync | 2 | NOT YET JUDGED (LS)
 fence/win-project-rules.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-fence/win-sandbox.ts | execFileSync | 3 | NOT YET JUDGED (LS)
 fence/win-sandbox.ts | existsSync | 1 | NOT YET JUDGED (LS)
 fence/win-sandbox.ts | ffi CloseHandle | 1 | kept sync: a lease's handle, in the command line's short runs and where the pool of Windows took none; the engine's are closed beside its main thread (closeBeside)
 fence/win-sandbox.ts | ffi CreateFileW | 1 | NOT YET JUDGED (LS)
 fence/win-sandbox.ts | ffi LockFileEx | 1 | NOT YET JUDGED (LS)
 fence/win-sandbox.ts | ffi UnlockFileEx | 1 | NOT YET JUDGED (LS)
 fence/win-sandbox.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
+fence/win-sandbox.ts | programAnswer | 1 | kept sync: Windows without `moss-core sandbox setup` only, once, when the lock store is first opened (PowerShell's Get-Acl on MOSS's own leases folder, 15 s at most)
 fence/win-shell-tools.ts | closeSync | 2 | a background command's log under MOSS's home (logs/background), never a live folder
 fence/win-shell-tools.ts | fstatSync | 1 | a background command's log under MOSS's home (logs/background), never a live folder
 fence/win-shell-tools.ts | mkdirSync | 1 | a background command's log under MOSS's home (logs/background), never a live folder
@@ -1048,7 +1049,7 @@ global-gitignore.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 glossary/index.ts | Glob.scanSync | 1 | NOT YET JUDGED (LS)
 glossary/index.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 glossary/index.ts | realpathSync | 2 | NOT YET JUDGED (LS)
-host/host-image.ts | realpathSync | 1 | NOT YET JUDGED (LS)
+host/host-image.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 host/world.ts | closeSync | 2 | NOT YET JUDGED (LS)
 host/world.ts | execFileSync | 1 | NOT YET JUDGED (LS)
 host/world.ts | existsSync | 4 | NOT YET JUDGED (LS)
@@ -1094,9 +1095,10 @@ local-model/reading.ts | rmSync | 1 | the local model's own folder under MOSS's 
 local-model/service.ts | mkdirSync | 2 | MOSS's own run folder, made once before the engine starts
 local-model/service.ts | writeFileSync | 1 | one small file in MOSS's own run folder, written once
 local-model/where.ts | cpSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
-local-model/where.ts | existsSync | 1 | the path of an installed app, from the app's own record; never a live folder
-local-model/where.ts | readFileSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
-local-model/where.ts | renameSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | existsSync | 3 | the path of an installed app, from the app's own record; never a live folder
+local-model/where.ts | mkdirSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | readFileSync | 2 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | renameSync | 2 | only in `engine install`, a program of its own that ends with it; never in the running engine
 local-model/where.ts | rmSync | 2 | only in `engine install`, a program of its own that ends with it; never in the running engine
 local-model/where.ts | statSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
 lock.ts | closeSync | 2 | NOT YET JUDGED (LS)
@@ -1281,11 +1283,12 @@ platform/caller-probe.ts | ffi NtQueryInformationFile | 1 | NOT YET JUDGED (LS)
 platform/caller-probe.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 platform/caller-probe.ts | readlinkSync | 3 | NOT YET JUDGED (LS)
 platform/daemon-children.ts | ffi waitpid | 1 | NOT YET JUDGED (LS)
+platform/git-ask.ts | programAnswer | 1 | kept sync: the blocking question itself, ended at its limit; judged where it is asked (`askGit`)
 platform/git-program.ts | Bun.which | 1 | kept sync: the first git of the PATH, at most once a minute; starting git looks there each time anyway
 platform/git-program.ts | accessSync | 1 | kept sync: whether git lies in one of the Mac's own developer folders, a look at most once a minute; never a folder of the person's
 platform/git-program.ts | readlinkSync | 1 | kept sync: the link that names the chosen developer folder, on the system's own disk, at most once a minute
 platform/image-identity.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-platform/image-identity.ts | readlinkSync | 3 | NOT YET JUDGED (LS)
+platform/image-identity.ts | readlinkSync | 4 | NOT YET JUDGED (LS)
 platform/image-identity.ts | statSync | 2 | NOT YET JUDGED (LS)
 platform/login/app-presence.ts | closeSync | 1 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)
 platform/login/app-presence.ts | fstatSync | 1 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)
@@ -1327,6 +1330,12 @@ platform/peer-handle.ts | ffi WaitForSingleObject | 2 | NOT YET JUDGED (LS)
 platform/peer-handle.ts | ffi close | 2 | NOT YET JUDGED (LS)
 platform/peer-handle.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 platform/peer-handle.ts | readlinkSync | 2 | NOT YET JUDGED (LS)
+platform/program-answer.ts | closeSync | 2 | kept sync: a file of its own in the temp folder, for a program's answer (never a folder of the person's)
+platform/program-answer.ts | mkdtempSync | 1 | kept sync: a file of its own in the temp folder, for a program's answer (never a folder of the person's)
+platform/program-answer.ts | openSync | 1 | kept sync: a file of its own in the temp folder, for a program's answer (never a folder of the person's)
+platform/program-answer.ts | readFileSync | 1 | kept sync: a file of its own in the temp folder, for a program's answer (never a folder of the person's)
+platform/program-answer.ts | rmSync | 2 | kept sync: a file of its own in the temp folder, for a program's answer (never a folder of the person's)
+platform/program-answer.ts | spawnSync | 2 | kept sync: the blocking question itself, ended at its limit; judged where it is asked (`programAnswer`)
 platform/rename-retry.ts | Bun.sleepSync | 2 | NOT YET JUDGED (LS)
 platform/rename-retry.ts | renameSync | 1 | NOT YET JUDGED (LS)
 platform/server-check.ts | lstatSync | 2 | NOT YET JUDGED (LS)
@@ -1402,6 +1411,10 @@ plugin-host/daemon-host.ts | realpathSync | 1 | TO FIX (LS): may run in a listen
 plugin-host/daemon-host.ts | renameSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/daemon-host.ts | statSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/link.ts | writeSync | 1 | NOT YET JUDGED (LS)
+plugin-host/part-pictures.ts | existsSync | 1 | one small picture, once per app, at the press that shows its card
+plugin-host/part-pictures.ts | mkdtempSync | 1 | one small picture, once per app, at the press that shows its card
+plugin-host/part-pictures.ts | readFileSync | 1 | one small picture, once per app, at the press that shows its card
+plugin-host/part-pictures.ts | rmSync | 1 | one small picture, once per app, at the press that shows its card
 plugin-host/paths.ts | existsSync | 1 | NOT YET JUDGED (LS)
 plugin-host/paths.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 plugin-host/paths.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -1659,7 +1672,7 @@ runtime-sdk/executable.ts | spawnSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/executable.ts | statSync | 2 | NOT YET JUDGED (LS)
 runtime-sdk/external-mcp.ts | readFileSync | 2 | NOT YET JUDGED (LS)
 runtime-sdk/external-mcp.ts | realpathSync | 1 | NOT YET JUDGED (LS)
-runtime-sdk/git-top.ts | Bun.spawnSync | 1 | kept sync: gitRootFor's first question for a folder, then from memory. Seeded off the loop before the engine's thread reads it: a session start (project-keys.ts), an RPC that names a folder (ipc/server.ts), a coding agent's start, the memory-key migration and the boot's backfill; a live folder never reaches it. Left: a folder its thread failed twice for (said), and the CLI's own migrate-project (its process, not the engine's)
+runtime-sdk/git-top.ts | askGit | 1 | kept sync: gitRootFor's first question for a folder, then from memory. Seeded off the loop before the engine's thread reads it: a session start (project-keys.ts), an RPC that names a folder (ipc/server.ts), a coding agent's start, the memory-key migration and the boot's backfill; a live folder never reaches it. Left: a folder its thread failed twice for (said), and the CLI's own migrate-project (its process, not the engine's)
 runtime-sdk/git-top.ts | realpathSync | 2 | kept sync: the folder's real path, gitRootFor's cache key (a live folder never reaches it)
 runtime-sdk/hooks.ts | lstatSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/hooks.ts | readdirSync | 2 | NOT YET JUDGED (LS)
@@ -1863,7 +1876,7 @@ sessions/diff.ts | readlinkSync | 1 | NOT YET JUDGED (LS)
 sessions/dirs.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 sessions/durable-host.ts | existsSync | 3 | NOT YET JUDGED (LS)
 sessions/durable-host.ts | readdirSync | 2 | NOT YET JUDGED (LS)
-sessions/durable-host.ts | rmSync | 4 | NOT YET JUDGED (LS)
+sessions/durable-host.ts | rmSync | 6 | NOT YET JUDGED (LS)
 sessions/durable-io.ts | closeSync | 1 | NOT YET JUDGED (LS)
 sessions/durable-io.ts | ffi fcntl | 1 | NOT YET JUDGED (LS)
 sessions/durable-io.ts | fsyncSync | 1 | NOT YET JUDGED (LS)
@@ -1888,6 +1901,9 @@ sessions/open-with.ts | Bun.which | 1 | an editor's or terminal's file (a PATH l
 sessions/outdir.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 sessions/panel-reads.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 sessions/panel-reads.ts | statSync | 1 | NOT YET JUDGED (LS)
+sessions/picture-previews.ts | closeSync | 1 | kept sync: the head of a picture its send has just opened the same way to check it (agent/stage-image.ts), once at a press
+sessions/picture-previews.ts | openSync | 1 | kept sync: the head of a picture its send has just opened the same way to check it (agent/stage-image.ts), once at a press
+sessions/picture-previews.ts | readSync | 1 | kept sync: the head of a picture its send has just opened the same way to check it (agent/stage-image.ts), once at a press
 sessions/session-icons.ts | existsSync | 1 | the session icons file under MOSS's home, read once and kept; never a live folder
 sessions/session-icons.ts | readFileSync | 1 | the session icons file under MOSS's home, read once and kept; never a live folder
 sessions/store.ts | appendFileSync | 2 | NOT YET JUDGED (LS)

@@ -7,6 +7,7 @@ import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, Se
 import { IconCheck, IconSearch } from "./icons";
 import { placeOf, type SettingsAppName } from "./places";
 import { Choice, marks, Row, Saves, Subhead, TextBox, Toggle } from "./rows";
+import { SetUp, useSetUp } from "./SetUp";
 import { S } from "./strings";
 import type { SettingsPlugin } from "./types";
 import { unsaved, usePressBeside } from "./unsaved";
@@ -28,12 +29,12 @@ function useChange(id: string) {
 }
 
 /** A press that can't be taken back: the first turns the button into its two answers. */
-export function Sure({ label, name, onYes }: { label: string; name: string; onYes: () => void }) {
+export function Sure({ label, name, yes = S.removeForGood, onYes }: { label: string; name: string; yes?: string; onYes: () => void }) {
   const [asked, setAsked] = useState(false);
   if (!asked) return <button type="button" className="cl-settings__button" aria-label={name} onClick={() => setAsked(true)}>{label}</button>;
   return (
     <>
-      <button type="button" className="cl-settings__button cl-settings__button--danger" onClick={() => { setAsked(false); onYes(); }}>{S.removeForGood}</button>
+      <button type="button" className="cl-settings__button cl-settings__button--danger" onClick={() => { setAsked(false); onYes(); }}>{yes}</button>
       <button type="button" className="cl-settings__button" autoFocus onClick={() => setAsked(false)}>{S.cancel}</button>
     </>
   );
@@ -147,9 +148,9 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
   const set = (value: SettingInput): void => change.run(() => (asks ? door.setField(field![1]!, field![2]!, value) : door.set(computer, entry.id, value)), value);
   const value = change.state.value !== undefined ? change.state.value : entry.value;
   const busy = change.state.busy === true;
-  const row = (control: ReactNode, stacked = false) => (
+  const row = (control: ReactNode, stacked = false, wraps = false) => (
     <Saves.Provider value={change.saves}>
-      <Row label={title} {...(entry.help ? { help: entry.help } : {})} {...(change.state.note ?? (!open ? entry.hereLine : undefined) ? { detail: (change.state.note ?? entry.hereLine)! } : {})} mark={marks(item, entry.id)} stacked={stacked} {...(entry.id.startsWith(APP_ENTRY) ? { icon: <AppMark door={door} computer={computer} id={entry.id} name={title} /> } : {})}>{control}</Row>
+      <Row label={title} {...(entry.help ? { help: entry.help } : {})} {...(change.state.note ?? (!open ? entry.hereLine : undefined) ? { detail: (change.state.note ?? entry.hereLine)! } : {})} mark={marks(item, entry.id)} stacked={stacked} wraps={wraps} {...(entry.id.startsWith(APP_ENTRY) ? { icon: <AppMark door={door} computer={computer} id={entry.id} name={title} /> } : {})}>{control}</Row>
     </Saves.Provider>
   );
   const failed = change.state.failed ? <span className="cl-settings__save-failed" role="alert">{S.choiceFailed(title)}</span> : null;
@@ -161,6 +162,18 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
     case "toggle":
       return row(<Toggle label={title} on={value === true} path={entry.id} onChange={set} />);
     case "choice": {
+      // Where it stands isn't something to pick: it is said, and what can be done about it are buttons.
+      if (entry.id === "model.localFiles") {
+        const all = entry.choices ?? [];
+        return row(
+          <>
+            {failed}
+            <span className="cl-settings__value" role="status">{all.find((c) => c.value === entry.value)?.title}</span>
+            {all.filter((c) => c.value !== entry.value).map((c) => c.value === "removed"
+              ? <Sure key="removed" label={c.title} name={`${c.title}: ${title}`} yes={S.removeIt} onYes={() => set(c.value)} />
+              : <button key={String(c.value)} type="button" className="cl-settings__button" aria-label={`${c.title}: ${title}`} disabled={busy} onClick={() => set(c.value)}>{c.title}</button>)}
+          </>, false, true);
+      }
       if (entry.choicesFrom !== undefined || (entry.choices ?? []).length > PICK_SHOWN) {
         return (
           <Pick entry={change.state.value !== undefined ? { ...entry, value } : entry} computer={computer} door={door} busy={busy} onPick={set}>
@@ -245,9 +258,11 @@ export function PluginPage({ plugin, door, app, item, onBack }: { plugin: Settin
     void door.mutes().then((m) => { if (live) setMutes(m); }, () => undefined);
     return () => { live = false; };
   }, [door, mutable]);
+  const setUp = useSetUp(door.setUp, plugin.id, plugin.enabled);
+  const fields = pluginEntries(door, app, plugin.id).map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />);
   return (
     <SubPage title={plugin.name} onBack={onBack}>
-      {pluginEntries(door, app, plugin.id).map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />)}
+      {door.setUp !== undefined && setUp.of ? <SetUp plugin={plugin} door={door.setUp} of={setUp.of} read={setUp.read}>{fields}</SetUp> : fields}
       {mutable && mutes !== undefined ? (
         <Saves.Provider value={mute.saves}>
           <Row label={S.pluginMuted} mark={marks(item, "muted")}>

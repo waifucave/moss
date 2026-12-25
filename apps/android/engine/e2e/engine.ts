@@ -27,6 +27,7 @@
 //                                home (answers once it is up): the keep-alive timing (KeepAliveTimingTest)
 //   /phones                      the phones the engine has paired: [{id, app}]
 //   /late?what=card|bot&ms=N     the next card answer or bot made is done at once and answered N ms late
+//   /folder/write?path&text  /folder/read?path  /folder/names   the phone's MOSS folder, as this engine reaches it
 //   /laptop                      a second environment of the person's, Laptop, started and paired with this one
 //   /counts                      the person's messages in the test bot's and coding session, the sessions, the bots
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
@@ -56,6 +57,8 @@ const { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS } = 
 
 const { startLaptop } = await import(join(repo, "apps/ios/EngineTests/harness/laptop"));
 const { chatAgent } = await import(join(repo, "apps/ios/EngineTests/harness/chat-agent"));
+const { PhoneFolderHarness } = await import(join(repo, "apps/ios/EngineTests/harness/phone-folder"));
+const phoneFolder = new PhoneFolderHarness();
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -179,7 +182,7 @@ async function boot(): Promise<void> {
     parts: {
       userHome,
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
-      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: () => () => new EchoDriver(), defaultModel: () => ({ model: "winter-test/calls" }),
+      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: (parts: { node?: { tree: unknown }; phones?: unknown }) => (phoneFolder.use(parts), () => new EchoDriver()), defaultModel: () => ({ model: "winter-test/calls" }),
         // The composer's door for a phone (`session.composerOffers`), as the daemon wires it by default: no model plugins
         // here, so no Model row; pictures and files as the engine's own rules decide.
         composerModels: async () => ({ models: [] }) },
@@ -367,6 +370,9 @@ Bun.serve({
           if (!d) return new Response("no such card", { status: 404 });
           return json({ decision: await Promise.race([d, Bun.sleep(60_000).then(() => "timeout")]) });
         }
+        case "/folder/write": return json(await phoneFolder.write(u.searchParams.get("path")!, u.searchParams.get("text")!));
+        case "/folder/read": return json({ text: await phoneFolder.read(u.searchParams.get("path")!) });
+        case "/folder/names": return json({ names: await phoneFolder.names() });
         case "/laptop":
           laptop ??= await startLaptop({ port: CONTROL_PORT + 10, log, begin: () => ok("device.pair.begin", { ttlMs: 10 * 60_000 }), confirm: async (pairingId: string) => {
             let w: string[] | undefined;

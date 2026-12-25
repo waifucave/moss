@@ -4,7 +4,7 @@
 // `$PYTHONSTARTUP`, and on Windows the Documents known folder, which OneDrive moves (and with it the PowerShell
 // profiles). Kept per home, and git's files are checked again at each call (`runLaterExtras`): a change to them
 // shows at the next run's start.
-import { spawnSync } from "node:child_process";
+import { programAnswer } from "../platform/program-answer";
 import { closeSync, constants as fsConstants, fstatSync, lstatSync, openSync, readSync, statSync } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { join, posix, win32 } from "node:path";
@@ -339,10 +339,9 @@ export function runLaterExtras(os: Os, home: string): RunLaterExtras {
       const known = registryValue("HKCU", "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders", "Personal");
       let value: string | undefined = known ?? undefined;
       if (known === undefined) try {
-        const r = blocking("reg query (child process)", () => spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe"),
-          ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders", "/v", "Personal"],
-          { encoding: "utf8", windowsHide: true, timeout: 5000 }));
-        value = r.status === 0 ? parseRegValue(r.stdout, "Personal") : undefined;
+        const r = blocking("reg query (child process)", () => programAnswer(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "reg.exe"),
+          ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders", "/v", "Personal"], { limitMs: 5_000 }));
+        value = r.code === 0 ? parseRegValue(r.stdout, "Personal") : undefined;
       } catch { value = undefined; }
       documentsCache.set(home, value);
       return value;

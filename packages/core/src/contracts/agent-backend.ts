@@ -182,6 +182,8 @@ export interface AgentStartSpec {
   folders?: readonly string[];
   /** Where it makes the conversation short by itself, for a backend with `compactsAt`; none: its own. */
   compactAt?: number;
+  /** It splits a big task among many agents at once, for a backend with `manyAgents`. */
+  manyAgents?: true;
   model?: string;
   effort?: string;
   /** The bridge's essentials, for `systemPromptChannel` or the first prompt (S5 edit 3). */
@@ -233,20 +235,25 @@ export type AgentEvent =
   /** The call `id` started a subagent of the agent's own (its `subagents` quirk); said again when its name or model
    *  becomes known. Its end is the call's end. */
   | { type: "subagent"; away?: true; id: string; name: string; model?: string }
-  /** MOSS's own word on this turn: the model MOSS runs itself answers it (`local-model/`), or its model has ended and another
-   *  takes its place (`model-ended.ts`; `moved`: the session is set to that one from now on). */
-  | { type: "notice"; warning: "local_model" | "waiting_for_internet" | "model_ended"; text: string; moved?: { model: string; effort?: string } }
+  /** MOSS's own word on this turn: the model MOSS runs itself answers it (`local-model/`), or its message waits for a
+   *  free allowance (`allowance-wait.ts`), or its model has ended and another takes its place (`model-ended.ts`; `moved`: the session is set to that one from
+   *  now on). */
+  | { type: "notice"; warning: "local_model" | "waiting_for_internet" | "waiting_for_allowance" | "model_ended"; text: string; moved?: { model: string; effort?: string } }
   | { type: "progress" };
 
 export interface AgentTurnEnd {
   stopReason: "end_turn" | "refusal" | "cancelled" | "max_tokens" | "error";
   /** The turn's final text, unchanged. */
   text: string;
+  /** With `error`: what the person reads in its place (`projector/failure-words.ts`). `text` stays what the agent said, for whoever goes on with it. */
+  said?: string;
+  /** With `error`, where `text` is what the agent had written before it: the failure as it came. */
+  error?: string;
   usage?: { inputTokens: number; outputTokens: number };
   /** How much of its context window the agent says it uses after the turn, in tokens (ACP's `usage_update` `used`, its
    *  last in the turn): what the session's context reads. Absent when the agent reports none. */
   contextTokens?: number;
-  /** With `cancelled`: nothing was sent, for want of a connection; the message waits in line (`TurnEnd.held`). */
+  /** With `cancelled`: nothing was sent, for want of a connection or of a free allowance; the message waits in line (`TurnEnd.held`). */
   held?: true;
 }
 
@@ -313,6 +320,8 @@ export interface AgentBackend {
   readonly compacts?: true;
   /** Where in the context's window it makes the conversation short by itself; it takes another place for a session (`AgentStartSpec.compactAt`). */
   readonly compactsAt?: number;
+  /** It can split a big task among many agents at once (`AgentStartSpec.manyAgents`), on the model a session runs on: how many work at the same time; `helpers`: with its ordinary helpers. Undefined: not on that model. */
+  manyAgents?(model: string | undefined): { atOnce: number; helpers?: true } | undefined;
   /** The model a session with none of its own runs on now. */
   defaultModel?(): string;
   detect(): Promise<AgentDetection>;

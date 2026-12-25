@@ -119,6 +119,9 @@ val PICTURES = listOf(
     Picture("code-project-finish", true, FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5").still(), press = "finish-project"),
     moss("tab-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
     code("card-held", FakeLaunch.of(Screen.session, Scenario.heldCard, openID = "c1")),
+    code("questions-over", FakeLaunch.of(Screen.session, Scenario.codeQuestionsOver, openID = "c1", scrollTop = true)),
+    code("plan", FakeLaunch.of(Screen.session, Scenario.codePlan, openID = "c1")),
+    code("questions-over-end", FakeLaunch.of(Screen.session, Scenario.codeQuestionsOver, openID = "c1")),
     code("card-away", FakeLaunch.of(Screen.session, Scenario.cardAway, openID = "c1")),
     code("card-there", FakeLaunch.of(Screen.session, Scenario.answerThere, openID = "c1")),
     code("chats-list", FakeLaunch.of(Screen.search, Scenario.chats)),
@@ -131,6 +134,9 @@ val PICTURES = listOf(
     Picture("code-chats-start-agent", true, FakeLaunch.of().still(), press = "Agent, Claude Code"),
     Picture("code-chats-menu", true, FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1").still(), press = "Session actions"),
     code("chats-level", FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1", composer = FakeComposer(controls = "level"))),
+    code("nest-list", FakeLaunch.of(Screen.search, Scenario.nested)),
+    Picture("code-nest-menu", true, FakeLaunch.of(Screen.session, Scenario.nested, openID = "c4").still(), press = "nest-menu"),
+    Picture("code-nest-under", true, FakeLaunch.of(Screen.session, Scenario.nested, openID = "c4").still(), press = "nest-under"),
     code("chats-versions", FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b")),
     code("chats-versions-list", FakeLaunch.of(Screen.search, Scenario.chatVersions)),
     Picture("code-chats-move", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b").still(), press = "move"),
@@ -245,6 +251,8 @@ val PICTURES = listOf(
     moss("60-card-start-old", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgentOld)),
     moss("60-card-start", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgent)),
     moss("60-card-start-model", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgentModel)),
+    moss("60-card-connect", FakeLaunch.of(Screen.conversation, scenario = Scenario.connect)),
+    moss("60-card-connect-all", FakeLaunch.of(Screen.cards, scenario = Scenario.connectAll)),
     moss("60-card-app", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess)),
     moss("60-card-app-more", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess), press = "More options"),
     moss("60-card-app-all", FakeLaunch.of(Screen.cards, scenario = Scenario.appAccessAll)),
@@ -263,7 +271,7 @@ val PICTURES = listOf(
     moss("37-browser", FakeLaunch.of(Screen.browser, scenario = Scenario.browserTab), waitFor = "Live"),
     // The computer's screen (Settings, Screen): its displays, and the live view of the main one (stills, the pointer, the relay line).
     moss("38-screen-displays", FakeLaunch.of(Screen.screenDisplays, scenario = Scenario.screenShare), waitFor = "Main display"),
-    moss("39-screen-watch", FakeLaunch.of(Screen.screenWatch, scenario = Scenario.screenShare), waitFor = "Live"),
+    moss("39-screen-watch", FakeLaunch.of(Screen.screenWatch, scenario = Scenario.screenShare), waitFor = "You're in control"),
     moss("25-file-too-big", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(bigFile = true))),
     moss("32-visual-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply)),
     moss("33-visual-reply-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply), fontScale = 2f),
@@ -300,6 +308,7 @@ val PICTURES = listOf(
     code("28-composer-largest", FakeLaunch.of(Screen.session, scenario = Scenario.longNames, openID = "ln1"), fontScale = 2f),
     moss("54-short-chat", FakeLaunch.of(Screen.conversation, scenario = Scenario.shortChat)),
     code("29-short-session", FakeLaunch.of(Screen.session, scenario = Scenario.shortChat, openID = "c3")),
+    code("words-in-a-sentence", FakeLaunch.of(Screen.session, scenario = Scenario.codeWords, openID = "c3")),
     moss("55-long-names", FakeLaunch.of(Screen.search, scenario = Scenario.longNames)),
     moss("56-long-name-conversation", FakeLaunch.of(Screen.conversation, scenario = Scenario.longNames, openID = "longbot")),
     code("30-long-names", FakeLaunch.of(Screen.search, scenario = Scenario.longNames)),
@@ -631,6 +640,14 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                         compose.onNodeWithTag("move-to-Laptop").performClick()
                         if (it == "move-session") compose.onNodeWithText("Continue without asking").performClick()
                         compose.waitUntil(10_000) { compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty() }
+                    }
+                }
+                "nest-menu", "nest-under" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Move to top level").fetchSemanticsNodes().isNotEmpty() }
+                    if (it == "nest-under") {
+                        compose.onNodeWithText("Nest under").performClick()
+                        compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("nest-under-c1")).fetchSemanticsNodes().isNotEmpty() }
                     }
                 }
                 "folders" -> {

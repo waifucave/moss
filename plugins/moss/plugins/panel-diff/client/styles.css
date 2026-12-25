@@ -1,7 +1,7 @@
 /* The diff panel. Every colour, face and size is a theme token from lane B's catalog; the soft line
    tints are the moss plugin's own (`plugin.moss.diff.added.soft`, `plugin.moss.diff.removed.soft`),
    a request to B. Measured from the owner's reference of 2026-12-22 in points: file rows of 32 on the raised plane, code of 13 in lines
-   of 20, a changed line marked by a bar of 4 at the panel's edge and its ground. */
+   of 20, a changed line marked by a bar of 6 at the panel's edge and its ground. */
 
 .cl-diff {
   display: flex;
@@ -57,7 +57,7 @@
   gap: var(--moss-space-xs);
   min-width: 0;
   min-height: 32px;
-  padding: 0 var(--moss-space-s) 0 12px;
+  padding: 0 var(--moss-space-s) 0 13px;
   border: none;
   background: transparent;
   color: var(--moss-color-text);
@@ -84,7 +84,7 @@
 .cl-diff-file__name {
   flex: 0 1 auto;
   min-width: 6ch;
-  margin-left: 2px;
+  margin-left: -1px;
   overflow: hidden;
   animation: cl-fade-end linear both;
   animation-timeline: scroll(self inline);
@@ -233,10 +233,11 @@
 .cl-diff .cl-diff-unfold {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   width: 100%;
   min-height: 32px;
-  padding: 0 12px;
+  margin-bottom: var(--moss-space-s);
+  padding: 0 13px;
   border: none;
   background: transparent;
   color: var(--moss-color-text-muted);
@@ -274,12 +275,18 @@
 
 .cl-diff-line {
   display: flex;
+  --cl-diff-bar: light-dark(var(--moss-color-diff-added), color-mix(in srgb, var(--moss-color-diff-added) 84%, var(--moss-color-surface)));
   min-width: 0;
-  border-left: 4px solid transparent;
+  border-left: 6px solid transparent;
+}
+
+/* The first numbers stand 11 after the bar. */
+.cl-diff-line > .cl-diff-line__num:first-child {
+  margin-left: 11px;
 }
 
 .cl-diff-line[data-kind="add"] {
-  border-left-color: var(--moss-color-diff-added);
+  border-left-color: var(--cl-diff-bar);
   background: var(--moss-plugin-moss-diff-added-soft);
 }
 
@@ -295,8 +302,9 @@
 .cl-diff-line__num {
   flex: none;
   box-sizing: border-box;
-  min-width: 36px;
-  padding-right: 6px;
+  /* Three figures and one's room before them; a longer number takes its own. */
+  min-width: 4ch;
+  padding-left: 1ch;
   color: var(--moss-color-text-muted);
   text-align: right;
 }
@@ -304,7 +312,7 @@
 .cl-diff-line__mark {
   /* The bar and the ground say it; whoever asks for more contrast gets the sign as well. */
   flex: none;
-  width: 12px;
+  width: 2ch;
   color: transparent;
 }
 
@@ -347,7 +355,7 @@
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
   color: var(--moss-color-text);
   font-family: var(--moss-font-sans);
@@ -383,6 +391,11 @@
   color: var(--moss-color-text-muted);
 }
 
+.cl-diff-title__arrow > svg[data-moss-icon] {
+  width: 13px;
+  height: 13px;
+}
+
 /* What it is compared with: the words and a small arrow, a press opens the list. */
 .cl-diff-title__select {
   min-width: 0;
@@ -413,6 +426,32 @@
 
 .cl-diff-icon {
   flex: none;
+}
+
+/* The arrows of a file, of the lines left out and of what it is compared with: 9.6 by 5.5, on the middle of a sign's place. */
+.cl-diff :is(.cl-diff-file__toggle, .cl-diff-unfold) > svg[data-moss-icon^="chevron"],
+.cl-diff-title__pick > svg[data-moss-icon^="chevron"] {
+  width: 17px;
+  height: 17px;
+  margin: 0 -1.5px;
+}
+
+.cl-diff :is(.cl-diff-file__toggle, .cl-diff-unfold) > svg[data-moss-icon][width] path,
+.cl-diff-title .cl-diff-title__pick > svg[data-moss-icon][width] path {
+  stroke-width: 1.6;
+}
+
+.cl-diff-file__row .cl-diff-file__open > svg[data-moss-icon="more"] {
+  width: 13px;
+  height: 13px;
+}
+
+.cl-diff-file__row .cl-diff-file__open > svg[data-moss-icon="more"][width] path {
+  stroke-width: 3;
+}
+
+.cl-diff-file__toggle > svg[data-moss-icon^="chevron"] {
+  color: var(--moss-color-text-muted);
 }
 
 @media (prefers-reduced-motion: reduce) {

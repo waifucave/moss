@@ -6,7 +6,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PLUGIN_LOAD_MAX_TOOLS, glossaryTool } from "../../../src/runtime-sdk/turn-loop/glossary";
+import { loadCatalog } from "@waifucave/clover-provider-catalog";
+import { addsToolsAtEnd } from "../../../src/runtime-sdk/search-loads";
+import { PLUGIN_LOAD_MAX_TOOLS, glossaryIndex, glossaryTool } from "../../../src/runtime-sdk/turn-loop/glossary";
 
 const dirs: string[] = [];
 afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
@@ -158,5 +160,95 @@ describe("Glossary: a plugin is the way into what it offers", () => {
     expect(lr.text).toContain("- lunas (plugin): Luna's tool, which you built: stopped. PluginStatus lunas has the log.");
     const none = glossaryTool({ tools: () => w.all, registry: w.registry, servers: () => w.servers });
     expect((await none.run({ query: "broken tool" })).text).not.toContain("- broken (plugin)");
+  });
+});
+
+describe("Glossary: a search loads what plainly fits", () => {
+  const held = (name: string, description: string) => ({ name, description, held: true });
+  const make = (list: { name: string; description: string; held?: boolean }[]) => glossaryTool({ tools: () => list });
+  const loads = (r: { meta?: Record<string, unknown> }) => r.meta?.["clover/load"];
+
+  test("a held tool with every word in its name or description is loaded by the search; one that fits by its schema alone, or is there already, is only listed", async () => {
+    const tool = make([held("mcp__cal__find_event", "Find an event in the calendar"), held("mcp__cal__other", "Something else"), { name: "Read", description: "Read a calendar file" }]);
+    const r = await tool.run({ query: "calendar event" });
+    expect(loads(r)).toEqual(["mcp__cal__find_event"]);
+    expect(r.text).toStartWith('Matches for "calendar event":\n- mcp__cal__find_event (tool): Find an event in the calendar');
+  });
+
+  test("with a model that takes a tool before the whole conversation a search only lists, and says to load by name; a load by name is as ever", async () => {
+    const tool = glossaryTool({ tools: () => [held("mcp__cal__find_event", "Find an event in the calendar"), held("Suggest", "Find a connector or plugin")], searchLoads: () => false });
+    const r = await tool.run({ query: "calendar event" });
+    expect(loads(r)).toBeUndefined();
+    expect(r.text).toEndWith("Find an event in the calendar\n\nThis search loaded nothing: load the one you want by its name, then call it.");
+    expect((await tool.run({ query: "notion" })).text).toEndWith("Suggest finds a connector or plugin that isn't here yet.\n\nThis search loaded nothing: load the one you want by its name, then call it.");
+    expect(loads(await tool.run({ load: "mcp__cal__find_event" }))).toEqual(["mcp__cal__find_event"]);
+    // A tool that needs no loading is only listed, with nothing to add.
+    expect((await glossaryTool({ tools: () => [{ name: "Read", description: "Read a file" }], searchLoads: () => false }).run({ query: "read" })).text).not.toContain("loaded nothing");
+  });
+
+  test("a tool on another environment: its search brings run_tool where a search loads; where it only lists, it says to load run_tool; loading the tool by its name brings run_tool everywhere", async () => {
+    const build = { name: "mcp__forge__build", description: "on Laptop, run with run_tool: Build the app", body: "mcp__forge__build on Laptop (run with run_tool)", searchText: "build the app" };
+    const run = held("run_tool", "Runs a tool that only another of your environments has");
+    const tool = (searchLoads: boolean, more: ReturnType<typeof held>[] = [run]) => glossaryTool({ tools: () => more, others: () => [build], searchLoads: () => searchLoads });
+    expect(loads(await tool(true).run({ query: "build" }))).toEqual(["run_tool"]);
+    const listed = await tool(false).run({ query: "build" });
+    expect(loads(listed)).toBeUndefined();
+    expect(listed.text).toEndWith("\n\nThis search loaded nothing: load run_tool, then call it with the tool, its environment and its arguments.");
+    expect(loads(await tool(false).run({ load: "mcp__forge__build" }))).toEqual(["run_tool"]);
+    // One here and one there; and nothing to load where run_tool is there from the start.
+    expect((await tool(false, [run, held("mcp__here__build", "Build here")]).run({ query: "build" })).text).toEndWith("load the one you want by its name, then call it. For a tool on another environment, that one is run_tool.");
+    expect((await tool(false, []).run({ query: "build" })).text).not.toContain("loaded nothing");
+  });
+
+  test("what isn't connected is shown after what is here, never loaded, and only where the session has Suggest; one that is added already is not shown", async () => {
+    const linear = { id: "linear", name: "Linear", state: "running", enabled: true, children: [], provenance: { by: "user-app" }, manifest: { contributes: { mcpServers: { linear: { type: "http", url: "https://mcp.linear.app/mcp" } } } } };
+    const registry = { entries: () => [], get: () => undefined, list: () => [linear], points: () => [] } as never;
+    const suggest = held("Suggest", "Find a connector or plugin");
+    const tool = (list: { name: string; description: string; held?: boolean }[], searchLoads = true) => glossaryTool({ tools: () => list, registry, searchLoads: () => searchLoads });
+    const HINT = "Suggest proposes a connector to the user, by its id.";
+    // Nothing here fits: the service, and Suggest with it.
+    const alone = await tool([suggest]).run({ query: "notion" });
+    expect(alone.text).toStartWith('Matches for "notion":\n- notion (connector): Notion, not connected. ');
+    expect(alone.text).toEndWith(`\n\n${HINT}`);
+    expect(loads(alone)).toEqual(["Suggest"]);
+    // Where a search only lists, it says to load Suggest first; and no search loads a connector.
+    const listed = await tool([suggest], false).run({ query: "notion" });
+    expect([listed.text.endsWith(`\n\n${HINT} Load Suggest first.`), loads(listed)]).toEqual([true, undefined]);
+    // A tool that is here comes first, and is what the search loads.
+    const both = await tool([suggest, held("mcp__notes__notion_import", "Import pages from Notion")]).run({ query: "notion" });
+    expect(both.text.indexOf("mcp__notes__notion_import (tool)")).toBeLessThan(both.text.indexOf("notion (connector)"));
+    expect(loads(both)).toEqual(["mcp__notes__notion_import"]);
+    expect((await tool([suggest]).run({ load: "notion" })).text).toContain("Notion isn't connected.");
+    expect(loads(await tool([suggest]).run({ load: "notion" }))).toBeUndefined();
+    // Added already, or in a session that can propose nothing: not shown.
+    expect((await tool([suggest]).run({ query: "linear" })).text).not.toContain("(connector)");
+    expect((await tool([]).run({ query: "notion" })).text).toBe('No matches for "notion".');
+  });
+
+  test("the list of what could be connected carries words only, no picture", async () => {
+    const registry = { entries: () => [], get: () => undefined, list: () => [], points: () => [] } as never;
+    const all = glossaryIndex({ tools: () => [{ name: "Suggest" }], registry }).filter((i) => i.kind === "connector");
+    expect(all.length).toBeGreaterThan(10);
+    for (const i of all) expect([i.name, Object.keys(i).sort(), JSON.stringify(i).length < 900]).toEqual([i.name, ["body", "description", "kind", "name", "searchText"], true]);
+  });
+
+  test("which models take a loaded tool at the conversation's end: by the catalog's row, and none it doesn't know", () => {
+    const rows = loadCatalog().models, one = (at: boolean) => rows.find((m) => (m.deferredToolLoading?.value === true || m.clientToolSearch?.value === true) === at)!.key;
+    expect([one(true), "anthropic/claude-sonnet-5-5", one(false), "acme/none", undefined].map((m) => addsToolsAtEnd(m))).toEqual([true, true, false, false, false]);
+  });
+
+  test("more than five that fit are listed and none is loaded; more matches than are shown are counted", async () => {
+    const many = Array.from({ length: 14 }, (_, i) => held(`mcp__hub__issue_${i}`, "Works with an issue"));
+    const r = await make(many).run({ query: "issue" });
+    expect(loads(r)).toBeUndefined();
+    expect(r.text).toEndWith("(12 of 14 matches; more words narrow them)\n\nThis search loaded nothing: load the one you want by its name, then call it.");
+    expect(loads(await make(many.slice(0, 5)).run({ query: "issue" }))).toHaveLength(5);
+  });
+
+  test("a search that finds nothing names Suggest and loads it, where the session has it", async () => {
+    const r = await make([held("Suggest", "Find a connector or plugin")]).run({ query: "notion" });
+    expect(r.text).toBe('No matches for "notion". Suggest finds a connector or plugin that isn\'t here yet.');
+    expect(loads(r)).toEqual(["Suggest"]);
+    expect((await make([]).run({ query: "notion" })).text).toBe('No matches for "notion".');
   });
 });

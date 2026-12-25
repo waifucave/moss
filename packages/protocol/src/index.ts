@@ -11,6 +11,7 @@ export * from "./cowork";
 export * from "./common";
 export * from "./strings";
 export * from "./visible-text";
+export * from "./shell-line";
 export * from "./card-children";
 export * from "./card-readable";
 export * from "./roles";
@@ -19,6 +20,7 @@ export * from "./chat-reach";
 export * from "./plugins";
 export * from "./approvals";
 export * from "./library";
+export * from "./phone-files";
 export * from "./sessions";
 export * from "./devices";
 export * from "./pair-words-card";
@@ -37,6 +39,7 @@ export * from "./app";
 export * from "./browser";
 export * from "./screen";
 export * from "./usage";
+export * from "./own-day";
 export * from "./moss";
 // The split into two apps on one engine (spec revision 19): surfaces and the router, the host, one release, what the
 // engine gives every place, and bots as engine data.

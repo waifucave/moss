@@ -181,6 +181,7 @@ import { CODE_VOICE_STEP, codeVoiceStep } from "./code-voice-step";
 import { SESSION_FILES_STEP, sessionFilesStep } from "./session-files-step";
 import { AGENT_TERMINAL_STEP, agentTerminalStep } from "./agent-terminal-step";
 import { CARD_WHILE_HELD_STEP, cardWhileHeldStep } from "./card-while-held-step";
+import { RUN_LINE_STEP, runLineStep } from "./run-line-step";
 import { CHAT_STEP, chatStep } from "./chat-step";
 import { CODE_SETTINGS_STEP, codeSettingsStep } from "./code-settings-step";
 import { CARD_ANSWERS_STEP, cardAnswersStep } from "./card-answers-step";
@@ -6898,7 +6899,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
     if (ids.includes("reopen")) {
       // Its own setup: a failure here is the reopen rows' alone, never the shard's other units'.
       try { await installEcho(c); } catch (err) { for (const r of REOPEN_STEPS) record(stepNumber(FULL_STEPS, r.name), statusOf(err), `the reopen shard's setup (step 4's plugin): ${why(err)}`); echoMissing = true; }
-      // Its turns call the plugin's tool in the code session started before the plugin's OK (the one the window opens on).
+      // Its turns call the plugin's tool in a code session of its own (`reopenSteps`), which its rows open in the window.
     }
     if (ids.includes("models")) {
       // The rows that go over the app's methods with no app (appless): each its own clause, a failure its own row's.
@@ -7050,7 +7051,7 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
     const ctxOver = (): ExampleCtx => exampleCtxFor(cdp!, rpc!, proc!.log, pickFile, unitAppearance, frontFile, press, join(root, "unit-main-window"));
     const ctx = ctxOver();
     // The app quit as the owner's quit does and started again on the same engine: the ctx's handles (window, engine link, log) are renewed in place.
-    const restartApp = async (): Promise<void> => {
+    const restartApp = async (closed?: () => Promise<void>): Promise<void> => {
       rpc?.close();
       cdp?.close();
       // The app's quit stops the engine with it (as the owner's quit does), and a new app finds no engine: it is started again first, as the reopen steps do.
@@ -7059,6 +7060,7 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
         await endChild(proc!.proc);
         if (lastDaemon !== undefined && alive(lastDaemon.proc)) await endChild(lastDaemon.proc, 20_000);
       } finally { stoppingDaemon = false; }
+      await closed?.();
       try {
         await startDaemonProc();
         await openApp();
@@ -7313,6 +7315,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [TALK_STEP, () => talkStep(ctx)],
     [AGENT_TERMINAL_STEP, () => agentTerminalStep(ctx)],
     [CARD_WHILE_HELD_STEP, () => cardWhileHeldStep(ctx)],
+    [RUN_LINE_STEP, () => runLineStep(ctx)],
   ] as const;
 }
 
@@ -8938,6 +8941,14 @@ async function reopenSteps(app: { exe: string; args: string[] }): Promise<void> 
     if (d === undefined) return;
     await until("the old daemon to go", ms, () => (alive(d.proc) ? undefined : true), 200).catch(() => undefined);
   };
+  /** A window opens where it was closed, and the first one stood on the setup's own session: the rows' session is pressed in the sidebar, as a person would. */
+  const toRow = (win: Cdp, session: string) => until("the rows' session in the sidebar", 30_000, async () => {
+    for (const d of await treeDocs(win)) {
+      const at = await win.sessionRowCenter(d.session, session).catch(() => undefined);
+      if (at !== undefined) { await win.click(d.session, at.x, at.y); return true; }
+    }
+    return undefined;
+  }, 500);
   try {
     for (const [i, step] of REOPEN_STEPS.entries()) {
       const n = first + i;
@@ -9066,6 +9077,7 @@ async function reopenSteps(app: { exe: string; args: string[] }): Promise<void> 
             let view = "";
             let statuses: string[] = [];
             try {
+              await toRow(win, session!);
               view = await until("the quit turn drawn in the window", 30_000, async () => { const t = await treeText(win).catch(() => ""); return t.includes(tag) ? t : undefined; }, 500);
               await sleep(1_500);
               view = await treeText(win).catch(() => view);
@@ -9115,6 +9127,7 @@ async function reopenSteps(app: { exe: string; args: string[] }): Promise<void> 
             let view = "";
             try {
               // The quit turn's message drawn, then a moment for its turn state to settle.
+              await toRow(win, session!);
               view = await until("the quit turn drawn in the window", 30_000, async () => { const t = await treeText(win).catch(() => ""); return t.includes(tag) ? t : undefined; }, 500);
               await sleep(1_500);
               view = await treeText(win).catch(() => view);
@@ -10092,7 +10105,8 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
 
     // A chat of the person's own (MOSS Code's, no bot), with one reply.
     try {
-      const seam = join(REPO, "packages", "protocol", "src", "agents.ts");
+      // (A packaged old build is driven from this checkout: the try names that build's own tree.)
+      const seam = join(process.env.MOSS_ACCEPT_KEPT_TREE || REPO, "packages", "protocol", "src", "agents.ts");
       if (!existsSync(seam) || !readFileSync(seam, "utf8").includes("chat: z.literal(true)")) block(CHAT_NO_SEAM);
       const tag = `ACCEPTANCE-TAG-CHAT${randomBytes(4).toString("hex").toUpperCase()}`;
       const id = (await c!.request<{ session: string }>("agent.start", { backend: "moss-code", computer: await selfComputer(c!), chat: true, model: KEYED_MODEL }, 60_000)).session;

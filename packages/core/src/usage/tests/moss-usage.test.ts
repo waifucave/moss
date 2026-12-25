@@ -10,7 +10,10 @@ import type { SessionRecord } from "../../contracts/session-host";
 import { sessionLogPath } from "../../sessions/ids";
 import { ALPHA_FOLDER, boot, botManifest, pluginFromFolder, removeTemps, tempDir, writePlugin } from "../../bots/tests/fixtures";
 import { MethodError } from "../../bots/rpc";
+import type { WinterCatalog } from "@waifucave/clover-provider-catalog";
+import { setAccountProvidersSource } from "../../runtime-sdk/account-use";
 import { MossUsageCounter } from "../counter";
+import { costsNothing } from "../free";
 import { mossUsageDbPath, UsageLedger } from "../ledger";
 import { usageMethods } from "../rpc";
 
@@ -36,6 +39,34 @@ function counterFor(b: Awaited<ReturnType<typeof twoBots>>, changes: number[] = 
 }
 
 describe("MOSS's usage", () => {
+  test("MOSS Cloud, a local server and MOSS's own model cost 0; another provider marked free, and one without a price, have no cost", async () => {
+    const row = (id: string, pricingBasis: string, kind: string) => ({ id, pricingBasis, authKinds: [kind] });
+    const catalog = { providers: [row("moss-cloud", "free", "custom"), row("ollama-local", "free", "local-none"), row("marked-free", "free", "api-key"), row("account-paid", "token", "custom")], models: [] } as unknown as WinterCatalog;
+    setAccountProvidersSource(() => new Set(["moss-cloud", "account-paid"]));
+    const b = await twoBots(tempDir(), new FakeClock());
+    const ledger = new UsageLedger({ path: mossUsageDbPath(b.home), computer: "Studio" });
+    const counter = new MossUsageCounter({ ledger, host: b.host, price: ({ provider }) => (costsNothing(catalog, provider) ? 0 : undefined) });
+    try {
+      counter.start();
+      await b.host.sendUser("b_alpha", user("hello"));
+      await flush();
+      const alpha = b.drivers.for("b_alpha"), now = Date.now() + 1e12;
+      const said = async (model: string, costUsd?: number) => {
+        alpha.emit({ type: "turn_usage", model, inputTokens: 100, outputTokens: 10, ...(costUsd === undefined ? {} : { costUsd }) });
+        await flush();
+        return Object.fromEntries((["model", "source"] as const).flatMap((groupBy) => ledger.summary({ from: 0, to: now, groupBy }).map((g) => [g.key, g.costUsd])));
+      };
+      expect(await said("moss-cloud/claude-haiku-5-5")).toEqual({ "moss-cloud/claude-haiku-5-5": 0, moss: 0 });
+      expect(await said("ollama-local/text")).toMatchObject({ "ollama-local/text": 0, moss: 0 });
+      expect(await said("local/small")).toMatchObject({ "local/small": 0, moss: 0 });
+      // Beside one nobody has a price for, the whole isn't free.
+      expect(await said("marked-free/text")).toMatchObject({ "moss-cloud/claude-haiku-5-5": 0, "marked-free/text": undefined, moss: undefined });
+      expect((await said("account-paid/text"))["account-paid/text"]).toBeUndefined();
+      // Beside a priced one, the priced sum.
+      expect((await said("openai/gpt-6.1-sol", 0.01)).moss).toBe(0.01);
+    } finally { counter.stop(); ledger.close(); setAccountProvidersSource(undefined); }
+  });
+
   test("each turn counts per model, per bot and per session, side threads under their bot", async () => {
     const home = tempDir();
     const clock = new FakeClock();
@@ -199,11 +230,24 @@ describe("MOSS's usage", () => {
     expect(day(kolkata)).toEqual([["2026-06-13", 3]]);
     const losAngeles = new UsageLedger({ path, computer: "Studio", timeZone: "America/Los_Angeles" });
     expect(day(losAngeles)).toEqual([["2026-06-12", 3]]);
+    // The one who asks says whose days: another zone than the environment's own, and a name that is none is refused.
+    const asked = (timeZone?: string) => losAngeles.summary({ from: 0, to: Date.UTC(2027, 0, 1), groupBy: "day", ...(timeZone === undefined ? {} : { timeZone }) }).map((g) => [g.key, g.inputTokens]);
+    expect([asked("Asia/Kolkata"), asked()]).toEqual([[["2026-06-13", 3]], [["2026-06-12", 3]]]);
+    expect(() => asked("Nowhere/Town")).toThrow("no time zone's name");
     // The file keeps its id; a new file gets another, so its row ids never repeat the old ones.
     expect(kolkata.database).toBe(database);
     const fresh = new UsageLedger({ path: mossUsageDbPath(tempDir()), computer: "Studio" });
     expect(fresh.database).not.toBe(database);
     for (const l of [kolkata, losAngeles, fresh]) l.close();
+  });
+
+  test("a day the clocks change on is one day, with its 23 or its 25 hours", () => {
+    const ledger = new UsageLedger({ path: mossUsageDbPath(tempDir()), computer: "Studio", timeZone: "UTC" });
+    const hours = (from: string, n: number) => Array.from({ length: n }, (_, i) => ({ dedupe: `${from}:${i}`, source: "moss" as const, at: Date.parse(from) + i * 3_600_000, inputTokens: 1, outputTokens: 0 }));
+    ledger.add([...hours("2026-03-28T00:00:00+01:00", 71), ...hours("2026-10-24T00:00:00+02:00", 73)]);
+    expect(ledger.summary({ from: 0, to: Date.UTC(2027, 0, 1), groupBy: "day", timeZone: "Europe/Berlin" }).map((g) => [g.key, g.inputTokens])).toEqual([
+      ["2026-03-28", 24], ["2026-03-29", 23], ["2026-03-30", 24], ["2026-10-24", 24], ["2026-10-25", 25], ["2026-10-26", 24]]);
+    ledger.close();
   });
 
   test("a row is never counted twice, and bad numbers are refused", () => {

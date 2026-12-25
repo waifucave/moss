@@ -162,16 +162,16 @@ export const PAGE_CSS = `
   --seal-surface: #FFFFFF; --seal-raised: #F7F7F7; --seal-hairline: #DCDCDC; --seal-text: #1F1F1F; --seal-muted: #6B6B6B;
   --seal-control: #EDEDED; --seal-accent: #0A0A0A; --seal-accent-text: #FFFFFF;
   /* The conversation's own code colours (the base theme's plugin.moss.code tokens). */
-  --seal-code-keyword: #7D3F98; --seal-code-string: #2F6B3A; --seal-code-number: #0B6B6B; --seal-code-call: #6F5A00; --seal-code-type: #8A5220;
+  --seal-code-keyword: #7D3F98; --seal-code-string: #376A14; --seal-code-number: #0B6B6B; --seal-code-call: #1D5F9E; --seal-code-type: #8A5220;
   --seal-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
 }
 /* The scheme is the app's word (data-scheme, sealed-scheme.ts); the media query is only the guess before it arrives. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-scheme]) { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; --seal-code-keyword: #B68ACD; --seal-code-string: #9CC79B; --seal-code-number: #84D0D0; --seal-code-call: #D6C784; --seal-code-type: #DBB28B; }
+  :root:not([data-scheme]) { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; --seal-code-keyword: #B68ACD; --seal-code-string: #A9EA7B; --seal-code-number: #84D0D0; --seal-code-call: #7CBCF8; --seal-code-type: #DBB28B; }
 }
 :root[data-scheme="dark"] { color-scheme: dark }
 :root[data-scheme="light"] { color-scheme: light }
-:root[data-scheme="dark"] { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; --seal-code-keyword: #B68ACD; --seal-code-string: #9CC79B; --seal-code-number: #84D0D0; --seal-code-call: #D6C784; --seal-code-type: #DBB28B; }
+:root[data-scheme="dark"] { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; --seal-code-keyword: #B68ACD; --seal-code-string: #A9EA7B; --seal-code-number: #84D0D0; --seal-code-call: #7CBCF8; --seal-code-type: #DBB28B; }
 html, body { margin: 0; background: transparent; }
 :root { accent-color: var(--seal-text); }
 /* Two-tone, inside the frame (the page is iframed and a button fills it): the outline, and beside it a band of the surface colour, so the ring shows on a button filled with the accent as on one on the surface. */
@@ -196,7 +196,7 @@ body {
 .ask .note, .always { color: var(--moss-card-muted, var(--seal-muted)); font-weight: 500 }
 .diff, .codeblock, .plainblock, .rowsblock { margin: 0; font-family: var(--seal-mono); font-size: 0.93em; line-height: 1.45; border-radius: 8px; padding: 6px 8px; background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent); }
 /* A command or a file's start stands in a box of its own, with a rim: on the card's ground, or on the one a part gives it (a card that is lifted off the page). */
-.codeblock { padding: 5px 12px; background: var(--moss-card-code-background, transparent); border: 1px solid color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent) }
+.codeblock { padding: 7px 12px 5px; background: var(--moss-card-code-background, transparent); border: 1px solid light-dark(color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent), color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 5.5%, transparent)) }
 .plainblock { font-family: inherit }
 [data-code="keyword"] { color: var(--seal-code-keyword) }
 [data-code="string"] { color: var(--seal-code-string) }
@@ -230,8 +230,8 @@ body {
   white-space: nowrap;
 }
 /* A button 28 high, as the window's own are, and the first half of a split one: its other half, the arrow, is the view's and stands against it. */
-.seal-button.compact { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px; border-width: 0; border-radius: 7px; font-weight: 400; white-space: nowrap }
-.seal-button.split { border-radius: 7px 0 0 7px }
+.seal-button.compact { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px; border-width: 0; border-radius: 8px; font-weight: 400; white-space: nowrap }
+.seal-button.split { border-radius: 8px 0 0 8px }
 .seal-button .caps { display: flex; gap: 2px }
 .seal-button kbd { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 3px; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: 4px; font: inherit; font-size: 11px; line-height: 1 }
 /* A row of the menu: what it is, and under it one line of what it does. */
@@ -258,7 +258,7 @@ body:has(.seal-button.glyph) { overflow: hidden }
    sticky buttons with no bar taking room, so its buttons never move or get cut by one. */
 .seal-own { scrollbar-width: none; overflow-x: hidden }
 /* The same measures as every other question's row of answers (ui/answers/answers.css). */
-.own .seal-button { box-sizing: border-box; max-width: 100%; min-height: 28px; padding: 3px 9px; border-radius: 7px; font-weight: 400; white-space: normal }
+.own .seal-button { box-sizing: border-box; max-width: 100%; min-height: 28px; padding: 3px 9px; border-radius: 8px; font-weight: 400; white-space: normal }
 body:has(.seal-button.glyph) .state { display: none }
 .seal-button:disabled { opacity: 0.5; cursor: wait }
 .seal-button.quiet { background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 14%, transparent); color: var(--moss-card-text, var(--seal-text)) }

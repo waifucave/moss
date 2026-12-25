@@ -365,6 +365,27 @@ describe("demand-driven shared face ticker", () => {
     calmTicker.dispose();
   });
 
+  test("a mood that just goes on is drawn at half the pace; a change of mood, a poke and a look at the full one, on the same display frames", () => {
+    const ticker = createFaceTicker(currentClock, 24, 12);
+    const c = makeFakeCanvas(56), h = ticker.mount(c.el, "Juniper", { mood: "thinking", calm: false });
+    setIntersecting([{ el: c.el, visible: true }]);
+    currentClock.advance(TRANSITION_MS + 1_000);
+    const drawn = (ms: number): number => { const before = c.draws; currentClock.advance(ms); return c.draws - before; };
+    const steady = drawn(5_000);
+    expect(steady).toBeGreaterThanOrEqual(58);
+    expect(steady).toBeLessThanOrEqual(61);
+    h.setMood("working");
+    expect(drawn(TRANSITION_MS)).toBeGreaterThanOrEqual(17);
+    drawn(1_000);
+    expect(drawn(5_000)).toBeLessThanOrEqual(61);
+    h.poke();
+    expect(drawn(1_000)).toBeGreaterThanOrEqual(23);
+    drawn(2_000);
+    h.lookAt(0.5, 0.2, 1);
+    expect(drawn(500)).toBeGreaterThanOrEqual(11);
+    ticker.dispose();
+  });
+
   for (const fps of [12, 24, 30]) test(`list, header and card share one ${fps} fps clock and react on the next frame`, () => {
     const ticker = createFaceTicker(currentClock, fps);
     const faces = [44, 56, 32].map((size) => makeFakeCanvas(size));

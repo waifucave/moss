@@ -3,9 +3,10 @@
 // (`packages/protocol/src/usage.ts` on `lane/b-m0`) until #157 merges and the parts import it. Pure: every function
 // takes `now`, and nothing here reads a clock, a file or the network.
 
+import { ownDays } from "@waifucave/moss-plugin-sdk/own-day";
 import { isEnglish, language, t } from "../strings";
 
-export const USAGE_SOURCES = ["moss", "codex", "claude-code", "opencode", "antigravity"] as const;
+export const USAGE_SOURCES = ["moss", "moss-cloud", "codex", "claude-code", "opencode", "antigravity"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
 
 export interface UsageRow {
@@ -37,12 +38,14 @@ export interface PlanReading {
   usedPercent: number;
   resetsAt?: number;
   readAt: number;
+  /** The source's one sentence about it ("Today’s share is smaller…"). */
+  note?: string;
 }
 
 export type GroupBy = "source" | "model" | "bot" | "computer" | "day" | "session";
 
 export interface UsageGroup {
-  /** The group's key; `day` is the UTC date (`2026-11-05`); a row with no bot or session groups under `-`. */
+  /** The group's key; `day` is the date in the question's `timeZone` (`2026-11-05`); a row with no bot or session groups under `-`. */
   key: string;
   inputTokens: number;
   outputTokens: number;
@@ -53,7 +56,7 @@ export interface UsageGroup {
 export interface UsageApi {
   rows(query: { since: number; until?: number; computer?: string; source?: UsageSource; bot?: string; session?: string; cursor?: string; limit?: number }): Promise<{ rows: UsageRow[]; next?: string }>;
   plans(): Promise<PlanReading[]>;
-  summary(query: { from: number; to: number; groupBy: GroupBy; bot?: string; session?: string }): Promise<UsageGroup[]>;
+  summary(query: { from: number; to: number; groupBy: GroupBy; bot?: string; session?: string; timeZone?: string }): Promise<UsageGroup[]>;
   /** New rows arrived; views re-read from `since`. */
   watch(listener: (since: number) => void): () => void;
 }
@@ -63,6 +66,7 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export function sourceTitle(source: string): string {
+  if (source === "private-chats") return t("moss.usage.source.private-chats");
   return USAGE_SOURCES.includes(source as UsageSource) ? t(`moss.usage.source.${source}`) : source;
 }
 
@@ -99,6 +103,11 @@ export function formatCost(usd: number | undefined): string {
   return money(Math.round(usd), 0);
 }
 
+/** What some use cost: a sum, "Free" where there was use and it cost nothing, "not priced" where nobody knows. */
+export function costWords(g: { inputTokens: number; outputTokens: number; costUsd?: number }): string {
+  return g.costUsd === 0 && tokensOf(g) > 0 ? t("moss.usage.free") : formatCost(g.costUsd);
+}
+
 const formats = new Map<string, Intl.NumberFormat>();
 
 /** One formatter per language and options, made once; an unknown language falls back to English. */
@@ -131,6 +140,10 @@ export const STALE_AFTER = 6 * HOUR;
 
 export function windowTitle(window: string): string {
   const w = window.toLowerCase();
+  // A window of another length, or of a group the source names ("other@1440", "other:everyone, this month").
+  const other = /^other(?:@(\d+))?(?::(.+))?$/.exec(w);
+  if (other?.[2] !== undefined) return other[2].replace(/^./, (c) => c.toUpperCase());
+  if (other?.[1] === "1440") return t("moss.usage.window.daily");
   if (/^\d+h$/.test(w)) return t("moss.usage.window.hours", { count: Number(w.slice(0, -1)) });
   if (w === "weekly" || w === "7d" || w === "week") return t("moss.usage.window.weekly");
   if (w === "daily" || w === "1d" || w === "day") return t("moss.usage.window.daily");
@@ -173,10 +186,14 @@ export interface PlanRow {
   status: string;
   /** "Resets in 2 h 14 min", or "Read 7 h ago" for a stale one. */
   detail: string | null;
+  /** The source's own sentence, where it has one. */
+  note?: string;
   stale: boolean;
+  /** What everybody together uses (`other:everyone, …`, for whoever runs the service), not what the person has. */
+  everyone: boolean;
 }
 
-/** The plans, the fullest first; a stale reading after the fresh ones. */
+/** The plans, the fullest first; everybody's after the person's own, a stale reading after the fresh ones. */
 export function planRows(readings: readonly PlanReading[], now: number): PlanRow[] {
   const computers = new Set(readings.map((r) => r.computer));
   const rows = readings.map((r): PlanRow => {
@@ -195,10 +212,12 @@ export function planRows(readings: readonly PlanReading[], now: number): PlanRow
       level,
       status,
       detail,
+      ...(r.note !== undefined && !stale ? { note: r.note } : {}),
       stale,
+      everyone: /^other:everyone\b/i.test(r.window),
     };
   });
-  return rows.sort((a, b) => Number(a.stale) - Number(b.stale) || b.fraction - a.fraction || a.title.localeCompare(b.title));
+  return rows.sort((a, b) => Number(a.stale) - Number(b.stale) || Number(a.everyone) - Number(b.everyone) || b.fraction - a.fraction || a.title.localeCompare(b.title));
 }
 
 export type UsageRange = "day" | "week" | "month" | "all";
@@ -226,9 +245,9 @@ export function tokensOf(g: { inputTokens: number; outputTokens: number }): numb
 export interface UsageTotals {
   inputTokens: number;
   outputTokens: number;
-  /** Absent when no group was priced. */
+  /** Absent when no group was priced, or only free ones beside others without a price. */
   costUsd?: number;
-  /** Some groups were priced and some weren't: the cost is a floor. */
+  /** Some groups cost something and some have no price: the cost is a floor. */
   partlyPriced: boolean;
 }
 
@@ -243,12 +262,14 @@ export function totals(groups: readonly UsageGroup[]): UsageTotals {
     if (g.costUsd === undefined) unpriced++;
     else cost = (cost ?? 0) + g.costUsd;
   }
+  if (cost === 0 && unpriced > 0) cost = undefined;
   return { inputTokens, outputTokens, costUsd: cost, partlyPriced: cost !== undefined && unpriced > 0 };
 }
 
 export interface DayBar {
-  /** The UTC date. */
+  /** The person's own date (`2026-12-25`), as the engine grouped it. */
   key: string;
+  /** That date at midnight UTC: to be written with UTC, whatever the zone. */
   at: number;
   value: number;
   inputTokens: number;
@@ -256,21 +277,15 @@ export interface DayBar {
   costUsd?: number;
 }
 
-/** Every UTC day from `from` to `to`, a day with no rows at 0: the chart's bars, oldest first. At most `maxDays`, the
- *  latest ones (an "all" range of years still draws a readable chart). */
-export function dayBars(groups: readonly UsageGroup[], from: number, to: number, metric: Metric, maxDays = 60): DayBar[] {
+/** Every day of the person's own (`timeZone`, the one the groups were asked for) from `from` to `to`, a day with no rows at 0: the chart's bars, oldest
+ *  first. At most `maxDays`, the latest ones (an "all" range of years still draws a readable chart). */
+export function dayBars(groups: readonly UsageGroup[], from: number, to: number, metric: Metric, timeZone: string, maxDays = 60): DayBar[] {
   const byKey = new Map(groups.map((g) => [g.key, g]));
-  const first = Math.max(Math.floor(from / DAY), Math.floor(to / DAY) - (maxDays - 1));
-  const last = Math.floor(to / DAY);
-  const bars: DayBar[] = [];
-  for (let day = first; day <= last; day++) {
-    const at = day * DAY;
-    const key = new Date(at).toISOString().slice(0, 10);
+  return ownDays(from, to, timeZone, maxDays).map((key) => {
     const g = byKey.get(key);
     const value = !g ? 0 : metric === "cost" ? (g.costUsd ?? 0) : tokensOf(g);
-    bars.push({ key, at, value, inputTokens: g?.inputTokens ?? 0, outputTokens: g?.outputTokens ?? 0, costUsd: g?.costUsd });
-  }
-  return bars;
+    return { key, at: Date.parse(key), value, inputTokens: g?.inputTokens ?? 0, outputTokens: g?.outputTokens ?? 0, costUsd: g?.costUsd };
+  });
 }
 
 export interface BreakdownRow {
@@ -309,5 +324,5 @@ export function breakdown(groups: readonly UsageGroup[], by: GroupBy, metric: Me
 /** "1.2M tokens · $3.40", the island's line for a source today. */
 export function amountWords(g: { inputTokens: number; outputTokens: number; costUsd?: number }): string {
   const tokens = t("moss.usage.tokens", { count: compactCount(tokensOf(g)) });
-  return g.costUsd === undefined ? tokens : `${tokens} · ${formatCost(g.costUsd)}`;
+  return g.costUsd === undefined ? tokens : `${tokens} · ${costWords(g)}`;
 }

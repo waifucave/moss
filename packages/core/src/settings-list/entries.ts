@@ -14,6 +14,9 @@ import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
 import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
+import { bytesText } from "../computers/copy-room";
+import type { ModelFilesState } from "../local-model/files";
+import { LOCAL_MODEL_LIMIT } from "../local-model/model";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "../local-model/offline";
 
 /** How a setter was reached: the person's terminal on this environment, or a press that carried its confirmation. */
@@ -31,6 +34,23 @@ export interface OwnSetting {
 /** What the list reads and calls, all of it this engine's own handlers (the daemon gives them; a test gives fakes). */
 type AppearancePlugin = { pluginId: string; name?: unknown; themes: { id: string }[]; locales: { lang: string }[] };
 
+export type LocalFilesAct = "on" | "paused" | "removed" | "again";
+
+/** The one line of the local model's files: where they stand is its value, and what can be done about it are its other choices. */
+export function localFilesChoices(s: ModelFilesState): { value: string; choices: SettingChoice[] } {
+  const size = bytesText(s.total);
+  const far = "bytes" in s ? `${Math.floor((s.bytes / s.total) * 100)}% of ${size}` : size;
+  const pause = { value: "paused", title: "Pause" }, remove = { value: "removed", title: "Remove" };
+  switch (s.at) {
+    case "here": return { value: "here", choices: [{ value: "here", title: `On this environment, ${size}` }, { value: "again", title: "Download again" }, remove] };
+    case "coming": return { value: "coming", choices: [{ value: "coming", title: `Downloading, ${far}` }, pause, remove] };
+    case "waiting": return { value: "waiting", choices: [{ value: "waiting", title: s.why ?? (s.bytes > 0 ? `Goes on by itself, ${far}` : "Starts by itself in a few minutes") }, { value: "on", title: "Download now" }, pause, remove] };
+    case "stopped": return { value: "stopped", choices: [{ value: "stopped", title: s.why }, { value: "on", title: "Try again" }, remove] };
+    case "paused": return { value: "paused", choices: [{ value: "paused", title: `Paused, ${far}` }, { value: "on", title: "Go on" }, remove] };
+    case "removed": return { value: "removed", choices: [{ value: "removed", title: "Not on this environment" }, { value: "on", title: `Download, ${size}` }] };
+  }
+}
+
 export interface SettingsSources {
   alerts?: {
     ready(): boolean;
@@ -43,8 +63,11 @@ export interface SettingsSources {
   appearance?(): AppearancePlugin[];
   defaultModel?(): string | undefined;
   /** The model MOSS runs itself: its state in words, whether it is on, and the switch. */
-  localModel?(): { state: "ready" | "off" | "unavailable"; name?: string; reason?: string };
+  localModel?(): { state: "ready" | "coming" | "off" | "unavailable"; name?: string; reason?: string };
   setLocalModel?(on: boolean): Promise<void>;
+  /** Where its files stand (`local-model/files.ts`), and the person's word on them. */
+  localFiles?(): ModelFilesState | undefined;
+  setLocalFiles?(what: LocalFilesAct): Promise<void>;
   /** What a turn and a routine do with no internet (`local-model/offline.ts`). */
   offline?(): { when: WhenOffline; routines: RoutineOffline };
   setOffline?(patch: { whenOffline?: WhenOffline; routines?: RoutineOffline }): Promise<void>;
@@ -57,13 +80,15 @@ export interface SettingsSources {
   ownBrowser?(): Promise<{ name: string; extension: string; on: boolean; connected: boolean; review?: boolean } | undefined>;
   setOwnBrowser?(on: boolean): Promise<void>;
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
-  /** "Agents per bot" here (settings.ts's one reader), and its writer. */
+  /** "Agents at once" here (settings.ts's one reader), and its writer. */
   agentsPerBot?(): number;
   /** MOSS's coding agent: the person's instructions (undefined: longer than a setting holds), its memory, and what its branches start with. */
   coding?: {
     instructions(): Promise<string | undefined>; setInstructions(text: string): Promise<void>;
     memory(): boolean; setMemory(on: boolean): Promise<void>;
     branchPrefix(): string; setBranchPrefix(text: string): Promise<void>;
+    /** How much of its work a new session shows. */
+    transcript(): TranscriptView; setTranscript(view: TranscriptView): Promise<void>;
   };
   setAgentsPerBot?(n: number): Promise<void>;
   /** Whether the person can talk with a session aloud here (`talks/service.ts`), and the switch. */
@@ -106,6 +131,8 @@ const LANGUAGE_NAMES: Record<string, string> = {
 };
 
 /** The order of MOSS Code's sections (lane G5's pages); a plugin's own sections and the bots' come after. */
+type TranscriptView = "short" | "standard" | "all";
+const TRANSCRIPT_VIEWS: { value: TranscriptView; title: string }[] = [{ value: "short", title: "Short: the answers" }, { value: "standard", title: "Standard: steps in one line" }, { value: "all", title: "Every step" }];
 export const SECTION_ORDER = ["account", "keys", "models", "devices", "appearance", "notifications", "coding", "plugins", "tools", APP_ACCESS_SECTION, "levels"] as const;
 
 /** The most apps the list holds: each travels in this environment's one bounded record. The newest answers stay. */
@@ -220,14 +247,14 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const ownBrowser = s.ownBrowser ? await quiet(async () => s.ownBrowser!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, localModel, offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), talks: s.talks?.(), relay, screen, sandbox, model, tools };
+  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, localModel, localFiles: s.localFiles?.(), offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), talks: s.talks?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "setLocalModel" | "setOffline" | "setAgentsPerBot" | "setTalks"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix"> };
+export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "setLocalModel" | "setLocalFiles" | "setOffline" | "setAgentsPerBot" | "setTalks"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix" | "setTranscript"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -280,7 +307,7 @@ export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<Ret
     // What the list shows of a bot, and no more: its instructions' size isn't there, so a change to them is none of the list's.
     bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, face: b.face, toolType: s.toolType?.(b.id) })),
     toolType: s.toolType?.(),
-    coding: s.coding && await quiet(async () => ({ instructions: await s.coding!.instructions(), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix() })),
+    coding: s.coding && await quiet(async () => ({ instructions: await s.coding!.instructions(), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix(), transcript: s.coding!.transcript() })),
   };
 }
 
@@ -350,10 +377,20 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
 
   const own = state.localModel;
   if (own !== undefined && own.state !== "unavailable" && s.setLocalModel !== undefined) {
-    put({ id: "model.local", section: "models", title: "Local model", help: `${own.name ?? "A small model"} runs on this environment. It answers when no provider is set up, and with no internet as you choose below. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here.`, apps: BOTH, kind: "toggle", value: own.state === "ready", belongs: "computer", rule: "open" }, async (value) => {
+    put({ id: "model.local", section: "models", title: "Local model", help: `${own.name ?? "A small model"} runs on this environment. It answers when no provider is set up, and with no internet as you choose below. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here. ${LOCAL_MODEL_LIMIT}`, apps: BOTH, kind: "toggle", value: own.state !== "off", belongs: "computer", rule: "open" }, async (value) => {
       if (typeof value !== "boolean") throw new ContractError("invalid", "Choose on or off.");
       await s.setLocalModel!(value);
     });
+    const files = state.localFiles;
+    // Off, and nothing of it here: there is nothing to say.
+    if (files !== undefined && s.setLocalFiles !== undefined && (own.state !== "off" || files.at === "here" || ("bytes" in files && files.bytes > 0))) {
+      const { value, choices } = localFilesChoices(files);
+      put({ id: "model.localFiles", section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices, value, belongs: "computer", rule: "open" }, async (value) => {
+        if (value === files.at) return;
+        if (value !== "on" && value !== "paused" && value !== "removed" && value !== "again") throw new ContractError("invalid", "Choose download, pause or remove.");
+        await s.setLocalFiles!(value);
+      });
+    }
   } else if (own?.reason !== undefined && own.name !== undefined) {
     // This computer can't run it: said, never tried.
     put({ id: "model.local", section: "models", title: "Local model", help: "A small model that answers when no provider is set up or there is no internet.", apps: BOTH, kind: "state", value: cut(own.reason, 8192), belongs: "computer", rule: "no" });
@@ -420,6 +457,11 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     else put({ ...at, id: "coding.instructions", title: "Instructions for every project", help: told, kind: "text", value: coding.instructions, belongs: "computer", rule: "open" }, async (value) => { await c.setInstructions(value as string); });
     put({ ...at, id: "coding.memory", title: "Memory", help: "MOSS's agent notes what is worth knowing of a project and reads it in the next session there. A session takes the change when it starts.", kind: "toggle", value: coding.memory, belongs: "computer", rule: "open" }, async (value) => { await c.setMemory(value as boolean); });
     put({ ...at, id: "coding.branchPrefix", title: "New branches start with", help: "The branch of a new worktree, like moss/quiet-river. Empty: only the name.", kind: "text", value: coding.branchPrefix, belongs: "person", rule: "open" }, async (value) => { await c.setBranchPrefix(value as string); });
+    put({ ...at, id: "coding.transcript", title: "New sessions show", help: "How much of an agent's work stands between its answers. Each session has its own choice in its menu, and Ctrl+O changes it.", kind: "choice", choices: TRANSCRIPT_VIEWS, value: coding.transcript, belongs: "computer", rule: "open" }, async (value) => {
+      const view = TRANSCRIPT_VIEWS.find((v) => v.value === value)?.value;
+      if (view === undefined) throw new ContractError("invalid", "New sessions show takes one of its choices");
+      await c.setTranscript(view);
+    });
   }
 
   if (state.talks !== undefined && s.setTalks !== undefined) {
@@ -551,7 +593,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
 
   if (state.agentsPerBot !== undefined && s.setAgentsPerBot !== undefined) {
     put({
-      id: "bots.agentsPerBot", section: "levels", title: AGENTS_PER_BOT_TITLE, help: "How many agents one of your bots may have working at once, and start in one turn or one routine.", apps: MOSS, kind: "number",
+      id: "bots.agentsPerBot", section: "levels", title: AGENTS_PER_BOT_TITLE, help: "How many agents one bot, or one coding session with Many agents on, may have working at once.", apps: BOTH, kind: "number",
       min: AGENTS_PER_BOT_MIN, max: AGENTS_PER_BOT_MAX, value: state.agentsPerBot, belongs: "computer", rule: "open",
     }, async (value) => {
       if (!Number.isInteger(value)) throw new ContractError("invalid", `${AGENTS_PER_BOT_TITLE} takes a whole number from ${AGENTS_PER_BOT_MIN} to ${AGENTS_PER_BOT_MAX}`);

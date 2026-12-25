@@ -1,6 +1,6 @@
 // One block on the canvas (spec revision 20, §9.5): the agent's mark, the title, `agent · model · effort` and one status
-// line; light going round it while it runs, slow marching dashes while it waits on background jobs (running wins), nothing
-// while it is still. Its four connection points: left, who started it; right, what it started; top and bottom, other main
+// line; a whole, still frame while it needs the person (that wins), light going round it while it runs, slow marching dashes
+// while it waits on background jobs (running wins), nothing while it is still. Its four connection points: left, who started it; right, what it started; top and bottom, other main
 // sessions it talks to. A joined point always shows; the others while the cursor is near.
 //
 // Pressed (a click, Enter or Space), it grows a little and shows the session's last line, a composer that sends as the
@@ -102,6 +102,7 @@ export function BlockView(p: BlockViewProps) {
       className="cv-node"
       data-type={b.type}
       data-motion={b.motion}
+      data-needs={b.needsYou}
       data-open={open || undefined}
       data-dragging={p.dragging || undefined}
       data-block={b.id}
@@ -109,7 +110,7 @@ export function BlockView(p: BlockViewProps) {
       style={style}
       onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); close(); } }}
     >
-      {b.motion === "running" && (
+      {b.motion === "running" && !b.needsYou && (
         <span
           key={p.handover?.id ?? "ring"}
           className="cv-ring"
@@ -134,7 +135,7 @@ export function BlockView(p: BlockViewProps) {
           {r.from !== undefined && <i className="cv-react__to" />}
         </span>
       ))}
-      {b.motion === "waiting" && (
+      {b.motion === "waiting" && !b.needsYou && (
         <svg className="cv-march" aria-hidden="true">
           <rect className="cv-march__rect" />
         </svg>

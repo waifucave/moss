@@ -1,0 +1,38 @@
+{
+  "manifest": 1,
+  "name": "Mail",
+  "description": "Lets your bots find, read and write mail through Apple's Mail on this Mac: whatever accounts it has (iCloud, Gmail, Outlook, any other).",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "platforms": [
+    "darwin-arm64"
+  ],
+  "enabledByDefault": false,
+  "helper": {
+    "of": "moss/mac-connect",
+    "asks": "mail"
+  },
+  "contributes": {
+    "mcpServers": {
+      "mail": {
+        "type": "stdio",
+        "command": "bun",
+        "args": [
+          "${plugin}/server.ts"
+        ],
+        "env": {
+          "MOSS_CONNECT_SOCKET": "${helperSocket}"
+        },
+        "tools": {
+          "*": "on-demand"
+        },
+        "readOnly": [
+          "accounts",
+          "find_mail",
+          "read_mail"
+        ]
+      }
+    }
+  }
+}

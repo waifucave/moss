@@ -18,6 +18,7 @@ import type { AgentManager, AgentRequest } from "./manager";
 import { startedId } from "./started-id";
 import { MOSS_CODE_ID } from "./moss-code/backend";
 import { agentTaskText, type AgentDefinitionView } from "./tools";
+import { checkHeldStart } from "./held-tools";
 import type { BackendLook } from "./backend-look";
 import type { AgentStartOptions } from "../contracts/agent-start";
 import type { AnyPlace, Worktree } from "./places";
@@ -209,7 +210,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     const r = await o.manager.startChat({
       caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: ctx.once ?? randomUUID() }, prompt: p.prompt ?? "", ...(ctx.once === undefined ? {} : { id: startedId(ctx.once) }),
       ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }),
-      ...(ctx.caller.client === "app" || isPhoneCaller(ctx.caller) ? { visual: true } : {}),
+      ...(ctx.caller.client === "app" || isPhoneCaller(ctx.caller) ? { visual: true } : {}), ...(p.private === true ? { private: true as const } : {}),
     }).catch((err: unknown) => { throw aboutStart(err) ?? err; });
     return { session: r.sessionId };
   };
@@ -229,11 +230,14 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       if (p.computer !== o.computer && (!elsewhere(p.computer) || o.startThere?.() === undefined || o.there?.() === undefined)) throw new ContractError("refused", `a phone starts a session on the environment it is linked to (${o.computer}), not on ${p.computer.slice(0, 80)}`);
     }
     if (o.backends().find((b) => b.id === p.backend)?.userStartable === false) throw new ContractError("refused", `${p.backend.slice(0, 64)} is not an agent a person opens a session with`);
+    if (p.private === true && (p.chat !== true || fromPhone || ctx.caller.client !== "app" || p.computer !== o.computer)) throw new ContractError("refused", "A private chat is started in MOSS Code's own window, on this environment.", { about: "agent" });
     if (p.chat === true) return startChat(p, { caller: ctx.caller, once: ctx.once });
     const { root } = p;
     if (root === undefined) throw new ContractError("invalid", "Choose a folder for the session.", { about: "folder" });
     const def = p.definition === undefined ? undefined : o.definition?.(p.definition, p.backend);
     if (p.definition !== undefined && def === undefined) throw new ContractError("not_found", `no agent definition ${p.definition.slice(0, 120)} reaches a code session on ${p.backend.slice(0, 64)} (Glossary lists them as <plugin>:<id>)`);
+    // Said before a worktree is made for it.
+    checkHeldStart(def?.held, { backend: p.backend, ...(p.computer === o.computer ? {} : { elsewhere: p.computer }) });
     if (p.worktree !== undefined && p.projectName !== undefined) throw new ContractError("refused", "A project works in its folder itself, not in a worktree.", { about: "worktree" });
     if (p.worktree !== undefined && ctx.from !== undefined) place().makes();
     const brief = p.prompt ?? "";
@@ -274,7 +278,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: once ?? randomUUID() }, ...(id === undefined ? {} : { id }),
       backend: p.backend, computer: p.computer, root: tree?.root ?? root, prompt,
       ...(p.projectName === undefined ? {} : { projectName: p.projectName.trim(), title: p.projectName.trim(), ...(project === undefined ? {} : { project }) }),
-      ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
+      ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, ...(def.held === undefined ? {} : { held: def.held }), title: def.name }),
       ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }),
       ...(by === undefined ? {} : { by }), ...(named === undefined ? {} : { title: named }),
       // Both native phone clients draw the same coding catalogue as the desktop.

@@ -87,7 +87,7 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
   /** A card of this environment's that the others show: a bot's, or one of a coding session that is kept here. */
   #mine(card: Card): boolean {
     const v = card.session === undefined ? undefined : this.#links!.host.get(card.session);
-    return card.bot !== undefined || (v !== undefined && v.kind === "coding" && v.bot === undefined && this.#links!.host.keptHere(v.id));
+    return card.bot !== undefined || (v !== undefined && v.private !== true && v.kind === "coding" && v.bot === undefined && this.#links!.host.keptHere(v.id));
   }
 
   async #tell(computer: string): Promise<void> {

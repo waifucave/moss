@@ -17,7 +17,7 @@ import {
 export const AGENT_PLACE_CALLS = ["agent.backends", "agent.options", "agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop", "worktree.make", "worktree.drop", "file.put", "picture.put",
   "move.look", "move.pack", "move.read", "move.same", "move.plan", "move.begin", "move.write", "move.place", "move.keep", "move.drop", "move.session", "move.take", "move.settle", "session.act", "session.told", "session.begin", "session.file", "session.made", "session.delete",
   "projects.begin", "agent.begin",
-  "session.offer", "session.cards", "list.changed"] as const;
+  "session.offer", "session.cards", "list.changed", "session.terminals"] as const;
 export type AgentPlaceCall = (typeof AGENT_PLACE_CALLS)[number];
 
 /** What the account's deletion still has waifucave confirm (services/accounts PROTOCOL.md, "Deleting the account"). */
@@ -263,6 +263,10 @@ export const DeliveryId = utf16(128, 8).regex(/^[A-Za-z0-9_-]+$/);
  *  waited for the person). A sender leaves the field out for a computer whose hello doesn't name it: an older MOSS takes
  *  the notice without it. */
 export const LINK_FEATURE_APPROVAL_NOTE = "session-deliver.approval";
+
+/** The same for a failed report's and a failed run's `said`: the sentence the person reads in place of `text`, which the
+ *  model reads. Without it the receiver words the text itself. */
+export const LINK_FEATURE_SAID = "session-deliver.said";
 
 export const PhonePush = z.object({
   v: z.literal(1), front: z.boolean().optional(), off: z.boolean().optional(),
@@ -527,13 +531,13 @@ export const DEVICES_METHODS = {
          *  refuses them, and the result is shown as it is instead (`#postRoutineResult`). */
         z.strictObject({
           from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200), sideThread: SessionId, text: utf16(1_000_000), failed: z.boolean().optional(),
-          notify: z.boolean().optional(), at: Timestamp.optional(), note: utf16(2_000).optional(),
+          notify: z.boolean().optional(), at: Timestamp.optional(), note: utf16(2_000).optional(), said: utf16(1_000_000).optional(),
         }),
         /** An agent's final report reaching its bot. */
         z.strictObject({
           from: z.literal("task-notification"), agent: utf16(128, 1), backend: utf16(128, 1),
           stopReason: z.enum(["end_turn", "refusal", "cancelled", "stopped", "stalled", "sign-in", "crashed", "error"]),
-          text: utf16(1_000_000), transcript: utf16(4096),
+          text: utf16(1_000_000), said: utf16(1_000_000).optional(), transcript: utf16(4096),
           usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() }).optional(),
         }),
       ]),

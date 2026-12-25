@@ -535,7 +535,7 @@ describe("the bot's Agent tool and the agent's own models", () => {
     expect(JSON.stringify(agent!.inputSchema)).not.toContain("fable");
     const r = await agent!.run({ ...call, worker: "fake/fake-model-b" });
     expect(r.isError).toBe(false);
-    expect(r.text).toContain("(fake/fake-model-b)");
+    expect(r.text).toContain("\nworker: fake/fake-model-b\n");
     await waitFor(() => w.report("config").length > 0, "the model to be set");
     expect(w.report("config")).toMatchObject([{ option: "model", value: "fake-model-b" }]);
   });
@@ -565,7 +565,7 @@ describe("the bot's Agent tool and the agent's own models", () => {
     for (const said of ["fake/Fake B", "fake/FAKE-MODEL-B", "fake/model b", "fake/ake-model-b"]) {
       const w = make({ script: [[{ wait: true }]] });
       const [agent] = bot(w);
-      expect((await agent!.run({ ...call, worker: said })).text).toContain("(fake/fake-model-b)");
+      expect((await agent!.run({ ...call, worker: said })).text).toContain("\nworker: fake/fake-model-b\n");
       await waitFor(() => w.report("config").length > 0, "the model to be set");
       expect(w.report("config")).toMatchObject([{ option: "model", value: "fake-model-b" }]);
     }
@@ -1503,6 +1503,10 @@ describe("the agent methods", () => {
     expect(readAgentRecord(w.mossHome, session)).toMatchObject({ definition: "notes:tidier" });
     await waitFor(() => w.report("prompt").length === 1, "the first turn");
     expect(String(w.report("prompt")[0]!["text"])).toContain("Tidy the notes file.\n\n---\n\nSay when you're done.");
+    // One held to some tools starts only with MOSS's own agent, which keeps to them.
+    const listed = agentMethods({ manager: w.manager, backends: () => [w.backend], computer: "Studio", localDevice: () => "a".repeat(32), definition: () => ({ pluginId: "notes", id: "reader", name: "Reader", prompt: "Read.", held: { only: ["Read"] } }) });
+    await expect(listed["agent.start"]!({ backend: "fake", computer: "Studio", root: "home/Studio/project1", definition: "notes:reader" }, user)).rejects.toThrow("Start it with MOSS Code's own agent");
+    await expect(listed["agent.start"]!({ backend: "moss-code", computer: "Laptop", root: "home/Laptop/project1", definition: "notes:reader" }, user)).rejects.toThrow("not one on Laptop");
     // A name no plugin gives a code session (another plugin's, or one scoped to bots) starts nothing.
     const none = await methods["agent.start"]!({ backend: "fake", computer: "Studio", root: "home/Studio/project1", definition: "notes:other", prompt: "Hi" }, user).catch((e: unknown) => e);
     expect(isContractError(none, "not_found")).toBe(true);

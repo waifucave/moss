@@ -7,6 +7,7 @@
 export const CATALOG_TOKENS = [
   "color.accent.contrast",
   "color.accent.fill",
+  "color.attention",
   "color.attention.text",
   "color.canvas",
   "color.control",
@@ -16,6 +17,7 @@ export const CATALOG_TOKENS = [
   "color.hairline.raised",
   "color.hover",
   "color.raised",
+  "color.selected",
   "color.surface",
   "color.text",
   "color.text.muted",

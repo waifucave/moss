@@ -1,5 +1,6 @@
 package com.waifucave.moss.android
 
+import android.provider.DocumentsContract
 import android.util.Log
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.hasContentDescription
@@ -17,9 +18,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.waifucave.moss.phone.engine.Engines
 import com.waifucave.moss.phone.engine.CoreEngineClient
 import com.waifucave.moss.phone.engine.LocalInvitations
+import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.*
 import com.waifucave.moss.phonecore.RelayChoice
+import java.io.File
 import java.net.Socket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -138,6 +141,26 @@ class MossEndToEndTest {
         Log.i(TAG, "the chat went to Laptop with what was said, and goes on there")
     }
 
+    /** The MOSS folder of this very app: empty after a start, shown to the phone's Files app as one place; the engine puts a file in it and reads
+     *  one the person put there. */
+    private fun mossFolder(ctx: android.content.Context) {
+        val root = MossFolder.root(ctx)
+        assertEquals("nothing of the app's own is kept in the folder the person sees", emptyList<String>(), root.list()!!.toList())
+        ctx.contentResolver.query(DocumentsContract.buildRootsUri(MossFolder.authority(ctx)), null, null, null, null)!!.use { c ->
+            assertEquals(1, c.count)
+            c.moveToFirst()
+            assertEquals("MOSS", c.getString(c.getColumnIndexOrThrow(DocumentsContract.Root.COLUMN_TITLE)))
+        }
+        Runner.text("/folder/write?path=Trip/plan.txt&text=Day-one")
+        assertEquals("Day-one", File(root, "Trip/plan.txt").readText())
+        File(root, "Shopping.txt").writeText("Milk")
+        assertEquals("Milk", Runner.json("/folder/read?path=Shopping.txt").getString("text"))
+        assertEquals("""{"names":["Shopping.txt","Trip"]}""", Runner.text("/folder/names"))
+        assertEquals(MossFolder.Holds(2, 11), MossFolder.holds(root))
+        root.listFiles()!!.forEach { it.deleteRecursively() }
+        Log.i(TAG, "the MOSS folder: empty after a start; a file came, and one of the person's was read")
+    }
+
     @Test
     fun pairsTalksAnswersSurvivesARestartAndUnpairs(): Unit = runBlocking {
         withTimeout(900_000) {
@@ -160,6 +183,8 @@ class MossEndToEndTest {
             assertTrue("paired: ${pairing.step}", pairing.step is PairingModel.Step.Paired)
             eventually("the engine lists this phone as moss") { Runner.text("/phones").contains("\"app\":\"moss\"") }
             eventually("connected") { client.connectionState() == ConnectionState.Connected && runCatching { client.sessions() }.isSuccess }
+
+            mossFolder(ctx)
 
             // The two clients use private Keystore aliases and only the enrollment store in common.
             val invitations = LocalInvitations(ctx)

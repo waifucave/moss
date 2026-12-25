@@ -1,6 +1,6 @@
 // A long message from another session, folded to one quiet row: who it is from (its name leads there), and a chevron. Open, it shows its first part (`Cut`).
 // Its body is drawn only while it is open.
-import { useId, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useState, type ReactNode } from "react";
 import { IconChevron } from "../icons";
 import { S } from "../strings";
 import { Cut } from "./Cut";
@@ -8,7 +8,7 @@ import { Cut } from "./Cut";
 /** How much of an open message shows before "Show more", in points. */
 export const OPEN_HEIGHT = 240;
 
-export function Folded({ title, name, after, facts, children, foot }: {
+export function Folded({ title, name, after, facts, found, children, foot }: {
   /** The row's words, before the name if there is one. */
   title: string;
   /** Whose row it is; `onOpen`: a press on the name goes there. */
@@ -17,11 +17,14 @@ export function Folded({ title, name, after, facts, children, foot }: {
   after?: string;
   /** Quiet facts in the row's tooltip and under the open message (when, where, what kind). */
   facts?: string;
+  /** The search found something in it: it opens, whole, once for each asking. */
+  found?: number;
   children: ReactNode;
   /** Under the open message, beside "Show more": what can be done with it. */
   foot?: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(found !== undefined);
+  useLayoutEffect(() => { if (found !== undefined) setOpen(true); }, [found]);
   const id = useId();
   return (
     <div className="cl-conv-folded" data-open={open || undefined}>
@@ -37,7 +40,7 @@ export function Folded({ title, name, after, facts, children, foot }: {
       </div>
       {open && (
         <div className="cl-conv-folded__body" id={id}>
-          <Cut height={OPEN_HEIGHT} foot={<>{foot}{facts !== undefined && <span className="cl-conv-folded__facts">{facts}</span>}</>}>{children}</Cut>
+          <Cut height={OPEN_HEIGHT} whole={found !== undefined} foot={<>{foot}{facts !== undefined && <span className="cl-conv-folded__facts">{facts}</span>}</>}>{children}</Cut>
         </div>
       )}
     </div>

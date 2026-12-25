@@ -35,9 +35,9 @@ function setup(o: { yes?: boolean; readOnly?: boolean; routines?: CodeRoutineVie
 test("listed and read with its last runs, at read only too", async () => {
   const w = setup({ readOnly: true });
   const list = (await w.call({ do: "list" })).text;
-  for (const said of ['r_abcdef · "Morning tests" · on "Studio" · 0 8 * * 1-5', "Can't be reached now: Laptop."]) expect(list).toContain(said);
+  for (const said of ['r_abcdef · "Morning tests" · on Studio · 0 8 * * 1-5', "Can't be reached now: Laptop."]) expect(list).toContain(said);
   const read = (await w.call({ do: "read", id: R.id })).text;
-  for (const said of ["Run the tests.", "done · session s_1", "All green."]) expect(read).toContain(said);
+  for (const said of ["Run the tests.", "completed · session s_1", "All green."]) expect(read).toContain(said);
   for (const input of [{ do: "create", name: "x", schedule: "every 1h", instructions: "x" }, { do: "pause", id: R.id }]) expect((await w.call(input)).isError).toBe(true);
   expect([w.wrote(), w.judged]).toEqual([[], []]);
 });
@@ -69,7 +69,9 @@ test("changed by the level too: what it does ties it to this session's, when it 
   await p.call({ do: "change", id: R.id, model: "opus" });
   expect([p.judged[0]![1].level, p.wrote()[0]![1]["patch"]]).toEqual(["ask", { model: "opus", paused: false, by: BY }]);
   for (const input of [{ do: "change", id: R.id }, { do: "change", id: "r_none00", name: "x" }, { do: "delete", id: R.id }]) expect((await w.call(input)).isError).toBe(true);
-  expect((await setup({ routines: [R, { ...R, computer: "Laptop" }] }).call({ do: "pause", id: R.id })).text).toBe("Name its environment too.");
+  // Named by its environment, by the older field too, it is one.
+  for (const where of [{ environment_id: "Laptop" }, { environment: "laptop" }]) expect((await setup({ routines: [R, { ...R, computer: "Laptop" }] }).call({ do: "pause", id: R.id, ...where })).isError).toBe(false);
+  expect((await setup({ routines: [R, { ...R, computer: "Laptop" }] }).call({ do: "pause", id: R.id })).text).toBe("Two environments have a routine with that id: name environment_id too.");
 });
 
 describe("a routine an agent makes, by its session's level", () => {

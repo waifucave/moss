@@ -153,8 +153,8 @@ export class LeaseCoordinator {
   #handingBack: Promise<void> | undefined;
   /** Per peer, since when (monotonic) its link has been up without a break. */
   readonly #upSince = new Map<string, number>();
-  /** The computer whose `take` nudge is pending. */
-  #takeFrom: string | undefined;
+  /** The computers whose `take` nudge is pending: the holder's own word stands beside those of others that come right after it. */
+  readonly #takeFrom = new Set<string>();
   /** How many times it was asked to take the lease. */
   #takes = 0;
   /** Ends the wait a takeover makes for others (`#waitTaken`): this computer was asked to take it. */
@@ -261,7 +261,7 @@ export class LeaseCoordinator {
       if (this.#handedTo?.peer === from) this.#handedTo = undefined;
       this.#takeNow = true;
       this.#takes++;
-      this.#takeFrom = from;
+      this.#takeFrom.add(from);
       this.#kick();
       this.#askedNow?.();
     }));
@@ -605,7 +605,7 @@ export class LeaseCoordinator {
 
   #forgetHandOver(): void {
     this.#askedBy.clear();
-    this.#takeNow = false;
+    this.#takeSpent();
     this.#handedTo = undefined;
   }
 
@@ -643,7 +643,7 @@ export class LeaseCoordinator {
         const waited = this.#o.clock.monotonic() - this.#startedAt;
         if (waited < grace) return Math.min(readEvery, grace - waited + 50);
         this.#log("no handshake to ask, and this environment is where the bots run (the person's choice, else where they ran last, else the automatic main): it starts them by itself");
-        this.#takeNow = false;
+        this.#takeSpent();
         took = await lease.acquire({ byUser: true }).then(() => true, () => false);
       }
       // An automatic start (the person chose nothing here): told to the linked computers, which keep the earlier start.
@@ -876,6 +876,7 @@ export class LeaseCoordinator {
         }
       }
       if (lease.holds()) {
+        if (lease.canAct()) this.#takeSpent();
         await this.#maybeHandBack();
         return this.#renewEvery;
       }
@@ -897,8 +898,7 @@ export class LeaseCoordinator {
     if (live) {
       // Asked to take it while the record was being read: the answer may be from before the other one let go. Read again, the word kept.
       if (this.#takes !== takes) return 0;
-      this.#takeNow = false;
-      this.#takeFrom = undefined;
+      this.#takeSpent();
       if (this.choice.isSelf() && k.holder !== null && k.holder !== this.#o.self) this.#askBack(k.holder, k.epoch);
       // Read again as it's due to run out.
       return Math.min(this.#o.readEveryMs ?? 15_000, Math.max(250, k.expiresAt! - now + 250));
@@ -916,13 +916,16 @@ export class LeaseCoordinator {
   async #considerTakeover(lastHolder: string | null): Promise<void> {
     const lease = this.lease;
     const takeNow = this.#takeNow;
-    const takeFrom = this.#takeFrom;
-    this.#takeNow = false;
-    this.#takeFrom = undefined;
-    // A nudge takes at once only when the lease was let go (a released record names no holder) or comes from the last
-    // holder itself (a hand-over or a hand-back). Over a lapsed record from anyone else, the last holder may still be
-    // acting, cut off from the handshake: the usual checks run first (check 4, L4).
-    const fromLastHolder = takeNow && (lease.known().holderRaw === null || (takeFrom !== undefined && takeFrom === lease.lastHolder()));
+    const takeFrom = [...this.#takeFrom];
+    this.#takeSpent();
+    // A nudge takes at once only when it comes from the last holder itself (a hand-over or a hand-back), or over a record nobody has held yet. Over a
+    // lapsed record from anyone else, the last holder may still be acting, cut off from the handshake: the usual checks run first (check 4, L4).
+    const k = lease.known();
+    const letGo = k.holderRaw === null && k.epoch > 0;
+    // The holder is known from the record it was read in, or it is the main one the person chose: that one only ever asks another to take what it let go,
+    // and may have held it too shortly to be read here.
+    const fromHolder = takeFrom.some((from) => from === lease.lastHolder() || (letGo && this.choice.chosen() && from === this.choice.current()));
+    const asked = takeNow && (fromHolder || (k.holderRaw === null && !letGo));
     if (this.#yieldedAt !== undefined) {
       // Handed over: the bots went to another computer. Only if none took them in two leases' time does this one.
       if (this.#o.clock.monotonic() - this.#yieldedAt < 2 * lease.ttlMs) {
@@ -931,8 +934,11 @@ export class LeaseCoordinator {
       }
       this.#yieldedAt = undefined;
     }
-    if (this.choice.isSelf() || fromLastHolder) {
-      if (this.#mayStartTenure()) await this.#acquire(fromLastHolder ? "asked" : "the main");
+    if (this.choice.isSelf() || asked || (takeNow && letGo)) {
+      // Let go of, not lapsed: it is on its way to the environment it was handed to. One the holder didn't ask gives that one a moment to have it: this
+      // one, or the one that nudged it, may not have heard yet whom the person chose.
+      if (letGo && !asked && (await this.#waitTaken(this.#o.nudgeWaitMs ?? 2_000))) return;
+      if (this.#mayStartTenure()) await this.#acquire(asked ? "asked" : "the main");
       return;
     }
     const main = this.choice.current();
@@ -1015,6 +1021,13 @@ export class LeaseCoordinator {
     void this.#handBackTo(main);
   }
 
+  /** A word to take the lease is over once this computer has it, and once it lets it go. The word is said twice for one hand-over, and the second can come
+   *  while the lease is being taken: kept, it had this computer take the lease straight back from the one it had just handed the bots to. */
+  #takeSpent(): void {
+    this.#takeNow = false;
+    this.#takeFrom.clear();
+  }
+
   #handBackTo(main: string): Promise<void> {
     if (this.#handingBack) return this.#handingBack;
     this.#handBackTriedAt = this.#o.clock.monotonic();
@@ -1028,6 +1041,8 @@ export class LeaseCoordinator {
         // stay here unless `main` is still the main, so a choice made meanwhile never sends them away.
         if (this.choice.current() !== main || !this.lease.holds()) {
           this.#log(`not handing the bots back to ${main}: ${this.choice.current() === this.#o.self ? "this environment is the main now" : "the main changed"}`);
+          // Another was chosen meanwhile. Its own ask was answered by this hand-back, which goes nowhere: it is its turn now, not after the pause between tries.
+          this.#handBackTriedAt = Number.NEGATIVE_INFINITY;
           return;
         }
         this.lease.setHandingOver(true);
@@ -1035,6 +1050,7 @@ export class LeaseCoordinator {
         else await this.lease.release();
         this.lease.setHandingOver(false);
         if (!this.lease.holds()) {
+          this.#takeSpent();
           this.#notify(main, LEASE_LINK.take);
           this.#log(`handed the bots back to ${main}`);
         }

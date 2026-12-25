@@ -3,6 +3,7 @@
 // Glossary's index) and a call to it is refused with a plain reason, also by a session already running that cached its name;
 // ON DEMAND is found through Glossary and not preloaded; ALWAYS ON is preloaded; the default is on demand, but for a tool of
 // MOSS's own tree that asks to be preloaded, and survives an update; the setting changes nothing about what raises a card; and only the user's own client sets it.
+import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -103,6 +104,9 @@ async function world(declared: { web: Record<string, string>; blender: Record<st
   };
 }
 
+/** A model whose loaded tools stand before the whole conversation. */
+const OTHER = loadCatalog().models.find((m) => m.deferredToolLoading?.value !== true && m.clientToolSearch?.value !== true)!.key;
+
 describe("off: in no model's list, and a call is refused", () => {
   test("a tool set to off is left out for a bot, a side thread, MOSS's own agent and an ACP agent, and out of every Glossary", async () => {
     const w = await world();
@@ -117,10 +121,30 @@ describe("off: in no model's list, and a call is refused", () => {
       expect(listed).toContain(`${ACME}__Render`);
       expect(listed).not.toContain(`${ACME}__Export`);
       const found = await agentGlossary(reach as never)("a1", { query: "Export" }, session);
-      expect(JSON.stringify(found)).not.toContain("Export");
+      // Nothing of it is found or loaded: only the word that was searched for comes back.
+      expect(found).toEqual({ results: [], loaded: [], note: 'No matches for "Export".' });
       // On again: it is back, in the same places.
       w.store.setAvailability(ACME, "Export", "on-demand");
       expect(Object.keys(w.loads("bot"))).toEqual(["Render", "Export"]);
+    } finally {
+      w.close();
+    }
+  });
+
+  test("a search loads what plainly fits only where a definition is added at the conversation's end: not with a model that takes it before the whole conversation, nor for an agent whose list changes; those are told to load it by name", async () => {
+    const w = await world();
+    try {
+      const reach = { servers: (k: "agent" | "coding", b: string, bot?: string, o?: { keepOff?: boolean }) => w.mcp.servers(k, b, bot, o), registry: { entries: () => [], get: () => undefined, list: () => [], points: () => [] } };
+      const glossary = agentGlossary(reach as never);
+      const ask = (id: string, exposure: "host-search" | "list", q: { query?: string; load?: string }, model = "anthropic/claude-sonnet-5-5") => glossary(id, q, { id, kind: "agent", backend: "codex", bot: "luna", computer: "Studio", root: "/tmp", exposure, model });
+      const first = await ask("a1", "host-search", { query: "Export" });
+      expect([first.results.length, first.loaded.length, first.load?.length]).toEqual([1, 0, 1]);
+      expect(first.note).toBeUndefined();
+      for (const [exposure, model] of [["list", "anthropic/claude-sonnet-5-5"], ["host-search", OTHER], ["host-search", "acme/not-in-the-catalog"]] as const) {
+        const listed = await ask("a2", exposure, { query: "Export" }, model);
+        expect([exposure, model, listed.results.length, listed.loaded.length, listed.load, listed.note]).toEqual([exposure, model, 1, 0, undefined, "This search loaded nothing: load the one you want by its name, then call it."]);
+        expect((await ask("a2", exposure, { load: first.load![0]! }, model)).load).toEqual(first.load!);
+      }
     } finally {
       w.close();
     }

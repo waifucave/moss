@@ -10,7 +10,7 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
 import { dcomEditArgs, type DcomState } from "../../src/fence/win-dcom";
@@ -1061,6 +1061,57 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     console.log(`[e2e] agent beside a bot: one after the other ${alone} ms, together ${both} ms`);
     expect(a).toMatch(/^A$/m);
     expect(b).toMatch(/^B$/m);
+    rmSync(project, { recursive: true, force: true });
+  }, 900_000);
+
+  test("a coding session's commands leave nothing of MOSS's in the project: its listing is the same before, during and after one, a temporary file is written and found again by the next, and a bot's stay in its own folder", async () => {
+    const project = join(home, "temp-place-project");
+    rmSync(project, { recursive: true, force: true });
+    mkdirSync(join(project, "src"), { recursive: true });
+    writeFileSync(join(project, "README.md"), "a project\n");
+    // A program that turns on Node's compile cache, as npm does: Node keeps it in the temp folder it is given (`node-compile-cache`).
+    writeFileSync(join(project, "src", "part.cjs"), "module.exports = 1;\n");
+    writeFileSync(join(project, "src", "start.cjs"), 'const m = require("node:module");\nm.enableCompileCache();\nrequire("./part.cjs");\nconsole.log("cache " + m.getCompileCacheDir());\n');
+    const listing = () => readdirSync(project, { recursive: true }).map(String).sort();
+    const before = listing();
+    const agent = { kind: "session", sessionId: "e2e-temp-place", sessionKind: "agent" } as Extract<Caller, { kind: "session" }>;
+    // Written as a coding session's settings write (its project, and the temp folder every runner has), read as an agent reads.
+    const t = Object.fromEntries(agentShellTools({ spawner: fencedSpawner({ fence }), caller: agent, cwd: () => project, userHome: home, temp: fence.temp, mossHome: moss, wake: async () => {},
+      sandbox: () => botSandbox(withSecretReads({ filesystem: { allowWrite: [project, fence.temp], denyWrite: [], denyRead: [moss] } }, { userHome: home, os: "windows" }), { userHome: home, os: "windows" }) }).map((x) => [x.name, x]));
+    /** The project's listing looked at every 100 ms while `f` runs: every one that is not `before`. */
+    const watched = async <T>(f: () => Promise<T>): Promise<{ r: T; looks: number; other: string[][] }> => {
+      let looks = 0; const other: string[][] = [];
+      const timer = setInterval(() => { looks++; const now = listing(); if (JSON.stringify(now) !== JSON.stringify(before)) other.push(now); }, 100);
+      try { return { r: await f(), looks, other }; } finally { clearInterval(timer); }
+    };
+    // (`pwd -W`: Git Bash calls the temp folder it is given `/tmp`, and this is the folder's name on Windows)
+    const wrote = await watched(() => call(t.Bash!, { command: `f=$(mktemp) && echo kept > "$TMPDIR/kept.txt" && echo made > "$f" && cat "$f" && echo "home $(cd "$HOME" && pwd -W)" && sleep 3` }));
+    const found = await watched(() => call(t.Bash!, { command: `cat "$TMPDIR/kept.txt"; pwd -W` }));
+    const ps = await watched(() => call(t.PowerShell!, { command: "Set-Content -LiteralPath (Join-Path $env:TEMP 'ps.txt') -Value 'ps-kept'; Get-Content -LiteralPath (Join-Path $env:TEMP 'ps.txt'); (Get-Location).Path; Start-Sleep -Seconds 1" }));
+    const node = await watched(() => call(t.Bash!, { command: "node src/start.cjs" }));
+    console.log(`[e2e] temp place: Node said ${JSON.stringify(node.r.text.slice(0, 200))}; other listings ${JSON.stringify(node.other.slice(0, 3))}`);
+    expect([node.r.isError, /cache .*moss-e2e-temp-place.*node-compile-cache/i.test(node.r.text), node.other]).toEqual([false, true, []]);
+    console.log(`[e2e] temp place: ${wrote.looks + found.looks + ps.looks} looks at the project while commands ran; other listings ${JSON.stringify([...wrote.other, ...found.other, ...ps.other].slice(0, 3))}`);
+    expect([wrote.r.isError, wrote.r.text.includes("made"), /home .*moss-e2e-temp-place/i.test(wrote.r.text)]).toEqual([false, true, true]);
+    expect([found.r.text.includes("kept"), ps.r.text.includes("ps-kept")]).toEqual([true, true]);
+    // It still starts in the project.
+    for (const r of [found.r, ps.r]) expect(r.text.replace(/\\/g, "/").toLowerCase()).toContain("temp-place-project");
+    expect(wrote.looks).toBeGreaterThan(10);
+    expect([...wrote.other, ...found.other, ...ps.other]).toEqual([]);
+    // Left running in the background: the same for as long as it runs.
+    const bg = await watched(async () => {
+      const id = /win_bg_[0-9a-f]+/.exec((await call(t.Bash!, { command: "echo bg > \"$TMPDIR/bg.txt\"; sleep 60", run_in_background: true }, { noSettle: true })).text)?.[0];
+      await Bun.sleep(8_000);
+      const running = windowsBackgroundOf(agent.sessionId).length;
+      if (id !== undefined) await stopWindowsBackground(agent.sessionId, id);
+      return { id, running };
+    });
+    expect([bg.r.id === undefined, bg.r.running, bg.other]).toEqual([false, 1, []]);
+    expect(listing()).toEqual(before);
+    // A bot's: its scratch folder is its temp folder, and its home stands there while it runs, as before.
+    const bot = await call(tools.Bash!, { command: `echo "temp $(cd "$TMPDIR" && pwd -W)"; echo "home $(cd "$HOME" && pwd -W)"` });
+    const place = basename(scratch).toLowerCase();
+    expect(bot.text.toLowerCase().split("\n").filter((l) => l.includes(place)).length).toBe(2);
     rmSync(project, { recursive: true, force: true });
   }, 900_000);
 

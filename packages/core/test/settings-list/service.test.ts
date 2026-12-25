@@ -380,6 +380,38 @@ describe("settings.set on this environment", () => {
     expect(await entry()).toBeUndefined();
   });
 
+  test("the local model's download is one line in Models: where it stands, and what can be done about it; off and with nothing here, no line", async () => {
+    const w = world();
+    const total = 1_252_647_520, bytes = total * 0.42;
+    let files: ReturnType<NonNullable<typeof w.sources.localFiles>> = { at: "coming", bytes, total }, state: "coming" | "ready" | "off" = "coming";
+    const did: string[] = [];
+    w.sources.localModel = () => ({ state, name: "Small" });
+    w.sources.setLocalModel = async () => {};
+    w.sources.localFiles = () => files;
+    w.sources.setLocalFiles = async (what) => { did.push(what); };
+    const line = async () => { await w.list.refresh(); const e = (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "model.localFiles"); return e && { now: e.choices!.find((c) => c.value === e.value)?.title, can: e.choices!.filter((c) => c.value !== e.value).map((c) => c.title) }; };
+    expect(await line()).toEqual({ now: "Downloading, 42% of 1.2 GB", can: ["Pause", "Remove"] });
+    await w.list.set(phone, { computer: "Studio", id: "model.localFiles", value: "coming" });
+    await w.list.set(phone, { computer: "Studio", id: "model.localFiles", value: "paused" });
+    expect(did).toEqual(["paused"]);
+    for (const [now, says, can] of [
+      [{ at: "waiting", bytes: 0, total }, "Starts by itself in a few minutes", ["Download now", "Pause", "Remove"]],
+      [{ at: "waiting", bytes, total }, "Goes on by itself, 42% of 1.2 GB", ["Download now", "Pause", "Remove"]],
+      [{ at: "waiting", bytes, total, why: "The battery is low. It waits for the charger." }, "The battery is low. It waits for the charger.", ["Download now", "Pause", "Remove"]],
+      [{ at: "paused", bytes, total }, "Paused, 42% of 1.2 GB", ["Go on", "Remove"]],
+      [{ at: "stopped", bytes: 0, total, why: "It needs 3 GB of free space, and there is 1.2 GB." }, "It needs 3 GB of free space, and there is 1.2 GB.", ["Try again", "Remove"]],
+      [{ at: "removed", total }, "Not on this environment", ["Download, 1.2 GB"]],
+      [{ at: "here", total }, "On this environment, 1.2 GB", ["Download again", "Remove"]],
+    ] as const) {
+      files = now;
+      expect(await line()).toEqual({ now: says, can: [...can] });
+    }
+    state = "off";
+    expect((await line())!.now).toBe("On this environment, 1.2 GB");
+    files = { at: "waiting", bytes: 0, total };
+    expect(await line()).toBeUndefined();
+  });
+
   test("no internet: two choices in Models, changed like any other; without the local model only the routines' one, without it", async () => {
     const w = world();
     const chosen = { when: "ask", routines: "wait" } as ReturnType<NonNullable<typeof w.sources.offline>>;
@@ -444,13 +476,24 @@ describe("settings.set on this environment", () => {
     }
   });
 
-  test("Agents per bot: 6 until changed, a whole number from 1 to 20, from the desktop and a phone alike", async () => {
+  test("New sessions show: standard until changed, one of three, from the desktop and a phone alike", async () => {
+    const w = world();
+    let view: "short" | "standard" | "all" = "standard";
+    w.sources.coding = { instructions: async () => "", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {}, transcript: () => view, setTranscript: async (v) => { view = v; } };
+    const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.transcript");
+    expect(await read()).toMatchObject({ section: "coding", kind: "choice", value: "standard", apps: ["moss-code"], change: "yes" });
+    await w.list.set(phone, { computer: "Studio", id: "coding.transcript", value: "all" });
+    expect([(await read())?.value, view]).toEqual(["all", "all"]);
+    await expect(w.list.set(phone, { computer: "Studio", id: "coding.transcript", value: "none" })).rejects.toThrow();
+  });
+
+  test("Agents at once: 6 until changed, a whole number from 1 to 20, from the desktop and a phone alike", async () => {
     const w = world();
     let settings = Settings.parse({ schemaVersion: 3 });
     w.sources.agentsPerBot = () => agentsPerBotFrom(settings);
     w.sources.setAgentsPerBot = async (perBot) => { settings = { ...settings, botAgents: { perBot } }; };
     const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "bots.agentsPerBot");
-    expect(await read()).toMatchObject({ title: "Agents per bot", kind: "number", min: 1, max: 20, value: 6, apps: ["moss"], belongs: "computer", change: "yes" });
+    expect(await read()).toMatchObject({ title: "Agents at once", kind: "number", min: 1, max: 20, value: 6, apps: ["moss", "moss-code"], belongs: "computer", change: "yes" });
     await w.list.set(phone, { computer: "Studio", id: "bots.agentsPerBot", value: 12 });
     expect([(await read())?.value, agentsPerBotFrom(settings)]).toEqual([12, 12]);
     for (const value of [0, 21, 2.5, "8", true]) expect((await refusal(w.list.set(app, { computer: "Studio", id: "bots.agentsPerBot", value }))).code).toBe("invalid");
@@ -721,15 +764,15 @@ describe("Settings from the conversation", () => {
     // A record an earlier version gave the tools to has them no more.
     expect(managesSettings({ madeBy: { kind: "user" }, manageSettings: true } as never)).toBe(false);
   });
-  test("Agents per bot changes with no card in the person's own turn, and in no other", async () => {
+  test("Agents at once changes with no card in the person's own turn, and in no other", async () => {
     let origin: TurnOrigin = "user";
     const { w, set, cards } = conversation("ask", () => origin);
     let n = 6;
     w.sources.agentsPerBot = () => n;
     w.sources.setAgentsPerBot = async (v) => { n = v; };
-    expect(await set("bots.agentsPerBot", 10)).toMatchObject({ isError: false, text: "Agents per bot is now 10. Undo by setting bots.agentsPerBot to 6." });
+    expect(await set("bots.agentsPerBot", 10)).toMatchObject({ isError: false, text: "Agents at once is now 10. Undo by setting bots.agentsPerBot to 6." });
     for (origin of ["routine", "task-notification", "agent", "bot", "plugin", "peer"] as const) {
-      expect(await set("bots.agentsPerBot", 20)).toEqual({ isError: true, text: "No change made. Agents per bot changes only when the person asks for it in a message of their own." });
+      expect(await set("bots.agentsPerBot", 20)).toEqual({ isError: true, text: "No change made. Agents at once changes only when the person asks for it in a message of their own." });
     }
     expect([n, cards.length]).toEqual([10, 0]);
   });

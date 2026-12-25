@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 
 use crate::cards::{is_bot_id, is_session_id};
 use crate::error::CoreError;
+use crate::names::computers_words;
 use crate::visible::{sealed_escape, unshown};
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -296,7 +297,8 @@ pub struct SessionRow {
     pub icon: Option<String>,
     /// The coding session's own approval level (`SessionView.level`: one of `SESSION_LEVELS`). `None`: not given, or a value this
     /// core does not know (a newer engine's, an older one's absence): the session then follows its computer's level and the phone
-    /// shows it read only. Set by `set_session_level`.
+    /// shows it read only. Set by `set_session_level`. While it plans (`SessionView.planning`, which the engine
+    /// keeps at read-only): `plan:` and the level it goes on with once the person starts its plan.
     #[uniffi(default = None)]
     pub level: Option<String>,
     #[uniffi(default = false)]
@@ -408,7 +410,10 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         archived: boolean(v, "archived").unwrap_or(false),
         pinned: boolean(v, "pinned").unwrap_or(false),
         icon: raw_str(v, "icon").filter(|i| is_session_icon(i)).map(str::to_string),
-        level: value(v, "level", 16).filter(|l| SESSION_LEVELS.contains(&l.as_str())),
+        level: known(v, "level").map(|own| match get(v, "planning") {
+            Some(p) => known(p, "then").map_or_else(|| PLAN_LEVEL.to_string(), |then| format!("{PLAN_LEVEL}:{then}")),
+            None => own,
+        }),
         id,
     })
 }
@@ -435,6 +440,10 @@ pub struct Question {
     pub options: Vec<QuestionOption>,
     pub multi_select: bool,
     pub placeholder: Option<String>,
+    /// The finished plan the question asks about (a coding session that plans): its markdown, drawn in the conversation; the answers start it
+    /// or keep the session planning. `None`: an ordinary question.
+    #[uniffi(default = None)]
+    pub plan: Option<String>,
 }
 
 /// A question waiting in a conversation (`question_asked`), answered by `answer_question`.
@@ -556,6 +565,9 @@ pub struct ReplyFile {
     pub preview: Option<String>,
     /// Its id in the library, when the library keeps it: `library_files` says whether it can be opened now.
     pub file: Option<String>,
+    /// How large a picture the person sent is shown, when its message says it: its place has that shape before `library_small` answers.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
 }
 
 /// A file's id in the library (`KeptFileId`).
@@ -593,6 +605,21 @@ pub async fn library_files(c: &impl Caller, ids: Vec<String>) -> Result<Vec<Kept
             Some(KeptFile { id, state, on: text(f, "on", 64).filter(|t| !t.is_empty()), size: int(f, "size").and_then(|n| u64::try_from(n).ok()) })
         })
         .collect())
+}
+
+/// A picture small enough to come beside its message: base64, within the engine's own cap.
+fn small_picture(v: &Value, key: &str) -> Option<String> {
+    raw_str(v, key).filter(|p| !p.is_empty() && p.len() <= 90_000 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')).map(str::to_string)
+}
+
+/// The small picture (base64 JPEG) of a kept picture, by its id; None when there is none, or it can't be had now.
+pub async fn library_small(c: &impl Caller, id: &str) -> Result<Option<String>, CoreError> {
+    if !kept_file_id(id) {
+        return Ok(None);
+    }
+    let r = c.call_json("library.small", json!({ "id": id })).await?;
+    answer_of(&r, "library.small")?;
+    Ok(small_picture(&r, "picture"))
 }
 
 /// One file of the library's list (`library.list`).
@@ -682,14 +709,19 @@ fn attachment_name(path: &str) -> String {
 
 /// What the person's message carried (`images`, then `files`, at most 20 together), by its name; `n` is only its place here.
 fn attached(v: &Value) -> Vec<ReplyFile> {
-    let of = |k: &str, picture: bool| arr(v, k).iter().filter_map(move |f| Some((attachment_name(raw_str(f, "path").filter(|t| !t.trim().is_empty())?), picture, raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string)))).collect::<Vec<_>>();
-    of("images", true)
-        .into_iter()
-        .chain(of("files", false))
-        .take(20)
-        .zip(1..)
-        .map(|((name, picture, file), n)| ReplyFile { n, name, picture, state: "attached".into(), size: None, preview: None, file })
-        .collect()
+    let side = |f: &Value, k: &str| int(f, k).and_then(|n| u32::try_from(n).ok()).filter(|n| (1..=1_000_000).contains(n));
+    let of = |k: &str, picture: bool| {
+        arr(v, k)
+            .iter()
+            .filter_map(move |f| {
+                let name = attachment_name(raw_str(f, "path").filter(|t| !t.trim().is_empty())?);
+                let (width, height) = side(f, "width").zip(side(f, "height")).unzip();
+                let file = raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string);
+                Some(ReplyFile { n: 0, name, picture, state: "attached".into(), size: None, preview: None, file, width, height })
+            })
+            .collect::<Vec<_>>()
+    };
+    of("images", true).into_iter().chain(of("files", false)).take(20).zip(1..).map(|(f, n)| ReplyFile { n, ..f }).collect()
 }
 
 /// A reply event's `files` entries (at most 20), each held only when it parses whole.
@@ -707,15 +739,16 @@ fn reply_files(v: &Value) -> Vec<ReplyFile> {
             if !["ok", "too_large", "unchecked", "missing", "refused"].contains(&state.as_str()) {
                 return None;
             }
-            let preview = raw_str(f, "preview").filter(|p| !p.is_empty() && p.len() <= 90_000 && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')).map(str::to_string);
             Some(ReplyFile {
                 n,
                 name,
                 picture: raw_str(f, "kind") == Some("picture"),
                 state,
                 size: int(f, "size").and_then(|s| u64::try_from(s).ok()),
-                preview,
+                preview: small_picture(f, "preview"),
                 file: raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string),
+                width: None,
+                height: None,
             })
         })
         .collect()
@@ -953,6 +986,9 @@ pub struct SessionItem {
 
 const MESSAGE_MAX: usize = 1_000_000;
 
+/// A finished plan's longest text, in bytes (the engine cuts one at 100,000 units).
+const PLAN_MAX: usize = 400_000;
+
 /// The questions of an `AskUserQuestion` (`question_asked`, or one of `session.openQuestions`' `open`).
 fn ask(v: &Value, seq: u64, asked_at: i64) -> Option<AskQuestion> {
     let call_id = raw_str(v, "callId").filter(|c| !c.is_empty() && c.len() <= 128 && !c.chars().any(unshown))?.to_string();
@@ -973,6 +1009,7 @@ fn ask(v: &Value, seq: u64, asked_at: i64) -> Option<AskQuestion> {
                     .collect(),
                 multi_select: boolean(q, "multiSelect").unwrap_or(false),
                 placeholder: text(q, "placeholder", 80),
+                plan: raw_str(q, "plan").filter(|p| !p.trim().is_empty() && p.len() <= PLAN_MAX).map(str::to_string),
             })
         })
         .collect();
@@ -1387,6 +1424,9 @@ pub struct ComposerOffers {
     pub model: Option<String>,
     pub efforts: Vec<String>,
     pub effort: Option<String>,
+    /// The session's agent has a plan mode: `PLAN_LEVEL` may be chosen.
+    #[uniffi(default = false)]
+    pub plans: bool,
 }
 
 fn commands_of(r: &Value) -> Vec<PluginCommand> {
@@ -1421,6 +1461,7 @@ pub fn composer_offers(r: &Value) -> Result<ComposerOffers, CoreError> {
         model: value(r, "model", 200),
         efforts: strings(r, "efforts", 32),
         effort: value(r, "effort", 32),
+        plans: boolean(r, "plans").unwrap_or(false),
     })
 }
 
@@ -1656,27 +1697,49 @@ pub struct LevelOutcome {
 /// The levels a coding session has, in the order the sheet lists them (`SessionView.level`, `session.setLevel`).
 pub const SESSION_LEVELS: [&str; 5] = ["read-only", "ask", "ask-risky", "accept-edits", "automatic"];
 
+/// The phone's word for a session that plans, alone or as `plan:<level>` with the level it goes on with once its plan is started. No level of
+/// the engine's, which keeps such a session at read-only with `planning` beside it.
+pub const PLAN_LEVEL: &str = "plan";
+
 /// The engine's call for a coding session's own approval level (per session, never a bot's).
 pub const SET_LEVEL_METHOD: &str = "session.setLevel";
 
-/// Its params: the session, the level, and `confirmed: true` for "automatic" only.
+/// A level this core knows, by its key.
+fn known(v: &Value, key: &str) -> Option<String> {
+    value(v, key, 16).filter(|l| SESSION_LEVELS.contains(&l.as_str()))
+}
+
+/// `Some` for a level that plans, with the one it goes on with when it names one.
+fn plans(level: &str) -> Option<Option<&str>> {
+    let rest = level.strip_prefix(PLAN_LEVEL)?;
+    if rest.is_empty() { Some(None) } else { rest.strip_prefix(':').map(Some) }
+}
+
+/// Its params: the session, the level, and `confirmed: true` where fully automatic is what it comes to.
 pub fn level_params(session: &str, level: &str, confirmed: bool) -> Value {
-    let mut params = json!({ "id": session, "level": level });
-    if level == "automatic" && confirmed {
+    let then = plans(level);
+    let mut params = match then {
+        Some(None) => json!({ "id": session, "level": "read-only", "planning": {} }),
+        Some(Some(then)) => json!({ "id": session, "level": "read-only", "planning": { "then": then } }),
+        None => json!({ "id": session, "level": level }),
+    };
+    if then.flatten().unwrap_or(level) == "automatic" && confirmed {
         params["confirmed"] = json!(true);
     }
     params
 }
 
-/// Sets a coding session's approval level. "automatic" goes only after the person confirmed it on the phone, and then carries
-/// `confirmed: true`; no other level carries it. An engine that doesn't have the method answers -32601 (the caller shows the
-/// update line).
+/// Sets a coding session's approval level, or has it plan (`PLAN_LEVEL`). "automatic", now or after its plan, goes only after the person confirmed
+/// it on the phone, and then carries `confirmed: true`; no other level carries it. An engine that doesn't have the method answers -32601 (the
+/// caller shows the update line).
 pub async fn set_session_level(c: &impl Caller, session: &str, level: &str, confirmed: bool) -> Result<LevelOutcome, CoreError> {
     need_session(session)?;
-    if !SESSION_LEVELS.contains(&level) {
+    let then = plans(level);
+    let comes_to = then.flatten().unwrap_or(level);
+    if then != Some(None) && !SESSION_LEVELS.contains(&comes_to) {
         return Err(CoreError::invalid("not an approval level"));
     }
-    if level == "automatic" && !confirmed {
+    if comes_to == "automatic" && !confirmed {
         return Err(CoreError::invalid("fully automatic needs the person's confirmation"));
     }
     let v = c.call_json(SET_LEVEL_METHOD, level_params(session, level, confirmed)).await?;
@@ -2009,6 +2072,8 @@ pub struct ScreenDisplays {
     pub computers_reason: Option<String>,
     /// The kind of computer ("macos", "windows" or "linux"): the viewer names the modifier keys by it. None: the computer didn't say (a Mac).
     pub os: Option<String>,
+    /// What can't be done from elsewhere while no one is at that computer, one plain sentence each: the computer's words.
+    pub away: Vec<String>,
 }
 
 /// `os` of a `screen.displays` answer: one of the three kinds the protocol names, or None (anything else is not read).
@@ -2043,6 +2108,7 @@ pub async fn screen_displays(c: &impl Caller, on: Option<&str>) -> Result<Screen
         displays: arr(&r, "displays").iter().filter_map(screen_display).take(64).collect(),
         computers_reason: text(&r, "reason", 256),
         os: screen_os(&r),
+        away: arr(&r, "away").iter().filter_map(Value::as_str).map(|l| computers_words(l, 256)).filter(|l| !l.trim().is_empty()).take(8).collect(),
     })
 }
 
@@ -2571,7 +2637,7 @@ impl AskQuestion {
                 .questions
                 .iter()
                 .map(|q| {
-                    q.question.len() + opt(&q.header) + opt(&q.placeholder) + FIELD + q.options.iter().map(|o| o.label.len() + opt(&o.description) + opt(&o.preview)).sum::<usize>()
+                    q.question.len() + opt(&q.header) + opt(&q.placeholder) + opt(&q.plan) + FIELD + q.options.iter().map(|o| o.label.len() + opt(&o.description) + opt(&o.preview)).sum::<usize>()
                 })
                 .sum::<usize>()
     }

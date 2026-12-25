@@ -43,6 +43,8 @@
   --cl-menu-row: light-dark(color-mix(in srgb, var(--moss-color-text) 11.5%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
   /* A line inside a menu, one colour in every menu. */
   --cl-menu-line: light-dark(var(--moss-color-hairline-raised), color-mix(in srgb, var(--moss-color-text) 11%, transparent));
+  /* Quiet words on this lifted ground: the text's colour let through. */
+  --moss-color-text-muted: var(--cl-quiet-lifted, light-dark(color-mix(in srgb, var(--moss-color-text) 67%, transparent), color-mix(in srgb, var(--moss-color-text) 61%, transparent)));
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -70,7 +72,7 @@
 }
 
 .cl-menu__section + .cl-menu__section {
-  margin-top: 5px;
+  margin-top: 4px;
 }
 
 /* The line between two parts goes from where the rows' words begin to where their values end. */
@@ -78,7 +80,7 @@
   content: "";
   display: block;
   height: var(--moss-line-width);
-  margin: 0 10px 5px;
+  margin: 0 10px 4px;
   background: var(--cl-menu-line);
 }
 
@@ -112,6 +114,16 @@
   background: var(--cl-menu-row);
 }
 
+/* The row whose own menu is open, while the pointer is in that one: half as strong. */
+.cl-menu__item[aria-expanded="true"]:not(:hover, :focus-visible) {
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 5.5%, transparent), color-mix(in srgb, var(--moss-color-text) 7.5%, transparent));
+}
+
+/* A row that says more in small words under its name: 46 with one line of them, 17 for each more. */
+.cl-menu__item:has(> .cl-menu__words > .cl-menu__detail) {
+  padding-block: 4.5px;
+}
+
 .cl-menu__item[data-danger] {
   color: var(--moss-color-danger);
 }
@@ -128,10 +140,46 @@
 }
 
 .cl-menu__end {
+  /* The sign for the Backspace key isn't in Windows' own face: without a font that has it named, the window stood still for up to 5 s while one was looked for. */
+  font-family: var(--moss-font-sans, system-ui, sans-serif), "Segoe UI Symbol";
   justify-content: flex-end;
   min-width: 14px;
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-label);
+}
+
+/* A row with nothing at its end keeps no room for it: the menu is as wide as its words. */
+.cl-menu__end:empty {
+  display: none;
+}
+
+/* But values stand in one column where one of their rows has the tick after its value. */
+.cl-menu__section:has(.cl-menu__value + .cl-menu__end > [data-moss-icon="check"]) .cl-menu__value + .cl-menu__end:empty {
+  display: inline-flex;
+}
+
+/* An own sign is drawn 20 round the middle of its 16, an arrow 16 and a tick 20, each reaching a little past the values over it. */
+.cl-menu__icon {
+  margin-left: -1px;
+}
+
+.cl-menu__icon > svg[data-moss-icon] {
+  width: 20px;
+  height: 20px;
+  margin: -2px;
+}
+
+.cl-menu__end > svg[data-moss-icon] {
+  margin: -4px -4px -4px 0;
+}
+
+.cl-menu__icon > svg[data-moss-icon] path,
+.cl-menu__end > svg[data-moss-icon="check"] path {
+  stroke-width: 1.5;
+}
+
+.cl-menu__end > svg[data-moss-icon]:not([data-moss-icon="check"]) path {
+  stroke-width: 1.8;
 }
 
 /* The tick wears the person's colour in every row, one that isn't a choice too (the environment a session works in). */
@@ -145,6 +193,9 @@
   flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
+  /* Said here, not on the row: a window's own rule for its buttons gives those the page's size. */
+  font-size: var(--moss-font-size-control);
+  line-height: 20px;
 }
 
 .cl-menu__line {
@@ -166,7 +217,8 @@
 
 .cl-menu__detail {
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-label);
+  line-height: 17px;
 }
 
 /* What it is now gives way before the row's own name does. */
@@ -179,15 +231,18 @@
   animation-timeline: scroll(self inline);
   white-space: nowrap;
   color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
 }
 
 .cl-menu__tag {
   flex: none;
   padding: 0 7px;
   border-radius: var(--moss-radius-round);
-  background: var(--cl-menu-row);
+  background: color-mix(in srgb, var(--moss-color-text) 5.5%, transparent);
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-caption);
+  font-size: var(--moss-plugin-moss-size-meta, 11px);
+  font-weight: var(--moss-font-weight-medium);
+  line-height: 18px;
 }
 
 .cl-menu__tag[data-waits] {
@@ -234,14 +289,14 @@
 
 .cl-menu[data-foot] > .cl-menu__scroll + .cl-menu__section {
   flex: none;
-  margin-top: 5px;
+  margin-top: 4px;
 }
 
 .cl-menu[data-foot] > .cl-menu__scroll + .cl-menu__section::before {
   content: "";
   display: block;
   height: var(--moss-line-width);
-  margin: 0 10px 5px;
+  margin: 0 10px 4px;
   background: var(--cl-menu-line);
 }
 
@@ -292,7 +347,7 @@
   height: 16px;
   padding: 2px;
   border-radius: var(--moss-radius-round);
-  background: color-mix(in srgb, var(--moss-color-text) 24%, transparent);
+  background: var(--cl-track-off, color-mix(in srgb, var(--moss-color-text) 24%, transparent));
 }
 
 .cl-menu__switch[data-on] {
@@ -304,7 +359,7 @@
   width: 12px;
   height: 12px;
   border-radius: var(--moss-radius-round);
-  background: var(--moss-color-accent-contrast);
+  background: var(--cl-knob-off, var(--moss-color-accent-contrast));
 }
 
 .cl-menu__switch[data-on] > span {

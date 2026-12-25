@@ -733,7 +733,7 @@ async function checkTitleRow(page, id, theme) {
     const scale = area.width / (row.offsetWidth || 1);
     let from = row.closest(".cl-sidebar").getBoundingClientRect().left + start * scale, free = 0;
     // The bell's place (`.cl-bell__button`, the app's `#moss-notices`): it stands there at every width of the sidebar, waiting or not.
-    const bell = { left: from + 90 * scale, right: from + 118 * scale };
+    const bell = { left: from + 88 * scale, right: from + 116 * scale };
     const under = buttons.filter((b) => b.right > bell.left && b.left < bell.right).length;
     const near = Math.min(Infinity, ...buttons.filter((b) => b.left >= bell.right).map((b) => b.left - bell.right));
     // What is free lies before a button, or between the last one and the bell's place (else the row's end).
@@ -994,7 +994,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         const scale = bar.offsetHeight > 0 ? b.height / bar.offsetHeight : 1;
         const line = b.bottom - scale;
         const f = story?.querySelector(".g-frame")?.getBoundingClientRect() ?? b;
-        const out = { has: true, top: p.top - b.top, bottom: line - p.bottom, scale, x: p.left - f.left + 4, y: (p.top + p.bottom) / 2 - f.top };
+        const out = { has: true, top: p.top - b.top, bottom: line - p.bottom, scale, x: p.left - f.left + 9, y: (p.top + p.bottom) / 2 - f.top, window: b.top - f.top };
         const title = pill.querySelector(".cl-tab__title");
         if (title) {
           const t = title.getBoundingClientRect();
@@ -1007,8 +1007,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       }, id);
       if (m.has && !m.hidden) tabsAt = m;
       if (m.has) {
-        // The bar's content row stands 1px high (the bar pads 2px at its foot): 2px more room below the shape than above it, within the bar. The picture's own rows are read below.
-        if (Math.abs(m.bottom - m.top - 2) > scaleTol(m)) problems.push(`${theme}/${id}: the selected tab's shape has ${m.top.toFixed(2)} px above it and ${m.bottom.toFixed(2)} px below it in the bar (2 px more below expected)`);
+        // The same room above the shape and below it, over the bar's line. The picture's own rows are read below.
+        if (Math.abs(m.bottom - m.top) > scaleTol(m)) problems.push(`${theme}/${id}: the selected tab's shape has ${m.top.toFixed(2)} px above it and ${m.bottom.toFixed(2)} px below it in the bar (the same expected)`);
         if (m.textOff !== undefined && Math.abs(m.textOff) > scaleTol(m)) problems.push(`${theme}/${id}: the selected tab's title is ${m.textOff.toFixed(2)} px off the centre of its shape`);
         if (m.lineOff !== undefined && Math.abs(m.lineOff) > scaleTol(m)) problems.push(`${theme}/${id}: an unselected tab's title sits ${m.lineOff.toFixed(2)} px off the selected one's line`);
         console.log(`  ${theme}/${id}: tab shape gaps above ${m.top.toFixed(2)} / below ${m.bottom.toFixed(2)}${m.textOff !== undefined ? `, title centre off by ${m.textOff.toFixed(2)}` : ""}${m.lineOff !== undefined ? `, other title line off by ${m.lineOff.toFixed(2)}` : ""}`);
@@ -1292,9 +1292,9 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       else console.log(`  ${theme}/${id}: the picture shows the focus line (edge pixel ${px.line}, ground ${px.ground})`);
     }
     if (tabsAt !== undefined) {
-      // From the picture itself (device pixels): the rows of the window above the selected tab's shape, and the rows between its bottom and the bar's line,
-      // read down a column just inside the shape's left edge. They must be equal within one device pixel.
-      const px = await page.evaluate(async ([b64, x, y, dpr]) => {
+      // From the picture itself (device pixels): the rows of the window (from its own top: the frame's edge drawn round it is not counted) above the selected tab's shape, and the rows between its bottom and the bar's line,
+      // read down a column where its corner of 8 has ended (in the corner the two ends are smoothed differently). They must be equal within one device pixel.
+      const px = await page.evaluate(async ([b64, x, y, dpr, first]) => {
         const img = new Image();
         await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
         const c = document.createElement("canvas");
@@ -1312,8 +1312,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         let bottom = mid; while (bottom < img.height - 1 && far(at(bottom + 1), bar, 8)) bottom++;
         const gap = at(Math.min(img.height - 1, bottom + 3));
         let line = bottom + 1; while (line < img.height - 1 && !far(at(line), gap, 12)) line++;
-        return { above: top, below: line - bottom - 1, width: img.width };
-      }, [shot.toString("base64"), tabsAt.x, tabsAt.y, 2]);
+        return { above: top - Math.round(first * dpr), below: line - bottom - 1, width: img.width };
+      }, [shot.toString("base64"), tabsAt.x, tabsAt.y, 2, tabsAt.window]);
       if (Math.abs(px.above - px.below) > 1) problems.push(`${theme}/${id}: in the picture the selected tab's shape has ${px.above} px of the window above it and ${px.below} px between it and the bar's line (device pixels)`);
       else console.log(`  ${theme}/${id}: picture rows above the shape ${px.above} / below it to the line ${px.below}`);
     }

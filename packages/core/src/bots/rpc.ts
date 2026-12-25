@@ -9,10 +9,11 @@
 // `peerSessionMethods` is the receiving side of `peer.session.send` (devices.ts), for a computer that runs a bot the
 // user messaged from another device: the sending device's signature decides whether the turn is the user's (N3).
 import type { AgentOffers } from "../agents/manager";
+import { MANY_REFUSED } from "../agents/many-agents";
 import type { RoutineEngine } from "../routines/engine";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { open, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { z } from "zod";
 import { SIDE_CHATS_FEATURE, KEPT_FILE_MAX, REPLY_FILE_SEND_MAX, STAGE_FILE_CHUNK_BYTES,
@@ -33,15 +34,16 @@ import { isShownEarlierSeq } from "../sessions/earlier-shown";
 import { conversationPage } from "../sessions/conversation-page";
 import { TurnSteps } from "./turn-steps";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
-import { listedFile, fetchReplyChunk, openReplyFile, type ReplyFileDoorDeps } from "../sessions/reply-file-door";
+import { checkedLocal, listedFile, fetchReplyChunk, openReplyFile, osOpen, type ReplyFileDoorDeps } from "../sessions/reply-file-door";
 import type { KeptFiles } from "../sessions/kept-files";
-import { findAttached, findFile, namedFilesDeps, openNamed, pieceOf, type Found, type Named, type NamedFilesDeps } from "../sessions/named-files";
+import { fetchFile, findAttached, findFile, namedFilesDeps, openNamed, pieceOf, type Found, type Named, type NamedFilesDeps } from "../sessions/named-files";
 import { botHome, type HomeReads } from "./home-files";
 import { listMemory, readMemory } from "./memory";
 import { botPaths } from "./paths";
 import { StagedImages } from "./staged-images";
 import { join } from "node:path";
-import { FileStager, sentRootOf, stageTargetOf, type StageLimits, type StageTarget } from "./staged-files";
+import { namedBy } from "../sessions/library/index";
+import { FileStager, refusedKind, sentRootOf, stageTargetOf, type StageLimits, type StageTarget } from "./staged-files";
 import { refuseWhileUpdating, type UpdateGateLike } from "./update-gate";
 import type { BotService } from "./service";
 import { ANSWER_MESSAGE_ID_PREFIX, reservedMessageIdWords, type BotQuestions } from "./questions";
@@ -75,7 +77,9 @@ export interface SessionsMethodsDeps {
   setAgentModel?(id: string, model: string, effort?: string): Promise<void>;
   /** `session.setLevel` for an agent or a coding session (`AgentManager.setLevel`): records the level (`null`: none of its own, it follows its
    *  environment's again) and says when it applies. Without it the level can't be changed. */
-  setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  setAgentLevel?(id: string, level: Level | null, planning?: { then?: Level }): Promise<"now" | "at-turn-end">;
+  /** The person started the session's plan with no turn waiting on it: it goes on with the level it had. */
+  startAgentPlan?(id: string): Promise<void>;
   /** A session's own plugins changed: its agent's tools and skills follow. */
   pluginsSwitched?(id: string): Promise<void>;
   /** The level a coding session follows when it has none of its own: its environment's now, as far as it is known here. */
@@ -90,12 +94,14 @@ export interface SessionsMethodsDeps {
   changeAgentFolder?(id: string, folder: string): Promise<void>;
   /** `session.setStyle`. */
   setAgentStyle?(id: string, style: string): Promise<void>;
+  /** `session.setManyAgents`. */
+  setAgentMany?(id: string, on: boolean): Promise<void>;
   /** `session.setCompactAt`. */
   setAgentCompactAt?(id: string, size: number | null): Promise<void>;
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
   /** The questions of connectors (`runtime-sdk/turn-loop/connector-tasks.ts`): undefined for a question that isn't one of theirs. */
   connectorQuestion?(session: string, callId: string, given: { answers: Record<string, string>; skipped: boolean }): { ok: true } | { ok: false; code: "not_found" | "invalid"; message: string } | undefined;
-  questions?: Pick<BotQuestions, "answer" | "canSkip" | "skip" | "openCard" | "settleOpen" | "wasSettled">;
+  questions?: Pick<BotQuestions, "answer" | "canSkip" | "skip" | "openCard" | "settleOpen" | "wasSettled" | "isPlan" | "settlePlan">;
   /** A plugin's capabilities in force (its OK's), for what it may hear of `session.links`; without it a plugin hears none. */
   capabilitiesOf?(pluginId: string): readonly string[];
   /** Whether the paired phone `device` may act on this computer now (`mayStartSessions` over the device registry's record of
@@ -224,6 +230,20 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
   const answerKept = async (id: string): Promise<void> => {
     await new Promise<void>((r) => setTimeout(r, 0));
     if (!(await host.settled(id))) throw new ContractError("failed", "Your answer couldn't be saved on this environment. Check its disk, then restart MOSS there.");
+  };
+  /** Where a file is on this disk, got from where it lies first; `near`: only when no other environment has to be asked. */
+  const placeOf = async (d: NamedFilesDeps, session: string, name: Named, near: boolean): Promise<{ path?: string; why?: string }> => {
+    const f = await findFile(d, session, name);
+    if (f === undefined) return { why: "The file isn't there any more." };
+    if ("path" in f) return { path: f.path };
+    if (near && ("computer" in f || "on" in f.kept)) return {};
+    return { path: await fetchFile(d, session, name, f) };
+  };
+  /** What a phone reads of a bot is of one in its list (`bot.list`), and only while it is paired. */
+  const seenByPhone = (ctx: MethodContext, bot: string): void => {
+    if (ctx.caller.kind !== "user" || !isPhoneCaller(ctx.caller)) return;
+    requirePairedPhone(ctx.caller, deps.phoneMay, "read a bot's memory");
+    if (!bots.has(bot)) throw new ContractError("not_found", `no bot ${bot}`);
   };
   /** A bot's conversation is only reachable while its bot is installed. */
   const reachable = (id: string): SessionView => {
@@ -506,6 +526,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
           if (!transientFor(ctx.caller, event.type)) return;
           stream!.send({ ...event, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
         });
+        // The answer a code session is writing: whoever starts to follow in the middle of it gets it from its first word, before what comes
+        // next. (A phone's app puts the pieces together itself and doesn't take this for a code session yet.)
+        if (v.kind !== "bot" && (ctx.caller.kind === "plugin" || transientFor(ctx.caller, "reply_bubble")) && !isPhoneCaller(ctx.caller)) {
+          const written = host.writtenSoFar(id);
+          if (written !== "") stream!.send({ type: "reply_bubble", text: written, first: true, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
+        }
         // What the bot is doing right now, in words, to the person's own app and devices: after the records and live events
         // it is read from, so an answer is always sent before the step it ends.
         if (v.kind !== "bot" || !transientFor(ctx.caller, "turn_step")) return () => { offRecords(); offTransient(); };
@@ -636,6 +662,19 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         }
         return { ok: true as const };
       }
+      // A finished plan: starting it is the person's own press. One no turn waits on any more (the engine stopped, or they did) reaches the agent as their message.
+      if (deps.questions?.isPlan(id, callId) === true) {
+        const user = requireUser(ctx, "answer a session's plan");
+        refuseWhileUpdating(deps.updateGate);
+        const said = deps.questions.settlePlan(id, callId, { answers: skipped === true ? {} : answers, ...(notes === undefined ? {} : { notes }) });
+        if (said !== undefined) {
+          if (said.start) await deps.startAgentPlan?.(id);
+          await answerKept(id);
+          const text = said.start ? "Start with the plan." : said.words;
+          if (text !== undefined) await host.sendUser(id, { text, device: user.device ?? deps.localDevice, sentAt: deps.clock.now(), clientMessageId: `${ANSWER_MESSAGE_ID_PREFIX}${callId}` });
+          return { ok: true as const };
+        }
+      }
       if (deps.questions?.wasSettled(id, callId) === true) throw new ContractError("not_found", "That question was already answered or skipped.");
       const by = caller.kind === "user" ? "user" : `plugin:${caller.pluginId}`;
       if (skipped === true) requireUser(ctx, "skip an agent's question");
@@ -723,7 +762,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
-    [M.sessionSetLevel.name]: handler(M.sessionSetLevel, async ({ id, level, confirmed }, ctx) => {
+    [M.sessionSetLevel.name]: handler(M.sessionSetLevel, async ({ id, level, confirmed, planning }, ctx) => {
       requireUser(ctx, "choose a session's level");
       const v = view(id);
       // A bot, its side threads and its background agents use their computer's level; only a coding session has its own.
@@ -732,10 +771,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (v.status === "stopped" || v.status === "failed") throw new ContractError("closed", `session ${id} has ended`);
       // Fully automatic is the one level that asks first: the person's press in the composer, then this confirmation, from any client.
       // Following an environment that is there, or whose level isn't known here, is the same step.
-      const wanted = level ?? deps.followedLevel?.(id) ?? "automatic";
+      // A plan that is to go on at it is the same step; one that goes on at the level the session has now is none.
+      if (planning !== undefined && level !== "read-only") throw new ContractError("invalid", "a session plans at read-only");
+      const wanted = planning?.then ?? level ?? deps.followedLevel?.(id) ?? "automatic";
       if (wanted === "automatic" && confirmed !== true) throw new ContractError("refused", "fully automatic needs your confirmation first");
       if (deps.setAgentLevel === undefined) throw new ContractError("refused", "this environment can't change a session's level");
-      const applies = await deps.setAgentLevel(id, level);
+      const applies = await deps.setAgentLevel(id, level, planning);
       return { ok: true as const, applies };
     }),
 
@@ -806,6 +847,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       await deps.setAgentStyle(id, style);
       return { ok: true as const };
     }),
+    [M.sessionSetManyAgents.name]: handler(M.sessionSetManyAgents, async ({ id, on }, ctx) => {
+      requireUser(ctx, "let a session work with many agents at once");
+      if (view(id).kind !== "coding" || deps.setAgentMany === undefined) throw new ContractError("refused", MANY_REFUSED);
+      await deps.setAgentMany(id, on);
+      return { ok: true as const };
+    }),
     [M.sessionSetCompactAt.name]: handler(M.sessionSetCompactAt, async ({ id, size }, ctx) => {
       requireUser(ctx, "change when a session's conversation is made short");
       if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session has this");
@@ -834,13 +881,61 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return botHome(deps.home, bot, path, session, check);
     }),
 
-    [M.memoryList.name]: handler(M.memoryList, async ({ bot }): Promise<{ entries: MemoryEntry[] }> => {
+    // For MOSS's main process: where a file its window shows is on this disk, or open it. The checks are `bot.home`'s and the reply-file door's.
+    [M.botFile.name]: handler(M.botFile, async ({ bot, file, action }, ctx) => {
+      const caller = requireUser(ctx, "open a bot's file");
+      const check = deps.homeReads;
+      if (caller.client !== "app" || !isLocal(caller) || !check) throw new ContractError("refused", "Bot files are unavailable here.");
+      if (!bots.has(bot)) throw new ContractError("not_found", "No such bot.");
+      const session = bots.mainSession(bot);
+      if (host.get(session)?.bot !== bot) throw new ContractError("refused", "This bot's conversation is unavailable.");
+      const opens = action === "open" || action === "reveal";
+      try {
+        if ("path" in file) {
+          if (!bots.botsRunHere().includes(bot)) throw new ContractError("refused", "Open the file where this bot runs.");
+          const { place } = await botHome(deps.home, bot, file.path, session, check, action === "reveal" ? "folder" : "place");
+          if (!opens) return { path: place };
+          if (action === "reveal") { await (replyDoorDeps().open ?? osOpen)(place, true); return {}; }
+          // One that would run when it is opened is shown in its folder, as a path in a tool's row is.
+          const head = Buffer.alloc(16), h = await open(place, "r");
+          try { await h.read(head, 0, 16, 0); } finally { await h.close(); }
+          await (replyDoorDeps().open ?? osOpen)(place, refusedKind(place, head) !== undefined);
+          return {};
+        }
+        if ("library" in file) {
+          const named = namedBy(file.library), d = namedDeps(true);
+          if (named === undefined) throw new ContractError("not_found", "no such file");
+          if (opens) { const r = await openNamed(d, named.session, named.name, action); return r.why !== undefined ? { why: r.why } : r.exists === false ? { why: `${r.name} isn't there any more.` } : {}; }
+          return placeOf(d, named.session, named.name, action === "near");
+        }
+        const { seq, n } = file, kept = isKept(session, seq, n);
+        if (opens) {
+          const r: Awaited<ReturnType<typeof openNamed>> = kept ? await openNamed(namedDeps(true), session, { seq, n }, action) : await openReplyFile(replyDoorDeps(), session, seq, n, action);
+          return r.why !== undefined ? { why: r.why } : r.exists === false ? { why: `${r.name} isn't there any more.` } : {};
+        }
+        if (kept) {
+          return placeOf(namedDeps(true), session, { seq, n }, action === "near");
+        }
+        const entry = listedFile(replyDoorDeps(), session, seq, n);
+        if (entry === undefined) throw new ContractError("not_found", "no file is listed there");
+        const path = await checkedLocal(replyDoorDeps(), session, entry);
+        return (await stat(path).catch(() => undefined))?.isFile() === true ? { path } : { why: `${entry.name} isn't there any more.` };
+      } catch (err) {
+        if (!(err instanceof ContractError)) throw new ContractError("refused", "The file couldn't be opened here.");
+        if (err.code !== "refused" && err.code !== "computer_offline" && err.code !== "not_found") throw err;
+        return { why: err.message.slice(0, 500) };
+      }
+    }),
+
+    // (A phone reads those of the bots it sees; what a bot remembers is changed at a computer.)
+    [M.memoryList.name]: handler(M.memoryList, async ({ bot }, ctx): Promise<{ entries: MemoryEntry[] }> => {
+      seenByPhone(ctx, bot);
       const dir = botPaths(deps.home, bot).memory;
       if (!bots.has(bot) && !existsSync(dir)) throw new ContractError("not_found", `no bot ${bot}`);
       return { entries: listMemory(dir) };
     }),
 
-    [M.memoryRead.name]: handler(M.memoryRead, async ({ bot, path }) => ({ text: readMemory(botPaths(deps.home, bot).memory, path) })),
+    [M.memoryRead.name]: handler(M.memoryRead, async ({ bot, path }, ctx) => { seenByPhone(ctx, bot); return { text: readMemory(botPaths(deps.home, bot).memory, path) }; }),
   };
 }
 

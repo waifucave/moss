@@ -199,6 +199,8 @@ export const MoveState = z.discriminatedUnion("state", [
     /** Bytes: the folder's, and the room there is there. */
     size: z.number().int().nonnegative(), free: z.number().int().nonnegative(),
     things: z.array(MoveThing).max(1_000),
+    /** What its agent's own program keeps apart from the conversation and can't go along, in words. */
+    left: z.array(utf16(400, 1)).max(20).optional(),
     /** A project, which goes whole: how many sessions go with the main one, those that stay (`elsewhere`: they run on another environment;
      *  `program`: that agent, `agent`, keeps its memory in its own program; `folder`: theirs isn't there any more), and its further folders, which stay. */
     project: z.object({
@@ -248,6 +250,13 @@ export const SessionChat = z.object({
 });
 export type SessionChat = z.infer<typeof SessionChat>;
 
+/** A session's finished plan is put to the person as this question with these two answers (`Question.plan` holds it); words of their own mean the second. */
+export const PLAN_QUESTION = "Start with this plan?";
+export const PLAN_START = "Start";
+export const PLAN_KEEP = "Keep planning";
+export const SessionPlanning = z.object({ then: utf16(32, 1), follows: z.literal(true).optional() });
+export type SessionPlanning = z.infer<typeof SessionPlanning>;
+
 export const SessionView = z.object({
   /** A coding project's id is its lead session's id. Members are independent coding sessions. */
   project: z.object({ id: SessionId, name: utf16(120, 1) }).optional(),
@@ -285,11 +294,19 @@ export const SessionView = z.object({
   attachedComputer: utf16(200).optional(),
   /** It is a chat. Absent: a session in a folder of the person's. */
   chat: SessionChat.optional(),
+  /** A private chat (`agent.start` with `private`): it is deleted when its window closes it (`session.closePrivate`), a minute after the last
+   *  window of MOSS Code is gone, and at an engine's start. No list, search, notification, phone or other environment has it: only the window
+   *  that shows it is told of it. What its model's provider reads is as in any chat. */
+  private: z.literal(true).optional(),
   /** A coding session's own approval level: its environment's when it began, or the one the person chose since (`session.setLevel`); its
    *  value is one of `LEVELS`. Absent: it follows its computer's level (a session saved before this field, an older engine, and
    *  every bot, side thread and bot's agent, which keep their computer's level from Settings). A plain string and not an enum on purpose: a value
    *  a later release records must still parse here, and reads as the computer's level. */
   level: utf16(32).optional(),
+  /** A coding session that plans: its agent reads and thinks, and changes nothing until the person starts its plan. Its `level` is then
+   *  `read-only`, so a MOSS from before this field shows and holds it as that. `then`: the level it goes on with once started, the one it had
+   *  before; `follows`: it had none of its own and follows its environment's again, unless that has become a higher one meanwhile. */
+  planning: SessionPlanning.optional(),
   /** A background agent started from a plugin's agent definition: `<plugin>:<id>`, as the core read it from the
    *  plugin registry (never the bot's words). */
   definition: utf16(200).optional(),
@@ -334,6 +351,9 @@ export const SessionView = z.object({
   /** What it waits on, as counts (its background tasks that will wake it, its children not yet ended); absent: nothing.
    *  How it sits beside `status`: `sessionMotion` (running wins). */
   waiting: SessionWaiting.optional(),
+  /** The task its agent runs with many agents at once (`session.setManyAgents`), while it runs: the call that began it, how many of them work and have
+   *  finished, and the tokens they used so far. Not kept: it ends with the agent's process. */
+  manyAgents: z.object({ call: utf16(128, 1), running: z.number().int().nonnegative(), finished: z.number().int().nonnegative(), tokens: z.number().int().nonnegative().optional() }).optional(),
   /** The subagents its agent reported through its tool calls, oldest first: rows under it, never sessions. */
   subagents: z.array(SessionSubagent).max(SUBAGENTS_MAX).optional(),
   /** The icon the person chose for it (`session.setIcon`), the same on every computer and phone (it travels on a record stream of its own,
@@ -347,9 +367,14 @@ export const SessionView = z.object({
    *  file at `path` in its folder), `tasks`, `page` (the web page at `url`, in the built-in browser), `terminal` (the one at `tab`), or `nothing` (taken back). `n` tells one ask from the next: a window shows each once. A plain
    *  string on purpose: a window that doesn't know a later release's word shows nothing. Not kept: gone when the engine starts again. */
   shows: z.object({ n: Timestamp, what: utf16(32, 1), path: TreePath.or(utf16(4096, 1)).optional(), /** `page`: its address. */ url: utf16(4096, 1).optional(), /** `terminal`: which of `terminals`. */ tab: utf16(128, 1).optional() }).optional(),
-  /** The terminal tabs its agent opened beside it, each with the name it gave it and whether its command still runs; a window joins one with
-   *  `terminal.join`. The person's own tabs are their window's and aren't here. */
-  terminals: z.array(z.object({ id: utf16(128, 1), title: utf16(120, 1), running: z.boolean() })).max(32).optional(),
+  /** The terminal tabs beside it that hold one command each, with their names and whether it still runs: those its agent opened, and those of a
+   *  command the person ran from a reply (`line`: the reply and where its block begins, `terminal.runLine`; `code`: how it ended, null when it
+   *  was stopped). A window joins one with `terminal.join`. The shells the person opened are their window's and aren't here. */
+  terminals: z.array(z.object({
+    id: utf16(128, 1), title: utf16(120, 1), running: z.boolean(),
+    line: z.object({ seq: z.number().int().nonnegative(), at: z.number().int().nonnegative() }).optional(), code: z.number().int().nullable().optional(),
+    /** Its environment, another one than this, can't be reached now: this is how it stood then. */ away: z.literal(true).optional(),
+  })).max(32).optional(),
   /** The session it goes on from (`session.branch`): a session of its own, which a list draws under that one. Absent: from none, or it was
    *  made before this was kept. */
   branchOf: SessionId.optional(),
@@ -555,6 +580,9 @@ export const SessionTask = z.object({
   connector: z.literal(true).optional(),
   /** What a running task says of itself now, on one line. */
   note: utf16(300).optional(),
+  /** A task of many agents at once: how many of its agents have finished. Its agents are tasks of their own that name it in `of`; stopping it stops them all. */
+  many: z.object({ running: z.number().int().nonnegative(), finished: z.number().int().nonnegative() }).optional(),
+  of: utf16(128, 1).optional(),
   /** A command still running that said it serves a page on its own computer (a dev server): the address it printed, and the
    *  computer whose localhost that is. Only there does the address lead to it. */
   server: z.object({ url: utf16(500, 1), computer: ComputerName, /** Only the session's own commands reach it (the sandbox's network on Linux). */ inside: z.boolean().optional() }).optional(),
@@ -690,6 +718,9 @@ export const SetupState = z.object({
   /** The model MOSS runs itself on this environment, while it is on and the computer can run it: it answers when nothing is
    *  set up, and when there is no connection. Its being here never makes `ready` true: the person hasn't added a provider. */
   localModel: z.object({ model: utf16(200, 1), name: utf16(200, 1) }).optional(),
+  /** While `localModel` would be there but its files aren't on this environment yet (2026-12-24: they are downloaded after the first start): where they
+   *  stand, in a sentence for the person. */
+  localNotHere: utf16(500, 1).optional(),
   /** The person skipped the guide: it doesn't open by itself again (it stays reachable from Settings). */
   dismissed: z.boolean(),
 });
@@ -732,6 +763,8 @@ export const OpenQuestionItem = z.object({
   options: z.array(z.object({ label: utf16(200, 1), description: utf16(1000).optional(), preview: utf16(4000).optional() })).max(4),
   multiSelect: z.boolean(),
   placeholder: utf16(80, 1).optional(),
+  /** The finished plan the question asks about (`Question.plan`), cut when it is very long. */
+  plan: utf16(20_000, 1).optional(),
 });
 /** An `AskUserQuestion` asked and not answered. */
 export const OpenQuestion = z.object({
@@ -1022,6 +1055,11 @@ export const SESSIONS_METHODS = {
       folders: z.array(TreePath).max(20).optional(),
       /** `session.changeFolder` works on it. */
       changesFolder: z.literal(true).optional(),
+      /** Its agent has a plan mode: `session.setLevel` takes `planning`. */
+      plans: z.literal(true).optional(),
+      /** It can split a big task among many agents at once (`session.setManyAgents`): whether that is on, and how many work at the same time. `helpers`: its
+       *  environment has no way to run such a task (Windows), so its ordinary helpers do the work. */
+      manyAgents: z.object({ on: z.boolean(), atOnce: z.number().int().positive(), helpers: z.literal(true).optional() }).optional(),
       /** The answer style it has, and those there are; absent: none can be chosen. */
       style: z.object({ now: utf16(128, 1), list: z.array(z.object({ name: utf16(128, 1), description: Text })).max(100) }).optional(),
       /** The size its agent lets the conversation reach before it makes it short: the one chosen (null: its own place, `auto`) and those to
@@ -1057,6 +1095,12 @@ export const SESSIONS_METHODS = {
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, style: utf16(128, 1) }), result: Ok,
     doc: "How a coding session's agent answers from its next turn on: one of the styles `session.offers` lists, `default` for its own way.",
+  }),
+  sessionSetManyAgents: defineMethod({
+    name: "session.setManyAgents", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, on: z.boolean() }), result: Ok,
+    doc: "Whether a coding session's agent splits a big task among many agents at once, from its next turn on; off unless the person turned it on. Only for an agent whose `session.offers` names `manyAgents`.",
   }),
   sessionSetCompactAt: defineMethod({
     name: "session.setCompactAt", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
@@ -1174,9 +1218,13 @@ export const SESSIONS_METHODS = {
   sessionSetLevel: defineMethod({
     name: "session.setLevel", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
-    params: z.object({ id: SessionId, level: Level.nullable(), confirmed: z.literal(true).optional() }),
+    params: z.object({
+      id: SessionId, level: Level.nullable(), confirmed: z.literal(true).optional(),
+      /** With `level: "read-only"`: the session plans (`SessionView.planning`). `then`: the level it goes on with once the plan is started; absent: the one it has now. */
+      planning: z.object({ then: Level.optional() }).optional(),
+    }),
     result: z.object({ ok: z.literal(true), applies: z.enum(["now", "at-turn-end"]) }),
-    doc: "Sets the approval level of a coding session, or takes it back to following its environment's (`level: null`: it has none of its own again, and a later change of the environment's level reaches it) (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic`, and following an environment that is at `automatic`, need `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
+    doc: "Sets the approval level of a coding session, or takes it back to following its environment's (`level: null`: it has none of its own again, and a later change of the environment's level reaches it) (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic`, and following an environment that is at `automatic`, need `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it. With `planning` the session plans at read-only until the person starts its plan; any level chosen without it ends that.",
   }),
   sessionRead: defineMethod({
     name: "session.read", owner: "D", roles: ["app", "remote"], userOnly: true,
@@ -1447,6 +1495,8 @@ export const SESSIONS_METHODS = {
         variantOf: z.object({ model: utf16(200, 1), label: utf16(32, 1) }).optional(),
       })).max(300),
       modes: z.array(z.object({ option: utf16(128, 1), id: utf16(200, 1), name: Text, selected: z.boolean() })).max(200).optional(),
+      /** Its agent has a plan mode: `session.setLevel` takes `planning`. */
+      plans: z.literal(true).optional(),
       /** The session's model now, always given with `models` (`session.setModel` needs it). */
       model: utf16(200, 1).optional(),
       /** The effort levels of that model and the one set now; empty for a bot. */
@@ -1520,13 +1570,27 @@ export const SESSIONS_METHODS = {
     result: z.union([z.object({ entries: z.array(z.object({ name: z.string(), folder: z.boolean() })) }), z.object({ text: z.string() })]),
     doc: "List one folder or read one text file in the local bot's home. An empty path lists the root.",
   }),
+  botFile: defineMethod({
+    name: "bot.file", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: "reads",
+    params: z.object({
+      bot: BotId,
+      /** A file a reply listed, by its event's `seq` and its entry's `n`, one in the bot's own folder, by its path there (`reveal` shows the folder itself, and any in it), or one of the library, by its id in `library.list`. */
+      file: z.union([z.object({ seq: z.number().int().nonnegative(), n: z.number().int().min(1).max(20) }), z.object({ path: utf16(1024) }), z.object({ library: utf16(700, 1) })]),
+      /** `place`: where it is here (one on another environment is got from there first); `near`: the same, only when no other environment has to be asked;
+       *  `open` and `reveal`: in its usual app, or in its folder. */
+      action: z.enum(["place", "near", "open", "reveal"]),
+    }),
+    result: z.object({ /** For `place` and `near`: the file on this environment's disk. */ path: utf16(4096, 1).optional(), /** Why not, a sentence for the person. */ why: utf16(500, 1).optional() }),
+    doc: "A file MOSS's own window shows, for its main process: attached to a message, dragged out of the window, opened or shown in its folder. The same files and the same read rules as `bot.home` and `session.replyFileOpen`.",
+  }),
   memoryList: defineMethod({
-    name: "memory.list", owner: "D", roles: ["app", "cli", "layer"], capability: "memory.read",
+    name: "memory.list", owner: "D", roles: ["app", "cli", "remote", "layer"], capability: "memory.read",
     params: z.object({ bot: BotId }), result: z.object({ entries: z.array(MemoryEntry) }),
     doc: "A bot's memory files: `MEMORY.md` and the files it links to (§6.5).",
   }),
   memoryRead: defineMethod({
-    name: "memory.read", owner: "D", roles: ["app", "cli", "layer"], capability: "memory.read",
+    name: "memory.read", owner: "D", roles: ["app", "cli", "remote", "layer"], capability: "memory.read",
     params: z.object({ bot: BotId, path: utf16(1024, 1) }), result: z.object({ text: z.string() }),
     doc: "One memory file.",
   }),
@@ -1609,6 +1673,12 @@ export const SESSIONS_METHODS = {
       cursor: Cursor.optional(),
     }),
     doc: "A previous-app session's transcript, read-only; it never becomes a bot's history.",
+  }),
+  sessionClosePrivate: defineMethod({
+    name: "session.closePrivate", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId.optional() }).strict(), result: Ok,
+    doc: "Closes a private chat (`SessionView.private`), which deletes it for good: the conversation, its folder and the files sent into it. Never any other session. Without `id`: every one, as MOSS Code starts or quits.",
   }),
   sessionDelete: defineMethod({
     /** The person only (the deletion lane, item 3; the standing rule: sessions are deleted only by the person): from an
@@ -1724,7 +1794,7 @@ export const SessionProposalEvent = sessionEvent(SESSION_PROPOSAL_EVENT, {
   session: SessionId.optional(),
 });
 
-/** A small preview of one picture of a code session (longest side 480, base64 JPEG), made by the engine after the picture was shown:
+/** A small preview of one picture of a code session, or of one the person sent a bot (longest side 480, base64 JPEG), made by the engine after the picture was shown:
  *  one the person sent with a message (`message`, the `seq` that message is shown under, and `n`, its `[Image #n]`), or one an agent
  *  read (`callId`, its call). Kept with the session's record, so it still shows when the file is gone. It comes after what it belongs
  *  to, never before, and nothing waits for it. Sent to the person's own app and to plugins that read conversations, not to a phone. */
@@ -1984,8 +2054,8 @@ export const SESSIONS_EVENTS = {
     doc: "What a bot is doing right now, in plain words, while its turn runs; null once it answered.",
   }),
   replyBubble: defineEvent({
-    type: "reply_bubble", owner: "D", roles: ["app", "remote", "web"], capability: "conversation.read", scope: "session", schema: ReplyBubbleEvent, transient: true,
+    type: "reply_bubble", owner: "D", roles: ["app", "layer", "remote", "web"], capability: "conversation.read", scope: "session", schema: ReplyBubbleEvent, transient: true,
     fixture: { type: "reply_bubble", seq: 23, sessionId: "s_alpha", ts: 1781270011000, first: true, text: "Egg fried rice. It takes ten minutes and one pan.\n\n" },
-    doc: "The next whole bubbles of the answer a bot is writing.",
+    doc: "The next whole bubbles of the answer a bot is writing; for a code session, the answer so far, told once to whoever starts to follow in the middle of it.",
   }),
 } as const;

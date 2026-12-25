@@ -27,6 +27,8 @@ export interface KeyRow {
   status: string;
   /** Lines the host adds under the row (which computer added it, which renews it), drawn as they are. */
   lines?: ReactNode;
+  /** `core`, not on: it is reached with the person's MOSS account. Signed in to that, they turn it on; else they sign in first and it goes on by itself. */
+  byAccount?: { signedIn: boolean; waiting: boolean; why?: string };
 }
 
 export type ToolPermission = "allow" | "ask" | "deny";

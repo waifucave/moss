@@ -42,6 +42,14 @@ one, Android 12 and newer); `android.permission.RECORD_AUDIO` is asked for once,
 MOSS Code also declares the foreground-service permissions and the notification permission of its tab bar's keep-current service
 (below).
 
+## Sharing and the icon's shortcuts
+
+"Share" in any app offers MOSS and MOSS Code (`DoorActivity`, SEND and SEND_MULTIPLE). What is shared goes into the message box of the
+bot or session chosen last and waits there unsent; "Choose another" over the box takes it to another one. It goes in as a picked file
+does, with the same limits, and is only ever data: shared words are no command and choose no setting. MOSS's bots stand in the share
+sheet themselves, with their faces. A long press on the icon shows "New message" and the last bots, or "New session" and the last
+sessions (`AppShortcuts`); a shortcut only opens its place.
+
 ## MOSS Code's tab bar and the keep-current service
 
 MOSS Code has an icon-only bar under the composer and under the session list (MOSS has none). Until the person first edits it,

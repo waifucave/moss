@@ -41,6 +41,7 @@ describe("words and numbers", () => {
 
   test("sources and windows by their names", () => {
     expect(sourceTitle("claude-code")).toBe("Claude Code");
+    expect(sourceTitle("private-chats")).toBe("Private chats");
     expect(sourceTitle("someone-else")).toBe("someone-else");
     expect(["5h", "weekly", "7d", "daily", "monthly", "session"].map(windowTitle)).toEqual(["5-hour", "Weekly", "Weekly", "Daily", "Monthly", "session"]);
   });
@@ -75,6 +76,17 @@ describe("plans", () => {
     expect(rows[4]).toMatchObject({ stale: true, detail: "Read 9 h ago", fraction: 1 });
   });
 
+  test("MOSS Cloud's day and, for whoever runs it, everybody's month; its own sentence is shown while the reading is fresh", () => {
+    const cloud = { source: "moss-cloud", computer: "Studio", plan: "Free", usedPercent: 62, readAt: NOW, resetsAt: NOW + 3 * 3_600_000, note: "Today’s share is smaller because many people use MOSS Cloud." };
+    const rows = planRows([{ ...cloud, window: "other@1440" }, { ...cloud, window: "other:everyone, this month", usedPercent: 81 }], NOW);
+    // What the person has comes first, also where everybody's is fuller.
+    expect(rows.map((r) => [r.title, r.side, r.status, r.detail, r.note])).toEqual([
+      ["MOSS Cloud · Free", "Daily", "62% used", "Resets in 3 h", cloud.note],
+      ["MOSS Cloud · Free", "Everyone, this month", "81% used", "Resets in 3 h", cloud.note],
+    ]);
+    expect(planRows([{ ...cloud, window: "other@1440", readAt: NOW - 7 * 3_600_000 }], NOW)[0]!.note).toBeUndefined();
+  });
+
   test("readings from two environments name the environment", () => {
     const rows = planRows([SAMPLE_PLANS[0]!, { ...SAMPLE_PLANS[0]!, computer: "Pocket laptop", usedPercent: 12 }], NOW);
     expect(rows.map((r) => r.side)).toEqual(["5-hour · Studio", "5-hour · Pocket laptop"]);
@@ -94,14 +106,32 @@ describe("totals, days and the breakdown", () => {
   });
 
   test("every day of the period, an empty one at 0, at most 60", () => {
-    const bars = dayBars([{ key: "2026-11-04", inputTokens: 10, outputTokens: 5, costUsd: 1 }], NOW - 3 * DAY, NOW, "tokens");
+    const bars = dayBars([{ key: "2026-11-04", inputTokens: 10, outputTokens: 5, costUsd: 1 }], NOW - 3 * DAY, NOW, "tokens", "UTC");
     expect(bars.map((b) => [b.key, b.value])).toEqual([
       ["2026-11-02", 0],
       ["2026-11-03", 0],
       ["2026-11-04", 15],
       ["2026-11-05", 0],
     ]);
-    expect(dayBars([], 0, NOW, "cost")).toHaveLength(60);
+    expect(dayBars([], 0, NOW, "cost", "UTC")).toHaveLength(60);
+  });
+
+  /** The chart as the page asks for it: one use an hour from `from` to `to`, grouped and drawn in one zone. */
+  const chart = async (zone: string, from: string, to: string) => {
+    const [a, b] = [Date.parse(from), Date.parse(to)];
+    const api = memoryUsage(Array.from({ length: Math.round((b - a) / HOUR) }, (_, i) => ({ id: `x:${i}`, computer: "Studio", source: "moss" as const, at: a + i * HOUR, inputTokens: 1, outputTokens: 0 })));
+    return dayBars(await api.summary({ from: a, to: b, groupBy: "day", timeZone: zone }), a, b, "tokens", zone).map((x) => [x.key, x.value]);
+  };
+
+  test("the bars are the person's own days: the last one is today at half past midnight in Berlin, and no bar for tomorrow stands on an evening in Los Angeles", async () => {
+    expect(await chart("Europe/Berlin", "2026-12-23T22:30:00+01:00", "2026-12-25T00:30:00+01:00")).toEqual([["2026-12-23", 2], ["2026-12-24", 24], ["2026-12-25", 0]]);
+    expect(await chart("Europe/Berlin", "2026-12-24T23:00:00+01:00", "2026-12-25T01:00:00+01:00")).toEqual([["2026-12-24", 1], ["2026-12-25", 1]]);
+    expect(await chart("America/Los_Angeles", "2026-12-24T20:00:00-08:00", "2026-12-25T20:00:00-08:00")).toEqual([["2026-12-24", 4], ["2026-12-25", 20]]);
+  });
+
+  test("a day the clocks change on is one bar, with its 23 or its 25 hours", async () => {
+    expect(await chart("Europe/Berlin", "2026-03-28T00:00:00+01:00", "2026-03-31T00:00:00+02:00")).toEqual([["2026-03-28", 24], ["2026-03-29", 23], ["2026-03-30", 24], ["2026-03-31", 0]]);
+    expect(await chart("Europe/Berlin", "2026-10-24T00:00:00+02:00", "2026-10-27T00:00:00+01:00")).toEqual([["2026-10-24", 24], ["2026-10-25", 25], ["2026-10-26", 24], ["2026-10-27", 0]]);
   });
 
   test("biggest first by the metric, shares summing to 1, the rest folded into Other", () => {
@@ -188,6 +218,57 @@ describe("the island's Usage tab", () => {
 });
 
 describe("the Usage section of Settings", () => {
+  const use = (id: string, model: string, costUsd?: number) => ({ id, computer: "Studio", source: "moss" as const, provider: model.split("/")[0]!, model, at: NOW - 3_600_000, inputTokens: 1200, outputTokens: 300, ...(costUsd === undefined ? {} : { costUsd }) });
+  const CLOUD = use("c:1", "moss-cloud/claude-haiku-5-5", 0);
+  const page = async (rows: ReturnType<typeof use>[], by: "source" | "model" = "model") => {
+    const { container, unmount } = render(<UsageView api={memoryUsage(rows, [])} now={() => NOW} by={by} />);
+    await settle();
+    const said = { hero: container.querySelector(".cl-usage__hero")?.textContent, totals: container.querySelector(".cl-usage__totals")?.textContent, costs: [...container.querySelectorAll(".cl-usage__table tbody td:nth-child(4)")].map((c) => c.textContent), all: container.textContent ?? "" };
+    unmount();
+    return said;
+  };
+
+  test("nothing used: only that, with no large word and no zeros", async () => {
+    const empty = await page([]);
+    expect([empty.hero, empty.totals]).toEqual([undefined, undefined]);
+    expect(empty.all).toContain("No usage yet");
+    expect(empty.all).not.toContain("not priced");
+  });
+
+  test("MOSS Cloud alone is Free, with its tokens; beside a priced model the priced sum stands alone, however it is grouped", async () => {
+    for (const by of ["source", "model"] as const) {
+      const alone = await page([CLOUD], by);
+      expect([alone.hero, alone.totals, alone.costs]).toEqual(["Free", "Free1.2k in · 300 out", ["Free"]]);
+      const both = await page([CLOUD, use("p:1", "anthropic/claude-sonnet-5-5", 0.5)], by);
+      expect(both.hero).toBe("$0.50");
+      expect(both.all).not.toContain("not priced");
+    }
+    expect((await page([CLOUD, use("p:1", "anthropic/claude-sonnet-5-5", 0.5)])).costs).toEqual(["$0.50", "Free"]);
+  });
+
+  test("where all of it was free, the chart and the shares are of the tokens; beside paid use they are of the cost", async () => {
+    const drawn = async (rows: ReturnType<typeof use>[]) => {
+      const { container, unmount } = render(<UsageView api={memoryUsage(rows, [])} now={() => NOW} by="model" timeZone="UTC" />);
+      await settle();
+      const said = [container.querySelector(".cl-usage__chart h4")?.textContent, [...container.querySelectorAll(".cl-usage__day")].at(-1)?.getAttribute("aria-label"), ...[...container.querySelectorAll(".cl-usage__table tbody td:nth-child(5)")].map((c) => c.textContent)];
+      unmount();
+      return said;
+    };
+    expect(await drawn([CLOUD])).toEqual(["Tokens per day", "Nov 5: 1.5k tokens", "100%"]);
+    expect(await drawn([CLOUD, use("p:1", "anthropic/claude-sonnet-5-5", 0.5)])).toEqual(["Cost per day", "Nov 5: $0.50", "100%", "0%"]);
+  });
+
+  test("a local server beside a paid provider: the paid sum alone, the server's own row Free", async () => {
+    const both = await page([use("l:1", "ollama-local/qwen3:8b", 0), use("p:1", "anthropic/claude-sonnet-5-5", 0.5)]);
+    expect([both.hero, both.costs]).toEqual(["$0.50", ["$0.50", "Free"]]);
+    expect(both.all).not.toContain("not priced");
+  });
+
+  test("a model without a price is not priced, also beside MOSS Cloud", async () => {
+    expect((await page([use("u:1", "studio/text")])).hero).toBe("not priced");
+    for (const by of ["source", "model"] as const) expect((await page([CLOUD, use("u:1", "studio/text")], by)).hero).toBe("not priced");
+  });
+
   test("the total, a bar a day with its words, the table, and the plans", async () => {
     const rows = sampleRows();
     const api = memoryUsage(rows, SAMPLE_PLANS);
@@ -221,6 +302,19 @@ describe("the Usage section of Settings", () => {
     await settle();
     expect(container.querySelector(".cl-usage__hero")?.textContent).toMatch(/ tokens$/);
     expect(screen.getByRole("button", { name: "Tokens" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("the last bar names today where the person is, and the engine is asked for that person's days", async () => {
+    for (const [zone, now, words] of [["Europe/Berlin", "2026-12-25T00:30:00+01:00", "Dec 25: 480 tokens"], ["America/Los_Angeles", "2026-12-25T20:00:00-08:00", "Dec 25: 480 tokens"]] as const) {
+      const at = Date.parse(now), asked: unknown[] = [];
+      const api = memoryUsage([{ id: "x:1", computer: "Studio", source: "moss", at: at - 60_000, inputTokens: 480, outputTokens: 0 }]);
+      const { container, unmount } = render(<UsageView api={{ ...api, summary: (q) => { asked.push([q.groupBy, q.timeZone]); return api.summary(q); } }} now={() => at} timeZone={zone} metric="tokens" />);
+      await settle();
+      expect([...container.querySelectorAll(".cl-usage__day")].at(-1)!.getAttribute("aria-label")).toBe(words);
+      expect(container.querySelector(".cl-usage__axis")!.lastElementChild!.textContent).toBe("Dec 25");
+      expect(asked).toEqual([["day", zone], ["source", undefined]]);
+      unmount();
+    }
   });
 
   test("a bar under the pointer shows its day", async () => {
