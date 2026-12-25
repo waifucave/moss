@@ -46,6 +46,7 @@
 :is(.ma2-seg--permission, .ma2-seg--group) button.is-on.ma2-seg__deny { background: var(--danger-bg); color: var(--danger); box-shadow: none; }
 :is(.ma2-seg--permission, .ma2-seg--group) button.is-on[data-value="allow"] { color: var(--chip-on-text); }
 .ma2-seg--availability button.is-on.ma2-seg__off { background: var(--chip-off); color: var(--text); box-shadow: none; }
+.ma2-tool__name .ma2-default-mark { margin-left: 6px; }
 .ma2-default-mark { display: inline-block; padding: 0 5px; border-radius: 5px; font-size: 9.5px; font-weight: 600; line-height: 15px; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); background: var(--selected); }
 
 /* ---- Settings ---- */

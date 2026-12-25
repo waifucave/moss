@@ -128,10 +128,10 @@
   cursor: default;
 }
 
+/* (No heavier letters: the choices of all rows stand under each other.) */
 .cl-tools__choice button[aria-checked="true"] {
   background: var(--moss-color-selected);
   color: var(--moss-color-text);
-  font-weight: var(--moss-font-weight-medium);
 }
 
 .cl-tools__choice button[data-value="deny"][aria-checked="true"] {
