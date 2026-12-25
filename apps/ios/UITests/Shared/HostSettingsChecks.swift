@@ -24,7 +24,7 @@ enum HostSettingsChecks {
         XCTAssertTrue(app.navigationBars["Needs you"].waitForExistence(timeout: 10), "the card is over Settings")
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Remove this plugin?")).count, 1, "one card")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Allow")).count, 1)
-        app.buttons["Done"].firstMatch.tap()
+        app.navigationBars["Needs you"].buttons["Close"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Look for the card to confirm."].waitForExistence(timeout: 10), "put away, the row says what it waits for")
         XCTAssertTrue(app.navigationBars["Weather"].exists, "nothing is removed before the answer")
     }
