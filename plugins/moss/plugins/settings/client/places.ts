@@ -26,6 +26,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "key:*": both("keys"),
   "model.default": both("models"),
   "model.local": both("models"),
+  "model.localFiles": both("models"),
   "model.offline": both("models"),
   "model.routinesOffline": moss("models"),
   "links.relay": both("devices"),

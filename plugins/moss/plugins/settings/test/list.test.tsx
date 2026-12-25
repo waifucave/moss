@@ -19,6 +19,7 @@ const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwA
 const ENTRIES: ListedSetting[] = [
   entry("model.default", { title: "Default model", kind: "choice", choicesFrom: "models", value: "a/one", belongs: "person" }),
   entry("model.local", { title: "Local model", kind: "toggle", value: true, belongs: "computer" }),
+  entry("model.localFiles", { title: "Local model download", kind: "choice", choices: [{ value: "coming", title: "Downloading, 42% of 1.2 GB" }, { value: "paused", title: "Pause" }, { value: "removed", title: "Remove" }], value: "coming", belongs: "computer" }),
   entry("model.offline", { title: "When there is no internet", kind: "choice", choices: [{ value: "ask", title: "Ask" }, { value: "never", title: "Never" }], value: "ask", belongs: "computer" }),
   entry("model.routinesOffline", { title: "Routines with no internet", kind: "choice", choices: [{ value: "wait", title: "Wait" }, { value: "skip", title: "Skip" }], value: "wait", belongs: "computer", apps: ["moss"] }),
   entry("plugin:moss/composer.nextMessages", { title: "Suggested messages", kind: "toggle", value: true, belongs: "person" }),
@@ -159,7 +160,7 @@ describe("the Coding agent page", () => {
 
   test("what other agents have set up here is looked for at the press alone; the page names the files first; only what is ticked is taken", async () => {
     const found = [{ agent: "claude-code", items: [
-      { id: "i1", kind: "instructions", name: "Instructions, 3 lines" }, { id: "c1", kind: "connector", name: "issues", about: "https://mcp.example.com/mcp", asksForKey: true }, { id: "s1", kind: "skill", name: "notes", here: true },
+      { id: "i1", kind: "instructions", name: "Instructions, 3 lines" }, { id: "c1", kind: "connector", name: "issues", about: "https://mcp.example.com/mcp", asksForKey: true }, { id: "s1", kind: "skill", name: "notes", here: true }, { id: "p1", kind: "command", name: "/release" }, { id: "g1", kind: "agent", name: "reviewer" },
     ], not: [{ kind: "deny", what: "Bash(rm *)", why: "No such rules here." }, { kind: "other", what: "calendar", why: "It holds a key." }], mode: { was: "Accept edits" } }];
     const { of, calls } = mount("coding", { answers: { "others.look": () => ({ found }), "others.take": ({ ids }) => ({ done: ids.map((id: string) => ({ id, ok: true, ...(id === "c1" ? { card: "card_abcdef" } : {}) })) }) } });
     await settle();
@@ -170,9 +171,9 @@ describe("the Coding agent page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Look for them" }));
     await settle();
     const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
-    expect(boxes.map((b) => [b.getAttribute("aria-label"), b.checked])).toEqual([["Instructions, 3 lines", false], ["issues", false]]);
+    expect(boxes.map((b) => [b.getAttribute("aria-label"), b.checked])).toEqual([["Instructions, 3 lines", false], ["issues", false], ["/release", false], ["reviewer", false]]);
     const words = document.querySelector("[aria-label='Claude Code']")!.textContent!;
-    expect(words).toContain("asks for its key");
+    for (const part of ["asks for its key", "Command, as a skill", "Agent"]) expect(words).toContain(part);
     expect(words.indexOf("Refuses: Bash(rm *)")).toBeGreaterThan(words.indexOf("Not taken over"));
     expect(words.indexOf("Refuses: Bash(rm *)")).toBeLessThan(words.indexOf("calendar"));
     expect(words).toContain("Connectors of single projects stay with Claude Code.");
@@ -182,7 +183,7 @@ describe("the Coding agent page", () => {
     await settle();
     expect(of("others.take")).toEqual([{ ids: ["c1"] }]);
     expect(screen.getByRole("group", { name: "issues" }).textContent).toContain("Look for the card to confirm.");
-    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(3);
   });
 
   test("with nothing set up in another agent there is nothing to take over, only to look again", async () => {
@@ -252,6 +253,21 @@ describe("OpenSky's apps", () => {
 });
 
 describe("the rows", () => {
+  test("the local model's download is said, not picked: what can be done about it are buttons, and removing it is asked twice", async () => {
+    const { of } = mount("models");
+    await settle();
+    const line = document.querySelector<HTMLElement>("[data-item='model.localFiles']")!;
+    expect(line.querySelector("[role=status]")!.textContent).toBe("Downloading, 42% of 1.2 GB");
+    expect(line.querySelector("[role=radiogroup]")).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove: Local model download" })); });
+    expect(of("settings.set")).toEqual([]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Pause: Local model download" })); });
+    expect(of("settings.set")).toEqual([{ computer: "Studio", id: "model.localFiles", value: "paused" }]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove it" })); });
+    expect(of("settings.set")).toHaveLength(2);
+    expect(of("settings.set")[1]).toMatchObject({ id: "model.localFiles", value: "removed" });
+  });
+
   test("the default model is said by its name; Change opens a search over the models, and a pick goes back as the entry's", async () => {
     const { of } = mount("models");
     await settle();

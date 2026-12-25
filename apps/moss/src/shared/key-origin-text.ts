@@ -1,4 +1,6 @@
 // The words under a key or sign-in row that came from another computer (lead L12's key sync). Plain data in, plain text out.
+import { ownDay } from "@waifucave/moss-protocol/own-day";
+
 export interface RowFrom { computer: string; at: number }
 export interface RowRenewsOn { computer: string; self: boolean; waiting?: "off"; id?: string }
 
@@ -12,7 +14,7 @@ export function relativeTime(at: number, now: number): string {
   if (h < 24) return h === 1 ? "1 hour ago" : `${h} hours ago`;
   const d = Math.round(h / 24);
   if (d < 30) return d === 1 ? "1 day ago" : `${d} days ago`;
-  return new Date(at).toISOString().slice(0, 10);
+  return ownDay(at);
 }
 
 /** "Added on Studio · 5 minutes ago", or nothing when the value was written here. */

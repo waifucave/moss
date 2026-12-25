@@ -8158,6 +8158,15 @@
                       "additionalProperties": false
                     }
                   },
+                  "left": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    }
+                  },
                   "project": {
                     "type": "object",
                     "properties": {
@@ -10046,6 +10055,11 @@
                 ],
                 "additionalProperties": false
               },
+              "localNotHere": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
               "dismissed": {
                 "type": "boolean"
               }
@@ -10203,6 +10217,11 @@
               "name"
             ],
             "additionalProperties": false
+          },
+          "localNotHere": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           },
           "dismissed": {
             "type": "boolean"
@@ -10363,6 +10382,11 @@
               "name"
             ],
             "additionalProperties": false
+          },
+          "localNotHere": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           },
           "dismissed": {
             "type": "boolean"
@@ -12246,6 +12270,11 @@
                   "model",
                   "name"
                 ]
+              },
+              "localNotHere": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
               },
               "dismissed": {
                 "type": "boolean"

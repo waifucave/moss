@@ -396,6 +396,10 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
   shoot $AP moss $MOSS settings-version -screen settings -scenario quiet -settingsTab phone
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
+  # The local model's download, its one line in Settings, Models.
+  for STATE in waiting coming paused no-room; do
+    shoot $AP moss $MOSS "settings-local-$STATE" -screen settings -scenario quiet -settingsTab models -localModel "$STATE"
+  done
   # Settings as a first page of tabs, and two tabs' pages.
   shoot $AP moss $MOSS icon-appearance -screen settings -settingsTab appearance
   shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices

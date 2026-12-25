@@ -1,15 +1,17 @@
 name: local-model
 
-# The model MOSS runs itself, for real, on each system MOSS ships for: the pinned engine and model staged as a build
-# stages them (scripts/local-model.ts), then scripts/ci/local-model-e2e.ts: a fresh home with nothing set up, messages sent as an app sends
-# them. On Linux then scripts/ci/no-internet-e2e.ts: a provider the person has set up, on a network that goes away and comes back.
+# The model MOSS runs itself, for real, on each system MOSS ships for: the pinned engine staged as a build stages it
+# (scripts/local-model.ts), then scripts/ci/local-model-e2e.ts: a fresh home with nothing set up, the model fetched from its release as a person's
+# engine fetches it, and messages sent as an app sends them. On Linux then scripts/ci/no-internet-e2e.ts: a provider the person has set up, on a network that goes away and comes back.
 #
 # Runs all day on the tip of lane-int/moss (nightly-lane-int.yml: it reaches the model through the engine, the sessions and the agent SDK, so a change far
 # from the paths below can turn it red), on main when a change to those paths lands there, by hand, and for a lane: the lane's own run (ci.yml's `changes`
 # job, scripts/ci/lane-runs.ts COVERED) dispatches it when the LANE's diff touches the paths. A push to a lane's branch doesn't start it: that also
 # started four machines each time a branch took in the tip.
 #
-# Publishes nothing and pushes nothing. No model or engine goes into an artifact or a cache of this repository's.
+# It publishes nothing, but for one job started by hand: `-f release=<tag>` makes the pre-release the apps download the model from
+# (scripts/ci/local-model-release.ts), and runs nothing else; `-f dry=true` with it fetches and checks the files and makes nothing. No model or engine
+# goes into an artifact or a cache of this repository's.
 on:
   push:
     branches: ["main"]
@@ -19,12 +21,22 @@ on:
       - "scripts/local-model.ts"
       - "scripts/ci/local-model-e2e.ts"
       - "scripts/ci/local-model-harness.ts"
+      - "scripts/ci/local-model-release.ts"
+      - "scripts/ci/local-model-there.ts"
+      - "packaging/local-model/**"
       - "scripts/ci/no-internet-e2e.ts"
       - "scripts/ci/pretend-provider.ts"
       - "packages/core/src/local-model/**"
       - "packages/core/test/local-model/**"
   workflow_dispatch:
     inputs:
+      release:
+        description: "The tag of the model's release to make, as the tree names it (makes that release and runs nothing else)"
+        default: ""
+      dry:
+        description: "With release: fetch and check the files, make nothing"
+        type: boolean
+        default: false
       keep:
         description: "true: a newer run of this workflow on the branch does not end this one"
         type: boolean
@@ -37,11 +49,35 @@ permissions:
   packages: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ inputs.release && '-release' || '' }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
+  release:
+    name: the model's release
+    if: github.event_name == 'workflow_dispatch' && inputs.release != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: bun scripts/ci/local-model-release.ts "$TAG" ${{ inputs.dry && '--dry' || '' }}
+        env:
+          TAG: ${{ inputs.release }}
+          GH_TOKEN: ${{ github.token }}
+
   run:
+    if: github.event_name != 'workflow_dispatch' || inputs.release == ''
     name: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -71,7 +107,9 @@ jobs:
       - name: MOSS's own rows for the local model
         run: bun test ./test/local-model ./src/agents/tests/moss-code-local.test.ts
         working-directory: packages/core
-      - name: Stage the engine and the model as a build does, in an app's resources
+      - name: The release's three files are where a person's engine asks for them
+        run: bun scripts/ci/local-model-there.ts
+      - name: Stage the model's engine as a build does, in an app's resources
         run: |
           if [ "$RUNNER_OS" = macOS ]; then RESOURCES="$RUNNER_TEMP/MOSS.app/Contents/Resources"; else RESOURCES="$RUNNER_TEMP/MOSS/resources"; fi
           if [ "$RUNNER_OS" = Windows ]; then RESOURCES="$(cygpath -m "$RESOURCES")"; fi
@@ -83,12 +121,16 @@ jobs:
           '
           cat "$RESOURCES/local-model/THIRD-PARTY.md"
           rm -rf "$RUNNER_TEMP/downloads"
-      - name: Nothing set up
+      - name: Nothing set up, and the model to come
         run: bun scripts/ci/local-model-e2e.ts "$RESOURCES"
+        env:
+          MOSS_E2E_MODEL: ${{ runner.temp }}/the-model
       # MOSS in a network of its own: one link (TEST-NET addresses, which nothing else has) to a pretend provider outside it. The script takes the
       # link down and brings it up; with it down there is no network at all.
       - name: No internet, with a provider the person has (Linux)
         if: runner.os == 'Linux'
+        env:
+          MOSS_E2E_MODEL: ${{ runner.temp }}/the-model
         run: |
           sudo ip netns add moss
           sudo ip link add moss0 type veth peer name moss1
@@ -100,7 +142,7 @@ jobs:
           openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj /CN=203.0.113.1 -addext subjectAltName=IP:203.0.113.1 \
             -keyout "$RUNNER_TEMP/provider.key" -out "$RUNNER_TEMP/provider.pem"
           bun scripts/ci/pretend-provider.ts 203.0.113.1 8443 "$RUNNER_TEMP/provider.pem" "$RUNNER_TEMP/provider.key" &
-          sudo --preserve-env=GITHUB_ACTIONS,RESOURCES HOME="$HOME" ip netns exec moss setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups \
+          sudo --preserve-env=GITHUB_ACTIONS,RESOURCES,MOSS_E2E_MODEL HOME="$HOME" ip netns exec moss setpriv --reuid="$(id -u)" --regid="$(id -g)" --clear-groups \
             env NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/provider.pem" MOSS_E2E_PROVIDER=https://203.0.113.1:8443 MOSS_E2E_LINK=moss1 "$(command -v bun)" scripts/ci/no-internet-e2e.ts "$RESOURCES"
           kill %1
       - name: What it adds to an installer

@@ -1078,8 +1078,8 @@ export interface UsageApi {
   /** `bot` and `session` keep one bot's or one session's rows (lane D's filters, as `usage.rows` has them). */
   rows(query: { since: number; until?: number; computer?: string; source?: UsageRow["source"]; bot?: string; session?: string; cursor?: string; limit?: number }): Promise<{ rows: UsageRow[]; next?: string }>;
   plans(): Promise<PlanReading[]>;
-  /** `day` is the UTC date; a row with no bot or session groups under `-`. */
-  summary(query: { from: number; to: number; groupBy: "source" | "model" | "bot" | "computer" | "day" | "session"; bot?: string; session?: string }): Promise<{ key: string; inputTokens: number; outputTokens: number; costUsd?: number }[]>;
+  /** `day` is the date in `timeZone` (an IANA name; without it, the environment's own zone); a row with no bot or session groups under `-`. */
+  summary(query: { from: number; to: number; groupBy: "source" | "model" | "bot" | "computer" | "day" | "session"; bot?: string; session?: string; timeZone?: string }): Promise<{ key: string; inputTokens: number; outputTokens: number; costUsd?: number }[]>;
   watch(listener: (since: number) => void): Unsubscribe;
 }
 

@@ -99,6 +99,8 @@ export { WRITERS, codexWriter, claudeCodeWriter } from "./sandbox/writers";
 export { FileAgentOks, MemoryAgentOks, agentOksPath, type AgentOks, type AgentOkKey } from "./sandbox/oks";
 
 export interface AgentsOptions {
+  /** The manager's `environments`. */
+  environments?: AgentManagerOptions["environments"];
   home: string;
   /** The fetch for an agent's adapter tarballs (the pinned https fetch with the plugin downloads' limits by default; tests
    *  pass a fake registry's). */
@@ -251,6 +253,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
   let backends: () => AgentBackend[] = () => [];
   const manager: AgentManager = new AgentManager({
     home: o.home, computer: o.computer, host: o.host, approvals: o.approvals, tree: o.tree, fence: o.fence, clock: o.clock, tokens,
+    ...(o.environments === undefined ? {} : { environments: o.environments }),
     ...(o.userHome === undefined ? {} : { userHome: o.userHome }),
     ...(o.readRules ? { readRules: o.readRules } : {}),
     ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
@@ -323,6 +326,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(c.bundled && c.id in place ? { place: place[c.id as keyof typeof place] } : {}),
     ...(c.file.readOnlyMode ? { readOnlyMode: c.file.readOnlyMode } : {}),
     ...(c.modelList ? { modelList: c.modelList } : {}),
+    ...(c.savedSessions ? { savedSessions: c.savedSessions } : {}),
     ...(c.adapter ? { adapter: c.adapter, adapters, runtime: () => pluginBunForStart(o.home) } : {}),
   });
   const cache = new ContributedBackendCache(build);

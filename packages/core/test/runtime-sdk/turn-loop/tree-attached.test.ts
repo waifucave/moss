@@ -685,14 +685,11 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
   const door = (name: string, input: Record<string, unknown>) => driver.dispatchRoutedCall({ name, input, callId: `abs-${++calls}` }, sig);
   try {
     const attach = await s.tool("attach_environment", { environment_id: "Beta" });
-    // The attach answer: its fields, then the environment, its system, the working folder and the rule, in two lines.
+    // The attach answer: its fields, then the one line of what is there. How attaching works is in the tool's description.
     const lines = attach.text.split("\n");
     expect(lines.slice(0, 4)).toEqual([`environment_id: ${(await envOf(s, "Beta"))!.environment_id}`, "status: attached", "workspace_roots: home/Beta", "persists_across_turns: true"]);
-    expect(lines).toHaveLength(6);
-    expect(attach.text).toContain("Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on Beta too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between environments.");
-    expect(attach.text).not.toContain("not with the file tools");
-    expect(attach.text).toMatch(/^Attached to Beta( \((macOS|Linux|Windows)\))?\. Your shell commands run there, starting in home\/Beta \(its home folder\), and your file tools act there\.( On Windows, commands run in Windows PowerShell 5\.1 \(join steps with ;, there is no &&\); pass shell: "bash" to run one in Git Bash where Git for Windows is installed\. Paths take C:\\…\.)? MOSS's built-in browser opens a new tab on the environment you are attached to, and the tab stays there: to use it again later, attach to that environment again\. The attach lasts across turns until attach_environment is called again, also to come back to this one\.$/m);
-    expect(attach.text).toContain("A path you give (/…, ~, C:\\… or a relative one) is Beta's; the files of Alpha, where this session runs, are home/Alpha/…, and the places MOSS named to you there (your scratch folder, your memory, saved tool output, what the person sent) still open there.");
+    expect(lines).toHaveLength(5);
+    expect(lines[4]).toMatch(/^Attached to Beta( \((macOS|Linux|Windows)\))?, starting in home\/Beta \(its home folder\)\. The files of Alpha, where this session runs, are home\/Alpha\/…\.( On Windows, .*)?$/);
 
     // `Read <path>` and `cat <path>` give the same file: Beta's.
     const fixture = join(beta.home, "proj", "who");
@@ -730,7 +727,7 @@ test("attached, a path means the attached computer's: `/…`, `~` and a relative
 
     // Detached: this computer's paths again, and the reverse said.
     const back = await s.tool("attach_environment", { environment_id: "Alpha" });
-    expect(back.text).toMatch(/\nAttached to Alpha \(where this session runs(, (macOS|Linux|Windows))?\)\. Your shell and file tools act here again, and a path you give \(\/…, ~ or a relative one\) is this environment's\. Beta's files are home\/Beta\/…, and a path you give is no longer Beta's\. MOSS's built-in browser opens a new tab on the environment you are attached to, and the tab stays there: to use it again later, attach to that environment again\. The attach lasts across turns until attach_environment is called again, also to come back to this one\.$/);
+    expect(back.text).toMatch(/\nAttached to Alpha \(where this session runs(, (macOS|Linux|Windows))?\)\. Beta's files are home\/Beta\/…, and a path you give is no longer Beta's\.$/);
     expect((await door("Read", { file_path: join(alpha.home, "proj", "who") })).kind).toBe("local");
     expect((await door("Read", { file_path: fixture })).kind).toBe("local");
     expect((await s.bash("cat proj/who")).kind).toBe("local");

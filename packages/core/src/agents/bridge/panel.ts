@@ -50,30 +50,30 @@ export async function panelCall(raw: unknown, o: {
 }): Promise<{ text: string; isError: boolean }> {
   const input = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
   const no = (text: string) => ({ text, isError: true });
-  const done = { text: "It is beside the conversation: in front if their panel is open, else behind a small sign on its button.", isError: false };
-  if (input.do === "close") { o.show({ what: "nothing" }); return { text: "Taken back.", isError: false }; }
+  const done = (what: string) => ({ text: `${what} beside the conversation: in front if their panel is open, else behind a small sign on its button.`, isError: false });
+  if (input.do === "close") { o.show({ what: "nothing" }); return { text: "What you showed is no longer beside the conversation.", isError: false }; }
   if (input.do !== "show") return no('Panel takes do: "show" or "close".');
-  if (input.what === "tasks") { o.show({ what: "tasks" }); return done; }
+  if (input.what === "tasks") { o.show({ what: "tasks" }); return done("The background tasks are"); }
   if (input.what === "page") {
     const url = pageAddress(input.url);
     if (url === undefined) return no("Name the page in url: an http or https address, with no name or password in it.");
     const may = await o.mayOpen(url);
     if (!may.allowed) return no(may.message);
     o.show({ what: "page", url });
-    return done;
+    return done(`${url} is`);
   }
   if (input.what !== "file" && input.what !== "changes") return no('Panel shows what: "file", "changes", "tasks" or "page".');
-  if (input.path === undefined && input.what === "changes") { o.show({ what: "changes" }); return done; }
+  if (input.path === undefined && input.what === "changes") { o.show({ what: "changes" }); return done("The changes are"); }
   if (typeof input.path !== "string" || input.path === "") return no("Name the file in path.");
   const real = isAbsolute(input.path) ? resolve(input.path) : resolve(o.root, input.path);
   if (!real.startsWith(o.root.endsWith(sep) ? o.root : o.root + sep)) return no("That file isn't in this session's folder; send_file shows any file in the conversation.");
   const may = await o.mayRead(real);
   if (!may.allowed) return no(may.message);
-  if (input.what === "changes") { o.show({ what: "changes", path: real.slice(o.root.replace(/[\\/]+$/, "").length + 1).split(sep).join("/") }); return done; }
+  if (input.what === "changes") { o.show({ what: "changes", path: real.slice(o.root.replace(/[\\/]+$/, "").length + 1).split(sep).join("/") }); return done(`The changes of ${input.path} are`); }
   const there = await o.look(real);
   if (there !== "file") return no(there === "folder" ? "That is a folder; name a file." : "That file isn't there.");
   const path = o.treePath(real);
   if (path === undefined) return no("The window can't open that file; send_file shows any file in the conversation.");
   o.show({ what: "file", path });
-  return done;
+  return done(`${input.path} is`);
 }

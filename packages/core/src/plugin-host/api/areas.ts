@@ -489,9 +489,9 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
     },
     "usage.summary": (_ctx, args) => {
       const q = USAGE_METHODS.usageSummary.params.safeParse(args[0] ?? {});
-      if (!q.success) throw new ContractError("invalid", "usage.summary takes { from, to, groupBy, bot?, session? }");
+      if (!q.success) throw new ContractError("invalid", "usage.summary takes { from, to, groupBy, bot?, session?, timeZone? }");
       const d = q.data;
-      return ledger().summary({ from: d.from, to: d.to, groupBy: d.groupBy, ...(d.bot === undefined ? {} : { bot: d.bot }), ...(d.session === undefined ? {} : { session: d.session }) });
+      return ledger().summary({ from: d.from, to: d.to, groupBy: d.groupBy, ...(d.bot === undefined ? {} : { bot: d.bot }), ...(d.session === undefined ? {} : { session: d.session }), ...(d.timeZone === undefined ? {} : { timeZone: d.timeZone }) });
     },
     "usage.plans": async () => {
       const plans = s.usage?.().plans;
