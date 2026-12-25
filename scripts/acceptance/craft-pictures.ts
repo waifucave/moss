@@ -15,11 +15,12 @@
 //
 // The failures that fail the job: a picture missing, an editor that never answered ready, a document the panel never showed, a picture
 // that is (near) one colour, a window that would not take the width, light and dark that came out the same bytes.
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
-import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
+import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
 import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import { richDocx, richXlsx, titledPptx } from "./craft-fixtures";
 import { designRestJson, onePagePdf, paintedPng, smallSvg, solidPng } from "./creative-step";
@@ -379,7 +380,53 @@ async function keepsThePicture(ctx: ExampleCtx, run: Run): Promise<string> {
   // The picture was one colour, (210, 122, 44): inverted it is (45, 133, 211).
   const colour = commonestOpaque(readFileSync(at(copy)));
   if (colour !== "#2D85D3") fail(`${psd} opened again and copied as a PNG is ${colour}, not #2D85D3`);
-  return `${DOCS.photoA} stayed as it was; ${psd} was written beside it, opened again and copied as a PNG in the changed colour ${colour}`;
+  // The same file, read by the command-line program.
+  const read = "Photo-read.png";
+  await tool(ctx, run, "PhotoOpen", { path: await treePath(ctx, psd), discard: true });
+  await tool(ctx, run, "PhotoSave", { path: await treePath(ctx, read) });
+  const second = commonestOpaque(readFileSync(at(read)));
+  if (second !== colour) fail(`the command-line program reads ${psd} as ${second}, not ${colour}`);
+  return `${DOCS.photoA} stayed as it was; ${psd} was written beside it, opened again and copied as a PNG in the changed colour ${colour}; the command-line program reads the same colour`;
+}
+
+/** The memory of MOSS's largest window process now, in MB (this runner runs no other Electron app). */
+function largestWindowMB(): number {
+  const win = process.platform === "win32";
+  const r = win ? spawnSync("tasklist", ["/FO", "CSV", "/NH"], { encoding: "utf8" }) : spawnSync("ps", ["-A", "-o", "rss=,comm="], { encoding: "utf8" });
+  const sizes = (r.stdout ?? "").split("\n").filter((l) => /electron/i.test(l)).map((l) => Number(win ? (l.split('","')[4] ?? "").replace(/\D/g, "") : /^\s*(\d+)/.exec(l)?.[1] ?? 0));
+  return Math.round(Math.max(0, ...sizes) / 1024);
+}
+
+/** A 24-megapixel photo opened, changed and saved in the panel: the times, the sizes and the memory; the saved copy has the change. */
+async function largePhoto(ctx: ExampleCtx, run: Run): Promise<string> {
+  const [w, h] = [6000, 4000];
+  const name = "Large.png", copy = "Large-inverted.png";
+  const colourAt = (x: number, y: number): [number, number, number] => {
+    // A soft slope with a grain, as a camera's: a plain fill would pack to nothing.
+    const grain = ((x * 7919 + y * 104729) >>> 3) % 9;
+    return [40 + Math.floor((x * 180) / w) + grain, 60 + Math.floor((y * 160) / h) + grain, 120 + grain];
+  };
+  writeFileSync(join(run.folder, name), paintedPng(w, h, colourAt));
+  const mb = (file: string): number => Math.round(readFileSync(join(run.folder, file)).length / 1_000_000);
+  const timed = async (what: string, input: Record<string, unknown>): Promise<number> => {
+    const t = Date.now();
+    await tool(ctx, run, what, { app: "photo", ...input });
+    return Date.now() - t;
+  };
+  const before = largestWindowMB();
+  const openMs = await timed("CreativeOpen", { path: await treePath(ctx, name), discard: true });
+  const open = largestWindowMB();
+  await timed("CreativeExecute", { command: "image.adjustments.invert", params: {} });
+  const saveMs = await timed("CreativeSave", {});
+  await timed("CreativeSave", { path: await treePath(ctx, copy) });
+  const after = largestWindowMB();
+  const png = readPng(readFileSync(join(run.folder, copy)));
+  if (png.width !== w || png.height !== h) fail(`the saved copy of ${name} is ${png.width}x${png.height}`);
+  for (let y = 0; y < h; y += 137) for (let x = 0; x < w; x += 151) {
+    const got = png.rows[y]!.subarray(x * png.bpp, x * png.bpp + 3), want = colourAt(x, y).map((c) => 255 - c);
+    if (want.some((c, i) => Math.abs(c - got[i]!) > 1)) fail(`pixel ${x},${y} of the saved copy is ${[...got].join(",")}, not ${want.join(",")}`);
+  }
+  return `a photo of 24 megapixels (${mb(name)} MB): opened in ${openMs} ms, saved as a .psd of ${mb(name.replace(".png", ".psd"))} MB in ${saveMs} ms; the largest window process held ${before} MB before, ${open} MB with it open and ${after} MB after the saves`;
 }
 
 /** Opens the editor's small document through the coding session's own tool (as a bot does), and says what the panel then shows. */
@@ -391,7 +438,7 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
       break;
     }
     case "creative": {
-      if (e.key === "photo") facts.push(await keepsThePicture(ctx, run));
+      if (e.key === "photo") facts.push(await keepsThePicture(ctx, run), await largePhoto(ctx, run));
       const opened = await tool(ctx, run, "CreativeOpen", { path: await treePath(ctx, FILE_OF[e.key]!), app: e.key, discard: true });
       if (!opened.text.startsWith("Opened")) fail(`CreativeOpen: ${opened.text.slice(0, 200)}`);
       if (e.key === "design") {

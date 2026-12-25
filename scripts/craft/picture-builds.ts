@@ -1,4 +1,4 @@
-// A picture job can review a web build from this exact commit before it has a permanent release URL.
+// A picture job can review a web build made from the same Craft sources before it has a permanent release URL.
 // The temporary declarations live only in the picture runner's checkout. stage-source-builds still
 // verifies the workflow, artifact and every filename and SHA-256 using the normal staging path.
 import { execFileSync } from "node:child_process";
@@ -68,6 +68,17 @@ async function buildDigests(repo: string, job: number): Promise<string> {
   }
 }
 
+/** What a Craft build is made from: the pins, the patches, the build's scripts and its workflow. */
+export const BUILD_SOURCES = ["vendor/craft", "scripts/craft", ".github/workflows/craft-build.yml", ":!scripts/craft/picture-builds.ts", ":!scripts/craft/picture-builds.test.ts"];
+
+/** Whether the build's commit had the same sources as this checkout: a change elsewhere needs no new build. */
+function sameSources(built: string, head: string): boolean {
+  if (built === head) return true;
+  if (!/^[0-9a-f]{40}$/.test(built)) return false;
+  execFileSync("git", ["fetch", "--quiet", "--depth", "1", "origin", built]);
+  return execFileSync("git", ["diff", "--name-only", built, head, "--", ...BUILD_SOURCES], { encoding: "utf8" }).trim() === "";
+}
+
 if (import.meta.main) {
   const repo = process.env.GITHUB_REPOSITORY;
   if (!repo || process.env.GITHUB_ACTIONS !== "true" || process.env.GITHUB_WORKFLOW !== "picture-craft")
@@ -76,9 +87,9 @@ if (import.meta.main) {
   const api = (path: string) => execFileSync("gh", ["api", `repos/${repo}/actions/${path}`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   for (const [editor, id] of pictureRuns(process.env.PICTURE_BUILDS ?? "")) {
     const run = JSON.parse(api(`runs/${id}`)) as { head_sha: string; path: string; conclusion: string; head_repository?: { full_name: string } };
-    if (run.head_sha !== head || run.path !== ".github/workflows/craft-build.yml" ||
-        run.head_repository?.full_name !== repo || run.conclusion !== "success")
-      throw new Error(`Run ${id} must be a successful Craft build from this checkout`);
+    if (run.path !== ".github/workflows/craft-build.yml" || run.head_repository?.full_name !== repo || run.conclusion !== "success" ||
+        !sameSources(run.head_sha, head))
+      throw new Error(`Run ${id} must be a successful Craft build from this checkout's own sources`);
     const jobs = JSON.parse(api(`runs/${id}/jobs`)) as { jobs: { id: number; name: string; conclusion: string }[] };
     const web = jobs.jobs.find(j => j.name === "web (Trunk)" && j.conclusion === "success");
     if (!web) throw new Error(`Missing web build in ${id}`);
