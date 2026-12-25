@@ -78,6 +78,12 @@ final class AuditRulesTests: XCTestCase {
             XCTAssertEqual(found.atStart, start)
         }
         for y in [-63.0, -59.33, -20, 400, 873, 877] { XCTAssertNil(AuditRunner.sliver(in: chat(y)), "\(y)") }
+        // The finger that moves it comes down near the page's middle, and not in a box inside it.
+        let page = CGRect(x: 0, y: 0, width: 402, height: 700), code = CGRect(x: 0, y: 300, width: 402, height: 100)
+        let free = try XCTUnwrap(AuditRunner.middle(of: .init(frame: page, inner: []))), beside = try XCTUnwrap(AuditRunner.middle(of: .init(frame: page, inner: [code])))
+        XCTAssertEqual(free.y, 350, accuracy: 8)
+        XCTAssertFalse(code.contains(beside))
+        XCTAssertEqual(beside.y, 350, accuracy: 62)
     }
 
     // MARK: A text its scrolling box cuts off
