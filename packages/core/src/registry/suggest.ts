@@ -44,7 +44,7 @@ export interface SuggestDeps {
   setUp?(session: string, plugin: string, wish: { why: string }): Promise<void>;
   /** What the person wrote last in the session. */
   said?(session: string): string | undefined;
-  /** The other environments of the person that have one of their own apps connected, by the part's plugin. */
+  /** The other environments of the person that have one of their own apps connected, by the part's plugin; none for a session without `run_tool`, which couldn't use them. */
   elsewhere?(session: string, plugin: string): readonly { name: string; online: boolean }[];
   /** This computer's system, for what it can offer. */
   os?: string;

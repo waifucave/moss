@@ -5739,6 +5739,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       },
       plugins: () => opened.registry.list(),
       elsewhere: (session, plugin) => {
+        // Only an attached session has `run_tool`; any other is offered what it could connect here.
+        if (shellModeOf(suggestHost()?.get(session)?.shellMode) !== "attached") return [];
         const kind = suggestHost()?.get(session)?.bot === undefined ? "coding" : "bot", node = daemonParts?.node;
         return (pluginMcp?.remoteOnly(kind, undefined, suggestHost()?.get(session)?.bot) ?? []).filter((s) => s.plugin === plugin && s.home !== true).flatMap((s) => s.computers ?? []).map((name) => ({ name, online: node?.peers.directory().get(name)?.online === true }));
       },
