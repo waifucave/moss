@@ -147,7 +147,10 @@ export function withAllowanceWait(own: DriverFactory, wait: AllowanceWait, skip:
     const turn = driver.turn.bind(driver);
     const model = () => ctx.current().model;
     const held = (input: TurnInput, ctl: TurnControl, begun: boolean): TurnEnd => {
-      if (input.from === "routine" && skip(input.routine)) return { reason: "failed", failure: "error", text: wait.line(model()) };
+      if (input.from === "routine" && skip(input.routine)) {
+        const text = wait.line(model());
+        return { reason: "failed", failure: "error", text, said: text };
+      }
       const text = wait.hold(ctx.sessionId, model, begun);
       if (text !== undefined) ctl.record({ type: "continuity_warning", threadId: ctx.sessionId, warning: ALLOWANCE_NOTE, text });
       return { reason: "interrupted", held: true };
@@ -164,7 +167,7 @@ export function withAllowanceWait(own: DriverFactory, wait: AllowanceWait, skip:
         if (e.type === "agent_error" && e["code"] === "rate_limit") errors.push(e); else ctl.record(e);
       };
       const end = await turn(led, Object.create(ctl, { record: { value: record } }) as TurnControl);
-      const said = [end.text, ...errors.map((e) => e["message"])].find((t): t is string => typeof t === "string" && LIMIT.test(t));
+      const said = [end.text, ...errors.map((e) => e["detail"] ?? e["message"])].find((t): t is string => typeof t === "string" && LIMIT.test(t));
       if (end.reason === "failed" && !ctl.signal.aborted && wait.heard(on, said)) return held(input, ctl, begun);
       for (const e of errors) ctl.record(e);
       return end;

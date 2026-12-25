@@ -33,7 +33,7 @@
 //   it (`peerAgents`, made when that computer opened it) vouches for it, to that computer only.
 // * Every delivery carries the sender's id for it (`deliveryId`), the same on each try: the receiver's host takes it once.
 // * Computers are named by their tree name (`DeviceRecord.computer`), as lane D's main computer names them.
-import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
+import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
 import { mainSessionIdFor, SESSION_ID_PREFIX } from "../sessions/ids";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { Link, LinkTransport } from "../contracts/link-transport";
@@ -43,6 +43,7 @@ import type { FileDeviceRegistry } from "../devices/registry";
 import { type CallFence, fenceOf } from "./peer-call";
 import { failureOf, mayHaveLanded, notDeliveredOff, OUTBOX_USER_ANSWER_MS, senderOfInput, type DeliverySender, type LinkOutbox, type UserRelayParams } from "./outbox";
 import type { RelayParams } from "./relay";
+import { reportWords } from "../projector/failure-words";
 import { fromPeer } from "../sessions/exchange-depth";
 
 /** The link's own request for another session's message to a session on the receiving computer. */
@@ -172,14 +173,10 @@ export function servesNo(err: unknown, method: string): boolean {
   return err instanceof ContractError && err.code === "not_found" && err.message.includes(`serves no \`${method}\``);
 }
 
-/** A report without what stays on this computer (`DeliveredInput`): how long it took, and the person's words for a failure. */
+/** A report without what stays on this computer (`DeliveredInput`): how long it took. */
 function untimed(input: DeliveredInput): DeliveredInput {
-  if (input.from === "routine") {
-    const { said: _s, ...rest } = input;
-    return rest;
-  }
   if (input.from !== "task-notification") return input;
-  const { tookMs: _t, said: _s, ...rest } = input;
+  const { tookMs: _t, ...rest } = input;
   return rest;
 }
 
@@ -189,12 +186,27 @@ function wireInput(input: DeliveredInput): DeliveredInput {
   return rest as DeliveredInput;
 }
 
-/** `input` as the receiving computer takes it: a notice's `approval` only for one whose hello names
- *  `LINK_FEATURE_APPROVAL_NOTE` (an older MOSS refuses a field it doesn't know, so it gets the notice without it). */
+/** `input` as the receiving computer takes it: a field an older MOSS doesn't know, and so refuses, only for one whose hello
+ *  names it. A notice's `approval` (`LINK_FEATURE_APPROVAL_NOTE`): without it the notice stands alone. A failure's `said`
+ *  (`LINK_FEATURE_SAID`): without it the receiver words the text (`worded`), or, older still, shows it. */
 export function inputForPeer(input: DeliveredInput, peerFeatures: readonly string[] | undefined): DeliveredInput {
-  if (input.from !== "notice" || input.approval === undefined || peerFeatures?.includes(LINK_FEATURE_APPROVAL_NOTE) === true) return input;
-  const { approval: _a, ...rest } = input;
-  return rest;
+  if (input.from === "notice" && input.approval !== undefined && peerFeatures?.includes(LINK_FEATURE_APPROVAL_NOTE) !== true) {
+    const { approval: _a, ...rest } = input;
+    return rest;
+  }
+  if ((input.from === "task-notification" || input.from === "routine") && input.said !== undefined && peerFeatures?.includes(LINK_FEATURE_SAID) !== true) {
+    const { said: _s, ...rest } = input;
+    return rest;
+  }
+  return input;
+}
+
+/** A failure that came without the person's sentence (from an older MOSS) gets it here; `text` stays what the model reads. */
+function worded(input: DeliveredInput): DeliveredInput {
+  const failed = input.from === "task-notification" ? input.stopReason === "error" : input.from === "routine" && input.failed === true;
+  if (!failed || (input.from !== "task-notification" && input.from !== "routine") || input.said !== undefined) return input;
+  const said = reportWords(input.text);
+  return said === undefined ? input : { ...input, said };
 }
 
 /** `fence`: this computer's lease token (`MainLease.fence()`), stamped on every message it delivers for its bots.
@@ -241,7 +253,7 @@ export function linkBotRelay(o: { transport: Pick<LinkTransport, "connect">; reg
       try {
         const link = await o.transport.connect(device(computer));
         const fence = o.fence?.();
-        return await link.request<{ disposition: Disposition; seq: number }>(SESSION_DELIVER, { id: session, computer: o.self(), input: untimed(input), ...(fence ? { fence } : {}) });
+        return await link.request<{ disposition: Disposition; seq: number }>(SESSION_DELIVER, { id: session, computer: o.self(), input: inputForPeer(untimed(input), link.view().features), ...(fence ? { fence } : {}) });
       } catch (e) {
         return asleep(computer, e);
       }
@@ -425,7 +437,7 @@ export function mountSessionDelivery(
     // input is exactly one of the protocol's kinds (strict: no field it doesn't name).
     const p = DEVICES_METHODS.linkSessionDeliver.params.safeParse(raw);
     if (!p.success || !DELIVERED_FROM.has(p.data.input.from)) throw new ContractError("invalid", "not a session's message");
-    const input = fromPeer(p.data.input as DeliveredInput);
+    const input = worded(fromPeer(p.data.input as DeliveredInput));
     const computer = peerComputer(registry, from, p.data.computer, raw, opts.leased?.(p.data.id, input) === false ? undefined : opts.isStale);
     opts.check?.(p.data.id, input, { device: from, computer });
     return deliver(p.data.id, input, from, p.data.deliveryId === undefined ? {} : { deliveryId: p.data.deliveryId });
