@@ -99,7 +99,11 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     await sleep(6_000);
     await toCodingSession(cdp, id, press);
     const answer = () => ctx.fake.requests.map((r) => r.toolResult?.text ?? "").find((t) => t.includes("acc-issue-"));
-    await sendInWindow({ cdp, rpc, approveCard }, id, "ACCEPTANCE-CALL Issue {}", "Issue", () => answer() !== undefined, async (d, selector) => { await mouseOn("Send", { ...d, url: (await cdp.documents()).find((x) => x.session === d.session)?.url ?? "" }, selector); });
+    await sendInWindow({ cdp, rpc, approveCard }, id, "ACCEPTANCE-CALL Issue {}", "Issue", () => answer() !== undefined, async (d, selector) => {
+      const at = (await cdp.documents()).find((x) => x.session === d.session)!;
+      // (A window that isn't in front takes the first press as the one that brings it there.)
+      for (let tries = 0; tries < 3 && (await cdp.evaluate(at.session, "document.querySelector('.cl-composer textarea')?.value !== ''").catch(() => false)) === true; tries++) await mouseOn("Send", at, selector);
+    });
     check(answer()!.includes("acc-issue-form"), `asked for in the window, the connector offered its form ("${answer()!.slice(0, 60)}")`);
 
     // The page's own document, and where the conversation gives it its place.
