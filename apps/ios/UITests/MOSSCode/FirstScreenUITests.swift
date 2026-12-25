@@ -40,7 +40,8 @@ final class FirstScreenCodeUITests: XCTestCase {
         XCTAssertTrue(details.waitForExistence(timeout: 10))
         XCTAssertEqual(details.value as? String, "Closed", "the swipe pressed the card too")
         details.tap()
-        XCTAssertTrue(details.wait(for: \.value, toEqual: "Open", timeout: 10))
+        let opened = expectation(for: NSPredicate(format: "value == 'Open'"), evaluatedWith: details)
+        XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 10), .completed)
     }
 
     func testRenamePinArchiveAndRestore() {
