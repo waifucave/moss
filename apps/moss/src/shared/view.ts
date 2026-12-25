@@ -490,7 +490,7 @@ export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | 
 export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string; /** A small picture of it (a data URL), where there is one. */ preview?: string }
 
 /** What the main process asks the window to show: a bot's conversation, or the settings page (the app menu's Settings item). */
-export type ShowWhat = { bot: string } | { page: "settings"; section?: "menu-bar" };
+export type ShowWhat = { bot: string } | { page: "settings"; section?: string; item?: string };
 
 /** The notifier's switches, by its own field names. */
 export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "routineFailed", "sounds"] as const;
@@ -627,7 +627,7 @@ export interface MossBridge {
   setLevel(computer: string, level: string): Promise<boolean>;
   /** One of Settings' own engine calls (main/settings-calls.ts names them all): a change only right after the person's press.
    *  Absent on an older main process. */
-  settingsCall?(method: string, params: unknown): Promise<{ ok: true; value: unknown } | { ok: false }>;
+  settingsCall?(method: string, params: unknown): Promise<{ ok: true; value: unknown } | { ok: false; why?: string }>;
   /** How agents reach other environments (`computers.mode`, through the one settings list): the person's own pick in
    *  Settings. Absent on an older main process. */
   setAttachMode?(mode: string): Promise<boolean>;

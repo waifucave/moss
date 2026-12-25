@@ -754,3 +754,26 @@
     mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
   }
 }
+
+/* What the person does before a plugin works, one step each. */
+.cl-plugin-index__facts[data-guide] {
+  display: block;
+  padding-left: 20px;
+  list-style: decimal;
+}
+
+.cl-plugin-index__facts[data-guide] > li {
+  margin: 0 0 8px;
+  line-height: 1.5;
+}
+
+.cl-plugin-index__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}

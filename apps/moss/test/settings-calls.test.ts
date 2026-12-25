@@ -6,7 +6,7 @@ describe("Settings' own calls", () => {
   test("each is a method the app may call; what only reads is a read, and everything else waits for the person's press", () => {
     for (const [method, kind] of Object.entries(SETTINGS_CALLS)) {
       expect([method, MOSS_METHODS.get(method)?.roles.includes("app")]).toEqual([method, true]);
-      expect([method, kind]).toEqual([method, /\.(list|choices|icon|mutes|saved|permissions|space)$/.test(method) ? "read" : "press"]);
+      expect([method, kind]).toEqual([method, /\.(list|get|choices|icon|mutes|saved|permissions|space)$/.test(method) ? "read" : "press"]);
     }
   });
 

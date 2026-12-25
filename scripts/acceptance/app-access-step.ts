@@ -32,7 +32,7 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
       (isOffer ? offered : asked).push(card);
       return isOffer ? offer : option;
     } });
-    if (r.result.isError) fail(`js itself failed: ${r.result.text.slice(0, 300)}`);
+    if (r.result.isError) fail(`js itself failed, with ${asked.length} question(s) whether an app may be used and ${offered.length} offer(s) of MOSS's browser answered: ${r.result.text.slice(0, 300)}`);
     return { asked, offered, text: r.result.text.replace(/\s+/g, " ").trim() };
   };
   const rows = async () => {

@@ -27,6 +27,7 @@ describe("the access card's drawing", () => {
     expect(other).toMatchObject({ mark: "app", letter: "" });
     expect(accessCardHtml(other, { escape: (t) => t, esc: (t) => t })).toContain(ACCESS_MARKS.browser);
     expect(accessCardOf(card({}, { title: { type: "text", text: "Allow Bot to use 写真?" } }))!.letter).toBe("写");
+    expect(["Connect Linear?", "Set up Google?"].map((text) => accessCardOf(card({}, { title: { type: "text", text } }))!.letter)).toEqual(["L", "G"]);
   });
 
   test("the marks are the ones of MOSS's icon set", async () => {

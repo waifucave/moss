@@ -743,6 +743,16 @@ export const SCENES: readonly Scene[] = [
   { name: "lease-running", lease: "running", go: { bot: "juniper", panel: false, strip: false } },
   { name: "lease-paused", lease: "paused", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); document.querySelector("[data-person]").click(); await new Promise((r) => setTimeout(r, 200)); const m = document.querySelector("[data-bots-run] [data-help-mark] button"); if (!m) throw new Error("no question mark on the paused line"); m.focus(); })()` },
   // Whether a bot may use an app: the small card, its other answers open, one that can run commands, the mouse and keyboard, and the list in Settings.
+  // Connecting the person's own apps on a Mac, and a service with a sign-in: the engine's own cards, where a bot proposed them.
+  { name: "connect-calendar", cards: "connect", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "connect-messages", cards: "connect", go: { bot: "kite", panel: false, strip: false } },
+  { name: "connect-linear", cards: "connect", go: { bot: "cobalt", panel: false, strip: false } },
+  // A service the person sets up by hand: the card with a letter and with its maker's logo, its place in Settings, its page before and after it is on.
+  { name: "connect-set-up-google", cards: "connect", go: { bot: "maple", panel: false, strip: false } },
+  { name: "connect-set-up-github", cards: "connect", go: { bot: "onyx", panel: false, strip: false } },
+  { name: "connect-settings-list", cards: "connect", go: { page: "settings", section: "plugins", strip: false } },
+  { name: "connect-settings-steps", cards: "connect", go: { page: "settings", section: "plugins", item: "plugin:moss/google.", strip: false } },
+  { name: "connect-settings-signed", cards: "connected", go: { page: "settings", section: "plugins", item: "plugin:moss/google.", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); [...document.querySelectorAll("[data-set-up-sign-in]")].at(-1)?.scrollIntoView({ block: "end" }); })()` },
   { name: "app-access", cards: "app", go: { bot: "juniper", panel: false, strip: false } },
   { name: "app-access-more", cards: "app", go: { bot: "juniper", panel: false, strip: false }, card: `document.querySelector(".access-more").open = true` },
   { name: "app-access-commands", cards: "app", go: { bot: "kite", panel: false, strip: false } },
@@ -1106,7 +1116,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             cardSetNow = wantCards;
             await sleep(1_500);
           }
-          if (only?.startsWith("sidebar") || only === "design") {
+          if (only?.startsWith("sidebar") || only?.startsWith("connect") || only === "design") {
             // A runner may ask for less transparency; the strip's pictures are of a computer that asks for nothing the scene doesn't say.
             const page = win.webContents.debugger;
             if (!page.isAttached()) page.attach("1.3");

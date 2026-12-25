@@ -403,8 +403,8 @@ async function offerReleaseChoice(n: ReleaseNotice | undefined): Promise<void> {
 /** A bot's conversation the engine asked this window to show, held until the window's page has asked for it. */
 let pendingShow: ShowWhat | undefined;
 /** The app menu's and Ctrl+,'s Settings: the window shows the settings page (a window already open is told; a new one reads it at load). */
-function showSettings(section?: "menu-bar"): void {
-  const page: ShowWhat = { page: "settings", ...(section ? { section } : {}) };
+function showSettings(section?: string, item?: string): void {
+  const page: ShowWhat = { page: "settings", ...(section !== undefined ? { section } : {}), ...(item !== undefined ? { item } : {}) };
   const open = mainWindow !== undefined && !mainWindow.isDestroyed();
   if (!open) pendingShow = page;
   if (!headless) void openWindow();
@@ -442,6 +442,12 @@ connection.handle("app.show", async (params) => {
     pendingShow = { bot };
     if (!headless) void openWindow();
     if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send("moss:show", { bot });
+    return { ok: true };
+  }
+  const place = what as { kind?: unknown; section?: unknown; item?: unknown } | undefined;
+  if (place?.kind === "settings") {
+    const words = (v: unknown): string | undefined => (typeof v === "string" && v.length <= 256 ? v : undefined);
+    showSettings(words(place.section), words(place.item));
     return { ok: true };
   }
   // A page in the person's own browser (a connector's sign-in, after their yes): https only, and no window with it.

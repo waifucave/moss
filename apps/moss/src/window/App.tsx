@@ -162,7 +162,7 @@ export function App() {
   useEffect(() => {
     const show = (w: ShowWhat) => {
       setBotPanel(undefined);
-      if ("page" in w) setSettings(w.section ? { section: w.section } : {});
+      if ("page" in w) setSettings({ ...(w.section !== undefined ? { section: w.section } : {}), ...(w.item !== undefined ? { item: w.item } : {}) });
       else {
         setSettings(undefined);
         setPage({ bot: w.bot });

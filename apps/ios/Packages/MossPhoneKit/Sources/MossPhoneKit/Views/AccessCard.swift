@@ -38,7 +38,7 @@ public extension Card {
         if let reach = say?.always, !reach.isEmpty { lines.append(reach) }
         if say?.line != nil, let more = say?.words, !more.isEmpty { lines.append(more) }
         // No letter where the question asks something else about the person's browser ("Use MOSS's browser instead?"): the tile has its mark.
-        let name = title.range(of: " to use ", options: .backwards).map { String(title[$0.upperBound...]) }
+        let name = ["Connect ", "Set up "].first { title.hasPrefix($0) }.map { String(title.dropFirst($0.count)) } ?? title.range(of: " to use ", options: .backwards).map { String(title[$0.upperBound...]) }
         var does: String?
         if let line = say?.line { does = line } else if case .text(let t)? = fields["what"], !t.isEmpty { does = t }
         return AccessAbout(question: say?.title ?? title, lines: lines, open: acts.compactMap(words), does: does, mark: AccessAbout.mark(row: accessRow, kind: access), letter: name.map { AccessAbout.letter(of: $0) } ?? "")

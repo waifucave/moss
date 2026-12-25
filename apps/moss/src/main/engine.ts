@@ -1571,12 +1571,14 @@ export class MossEngine {
 
   /** One of Settings' own calls (settings-calls.ts names them all; main has already asked for the person's press where it is a
    *  change). The engine's own words for a refusal stay in the log: the page says plainly that nothing changed. */
-  async settingsCall(method: string, params: Record<string, unknown>): Promise<{ ok: true; value: unknown } | { ok: false }> {
+  async settingsCall(method: string, params: Record<string, unknown>): Promise<{ ok: true; value: unknown } | { ok: false; why?: string }> {
     const client = this.client;
     if (client === undefined || !Object.hasOwn(SETTINGS_CALLS, method)) return { ok: false };
     try {
       return { ok: true, value: await client.request(method, params, 30_000) };
-    } catch {
+    } catch (err) {
+      // What is missing before a plugin can go on is for the person ("Fill in App id first …").
+      if (method === "plugin.setEnabled" && err instanceof Error && err.message.startsWith("Fill in ")) return { ok: false, why: err.message.slice(0, 300) };
       return { ok: false };
     }
   }

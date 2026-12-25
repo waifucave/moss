@@ -1,0 +1,45 @@
+{
+  "manifest": 1,
+  "name": "GitHub",
+  "description": "Your repositories, issues and pull requests on GitHub, through GitHub's own service, with a token you make there. The token is kept in the keychain of your own environments. Nobody has tried this with a real token yet.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "enabledByDefault": false,
+  "guide": [
+    {
+      "text": "Open GitHub's page for a new token, signed in to GitHub. It is filled in already: it reads your code, and reads and writes issues and pull requests.",
+      "url": "https://github.com/settings/personal-access-tokens/new?name=MOSS&description=For+my+bots+and+agents+in+MOSS&expires_in=90&contents=read&issues=write&pull_requests=write"
+    },
+    {
+      "text": "Under Repository access choose which repositories it is for. Change what you like, then press Generate token."
+    },
+    {
+      "text": "Copy the token into Token below."
+    },
+    {
+      "text": "Press Turn on above. When the token runs out after 90 days, make a new one here."
+    }
+  ],
+  "settings": {
+    "token": {
+      "type": "secret",
+      "title": "Token",
+      "required": true
+    }
+  },
+  "contributes": {
+    "mcpServers": {
+      "github": {
+        "type": "http",
+        "url": "https://api.githubcopilot.com/mcp/",
+        "headers": {
+          "Authorization": "Bearer ${secret:token}"
+        },
+        "tools": {
+          "*": "on-demand"
+        }
+      }
+    }
+  }
+}
