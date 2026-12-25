@@ -1834,6 +1834,11 @@
   white-space: nowrap;
 }
 
+.cl-conv-tools__working {
+  color: var(--moss-color-text-muted);
+  white-space: nowrap;
+}
+
 .cl-conv-call__children {
   margin-inline-start: var(--moss-space-l);
   border-inline-start: 1px solid var(--moss-color-hairline-raised);

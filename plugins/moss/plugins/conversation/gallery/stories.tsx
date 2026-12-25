@@ -57,6 +57,9 @@ import {
   STREAMING,
   THINKING,
   TOOLS,
+  HELPERS,
+  HELPERS_AT_WORK,
+  HELPERS_OPEN,
   TOOLS_OPEN,
   VISUAL,
   VISUAL_FALLBACK,
@@ -283,6 +286,12 @@ export const stories: Story[] = [
     render: () => (
       <View items={TOOLS} turn={{ running: true, phase: "working" }} initialExpanded={TOOLS_OPEN} renderToolResult={blenderResult} />
     ),
+  },
+  {
+    id: "conversation/helpers",
+    title: "Agents sent off together",
+    notes: "One row that stays one: both at work; one of them back, opened, each with how it stands; both back.",
+    render: () => <View items={HELPERS} turn={{ running: false }} background={{ agents: 3, commands: 0, atWork: HELPERS_AT_WORK }} initialExpanded={HELPERS_OPEN} />,
   },
   {
     id: "conversation/connector-steps",
