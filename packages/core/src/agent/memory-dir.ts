@@ -2,7 +2,6 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { realpathSync } from "node:fs";
 import { storeHomeFor } from "./paths";
-import { transcriptProjectKey } from "@waifucave/clover-agent-sdk";
 import { gitProgram } from "../platform/git-program";
 
 /**
@@ -162,11 +161,8 @@ function registeredWorktrees(commonDir: string): string[] {
  *  leading separator, then replace every remaining separator with `-` (mirrors Claude Code's own
  *  `~/.claude/projects/-Users-name-project` convention). A bare filesystem root (`/`) — no
  *  segments left after stripping — falls back to the literal "root" rather than an empty string,
- *  which `join()` would otherwise silently collapse away.
- *  On Windows it is the runtime's own name for the project, the one its records of it lie under (`C:\Users\x\shop` is `C--Users-x-shop`): a drive's
- *  colon can't stand in a folder's name there, so under the rule above no such folder was ever made and nothing has to be moved. */
-export function sanitizeProjectKey(absPath: string, platform: NodeJS.Platform = process.platform): string {
-  if (platform === "win32") return transcriptProjectKey(absPath);
+ *  which `join()` would otherwise silently collapse away. */
+export function sanitizeProjectKey(absPath: string): string {
   const stripped = absPath.startsWith(sep) ? absPath.slice(1) : absPath;
   const key = stripped.split(sep).join("-");
   return key.length > 0 ? key : "root";
