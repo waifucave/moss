@@ -66,8 +66,9 @@ class Judge {
   /** A variable is known only as the home, or as `$true`, `$false`, `$null`. */
   #known(w: PowerShellWord): boolean { return !/\$env:/i.test(w.value) || (HOME_ENV.test(w.value) && !/\$env:/i.test(w.value.slice(1)) && !w.raw.includes("'")); }
 
-  #cmdlet(name: string, args: PowerShellWord[]): boolean {
-    let deep = false;
+  /** `searched`: what it lists is opened by a search behind it, as if it went through the folder itself. */
+  #cmdlet(name: string, args: PowerShellWord[], searched = false): boolean {
+    let deep = searched && name === "Get-ChildItem";
     const places: string[] = [];
     for (const a of args) {
       if ((name === "Write-Output" || name === "Write-Host") && PLAIN_ENV.test(a.value) && !a.raw.includes("'")) continue;
@@ -136,7 +137,7 @@ class Judge {
       if (VERSIONED.has(word) && args.length === 1 && /^(?:--version|-v|-V|-version)$/.test(args[0]!.raw)) return true;
       if (word === "git" || word === "gh") return this.#program(word, args);
       const name = LOOKS.get(word);
-      return name !== undefined && this.#cmdlet(name, args);
+      return name !== undefined && this.#cmdlet(name, args, parts.slice(1).some((p) => SHAPES.get(p[0]!.value.toLowerCase()) === "Select-String"));
     });
   }
 }

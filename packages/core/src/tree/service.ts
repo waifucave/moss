@@ -32,6 +32,7 @@ import type { TreeChangedNotice } from "./remote";
 import { judgePeer, needsAnswer, reviewerFor, type PeerPass, type PeerReviewer } from "./judge";
 import { judgeOpenPeer, shellRefusal } from "./peer-open";
 import { type CommandShell, harmlessHere } from "../approvals/harmless-command";
+import { gitBashInstalled } from "../fence/git-bash";
 import type { PersonReadRules } from "../fence/person-reads";
 import { fencedReadOnlyCommand } from "../approvals/bot-check";
 import type { ToolSettingAnswer } from "../approvals/tool-permissions";
@@ -451,7 +452,7 @@ export class TreeService {
     const noShell = open === undefined ? undefined : shellRefusal(input.data.shell, this.#o.holder.os);
     if (noShell !== undefined) return { output: { error: noShell }, isError: true };
     const readOnly = open === undefined && fencedReadOnlyCommand(input.data.shell === "powershell" ? "PowerShell" : "Bash", { command: input.data.command });
-    const pass = open === undefined ? await this.#judge(p, call, readOnly) : await this.#judgeOpen(open, call, "tool.run", toolCallBinding(p.tool, p.input), input.data.command, cwd, input.data.shell ?? (this.#o.holder.os === "windows" ? "unknown" : "bash"));
+    const pass = open === undefined ? await this.#judge(p, call, readOnly) : await this.#judgeOpen(open, call, "tool.run", toolCallBinding(p.tool, p.input), input.data.command, cwd, input.data.shell ?? await this.#shellUnsaid());
     const write = open === undefined ? await this.#folder(p, call, pass, cwd, readOnly, tools) : undefined;
     const key = runKey(from, p.session, p.callId);
     if (this.#running.has(key)) throw new ContractError("conflict", `the call ${p.callId} is already running`);
@@ -512,6 +513,12 @@ export class TreeService {
       ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.reviewer && !asksPerson ? { reviewer: reviewerFor(this.#o.reviewer, call) } : {}),
       ...(this.#o.answers ? { answers: this.#o.answers } : {}), readOnly,
     });
+  }
+
+  /** The shell of a command that names none: this environment's own, on Windows Git Bash, and PowerShell where there is none (`fence/win-fenced.ts`). */
+  async #shellUnsaid(): Promise<CommandShell> {
+    if (this.#o.holder.os !== "windows") return "bash";
+    return await gitBashInstalled(this.#o.holder.peerFloor.mossHome).catch(() => false) ? "bash" : "powershell";
   }
 
   /** A session's command where the level here has no sandbox (`peer-open.ts`). */

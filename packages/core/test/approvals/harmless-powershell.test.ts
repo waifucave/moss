@@ -47,7 +47,7 @@ const REVIEWED: Record<string, string[]> = {
     "gc .env", "cat .env.local", "type server.pem", "gc ~\\.ssh\\config", "gc $env:USERPROFILE\\.aws\\config", "ls C:\\Users\\person\\.ssh", "ls C:/users/PERSON/.SSH", "gc ..\\..\\Private\\a.txt", "sls x -Path ~\\Private\\a.txt", "gc -Path:~\\Private\\a.txt", "gc a.txt, ~\\Private\\a.txt", "cd ~\\Private; ls",
     "cd ~; gc Private\\a.txt", "gc '.env.'", "gc .env:x", "git show HEAD:.env", "git -C ~\\Private log", "echo $env:OPENAI_API_KEY", "gh auth token", "git config --get http.extraheader", "gci -Filter *.pem | sls x",
   ],
-  "going through a folder that holds one": ["gci ~ -Recurse", "gci -r ~ | sls key", "gci C:\\ -Depth 3", "cd ~; ls -Recurse", "gc *", "ls ~\\Priv*", "sls x ~\\*\\a.txt"],
+  "going through a folder that holds one": ["gci ~ -Recurse", "gci -r ~ | sls key", "gci C:\\ -Depth 3", "cd ~; ls -Recurse", "ls ~ | sls key", "cd ~; ls | select -First 5 | sls key", "gc *", "ls ~\\Priv*", "sls x ~\\*\\a.txt"],
   "git's and gh's other commands": ["git push", "git commit -m x", "git add .", "git checkout .", "git reset --hard", "git clean -fdx", "git branch -D main", "git diff --output=a.txt", "git log x,--output=a.txt", "git log 'x\" --output=a.txt'", "git -c core.pager=x log", "gh pr merge 12", "gh pr create", "gh api -X DELETE repos/o/r"],
 };
 
@@ -56,7 +56,8 @@ for (const [what, list] of Object.entries(REVIEWED)) describe(`the reviewer read
 
 const os = process.platform === "win32" ? "windows" as const : "linux" as const;
 test.skipIf(os !== "windows")("on this computer: its own folders, its key places and the person's read rules", () => {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-harmless-ps-")));
+  // (Its long name: a runner's temp folder is given by its short one, which the list never takes for certain.)
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), "moss-harmless-ps-")));
   try {
     for (const d of ["private/letters", "code/site/src", ".ssh", ".moss/scratch/luna"]) mkdirSync(join(home, d), { recursive: true });
     writeFileSync(join(home, "private/letters/a.txt"), "x");
@@ -70,7 +71,7 @@ test.skipIf(os !== "windows")("on this computer: its own folders, its key places
     expect(["ls", "gci -Recurse", "gc ~\\private\\letters\\a.txt", "gc ..\\..\\private\\letters\\a.txt", "cd ~\\private; ls"].map((c) => at(c, kept))).toEqual([true, true, false, false, false]);
     expect([at("ls", kept, "powershell", join(home, "private")), at("ls", () => { throw new Error("unreadable"); })]).toEqual([false, false]);
     // A rule for a name may hold for any file on the way.
-    expect(["ls", "gc a.txt", "gci -Recurse", "gc a.diary"].map((c) => at(c, () => rules(["Read(*.diary)"])))).toEqual([true, true, false, false]);
+    expect(["ls", "gc a.txt", "gci -Recurse", "ls | sls x", "gc a.diary"].map((c) => at(c, () => rules(["Read(*.diary)"])))).toEqual([true, true, false, false, false]);
     // An agent that doesn't say which shell its command is for: only what looks in either.
     expect(["ls", "git status --short", "cat README.md", "npm test", "Get-Content a.txt", "echo 'a | b'"].map((c) => at(c, undefined, "unknown"))).toEqual([true, true, true, false, false, false]);
   } finally { rmSync(home, { recursive: true, force: true }); }
