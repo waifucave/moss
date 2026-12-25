@@ -32,6 +32,8 @@
 // The bridge's server name is `moss_` and a random suffix, new for each session (review 14), so no MCP server of
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
+import { takeCommandStart } from "../approvals/command-start";
+import { harmlessHere } from "../approvals/harmless-command";
 import { opensAt, openSandbox } from "../fence/open-level";
 import { stageSessionImage, type StageImageMediaType } from "../agent/stage-image";
 import type { BotQuestions, PlanAnswer } from "../bots/questions";
@@ -71,7 +73,7 @@ import { toTrash } from "./trash";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
 import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type ProjectDetails, type SealedValue, type SessionContextFill, type SessionView, type TurnOrigin, type ToolDisplay } from "@waifucave/moss-protocol";
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession, SessionFork } from "../contracts/agent-backend";
-import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
+import { WRITE_EFFECTS, type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
 import { ContractError, isContractError } from "../contracts/common";
@@ -2756,7 +2758,16 @@ export class AgentManager {
     // both must be in it.
     const work = this.#ownRoot(e.rootPath, e.bot);
     // (Where the level opens this environment, `fence/open-level.ts`, neither this nor the next holds: the agent works as the person does.)
-    const open = opensAt(this.#levelOf(e));
+    // At a level that judges risk such a place is the reviewer's to read (`careful`), with any command that isn't plainly harmless.
+    const open = e.chat !== true && opensAt(this.#levelOf(e));
+    const homeOf = this.#o.userHome;
+    const careful = open && homeOf !== undefined && resolved.paths.some((p) => secretPlaceOf(p, { userHome: homeOf, os: hostOsOf(), cwd: e.rootPath }) !== undefined
+      || (homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && this.#ownRoot(p, e.bot) === undefined)
+      || (WRITE_EFFECTS.includes(effectOf(raw.toolKind)) && runLaterByName(p, { os: hostOsOf(), userHome: homeOf, mossHome: this.#o.home })));
+    const said = (raw.rawInput ?? {}) as { command?: unknown; cwd?: unknown };
+    const startsIn = takeCommandStart(e.id, raw.toolCallId) ?? (typeof said.cwd === "string" ? said.cwd : undefined);
+    const harmless = open && homeOf !== undefined && typeof said.command === "string"
+      && harmlessHere(said.command, { cwd: startsIn, roots: [e.rootPath, ...this.#foldersOf(e)], userHome: homeOf, mossHome: this.#o.home, os: hostOsOf() });
     if (!open && resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined))) {
       e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by: "moss-home" });
       const reject = raw.options.find((o) => o.kind === "reject_once");
@@ -2839,7 +2850,7 @@ export class AgentManager {
     // At accept edits a coding session's file edit is free only where its sandbox writes (the owner's ruling, 2026-12-01):
     // a path outside those folders asks on a card (the broker, `outsideWriteRoots`). A bot's OWN coding agent is judged the same way,
     // against its sandbox's write folders (`writable`: its policy's, or its root), as the owner's "tie them" ruling reaches it too.
-    const outsideRoots = effect === "edit" && !unlisted && ask.paths.length > 0 && this.#levelOf(e) === "accept-edits" && !(await this.#insideWriteRoots(e, ask.paths));
+    const outsideRoots = !open && effect === "edit" && !unlisted && ask.paths.length > 0 && this.#levelOf(e) === "accept-edits" && !(await this.#insideWriteRoots(e, ask.paths));
     const req: ApprovalRequest & { pathsUnresolved?: boolean; pathsUnlisted?: boolean; cardAlways?: boolean; outsideWriteRoots?: boolean } = {
       ...(unlisted ? { pathsUnresolved: true, pathsUnlisted: true } : {}),
       ...(outsideRoots ? { outsideWriteRoots: true } : {}),
@@ -2852,7 +2863,10 @@ export class AgentManager {
       ...(this.#routineLevelOf(e) === undefined ? {} : { level: this.#routineLevelOf(e)! }),
       effect,
       // R5: a command of an agent whose sandbox MOSS admitted runs inside it (never unsandboxed), so it is contained.
-      ...(e.sandboxHeld === true && effect === "execute" ? { contained: true } : {}),
+      // One with no sandbox is contained only where its command is plainly harmless (`approvals/harmless-command.ts`).
+      ...(effect === "execute" && (open ? harmless : e.sandboxHeld === true) ? { contained: true } : {}),
+      ...(careful ? { careful: true } : {}),
+      ...(open && effect === "execute" && startsIn !== undefined ? { cwd: startsIn } : {}),
       paths: ask.paths,
       // No rule from a bot's agent's card (the adversarial review): its request carries its bot's id, so an "always" saved
       // there would answer the bot's own calls too. Without a rule key the card offers no "always".

@@ -22,7 +22,8 @@
 // * **The hooks** join the base options' with lane A's `mergedHooks`: the pause and the fence's check first, the
 //   base's (never allowing), then the pause and the fence's check again, last. The provider fill is lane A's
 //   `fillProvider`, which may set only the model's own keys.
-import { opensAt, openSandbox } from "../../fence/open-level";
+import { judgedAsk } from "../../approvals/command-start";
+import { judgesAt, opensAt, openSandbox } from "../../fence/open-level";
 import { noDefaultModelReason } from "../../default-model";
 import { fillOf } from "../../sessions/context-kept";
 import { WAITING_NOTE, WAITING_TEXT } from "../../local-model/offline";
@@ -776,6 +777,9 @@ export class MossCodeBackend implements AgentBackend {
         if (open && levelNow !== undefined && !opensAt(levelNow()) && acts(call.tool_name)) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: LEVEL_DROPPED } };
         const why = refusalOf(call) ?? (respelled === undefined ? undefined : refusalOf({ tool_name: call.tool_name, tool_input: respelled }));
         if (why !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
+        // With no sandbox, where the level judges risk: through the check, never by the runtime's own rule for what only reads.
+        const asked = open && judgesAt(levelNow?.() ?? spec.level) ? judgedAsk(input, spec.sessionId, spec.root) : undefined;
+        if (asked !== undefined) return asked;
         return respelled === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: respelled } };
       }],
     }];

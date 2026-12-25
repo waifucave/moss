@@ -17,7 +17,8 @@
 //   bot's do, as an `agent` session (so a hook scoped to bots only isn't run). `tool.before` runs after the pause and
 //   before the approval: a guard denies, a rewrite is what the approval is asked on and what runs; `tool.after` may
 //   change the result. Without them, a guard a bot holds would not cover the agents it starts.
-import { opensAt, openSandbox } from "../../fence/open-level";
+import { judgedAsk } from "../../approvals/command-start";
+import { judgesAt, opensAt, openSandbox } from "../../fence/open-level";
 import { noDefaultModelReason } from "../../default-model";
 import { statSync } from "node:fs";
 import { query as sdkQuery, type CanUseTool, type HookCallbackMatcher, type McpSdkServerConfigWithInstance, type Options, type Query } from "@waifucave/clover-agent-sdk";
@@ -386,6 +387,11 @@ class InProcessSession implements AgentSession {
     }];
   }
 
+  /** With no sandbox, where the level judges risk: each command, and a file outside its folder, goes through the check. */
+  #judgedHook(): HookCallbackMatcher[] {
+    return [{ failClosed: true, hooks: [async (raw) => (this.#builtOpen && judgesAt(this.#level) ? judgedAsk(raw, this.spec.sessionId, this.spec.root) ?? {} : {})] }];
+  }
+
   /** An agent in its bot's own work folder (`ownScratch`): the deny rules are the MOSS home's other entries as they were at the
    *  start, so each file tool's path is judged against the whole home here too, by where it really is. */
   #workFolderHook(): HookCallbackMatcher[] {
@@ -553,7 +559,7 @@ class InProcessSession implements AgentSession {
       // The pause hooks first, the base's kept but never allowing (a hook the seam adds later is never dropped), and the
       // pause again last, behind any hook the runtime ranks first (hook-merge.ts).
       // The person's read rules in front of its file tools (fence/person-hook.ts), first and again last, so the runtime's own matcher is never the only check.
-      hooks: mergedHooks(base.hooks, { ...this.#hooks, PostToolUse: [...personSearchHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), deps.home, spec.root), ...(this.#hooks.PostToolUse ?? [])], PreToolUse: [...this.#windowsFileHook(), ...this.#workFolderHook(), ...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), ...(this.#hooks.PreToolUse ?? []), ...this.#windowsTaskHook()] }, { last: { PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), ...this.#workFolderHook(), this.#pauseBefore()] } }),
+      hooks: mergedHooks(base.hooks, { ...this.#hooks, PostToolUse: [...personSearchHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), deps.home, spec.root), ...(this.#hooks.PostToolUse ?? [])], PreToolUse: [...this.#judgedHook(), ...this.#windowsFileHook(), ...this.#workFolderHook(), ...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), ...(this.#hooks.PreToolUse ?? []), ...this.#windowsTaskHook()] }, { last: { PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), ...this.#workFolderHook(), this.#pauseBefore()] } }),
       permissionMode: "default",
       abortController: this.#abort,
       // An empty allow list is the runtime's "anywhere": the fence always names at least the root.
