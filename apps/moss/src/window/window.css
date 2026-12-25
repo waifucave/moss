@@ -1203,3 +1203,5 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 :root[data-opaque] :is(.conversation[data-floating]:not(:has(.card)) .conversation__capsule, .round-button, .jump, .conversation[data-floating] .composer__box) { background: var(--surface); backdrop-filter: none; will-change: auto; }
 :root[data-opaque] .composer__box[data-asking]::before { background: var(--surface); backdrop-filter: none; }
 :root[data-opaque] .soft-edge > i { backdrop-filter: none; }
+/* Nothing softens what lies under it then, so it pales all the way: half pale, letters could be read at the window's top. */
+:root[data-opaque] .soft-edge::after { opacity: 1; }
