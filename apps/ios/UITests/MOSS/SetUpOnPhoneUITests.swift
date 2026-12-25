@@ -97,10 +97,10 @@ final class SetUpOnPhoneUITests: XCTestCase {
     }
 
     func testSettingsSaysThatTheRestIsLoadingOrThatTheEnvironmentIsOff() {
-        var app = launch(["-screen", "settings", "-scenario", "loading"])
+        var app = launch(["-screen", "settings", "-scenario", "settingsWait"])
         XCTAssertTrue(app.staticTexts["Loading Studio's settings"].waitForExistence(timeout: 40))
         app.terminate()
-        app = launch(["-screen", "settings", "-scenario", "unreachable"])
+        app = launch(["-screen", "settings", "-scenario", "settingsOff"])
         XCTAssertTrue(app.staticTexts["Studio is off or can't be reached. Its settings show here once it's back."].waitForExistence(timeout: 40))
     }
 }

@@ -8,11 +8,14 @@ import QuartzCore
 /// frame, and only while the surface stays settled (see `CardsModel.layout(_:_:userScrolling:)`).
 struct CardViewportKey: EnvironmentKey { static let defaultValue: CGRect = .zero }
 struct CardSurfaceKey: EnvironmentKey { static let defaultValue: String = "" }
+/// Counts up each time the surface comes to stand presented (`CardsModel.presentations`).
+struct CardPresentationKey: EnvironmentKey { static let defaultValue = 0 }
 /// Something is over the screen (a sheet, the camera, a picker): its cards are not being looked at.
 struct CardsCoveredKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
     var cardViewport: CGRect { get { self[CardViewportKey.self] } set { self[CardViewportKey.self] = newValue } }
     var cardSurface: String { get { self[CardSurfaceKey.self] } set { self[CardSurfaceKey.self] = newValue } }
+    var cardPresentation: Int { get { self[CardPresentationKey.self] } set { self[CardPresentationKey.self] = newValue } }
     var cardsCovered: Bool { get { self[CardsCoveredKey.self] } set { self[CardsCoveredKey.self] = newValue } }
 }
 
@@ -72,6 +75,7 @@ private struct CardViewportReader: ViewModifier {
         content
             .environment(\.cardViewport, model.isPresented(surface) ? visible : .zero)
             .environment(\.cardSurface, surface)
+            .environment(\.cardPresentation, model.presentations[surface] ?? 0)
             // The scroll view's visible rect, in content coordinates, less its content insets: the parts of its bounds the
             // system itself counts as covered (the navigation bar, the composer bar, the home indicator).
             .onScrollGeometryChange(for: CardsModel.SurfaceLayout.self) { g in
@@ -111,6 +115,7 @@ private struct SeenInViewport: ViewModifier {
     let seen: (String) -> Void
     @Environment(\.cardViewport) private var viewport
     @Environment(\.cardSurface) private var surface
+    @Environment(\.cardPresentation) private var presentation
     func body(content: Content) -> some View {
         content.background {
             GeometryReader { g in
@@ -119,6 +124,7 @@ private struct SeenInViewport: ViewModifier {
                     .onAppear { check(f, viewport) }
                     .onChange(of: f) { _, new in check(new, viewport) }
                     .onChange(of: viewport) { _, new in check(f, new) }
+                    .onChange(of: presentation) { check(f, viewport) }
             }
         }
     }

@@ -75,6 +75,8 @@ public actor FakeEngineClient: EngineClient {
         case connectToken
         /// The same with a token already kept.
         case connectTokenKept
+        /// Paired and the bots are here; the environment's settings are on their way, or it went off before they came.
+        case settingsWait, settingsOff
         case connectAll
         /// Paired; Alpha asks for the person's own browser, or can't use it: refused, or macOS's permissions missing.
         case browserAsks, browserRefused, browserPermissions
@@ -415,7 +417,7 @@ public actor FakeEngineClient: EngineClient {
         case .empty:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName, lastSeen: SampleData.now - 30_000)
             botList = []; summaryList = []; sessionList = []; cardList = []
-        case .loading: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+        case .loading, .settingsWait, .settingsOff: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
         case .cardStates:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             // The first card ran out of time; the third one is answered on another device.
@@ -1922,6 +1924,8 @@ public actor FakeEngineClient: EngineClient {
     public func emitSettingsChanged(computer: String, ids: [String]) { emit(.settingsChanged(computer: computer, ids: ids)) }
 
     public func settingsList(computer: String?) async throws -> [SettingsComputerList] {
+        if scenario == .settingsWait { try await Task.sleep(for: .seconds(3600)) }
+        if scenario == .settingsOff { throw Failure("off") }
         try await maybeFail()
         if olderSettings { throw SettingsNotOffered() }
         if let computer { return settingsEnvironments.filter { $0.computer == computer } }
@@ -1992,7 +1996,7 @@ public actor FakeEngineClient: EngineClient {
 
     // MARK: Link and Hosts
 
-    public func connectionState() async -> ConnectionState { connection }
+    public func connectionState() async -> ConnectionState { scenario == .settingsOff ? .unreachable(since: clock() - 7_200_000) : connection }
     public func setBotsMadeToday(_ n: Int) { botsMadeToday = n }
     public func setConnection(_ c: ConnectionState) {
         connection = c

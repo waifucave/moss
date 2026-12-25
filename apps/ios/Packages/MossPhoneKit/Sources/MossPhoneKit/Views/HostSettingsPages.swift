@@ -159,6 +159,7 @@ struct PluginPage: View {
                         HostNote(text: host.notes["plugin:" + id])
                         if plugin.macAsks, !plugin.enabled { HostNote(text: "macOS asks on \(here). Connect it there: MOSS, Settings, Plugins.") }
                     }
+                    .padding(.vertical, plugin.macAsks && !plugin.enabled ? 8 : 0)
                     if plugin.setUp == nil { fields }
                     if plugin.mutable, let muted = host.muted {
                         VStack(alignment: .leading, spacing: 4) {
@@ -211,6 +212,7 @@ struct PluginPage: View {
             ForEach(all) { FadingDetailRow(label: $0.name ?? plugin.name, value: $0.words) }
             if all.isEmpty || !all.allSatisfy(\.signedIn) {
                 Text("You sign in on \(here): MOSS, Settings, Plugins, \(plugin.name).").foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 8)
                     .accessibilityIdentifier("settings-sign-in-there").id("sign-in")
             }
         } header: { FormHeader("Sign-ins") }
@@ -238,7 +240,7 @@ private struct SetUpSteps: View {
                         }
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 8)
                 .accessibilityElement(children: .contain)
             }
         } header: { FormHeader("Before it works") }
@@ -260,6 +262,8 @@ struct Waits: View {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.vertical, 4)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("settings-waiting")
         }
     }

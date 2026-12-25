@@ -701,6 +701,7 @@ struct SettingEntryRow: View {
                     Text(entry.set == true ? "Saved" : "Not set")
                         .foregroundStyle(Theme.subtle)
                 }
+                .padding(.top, 8)
                 if editable { KeyField(model: model, entry: entry) }
 
             case .state:
