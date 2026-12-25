@@ -411,7 +411,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     bulk,
     transport: o.transport, holder, clock: o.clock, level: () => registry.self().level, mayCall,
     ...(o.answers ? { answers: o.answers } : {}), ...(o.executor ? { tools: o.executor } : {}),
-    ...(o.reviewer ? { reviewer: o.reviewer } : {}),
+    ...(o.reviewer ? { reviewer: o.reviewer } : {}), ...(o.personReads ? { personReads: o.personReads } : {}),
     ...(o.mcp ? { mcp: (call: Parameters<McpRouter["serveHere"]>[0]) => mcpRouter!.serveHere(call) } : {}),
     ...(o.mcp?.setting ? { mcpSetting: o.mcp.setting } : {}),
     ...(o.mcp?.perApp ? { mcpPerApp: o.mcp.perApp } : {}),

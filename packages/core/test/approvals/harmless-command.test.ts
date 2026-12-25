@@ -1,9 +1,10 @@
 // Which commands run without the reviewer where risk is judged and there is no sandbox (`approvals/harmless-command.ts`).
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { harmlessCommand, harmlessHere, projectOf, type HarmlessScope } from "../../src/approvals/harmless-command";
+import { personReadRules, type PersonReadRules } from "../../src/fence/person-reads";
 
 const HOME = "/Users/person", PROJECT = `${HOME}/code/site`;
 const scope: HarmlessScope = {
@@ -61,5 +62,29 @@ test("the git repository a command works in is its project, wherever it lies in 
     const at = (command: string, cwd: string | undefined) => harmlessHere(command, { cwd, temps: [], roots: [join(home, ".moss/scratch/luna")], userHome: home, mossHome: join(home, ".moss"), os: process.platform === "darwin" ? "macos" : "linux" });
     expect([at("npm test", join(home, "code/site/src")), at(`cd ${join(home, "code/site")} && npm run build`, join(home, ".moss/scratch/luna")), at("touch a.txt", join(home, ".moss/scratch/luna"))]).toEqual([true, true, true]);
     expect([at("npm test", join(home, "Documents")), at("npm test", undefined), at(`rm ${join(home, "code/site/src/a.ts")}`, join(home, ".moss/scratch/luna")), at("cat .ssh/config", home), at("echo x >> .zshrc", home)]).toEqual([false, false, false, false, false]);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("a place the person's own read rules name is the reviewer's to read, however a command names it; without the rule it is looked at at once", () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-harmless-rules-")));
+  try {
+    for (const d of ["private/letters", "code/site/.git", ".moss/scratch/luna"]) mkdirSync(join(home, d), { recursive: true });
+    writeFileSync(join(home, "private/letters/a.txt"), "x");
+    writeFileSync(join(home, "code/site/notes.diary"), "x");
+    symlinkSync(join(home, "private"), join(home, "code/site/link"));
+    const os = process.platform === "darwin" ? "macos" as const : process.platform === "win32" ? "windows" as const : "linux" as const;
+    const rules = personReadRules({ user: ["Read(~/private/**)", "Read(*.diary)"], userHome: home, sdkHome: join(home, ".moss/sdk"), os });
+    const at = (command: string, reads: (() => PersonReadRules | undefined) | undefined, cwd = join(home, "code/site")) =>
+      harmlessHere(command, { cwd, temps: [], roots: [], userHome: home, mossHome: join(home, ".moss"), os, ...(reads === undefined ? {} : { reads }) });
+    const named = [
+      `cat ${join(home, "private/letters/a.txt")}`, "cat ~/private/letters/a.txt", 'grep -r x "$HOME/private"', "cp ~/private/letters/a.txt a.txt", "wc -l < ~/private/letters/a.txt", "cat link/letters/a.txt",
+      "cat notes.diary", "cd ~/private && ls", "npm test && cat ../../private/letters/a.txt",
+    ];
+    expect(named.map((c) => [c, at(c, () => rules)])).toEqual(named.map((c) => [c, false]));
+    expect(named.map((c) => [c, at(c, undefined)])).toEqual(named.map((c) => [c, true]));
+    // One that starts there names no place.
+    expect([at("grep -r x", () => rules, join(home, "private")), at("grep -r x", undefined, join(home, "private"))]).toEqual([false, true]);
+    // The rest is as it was; with the rules out of reach the reviewer reads it.
+    expect([at("cat README.md && npm test", () => rules), at("cat README.md", () => { throw new Error("unreadable"); })]).toEqual([true, false]);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

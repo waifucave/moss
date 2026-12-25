@@ -32,6 +32,7 @@ import type { TreeChangedNotice } from "./remote";
 import { judgePeer, needsAnswer, reviewerFor, type PeerPass, type PeerReviewer } from "./judge";
 import { judgeOpenPeer, shellRefusal } from "./peer-open";
 import { harmlessHere } from "../approvals/harmless-command";
+import type { PersonReadRules } from "../fence/person-reads";
 import { fencedReadOnlyCommand } from "../approvals/bot-check";
 import type { ToolSettingAnswer } from "../approvals/tool-permissions";
 import { pathKey } from "../fence/fold";
@@ -160,6 +161,8 @@ export interface TreeServiceOptions {
   mcpPerApp?: (call: { tool: string; device: string; session: string; level: Level }) => boolean;
   /** This computer's reviewer for a peer's command at `ask-risky` (R1). */
   reviewer?: PeerReviewer;
+  /** This environment's person's own read rules: a command that names a place they keep from bots is never plainly harmless. */
+  personReads?: () => PersonReadRules | undefined;
 }
 
 interface Running {
@@ -516,7 +519,7 @@ export class TreeService {
     const { userHome, mossHome, os } = this.#o.holder.peerFloor;
     const real = (p: string) => realpath(p).catch(() => p);
     const review = this.#o.reviewer === undefined ? undefined : reviewerFor(this.#o.reviewer, call);
-    const harmless = level !== "automatic" && cwd !== undefined && harmlessHere(command, { cwd, roots: [], userHome: await real(userHome), mossHome: await real(mossHome), os });
+    const harmless = level !== "automatic" && cwd !== undefined && harmlessHere(command, { cwd, roots: [], userHome: await real(userHome), mossHome: await real(mossHome), os, reads: this.#o.personReads });
     return judgeOpenPeer(level, harmless, {
       computer: this.#o.holder.name, method, params, as: call.as, now: this.#o.clock.now(),
       ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.answers ? { answers: this.#o.answers } : {}),
