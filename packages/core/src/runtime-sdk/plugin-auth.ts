@@ -57,6 +57,7 @@ import { onCardYes, type CardYesOutput } from "../plugin-host/card-yes";
 import type { OAuthRenewal } from "./model-plugins/oauth-renewal";
 import type { ConnectorSignIns } from "../agent/mcp/connector-sign-in";
 import { nameInLine, titleWithName } from "../approvals/title-name";
+import { namedHere } from "../links/away";
 
 /** One `auth` entry as a manifest has it (the plugin SDK's `AuthSchema`), and the provider of the `models` entry it
  *  belongs to. */
@@ -592,10 +593,11 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
 }
 
 /** The handlers lane C's server mounts. Signing in and out is the user's alone. */
-export function pluginAuthMethods(auth: PluginAuth, o: { openCard?: CardOpener; nameOf?: (id: string) => string | undefined; /** Whether the plugin is of the bundled tree, by its install record: only then does its name stand in the title. */ bundled?: (id: string) => boolean } & CardYesOutput = {}): Record<string, MethodHandler> {
+export function pluginAuthMethods(auth: PluginAuth, o: { /** This environment's name. */ self?: () => string; openCard?: CardOpener; nameOf?: (id: string) => string | undefined; /** Whether the plugin is of the bundled tree, by its install record: only then does its name stand in the title. */ bundled?: (id: string) => boolean } & CardYesOutput = {}): Record<string, MethodHandler> {
   const M = PLUGINS_METHODS;
   return {
     [M.pluginAuthList.name]: handler(M.pluginAuthList, async (p) => {
+      namedHere(p.computer, o.self);
       const [list, local] = await Promise.all([auth.list(p.id), auth.localStatus?.(p.id).catch(() => undefined)]);
       return { auth: list, ...(local !== undefined ? { local } : {}) };
     }),
