@@ -548,12 +548,16 @@ async function openBot(s: UnitState, id: string, name: string): Promise<void> {
 }
 
 /** Types a message in the shown conversation's composer and presses Send, as the person does. */
+/** Sends as a person does. It went once the message box is empty; or, where a card her turn raised has already taken the box's place, once the message stands in
+ *  the conversation. */
 async function sendInMoss(s: UnitState, name: string, text: string): Promise<void> {
   await closeDialogs(s);
+  const mine = `[...document.querySelectorAll('.messages [data-bubble=user]')].filter((b) => b.textContent.includes(${JSON.stringify(text)})).length`;
+  const before = await s.w.eval<number>(mine);
   const field = `textarea[aria-label="Message ${name}"]`;
   await s.w.type(field, text);
   await s.w.click("button.send");
-  await s.w.waitFor("the composer emptied after the send", `(() => { const e = document.querySelector(${JSON.stringify(field)}); return e !== null && e.value === ""; })()`, 15_000)
+  await s.w.waitFor("the message sent", `(() => { const e = document.querySelector(${JSON.stringify(field)}); return e !== null ? e.value === "" : document.querySelector(".composer__box [data-card]") !== null && ${mine} > ${before}; })()`, 15_000)
     .catch(async () => s.x.fail(`MOSS didn't send: ${await s.w.eval<string>("document.querySelector('.composer__why')?.textContent ?? 'no reason shown'")}`));
 }
 
