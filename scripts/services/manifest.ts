@@ -28,7 +28,7 @@ export const ENV_NAMES: readonly EnvName[] = [
   // The sign-in project (accounts)
   { name: "MOSS_SUPABASE_URL", kind: "var", required: true },
   { name: "MOSS_SUPABASE_ANON_KEY", kind: "var", required: true },
-  // Optional: it switches on the deletion of accounts, which waits for the hooks and push services too, so it is set once those run.
+  // Optional: it switches on the deletion of accounts.
   { name: "MOSS_SUPABASE_SERVICE_ROLE_KEY", kind: "secret", required: false },
   { name: "MOSS_SIGNING_JWKS", kind: "secret", required: true, generate: "signing-jwks" },
   // Webhook forwarder
@@ -78,6 +78,8 @@ export interface Settings {
   accountsPrefix: string;
   jwksUrl: string;
   env: Readonly<Record<string, string | undefined>>;
+  /** The services that run once this deploy is done: those in it, and those Cloudflare has already. Unset until the deploy has looked. */
+  running?: readonly ServiceId[];
 }
 
 export interface Route {
@@ -110,6 +112,8 @@ export interface ServiceSpec {
   routes(s: Settings): Route[];
   /** The page is built first (web only). */
   build?: { command: readonly string[]; outDir: string };
+  /** It holds something of an account: its name among the steps of an account's deletion (services/accounts/src/deletion.ts). */
+  wipes?: "hooks" | "push" | "handshake" | "cloud";
   /** How a deployed one is checked from outside, no account needed. */
   smoke: SmokeSpec;
 }
@@ -123,7 +127,7 @@ export type SmokeSpec =
 const secret = (remote: string, env: string, required = true): SecretSpec => ({ remote, env, required });
 const https = (host: string) => `https://${host}`;
 
-const cloudSetUp = (s: Settings): boolean => (s.env.MOSS_CLOUD_UPSTREAM_URL ?? "").trim() !== "";
+export const cloudSetUp = (s: Settings): boolean => (s.env.MOSS_CLOUD_UPSTREAM_URL ?? "").trim() !== "";
 /** A Worker's variable taken from the owner's settings where they set one; else the production profile's stands. */
 const given = (s: Settings, names: Record<string, string>): Record<string, string> =>
   Object.fromEntries(Object.entries(names).flatMap(([variable, name]) => { const v = (s.env[name] ?? "").trim(); return v === "" ? [] : [[variable, v]]; }));
@@ -143,8 +147,9 @@ export const SERVICES: readonly ServiceSpec[] = [
       PATH_PREFIX: s.accountsPrefix,
       AUTH_URL: s.env.MOSS_SUPABASE_URL ?? "",
       AUTH_ANON_KEY: s.env.MOSS_SUPABASE_ANON_KEY ?? "",
-      // MOSS Cloud's is the fourth, and only where it is set up: a deletion waits for every service named here.
+      // MOSS Cloud's is the fourth, and only where it is set up.
       AUDIENCES: [s.hosts.hooks, s.hosts.push, s.hosts.handshake, ...(cloudSetUp(s) ? [s.hosts.cloud] : [])].join(","),
+      DELETION_SERVICES: SERVICES.flatMap((x) => (x.wipes !== undefined && s.running?.includes(x.id) === true ? [x.wipes] : [])).join(","),
     }),
     routes: (s) =>
       s.accountsPrefix === ""
@@ -159,6 +164,7 @@ export const SERVICES: readonly ServiceSpec[] = [
   {
     id: "handshake",
     dir: "services/handshake",
+    wipes: "handshake",
     summary: "introduces two devices to each other (pairing, the short code, dial-now, WebRTC signalling, all sealed between them) and holds the main computer's lease",
     group: "default",
     after: ["accounts"],
@@ -177,6 +183,7 @@ export const SERVICES: readonly ServiceSpec[] = [
   {
     id: "push",
     dir: "services/push",
+    wipes: "push",
     summary: "the content-free push: an empty \"you have N updates\" to the account's phones (APNs) and browsers (Web Push); never sees what happened",
     group: "default",
     after: ["accounts"],
@@ -199,6 +206,7 @@ export const SERVICES: readonly ServiceSpec[] = [
   {
     id: "forwarder",
     dir: "services/forwarder",
+    wipes: "hooks",
     summary: "takes routines' webhooks, seals them to the account's computers on arrival and holds them (7 days) until the routine's computer fetches them",
     group: "default",
     after: ["accounts"],
@@ -245,6 +253,7 @@ export const SERVICES: readonly ServiceSpec[] = [
   {
     id: "cloud",
     dir: "services/cloud",
+    wipes: "cloud",
     summary: "MOSS Cloud: the model MOSS offers with a free daily allowance; passes a signed-in account's model requests to the upstream set here and counts what they cost",
     group: "by-name",
     after: ["accounts"],
