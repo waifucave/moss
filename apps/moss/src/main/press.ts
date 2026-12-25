@@ -362,8 +362,9 @@ export function cardHeight(now: number | undefined, reported: number): number | 
  * card is already on screen elsewhere. The growth slack applies within one load. */
 export class CardFrameHeights {
   private heights = new Map<string, number>();
-  report(frame: string, height: number) {
-    const next = cardHeight(this.heights.get(frame), height);
+  /** `both`: a page that measures itself and not its frame (in the message box, behind the bell) goes back too, when its details close. */
+  report(frame: string, height: number, both = false) {
+    const now = this.heights.get(frame), next = !both ? cardHeight(now, height) : now !== undefined && Math.abs(now - Math.round(height)) < 1 ? undefined : Math.max(36, Math.min(CARD_MAX_HEIGHT, Math.round(height)));
     if (next !== undefined) {
       this.heights.set(frame, next);
       if (this.heights.size > 64) this.heights.delete(this.heights.keys().next().value!);

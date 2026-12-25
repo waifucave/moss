@@ -347,9 +347,14 @@ export const SessionView = z.object({
    *  file at `path` in its folder), `tasks`, `page` (the web page at `url`, in the built-in browser), `terminal` (the one at `tab`), or `nothing` (taken back). `n` tells one ask from the next: a window shows each once. A plain
    *  string on purpose: a window that doesn't know a later release's word shows nothing. Not kept: gone when the engine starts again. */
   shows: z.object({ n: Timestamp, what: utf16(32, 1), path: TreePath.or(utf16(4096, 1)).optional(), /** `page`: its address. */ url: utf16(4096, 1).optional(), /** `terminal`: which of `terminals`. */ tab: utf16(128, 1).optional() }).optional(),
-  /** The terminal tabs its agent opened beside it, each with the name it gave it and whether its command still runs; a window joins one with
-   *  `terminal.join`. The person's own tabs are their window's and aren't here. */
-  terminals: z.array(z.object({ id: utf16(128, 1), title: utf16(120, 1), running: z.boolean() })).max(32).optional(),
+  /** The terminal tabs beside it that hold one command each, with their names and whether it still runs: those its agent opened, and those of a
+   *  command the person ran from a reply (`line`: the reply and where its block begins, `terminal.runLine`; `code`: how it ended, null when it
+   *  was stopped). A window joins one with `terminal.join`. The shells the person opened are their window's and aren't here. */
+  terminals: z.array(z.object({
+    id: utf16(128, 1), title: utf16(120, 1), running: z.boolean(),
+    line: z.object({ seq: z.number().int().nonnegative(), at: z.number().int().nonnegative() }).optional(), code: z.number().int().nullable().optional(),
+    /** Its environment, another one than this, can't be reached now: this is how it stood then. */ away: z.literal(true).optional(),
+  })).max(32).optional(),
   /** The session it goes on from (`session.branch`): a session of its own, which a list draws under that one. Absent: from none, or it was
    *  made before this was kept. */
   branchOf: SessionId.optional(),
@@ -1520,13 +1525,27 @@ export const SESSIONS_METHODS = {
     result: z.union([z.object({ entries: z.array(z.object({ name: z.string(), folder: z.boolean() })) }), z.object({ text: z.string() })]),
     doc: "List one folder or read one text file in the local bot's home. An empty path lists the root.",
   }),
+  botFile: defineMethod({
+    name: "bot.file", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: "reads",
+    params: z.object({
+      bot: BotId,
+      /** A file a reply listed, by its event's `seq` and its entry's `n`, one in the bot's own folder, by its path there (`reveal` shows the folder itself, and any in it), or one of the library, by its id in `library.list`. */
+      file: z.union([z.object({ seq: z.number().int().nonnegative(), n: z.number().int().min(1).max(20) }), z.object({ path: utf16(1024) }), z.object({ library: utf16(700, 1) })]),
+      /** `place`: where it is here (one on another environment is got from there first); `near`: the same, only when no other environment has to be asked;
+       *  `open` and `reveal`: in its usual app, or in its folder. */
+      action: z.enum(["place", "near", "open", "reveal"]),
+    }),
+    result: z.object({ /** For `place` and `near`: the file on this environment's disk. */ path: utf16(4096, 1).optional(), /** Why not, a sentence for the person. */ why: utf16(500, 1).optional() }),
+    doc: "A file MOSS's own window shows, for its main process: attached to a message, dragged out of the window, opened or shown in its folder. The same files and the same read rules as `bot.home` and `session.replyFileOpen`.",
+  }),
   memoryList: defineMethod({
-    name: "memory.list", owner: "D", roles: ["app", "cli", "layer"], capability: "memory.read",
+    name: "memory.list", owner: "D", roles: ["app", "cli", "remote", "layer"], capability: "memory.read",
     params: z.object({ bot: BotId }), result: z.object({ entries: z.array(MemoryEntry) }),
     doc: "A bot's memory files: `MEMORY.md` and the files it links to (§6.5).",
   }),
   memoryRead: defineMethod({
-    name: "memory.read", owner: "D", roles: ["app", "cli", "layer"], capability: "memory.read",
+    name: "memory.read", owner: "D", roles: ["app", "cli", "remote", "layer"], capability: "memory.read",
     params: z.object({ bot: BotId, path: utf16(1024, 1) }), result: z.object({ text: z.string() }),
     doc: "One memory file.",
   }),
@@ -1724,7 +1743,7 @@ export const SessionProposalEvent = sessionEvent(SESSION_PROPOSAL_EVENT, {
   session: SessionId.optional(),
 });
 
-/** A small preview of one picture of a code session (longest side 480, base64 JPEG), made by the engine after the picture was shown:
+/** A small preview of one picture of a code session, or of one the person sent a bot (longest side 480, base64 JPEG), made by the engine after the picture was shown:
  *  one the person sent with a message (`message`, the `seq` that message is shown under, and `n`, its `[Image #n]`), or one an agent
  *  read (`callId`, its call). Kept with the session's record, so it still shows when the file is gone. It comes after what it belongs
  *  to, never before, and nothing waits for it. Sent to the person's own app and to plugins that read conversations, not to a phone. */

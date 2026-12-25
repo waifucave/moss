@@ -436,6 +436,9 @@ export interface ActionOutcome {
   note?: string;
 }
 
+/** A command of a reply the person ran, in the terminal it has (`SessionView.terminals`). */
+export interface RanLine { id: string; running: boolean; line: { seq: number; at: number }; code?: number | null; /** Its environment can't be reached now. */ away?: true }
+
 export interface ConversationActions {
   /** May return a promise: if it rejects, the card takes answers again. */
   onAnswerQuestion?: (callId: string, answer: QuestionAnswer) => void | Promise<unknown>;
@@ -455,8 +458,12 @@ export interface ConversationActions {
   /** Pins an answer, or takes the pin off; refused with a sentence. */
   onPin?: (seq: number, on: boolean) => Promise<unknown>;
   onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
-  /** Brings a terminal the agent opened to the front. */
-  onOpenTerminal?: (tab: string) => void;
+  /** Brings a terminal that holds a command (the agent's, or one of a reply the person ran) to the front; `type`: with the cursor in it. */
+  onOpenTerminal?: (tab: string, type?: true) => void;
+  /** Runs a command that stands in a reply, at the person's press: the reply's `seq`, where its block begins, and the line. Rejects with the reason. */
+  onRunLine?: (at: { seq: number; at: number }, line: string) => Promise<unknown>;
+  /** What such a terminal says: all of it so far, then again with each piece. */
+  followTerminal?: (tab: string, on: (raw: string) => void) => () => void;
   /** Open a routine run's side thread. */
   onOpenThread?: (threadId: string) => void;
   /** Open a background agent's live tab (spec §9.3). */

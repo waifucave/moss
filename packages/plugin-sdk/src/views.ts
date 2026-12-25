@@ -130,6 +130,12 @@ export type SessionView = {
     id: string;
     title: string;
     running: boolean;
+    line?: {
+      seq: number;
+      at: number;
+    };
+    code?: number | null;
+    away?: true;
   }[];
   branchOf?: string;
 };

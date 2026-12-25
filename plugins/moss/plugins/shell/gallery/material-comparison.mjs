@@ -105,8 +105,8 @@ async function readPatches({ data, points, brightness, redBlue }) {
   });
 }
 
-// How far the words stand inside the input's edges: 12 in MOSS, 16 in MOSS Code (a column of 736 under a box of 768).
-const inset = name => name.startsWith("code") ? 16 : 12;
+// How far the words stand inside the input's edges: 16 in MOSS Code (a column of 736 under a box of 768); MOSS's bubbles share the box's edges.
+const inset = name => name.startsWith("code") ? 16 : 0;
 // MOSS Code's sidebar is glass with a ground of its own (#ECECEC, #262626) at 61%: over the plain page behind it here it rests at these.
 // MOSS's three surfaces rest at one tone.
 const SIDEBAR_GROUND = { "code-light": 244, "code-dark": 32 };
@@ -674,6 +674,8 @@ export async function scrollFilm(browser, site, out, app, theme, capture) {
   const file = `material--${app}-scroll.mp4`;
   const target = join(out, theme, file);
   const still = `material--${app}-text.png`;
+  /** What softens the text under the input. */
+  const edgeOf = app === "bot" ? ".soft-edge--foot" : ".cl-conversation-edge";
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   try {
@@ -690,10 +692,10 @@ export async function scrollFilm(browser, site, out, app, theme, capture) {
         await document.fonts.ready;
         document.querySelector(".messages, .cl-conv__viewport").scrollTop = 120;
       });
-      await frame.waitForFunction(() => {
-        const edge = document.querySelector(".cl-conversation-edge");
+      await frame.waitForFunction((edgeOf) => {
+        const edge = document.querySelector(edgeOf);
         return edge?.offsetHeight > 36 && getComputedStyle(edge).visibility === "visible";
-      });
+      }, edgeOf);
     }));
     const fps = 30, count = 10 * fps;
     let both = 0;
@@ -719,7 +721,7 @@ export async function scrollFilm(browser, site, out, app, theme, capture) {
           // Keep the rim at the original scale, with the surrounding pane
           // and footer in view. This is the same frame as the wider still.
           const box = await frames[0].locator('[data-moss-material="composer"]').boundingBox();
-          const pane = await frames[0].locator(".cl-conversation-edge").boundingBox();
+          const pane = await frames[0].locator(edgeOf).boundingBox();
           const clip = { x: pane.x, y: box.y - 102, width: pane.width, height: 840 - 16 - box.y + 102 };
           const detail = `material--${app}-input.png`;
           await capture(detail, await page.screenshot({ clip, path: join(out, theme, detail), caret: "hide" }));
@@ -739,7 +741,7 @@ export async function scrollFilm(browser, site, out, app, theme, capture) {
     await capture(file, readFileSync(target));
     // A close view of the same scroll at native pixel size. Keep the
     // whole pane, including the margins and everything below the input.
-    const pane = await frames[0].locator(".cl-conversation-edge").boundingBox();
+    const pane = await frames[0].locator(edgeOf).boundingBox();
     const close = `material--${app}-edge.mp4`;
     const crop = `crop=${Math.floor(pane.width)}:292:${Math.ceil(pane.x)}:${Math.round(pane.y + pane.height) - 292}`;
     execFileSync("ffmpeg", ["-v", "error", "-y", "-framerate", String(fps), "-i", join(dir, "%d.png"),

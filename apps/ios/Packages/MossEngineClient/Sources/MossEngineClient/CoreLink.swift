@@ -189,6 +189,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece
     /// Whether files of a conversation can be opened now (`library.files`).
     func libraryFiles(_ ids: [String]) async throws -> [KeptFile]
+    /// The small picture of one the person sent (`library.small`).
+    func librarySmall(_ id: String) async throws -> Data?
     func library(_ query: String, cursor: String?) async throws -> LibraryPage
     func librarySpace() async throws -> LibrarySpace
     func removeFromLibrary(_ files: [String]) async throws
@@ -337,6 +339,7 @@ public protocol CoreLink: AnyObject, Sendable {
 
 public extension ConnectionLink {
     func libraryFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
+    func librarySmall(_ id: String) async throws -> Data? { nil }
     func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func librarySpace() async throws -> LibrarySpace { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func removeFromLibrary(_ files: [String]) async throws { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }

@@ -24,6 +24,14 @@ const THIRD_PARTY_BRAND = /^plugins\/moss\/plugins\/agent-[a-z0-9-]+\/(moss\.jso
 const ALLOWED_VALUES: Record<string, string> = {
   "plugins/moss/plugins/base-theme/theme.json #161A33": "plugin.moss.mark: MOSS's own mark, Night on light (docs/moss-brand.md), kept on the owner's word",
   "plugins/moss/plugins/base-theme/tokens.resolved.json #161A33": "the same plugin.moss.mark, as the generated resolved file holds it (generated from theme.json)",
+  "plugins/moss/plugins/base-theme/theme.json #1D5F9E": "the colours of code (2026-12-24, the owner's word): a command's own word and a function's name, light theme; in code only, never chrome",
+  "plugins/moss/plugins/base-theme/theme.json #7CBCF8": "the colours of code (2026-12-24, the owner's word): a command's own word and a function's name, dark theme; in code only, never chrome",
+  "plugins/moss/plugins/base-theme/tokens.resolved.json #1D5F9E": "the colours of code (2026-12-24, the owner's word): a command's own word and a function's name, light theme (generated from theme.json); in code only, never chrome",
+  "plugins/moss/plugins/base-theme/tokens.resolved.json #7CBCF8": "the colours of code (2026-12-24, the owner's word): a command's own word and a function's name, dark theme (generated from theme.json); in code only, never chrome",
+  "packages/plugin-sdk/src/sealed-look.ts #1D5F9E": "the colours of code (2026-12-24, the owner's word): a command's own word and a function's name, light theme, on an approval card's command; in code only, never chrome",
+  "packages/plugin-sdk/src/sealed-look.ts #7CBCF8": "the colours of code (2026-12-24, the owner's word): a command's own word and a function's name, dark theme, on an approval card's command; in code only, never chrome",
+  "apps/moss/src/window/parts.css #1D5F9E": "the colours of code (2026-12-24, the owner's word): a command's own word and a function's name, light theme, in a bot's code block; in code only, never chrome",
+  "apps/moss/src/window/parts.css #7CBCF8": "the colours of code (2026-12-24, the owner's word): a command's own word and a function's name, dark theme, in a bot's code block; in code only, never chrome",
   "plugins/moss/plugins/conversation/client/styles.css #1981E7": "the card palette (conversation styles.css, one block): the bots' face colour sky, light theme, which a card in a bot's reply wears, as the faces kit has it; inside cards only, never chrome",
   "plugins/moss/plugins/conversation/client/styles.css #4A9CEC": "the card palette (conversation styles.css, one block): the bots' face colour sky, dark theme, which a card in a bot's reply wears, as the faces kit has it; inside cards only, never chrome",
   "plugins/moss/plugins/conversation/client/styles.css #5F70E2": "the card palette (conversation styles.css, one block): the bots' face colour iris, light theme, which a card in a bot's reply wears, as the faces kit has it; inside cards only, never chrome",
@@ -32,6 +40,14 @@ const ALLOWED_VALUES: Record<string, string> = {
   "apps/moss/src/window/window.css #4A9CEC": "the card palette's sky, dark theme, on the same bar",
   "apps/moss/src/window/window.css #5F70E2": "the card palette's iris, light theme, on the same bar",
   "apps/moss/src/window/window.css #6878E4": "the card palette's iris, dark theme, on the same bar",
+  "apps/moss/src/main/card-colours.ts #1981E7": "the card palette's sky, light theme, on a permission card's yes answers of a bot whose own colour is sky (the owner, 2026-12-24); a bot's colour, never chrome",
+  "apps/moss/src/main/card-colours.ts #4A9CEC": "the card palette's sky, dark theme, on a permission card's yes answers of a bot whose own colour is sky (the owner, 2026-12-24); a bot's colour, never chrome",
+  "apps/moss/src/main/card-colours.ts #5F70E2": "the card palette's iris, light theme, on a permission card's yes answers of a bot whose own colour is iris (the owner, 2026-12-24); a bot's colour, never chrome",
+  "apps/moss/src/main/card-colours.ts #6878E4": "the card palette's iris, dark theme, on a permission card's yes answers of a bot whose own colour is iris (the owner, 2026-12-24); a bot's colour, never chrome",
+  "apps/moss/src/window/conversation/bubble.ts #1981E7": "the card palette's sky, under the person's own words and Send with a bot whose own colour is sky (the design of 2026-12-24); a bot's colour, never chrome",
+  "apps/moss/src/window/conversation/bubble.ts #5F70E2": "the card palette's iris, the same way",
+  "apps/moss/mock/cards.ts #5B95E8": "the design's sample data (a dev tool, never shipped): a sample bot's own colour",
+  "apps/moss/mock/world.ts #484FF6": "the design's sample data (a dev tool, never shipped): Codex's own mark",
 };
 
 /** A file allowed to hold blues, with the reason. Add a line only with a reason. */

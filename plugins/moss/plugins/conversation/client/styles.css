@@ -772,14 +772,6 @@
   text-underline-offset: 0.2em;
 }
 
-.cl-conv-md__host {
-  unicode-bidi: isolate;
-  direction: ltr;
-  color: var(--moss-color-text-muted, var(--moss-color-text-secondary));
-  font-size: 0.9em;
-  overflow-wrap: anywhere;
-}
-
 .cl-conv-md a:hover,
 .cl-conv-md__link:hover {
   text-decoration: underline;
@@ -1201,17 +1193,6 @@
   background: var(--moss-color-control);
   color: var(--moss-color-text-placeholder);
   cursor: default;
-}
-
-.cl-conv-ui__host {
-  unicode-bidi: isolate;
-  direction: ltr;
-  color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-caption);
-}
-
-.cl-conv-ui__button[data-variant="primary"] .cl-conv-ui__host {
-  color: inherit;
 }
 
 .cl-conv-ui__form,

@@ -31,9 +31,9 @@ on:
         type: string
         default: ""
       systems:
-        description: "With scenes: the runners that draw them. mac (the default), others: a Linux and a Windows runner in its place, for how the page looks there; or real-mac: MOSS's own window on a Mac's screen with the system's window buttons and, with app_from, what the window costs at rest now and at that commit"
+        description: "With scenes: the runners that draw them. mac (the default), others: a Linux and a Windows runner in its place, for how the page looks there; or real-mac: MOSS's own window on a Mac's screen with the system's window buttons and, with app_from, what the window costs at rest now and at that commit; or mock: the working mockup of MOSS on a Mac (apps/moss/mock; scenes: mock)"
         type: choice
-        options: [mac, others, real-mac]
+        options: [mac, others, real-mac, mock]
         default: mac
       app_from:
         description: "With scenes: draw this head's scenes with the app of this earlier commit (its apps/moss/src, packages and plugins), for a picture of how it was before"
@@ -331,6 +331,36 @@ jobs:
       - name: Print the pictures
         if: ${{ !cancelled() }}
         run: PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/real" moss-real
+
+  # The working mockup of MOSS on a Mac (`systems: mock`, apps/moss/mock): what it can show, and that it can be worked in.
+  moss-mock:
+    name: pictures · the mockup
+    if: ${{ inputs.scenes != '' && inputs.systems == 'mock' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      MOSS_PINNED_BUN: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Its libraries are in the runner's image (which carries Chrome).
+      - name: A browser
+        working-directory: plugins/moss/plugins/shell
+        run: node node_modules/playwright/cli.js install chromium
+      - name: Take the mockup's pictures
+        run: |
+          (cd apps/moss && bun run mock/serve.ts 4178 > "$RUNNER_TEMP/mock.log" 2>&1 &)
+          for _ in $(seq 1 60); do curl -sf -o /dev/null http://127.0.0.1:4178/ && break; sleep 0.5; done
+          node apps/moss/mock/shoot.mjs "$RUNNER_TEMP/pictures/mock" || { cat "$RUNNER_TEMP/mock.log"; exit 1; }
+      - name: Print the pictures
+        if: ${{ !cancelled() }}
+        run: bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/mock" moss-mock
 
   acceptance:
     name: pictures · ${{ matrix.unit }}

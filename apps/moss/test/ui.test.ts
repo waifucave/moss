@@ -47,6 +47,7 @@ interface Facts {
   cards: string[];
   cardFrames: number;
   composer: string | null;
+  freeComposer: string | null;
   panel: number;
   picture: number;
   hello: { surface: string | null; mountPoints: string[] | null; release: unknown };
@@ -74,7 +75,7 @@ afterAll(() => {
 
 async function smoke(e: FakeEngine, home: string, bot: string): Promise<{ facts: Facts | undefined; output: string }> {
   const out = join(home, "smoke.json");
-  const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_FRONT: "1", MOSS_TEST_BOT: bot, MOSS_TEST_CARDS: "2", ELECTRON_ENABLE_LOGGING: "1" };
+  const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_FRONT: "1", MOSS_TEST_BOT: bot, MOSS_TEST_CARDS: "2", MOSS_TEST_FREE_BOT: "cobalt", ELECTRON_ENABLE_LOGGING: "1" };
   delete env.MOSS_PROFILE;
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.MOSS_APP_TOKEN;
@@ -126,11 +127,13 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       // The conversation, its attachment, the composer.
       expect(f.bubbles).toBe(4);
       expect(f.attachments).toBe(1);
-      expect(f.composer).toBe("Message Juniper");
+      // While a card waits it stands in the message box, which is there again where none does.
+      expect(f.composer).toBeNull();
+      expect(f.freeComposer).toBe("Message Cobalt");
       // Juniper's card in the conversation, Kite's in the strip, each in its own sealed frame.
       expect(f.cards.sort()).toEqual(["conversation", "strip"]);
       expect(f.cardFrames).toBe(2);
-      // The side panel: the live picture and the routines.
+      // The strip on the right: the live picture, and in its place the routines.
       expect(f.picture).toBe(1);
       expect(f.panel).toBe(3);
       // MOSS registered its own key, said where it is, and reported its presence showing Juniper.
@@ -226,7 +229,7 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       expect(existsSync(out), output.slice(-6000)).toBe(true);
       interface Phase { seconds: number; frames: number; framesPerSec: number; draws: number; drawsPerSec: number; faces?: number; byFace?: Record<string, number> }
       interface HiddenPhase extends Phase { mainFrames: number; docFrames: number }
-      interface IdleResult { ok: boolean; platform: string; visibleWindows: number; start: { seconds: number; framesPerSec: number; cpuByType: Record<string, number>; reduced: boolean; shownLightMs: number; hiddenLightMs: number; light: number }; idle: Phase & { faces: number; cpuSeconds20s: number; cpuByType20s: Record<string, number> }; hidden: HiddenPhase; thinking: Phase & { visible: boolean; thinkingDraws: Record<string, number>; cpuByType20s: Record<string, number> }; reference: { drawn: number; gpuSeconds: number }; working: Phase }
+      interface IdleResult { ok: boolean; platform: string; visibleWindows: number; start: { seconds: number; framesPerSec: number; cpuByType: Record<string, number>; reduced: boolean; shownLightMs: number; hiddenLightMs: number; light: number }; longer: Phase & { soft: boolean; cpuByType: Record<string, number>; thinkingDraws: Record<string, number> }; idle: Phase & { faces: number; cpuSeconds20s: number; cpuByType20s: Record<string, number> }; hidden: HiddenPhase; thinking: Phase & { visible: boolean; thinkingDraws: Record<string, number>; cpuByType20s: Record<string, number> }; reference: { drawn: number; gpuSeconds: number }; working: Phase }
       const m = JSON.parse(readFileSync(out, "utf8")) as IdleResult;
       console.log(`IDLE-MEASURE [${m.platform}] faces=${m.idle.faces} | idle: ${m.idle.framesPerSec} fps (${m.idle.drawsPerSec} draws/s, 20s CPU=${m.idle.cpuSeconds20s}s ${JSON.stringify(m.idle.cpuByType20s)}) | hidden: ${m.hidden.framesPerSec} fps (main=${m.hidden.mainFrames}, doc=${m.hidden.docFrames}, draws=${m.hidden.draws}) | working: ${m.working.framesPerSec} fps (${m.working.drawsPerSec} draws/s)`);
       expect(m.ok, output.slice(-6000)).toBe(true);
@@ -249,6 +252,11 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       }
       expect(m.thinking.framesPerSec).toBeGreaterThanOrEqual(10);
       expect((m.thinking.cpuByType20s.GPU ?? 0) / m.thinking.seconds).toBeLessThanOrEqual(0.25);
+      // And over a conversation that goes on under the top's soft edge, where the face moves over the blur: no more than that either.
+      console.log(`LONGER-MEASURE [${m.platform}] ${m.longer.framesPerSec} fps, soft ${m.longer.soft}, paints ${JSON.stringify(m.longer.thinkingDraws)}, CPU seconds ${JSON.stringify(m.longer.cpuByType)}`);
+      expect(m.longer.soft).toBe(true);
+      expect(m.longer.framesPerSec).toBeGreaterThanOrEqual(10);
+      expect((m.longer.cpuByType.GPU ?? 0) / m.longer.seconds).toBeLessThanOrEqual(0.25);
       // Hidden window (both main-process hide/pause and Page Visibility API) must draw 0 frames.
       expect(m.hidden.mainFrames).toBe(0);
       expect(m.hidden.docFrames).toBe(0);

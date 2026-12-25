@@ -7,7 +7,7 @@
 // or a footnote reaches every piece. The phones hold the same rules (`Markdown.pieces`, `replyPieces`).
 import { parseBasicReply } from "../../shared/basic-reply";
 import { OWN } from "./CodeBlock";
-import { setColumns } from "./replyTables";
+import { isLong, setColumns } from "./replyTables";
 
 interface Node {
   type: string;
@@ -101,7 +101,7 @@ export function replyPieces() {
       if (blank(n)) continue;
       if (n.tagName === "hr") { flush(); continue; }
       if (isComponent(n)) { flush(); out.push(n); continue; }
-      if (n.tagName === "table") { flush(); out.push(bubble([setColumns(n), rim()], "bubble--table")); continue; }
+      if (n.tagName === "table") { flush(); out.push(bubble([setColumns(n), rim()], "bubble--table", ...(isLong(n) ? ["bubble--long"] : []))); continue; }
       if (ownCode(n)) { flush(); out.push(bubble([ownBlock(n), rim()], "bubble--code")); continue; }
       const kind = kindOf(n);
       if (before === undefined || !joins(before, kind)) flush();

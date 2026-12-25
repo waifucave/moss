@@ -26,6 +26,7 @@
     "devices.read",
     "user.send",
     "files",
+    "terminal",
     "network:api.currencyapi.com",
     "network:api.twelvedata.com",
     "network:api.tomorrow.io",
