@@ -25,3 +25,7 @@ test("the row whose own menu is open is half as strong as the one under the poin
 test("a row with nothing at its end keeps no room for it, so a menu is as wide as its words", () => {
   expect(rule(".cl-menu__end:empty")).toContain("display: none");
 });
+
+test("a menu's keys name the Windows font that has their signs, so none has to be looked for", () => {
+  expect(rule(".cl-menu__end")).toContain('"Segoe UI Symbol"');
+});
