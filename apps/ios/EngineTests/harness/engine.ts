@@ -403,6 +403,10 @@ async function stop(): Promise<void> {
 process.on("SIGTERM", () => void stop().then(() => process.exit(0)));
 process.on("SIGINT", () => void stop().then(() => process.exit(0)));
 
+if (args.includes("--plugins")) {
+  const { buildDevBundledPlugins } = await import(join(core, "src/registry/bundled-stage"));
+  await buildDevBundledPlugins({ sources: join(repo, "plugins"), ids: ["moss"], mossHome: home });
+}
 await boot();
 
 // The control port: loopback only.
