@@ -215,6 +215,7 @@ import { ownTurnEvents } from "./turn-end";
 import { firstTurn } from "./own-jobs";
 import { oldLayoutMarkers } from "../../packages/core/src/migration/migrate-c";
 import { AgentTranscript } from "../../packages/core/src/agents/transcript";
+import { UPDATE_ROW_STEP, updateRowStep } from "./update-row-step";
 import { APP_NEWER, APP_OLDER, ENGINE_NEWER, ENGINE_OLDER, RELEASE_AHEAD_STEP, RELEASE_BEHIND_STEP, RELEASE_INSTALL_STEP, WORDS as RELEASE_WORDS } from "./release-step";
 import { chainOwnRuns, expandUnitIds, homePlan, mergeShards, planShards, serialUnits, slowest, unitOf, units as allUnits, windowIndexes, windowStepsToRun, type TimedRow, type UnitId } from "./shards";
 import { loadavg } from "node:os";
@@ -4327,6 +4328,7 @@ async function main(): Promise<void> {
   if (shardUnits?.includes("release")) await releaseSteps(app);
   if (runs("cold")) await coldStartStep(app, 1);
   if (runs("reopen")) await reopenSteps(app);
+  if (runs("reopen")) await updateRowRun(app);
   if (shardUnits === undefined) await stageLevelsStep(app);
   if (runs("idle")) await idleStep(app);
   // Last of all: its own daemon on the home, with records as the bots' source (lane BT), which moves the home's bots;
@@ -7006,6 +7008,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
   if (ids.includes("release")) await releaseSteps(app);
   if (ids.includes("cold")) await coldStartStep(app, 1);
   if (ids.includes("reopen") && !echoMissing) await reopenSteps(app);
+  if (ids.includes("reopen")) await updateRowRun(app);
   if (ids.includes("idle")) await idleStep(app);
 }
 
@@ -8643,11 +8646,11 @@ function freePort(): number {
 }
 
 /** An app as the owner starts it (headless here, with a DevTools port), the launcher stand-in its daemon binary. */
-function openApp(app: { exe: string; args: string[] }, label: string): { proc: ChildProcess; log: string; port: number; screen?: string } {
+function openApp(app: { exe: string; args: string[] }, label: string, more: Record<string, string> = {}): { proc: ChildProcess; log: string; port: number; screen?: string } {
   const port = freePort();
   // The person's Quit is a line in its screen seam's file (a signal is the system ending the app: it tells the engine nothing, and Windows has none).
   const screen = join(root, `${label}.screen`);
-  const env = { ...baseEnv(), MOSS_TEST_SCREEN_FILE: screen, MOSS_DAEMON_BIN: standInBin, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
+  const env = { ...baseEnv(), MOSS_TEST_SCREEN_FILE: screen, MOSS_DAEMON_BIN: standInBin, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }), ...more };
   const p = startChild(label, app.exe, [...app.args, "--moss-headless", `--moss-capture=${join(root, "capture.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], env);
   return { ...p, port, screen };
 }
@@ -9002,6 +9005,40 @@ async function stageLevelsStep(app: { exe: string; args: string[] }): Promise<vo
     c?.close();
     await endChild(proc.proc);
     if (lastDaemon !== undefined && alive(lastDaemon.proc)) await endChild(lastDaemon.proc, 20_000);
+  }
+}
+
+/** The sidebar's "Relaunch to update" (update-row-step.ts), over a daemon and an app of its own. */
+async function updateRowRun(app: { exe: string; args: string[] }): Promise<void> {
+  const n = stepNumber(FULL_STEPS, UPDATE_ROW_STEP);
+  let started: ReturnType<typeof openApp> | undefined;
+  let c: MossClient | undefined;
+  try {
+    if (lastDaemon !== undefined && alive(lastDaemon.proc)) { stoppingDaemon = true; await endChild(lastDaemon.proc, 20_000); }
+    stoppingDaemon = false;
+    await startDaemonProc({});
+    const daemon = lastDaemon!;
+    c = (await appDriver()).client;
+    const appearance = join(root, "update-row-appearance"), appLog = join(home, "logs", "app.log");
+    const rpc = c;
+    record(n, "PASS", await updateRowStep({
+      folder: join(root, "update-row-feed"), rpc, fail, until,
+      session: () => keyedCodeSession(rpc, "update-row"),
+      asked: (tag) => fake!.requests.some((r) => r.lastUserText.includes(tag)),
+      open: async (env) => {
+        started = openApp(app, "update-row", { ...env, MOSS_TEST_APPEARANCE_FILE: appearance });
+        await windowFills(started, 60_000);
+        return await Cdp.connect(started.port);
+      },
+      appearance: (scheme) => writeFileSync(appearance, scheme),
+      running: () => ({ app: started !== undefined && alive(started.proc), engine: alive(daemon.proc) }),
+      log: () => readLog(appLog),
+    }));
+  } catch (err) {
+    record(n, statusOf(err), why(err));
+  } finally {
+    c?.close();
+    if (started !== undefined) await endChild(started.proc);
   }
 }
 
