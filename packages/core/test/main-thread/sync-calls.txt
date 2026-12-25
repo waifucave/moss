@@ -1288,7 +1288,7 @@ platform/git-program.ts | Bun.which | 1 | kept sync: the first git of the PATH, 
 platform/git-program.ts | accessSync | 1 | kept sync: whether git lies in one of the Mac's own developer folders, a look at most once a minute; never a folder of the person's
 platform/git-program.ts | readlinkSync | 1 | kept sync: the link that names the chosen developer folder, on the system's own disk, at most once a minute
 platform/image-identity.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-platform/image-identity.ts | readlinkSync | 3 | NOT YET JUDGED (LS)
+platform/image-identity.ts | readlinkSync | 4 | NOT YET JUDGED (LS)
 platform/image-identity.ts | statSync | 2 | NOT YET JUDGED (LS)
 platform/login/app-presence.ts | closeSync | 1 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)
 platform/login/app-presence.ts | fstatSync | 1 | off the main thread: the CLI and the app (the package's own exports), not the engine (index.ts)
