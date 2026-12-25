@@ -206,3 +206,26 @@ index 35b2d11..79e2021 100644
              let shown_vertical = orientation.map(|o| o == TextOrientation::Vertical);
              let cursor = IconSpec::svg(IconId::new("text_cursor"));
              let toggle = ToggleButton::new(bar_words.orientation.clone(), Bind::given(mixed(shown_vertical)))
+diff --git a/crates/draw/src/ui/shape/bar.rs b/crates/draw/src/ui/shape/bar.rs
+index c5f7760..efd17b2 100644
+--- a/crates/draw/src/ui/shape/bar.rs
++++ b/crates/draw/src/ui/shape/bar.rs
+@@ -6,6 +6,7 @@ use crate::ui::shape_drag::ShapeKind;
+ use craft_behavior::EditEvent;
+ use craft_color_ui::ui::{PaintChip, PaintChipOutput, ScreenPickGesture};
+ use craft_theme::Srgba;
++use craft_ui::bars::BarLines;
+ use craft_ui::choice::Checkbox;
+ use craft_ui::contract::{Bind, LabelKind, Props as _, Show as _, ShowContainer as _, SideLabel};
+ use craft_ui::display::Divider;
+@@ -115,7 +116,9 @@ impl<'a> ShapeBar<'a> {
+         let (words, units) = (env.words::<ShapeWords>(), env.units());
+         let mut pass = Cells::new(&words, &units, pixels_per_inch, appearance, fallbacks, sampled, chips);
+         let mut stroke_open = stroke_open;
+-        Row::new().enabled(!appearance.locked).show(ui, |ui, _| {
++        // MOSS: in a bar that may go on in a new line these members go on piece by piece too.
++        let wraps = env.get::<BarLines>() != BarLines::One;
++        Row::new().wrap(wraps).enabled(!appearance.locked).show(ui, |ui, _| {
+             // The body may run more than once in a pass; each run starts clean.
+             pass.begin();
+             if paint {

@@ -22,7 +22,7 @@
       "0015-sentence-case.patch": "a3588d17e612424e9b8b69d89115a4717a3a9e680ffdeff239b05b0a14676726",
       "0016-hosted-task-bar.patch": "9d18ab7b46b540ee99204b0eb0d7520752b4a27b615d4c013d22eed61d7367dc",
       "0017-layer-rows-and-page-shadow.patch": "278cba83a343f3754ea27e0adc80f067718dfbeb786265789e9826b34cadfb85",
-      "0018-bar-lines.patch": "cff680f9a1d0df4620581968d8fa8f8464176c4f71583887294f9203e8c0d1d4"
+      "0018-bar-lines.patch": "85c21d6791a019b9c4eba9c19b2959a01aeb40c9800c4f4b8a5b259462360a4b"
     },
     "apply": [
       "0001-web-host-theme-message.patch",
