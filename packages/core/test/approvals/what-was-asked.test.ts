@@ -8,6 +8,7 @@ import { BashReviewer } from "../../src/agent/reviewer";
 import { ASKED_END, ASKED_START, whatWasAsked } from "../../src/approvals/what-was-asked";
 import type { TurnInput } from "../../src/contracts/session-host";
 import { opensAt } from "../../src/fence/open-level";
+import { setReadRule } from "../../src/settings-list/reads";
 import { app, daemon, engine, stopEngine } from "../helpers/stand-in-engine";
 
 setDefaultTimeout(150_000);
@@ -125,6 +126,28 @@ describe.skipIf(!opensAt("ask-risky"))("in a running engine", () => {
     const { cards } = await app!.request("card.list", {});
     expect(cards.map((c: { fields: Record<string, unknown> }) => [c.fields.command, c.fields.risk])).toEqual([[{ type: "code", code: "sh ./none-h.sh", language: "sh" }, { type: "text", text: "The reviewer didn't answer." }]]);
     expect(w.results("Row-h").at(-1)).toContain("has not run");
+  });
+
+  test("a file the person's own read rule names is the reviewer's to read, for a bot, a coding session and an agent a bot starts; without the rule it is read at once", async () => {
+    const w = await world(), dir = join(w.home, "..", "Studio-user", "private");
+    mkdirSync(dir, { recursive: true });
+    const cat = (mark: string) => ({ call: "Bash", input: { command: `cat '${join(dir, `none-${mark}.txt`)}'` } });
+    for (const mark of ["i", "j", "k", "l", "m", "n"]) writeFileSync(join(dir, `none-${mark}.txt`), "x");
+    const all = async (bot: string, coding: string, child: string) => {
+      await w.turn(w.bot, `Row-${bot}`, cat(bot));
+      w.api.answer(`begin-${coding}`, cat(coding));
+      await app!.request("agent.start", { backend: "moss-code", computer: "Studio", root: "home/Studio/work", prompt: `begin-${coding}`, clientMessageId: crypto.randomUUID() });
+      w.api.answer(`inner-${child}`, cat(child));
+      await w.turn(w.bot, `Row-${child}`, { call: "Agent", input: { description: "Row", prompt: `inner-${child}`, worker: "moss-code", root: "home/Studio/work" } });
+      const ran = (mark: string) => w.api.asked.some((a) => a.body.messages.some((m) => Array.isArray(m.content) && m.content.some((c) => (c as { type?: string }).type === "tool_result")) && a.text.includes(`none-${mark}`));
+      await w.until("their commands", () => [bot, coding, child].every(ran));
+    };
+    const read = (mark: string) => w.api.asked.some((a) => !a.body.tools?.length && a.text.includes(`none-${mark}`) && a.text.includes("COMMAND"));
+    await all("i", "j", "k");
+    expect(["i", "j", "k"].map(read)).toEqual([false, false, false]);
+    setReadRule(w.home, "Read(~/private/**)", true);
+    await all("l", "m", "n");
+    expect(["l", "m", "n"].map(read)).toEqual([true, true, true]);
   });
 
   test("a coding session's agent, and an agent a bot starts", async () => {

@@ -12,6 +12,7 @@ import type { Os } from "@waifucave/moss-protocol";
 import { livePlaceOf } from "../fence/live-mounts";
 import { runLaterByName } from "../fence/sandbox-settings";
 import { secretPlaceOf } from "../fence/secret-reads";
+import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 
 export interface HarmlessScope {
   /** Where the command starts; unknown: only what looks, and full paths, can be harmless. */
@@ -21,7 +22,7 @@ export interface HarmlessScope {
   home?: string;
   /** Windows: the paths of Git Bash (`/c/Users/…`, `/tmp`) stand for Windows' own; any other from `/` is nowhere this knows. */
   os?: Os;
-  /** Whether a path holds a key or a sign-in (`fence/secret-reads.ts`). */
+  /** Whether a path holds a key or a sign-in (`fence/secret-reads.ts`), or the person's own read rules name it. */
   secret?: (path: string) => boolean;
   /** Whether a file at the path is run by itself later (`runLaterByName`). */
   runsLater?: (path: string) => boolean;
@@ -436,12 +437,18 @@ export function projectOf(folder: string, home: string, now = Date.now()): strin
 const real = (p: string): string => { try { return realpathSync(p); } catch { return p; } };
 /** `harmlessCommand` on this computer: `roots` are the session's own folders (its scratch or project, the ones added to it); the temp folder and the git repository
  *  a command works in count too. */
-export function harmlessHere(command: string, o: { cwd: string | undefined; roots: readonly string[]; userHome: string; mossHome: string; os: Os; /** Default: the system's. */ temps?: readonly string[] }): boolean {
+export function harmlessHere(command: string, o: { cwd: string | undefined; roots: readonly string[]; userHome: string; mossHome: string; os: Os; /** What the person's own read rules keep from bots: a place they name is the reviewer's to read, as one that keeps keys is. */ reads?: (() => PersonReadRules | undefined) | undefined; /** Default: the system's. */ temps?: readonly string[] }): boolean {
   const roots = [...new Set([...o.roots, ...(o.temps ?? [tmpdir(), "/tmp"])].flatMap((r) => [r, real(r)]))];
+  // (Another environment's live folder goes by its name alone: its real path would have the engine wait for that environment, which judges what is opened there.)
+  const live = (p: string): boolean => livePlaceOf(p, o.mossHome, o.os) !== undefined;
+  let rules: PersonReadRules | undefined;
+  try { rules = o.reads?.(); } catch { return false; }
+  const ruled = (p: string): boolean => rules !== undefined && personReadDenied(p, rules, { userHome: o.userHome, os: o.os }) !== undefined;
+  // (Started in such a folder, a command needn't name it.)
+  if (o.cwd !== undefined && !live(o.cwd) && ruled(o.cwd)) return false;
   return harmlessCommand(command, {
     ...(o.cwd === undefined ? {} : { cwd: o.cwd }), roots, home: o.userHome, os: o.os,
-    // Another environment's live folder goes by its name alone: its real path would have the engine wait for that environment, which judges what is opened there.
-    secret: (p) => livePlaceOf(p, o.mossHome, o.os) === undefined && secretPlaceOf(p, { userHome: o.userHome, os: o.os, cwd: o.cwd ?? o.userHome }) !== undefined,
+    secret: (p) => !live(p) && (secretPlaceOf(p, { userHome: o.userHome, os: o.os, cwd: o.cwd ?? o.userHome }) !== undefined || ruled(p)),
     runsLater: (p) => runLaterByName(p, { userHome: o.userHome, mossHome: o.mossHome, os: o.os }),
     project: (f) => projectOf(f, o.userHome),
   });

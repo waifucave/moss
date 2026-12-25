@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ASKED_MAX, type Level, type Os } from "@waifucave/moss-protocol";
+import { personReadRules } from "../../src/fence/person-reads";
 import { askedParam } from "../../src/tree/remote";
 import { TREE_PEER_PARAMS } from "../../src/tree/service";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
@@ -18,14 +19,14 @@ const os: Os = process.platform === "darwin" ? "macos" : "linux";
 let cluster: Cluster | undefined;
 afterEach(() => { cluster?.close(); cluster = undefined; });
 
-async function pair(o: { studio?: Level; beta: Level; verdict?: "safe" | "risky"; deny?: boolean; asked?: (session: string) => string | undefined }) {
+async function pair(o: { studio?: Level; beta: Level; verdict?: "safe" | "risky"; deny?: boolean; asked?: (session: string) => string | undefined; rules?: string[] }) {
   const phone = await makePhone();
   if (o.deny) phone.deny = true;
   cluster = new Cluster();
   const read: Parameters<PeerReviewer>[0][] = [];
   const studio = await cluster.add("Studio", { answers: () => answersFor(phone), askUser: () => phone.ask, ...(o.asked === undefined ? {} : { asked: o.asked }) });
   const beta = await cluster.add("Beta", {
-    answers: () => answersFor(phone), askUser: () => phone.ask, reviewer: () => async (c) => { read.push(c); return o.verdict ?? "risky"; },
+    answers: () => answersFor(phone), askUser: () => phone.ask, personReads: (_n, home) => (o.rules === undefined ? undefined : () => personReadRules({ user: o.rules!, userHome: home, sdkHome: join(home, ".moss", "sdk"), os })), reviewer: () => async (c) => { read.push(c); return o.verdict ?? "risky"; },
     executor: (_n, home) => {
       const moss = join(home, ".moss"), temp = join(home, "tmp");
       mkdirSync(temp, { recursive: true });
@@ -85,6 +86,18 @@ describe("a command on another environment", () => {
     const r = await looks.run("printf x > x.txt").then((x) => x.text, (e: Error) => e.message);
     expect([existsSync(join(looks.project, "x.txt")), looks.phone.shown.length]).toEqual([false, 0]);
     expect(r).toContain("level");
+  });
+
+  posixTest("a place its person's own read rules name is its reviewer's to read; without the rule it is looked at at once", async () => {
+    for (const ruled of [false, true]) {
+      const w = await pair({ beta: "ask-risky", verdict: "safe", ...(ruled ? { rules: ["Read(~/private/**)"] } : {}) });
+      mkdirSync(join(w.home, "private"));
+      writeFileSync(join(w.home, "private", "a.txt"), "letters");
+      expect((await w.run("cat ../../private/a.txt")).text).toContain("letters");
+      expect([ruled, w.read.length]).toEqual([ruled, ruled ? 1 : 0]);
+      cluster?.close();
+      cluster = undefined;
+    }
   });
 
   posixTest("a shell this environment hasn't is refused before anybody is asked", async () => {

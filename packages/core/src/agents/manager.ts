@@ -2821,7 +2821,7 @@ export class AgentManager {
     const said = (raw.rawInput ?? {}) as { command?: unknown; cwd?: unknown };
     const startsIn = takeCommandStart(e.id, raw.toolCallId) ?? (typeof said.cwd === "string" ? said.cwd : undefined);
     const harmless = open && homeOf !== undefined && typeof said.command === "string"
-      && harmlessHere(said.command, { cwd: startsIn, roots: [e.rootPath, ...this.#foldersOf(e)], userHome: homeOf, mossHome: this.#o.home, os: hostOsOf() });
+      && harmlessHere(said.command, { cwd: startsIn, roots: [e.rootPath, ...this.#foldersOf(e)], userHome: homeOf, mossHome: this.#o.home, os: hostOsOf(), reads: this.#o.readRules });
     // What holds at every level: the folders where other environments' appear in its bot's work folder, which only MOSS makes.
     const realHome = e.bot === undefined ? undefined : realOf(() => realpathSync.native(this.#o.home));
     if (realHome !== undefined && WRITE_EFFECTS.includes(effectOf(raw.toolKind)) && resolved.paths.some((p) => inLiveFolders(p, realHome, e.bot!, hostOsOf()))) {
