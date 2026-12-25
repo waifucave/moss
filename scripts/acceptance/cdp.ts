@@ -47,6 +47,8 @@ export function hostOf(url: string): string {
   return `${m[1]}//${host.slice(0, 80)}`;
 }
 
+const SIZE_COMMANDS: ReadonlySet<string> = new Set(["Emulation.setDeviceMetricsOverride", "Emulation.clearDeviceMetricsOverride"]);
+
 export class Cdp {
   private seq = 0;
   private readonly pending = new Map<number, Pending>();
@@ -92,7 +94,14 @@ export class Cdp {
   captures = 0;
   nudged = 0;
 
+  /** The small extra captures under way, by document. A capture that starts while a size is set (`Emulation.setDeviceMetricsOverride`)
+   *  gives the window its own size and, when it ends, sets that size again, also after it was taken away (Chromium's page_handler.cc). One
+   *  left over kept MOSS Code's window at 2360x1520 while it waited (run 51845387858) and brought 1180x760 at 2 back when it ended (run
+   *  51851008390), so no size is set or taken away before the extra captures have ended. */
+  private readonly extra = new Map<string | undefined, Set<Promise<unknown>>>();
+
   send<T = any>(method: string, params: object = {}, session?: string): Promise<T> {
+    if (SIZE_COMMANDS.has(method) && (this.extra.get(session)?.size ?? 0) > 0) return this.extraEnded(session, method).then(() => this.sendNow<T>(method, params, session));
     const real = this.sendNow<T>(method, params, session);
     if (method === "Page.captureScreenshot") {
       this.captures++;
@@ -105,10 +114,27 @@ export class Cdp {
     let counted = false;
     const timer = setInterval(() => {
       if (!counted) { counted = true; this.nudged++; }
-      this.sendNow("Page.captureScreenshot", { format: "png" }, session).catch(() => undefined);
+      this.extraCapture(session);
     }, this.nudgeEveryMs);
     const stop = (): void => clearInterval(timer);
     real.then(stop, stop);
+  }
+
+  private extraCapture(session: string | undefined): void {
+    const under = this.extra.get(session) ?? new Set<Promise<unknown>>();
+    this.extra.set(session, under);
+    const one: Promise<unknown> = this.sendNow("Page.captureScreenshot", { format: "png" }, session).catch(() => undefined).then(() => under.delete(one));
+    under.add(one);
+  }
+
+  /** The extra captures ended: one the window leaves waiting is answered as the real one is, by asking for another. */
+  private async extraEnded(session: string | undefined, before: string): Promise<void> {
+    const from = Date.now(), under = this.extra.get(session)!, left = under.size;
+    while (under.size > 0 && Date.now() - from < this.answerMs) {
+      const ended = await Promise.race([Promise.all([...under]).then(() => true), new Promise<false>((r) => setTimeout(() => r(false), this.nudgeEveryMs))]);
+      if (!ended) this.extraCapture(session);
+    }
+    console.error(`acceptance: ${left} extra capture(s) still under way before ${before}; ${under.size === 0 ? "ended" : `${under.size} not ended`} after ${Date.now() - from} ms`);
   }
 
   private sendNow<T = any>(method: string, params: object, session: string | undefined): Promise<T> {
