@@ -836,7 +836,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           return heldFolderOfAny(paths, { os, pathFolders: held.pathFolders.map((f) => realOrSelf(f)), toolHomes: held.toolHomes.map((f) => realOrSelf(f)) });
         },
         routineRun: (session) => codingRoutineRun(side?.host.get(session)),
-        reviewer: requestReviewer(input.reviewer, (line) => log(`[approvals] ${line}`)),
+        reviewer: requestReviewer(input.reviewer, (line) => log(`[approvals] ${line}`), () => personReads().held.map((r) => r.rule)),
         log: (line) => log(`[approvals] ${line}`),
       });
       // With the cards of the person's coding sessions on their other environments beside its own, for this computer's apps.

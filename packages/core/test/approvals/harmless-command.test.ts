@@ -1,6 +1,9 @@
 // Which commands run without the reviewer where risk is judged and there is no sandbox (`approvals/harmless-command.ts`).
 import { describe, expect, test } from "bun:test";
-import { harmlessCommand, type HarmlessScope } from "../../src/approvals/harmless-command";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { harmlessCommand, harmlessHere, projectOf, type HarmlessScope } from "../../src/approvals/harmless-command";
 
 const HOME = "/Users/person", PROJECT = `${HOME}/code/site`;
 const scope: HarmlessScope = {
@@ -47,4 +50,16 @@ test("outside the session's folders a build, an install and a commit are read; l
   const away = { ...scope, cwd: `${HOME}/Downloads/thing` };
   expect(["npm test", "npm install", "git commit -m x", "make", "touch a"].map((c) => harmlessCommand(c, away))).toEqual([false, false, false, false, false]);
   expect(["ls", "git log", "cat README.md"].map((c) => harmlessCommand(c, away))).toEqual([true, true, true]);
+});
+
+test("the git repository a command works in is its project, wherever it lies in the person's home; a hidden folder's checkout and a plain folder are not", () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "harmless-home-")));
+  try {
+    for (const d of ["code/site/.git", "code/site/src", ".oh-my-zsh/.git", "Documents"]) mkdirSync(join(home, d), { recursive: true });
+    expect([projectOf(join(home, "code/site/src"), home), projectOf(join(home, ".oh-my-zsh"), home), projectOf(join(home, "Documents"), home), projectOf(home, home), projectOf("/etc", home)])
+      .toEqual([join(home, "code/site"), undefined, undefined, undefined, undefined]);
+    const at = (command: string, cwd: string | undefined) => harmlessHere(command, { cwd, temps: [], roots: [join(home, ".moss/scratch/luna")], userHome: home, mossHome: join(home, ".moss"), os: process.platform === "darwin" ? "macos" : "linux" });
+    expect([at("npm test", join(home, "code/site/src")), at(`cd ${join(home, "code/site")} && npm run build`, join(home, ".moss/scratch/luna")), at("touch a.txt", join(home, ".moss/scratch/luna"))]).toEqual([true, true, true]);
+    expect([at("npm test", join(home, "Documents")), at("npm test", undefined), at(`rm ${join(home, "code/site/src/a.ts")}`, join(home, ".moss/scratch/luna")), at("cat .ssh/config", home), at("echo x >> .zshrc", home)]).toEqual([false, false, false, false, false]);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });

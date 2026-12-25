@@ -145,6 +145,13 @@ export interface ApprovalRequest {
   /** A command that runs in the person's own shell, outside every sandbox, in a terminal tab beside a coding session (its agent's `Terminal`):
    *  never contained, no saved rule answers it, and the safety reviewer is told so. The level decides as for any other command. `cwd`: where. */
   outsideSandbox?: { cwd: string };
+  /** Where a command starts, for the reviewer: the folder an earlier `cd` left the shell in. Unknown when absent. */
+  cwd?: string;
+  /** The act reaches a place that keeps keys or sign-ins, MOSS's own files, or files that run by themselves later: where a level judges risk
+   *  with no sandbox (`fence/open-level.ts`) the reviewer reads it, a read too, whatever `contained` says. */
+  careful?: boolean;
+  /** Set by the broker for its reviewer: the act would run with no sandbox, as the person's own. */
+  open?: boolean;
   /** Real paths the action touches, for rule 3. */
   paths?: readonly string[];
   /** The key an "always" answer saves (`Bash(git push:*)`, `mcp__blender__Render`); the requester computes it. */

@@ -464,6 +464,8 @@ export interface BotDriverDeps {
   sandbox?(ctx: BotSessionContext): SandboxSettingsConfig | undefined;
   /** Whether the session works with no sandbox at its level now (`fence/open-level.ts`), asked at each call: then `sandbox` answers `openSandbox()` too. */
   open?(ctx: BotSessionContext): boolean;
+  /** Whether that level judges risk (`judgesAt`): each command, and a file tool on a place kept for keys or run later, then goes through the check. */
+  judges?(ctx: BotSessionContext): boolean;
   /** Made ready for `sandbox` off the event loop (its look for repositories), awaited at each turn start before it is
    *  read, so the read walks nothing on the loop. It never fails the turn: a draw with nothing ready looks itself. */
   sandboxReady?(ctx: BotSessionContext): Promise<void>;
@@ -1367,7 +1369,10 @@ export class BotSessionDriver implements SessionDriver {
       // `run_tool`: judged as the INNER tool with its own arguments (its card, the Tools tab's rule, the read-only class), and
       // what the check allows is put back into the call.
       const wrapped = isRunTool(name) ? innerOfRunTool(input) : undefined;
-      const judged = wrapped === undefined ? await inner(name, input, opts) : await inner(wrapped.tool, wrapped.arguments, opts);
+      const cwd = opts.toolUseID === undefined ? undefined : this.#commandCwd.get(opts.toolUseID);
+      if (cwd !== undefined) this.#commandCwd.delete(opts.toolUseID!);
+      const asked = cwd === undefined ? opts : { ...opts, cwd } as typeof opts;
+      const judged = wrapped === undefined ? await inner(name, input, asked) : await inner(wrapped.tool, wrapped.arguments, asked);
       const r = wrapped === undefined || judged === null || judged.behavior !== "allow" ? judged
         : { ...judged, updatedInput: withInnerArguments(input, (judged.updatedInput ?? wrapped.arguments) as Record<string, unknown>) };
       point("bot driver: permission check answered");
@@ -1520,6 +1525,10 @@ export class BotSessionDriver implements SessionDriver {
 
   /** Whether this session works with no sandbox now. One that can't be told is not. */
   #openNow(): boolean { try { return this.#d.open?.(this.#ctx) === true; } catch { return false; } }
+  /** Whether what it does with no sandbox is judged first; unknown is yes. */
+  #judgesNow(): boolean { try { return this.#d.judges?.(this.#ctx) !== false; } catch { return true; } }
+  /** The folder each command starts in (the runtime's `tool_cwd`: where an earlier `cd` left the shell), by its call, for the check that follows. */
+  readonly #commandCwd = new Map<string, string>();
 
   #fileFenceRefusal(input: ToolUseInput): string | undefined {
     if (this.#fileFence === undefined) return undefined;
@@ -2061,6 +2070,17 @@ export class BotSessionDriver implements SessionDriver {
     // before its own allow rules and permission mode, and the check cards every such call. Seen on the input as
     // the plugins left it (a hook that strips the flag leaves a sandboxed call, which needs no card; one that
     // adds it is caught here). Anything but exactly `true` is refused outright, never passed through unflagged.
+    // With no sandbox, at a level that judges risk: never let through by the runtime's own rule for what only reads, which knows nothing of keys. The check
+    // answers a harmless command at once and has the reviewer read any other.
+    if (r.ask === undefined && this.#openNow() && this.#judgesNow()) {
+      const at = (raw as { tool_cwd?: unknown }).tool_cwd;
+      if (name === "Bash" || name === "Monitor") {
+        if (callId !== "" && typeof at === "string") { if (this.#commandCwd.size > 500) this.#commandCwd.clear(); this.#commandCwd.set(callId, at); }
+        r = { ...r, ask: "MOSS looks at a command before it runs." };
+      } else if (this.#fileFence !== undefined && fileToolFenceRefusal(name, writtenInput, this.#fileFence, this.#ctx.paths.scratch) !== undefined) {
+        r = { ...r, ask: "MOSS looks at this place before it is opened." };
+      }
+    }
     const escape = this.#openNow() ? undefined : outsideSandboxHookDecision(name, changedInput ? r.input : input.tool_input, typeof (raw as { agent_id?: unknown }).agent_id === "string" ? { agentId: (raw as { agent_id: string }).agent_id } : {});
     if (escape !== undefined) {
       return {

@@ -29,7 +29,8 @@ import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBun
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { DeviceLineTold } from "./sessions/device-line";
 import { replyFilesDepsFor } from "./sessions/reply-files-deps";
-import { openSandbox, opensAt } from "./fence/open-level";
+import { harmlessHere } from "./approvals/harmless-command";
+import { judgesAt, openSandbox, opensAt } from "./fence/open-level";
 import { botSandboxLookOffLoop, botSandboxSettings, runLaterByName, sweepRemoteReads, type BotSandboxOptions } from "./fence/sandbox-settings";
 import type { SandboxPolicy } from "./contracts/fence";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
@@ -6494,6 +6495,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // tool refuses every command otherwise, and a command no sandbox holds is never judged as contained.
           commandsSandboxed: winSpawner === undefined || winSpawner.available,
           open: openSession,
+          harmless: (ctx: BotSessionContext, command: string, cwd: string | undefined) =>
+            harmlessHere(command, { cwd, roots: [ctx.paths.scratch, ctx.paths.root], userHome: opts.parts?.userHome ?? homedir(), mossHome, os: hostOs() }),
           // Windows (lane WS9): a read-only command of the fenced Bash runs with no card once the fence is set up, as the
           // runtime's own Bash does on macOS and Linux; asked at each call, so a fence removed meanwhile stops it.
           ...(winSpawner === undefined ? {} : { fencedReadOnlyCommands: () => winSpawner.available }),
@@ -6870,6 +6873,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // Its own Unix sockets, inside its own scratch folder (a browser's profile): the runtime's seccomp filter and our inner shim, or the Seatbelt rule (fence/runtime-sockets.ts).
         sandbox: (ctx: BotSessionContext) => (openSession(ctx) ? openSandbox() : { ...sandboxOf(ctx), ...runtimeSocketSettings({ os: hostOs(), roots: [ctx.paths.scratch] }) }) as ReturnType<typeof sandboxOf>,
         open: openSession,
+        judges: (ctx: BotSessionContext) => judgesAt(levelOfSession(ctx), hostOs()),
         // Its look for repositories made off the event loop before each turn start reads it (`sandboxLookOf`).
         sandboxReady: sandboxLookOf,
         shellGrants: shellGrantsWatch,

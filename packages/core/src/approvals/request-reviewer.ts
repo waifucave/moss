@@ -46,30 +46,34 @@ function rawInputLine(raw: unknown): string {
 }
 
 /** What the reviewer is shown for one request. */
-export function reviewInputOf(req: ApprovalRequest): ReviewInput {
+export function reviewInputOf(req: ApprovalRequest, rules: readonly string[] = []): ReviewInput {
   const raw = req.agent?.rawInput as { command?: unknown } | undefined;
   const command = typeof raw?.command === "string" ? raw.command : req.effect === "execute" ? fieldText(req, "command") : undefined;
   if (req.effect === "execute" && command !== undefined && req.outsideSandbox !== undefined) {
     return { class: "bash", command, justification: `${asker(req)} It would run in the person's own shell, outside the sandbox, in a terminal tab they see, and go on after the agent's turn.`, unsandboxed: true, cwd: req.outsideSandbox.cwd };
   }
+  // No sandbox at this level (`fence/open-level.ts`): judged by its harm, with the folder it starts in and what the person's rules keep bots from reading.
+  if (req.effect === "execute" && command !== undefined && req.open === true) return { class: "bash", command, justification: asker(req), open: true, ...(req.cwd === undefined ? {} : { cwd: req.cwd }), ...(rules.length > 0 ? { rules } : {}) };
   if (req.effect === "execute" && command !== undefined) return { class: "bash", command, justification: asker(req) };
-  if ((req.effect === "edit" || req.effect === "move" || req.effect === "delete") && req.paths?.length) {
+  if ((req.effect === "edit" || req.effect === "move" || req.effect === "delete" || (req.open === true && (req.effect === "read" || req.effect === "search"))) && req.paths?.length) {
     // An agent's listed paths are what its agent reported (ACP `locations`, a diff's path, a few input keys), which
     // needn't name every file (a move's source under `source` or `from`): its own input comes first, so the cut never
     // drops it.
     const input = req.kind === "agent-permission" && req.agent?.rawInput !== undefined ? `${rawInputLine(req.agent.rawInput)} ` : "";
-    return { class: "fs", precis: cut(`${req.effect} ${input}${req.paths.slice(0, 20).join(", ")}${req.paths.length > 20 ? ` and ${req.paths.length - 20} more` : ""} (${asker(req)})`) };
+    return { class: "fs", precis: cut(`${req.effect} ${input}${req.paths.slice(0, 20).join(", ")}${req.paths.length > 20 ? ` and ${req.paths.length - 20} more` : ""} (${asker(req)})`), ...(req.open === true ? { open: true } : {}) };
   }
   const what = [fieldText(req, "title"), fieldText(req, "what"), fieldText(req, "host"), fieldText(req, "command"), fieldText(req, "detail")].filter((x) => x !== undefined).join(" ");
   return { class: "external", precis: cut(`${req.effect}: ${what} (${asker(req)})`) };
 }
 
 /** The broker's reviewer over the daemon's `SafetyReviewer` (none: always `unavailable`). */
-export function requestReviewer(reviewer: SafetyReviewer | undefined, log?: (line: string) => void): Reviewer {
+export function requestReviewer(reviewer: SafetyReviewer | undefined, log?: (line: string) => void, rules: () => readonly string[] = () => []): Reviewer {
   return async (req) => {
     if (reviewer === undefined) return "unavailable";
     try {
-      const v = await reviewer.review(reviewInputOf(req));
+      let kept: readonly string[] = [];
+      try { kept = rules(); } catch { /* the review goes on without them */ }
+      const v = await reviewer.review(reviewInputOf(req, kept));
       return v.verdict === "safe" ? "safe" : "risky";
     } catch (e) {
       log?.(`the safety reviewer couldn't judge a ${req.effect} request, so it asks the user: ${e instanceof Error ? e.message : String(e)}`);

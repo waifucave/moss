@@ -675,6 +675,9 @@ export function botApprovalCheck(
     /** Whether the session works with no sandbox at its level now (`fence/open-level.ts`): nothing here holds its commands and file tools then; the broker's
      *  level decides, and the person's own settings for a tool. */
     open?: (ctx: BotSessionContext) => boolean;
+    /** Where such a level judges risk (ask if risky, accept edits): whether a command is plainly harmless (`approvals/harmless-command.ts`), so the reviewer
+     *  isn't asked. `cwd`: the folder it starts in, when known. */
+    harmless?: (ctx: BotSessionContext, command: string, cwd: string | undefined) => boolean;
     /** Whether the person has read rules that bind bots (`fence/person-reads.ts`): the card of a command outside the
      *  sandbox then says in one line that they won't hold for it (nothing outside the sandbox can be held to them). */
     readRulesHeld?: () => boolean;
@@ -938,6 +941,8 @@ export function botApprovalCheck(
     // and the shell alike, so no card could open one). The driver's file fence says so first; this holds for every tool.
     // A write into one (an Edit's result or error could quote the file) is refused the same way.
     const open = opts.open?.(ctx) === true && !req.pathsUnresolved;
+    // With no sandbox and a level that judges risk, a place that is refused elsewhere is the reviewer's to read (`careful`), never refused.
+    if (open && opts.home !== undefined && [...pathsOf(input), ...(req.paths ?? [])].some((path) => secretPlaceOf(path, { userHome: opts.home!, os: hostOsOf(), cwd: ctx.paths.scratch }) !== undefined)) req.careful = true;
     if (!open && opts.home !== undefined && !req.pathsUnresolved && (req.effect === "read" || req.effect === "search" || WRITE_EFFECTS.includes(req.effect))) {
       const secrets = { userHome: opts.home, os: hostOsOf(), cwd: ctx.paths.scratch };
       // Each path as the input gives it (trimmed and resolved as the runtime opens it, and `~` expanded) and as resolved.
@@ -953,6 +958,10 @@ export function botApprovalCheck(
     // A run-later place (the coordinator's ruling): a bot's file tools never write one. Refused here, before any card, the
     // reviewer or a rule: the runtime would refuse the write after a card's yes anyway (its sandbox write-denies it to
     // the file tools too). The bot is told what it can do instead.
+    if (open && FILE_WRITE_TOOL_PATH_KEY.has(tool) && isBuiltinTool(tool, hostTools) && opts.runsLater !== undefined) {
+      const runsLater = opts.runsLater;
+      if ([...pathsOf(input), ...(req.paths ?? [])].some((path) => runsLater(ctx, path))) req.careful = true;
+    }
     if (!open && FILE_WRITE_TOOL_PATH_KEY.has(tool) && isBuiltinTool(tool, hostTools)) {
       if (!req.pathsUnresolved && opts.runsLater !== undefined) {
         // Each path once (the given one is often the resolved one), in the same order.
@@ -970,27 +979,27 @@ export function botApprovalCheck(
     // This computer's fence first (INT, the broker swap; #347's review and the owner's ruling): a path it refuses the
     // bot is refused outright and never becomes a card; a file read or write it allows inside the MOSS home runs
     // outright. Only a path outside the home can still ask.
-    const racing = WRITE_EFFECTS.includes(req.effect) && req.paths !== undefined && req.paths.length > 0 && !req.pathsUnresolved && opts.liveShell?.(ctx) === true
+    const racing = !open && WRITE_EFFECTS.includes(req.effect) && req.paths !== undefined && req.paths.length > 0 && !req.pathsUnresolved && opts.liveShell?.(ctx) === true
       && req.paths.some((p) => (opts.shellRoots?.(ctx) ?? []).some((root) => insideFolder(p, realFolder(root))));
     if (racing) req.notContained = true;
     if (opts.fence && req.paths?.length && !req.pathsUnresolved) {
       const ctxFence = fenceContextFor(ctx.caller);
       const writes = WRITE_EFFECTS.includes(req.effect);
       for (const path of req.paths) {
-        if (open) break;
         const v = opts.fence.check({ op: writes ? "write" : "read", path }, ctxFence);
+        if (open) { if (!v.allowed) req.careful = true; continue; }
         if (!v.allowed) return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: that place is fenced on this environment (MOSS's own folder, or a file no bot ${writes ? "writes" : "reads"}).` };
       }
       const home = opts.mossHome === undefined ? undefined : realFolder(opts.mossHome);
       const inHome = home !== undefined && req.paths.every((p) => insideFolder(p, home));
-      if (inHome && (req.effect === "read" || req.effect === "search")) return { behavior: "allow", updatedInput: input };
+      if (inHome && req.careful !== true && (req.effect === "read" || req.effect === "search")) return { behavior: "allow", updatedInput: input };
       // Saving the result of an already judged tool in its own space is part of that call, even
       // at read-only. Only the exact files the holder named, after the ordinary path and fence checks.
       const results = opts[resultFiles];
       if (inHome && writes && results && req.paths.every(p => results.has(p))) {
         return { behavior: "allow", updatedInput: withRealPaths(tool, input, req, hostTools) };
       }
-      if (inHome && writes && opts.levelOf && !racing) {
+      if (inHome && writes && opts.levelOf && !racing && req.careful !== true) {
         // Read-only stays absolute, the bot's own folders included: a routine's level, or its computer's now.
         const readOnly = ctx.level === "read-only" || (opts.levelOf(ctx.computer) ?? "read-only") === "read-only";
         if (readOnly) return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: this environment's level doesn't allow it.` };
@@ -1097,6 +1106,15 @@ export function botApprovalCheck(
     } else if (!open && opts.commandsAlwaysCard && builtin && COMMAND_TOOLS.has(tool)) req.cardAlways = true;
     // A command that stays in the sandbox (`dangerouslyDisableSandbox` absent or `false`) is contained, as before.
     else if (tab === undefined && !open && opts.commandsSandboxed === true && builtin && BUILTIN_EFFECTS.get(tool) === "execute" && input.dangerouslyDisableSandbox !== true) req.contained = true;
+    // With no sandbox a command runs at once only where it is plainly harmless; the broker's reviewer reads any other (fully automatic asks neither).
+    else if (tab === undefined && open && builtin && COMMAND_TOOLS.has(tool)) {
+      const at = (call as { cwd?: unknown }).cwd, cwd = typeof at === "string" ? at : undefined;
+      const command = (input as Record<string, unknown>).command;
+      if (cwd !== undefined) req.cwd = cwd;
+      if (typeof command === "string" && opts.harmless?.(ctx, command, cwd) === true) req.contained = true; else delete req.contained;
+    }
+    // (Stopping a command it started is no command.)
+    else if (tab === undefined && open && builtin && BUILTIN_EFFECTS.get(tool) === "execute") req.contained = true;
     // Windows (lane WS9): a read-only command of MOSS's fenced Bash, or of its PowerShell by that shell's equal rule, runs
     // with no card, as the runtime's own Bash does on macOS and Linux (its default-mode pre-approval, which since agent SDK
     // 0.0.86 no host tool of that name gets). Only
@@ -1127,7 +1145,8 @@ export function botApprovalCheck(
     // top-level folders, the temp and the bot's own folders, what `RequestAccess` granted) goes to the broker marked, and
     // asks on a small card. The run-later places, the secret places, the MOSS home's fence and the held folders above
     // (and the broker's own rules for them) keep what they had. Roots that can't be read: every path is outside.
-    if (builtin && BUILTIN_EFFECTS.get(tool) === "edit" && !req.pathsUnresolved && req.paths !== undefined && req.paths.length > 0 && opts.shellRoots !== undefined
+    // (With no sandbox there are no such roots: the file tools write anywhere at accept edits.)
+    if (!open && builtin && BUILTIN_EFFECTS.get(tool) === "edit" && !req.pathsUnresolved && req.paths !== undefined && req.paths.length > 0 && opts.shellRoots !== undefined
       && (ctx.level ?? opts.levelOf?.(ctx.computer)) === "accept-edits") {
       let roots: string[] | undefined;
       try { roots = opts.shellRoots(ctx).map(realFolder); } catch { roots = undefined; }

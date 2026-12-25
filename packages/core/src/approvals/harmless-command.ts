@@ -4,13 +4,17 @@
 //
 // It answers true only for what it can read whole: a word it doesn't know, a construct it doesn't read, a name made at run time where the name decides, a key
 // file or a place outside the session's folders is not harmless, and goes to the reviewer. It is a shortcut for speed, never a refusal.
-import { homedir } from "node:os";
-import { basename, isAbsolute, join, normalize, relative } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, normalize, relative } from "node:path";
 import { isReadOnlyShellCommand } from "@waifucave/clover-agent-runtime";
+import type { Os } from "@waifucave/moss-protocol";
+import { runLaterByName } from "../fence/sandbox-settings";
+import { secretPlaceOf } from "../fence/secret-reads";
 
 export interface HarmlessScope {
-  /** Where the command starts. */
-  cwd: string;
+  /** Where the command starts; unknown: only what looks, and full paths, can be harmless. */
+  cwd?: string;
   /** The folders the session works in (its project and added folders, the bot's own, its temp): what is written there is its own work. */
   roots: readonly string[];
   home?: string;
@@ -18,6 +22,8 @@ export interface HarmlessScope {
   secret?: (path: string) => boolean;
   /** Whether a file at the path is run by itself later (`runLaterByName`). */
   runsLater?: (path: string) => boolean;
+  /** The project a folder belongs to: a command that works there (it started there, or its `cd` led there) works in its own project. */
+  project?: (folder: string) => string | undefined;
 }
 
 /** One word: its text as the shell would have it, and whether a part of it is only known when it runs. */
@@ -166,7 +172,8 @@ class Judge {
     return isAbsolute(t) ? normalize(t) : this.#cwd === undefined ? undefined : normalize(join(this.#cwd, t));
   }
   #inside(p: string, o: { self?: boolean } = {}): boolean {
-    return this.o.roots.some((r) => { const rel = relative(normalize(r), p); return (rel === "" ? o.self === true : !rel.startsWith("..") && !isAbsolute(rel)); });
+    const project = this.#cwd === undefined ? undefined : this.o.project?.(this.#cwd);
+    return (project === undefined ? this.o.roots : [...this.o.roots, project]).some((r) => { const rel = relative(normalize(r), p); return (rel === "" ? o.self === true : !rel.startsWith("..") && !isAbsolute(rel)); });
   }
   #key(w: Word): boolean {
     const p = this.#path(w);
@@ -364,4 +371,33 @@ export function harmlessCommand(command: string, scope: HarmlessScope): boolean 
   if (parts === undefined || parts.length === 0 || parts.length > 64) return false;
   const judge = new Judge(scope);
   return parts.every((p) => judge.harmless(p));
+}
+
+const PROJECT_KEPT_MS = 30_000;
+const projects = new Map<string, { at: number; root: string | undefined }>();
+/** The git repository a folder of the person's home lies in, as the project a command there works on. None for the home itself, a hidden folder's (a tool's own
+ *  checkout) or a place outside the home. */
+export function projectOf(folder: string, home: string, now = Date.now()): string | undefined {
+  const at = normalize(folder), rel = relative(home, at);
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel) || rel.split("/").some((s) => s.startsWith("."))) return undefined;
+  const kept = projects.get(at);
+  if (kept !== undefined && now - kept.at < PROJECT_KEPT_MS) return kept.root;
+  let root: string | undefined;
+  for (let d = at; d !== home && d !== dirname(d); d = dirname(d)) if (existsSync(join(d, ".git"))) { root = d; break; }
+  if (projects.size > 500) projects.clear();
+  projects.set(at, { at: now, root });
+  return root;
+}
+
+const real = (p: string): string => { try { return realpathSync(p); } catch { return p; } };
+/** `harmlessCommand` on this computer: `roots` are the session's own folders (its scratch or project, the ones added to it); the temp folder and the git repository
+ *  a command works in count too. */
+export function harmlessHere(command: string, o: { cwd: string | undefined; roots: readonly string[]; userHome: string; mossHome: string; os: Os; /** Default: the system's. */ temps?: readonly string[] }): boolean {
+  const roots = [...new Set([...o.roots, ...(o.temps ?? [tmpdir(), "/tmp"])].flatMap((r) => [r, real(r)]))];
+  return harmlessCommand(command, {
+    ...(o.cwd === undefined ? {} : { cwd: o.cwd }), roots, home: o.userHome,
+    secret: (p) => secretPlaceOf(p, { userHome: o.userHome, os: o.os, cwd: o.cwd ?? o.userHome }) !== undefined,
+    runsLater: (p) => runLaterByName(p, { userHome: o.userHome, mossHome: o.mossHome, os: o.os }),
+    project: (f) => projectOf(f, o.userHome),
+  });
 }

@@ -1,5 +1,6 @@
-// Where the level opens this environment (`fence/open-level.ts`: fully automatic on macOS and Linux) a bot's or an agent's act is as the person's own: no
-// place, no command and no kind of turn is held back, and no card is raised. What stays is the person's own word on a tool. Below that level all is as it was.
+// Where the level opens this environment (`fence/open-level.ts`, macOS and Linux) a bot's or an agent's act is as the person's own: no place, no command and no
+// kind of turn is held back. Fully automatic asks nobody. At ask if risky and accept edits what is plainly harmless runs at once, the reviewer reads the rest, and
+// only what it doesn't pass shows a card. What stays is the person's own word on a tool. Below those levels all is as it was.
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { LEVELS, type Level, type TurnOrigin } from "@waifucave/moss-protocol";
@@ -8,21 +9,23 @@ import { botApprovalCheck } from "../../src/approvals/bot-check";
 import type { BotSessionContext } from "../../src/bots/service";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
 import { FakeClock } from "../../src/contracts/fakes/clock";
-import { opensAt } from "../../src/fence/open-level";
+import { judgesAt, opensAt } from "../../src/fence/open-level";
 
 const HOME = "/home-of-the-person", MOSS = join(HOME, ".moss");
 const ctx = { sessionId: "b_luna", botId: "luna", kind: "bot", computer: "Studio", caller: { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" }, paths: { scratch: join(MOSS, "scratch", "luna"), root: join(MOSS, "bots", "luna") } } as unknown as BotSessionContext;
 
-function world(level: Level, blocked?: string) {
-  const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: "Studio", heldFolder: () => ({ folder: "/x" }) as never, fence: () => ({ touches: (p: readonly string[]) => (p.some((x) => x.includes(".ssh")) ? "credentials" : null) }) as never });
+function world(level: Level, blocked?: string, says: "safe" | "risky" | "unavailable" = "safe") {
+  const reviewed: ApprovalRequest[] = [];
+  const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: "Studio", heldFolder: (paths: readonly string[]) => (paths.some((x) => x.includes("/bin/")) ? { folder: "/x", kind: "path" } : undefined) as never, reviewer: async (r) => { reviewed.push(r); return says; }, fence: () => ({ touches: (p: readonly string[]) => (p.some((x) => x.includes(".ssh")) ? "credentials" : null) }) as never });
   let cards = 0;
   broker.watch((e) => { if (e.type === "requested") { cards++; broker.cancelSession("b_luna"); } });
   const check = botApprovalCheck(broker, {
-    home: HOME, mossHome: MOSS, localComputer: "Studio", levelOf: () => level, commandsSandboxed: true, runsLater: () => true, open: () => opensAt(level, "macos"),
+    home: HOME, mossHome: MOSS, localComputer: "Studio", levelOf: () => level, commandsSandboxed: true, runsLater: (_c, path) => path.endsWith(".zshrc"), open: () => opensAt(level, "macos"),
+    harmless: (_c, command, cwd) => command === "npm test" && cwd === "/project",
     toolSetting: (_c, tool) => (tool === blocked ? { setting: "deny", message: "blocked by the person" } : undefined),
   });
-  return { broker, cards: () => cards, call: (origin: TurnOrigin, tool: string, input: Record<string, unknown>, agentID?: string) =>
-    check(ctx, () => origin)(tool, input, { signal: new AbortController().signal, toolUseID: "t", ...(agentID === undefined ? {} : { agentID }) } as never) as Promise<{ behavior: string; message?: string }> };
+  return { broker, reviewed, cards: () => cards, call: (origin: TurnOrigin, tool: string, input: Record<string, unknown>, agentID?: string, cwd?: string) =>
+    check(ctx, () => origin)(tool, input, { signal: new AbortController().signal, toolUseID: "t", ...(agentID === undefined ? {} : { agentID }), ...(cwd === undefined ? {} : { cwd }) } as never) as Promise<{ behavior: string; message?: string }> };
 }
 const ACTS: readonly [string, Record<string, unknown>][] = [
   ["Bash", { command: "gh release list && npm install -g x" }],
@@ -58,16 +61,50 @@ describe.if(unix)("fully automatic", () => {
   });
 });
 
-test("only fully automatic opens an environment, and none on Windows yet", () => {
-  expect(LEVELS.filter((l) => opensAt(l, "macos"))).toEqual(["automatic"]);
-  expect(LEVELS.filter((l) => opensAt(l, "linux"))).toEqual(["automatic"]);
+describe.if(unix)("ask if risky and accept edits", () => {
+  for (const level of ["ask-risky", "accept-edits"] as const) {
+    test(`${level}: a harmless command, a read and an ordinary edit run with neither the reviewer nor a card`, async () => {
+      const w = world(level, undefined, "risky");
+      expect((await w.call("routine", "Bash", { command: "npm test" }, undefined, "/project")).behavior).toBe("allow");
+      expect((await w.call("user", "Read", { file_path: "/etc/hosts" })).behavior).toBe("allow");
+      if (level === "accept-edits") expect((await w.call("user", "Write", { file_path: "/opt/site/index.html", content: "x" })).behavior).toBe("allow");
+      expect([w.reviewed.length, w.cards()]).toEqual([0, 0]);
+    });
+
+    test(`${level}: any other command, and a place that keeps keys or runs later, is read by the reviewer, told that there is no sandbox and where it starts; what it passes runs with no card`, async () => {
+      const w = world(level);
+      for (const [tool, input] of ACTS) expect([tool, (await w.call("bot", tool, input, undefined, "/project")).behavior]).toEqual([tool, "allow"]);
+      expect(w.cards()).toBe(0);
+      const commands = w.reviewed.filter((r) => r.effect === "execute");
+      expect(commands.map((r) => [r.open, r.cwd, r.contained])).toEqual([[true, "/project", undefined], [true, "/project", undefined], [true, "/project", undefined]]);
+      expect(w.reviewed.filter((r) => r.careful === true).map((r) => r.effect)).toEqual(["edit", "edit", "read"]);
+      // A program in a folder their shells run from, too.
+      expect((await w.call("user", "Write", { file_path: "/opt/bin/x", content: "x" })).behavior).toBe("allow");
+      expect(w.reviewed.at(-1)?.paths).toEqual(["/opt/bin/x"]);
+    });
+
+    test(`${level}: what the reviewer finds risky, or can't judge, asks on a card`, async () => {
+      for (const says of ["risky", "unavailable"] as const) {
+        const w = world(level, undefined, says);
+        expect((await w.call("user", "Bash", { command: "rm -rf ~/Documents" })).behavior).toBe("deny");
+        expect((await w.call("user", "Read", { file_path: join(HOME, ".aws", "config") })).behavior).toBe("deny");
+        expect(w.cards()).toBe(2);
+      }
+    });
+  }
+});
+
+test("ask if risky, accept edits and fully automatic open an environment, none on Windows yet; the first two judge", () => {
+  for (const os of ["macos", "linux"] as const) {
+    expect(LEVELS.filter((l) => opensAt(l, os))).toEqual(["ask-risky", "accept-edits", "automatic"]);
+    expect(LEVELS.filter((l) => judgesAt(l, os))).toEqual(["ask-risky", "accept-edits"]);
+  }
   expect(LEVELS.filter((l) => opensAt(l, "windows"))).toEqual([]);
   expect(opensAt(undefined, "macos")).toBe(false);
 });
 
-test("below it a person's key place and a start-up file are refused to the file tools as before", async () => {
-  for (const level of ["ask", "ask-risky", "accept-edits"] as const) {
-    const w = world(level);
-    for (const [tool, input] of ACTS.filter(([, i]) => /\.(zshrc|ssh|aws)/.test(String(i["file_path"])))) expect([level, tool, (await w.call("user", tool, input)).behavior]).toEqual([level, tool, "deny"]);
-  }
+test("at ask a person's key place and a start-up file are refused to the file tools as before", async () => {
+  const w = world("ask");
+  for (const [tool, input] of ACTS.filter(([, i]) => /\.(zshrc|ssh|aws)/.test(String(i["file_path"])))) expect([tool, (await w.call("user", tool, input)).behavior]).toEqual([tool, "deny"]);
+  expect(w.cards()).toBe(0);
 });
