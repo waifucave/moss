@@ -353,7 +353,8 @@ jobs:
             [ -f "$RUNNER_TEMP/heap-1.txt" ] && break
             xcrun simctl shutdown "$SIM" || true; xcrun simctl bootstatus "$SIM" -b | tail -1 || true
           done
-          sleep 20; kill $W || true
+          for n in $(seq 1 60); do grep -q '(lldb) quit' "$RUNNER_TEMP/heap-1.txt" 2>/dev/null && break; [ -f "$RUNNER_TEMP/heap-1.txt" ] || break; sleep 10; done
+          kill $W || true; pkill -x lldb || true
           for f in "$RUNNER_TEMP"/heap-*.txt; do [ -f "$f" ] || continue; echo "=== $(basename "$f")"; head -c 30000 "$f" | cut -c1-260; done
           for f in "$RUNNER_TEMP"/pic-*.bin; do [ -f "$f" ] || continue; echo "=== $(basename "$f") $(stat -f %z "$f") $(shasum "$f" | cut -c1-12)"; done
           [ -f "$RUNNER_TEMP/pic-0.bin" ] && { echo "IW PIC"; gzip -9 -c "$RUNNER_TEMP/pic-0.bin" | base64 | fold -w 900 | head -400 | sed 's/^/IW @@P /'; }
