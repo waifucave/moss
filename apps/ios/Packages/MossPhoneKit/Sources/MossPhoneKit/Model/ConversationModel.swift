@@ -94,10 +94,11 @@ public final class ConversationModel {
     private(set) var threadCloses = false
     /// Where the chat's messages stand, and which of them are in the thread now.
     let flight = ThreadFlight()
-    /// Whether the newest message is the bot's and stands beside the open thread: the chat goes on.
-    var saidBeside: Bool {
-        guard let openThread, let last = messages.last, last.role != .user else { return false }
-        return RowBlocks.root(of: last.id, in: RowBlocks.read(messages, replies: replies).links) != openThread
+    /// The newest message, where it is the bot's and stands beside the open thread. Another one than when the thread was opened: the chat goes on. (A
+    /// thread about an older message has one beside it from the start.)
+    var saidBeside: String? {
+        guard let openThread, let last = messages.last, last.role != .user else { return nil }
+        return RowBlocks.root(of: last.id, in: RowBlocks.read(messages, replies: replies).links) != openThread ? last.id : nil
     }
     /// The open thread's messages, in order, and what was picked in its questions.
     var thread: (messages: [ChatMessage], given: [String: [QuestionAnswer]]) {

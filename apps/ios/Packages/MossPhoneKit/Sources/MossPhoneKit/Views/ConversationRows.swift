@@ -297,7 +297,7 @@ struct ConversationRows: View, Equatable {
                             .equatable()
                             .modifier(SeatOf(id: m.id, flight: chat ? model.flight : nil))
                             .alignmentGuide(.bubbleMiddle) { $0[explicit: .bubbleMiddle] ?? $0[VerticalAlignment.center] }
-                        if m.edited { EditedMark().padding(.top, -1).modifier(LeavesForThread(id: m.id, flight: model.flight)) }
+                        if m.edited { EditedMark().padding(.top, -1).opacity(model.flight.held == m.id ? 0 : 1).modifier(LeavesForThread(id: m.id, flight: model.flight)) }
                         }
                     }
                 }

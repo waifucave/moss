@@ -62,6 +62,8 @@ struct TakenBack: View {
     @ObservationIgnored var places: [String: ViewPlace] = [:]
     /// The held message, and how far down it was moved.
     @ObservationIgnored var lifted: (id: String, by: CGFloat) = ("", 0)
+    /// The message that is held: "Edited" under it goes meanwhile, as the menu stands there.
+    var held: String?
     nonisolated init() {}
     /// The thread's messages stand over the chat's.
     static func ready() async { for _ in 0..<3 { await FrameClock.presented() } }
@@ -150,7 +152,7 @@ struct ThreadOver: View {
         .background { Rectangle().fill(.regularMaterial).overlay(Color(uiColor: .systemBackground).opacity(0.45)).ignoresSafeArea().opacity(ground ? 1 : 0) }
         .task { await open() }
         .onChange(of: messages.map(\.id)) { _, ids in if here { model.flight.inThread = Set(ids); model.flight.linesAway = Set(ids) } }
-        .onChange(of: model.saidBeside) { _, beside in if beside { model.closeThread() } }
+        .onChange(of: model.saidBeside) { _, beside in if beside != nil { model.closeThread() } }
         .onChange(of: model.threadCloses) { _, closes in if closes { close() } }
         .accessibilityAddTraits(.isModal).accessibilityAction(.escape) { model.closeThread() }
         .accessibilityIdentifier("reply-thread")
