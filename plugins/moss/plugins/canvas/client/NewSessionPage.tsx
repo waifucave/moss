@@ -65,6 +65,8 @@ export interface NewSessionPageProps {
   initialChat?: boolean;
   /** It is to be a private one (the gallery's). */
   initialPrivate?: boolean;
+  /** Whether Private is on, kept with the words: they are as private after a look elsewhere, and on the page for a coding session. */
+  privacy?: readonly [boolean, (on: boolean) => void];
   /** The person's name, for a chat's greeting. */
   personName?: string;
   /** The hour it is (the gallery's and the tests' own). */
@@ -107,7 +109,8 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [folder, setFolder] = useState<StartFolder | undefined>();
   const [git, setGit] = useState<FolderBranches | undefined>();
   const [chat, setChat] = useState(p.initialChat === true);
-  const [isPrivate, setPrivate] = useState(p.initialPrivate === true);
+  const ownPrivacy = useState(p.initialPrivate === true);
+  const [isPrivate, setPrivate] = p.privacy ?? ownPrivacy;
   const [worktree, setWorktree] = useState<{ base?: string } | undefined>();
   const [repositories, setRepositories] = useState<{ signedIn: boolean; repositories: readonly Repository[] } | undefined>();
   const [cloning, setCloning] = useState<{ id: string; repo: string; environment: string; step?: string; percent?: number } | undefined>();
@@ -329,7 +332,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
     if (!byPerson(e) || busy) return;
     const images = attached.flatMap(({ mediaType, data }) => (mediaType === undefined ? [] : [{ mediaType, data }]));
     const files = attached.flatMap(({ mediaType, name, data }) => (mediaType === undefined ? [{ name, data }] : []));
-    const done = (session: string) => { onDraft(""); setAttached([]); p.onStarted(session); };
+    const done = (session: string) => { onDraft(""); setAttached([]); setPrivate(false); p.onStarted(session); };
     if (unsent !== undefined) {
       if (!something) return;
       setBusy(true);
@@ -416,6 +419,9 @@ export function NewSessionPage(p: NewSessionPageProps) {
     if (here !== undefined) setEnvironment(here);
   };
   // The window's switch: to a chat, or back to a session in the folder that was chosen. (A chat runs on this environment, which is known a moment later.)
+  // Only a chat is private: with nothing written any more there is nothing left to keep so.
+  const nothing = !chat && draft === "" && attached.length === 0;
+  useEffect(() => { if (nothing && isPrivate) setPrivate(false); }, [nothing, isPrivate]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (p.initialChat === true) beChat(); else if (p.initialChat === false) leaveChat(); }, [p.initialChat, here]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The menus. Each section is there only when it leads somewhere.
@@ -585,7 +591,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
         {!compose && <div className="cv-start__under">
           {chat ? pill("folder", folder === undefined ? S.addFolder : S.folderPill(folder.name), <><MossIcon name="folder" size={16} /><span className="cv-start__word">{folder?.name ?? S.folder}</span></>, "folder") : pill("folder", folder === undefined ? S.pickFolder : S.folderPill(folder.name), <><MossIcon name="folder" size={16} /><span className="cv-start__word">{folder?.name ?? S.pickFolder}</span></>, "folder")}
           {chat && (
-            <button type="button" className="cv-start__pill" aria-pressed={isPrivate} disabled={busy || unsent !== undefined} onClick={() => setPrivate((was) => !was)}>
+            <button type="button" className="cv-start__pill" aria-pressed={isPrivate} disabled={busy || unsent !== undefined} onClick={() => setPrivate(!isPrivate)}>
               <MossIcon name={isPrivate ? "lock" : "unlock"} size={16} /><span className="cv-start__word">{S.privateChat}</span>
             </button>
           )}

@@ -179,6 +179,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   coreRef.current = core;
   const send = useUserSend();
   const [kept, setKept] = useKept<string>("new.draft", "");
+  const privacy = useKept<boolean>("new.private", false);
   const [chosen, setChosen] = useKept<StartChosen | undefined>("new.chosen", undefined);
   // In the search window the words are the window's; the page keeps them too (closing the search then loses nothing), unless words of its own wait there.
   const empty = useRef(kept === "");
@@ -198,7 +199,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   return (
     <div className="cv-project-room">
     <NewSessionPage
-      onProject={setGoal} onNews={news}
+      onProject={setGoal} onNews={news} {...(compose === undefined ? { privacy } : {})}
       {...(mics.length > 0
         ? { mic: (insert: (words: string) => void) => mics.map((e) => <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ insert }} />) }
         : {})}
