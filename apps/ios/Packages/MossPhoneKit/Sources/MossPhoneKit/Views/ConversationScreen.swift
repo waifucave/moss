@@ -271,9 +271,7 @@ public struct ConversationScreen: View {
                         waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
                         working: model.turnLine != nil, edge: edges, mood: botMood,
                         onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
-                        siteIcon: model.browserTab?.icon), reconnecting: model.reconnecting)
-                        // (The bar is no part of the list it stands over: an open thread puts it out of reach by itself.)
-                        .accessibilityHidden(model.openThread != nil)
+                        siteIcon: model.browserTab?.icon, behind: model.openThread != nil), reconnecting: model.reconnecting)
                     if let controls = sessionControls, let project = controls.row.codingProject {
                         ProjectMembers(project: project, controls: controls, cards: cards)
                     }

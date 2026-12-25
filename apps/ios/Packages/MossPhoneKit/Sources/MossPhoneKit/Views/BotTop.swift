@@ -49,6 +49,8 @@ struct BotTopBar: View {
     let mood: BotFaceView.Mood
     let onBrowser: (() -> Void)?
     let siteIcon: String?
+    /// A thread lies over it: nothing of it is read out or in reach.
+    var behind = false
     @Environment(\.drawerCoversPage) private var panelOpen
     @Environment(\.drawerDocked) private var docked
     @Environment(\.windowControls) private var windowControls
@@ -136,7 +138,7 @@ struct BotTopBar: View {
         .padding(.horizontal, 12)
         .padding(.top, Self.lift).padding(.bottom, 14)
         // The element's frame is the bar itself (the inset the conversation keeps clear).
-        .accessibilityElement(children: .contain)
+        .accessibilityElement(children: behind ? .ignore : .contain).accessibilityHidden(behind)
         .accessibilityIdentifier("bot-top")
     }
 }
