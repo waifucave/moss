@@ -19,7 +19,7 @@
 // self-expires with a mint's own band (a reader takes their time), and the core's own `card.answer` decides the
 // card's fate, not a local guess (S5, S6).
 import { randomBytes } from "node:crypto";
-import { CardSay, CHILDREN_OWN_CARD_ONLY, checkTicks, programCardAnswerSigningInput, type Program, type AccessKind } from "@waifucave/moss-protocol";
+import { CardSay, CHILDREN_OWN_CARD_ONLY, checkTicks, KeptTicks, programCardAnswerSigningInput, type Program, type AccessKind } from "@waifucave/moss-protocol";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { PRESS_BOUND_MS, PressBound, type FreshVerdict, type NoneWhy, type PressRef } from "./press-bound";
 
@@ -137,9 +137,8 @@ export class SealedFrames {
   /** The frame tokens whose page has reported itself visible (IOv2), for the fallback rule (§5.5: only show the
    *  fallback when no plugin has both buttons visible within 2 s). */
   private readonly visible = new Set<string>();
-  /** What the person has ticked on a card that still waits, by card. Its page is drawn anew whenever the window takes the card back (the person looked
-   *  at another app, or at another page), and a box they unticked stays so. A card with other contents (its hash) starts from the engine's own ticks. */
-  private readonly ticked = new Map<string, { hash: string; ids: ReadonlySet<string> }>();
+  /** What the person ticked on a card that still waits: its page is drawn anew whenever the window takes the card back. */
+  private readonly ticked = new KeptTicks();
   /** Each sealed page's numbered press: "received", the press's own fresh report, one answer (press-bound.ts). */
   private readonly pressBound: PressBound;
 
@@ -198,20 +197,16 @@ export class SealedFrames {
   /** The own page's word that the person changed a box: exactly the boxes ticked on it now. Ids the card has no box for change nothing. */
   keepTicks(token: string, ids: readonly string[]): boolean {
     const ch = this.channels.get(token), card = ch !== undefined && ch.element === OWN_ELEMENT ? this.cards.get(ch.cardId) : undefined;
-    if (card === undefined || !checkTicks(card.children, "approve", ids).ok) return false;
-    this.ticked.set(card.id, { hash: card.hash, ids: new Set(ids) });
-    return true;
+    return card !== undefined && this.ticked.keep(card, ids);
   }
 
-  /** A card's boxes as its page draws them now: the engine's own, ticked as the person left them. */
+  /** A card's boxes as its page draws them now. */
   childrenOf(card: SealedCard): SealedCard["children"] {
-    const kept = this.ticked.get(card.id);
-    if (card.children === undefined || kept === undefined || kept.hash !== card.hash) return card.children;
-    return card.children.map((c) => ({ ...c, checked: kept.ids.has(c.id) }));
+    return this.ticked.of(card);
   }
 
   private dropChannels(cardId: string): void {
-    this.ticked.delete(cardId);
+    this.ticked.forget(cardId);
     for (const [t, ch] of [...this.channels]) if (ch.cardId === cardId) this.channels.delete(t);
     this.spent.delete(cardId);
   }
