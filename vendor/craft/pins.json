@@ -342,7 +342,7 @@
         "0005-moss-symbols.patch": "75fd5cf71e7ce2a1559bcfe9b3341f8209b72ab55ff45b9315f9a0d1dfc8cbc6",
         "0006-quiet.patch": "014b5dd2e3463e8b41c80c7c3a6e15d764729ac849c5237ac7d0097e900a0d31",
         "0007-names-out.patch": "83cff2b8d9e053c965c9b3727f1340dbeb60a0ac9fda68d0740a0b5279b7edb3",
-        "0008-quiet-mends.patch": "83696abc1c8f159ccf9f8227cffa5ca685f918eb433f2650827987c407b3ce88"
+        "0008-quiet-mends.patch": "4771fb5b7af1dceb95fd70b0c7d99db3dc6a880bae2d6d095219d4decc863b49"
       }
     }
   },

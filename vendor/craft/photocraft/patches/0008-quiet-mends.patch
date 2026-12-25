@@ -694,10 +694,10 @@ index 3027ab0..75a183e 100644
          ctx.request_repaint_after(std::time::Duration::from_millis(500));
      }
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
-index 914c3dd..7222722 100644
+index 914c3dd..980fd69 100644
 --- a/crates/ui-egui/src/quiet_tests.rs
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -120,3 +120,72 @@ fn the_tools_options_show_over_the_bar_when_asked() {
+@@ -120,3 +120,74 @@ fn the_tools_options_show_over_the_bar_when_asked() {
          assert!(at("options_bubble").is_none());
      });
  }
@@ -710,10 +710,12 @@ index 914c3dd..7222722 100644
 +        let bar = at("task_bar").expect("what can be done with the layer shows");
 +        let more = at("more").unwrap();
 +        assert!(bar.is_positive() && bar.max.y <= more.min.y, "{bar:?} is over the bar at {more:?}");
-+        ask(&mut h, "left");
-+        h.run_steps(4);
-+        assert_eq!(at("task_bar"), Some(Rect::NOTHING), "it shows where the layers are");
-+        press(&mut h, "layers_close");
++        crate::panel_docking::show_panel(h.state_mut(), "color", Some(true)).unwrap();
++        h.run_steps(6);
++        let card = quiet::covers()[0];
++        assert!(card.intersects(bar), "the colours at {card:?} are not where the bar was, {bar:?}");
++        assert_eq!(at("task_bar"), Some(Rect::NOTHING), "it shows where the colours are");
++        press(&mut h, "card_close");
 +        h.run_steps(4);
 +        assert!(at("task_bar").unwrap().is_positive());
 +    });
