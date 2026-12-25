@@ -104,6 +104,7 @@ struct BotTopBar: View {
                 .accessibilityAction { controls?.look() }
                 .accessibilityAction(named: "Bot settings") { controls?.settings() }
                 .accessibilityIdentifier("bot-top-name")
+                .accessibilityHidden(true, isEnabled: behind && BehindTrial.way == "part")
                 .padding(.horizontal, onBrowser == nil ? 52 : 100)
             }
 
@@ -138,8 +139,9 @@ struct BotTopBar: View {
         .padding(.horizontal, 12)
         .padding(.top, Self.lift).padding(.bottom, 14)
         // The element's frame is the bar itself (the inset the conversation keeps clear).
-        .accessibilityElement(children: behind ? .ignore : .contain).accessibilityHidden(true, isEnabled: behind)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("bot-top")
+        .modifier(BehindTrial(behind: behind))
     }
 }
 
@@ -201,5 +203,34 @@ struct ChatHeader: View {
         .onGeometryChange(for: CGFloat.self, of: { geo in
             safe.isEmpty ? 0 : max(0, safe.minY - geo.frame(in: .global).minY)
         }) { topClearance = $0 }
+    }
+}
+
+/// Trial only: how a bar over a list is taken out of reach.
+struct BehindTrial: ViewModifier {
+    let behind: Bool
+    static let way = UserDefaults.standard.string(forKey: "behindTrial")
+    func body(content: Content) -> some View {
+        switch Self.way {
+        case "hidden": content.accessibilityHidden(behind)
+        case "always": content.accessibilityHidden(true)
+        case "anew": content.accessibilityHidden(true, isEnabled: behind).id(behind)
+        case "clear": content.opacity(behind ? 0 : 1)
+        case "faint": content.opacity(behind ? 0.001 : 1)
+        case "uikit": content.background { HidesHost(behind: behind) }
+        default: content
+        }
+    }
+}
+private struct HidesHost: UIViewRepresentable {
+    let behind: Bool
+    func makeUIView(context: Context) -> UIView { UIView() }
+    func updateUIView(_ v: UIView, context: Context) {
+        DispatchQueue.main.async {
+            var up: [UIView] = []; var at = v.superview
+            while let a = at { up.append(a); at = a.superview }
+            print("IW TRIAL chain \(up.prefix(8).map { "\(type(of: $0)) \($0.bounds.size)" })")
+            for a in up where a.bounds.height < 200 { a.accessibilityElementsHidden = behind }
+        }
     }
 }
