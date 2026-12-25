@@ -22,7 +22,7 @@
 //
 // Only inputs are pinned (commits, patch hashes), never an output's digest: a runner image's change must not break a pin.
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { commonControls, disclosurePainter, editorIcons, namedPainter } from "./ui-icons";
 import { checkBundledRegistry, enumPanel, panelControls, panelSource, registryPanel } from "./panel-icons";
@@ -433,12 +433,14 @@ export async function prepareCraft(argv: string[]): Promise<void> {
     const registry = id === "vectorcraft" ? "icon_data.rs" : "icons.rs";
     checkBundledRegistry(id, readFileSync(join(src, registry), "utf8"), names, id === "wordcraft" ? readFileSync(join(src, "icons/glyphs.rs"), "utf8") : "");
   }
+  // Photo has its page door and its names only, so far: the makers' own icons, and the theme's part of the Quiet web file.
+  if (id === "photocraft") copyFileSync(join(ROOT, "vendor/craft/quiet/moss_quiet_web.rs"), join(dir, `apps/${id}-web/src/moss_quiet_web.rs`));
   // Documents draws its formatting buttons (B, I, the font sizes) as glyphs of its own beside the registry.
-  if (!registryPanel(id) || id === "wordcraft") {
+  if (id !== "photocraft" && (!registryPanel(id) || id === "wordcraft")) {
     const icons = join(src, "icons");
     mkdirSync(icons, { recursive: true });
     writeFileSync(join(icons, "moss_icons.rs"), enumPanel(id) || id === "wordcraft" ? panelSource(id) : editorIcons(id));
-  } else {
+  } else if (id !== "photocraft") {
     // Vector and PDF take their icons from the registry; the Quiet parts paint the same drawings by the same names.
     const icons = join(src, "icons");
     mkdirSync(icons, { recursive: true });

@@ -66,7 +66,7 @@ export const BASED_ON: Record<string, string> = {
   figcraft: "Based on FigCraft by the ArtCraft team", gridcraft: "Based on GridCraft by the ArtCraft team",
   vectorcraft: "Based on VectorCraft by the ArtCraft team", pdfcraft: "Based on PdfCraft by the ArtCraft team", lightcraft: "Based on LightCraft by the ArtCraft team",
   wordcraft: "Based on WordCraft by the ArtCraft team", deckcraft: "Based on DeckCraft by the ArtCraft team",
-  filmcraft: "Based on FilmCraft by the ArtCraft team", effectcraft: "Based on EffectCraft by the ArtCraft team",
+  photocraft: "Based on PhotoCraft by the ArtCraft team", filmcraft: "Based on FilmCraft by the ArtCraft team", effectcraft: "Based on EffectCraft by the ArtCraft team",
 };
 
 function main(argv: string[]): void {

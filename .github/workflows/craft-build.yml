@@ -16,7 +16,7 @@ on:
       editor:
         description: "The editor to build"
         type: choice
-        options: [gridcraft, figcraft, vectorcraft, pdfcraft, lightcraft, wordcraft, deckcraft, filmcraft, effectcraft]
+        options: [gridcraft, figcraft, vectorcraft, pdfcraft, lightcraft, wordcraft, deckcraft, filmcraft, effectcraft, photocraft]
         default: gridcraft
       targets:
         description: "A comma list of web, darwin-arm64, windows-x64, linux-x64, linux-arm64"
@@ -81,7 +81,7 @@ jobs:
           bun -e '
             const all = { "darwin-arm64": "macos-15", "windows-x64": "windows-2025", "linux-x64": "ubuntu-24.04", "linux-arm64": "ubuntu-24.04-arm" };
             const asked = process.env.TARGETS.split(",").map((s) => s.trim()).filter(Boolean);
-            if (["figcraft", "vectorcraft", "pdfcraft", "lightcraft", "wordcraft", "deckcraft", "filmcraft", "effectcraft"].includes(process.env.EDITOR_ID) && asked.some((t) => t !== "web")) throw new Error(`${process.env.EDITOR_ID} ships only the web target`);
+            if (["figcraft", "vectorcraft", "pdfcraft", "lightcraft", "wordcraft", "deckcraft", "filmcraft", "effectcraft", "photocraft"].includes(process.env.EDITOR_ID) && asked.some((t) => t !== "web")) throw new Error(`${process.env.EDITOR_ID} ships only the web target`);
             const unknown = asked.filter((t) => t !== "web" && !(t in all));
             if (unknown.length) { console.error("unknown targets: " + unknown.join(", ")); process.exit(1); }
             const cli = asked.filter((t) => t in all).map((target) => ({ target, os: all[target] }));

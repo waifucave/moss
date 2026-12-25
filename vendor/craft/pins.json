@@ -32,7 +32,8 @@
       "pdfcraft": "9888a585552d872ec94734daf064f96a0a25c41e",
       "lightcraft": "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39",
       "wordcraft": "21804e1e7e523b7d17d6ad6b80d401eee3e14320",
-      "filmcraft": "a4db799563c9ccd7217e1731ec34c58f6ba57248"
+      "filmcraft": "a4db799563c9ccd7217e1731ec34c58f6ba57248",
+      "photocraft": "5645472602bd6021c93542c3706c83d58ee1795d"
     }
   },
   "egui": {
@@ -314,6 +315,20 @@
         "0002-moss-icons.patch": "e266c3fbf022733bb543e7f03d4c4f21e36281d39ee6eb8dc1be957b0a97272f",
         "0003-moss-symbols.patch": "1f00b2af72f7c71004e6c1bf95348a877b3b8d49f41072890bb7b6746bad907e",
         "0004-quiet.patch": "dd959700a9fadb3239fb46ebb936785df4d9a95c71eb729be8cf7d8796fcb2bb"
+      }
+    },
+    "photocraft": {
+      "repo": "storytold/photocraft",
+      "tag": "v0.24.6",
+      "commit": "3d66f4ef4448acd3ff969884df052d4b8cacf2f7",
+      "libsRev": "5645472602bd6021c93542c3706c83d58ee1795d",
+      "eguiRev": "c4550042e06a4bb43b2c453464b21e247e295dff",
+      "libsPatches": [],
+      "patches": {
+        "0001-the-page-keeps-the-documents.patch": "f886fd605b16acc521d0caf0e8be0bc8697ea98be2d2f6d56357dbae3f2d5f01",
+        "0002-commands-for-the-page.patch": "d64270b9f52be9d416e1a5f41fb0912dc39d373be0566e02cd2ca965a9e41c1b",
+        "0003-the-pages-theme.patch": "0d2223f1307536bae566ae19de0b1b7d69d07b8f2bf655335ea2444e8718ccc8",
+        "0004-names-out.patch": "c8b9c4a86f12e3ecf188110a45db445daee3ddc4cad0db91929883ea7306c74f"
       }
     }
   },
