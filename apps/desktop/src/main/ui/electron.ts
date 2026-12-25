@@ -1307,6 +1307,15 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     if (runtime.boundOf(token) !== `m:${f.processId}:${f.routingId}`) return;
     hooks.sealedSize(token, height);
   });
+  // The person ticked or unticked a box on the app's own card page: like the size, only its own window's main frame, on its own token.
+  on("moss:sealed-ticks", (event, a) => {
+    const f = event.senderFrame;
+    if (f === null || f.detached || f.parent !== null || !f.url.startsWith("moss-sealed://") || inRender(event)) return;
+    const token = str(a.token, 128);
+    if (token === undefined || !Array.isArray(a.children) || !a.children.every((c: unknown) => typeof c === "string")) return;
+    if (new URL(f.url).searchParams.get("token") !== token || runtime.boundOf(token) !== `m:${f.processId}:${f.routingId}`) return;
+    runtime.keepTicks(token, a.children as readonly string[]);
+  });
   // The Review on the app's own card page: like the size, only its own window's main frame, on its own token, bound to
   // that frame (a plugin's sealed frame, a part's, can't ask for a review's report).
   handle("moss:sealed-review", (event, a) => {
@@ -1342,7 +1351,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
 
   return () => {
     for (const c of ["moss:describe", "moss:resolve", "moss:reload", "moss:wake", "moss:menu", "moss:drag-offer", "moss:drag-claim", "moss:surface-environment", "moss:open", "moss:open-link", "moss:root-call", "moss:entries", "moss:user-send", "moss:composer", "moss:api", "moss:terminal-input", "moss:shell", "moss:sealed-frame", "moss:app-view", "moss:sealed-answer", "moss:sealed-visible", "moss:sealed-fresh", "moss:sleep", "moss:keep-file", "moss:kept-files"]) ipcMain.removeHandler(c);
-    for (const c of ["moss:props", "moss:callback", "moss:size", "moss:hold", "moss:release", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:session-window", "moss:kept", "moss:keep", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
+    for (const c of ["moss:props", "moss:callback", "moss:size", "moss:sealed-ticks", "moss:hold", "moss:release", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:session-window", "moss:kept", "moss:keep", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
   };
 }
 

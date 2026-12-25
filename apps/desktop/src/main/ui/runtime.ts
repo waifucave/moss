@@ -1791,6 +1791,11 @@ export class UiRuntime {
     return this.sealed?.boundOf(token);
   }
 
+  /** The boxes ticked on the app's own card page now: that card's next page is drawn with them. */
+  keepTicks(token: string, children: readonly string[]): void {
+    this.sealed?.keepTicks(token, children);
+  }
+
   /** The scheme's serving: the page's own HTML for one token, once (the store marks it), with its own headers. */
   serveSeal(token: string): { html: string; headers: Readonly<Record<string, string>> } | undefined {
     if (this.sealed === undefined) return undefined;
@@ -1843,7 +1848,7 @@ export class UiRuntime {
     if (element === "own") {
       const summary = this.summaryOf(card);
       const always = this.alwaysOf(card);
-      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
+      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: this.sealed?.childrenOf(card) ?? card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
     }
     return undefined;
   }

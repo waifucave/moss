@@ -9,6 +9,7 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 import { CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT } from "@waifucave/moss-protocol";
+import { OWN_ELEMENT, SealedFrames } from "../src/main/sealed";
 import { FRESH_SETTLE_MS, ownCardPage } from "../src/main/sealed-pages";
 
 type Kid = { id: string; label: unknown; checked: boolean };
@@ -101,6 +102,61 @@ describe("the boxes on the app's own card", () => {
     expect(said).toEqual([{ option: "approve", ticks: ["plug/k0", "plug/k2"] }]);
     // The boxes are locked while the answer is out.
     expect(box(doc, "plug/k0").disabled).toBe(true);
+  });
+
+  test("a box the person unticked is still unticked when the window draws the card again, on this card alone", () => {
+    const frames = new SealedFrames();
+    const card = (hash: string, id = "c1") => ({ id, hash, options: OPTIONS, children: kids(3) });
+    const token = (id = "c1") => frames.mint(id, OWN_ELEMENT, { parent: { processId: 1, routingId: 1 } }, 1)!.token;
+    const drawn = (id = "c1") => frames.childrenOf(frames.get(id)! as Parameters<typeof frames.childrenOf>[0])!.map((c) => c.checked);
+    frames.fromCore(card("h1"));
+    frames.fromCore(card("h1", "c2"));
+    // The page says what is ticked at each change of a box.
+    load(pageOf(kids(3)), []);
+    const heard: string[][] = [];
+    (globalThis as unknown as { mossSealed: { ticked: (ids: string[]) => void } }).mossSealed.ticked = (ids) => { heard.push(ids); };
+    const beta = box(document, "plug/k1");
+    beta.checked = false;
+    const e = new Event("change", { bubbles: true });
+    Object.defineProperty(e, "isTrusted", { value: true });
+    beta.dispatchEvent(e);
+    expect(heard).toEqual([["plug/k0", "plug/k2"]]);
+    expect(frames.keepTicks(token(), heard[0]!)).toBe(true);
+    // Drawn again with a new page's token: as the person left it. The engine's own ticks stay on another card.
+    token();
+    expect(drawn()).toEqual([true, false, true]);
+    expect(drawn("c2")).toEqual([true, true, true]);
+    // The engine's word of the same card changes nothing; a card with other contents starts from the engine's ticks.
+    frames.fromCore(card("h1"));
+    expect(drawn()).toEqual([true, false, true]);
+    frames.fromCore(card("h2"));
+    expect(drawn()).toEqual([true, true, true]);
+    // A box the card doesn't have is not kept.
+    expect(frames.keepTicks(token(), ["plug/other"])).toBe(false);
+  });
+
+  test("the page says its height once it has a width, drawn or not", async () => {
+    const said: number[] = [], g = globalThis as unknown as { ResizeObserver: unknown; mossSealed: { size: (h: number) => void } };
+    const real = g.ResizeObserver, wide = window.innerWidth;
+    // A busy environment: nothing has drawn the page yet, so its own observer hears nothing.
+    g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+    const width = (w: number) => { Object.defineProperty(window, "innerWidth", { value: w, configurable: true, writable: true }); };
+    try {
+      width(0);
+      load(pageOf(kids(3)), []);
+      g.mossSealed.size = (h) => { said.push(h); };
+      await wait(250);
+      expect(said).toEqual([]);
+      width(560);
+      for (let i = 0; i < 40 && said.length === 0; i++) await wait(50);
+      expect(said.length).toBe(1);
+      // Said once: from here on the observer says what changes.
+      await wait(250);
+      expect(said.length).toBe(1);
+    } finally {
+      width(wide);
+      g.ResizeObserver = real;
+    }
   });
 
   test("an untick of every box sends an empty list (none), and a Deny sends no list at all", async () => {

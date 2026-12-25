@@ -621,7 +621,7 @@ async function hardenSession(ses: Session): Promise<void> {
     const icon = access === undefined ? undefined : engine.appIcons.of(card);
     const html = ownCardPage({
       cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, options: card.options, computer: card.computer,
-      ...(card.children !== undefined ? { children: card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}),
+      ...(card.children !== undefined ? { children: sealed.childrenOf(card)! } : {}), ...(card.say !== undefined ? { say: card.say } : {}),
       ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}),
       ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : botName !== undefined ? { who: { bot: botName } } : {}),
       // A connector's OK names no plugin: it has no files to review.
@@ -1796,6 +1796,11 @@ function wireSealed(): void {
     if (!cardId) return;
     const stands = cardStands.get(s.token), next = cardHeights.report(s.token, a.height, stands !== undefined);
     if (next !== undefined) event.sender.send("moss:card-height", cardId, next, stands);
+  });
+  // The person ticked or unticked a box: kept while the card waits, so a page drawn again has it as they left it.
+  ipcMain.on("moss:sealed-ticks", (event, a: { token?: unknown; children?: unknown }) => {
+    const s = sealedSender(event, a?.token);
+    if (s !== undefined && Array.isArray(a.children) && a.children.every((c) => typeof c === "string")) sealed.keepTicks(s.token, a.children as string[]);
   });
   // Paint is a presentation signal only. It never credits a press or changes answer readiness.
   ipcMain.on("moss:sealed-painted", (event, a: { token?: unknown }) => {

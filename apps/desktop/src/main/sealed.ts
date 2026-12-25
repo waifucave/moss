@@ -13,7 +13,7 @@
 // self-expires with a mint's own band (a reader takes their time), and the core's own `card.answer` decides the
 // card's fate, not a local guess (S5, S6).
 import { randomBytes } from "node:crypto";
-import { CardSay, CHILDREN_OWN_CARD_ONLY, cardAnswerSigningInput, checkTicks, programCardAnswerSigningInput, type AccessKind } from "@waifucave/moss-protocol";
+import { CardSay, CHILDREN_OWN_CARD_ONLY, cardAnswerSigningInput, checkTicks, KeptTicks, programCardAnswerSigningInput, type AccessKind } from "@waifucave/moss-protocol";
 import type { SealedLook, TokenValue } from "@waifucave/moss-plugin-sdk";
 import { PRESS_BOUND_MS, PressBound, type FreshVerdict, type NoneWhy, type PressRef } from "./press-bound";
 
@@ -123,6 +123,8 @@ export class SealedFrames {
   private readonly resolved = new Set<string>();
   /** A card whose proof the core accepted: served pages' answers carry, and a second answer is "answered already". */
   private readonly answered = new Set<string>();
+  /** What the person ticked on a card that still waits: its page is drawn anew whenever the app's own card comes back. */
+  private readonly ticked = new KeptTicks();
   /** The window a press came from, by token, bound at the page's first "received" from the sender itself (never a page's word), for a
    *  card minted for no window (the app's own fallback card): the press's mouse-down and the OS cover check are read for it. It is NOT
    *  `windowId`: that one says where a card is held (a window closing folds the cards held in it), and this one never does. */
@@ -223,7 +225,19 @@ export class SealedFrames {
     this.dropChannels(id);
   }
 
+  /** The own page's word that the person changed a box: exactly the boxes ticked on it now. Ids the card has no box for change nothing. */
+  keepTicks(token: string, ids: readonly string[]): boolean {
+    const ch = this.channels.get(token), card = ch !== undefined && ch.element === OWN_ELEMENT ? this.cards.get(ch.cardId) : undefined;
+    return card !== undefined && this.ticked.keep(card, ids);
+  }
+
+  /** A card's boxes as its page draws them now. */
+  childrenOf(card: SealedCard): SealedCard["children"] {
+    return this.ticked.of(card);
+  }
+
   private dropChannels(cardId: string): void {
+    this.ticked.forget(cardId);
     for (const [t, ch] of [...this.channels]) if (ch.cardId === cardId) this.channels.delete(t);
     this.spent.delete(cardId);
   }
