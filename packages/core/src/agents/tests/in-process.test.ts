@@ -87,7 +87,7 @@ describeWithEmbeddedRuntime("the in-process subagents, as the core registers the
   // folder. The root is that folder's real path, which no grant covers, so the command asks on a card; answered no,
   // nothing is written there.
   darwinTest("a link inside the granted folder to an ungranted folder: the child's command cards, and the folder is never written", async () => {
-    const w = make(spawn, { level: "ask-risky", childCommandsHeld: (c) => grantsCover([granted], c.rootPath, "macos") });
+    const w = make(spawn, { level: "ask", childCommandsHeld: (c) => grantsCover([granted], c.rootPath, "macos") });
     const granted = w.project;
     const documents = join(w.userHome, "Documents");
     mkdirSync(documents, { recursive: true });
