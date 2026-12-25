@@ -3,8 +3,9 @@
 // starts wide enough for each entry's name beside its icon; an entry that shows something widens it and leaves the icons. What it shows
 // can take the whole window (`wide`), and comes back.
 import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { AgentMark, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
+import { SessionBlock } from "./conversation/SessionBlock";
 import { Library } from "./Library";
 import { bridge } from "./bridge";
 import { Face } from "./faces/Face";
@@ -123,15 +124,15 @@ function Plugins({ onPlugin }: { onPlugin: (id: string) => void }) {
     </button></li>))}</ul>;
 }
 
-/** So many of a bot's agents stand there at once, and all that still do something; a press brings the others. */
-const FIRST = 3;
+/** So many of a bot's agents stand there at once, and all that still do something; a press brings the others. Two full rows where two
+ *  stand beside each other. */
+const FIRST = 4;
 /** How often the list is read again while it is looked at. */
 const AGAIN_MS = 5_000;
-/** The coding agents every bot started, a card for each bot, with what each is doing now; one opens in MOSS Code. The bot whose
- *  agent moved last stands first. */
+/** The coding agents every bot started: under each bot's face and name its agents, each the block its session has in the conversation.
+ *  The bot whose agent moved last stands first. */
 function Agents({ bots }: { bots: readonly BotRow[] }) {
   const [agents, setAgents] = useState<readonly CodingSessionNow[] | "unknown">();
-  const [failed, setFailed] = useState<string>();
   const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     let live = true;
@@ -152,19 +153,12 @@ function Agents({ bots }: { bots: readonly BotRow[] }) {
     return bot === undefined ? [] : [{ bot, own: [...own.filter(going), ...own.filter((a) => !going(a))] }];
   });
   if (groups.length === 0) return <None>When a bot hands work to a coding agent, you can follow it here.</None>;
-  const places = new Set(groups.flatMap((g) => g.own.map((a) => a.computer))).size > 1;
-  return <div className="side__cards">{groups.map(({ bot, own }) => {
+  return <div className="side__cards" data-agents>{groups.map(({ bot, own }) => {
     const all = whole.has(bot.id) || own.length <= FIRST + 1, shown = all ? own : own.filter((a, i) => i < FIRST || going(a));
-    return <section key={bot.id} className="agents">
+    return <section key={bot.id} className="agent-blocks">
       <h3><Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={26} surface="page" /><span>{bot.name}</span></h3>
-      <ul>{shown.map((a) => {
-        const name = typeof a.agent?.name === "string" ? a.agent.name : "Agent", lost = failed === a.id;
-        return <li key={a.id}><button type="button" onClick={() => { setFailed(undefined); void (bridge().openCodingSession?.(a.id) ?? Promise.resolve(false)).then((ok) => { if (!ok) setFailed(a.id); }, () => setFailed(a.id)); }}>
-          <span className="agents__mark">{a.agent !== undefined ? <AgentMark backend={a.agent} size={22} /> : <MossIcon name="terminal" size={20} />}</span>
-          <span className="side__words"><span>{a.title ?? name}</span><small {...(lost ? { role: "alert" } : {})}>{lost ? "Couldn’t open MOSS Code." : [name, places ? a.computer : ""].filter(Boolean).join(" · ")}</small></span>
-          {a.state !== undefined ? <span className="agents__state" data-state={a.state}>{a.state}</span> : null}
-        </button></li>;
-      })}{all ? null : <li><button type="button" className="agents__more" onClick={() => setWhole((w) => new Set(w).add(bot.id))}>Show {own.length - shown.length} more</button></li>}</ul>
+      <ul>{shown.map((a) => <li key={a.id}><SessionBlock now={a} session={{ id: a.id, title: a.title ?? (typeof a.agent?.name === "string" ? a.agent.name : "Agent") }} /></li>)}</ul>
+      {all ? null : <button type="button" className="agent-blocks__more" onClick={() => setWhole((w) => new Set(w).add(bot.id))}>Show {own.length - shown.length} more</button>}
     </section>;
   })}</div>;
 }

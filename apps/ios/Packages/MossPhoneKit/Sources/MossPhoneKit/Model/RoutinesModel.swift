@@ -48,6 +48,7 @@ public final class RoutinesModel {
         guard let i = routines?.firstIndex(where: { $0.id == r.id }), r.bot == bot.id else { return }
         routines?[i] = r
     }
+    func add(_ r: PhoneRoutine) { if r.bot == bot.id { routines = (routines ?? []).filter { $0.id != r.id } + [r] } }
     func mustAsk() { asks = true }
     var place: String { bot.computer.map(Sealed.visible) ?? "your environment" }
     static let unsure = "That didn't go through. Pull down to see how it stands, then try again."
@@ -88,13 +89,21 @@ public final class RoutineEditModel: Identifiable {
     public private(set) var models: [ModelChoice] = []
     public private(set) var why: String?
     public private(set) var saving = false
+    /// A routine that isn't there yet.
+    public let isNew: Bool
     @ObservationIgnored private let list: RoutinesModel
 
     public init(_ routine: PhoneRoutine, in list: RoutinesModel) {
-        self.routine = routine; self.list = list
+        self.routine = routine; self.list = list; isNew = false
         id = routine.id; name = routine.name; model = routine.model; effort = routine.effort
         form = .at
         if let spec = routine.schedule { take(RoutineSchedule(spec)) }
+    }
+    /// A new one of that bot's: every day at nine until the person says otherwise.
+    public init(newIn list: RoutinesModel) {
+        routine = PhoneRoutine(id: "new", bot: list.bot.id, name: "", state: "active", triggers: [.init(summary: "0 9 * * *")])
+        self.list = list; isNew = true
+        id = "new-\(list.bot.id)"; name = ""; form = .at; line = "0 9 * * *"
     }
     private func take(_ s: RoutineSchedule) {
         line = s.spec
@@ -108,6 +117,7 @@ public final class RoutineEditModel: Identifiable {
     public func load() async {
         why = nil
         if models.isEmpty { models = (try? await list.client.newBotOptions())?.models ?? [] }
+        if isNew { loaded = ""; return }
         do {
             let got = try await list.client.host(.routine(id, bot: list.bot.id))
             // The file may have changed since the list was read: what stands there now is what is edited.
@@ -152,6 +162,15 @@ public final class RoutineEditModel: Identifiable {
     public func save() async -> Bool {
         guard canSave else { return false }
         saving = true; why = nil; defer { saving = false }
+        if isNew {
+            var whole = patch
+            whole.schedule = schedule.spec
+            do { list.add(try await list.client.host(.createRoutine(bot: list.bot.id, whole))); return true }
+            catch let e as SettingsRefused { why = Sealed.visible(e.words) }
+            catch is HostSettingsNotOffered { why = "Update MOSS on \(list.place) to make a routine here. Until then, ask \(list.bot.name)." }
+            catch { why = "That may not have been saved. Close this and look before you try again." }
+            return false
+        }
         do { list.keep(try await list.client.host(.editRoutine(id, bot: list.bot.id, patch))); return true }
         catch let e as SettingsRefused { why = Sealed.visible(e.words) }
         catch let e as HostSettingsNotOffered { why = e.localizedDescription }

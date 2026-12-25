@@ -34,7 +34,7 @@ import { daemonEndpoint, dial, type DaemonClient } from "./client";
 import { bundlePathOf, carriesHost, runningFolderOf, writeOwnRecord } from "./install-record";
 import { EngineConnection, locateEngine, tokenPath, type ConnectionState } from "./connection";
 import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice } from "./release";
-import { MossEngine, routineEditOf } from "./engine";
+import { MossEngine, routineEditOf, routineNewOf } from "./engine";
 import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "./remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
@@ -1032,6 +1032,12 @@ function wireBridge(): void {
     if (id === undefined) return { ok: false, why: "No routine." };
     if (!personPressed(w)) return { ok: false, why: "A routine runs only right after your own click." };
     return engine.runRoutine(id);
+  });
+  handle("moss:create-routine", (w, a) => {
+    const bot = str(a.bot, 64), routine = routineNewOf(a.routine);
+    if (bot === undefined || routine === undefined) return { ok: false, why: "A routine needs a name, when it runs and what it does." };
+    if (!personPressed(w)) return { ok: false, why: "A routine is made only right after your own key press or click." };
+    return engine.createRoutine(bot, routine);
   });
   handle("moss:edit-routine", (w, a) => {
     const bot = str(a.bot, 64);

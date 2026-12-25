@@ -185,7 +185,7 @@ A page's bar over the tab row (the Library's search, the message box) never stan
 
 ## Routines (all devices, the owner's word, 2026-12-25)
 
-Every bot's, a card for each bot in the order they stand beside the chat, as Agents: the bot's small face and name, then its routines, each a clock, its name and in grey when it runs; a paused one is grey and says so. A bot without any has no card. The three dots at a row's end: "Run now", "Pause" (or "Resume"), "Edit"; a press on the row edits it too (the Mac: under the row; the iPad and the iPhone: a sheet). The page on the iPhone and the iPad's bottom tab keep "Active, Paused, Completed" over the cards and stand in the reading column on a wide iPad, fading into the page behind the tab row (Agents too); the sidebars show all. A long name stands on one line. New for the engine: nothing, the list is asked for bot by bot.
+Every bot's, a card for each bot in the order they stand beside the chat, as Agents: the bot's small face and name, then its routines, each a clock, its name and in grey when it runs; a paused one is grey and says so. A bot without any has a card with its name alone, for its plus (not under Paused and Completed). The three dots at a row's end: "Run now", "Pause" (or "Resume"), "Edit"; a press on the row edits it too (the Mac: under the row; the iPad and the iPhone: a sheet). The page on the iPhone and the iPad's bottom tab keep "Active, Paused, Completed" over the cards and stand in the reading column on a wide iPad, fading into the page behind the tab row (Agents too); the sidebars show all. A long name stands on one line. New for the engine: nothing, the list is asked for bot by bot.
 
 ## Pictures and files the person sends (the owner's word, 2026-12-24)
 
@@ -329,16 +329,20 @@ Memory is no block and no entry of the sidebar any more (the owner, 2026-12-24: 
 
 Routines are cards (corner 24, the rim): a clock, the name, when it runs, the three dots; over them Active, Paused, Completed; the plus goes to the chat, where the bot is asked for one.
 
+A plus at the end of each bot's name makes a routine by hand (the owner, 2026-12-25). The iPad and the iPhone: a sheet, "New routine", "New for Juniper", with Cancel and Create; the Mac: the same form in the card, under the name. Its fields: the name, when (at a time on picked days, every so often, or the engine's own line; begins at every day, 9:00), what it does, the model (the bot's own unless another is picked), on the Mac also what happens without internet. Create wakes once there are a name, a time and what it does. The plus at the page's top that led to the chat is gone. The Mac's edit form has the same "When" instead of the bare line (`panel/when.ts`, as `RoutineSchedule.swift`).
+
+To build in the engine: `routine.create { bot, name, schedule, instructions, model?, effort?, offline? }`, answering `{ routine }`, for the person's window and their paired phone only, as `routine.edit`. The apps call it already; until it is there they say so in the form.
+
 ## Agents (all devices, the owner's word, 2026-12-24)
 
-"agents will show all agents spawned by each bot": the page is no longer the open bot's. Each bot that started coding agents has a card (corner 24, the rim): its face (28; Mac 26) and its name, semibold, at the top; under it its agents, parted by thin lines that begin where the words do. The bot whose agent moved last stands first.
+"agents will show all agents spawned by each bot": the page is no longer the open bot's. Each bot that started coding agents has its face (28; Mac 26) and its name, semibold, and under them its agents, each a block of its own, the very one its session has in the conversation (the owner, 2026-12-25): the agent's mark, the title, under it the environment and what it does now ("Studio · Running"), the arrow at its end. The bot whose agent moved last stands first.
 
-| An agent's row | |
+| The blocks | |
 |---|---|
-| Left | the agent's mark, 24 (Mac 22), in one column with the bot's face |
-| Words | the title, at most two lines, and under it in grey the agent's name ("Claude Code"); the environment after it only when the agents run on more than one |
-| Right | what it does now: a green dot that breathes and "Running", an orange dot and "Needs you", a red dot and "Failed"; "Done" in grey without a dot |
-| Order | what runs or waits first, then the newest. Three stand there, and all that still go on; "Show 2 more" brings the others |
+| In a line | two beside each other from 520 of width (the Mac and the iPad with the page wide), one in the narrow sidebar and on the iPhone, where two would cut the titles |
+| Apart | 10 across, 10 down (8 in the sidebar); a bot from the next 28 (Mac 26) |
+| Order | what runs or waits first, then the newest. Two full rows stand there (three blocks where one stands alone; the Mac four), and all that still go on; "Show 2 more" brings the others |
+| Colour | none for the state: the word says it, as in the conversation |
 
 With none: "When a bot hands work to a coding agent, you can follow it here." No sign of the right sidebar has a colour, Screen's neither (the owner: "in the sidebar nothing gets color").
 
@@ -360,7 +364,7 @@ What the Library is (the owner's earlier words, by the controlling session's not
 
 ## Memory and Screen (iPhone and iPad, 2026-12-24)
 
-Memory in the bot's settings: its files as rows of a card, each opens to its text in place, read only. Screen: the picture of the bot's page with the rim, under it the page's title, "Live" with a green dot, and the address. To build: neither is served to a phone yet (`memory`, `screenNow` in `EngineClient`).
+Memory in the bot's settings: its files as rows of a card, each opens to its text in place, read only. Screen: the picture of the bot's page with the rim, under it the page's title, "Live" with a green dot, and the address. With the window filled (iPad, Mac; the owner, 2026-12-25) the picture runs from the window's edge to the signs, without corners or rim, down to its foot, and scrolls where it is taller; on the iPad its title, address and "Live" then stand in the head beside "Screen", on the Mac "Live" stays on the picture and where it comes from under it. To build: neither is served to a phone yet (`memory`, `screenNow` in `EngineClient`).
 
 To see something in every tab: `-scenario everything` on the iPhone and the iPad; the Mac's mockup has it always.
 

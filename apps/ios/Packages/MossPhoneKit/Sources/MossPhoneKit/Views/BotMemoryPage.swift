@@ -41,12 +41,19 @@ struct BotScreenPage: View {
     let bot: Bot
     let client: any EngineClient
     var strip = false
+    /// It has the window: the picture runs from edge to edge, and what it shows is told in the strip's head.
+    var full = false
+    var onNow: ((BotScreenNow?) -> Void)?
     @State private var now: BotScreenNow?
     @State private var read = false
     var body: some View {
         Group {
             if let now, let image = Data(base64Encoded: now.picture).flatMap(UIImage.init(data:)) {
-                ScrollView {
+                if full {
+                    ScrollView { Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity) }
+                        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize).ignoresSafeArea(edges: .bottom)
+                        .accessibilityLabel(Text(verbatim: "\(bot.name)'s screen: \(now.title)"))
+                } else { ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         Image(uiImage: image).resizable().scaledToFit()
                             .clipShape(.rect(cornerRadius: strip ? 18 : 24, style: .continuous)).cardRim(strip ? 18 : 24)
@@ -59,13 +66,13 @@ struct BotScreenPage: View {
                     }
                     .frame(maxWidth: strip ? .infinity : ReadingColumn.width, alignment: .leading).frame(maxWidth: .infinity)
                     .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 10)
-                }
+                } }
             } else if read {
                 let line = "When \(bot.name) uses a tool that shows its work, like the browser, you can watch it here."
                 if strip { SideNone(more: line) } else { EmptyLine(line).frame(maxHeight: .infinity) }
             } else { Color.clear }
         }
         .background(strip ? Color.clear : Color.cardsPage)
-        .task(id: bot.id) { now = (try? await client.screenNow(bot: bot.id)) ?? nil; read = true }
+        .task(id: bot.id) { now = (try? await client.screenNow(bot: bot.id)) ?? nil; read = true; onNow?(now) }
     }
 }

@@ -27,9 +27,10 @@ async function read(): Promise<void> {
 }
 const look = (): void => { if (document.visibilityState !== "hidden") void read(); };
 
-function useSession(id: string): Known | undefined {
+function useSession(id: string | undefined): Known | undefined {
   const [known, setKnown] = useState<Known>();
   useEffect(() => {
+    if (id === undefined) return;
     watching.set(setKnown, id);
     // The blocks of one answer are there together: one reading serves them.
     soon ??= setTimeout(() => { soon = undefined; void read(); });
@@ -44,9 +45,9 @@ function useSession(id: string): Known | undefined {
   return known;
 }
 
-export function SessionBlock({ session }: { session: SessionRef }) {
-  const known = useSession(session.id);
-  const now = known?.now.get(session.id);
+export function SessionBlock({ session, now: given }: { session: SessionRef; /** What a page that read the sessions itself knows of this one. */ now?: CodingSessionNow }) {
+  const known = useSession(given === undefined ? session.id : undefined);
+  const now = given ?? known?.now.get(session.id);
   const [opening, setOpening] = useState(false);
   const [failed, setFailed] = useState(false);
   const missing = known !== undefined && now === undefined;

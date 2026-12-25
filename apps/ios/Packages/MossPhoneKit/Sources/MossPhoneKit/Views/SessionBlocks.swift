@@ -83,6 +83,10 @@ struct LinkBlock: View {
 /// block opens it; its id is never shown.
 struct SessionBlock: View {
     let session: BasicPart.SessionRef
+    /// What a page that read the sessions itself knows of this one.
+    var given: SessionRow?
+    /// The sidebar's own ground needs a lighter one.
+    var ground = Theme.cardGround
     let open: (@MainActor (String) async -> Bool)?
     @Environment(\.linkedSessions) private var known
     @Environment(\.dynamicTypeSize) private var size
@@ -99,7 +103,7 @@ struct SessionBlock: View {
     }
 
     var body: some View {
-        let row = known?.sessions.first { $0.id == session.id && $0.kind == "coding" }
+        let row = given ?? known?.sessions.first { $0.id == session.id && $0.kind == "coding" }
         let missing = known?.loaded == true && row == nil
         let line = Self.line(row, known: known, failed: failed), name = row?.title ?? session.title
         Button {
@@ -142,7 +146,7 @@ struct SessionBlock: View {
             .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 11)
             .frame(minHeight: 60)
         }
-        .buttonStyle(SessionBlockStyle())
+        .buttonStyle(SessionBlockStyle(ground: ground))
         .disabled(opening || open == nil)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([name, row.map { AgentLook.of($0.backend).name }, line].compactMap { $0 }.joined(separator: ", "))
@@ -159,11 +163,12 @@ struct SessionBlock: View {
 }
 
 private struct SessionBlockStyle: ButtonStyle {
+    var ground = Theme.cardGround
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous)
         configuration.label
             .background(Color.primary.opacity(configuration.isPressed ? 0.1 : 0), in: shape)
-            .background(Theme.cardGround, in: shape)
+            .background(ground, in: shape)
             .bubbleRim()
             .contentShape(shape)
     }

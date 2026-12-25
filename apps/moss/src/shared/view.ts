@@ -330,6 +330,16 @@ export interface RoutineRow {
   nextRunAt?: number;
 }
 
+/** A routine the person makes themselves (`routine.create`): what it is called, when it runs and what it does; the rest as in an edit. */
+export interface RoutineNew {
+  name: string;
+  schedule: string;
+  instructions: string;
+  model?: string;
+  effort?: string;
+  offline?: "wait" | "local" | "skip";
+}
+
 /** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. `model`/`effort`:
  *  a string sets it, null takes it out (the bot's own model runs it then); `offline: null`: as Settings says. */
 export interface RoutineEdit {
@@ -535,6 +545,8 @@ export interface MossBridge {
   routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }>;
   /** Runs a routine now (`routine.runNow`), after the person's own press. */
   runRoutine(id: string): Promise<{ ok: true } | { ok: false; why: string }>;
+  /** Makes a routine of the person's own (`routine.create`), after their own press; the engine's why on a refusal. */
+  createRoutine(bot: string, routine: RoutineNew): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }>;
   /** Pauses, resumes or edits a routine (`routine.edit`), after the person's own press; the engine's why on a refusal. */
   editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }>;
   /** A bot's memory files and one file's text (`memory.list`, `memory.read`): read only. */
@@ -717,6 +729,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   routines: "none",
   routineInstructions: "none",
   runRoutine: "call",
+  createRoutine: "call",
   editRoutine: "call",
   botHome: "none",
   memory: "none",

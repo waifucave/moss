@@ -123,6 +123,10 @@ extension HostRequest where Answer == PhoneRoutine {
     public static func editRoutine(_ id: String, bot: String, _ patch: RoutinePatch) -> Self {
         make("routine.edit", ["bot": bot, "id": id, "patch": patch.json]) { data, _ in try JSONDecoder().decode(RoutineAnswer.self, from: data).routine }
     }
+    /// A routine the person makes: its name, when it runs and what it does, and a model and an effort where they aren't its bot's own.
+    public static func createRoutine(bot: String, _ routine: RoutinePatch) -> Self {
+        make("routine.create", routine.json.merging(["bot": bot]) { _, new in new }) { data, _ in try JSONDecoder().decode(RoutineAnswer.self, from: data).routine }
+    }
 }
 extension HostRequest where Answer == Void {
     public static func runRoutine(_ id: String) -> Self { make("routine.runNow", ["id": id]) { _, _ in } }

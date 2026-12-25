@@ -5,7 +5,8 @@ import { daemonEndpoint, dial } from "../src/main/client";
 import { mossHello } from "../src/main/connection";
 import { SealedFrames } from "../src/main/sealed";
 import { settingsParams } from "../src/main/settings-calls";
-import type { PictureFrameView, Attached, Message, MossBridge, MossView, ShownFile } from "../src/shared/view";
+import type { PictureFrameView, Attached, Message, MossBridge, MossView, RoutineRow, ShownFile } from "../src/shared/view";
+import { wordsOf } from "../src/window/panel/when";
 import { SAMPLE_CARDS } from "./cards";
 import { sampleFile } from "./files";
 import { startFakeEngine, type FakeEngine } from "../test/fake-engine/engine";
@@ -60,11 +61,14 @@ const ROUTINES: Record<string, [name: string, when: string, spec: string][]> = {
   wren: [["Look for broken links", "Mondays at 6:00", "0 6 * * 1"], ["Weekly numbers", "Mondays at 9:00", "0 9 * * 1"]],
 };
 /** What was changed on a routine of the samples; one is paused from the start. */
-const changed = new Map<string, { name?: string; paused?: boolean }>([["luna-2", { paused: true }]]);
+const changed = new Map<string, { name?: string; paused?: boolean; spec?: string; text?: string }>([["luna-2", { paused: true }]]);
+/** What the person made in the mockup. */
+const made = new Map<string, { row: RoutineRow; text: string }[]>();
 const sampleRoutines = (bot: string) => (ROUTINES[bot] ?? [["Tidy the downloads folder", "Fridays at 19:00", "0 19 * * 5"]]).map(([name, schedule, scheduleSpec], i) => {
   const id = `${bot}-${i}`, now = changed.get(id), paused = now?.paused ?? false;
-  return { id, name: now?.name ?? name, schedule, scheduleSpec, paused, state: paused ? "paused" as const : "active" as const };
+  return { id, name: now?.name ?? name, schedule: now?.spec !== undefined ? wordsOf(now.spec) : schedule, scheduleSpec: now?.spec ?? scheduleSpec, paused, state: paused ? "paused" as const : "active" as const };
 });
+const madeOf = (bot: string, id: string) => made.get(bot)?.find((m) => m.row.id === id);
 const remembers = (bot: string): [path: string, text: string][] => [
   ["About you.md", "Prefers short answers. Up at seven, no messages after ten in the evening.\n"],
   ["People.md", "Jo likes window seats. Kim is vegetarian. The book club meets every other Thursday.\n"],
@@ -284,12 +288,23 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     })), dropAttachments: async () => [], releaseAttachments: (ids) => { for (const id of ids) attached.delete(id); },
     createBot: (name, model, face, effort, instructions) => engine.createBot(name, model, face, effort, instructions),
     markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
-    routines: async (bot) => { const own = await engine.routines(bot); return "waiting" in own || own.length > 0 ? own : sampleRoutines(bot); },
-    routineInstructions: async (bot, id) => sampleRoutines(bot).some((r) => r.id === id) ? { text: "Do it, then tell me in one line how it went." } : engine.routineInstructions(bot, id),
+    routines: async (bot) => { const own = await engine.routines(bot); return "waiting" in own ? own : [...(own.length > 0 ? own : sampleRoutines(bot)), ...(made.get(bot) ?? []).map((m) => m.row)]; },
+    createRoutine: async (bot, r) => {
+      const all = made.get(bot) ?? [], row: RoutineRow = { id: `${bot}-made-${all.length}`, name: r.name, schedule: wordsOf(r.schedule), scheduleSpec: r.schedule, paused: false, state: "active", ...(r.model !== undefined ? { model: r.model } : {}), ...(r.effort !== undefined ? { effort: r.effort } : {}), ...(r.offline !== undefined ? { offline: r.offline } : {}) };
+      made.set(bot, [...all, { row, text: r.instructions }]);
+      return { ok: true, routine: row };
+    },
+    routineInstructions: async (bot, id) => madeOf(bot, id) !== undefined ? { text: madeOf(bot, id)!.text } : sampleRoutines(bot).some((r) => r.id === id) ? { text: changed.get(id)?.text ?? "Do it, then tell me in one line how it went." } : engine.routineInstructions(bot, id),
     runRoutine: async (id) => Object.keys(ROUTINES).some((bot) => id.startsWith(`${bot}-`)) ? { ok: true } : engine.runRoutine(id),
     editRoutine: async (bot, id, patch) => {
+      const own = madeOf(bot, id);
+      if (own !== undefined) {
+        own.row = { ...own.row, ...(patch.name !== undefined ? { name: patch.name } : {}), ...(patch.schedule !== undefined ? { scheduleSpec: patch.schedule, schedule: wordsOf(patch.schedule) } : {}), ...(patch.paused !== undefined ? { paused: patch.paused, state: patch.paused ? "paused" : "active" } : {}) };
+        own.text = patch.instructions ?? own.text;
+        return { ok: true, routine: own.row };
+      }
       if (!sampleRoutines(bot).some((r) => r.id === id)) return engine.editRoutine(bot, id, patch);
-      changed.set(id, { ...changed.get(id), ...(patch.paused !== undefined ? { paused: patch.paused } : {}), ...(patch.name !== undefined ? { name: patch.name } : {}) });
+      changed.set(id, { ...changed.get(id), ...(patch.paused !== undefined ? { paused: patch.paused } : {}), ...(patch.name !== undefined ? { name: patch.name } : {}), ...(patch.schedule !== undefined ? { spec: patch.schedule } : {}), ...(patch.instructions !== undefined ? { text: patch.instructions } : {}) });
       return { ok: true, routine: sampleRoutines(bot).find((r) => r.id === id)! };
     },
     botHome: async (bot, path) => {

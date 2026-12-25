@@ -26,7 +26,7 @@ import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type {
-  Attachment, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  Attachment, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineNew, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -379,6 +379,13 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   else if (p.effort === null) out.effort = null;
   if (p.offline === null || p.offline === "wait" || p.offline === "local" || p.offline === "skip") out.offline = p.offline;
   return Object.keys(out).length === 0 ? undefined : out;
+}
+
+/** A routine the window asks for, kept as an edit is; undefined while its name, its schedule or its instructions are missing. */
+export function routineNewOf(v: unknown): RoutineNew | undefined {
+  const e = routineEditOf(v);
+  if (e?.name === undefined || e.schedule === undefined || e.instructions === undefined) return undefined;
+  return { name: e.name, schedule: e.schedule, instructions: e.instructions, ...(e.model != null ? { model: e.model } : {}), ...(e.effort != null ? { effort: e.effort } : {}), ...(e.offline != null ? { offline: e.offline } : {}) };
 }
 
 /** What MOSS says when the engine gave up starting the background host (MOSS Code's `host-down`, MOSS's own words). */
@@ -1405,6 +1412,12 @@ export class MossEngine {
   async runRoutine(id: string): Promise<{ ok: true } | { ok: false; why: string }> {
     const r = await this.act("routine.runNow", { id }, "Running a routine now", 30_000);
     return r.ok ? { ok: true } : r;
+  }
+
+  /** The engine doesn't serve it yet: it says so in words until it does. */
+  async createRoutine(bot: string, routine: RoutineNew): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {
+    const r = await this.act<{ routine: RoutineView }>("routine.create", { bot, ...routine }, "Making a routine here", 15_000);
+    return r.ok ? { ok: true, routine: routineRowOf(r.value.routine) } : r;
   }
 
   async editRoutine(bot: string, id: string, patch: RoutineEdit): Promise<{ ok: true; routine: RoutineRow } | { ok: false; why: string }> {

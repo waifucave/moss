@@ -29,13 +29,13 @@ struct BotRoutines: View {
     }
     private var page: some View {
         let all = models ?? [], any = all.contains { $0.routines?.isEmpty == false }
-        let cards = all.map { m in (model: m, rows: (m.routines ?? []).filter { plain || stands($0) == shown }) }.filter { !$0.rows.isEmpty }
+        let cards = all.map { m in (model: m, rows: (m.routines ?? []).filter { plain || stands($0) == shown }) }.filter { !$0.rows.isEmpty || plain || shown == .active }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 if any, !plain { kinds }
                 ForEach(cards, id: \.model.bot.id) { card($0.model, $0.rows) }
-                if any, cards.isEmpty { EmptyLine(shown == .active ? "None is active." : shown == .paused ? "None is paused." : "None is completed.").padding(.top, 40) }
-                if plain, models != nil, !failed, !any { SideNone(more: "Ask a bot to do something every day or every week.") }
+                if any, cards.isEmpty { EmptyLine(shown == .paused ? "None is paused." : "None is completed.").padding(.top, 40) }
+                if plain, models?.isEmpty == true, !failed { SideNone(more: "Ask a bot to do something every day or every week.") }
             }
             .frame(maxWidth: plain ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity)
             .padding(.top, plain ? 8 : 0).padding(.bottom, 24).padding(.horizontal, plain ? 0 : 20)
@@ -48,7 +48,7 @@ struct BotRoutines: View {
                     Label("Couldn’t load routines", moss: .calendar)
                 } actions: { Button("Try again") { Task { await load() } } }
             } else if models == nil { DaybreakConnecting(loading: "Opening routines", compact: true, retry: { await load() }) }
-            else if !any, !plain { EmptyLine("Ask a bot to do something every day or every week.") }
+            else if all.isEmpty, !plain { EmptyLine("Ask a bot to do something every day or every week.") }
         }
         .background { if !plain { Color.cardsPage.ignoresSafeArea() } }
         .scrollEdgeEffectStyle(.soft, for: .vertical)
@@ -57,7 +57,6 @@ struct BotRoutines: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(plain ? .hidden : .automatic, for: .navigationBar)
         .containerBackground(plain ? Color.clear : Color.cardsPage, for: .navigation)
-        .toolbar { if !plain { ToolbarItem(placement: .topBarTrailing) { Button(action: onChat) { MossGlyph(.plus, size: 22) }.accessibilityLabel("Ask \(bot.name) for a routine") } } }
         .task {
             await load()
             if opensAt == "routine-edit", editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }), let first = m.routines?.first { editing = RoutineEditModel(first, in: m) }
@@ -99,10 +98,12 @@ struct BotRoutines: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 BotFaceView(name: bot.name, face: bot.face, mood: (bot.state ?? .idle).faceMood, size: 28).frame(width: 32)
-                Text(bot.name).font(.body.weight(.semibold)).lineLimit(1)
+                Text(bot.name).font(.body.weight(.semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                Button { editing = RoutineEditModel(newIn: model) } label: { MossGlyph(.plus, size: 22).foregroundStyle(Color.primary).frame(width: 44, height: 44).contentShape(.rect) }
+                    .buttonStyle(.plain).hoverEffect(.highlight).accessibilityLabel("New routine for \(bot.name)").accessibilityIdentifier("routine-new-\(bot.id)")
             }
-            .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 6)
-            .accessibilityElement(children: .ignore).accessibilityLabel(bot.name).accessibilityAddTraits(.isHeader)
+            .padding(.leading, 14).padding(.trailing, 4).padding(.top, 6)
             ForEach(rows) { r in
                 row(r, model)
                 if r.id != rows.last?.id { BubbleRim.colour.frame(height: 0.5).padding(.leading, 58) }
@@ -179,7 +180,7 @@ struct RoutineEditor: View {
                     if let why = model.why { note(why); Button("Try again") { Task { await model.load() } } }
                     else { DaybreakConnecting(loading: "Opening the routine", compact: true, retry: { await model.load() }) }
                 } else {
-                    Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name") } header: { FormHeader("Name") }
+                    Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name") } header: { FormHeader(model.isNew ? "New for \(bot.name)" : "Name") }
                     if model.routine.schedule != nil { when } else { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader("When") } }
                     Section {
                         TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).accessibilityIdentifier("routine-instructions")
@@ -189,13 +190,13 @@ struct RoutineEditor: View {
                 }
             }
             .tint(Theme.accent)
-            .navigationTitle("Edit routine")
+            .navigationTitle(model.isNew ? "New routine" : "Edit routine")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onDone).buttonStyle(BarButtonStyle()) }
                     .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { if await model.save() { onDone() } } }
+                    Button(model.isNew ? "Create" : "Save") { Task { if await model.save() { onDone() } } }
                         .buttonStyle(BarButtonStyle(main: true)).disabled(!model.canSave)
                 }
                 .sharedBackgroundVisibility(.hidden)
