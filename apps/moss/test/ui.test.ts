@@ -160,7 +160,8 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
   }, 120_000);
 
   // The system ends MOSS as each one does it: Linux tells every process of it to end together, a Mac says so and then has MOSS quit, Windows says it to the window.
-  test("a logout or a restart: MOSS holds nothing up, leaves with no crash, and doesn't tell the engine to quit", async () => {
+  // Also while it is still starting, its pages on their way and its windows not all open yet.
+  for (const early of [false, true]) test(`a logout or a restart${early ? ", also while it starts" : ""}: MOSS holds nothing up, leaves with no crash, and doesn't tell the engine to quit`, async () => {
     const home = mkdtempSync(join(tmpdir(), "mu-"));
     tmp.push(home);
     const ends = join(home, "system-ends");
@@ -179,9 +180,10 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       child.stderr!.on("data", (d: Buffer) => { output += d.toString(); });
       const exited = new Promise<{ status: number | null; signal: NodeJS.Signals | null }>((resolve) => child!.on("exit", (status, signal) => resolve({ status, signal })));
       const end = Date.now() + 60_000;
-      while (!e.calls().some((c) => c.method === "bot.records") && Date.now() < end) await Bun.sleep(100);
-      expect(e.calls().some((c) => c.method === "bot.records"), output.slice(-4000)).toBe(true);
-      await Bun.sleep(2_000);
+      const there = () => e.calls().some((c) => early || c.method === "bot.records");
+      while (!there() && Date.now() < end) await Bun.sleep(early ? 10 : 100);
+      expect(there(), output.slice(-4000)).toBe(true);
+      if (!early) await Bun.sleep(2_000);
       expect(child.exitCode, output.slice(-4000)).toBeNull();
       if (linux) process.kill(-child.pid!, "SIGTERM"); else writeFileSync(ends, "now");
       // On Linux its helpers end with it, so it ends itself on the spot (SIGKILL, by its own hand); a crash is another signal.
