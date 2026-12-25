@@ -4,7 +4,7 @@ import { CLASS_MESSAGE, NOT_OPENED_AGAIN, NOT_STARTED, RuntimeNeverUp } from "..
 import type { AgentErrorCode } from "../../src/projector";
 import { accept, acceptError, assistantText, init, makeProjector, result } from "./harness";
 
-type TC = { type: string; code?: string; message?: string; stopReason?: string };
+type TC = { type: string; code?: string; message?: string; detail?: string; stopReason?: string };
 const res = (over: Record<string, unknown>) => ({ type: "result", subtype: "success", permission_denials: [], ...over } as never);
 
 /**
