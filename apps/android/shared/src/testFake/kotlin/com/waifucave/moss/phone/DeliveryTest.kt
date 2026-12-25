@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone
 
+import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.Delivery
 import com.waifucave.moss.phone.model.DeliveryChange
 import com.waifucave.moss.phone.model.DeliveryTracker
@@ -9,6 +10,7 @@ import java.io.File
 import com.waifucave.moss.phone.model.ConversationKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
