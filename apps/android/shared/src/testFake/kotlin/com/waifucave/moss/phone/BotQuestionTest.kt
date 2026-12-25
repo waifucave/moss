@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
@@ -20,6 +21,7 @@ import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.model.QuestionAnswer
 import com.waifucave.moss.phone.model.QuestionState
+import com.waifucave.moss.phone.ui.CodeQuestion
 import com.waifucave.moss.phone.ui.ConversationScreen
 import com.waifucave.moss.phone.ui.FileKind
 import com.waifucave.moss.phone.ui.LocalNow
@@ -27,6 +29,7 @@ import com.waifucave.moss.phone.ui.LocalStill
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.readQuestions
 import com.waifucave.moss.phone.vm.CardsModel
+import com.waifucave.moss.phone.vm.CodeQuestionRun
 import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.QuestionRun
 import kotlinx.coroutines.test.runTest
@@ -120,5 +123,87 @@ class BotQuestionTest {
         assertEquals(listOf("s_alpha" to mapOf("Which day?" to "Saturday")), fake.questionsAnswered)
         compose.onNodeWithText("Saturday").assertIsSelected().assertIsNotEnabled()
         compose.onNodeWithText("Friday").assertIsNotSelected()
+    }
+}
+
+/** A coding agent's question, one of the call at a time (`QuestionRun` on the iPhone). */
+class CodeQuestionRunTest {
+    private fun part(text: String, vararg options: String, several: Boolean = false) = AskQuestion.Part(null, text, options.map { AskQuestion.Option(it) }, several)
+
+    @Test fun aPressGoesOnToTheNextOpenOneAndTheLastAnswerSendsThemAll() {
+        val run = CodeQuestionRun(AskQuestion("q", listOf(part("Colour?", "Green", "Amber"), part("Pages?", "Home", "Settings", several = true), part("When?", "Now", "Later"))))
+        assertNull(run.choose(1))
+        assertEquals(1, run.at)
+        assertNull("one that takes several waits for its button", run.choose(0))
+        assertEquals(1, run.at)
+        run.turn(2)
+        assertEquals("the second has its choice, so this answer sends them all", mapOf("Colour?" to "Amber", "Pages?" to "Home", "When?" to "Now"), run.choose(0))
+        val open = CodeQuestionRun(AskQuestion("q", listOf(part("Colour?", "Green"), part("When?", "Now"))))
+        open.turn(1)
+        assertNull(open.choose(0))
+        assertEquals("the one still open comes next", 0, open.at)
+    }
+
+    @Test fun ownWordsTakeThePlaceOfAPickAndALinesEndSendsThem() {
+        val run = CodeQuestionRun(AskQuestion("q", listOf(part("Colour?", "Green", "Amber"), part("When?", "Now"))))
+        run.choose(0)
+        run.turn(0)
+        assertNull(run.write("Teal"))
+        assertEquals("Teal", run.draft.answer(0))
+        assertEquals(mapOf("Colour?" to "Teal", "When?" to "Now"), run.run { turn(1); choose(0) })
+        assertNull("nothing written is no answer", CodeQuestionRun(AskQuestion("q", listOf(part("Name?")))).write("\n"))
+        assertEquals(mapOf("Name?" to "Moss"), CodeQuestionRun(AskQuestion("q", listOf(part("Name?")))).write("Moss\n"))
+    }
+
+    @Test fun theOneTheAgentWouldTakeIsATag() {
+        assertEquals("Green" to true, CodeQuestionRun.recommended("Green (Recommended)"))
+        assertEquals("Green" to false, CodeQuestionRun.recommended("Green"))
+        assertEquals(listOf("A", "D"), listOf(0, 3).map { CodeQuestionRun.letter(it) })
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+class CodeQuestionTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val sent = mutableListOf<Map<String, String>>()
+    private fun show(vararg parts: AskQuestion.Part, onSkip: (suspend (String) -> Boolean)? = null) = compose.setContent {
+        MossTheme(false) { CodeQuestion(AskQuestion("ask", parts.toList()), onSubmit = { _, answers -> sent += answers; true }, onSkip = onSkip) }
+    }
+    private val colour = AskQuestion.Part("Tag colour", "Which colour?", listOf(AskQuestion.Option("Green (Recommended)", "Calm"), AskQuestion.Option("Amber")))
+
+    @Test fun aPressOnAnOptionAnswersWithNoSubmit() {
+        show(colour)
+        compose.onNodeWithText("Submit").assertDoesNotExist()
+        compose.onNodeWithText("Skip").assertDoesNotExist()
+        compose.onNodeWithText("Recommended", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("code-option-0").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(mapOf("Which colour?" to "Green (Recommended)")), sent)
+    }
+
+    @Test fun ownWordsAreSentWithTheirOwnButton() {
+        show(colour)
+        compose.onNodeWithTag("code-send").assertDoesNotExist()
+        compose.onNodeWithTag("code-own").performTextInput("Teal")
+        compose.onNodeWithTag("code-send").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(mapOf("Which colour?" to "Teal")), sent)
+    }
+
+    @Test fun severalChoicesWaitForSendAndItCanBeSkipped() {
+        var skipped = ""
+        show(AskQuestion.Part(null, "Which pages?", listOf(AskQuestion.Option("Home"), AskQuestion.Option("Settings")), multiSelect = true), onSkip = { skipped = it; true })
+        compose.onNodeWithText("Send").assertIsNotEnabled()
+        compose.onNodeWithTag("code-option-0").performClick()
+        compose.onNodeWithTag("code-option-1").performClick()
+        compose.onNodeWithText("2 selected").assertIsDisplayed()
+        assertTrue(sent.isEmpty())
+        compose.onNodeWithText("Send").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(mapOf("Which pages?" to "Home, Settings")), sent)
+        compose.onNodeWithText("Skip").performClick()
+        compose.waitForIdle()
+        assertEquals("ask", skipped)
     }
 }

@@ -578,8 +578,8 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
 
 /** A reply's Markdown, drawn block by block. Colours come from [MossTheme]. */
 @Composable
-fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? = null, tables: Boolean = false, across: Boolean = false) =
-    MarkdownBlocks(androidx.compose.runtime.remember(text, tables) { MarkdownParser.parse(if (tables) MarkdownTables.whole(text) else text, tables) }, modifier, speaker, bubble = tables, across = across)
+fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? = null, tables: Boolean = false, across: Boolean = false, bubble: Boolean = tables) =
+    MarkdownBlocks(androidx.compose.runtime.remember(text, tables) { MarkdownParser.parse(if (tables) MarkdownTables.whole(text) else text, tables) }, modifier, speaker, bubble = bubble, across = across)
 
 @Composable
 internal fun MarkdownBlocks(blocks: List<MdBlock>, modifier: Modifier = Modifier, speaker: String? = null, /** In a bot's bubble: a heading is as large as the words. */ bubble: Boolean = false,
