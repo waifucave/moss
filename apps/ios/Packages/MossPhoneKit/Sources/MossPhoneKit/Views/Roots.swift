@@ -81,6 +81,7 @@ public struct AppLaunch {
             case "projects": l.scenario = .projects
             case "deviceAway": l.scenario = .deviceAway
             case "sideChats", "sideChatOpen": l.scenario = .sideChats; l.sideChat = args[i + 1] == "sideChatOpen" ? "side2" : nil
+            case "nested": l.scenario = .nested
             case "chats": l.scenario = .chats
             case "chatVersions": l.scenario = .chatVersions
             case "heldCard": l.scenario = .heldCard

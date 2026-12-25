@@ -10,12 +10,15 @@ sealed interface SessionEdit {
     }
     data class Pinned(val value: Boolean) : SessionEdit
     data class Archived(val value: Boolean) : SessionEdit
+    /** Under another session in the list, or (none) at the top level. */
+    data class Under(val session: String?) : SessionEdit
 }
 
 fun SessionRow.edited(edit: SessionEdit) = when (edit) {
     is SessionEdit.Title -> copy(title = edit.value.trim())
     is SessionEdit.Pinned -> copy(pinned = edit.value)
     is SessionEdit.Archived -> copy(archived = edit.value)
+    is SessionEdit.Under -> copy(placed = true, under = edit.session, pinned = pinned && edit.session == null)
 }
 
 /** One session's own switches: its environment stays awake for it, and which connectors it may use. */

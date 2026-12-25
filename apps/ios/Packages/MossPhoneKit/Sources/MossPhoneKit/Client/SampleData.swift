@@ -106,6 +106,15 @@ public enum SampleData {
     /// The approval level each sample session stores (`session.list`'s `level`).
     static let levels: [String: String] = ["c1": "accept-edits", "c2": "ask-risky", "c3": "ask", "c4": "read-only"]
     public static var sessions: [SessionRow] { baseSessions.map { var r = $0; r.level = levels[r.id]; return r } }
+    /// The sessions with two of them put under another: "c3" under "c2", and "c4" under "c3".
+    static var nested: [SessionRow] {
+        sessions.map { row in
+            var r = row
+            r.needsYou = nil
+            if let over = ["c3": "c2", "c4": "c3"][r.id] { r.placed = true; r.under = over }
+            return r
+        }
+    }
     static let baseSessions: [SessionRow] = [
         SessionRow(id: "c1", computer: computerName, title: "Fix the flaky pairing test", status: .prompting, startedAt: ago(1800), updatedAt: ago(20),
                    backend: "claude-code", model: "claude-opus", root: "home/Studio/moss", branch: "lane/pairing", changes: 4),
