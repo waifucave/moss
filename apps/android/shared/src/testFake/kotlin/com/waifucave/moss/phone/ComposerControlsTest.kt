@@ -93,8 +93,8 @@ class ComposerControlsLogicTest {
         assertNull(absent.level)
         val unknown = model(c) { it.copy(level = "from-a-newer-engine") }
         assertNull(unknown.level)
-        assertEquals("Follows Studio's level", PermissionLevel.followsLine(absent.computerName))
-        assertEquals("Follows your environment's level", PermissionLevel.followsLine(null))
+        assertEquals("Same as Studio", PermissionLevel.followsLine(absent.computerName))
+        assertEquals("Same as your environment", PermissionLevel.followsLine(null))
         assertEquals("ask-risky", model(c).level)
     }
 
@@ -256,19 +256,19 @@ class ComposerControlsUiTest {
     @Test fun aSessionWithNoLevelSaysItFollowsItsComputerAndTicksNone() {
         session(controls = "level", scenario = Scenario.noLevel)
         waitFor("level-follows")
-        compose.onAllNodesWithText("Follows", substring = true, useUnmergedTree = true).fetchSemanticsNodes().let { assertFalse(it.isEmpty()) }
+        compose.onAllNodesWithText("Same as", substring = true, useUnmergedTree = true).fetchSemanticsNodes().let { assertFalse(it.isEmpty()) }
         for (t in listOf("level-read-only", "level-ask", "level-ask-risky", "level-accept-edits", "level-automatic")) {
             val selected = compose.onNodeWithTag(t, useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected)
             assertFalse("no level is ticked: $t", selected == true)
         }
     }
 
-    @Test fun theConfirmationIsOnePlainSentenceWithTwoButtons() {
+    @Test fun theConfirmationIsTwoPlainSentencesWithTwoButtons() {
         session(controls = "confirm")
         waitFor("confirm-sheet")
         compose.onNodeWithTag("confirm-yes", useUnmergedTree = true)
         compose.onNodeWithTag("confirm-no", useUnmergedTree = true)
         compose.onAllNodesWithText(PermissionLevel.CONFIRM_BODY, useUnmergedTree = true).fetchSemanticsNodes().let { assertEquals(1, it.size, "one sentence") }
-        assertTrue(PermissionLevel.CONFIRM_BODY.count { it == '.' } == 1)
+        assertTrue(PermissionLevel.CONFIRM_BODY.count { it == '.' } == 2)
     }
 }

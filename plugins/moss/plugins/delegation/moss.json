@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Other apps",
-  "description": "A section of Settings that tells you how other apps on this environment can hand work to MOSS: the command, copyable setup for Claude Desktop, Claude Code, Cursor, Codex and VS Code, and a `moss task` example.",
+  "description": "How other apps on this environment can hand work to MOSS, with setup to copy for Claude Desktop, Claude Code, Cursor, Codex and VS Code.",
   "engines": { "moss": "^1.0.0" },
   "capabilities": ["computers.read"],
   "client": { "entry": "client/index.tsx" },

@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Codex",
-  "description": "Codex, through `codex-acp`, as an agent bots can delegate to.",
+  "description": "Codex for your coding sessions, and for work your bots hand on.",
   "engines": {
     "moss": "^1.0.0"
   },

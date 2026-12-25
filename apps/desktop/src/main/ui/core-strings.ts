@@ -98,7 +98,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.welcome.without-one": "Or start without one: {model} on this environment answers, also with no connection. It is small: good for questions, notes and files.",
   "moss.core.welcome.done": "Start",
   "moss.core.welcome.ready": { one: "{count} provider is ready.", other: "{count} providers are ready." },
-  "moss.core.welcome.no-claude": "Claude subscriptions can't be used here; an Anthropic Console sign-in (billed to your API account) can.",
+  "moss.core.welcome.no-claude": "Claude subscriptions can't be used here; an Anthropic API key can.",
   "moss.core.welcome.menu": "Setup Guide…",
   "moss.core.welcome.step": "Step {n} of {total}",
   "moss.core.welcome.next": "Next",

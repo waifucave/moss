@@ -51,7 +51,7 @@ export function NewBot(props: { opener: () => HTMLElement | null; onMade: (id: s
           </select>
         ) : null}
         <MaterialPicker name={name.trim() || "bot"} face={{ material }} onPick={setMaterial} />
-        {noModel ? <p className="new-bot__why" role="status" data-new-bot-no-model>No model is set up yet. Sign in to a model's plugin in Settings first.</p> : null}
+        {noModel ? <p className="new-bot__why" role="status" data-new-bot-no-model>No model is set up yet. Add a provider in Settings first.</p> : null}
         {why !== undefined ? <p className="new-bot__why" role="status">{why}</p> : null}
       </div>
     </Beside>
