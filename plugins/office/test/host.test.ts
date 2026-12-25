@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { channelPair, fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { Channel, DownloadStatus, FileStat } from "@waifucave/moss-plugin-sdk";
 import { Frames } from "../host/frames";
+import { hashOf } from "../shared/last-saved";
 import { keyOf, lastWrite, sameFile, SaveGuards } from "../host/files";
 import { servePanel } from "../host/index";
 import { FALLBACK_NOTE, refusalLine, refusalText, SAVE_REFUSED_LINE, UNCHECKED_LINE, UNREADABLE_NOTE } from "../shared/save-guard";
@@ -268,7 +269,7 @@ describe("opening and saving", () => {
     servePanel(pair.host, () => files);
     const bytes = big(4 * 1024 * 1024 + 7);
     const a = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/p/Budget.xlsx" } }, bytes);
-    expect(a.msg).toEqual({ ok: true, bytes: bytes.length });
+    expect(a.msg).toEqual({ ok: true, bytes: bytes.length, was: hashOf(bytes) });
     expect(Buffer.from(files.store.get("home/S/p/Budget.xlsx")!).equals(Buffer.from(bytes))).toBe(true);
     await pair.ui.request({ op: "write", to: { kind: "grant", token: "grant:abc" } }, big(10));
     expect(files.store.has("grant:abc")).toBe(true);
@@ -281,7 +282,7 @@ describe("opening and saving", () => {
     const big = new Uint8Array(40 * 1024 * 1024).map((_, i) => (i * 31 + 7) & 0xff);
     const r = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/big.xlsx" } }, big);
     console.log(`40 MB save: ${files.pieced.calls.writePiece} pieces, ${files.store.get("home/S/big.xlsx")?.length} bytes on the fake disk`);
-    expect(r.msg).toEqual({ ok: true, bytes: big.length });
+    expect(r.msg).toEqual({ ok: true, bytes: big.length, was: hashOf(big) });
     expect(files.pieced.calls).toEqual({ writeBegin: 1, writePiece: 42, writeEnd: 1 });
     expect(Buffer.from(files.store.get("home/S/big.xlsx")!).equals(Buffer.from(big))).toBe(true);
     expect(files.pieced.open.size).toBe(0);
@@ -333,7 +334,7 @@ describe("opening and saving", () => {
     const pair = await channelPair("office", { app: "gridcraft" });
     servePanel(pair.host, () => files);
     // The panel's own Save.
-    expect((await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/Small.xlsx" } }, small)).msg).toEqual({ ok: true, bytes: small.length });
+    expect((await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/Small.xlsx" } }, small)).msg).toEqual({ ok: true, bytes: small.length, was: hashOf(small) });
     expect(files.pieced.calls).toEqual({ writeBegin: 1, writePiece: expect.any(Number), writeEnd: 1 });
     expect(files.pieced.calls.writePiece).toBeGreaterThan(0);
     expect(Buffer.from(files.store.get("home/S/Small.xlsx")!).equals(Buffer.from(small))).toBe(true);
@@ -379,7 +380,7 @@ describe("opening and saving", () => {
     const r = await runTool(deps(frames, files), "OfficeSave", { app: "sheets", path: "home/S/bot/Out.xlsx" });
     expect(textOf(r)).toBe("Saved Out.xlsx (2000 bytes) at home/S/bot/Out.xlsx. The document's Save now writes there.");
     expect(files.store.get("home/S/bot/Out.xlsx")).toEqual(copy);
-    expect(p.asked.map((a) => a.m)).toEqual([{ op: "copy", format: "xlsx", name: "Out.xlsx" }, { op: "adopt", path: "home/S/bot/Out.xlsx" }]);
+    expect(p.asked.map((a) => a.m)).toEqual([{ op: "copy", format: "xlsx", name: "Out.xlsx" }, { op: "adopt", path: "home/S/bot/Out.xlsx", was: hashOf(files.store.get("home/S/bot/Out.xlsx")!) }]);
     const csv = await runTool(deps(frames, files), "OfficeSave", { app: "sheets", path: "home/S/bot/Out.pdf" });
     expect(csv.isError).toBe(true);
     expect(textOf(csv)).toContain("can save a copy as .xlsx, .csv, .tsv, .json, .html");

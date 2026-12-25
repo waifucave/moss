@@ -20,7 +20,8 @@ import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { APPS, appForFile, baseName, CLI_SIZES, extOf, samePath, type AppId, type OfficeApp } from "../shared/apps";
 import { copyFormat, looksLike } from "../shared/save";
 import { isRefusalText, refusalText } from "../shared/save-guard";
-import { PANEL, readWhole, sameFile, writeDocument, writeInPlace, writesNow, writtenSince, type FileCalls, type SaveGuards } from "./files";
+import { changedText, hashOf } from "../shared/last-saved";
+import { changedSince, readWhole, sameFile, writeDocument, writeInPlace, type FileCalls, type SaveGuards } from "./files";
 
 /** What one run of the program came to. */
 export interface RunResult { code: number; stdout: string; stderr: string; /** Killed at the time limit. */ timedOut?: boolean; /** Killed for printing more than the cap (`OUTPUT_CAP`). */ overCap?: boolean }
@@ -143,8 +144,8 @@ export interface Copy {
   /** Where it saves to: `from`, or nothing for a file the program can't write back (saved with a path). */
   target?: string;
   dirty: boolean;
-  /** The writes known when it was read (`writtenSince`), and when it was used last. */
-  seen: number;
+  /** What the file held when it was read or last saved here (`hashOf`), and when the copy was used last. */
+  was: string;
   used: number;
 }
 
@@ -293,7 +294,6 @@ export class Headless {
     if (![...app.writes, ...app.importOnly].includes(e)) refuse(`${app.title} doesn't open .${e || "(no extension)"} files`);
     const old = await this.copyAt(app.id, by, path);
     if (old?.dirty === true && discard !== true) refuse(`${baseName(path)} is open already, with changes of this session that aren't saved. OfficeSave writes them; discard: true drops them and reads the file again.`);
-    const seen = writesNow();
     // The file is read before the program is asked for: a path that isn't a file is refused without a card.
     const data = await readWhole(this.d.files, path);
     const prep = await this.d.guards.prepare(path, data);
@@ -321,7 +321,7 @@ export class Headless {
     for (const d of this.#desks.values()) for (const c of d.copies.filter((x) => !x.dirty && x.used < idle)) this.drop(d.app, d.session, c);
     prep.accept();
     const desk = this.#desk(app.id, by);
-    desk.copies.push(desk.current = { dir, file, from: path, ...(importOnly ? {} : { target: path }), dirty: false, seen, used: this.#now() });
+    desk.copies.push(desk.current = { dir, file, from: path, ...(importOnly ? {} : { target: path }), dirty: false, was: hashOf(data), used: this.#now() });
     const notes = prep.opened.notes;
     return `Opened ${baseName(path)} with ${app.editor}'s command-line program (${programPath(app.id, this.#platform())}; no panel; the file is changed only by OfficeSave).${importOnly ? ` ${app.title} can't write .${e}: saving it needs OfficeSave with a path ending .${app.native}.` : ""}${notes.length > 0 ? ` ${notes.join(" ")}` : ""}${await this.notesFor(app.id, by, path)}`;
   }
@@ -375,8 +375,8 @@ export class Headless {
     const at = typeof to === "string" && to !== "" ? await this.copyAt(app.id, by, to) : undefined;
     const c = at ?? this.copyOf(app.id, by) ?? refuse(`no ${app.title} document is open without the panel: OfficeOpen a file first.`);
     const source = at !== undefined || typeof to !== "string" || to === "";
-    const since = source ? writtenSince(c.from, c.seen) : undefined;
-    if (since !== undefined && !replace) refuse(`Not saved: ${baseName(c.from)} was saved by ${since.by === PANEL ? "the person in a panel" : since.by === by ? "this session" : `session ${since.by}`} after this copy was opened, and this save would undo that. OfficeOpen it with discard: true to start from the file as it is now, save at a path of its own, or pass replace: true to write over it.`);
+    const changed = source && !replace ? await changedSince(this.d.files, c.from, c.was) : undefined;
+    if (changed !== undefined) refuse(changedText({ name: baseName(c.from), changed, me: by, plugin: "Office", open: "OfficeOpen" }));
     if (source && (c.target !== undefined || at === undefined)) {
       if (c.target === undefined) refuse(`Not saved: this document came from a format ${app.title} can't write: OfficeSave with a path ending .${app.native}.`);
       const data = new Uint8Array(readFileSync(join(c.dir, c.file)));
@@ -386,7 +386,7 @@ export class Headless {
         return refuse(`Not saved: ${why}${isRefusalText(why) ? ". The original file is unchanged. OfficeSave with a path of its own writes a copy, or tell the person to use Save as." : ""}`);
       }
       c.dirty = false;
-      c.seen = writesNow();
+      c.was = hashOf(data);
       return `Saved ${baseName(c.target!)} (${data.length} bytes) at ${c.target}.`;
     }
     const path = to as string;
@@ -407,7 +407,7 @@ export class Headless {
     // A file it was read from but can't be written in place (a .csv): this is its save.
     if (at !== undefined) {
       c.dirty = false;
-      c.seen = writesNow();
+      c.was = hashOf(data);
     }
     return `Saved ${baseName(path)} (${data.length} bytes) at ${path}.${at === undefined ? ` ${baseName(c.from)} stays the open document.` : ""}`;
   }

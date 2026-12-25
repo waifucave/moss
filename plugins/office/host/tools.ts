@@ -1,6 +1,7 @@
 // The Office tools a bot calls (`mcp__office__*`): each one is relayed to the panel frame of the editor it names, over
 // that frame's channel, and answered with what the editor said, or plainly with why it couldn't be (no panel open, the
 // panel not showing, the editor not downloaded or not started). A save is reported only once it was written.
+import { changedText, hashOf } from "../shared/last-saved";
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { APPS, appForFile, appNamed, baseName, extOf, samePath, type OfficeApp } from "../shared/apps";
 import { copyFormat, looksLike } from "../shared/save";
@@ -44,7 +45,7 @@ export const STATUS_ASK_MS = 3_000;
 
 const APP_PARAM = { type: "string", description: "The editor: documents, sheets or slides (wordcraft, gridcraft, deckcraft also work)." };
 const DOC_PARAM = { type: "string", description: "The file this is about. With the panel showing, another file than the one open there is refused. Without the panel it is opened if it isn't already." };
-const REPLACE_PARAM = { type: "boolean", description: "Write over a file that is already at `path` and isn't the open document." };
+const REPLACE_PARAM = { type: "boolean", description: "Write over a file that is already at `path` and isn't the open document, or over the document's own file when it was changed since." };
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false });
 
 export const TOOLS: readonly ToolDef[] = [
@@ -401,15 +402,16 @@ async function save(d: Served, args: Record<string, unknown>): Promise<string> {
     }
     let after = ` ${fileOf(frame)} stays the open document.`;
     if (frame.state?.target === undefined && app.writes.includes(f.format)) {
-      const adopted = await relay(d, frame, { op: "adopt", path }).then(() => true, () => false);
+      const adopted = await relay(d, frame, { op: "adopt", path, was: hashOf(got.bytes!) }).then(() => true, () => false);
       after = adopted ? " The document's Save now writes there." : " The open document still has no file of its own (the panel didn't take the path).";
       // The editor wrote that whole file: the person's later deletions in it are theirs.
       if (adopted) d.guards.adopted(path);
     }
     return `Saved ${baseName(path)} (${got.bytes!.length} bytes) at ${path}${whose}.${after}`;
   }
-  const answer = (await relay(d, frame, { op: "save" }, d.saveTimeoutMs ?? SAVE_RELAY_MS)).msg as SaveAnswer;
+  const answer = (await relay(d, frame, { op: "save", ...(replace ? { replace } : {}) }, d.saveTimeoutMs ?? SAVE_RELAY_MS)).msg as SaveAnswer;
   if (answer?.saved === true) return `Saved ${answer.name} to ${answer.to}${whose}.`;
+  if (answer?.saved === false && answer.changed !== undefined) return refuse(changedText({ name: fileOf(frame), changed: answer.changed, ...(d.me !== undefined ? { me: d.me } : {}), plugin: "Office", open: "OfficeOpen" }));
   const why = (answer as { reason?: string } | null)?.reason;
   return refuse(`Not saved: ${why ?? "the panel didn't say why"}${why !== undefined && isRefusalText(why) ? `.${SAVE_AS_HINT}` : ""}`);
 }

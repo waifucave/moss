@@ -14,7 +14,7 @@ import { baseName, OPEN_MAX, type MediaApp } from "../shared/apps";
 import { classifyMedia, findRecorded } from "../shared/fence";
 import { exportKindOf } from "../shared/exports";
 import { guardPlan, looksLike, planSave, relocateMedia, targetName, type LoadedMedia, type Target } from "../shared/save";
-import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
+import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel, type WriteAnswer } from "../shared/wire";
 import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
 import type { Bundled } from "../../../vendor/craft/bundle";
 import { onSaveKey, savesInPage } from "../../../vendor/craft/save-key";
@@ -66,12 +66,21 @@ export const MEDIA_READ_MS = 60_000;
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
 export const unsavedReason = (name: string): string => `${name} has unsaved changes`;
 
+/** The project's own file isn't what was opened or last saved here. */
+class ChangedSince extends Error {
+  constructor(readonly changed: Extract<WriteAnswer, { ok: false }>["changed"]) {
+    super("the file was changed since it was opened or last saved here, and saving would undo that: open it again, or use Save as");
+  }
+}
+
 export class PanelController {
   view: PanelView;
   readonly #o: ControllerOptions;
   readonly #listeners = new Set<() => void>();
   #channel?: Channel;
   #session?: string;
+  /** What the project's own file held when it was opened or last saved here, as the host half said it: handed back with a save. */
+  #was: string | undefined;
   #disposed = false;
   #activeAt: number;
   // A tab behind another can still have a visible iframe document.
@@ -262,7 +271,7 @@ export class PanelController {
           // Unsaved work is never replaced unasked, and a waiting open never replaces a project opened after it was asked for.
           if (this.view.dirty && m.discard !== true) return { opened: false, reason: unsavedReason(this.view.name ?? "the open project"), unsaved: true };
           if (m.at !== undefined && this.#openedAt > m.at) return { opened: false, reason: `${this.view.name ?? "another project"} was opened since` };
-          return this.#openBytes(m.name, file, m.path !== undefined ? { kind: "path", path: m.path } : undefined, m.discard === true);
+          return this.#openBytes(m.name, file, m.path !== undefined ? { kind: "path", path: m.path } : undefined, m.discard === true, m.was);
         });
         await reply(answer);
         // The host holds the file for the frame that comes back once it has this answer; the editor restarts only after it.
@@ -291,7 +300,7 @@ export class PanelController {
         return reply({ result });
       }
       case "save":
-        return reply(await this.save(false));
+        return reply(await this.save(false, m.replace === true));
       case "copy": {
         const r = await this.#serial(async () => {
           const wasDirty = this.view.dirty;
@@ -318,6 +327,7 @@ export class PanelController {
       case "adopt":
         await this.#serial(async () => {
           this.#stale = false;
+          this.#was = undefined;
           this.#update({ target: { kind: "path", path: m.path }, name: baseName(m.path) });
           await e.saved(baseName(m.path));
           await e.bindActive();
@@ -343,7 +353,7 @@ export class PanelController {
   }
 
   /** A project handed to the editor. It is the open project, and where Save writes, only once the editor has shown it. */
-  async #openBytes(name: string, bytes: Uint8Array, target?: Target, discard = false): Promise<OpenAnswer> {
+  async #openBytes(name: string, bytes: Uint8Array, target?: Target, discard = false, was?: string): Promise<OpenAnswer> {
     const r = await this.#o.editor.open(name, bytes, discard);
     if (!r.opened) {
       if (!r.unsaved && r.restarting !== true) this.#update({ note: { text: `${name} wasn't opened: ${r.reason}`, error: true } });
@@ -354,6 +364,7 @@ export class PanelController {
     this.#stale = false;
     this.#loaded = [];
     this.#steps = [];
+    this.#was = was;
     this.#update({ name, dirty: this.#o.editor.dirty, missing: [], note: { text: `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
     const summary = await this.#loadMedia(target?.kind === "path" ? target.path : undefined, new TextDecoder().decode(bytes)).catch((e) => `its media couldn't be checked: ${message(e)}`);
     this.#update({ note: { text: `Opened ${name}.${summary !== "" ? ` ${summary}` : ""}`, ...(this.view.missing.length > 0 ? { error: true } : {}) } });
@@ -566,26 +577,30 @@ export class PanelController {
     });
   }
 
-  async #write(to: Target, bytes: Uint8Array): Promise<void> {
+  /** `was`: what the file held when it was opened or last saved here, for a save over the project's own file; answers what it holds now. */
+  async #write(to: Target, bytes: Uint8Array, own: { was?: string; replace?: boolean } = {}): Promise<string | undefined> {
     const ch = this.#channel;
     if (ch === undefined) throw new Error("the Media plugin isn't connected; try again in a moment");
     const wire = to.kind === "path" ? { kind: "path" as const, path: to.path } : { kind: "grant" as const, token: to.token };
+    let answer: WriteAnswer | undefined;
     try {
-      await ch.request({ op: "write", to: wire }, bytes, { timeoutMs: WRITE_MS });
+      answer = (await ch.request({ op: "write", to: wire, ...(own.was !== undefined ? { was: own.was } : {}), ...(own.replace === true ? { replace: true } : {}) }, bytes, { timeoutMs: WRITE_MS })).msg as WriteAnswer | undefined;
     } catch (e) {
       if ((e as { code?: unknown }).code === "timeout") throw new Error(`the write didn't answer in ${WRITE_MS / 1000} s; it may still complete`);
       throw e;
     }
+    if (answer?.ok === false) throw new ChangedSince(answer.changed);
+    return answer?.was;
   }
 
   /** Save: to the project's own file (a .fcproj), or Save as… (from the person's press), or refused with why (a bot's). Never reports a
    *  save that didn't happen. */
-  async save(fromPress = true): Promise<SaveAnswer> {
-    const r = await this.#serial(() => this.#save(fromPress));
+  async save(fromPress = true, replace = false): Promise<SaveAnswer> {
+    const r = await this.#serial(() => this.#save(fromPress, replace));
     return "saveAs" in r ? this.saveAs(r.saveAs) : r;
   }
 
-  async #save(fromPress: boolean): Promise<SaveAnswer | { saveAs: string }> {
+  async #save(fromPress: boolean, replace: boolean): Promise<SaveAnswer | { saveAs: string }> {
     const a = this.#o.app;
     const plan = planSave(a, { name: this.view.name ?? "", ...(this.view.target !== undefined ? { target: this.view.target } : {}) });
     if (plan.action === "save-as") {
@@ -609,7 +624,7 @@ export class PanelController {
       if (this.view.name !== planned.name || this.view.target !== planned.target) throw new Error("The editor is showing a different project than the one this would save over: nothing was written.");
       // The clips loaded from beside the project are written back by the strings the project recorded for them (and nothing else changes).
       const bytes = relocateMedia(r.bytes, this.#loaded).bytes;
-      await this.#write(plan.target, bytes);
+      this.#was = await this.#write(plan.target, bytes, { ...(this.#was !== undefined ? { was: this.#was } : {}), replace });
       const to = plan.target.kind === "path" ? plan.target.path : plan.target.name;
       this.#stale = false;
       await this.#o.editor.saved(targetName(plan.target));
@@ -620,7 +635,7 @@ export class PanelController {
       // The editor may have taken its own save as the clean one: what isn't on disk stays unsaved here.
       this.#stillUnsaved(wasDirty);
       this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
-      return { saved: false, reason: message(e) };
+      return { saved: false, reason: message(e), ...(e instanceof ChangedSince ? { changed: e.changed } : {}) };
     } finally {
       this.#update({ busy: undefined });
     }
@@ -653,7 +668,7 @@ export class PanelController {
       const r = await this.#o.editor.copy(g.name);
       if (!looksLike(format, r.bytes)) throw new Error(`the editor's file isn't a .${format} file, so nothing was written`);
       const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true };
-      await this.#write(target, relocateMedia(r.bytes, this.#loaded).bytes);
+      this.#was = await this.#write(target, relocateMedia(r.bytes, this.#loaded).bytes);
       this.#stale = false;
       // The copy's own bytes are what a later save of it is judged by.
       this.#openedFootage = false;

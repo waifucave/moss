@@ -11,6 +11,7 @@ The Documents, Sheets and Slides panels beside a session run real editors (.docx
 - Find commands with `OfficeCommands {app, search}` (each lists its parameters), then run one with `OfficeExecute {app, command, params}`. `OfficeRequest {app, method, params}` reaches any control method (Sheets: `sheet.read`, `cell.get`; Documents: `ui.render`).
 - `OfficeSave {app}` writes the document's own file in its own format. A new document, or one from a format the editor only reads (.doc, .xls, .ppt), needs a path; a path also makes a copy (`report.pdf`, `data.csv`). A file that is already there is only replaced with `replace: true`: ask the person unless they wanted it. A file open in a panel is never written over by a copy.
 - If a save is refused because the document has content the editor can't keep, the file is unchanged and the answer says what is missing. Save a copy at a path of its own, or tell the person to use Save as. A deliberate removal goes through a copy too.
+- If the file was changed after you opened or last saved it (another program, a sync, another session), the save is refused and says so: open it again with `discard: true`, save at a path of its own, or, when the person wants that, pass `replace: true`.
 - If the editor shows a document Office didn't open, `OfficeSave` writes nothing and says so. Don't use the editor's own save or export commands: what they hand over waits for the person's Save as….
 - The editors answer only while their panel shows. A call that timed out may still apply later: inspect before you repeat it.
 
@@ -18,6 +19,5 @@ The Documents, Sheets and Slides panels beside a session run real editors (.docx
 
 - If no panel of the app shows, OfficeOpen, OfficeCommands, OfficeInspect, OfficeExecute and OfficeSave run its command-line program on a copy of the file, with no window. The first call that reads or edits a document asks the person to download the program. If they say no, say so, and don't ask again unless they want it.
 - Each session has its own copy of each file. Without `path` a call means the one used last; `path` also opens a file. Only OfficeSave writes: with no path the one used last, with a file's own path that one.
-- If somebody saved the file after you opened it, the save is refused and says who: open it again with `discard: true`, or save elsewhere.
 - A file open in a panel that isn't showing is refused: ask the person to show the panel or close the file.
 - OfficeScreenshot, OfficeRequest and OfficeInspect {what: "ui"} need the panel showing.

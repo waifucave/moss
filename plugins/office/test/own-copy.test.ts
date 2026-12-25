@@ -93,10 +93,26 @@ describe("one working copy per session and file", () => {
     await w.one("OfficeExecute", { command: "one", path: "home/A.xlsx" });
     await w.two("OfficeExecute", { command: "two", path: "home/A.xlsx" });
     expect(await w.two("OfficeSave")).toStartWith("Saved A.xlsx");
-    expect(await w.one("OfficeSave")).toStartWith("error: Not saved: A.xlsx was saved by session s_2 after this copy was opened, and this save would undo that.");
+    expect(await w.one("OfficeSave")).toStartWith("error: Not saved: A.xlsx was saved by session s_2 after it was opened or last saved here, and this save would undo that.");
     expect(w.says("A.xlsx")).toBe("A+two");
     expect(await w.one("OfficeSave", { replace: true })).toStartWith("Saved A.xlsx");
     expect(w.says("A.xlsx")).toBe("A+one");
+  });
+
+  test("the file changed on disk by something other than Office: the save is refused and the change stands; the same content again refuses nothing", async () => {
+    const w = await world();
+    await w.one("OfficeExecute", { command: "one", path: "home/A.xlsx" });
+    w.store.set("home/A.xlsx", (await book("A")).slice());
+    expect(await w.one("OfficeSave")).toStartWith("Saved A.xlsx");
+    await w.one("OfficeExecute", { command: "two" });
+    w.store.set("home/A.xlsx", await book("A by the person"));
+    const refused = "error: Not saved: A.xlsx was changed on disk by something other than Office after it was opened or last saved here, and this save would undo that. OfficeOpen it with discard: true to start from the file as it is now, save at a path of its own, or pass replace: true to write over it.";
+    expect(await w.one("OfficeSave")).toBe(refused);
+    expect(await w.one("OfficeSave", { path: "home/A.xlsx" })).toBe(refused);
+    expect(w.says("A.xlsx")).toBe("A by the person");
+    expect(await w.one("OfficeSave", { path: "home/Beside.xlsx" })).toStartWith("Saved Beside.xlsx");
+    expect(await w.one("OfficeSave", { replace: true })).toStartWith("Saved A.xlsx");
+    expect([w.says("A.xlsx"), w.says("Beside.xlsx")]).toEqual(["A+one+two", "A+one+two"]);
   });
 
   test("a session's edits to one file are kept while it opens another, and are saved by that file's path", async () => {

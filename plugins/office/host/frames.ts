@@ -1,5 +1,6 @@
 // The panel frames the host half holds a channel to (one per open panel, any tab), what each last said about itself,
 // the files waiting for an editor that isn't up yet, and which frame a bot's call goes to.
+import { hashOf } from "../shared/last-saved";
 import type { Channel } from "@waifucave/moss-plugin-sdk";
 import { appById, PENDING_OPEN_MS, type AppId, type OfficeApp } from "../shared/apps";
 import { WHO_EVENT, type OpenAnswer, type PanelState, type ToPanel } from "../shared/wire";
@@ -111,7 +112,7 @@ export class Frames {
   }
 
   async #send(frame: Frame, file: Omit<PendingOpen, "at">, o: { discard?: boolean; at?: number }): Promise<OpenAnswer> {
-    const msg: ToPanel = { op: "open", name: file.name, ...(file.path !== undefined ? { path: file.path } : {}), ...(o.discard === true ? { discard: true } : {}), ...(o.at !== undefined ? { at: o.at } : {}), ...(file.notes !== undefined && file.notes.length > 0 ? { notes: file.notes } : {}), ...(file.blocked !== undefined ? { blocked: file.blocked } : {}), ...(file.guard !== undefined ? { openId: file.guard.id } : {}) };
+    const msg: ToPanel = { op: "open", name: file.name, ...(file.path !== undefined ? { path: file.path, was: hashOf(file.bytes) } : {}), ...(o.discard === true ? { discard: true } : {}), ...(o.at !== undefined ? { at: o.at } : {}), ...(file.notes !== undefined && file.notes.length > 0 ? { notes: file.notes } : {}), ...(file.blocked !== undefined ? { blocked: file.blocked } : {}), ...(file.guard !== undefined ? { openId: file.guard.id } : {}) };
     const a = (await frame.channel.request(msg, file.bytes, { timeoutMs: OPEN_RELAY_MS })).msg as { opened?: unknown; reason?: unknown; unsaved?: unknown } | null;
     // Only the panel's own word that its editor shows the file counts as an open.
     if (a?.opened === true) {

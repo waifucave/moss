@@ -2,6 +2,7 @@
 // channel, and answered with what the editor said, or plainly with why it couldn't be (no panel open, the panel not showing, the
 // editor not there or not started). A save or an export is reported only once it was written. Media files are only ever read:
 // a save is a .fcproj, an export is one file of an offered format, and neither is written over a media file the panel loaded.
+import { changedText } from "../../office/shared/last-saved";
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { APPS, appNamed, baseName, extOf, kindOf, samePath, type MediaApp } from "../shared/apps";
 import { allExportNames, exportKindOf, exportNamesOf, exportsOf, isMp4Family, REFUSALS, wrongExtension } from "../shared/exports";
@@ -39,7 +40,7 @@ export const STATUS_ASK_MS = 3_000;
 const PANELS = APPS.map((a) => a.panel).join(" or ");
 const TITLES = APPS.map((a) => a.title).join(" and ");
 const APP_PARAM = { type: "string", description: `The editor: ${PANELS}. Optional when only one of the panels is open.` };
-const REPLACE_PARAM = { type: "boolean", description: "Write over a file that is already at `path` and isn't the open project." };
+const REPLACE_PARAM = { type: "boolean", description: "Write over a file that is already at `path` and isn't the open project, or over the project's own file when it was changed since." };
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false });
 
 export const TOOLS: readonly ToolDef[] = [
@@ -306,8 +307,9 @@ async function save(d: Served, args: Record<string, unknown>): Promise<string> {
   // A path that is the open project's own file (canonical paths) is that project's save: gated, never an ungated copy.
   const own = path !== undefined && target !== undefined && samePath(path, target);
   if (path === undefined || (own && app.inPlace.includes(extOf(path)))) {
-    const answer = (await relay(d, frame, { op: "save" }, d.saveTimeoutMs ?? SAVE_RELAY_MS)).msg as SaveAnswer;
+    const answer = (await relay(d, frame, { op: "save", ...(args.replace === true ? { replace: true } : {}) }, d.saveTimeoutMs ?? SAVE_RELAY_MS)).msg as SaveAnswer;
     if (answer?.saved === true) return `Saved ${answer.name} to ${answer.to} (${whereOf(d, app, frame)}).`;
+    if (answer?.saved === false && answer.changed !== undefined) return refuse(changedText({ name: frame.state?.name ?? "the project's file", changed: answer.changed, ...(d.me !== undefined ? { me: d.me } : {}), plugin: "Media", open: "MediaOpen" }));
     return refuse(`Not saved: ${answer?.reason ?? "the panel didn't say why"}`);
   }
   const f = copyFormat(app, path);
@@ -320,7 +322,7 @@ async function save(d: Served, args: Record<string, unknown>): Promise<string> {
   const got = await relay(d, frame, { op: "copy", name: baseName(path), path }, d.saveTimeoutMs ?? SAVE_RELAY_MS);
   if (got.bytes === undefined || got.bytes.length === 0) refuse("the editor gave no file to save");
   try {
-    await writeDocument(d.files, path, got.bytes!);
+    await writeDocument(d.files, path, got.bytes!, d.me);
   } catch (e) {
     return refuse(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -354,7 +356,7 @@ async function exportTo(d: Served, args: Record<string, unknown>): Promise<strin
     return refuse(`the editor gave no ${kind.label} file${typeof why === "string" ? `: ${why}` : ""}`);
   }
   try {
-    await writeDocument(d.files, path, got.bytes!);
+    await writeDocument(d.files, path, got.bytes!, d.me);
   } catch (e) {
     return refuse(`Not exported: ${e instanceof Error ? e.message : String(e)}`);
   }
