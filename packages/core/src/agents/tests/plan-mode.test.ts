@@ -231,6 +231,28 @@ describeWithEmbeddedRuntime("MOSS's own agent", (spawn) => {
     expect(existsSync(t.file)).toBe(true);
   });
 
+  test("one that worked with no sandbox plans the same way, and works again at its own level once the plan is started", async () => {
+    for (const level of ["accept-edits", "automatic"] as const) {
+      const t = own();
+      const id = await t.start(MOSS_CODE_ID, { model: MODEL });
+      await t.w.manager.setLevel(id, level);
+      await t.say(id, "At work.");
+      await t.idle(id, 2);
+      await t.w.manager.setLevel(id, "read-only", {});
+      // An agent it sends off is in the plan mode too: the runtime that was begun anew for the level is in it.
+      const sent = call("Agent", { description: "Look", prompt: call("ExitPlanMode", { plan: PLAN }), subagent_type: "general-purpose", run_in_background: false });
+      await t.say(id, `${sent}\n${call("Write", { file_path: t.file, content: "x" })}\n${call("ExitPlanMode", { plan: PLAN })}`);
+      const card = await t.asked(id);
+      expect([level, JSON.stringify(t.host.history(id)).includes("it goes to the agent that sent you")]).toEqual([level, true]);
+      expect([level, card.questions, existsSync(t.file)]).toEqual([level, [expect.objectContaining({ plan: PLAN })], false]);
+      t.answer(id, card.callId, PLAN_START);
+      await t.idle(id, 3);
+      await t.say(id, call("Write", { file_path: t.file, content: "x" }));
+      await t.idle(id, 4);
+      expect([t.host.get(id)?.level, existsSync(t.file)]).toEqual([level, true]);
+    }
+  });
+
   test("words in place of Start come back to it as the answer to its plan, in the same turn", async () => {
     const t = own();
     const id = await t.start(MOSS_CODE_ID, { model: MODEL });
