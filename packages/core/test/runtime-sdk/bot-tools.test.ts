@@ -1,7 +1,7 @@
 // What a bot and a coding session carry with every message, and what became of what they don't: the tools loaded, a call to a tool that is gone, a file named
 // in a message, the plugins' texts. A whole engine, against a stand-in for Anthropic that keeps what it was asked and answers as each row says.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, type WritableSocket } from "@waifucave/moss-protocol";
@@ -308,6 +308,30 @@ test("a coding session's agent starts another: it works under this one at no hig
   // The person's last choice on the start page is their own.
   expect(JSON.stringify(await app!.request("agent.recent", {}))).toContain("home/Studio/work");
   expect(JSON.stringify(await app!.request("agent.recent", {}))).not.toContain("lamps");
+});
+
+test.skipIf(process.platform === "win32")("a command an agent writes in a block of its own runs at the person's press alone: in the session's folder, exactly as it stands", async () => {
+  const w = await engine();
+  const line = "pwd > where.txt; echo done-by-the-person; exit 4";
+  const reply = `Run this:\n\n\`\`\`sh\n${line}\n\`\`\`\n\nand not this:\n\n\`\`\`sh\necho one\necho two\n\`\`\`\n`;
+  w.api.answer("how-do-i-run-it", { say: reply });
+  const { session: id } = await app!.request("agent.start", { backend: "moss-code", computer: "Studio", root: "home/Studio/work", prompt: "how-do-i-run-it", clientMessageId: crypto.randomUUID() });
+  await w.until("the reply", async () => (await app!.request("session.get", { id })).session.status === "idle");
+  const said = (await w.events(id)).find((e) => e.type === "assistant_message" && e.text.includes("Run this"))!;
+  const view = async () => (await app!.request("session.get", { id })).session.terminals as { id: string; title: string; running: boolean; code?: number; line?: unknown }[] | undefined;
+  const at = said.text.indexOf("```sh");
+  const run = (o: object) => app!.request("terminal.runLine", { session: id, seq: said.seq, at, line, ...o }).then((r: { terminalId: string }) => r.terminalId, (e: Error) => e.message);
+  // Written, read and drawn, it hasn't run.
+  expect([await view(), existsSync(join(w.work, "where.txt"))]).toEqual([undefined, false]);
+  for (const other of [{ line: `${line} ` }, { line: "echo other" }, { at: at + 1 }, { seq: 0 }, { at: said.text.lastIndexOf("```sh"), line: "echo one" }]) expect(await run(other)).toContain("doesn't stand in the reply as one line");
+  const tab = await run({});
+  await w.until("its end", async () => (await view())?.[0]?.running === false);
+  expect(await view()).toEqual([{ id: tab, title: line, running: false, line: { seq: said.seq, at }, code: 4 }]);
+  expect((await app!.request("terminal.join", { session: id, terminalId: tab })).data).toContain("done-by-the-person");
+  expect(realpathSync(readFileSync(join(w.work, "where.txt"), "utf8").trim())).toBe(realpathSync(w.work));
+  expect((await app!.request("card.list", {})).cards).toEqual([]);
+  await app!.request("terminal.close", { terminalId: tab });
+  expect(await view()).toBeUndefined();
 });
 
 test.skipIf(process.platform === "win32")("a coding session's agent opens a terminal: the person answers its program there, and it reads what came out; outside the sandbox by the session's level", async () => {

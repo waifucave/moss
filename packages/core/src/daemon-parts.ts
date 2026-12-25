@@ -114,6 +114,7 @@ import type { HolderNoticeAbout } from "./computers/fenced-executor";
 import type { EngineNoticeStore } from "./engine-notices/store";
 import { appTerminals } from "./computers/app-terminals";
 import { AgentTerminals } from "./computers/agent-terminals";
+import { SharedTerminals } from "./computers/shared-terminals";
 import { TerminalTabs } from "./computers/terminal-tabs";
 import type { ApprovalBroker } from "./contracts/approval-broker";
 import type { FencedSpawner } from "./fence/spawn";
@@ -122,6 +123,7 @@ import { MossUsageCounter } from "./usage/counter";
 import { mossUsageDbPath, UsageLedger } from "./usage/ledger";
 import { usageMethods } from "./usage/rpc";
 import { listedBackendOf, MOSS_BACKEND } from "./runtime-sdk/turn-loop/only-backends";
+import type { DurableSessionHost } from "./sessions/durable-host";
 import { type LightWriter, NextMessages } from "./sessions/next-messages";
 import { sessionPanelMethods, type SessionPanelDeps } from "./sessions/panel-reads";
 import { sessionSearch, type OldSession } from "./sessions/search-rpc";
@@ -631,6 +633,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     let node: ComputerNode | undefined;
     const terminalTabs = new TerminalTabs();
     let agentTerminals: AgentTerminals | undefined;
+    let sharedTerminals: SharedTerminals | undefined;
+    /** The host those stand beside, for the replies whose commands the person runs. */
+    let replies: Pick<DurableSessionHost, "answerText" | "get"> | undefined;
     // The one MossFence and the one approval broker on this computer: the node (its folder tree, its terminals' paste
     // card), the agents and the bot side all go through these, never a copy of their own.
     const fence = new MossFence({
@@ -743,7 +748,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // The terminal panel's methods for this computer's app (lane J's `appTerminals`): the node's terminals, the paste
       // card with them, the output to the connection that opened each one.
       if (input.coreEvent) {
-        const panel = appTerminals({ terminals: n.terminals, tabs: terminalTabs, agent: () => agentTerminals, coreEvent: input.coreEvent, log: (line) => log(`[environments] ${line}`) });
+        const panel = appTerminals({ terminals: n.terminals, tabs: terminalTabs, agent: () => agentTerminals, coreEvent: input.coreEvent, log: (line) => log(`[environments] ${line}`),
+          shared: () => sharedTerminals, computerOf: (device) => links?.registry.get(device)?.computer,
+          // (Its folder, where that is on this environment's disk.)
+          reply: {
+            text: (id, seq) => replies?.answerText(id, seq),
+            folder: (id) => { const root = replies?.get(id)?.root; try { return root !== undefined && n.tree.resolve(root).computer === n.registry.self().name ? root : undefined; } catch { return undefined; } },
+          },
+        });
         Object.assign(input.handlers, panel.handlers);
         closers.push(() => panel.close());
       }
@@ -909,10 +921,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(agentSpawner === undefined ? {} : { windows: { spawner: agentSpawner, caller: (session: string) => ({ kind: "session", sessionId: session, sessionKind: "agent" }) as Extract<Caller, { kind: "session" }> } }),
             log: (line) => console.error(`[agents] ${line}`),
           });
+          replies = d.host;
           const agentTabs = agentTerminals = new AgentTerminals({
-            book: terminalTabs, inside: exec.local, changed: (id, tabs) => d.host.setTerminals(id, tabs), confirmPaste: confirmPasteVia(approvals, () => here),
+            book: terminalTabs, inside: exec.local, changed: (id, tabs) => { d.host.setTerminals(id, tabs); sharedTerminals?.changed(id, tabs); }, confirmPaste: confirmPasteVia(approvals, () => here),
           });
-          closers.push(() => agentTabs.closeAll());
+          closers.push(agentTabs.onOutput((out) => sharedTerminals?.said(out)), () => agentTabs.closeAll());
           const made = createAgents({
             home: input.mossHome, computer: here, socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,
             // The person's read rules: their plain places go to a fenced agent's sandbox, and an agent that starts outside
@@ -1503,7 +1516,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         kept: {
           act: (raw, computer) => actHere({ host: side!.host, method: personMethods(input.handlers), self: () => ({ name: self(), level: computers.self().level }), record: (id) => links.registry.get(id) }, raw, deviceOfComputer(links.registry, computer)),
-          told: async (from, raw): Promise<unknown> => { await putAway?.hear(raw, from); return told.hear(from, raw); }, offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, changed: (from, raw) => { if (CardsChanged.safeParse(raw).success) return everywhere?.heard(from, raw) ?? { ok: true }; input.coreEvent?.({ ...ListChanged.parse(raw), ts: Date.now() }); return { ok: true }; }, begin: (raw) => arriving.begin(raw), beginAgent: (raw) => arriving.beginAgent(raw),
+          told: async (from, raw): Promise<unknown> => { await putAway?.hear(raw, from); return told.hear(from, raw); }, offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, terminals: (from, raw) => sharedTerminals?.hear(from, raw) ?? { ok: true }, changed: (from, raw) => { if (CardsChanged.safeParse(raw).success) return everywhere?.heard(from, raw) ?? { ok: true }; input.coreEvent?.({ ...ListChanged.parse(raw), ts: Date.now() }); return { ok: true }; }, begin: (raw) => arriving.begin(raw), beginAgent: (raw) => arriving.beginAgent(raw),
           file: (raw) => answerFile(namedFilesDeps({ ...fileDoor(), own: ownFolder(input).dir }, side!.host), raw),
           made: (raw) => answerMade({ home: input.mossHome, own: ownFolder(input).dir, keeps: (id) => side!.host.get(id)?.kind === "coding" && !side!.host.runsElsewhere(id) }, raw),
           remove: (id) => side!.deleteKept(id),
@@ -1532,6 +1545,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         host: side!.host, up: () => links.transport.links().flatMap((l) => (l.up ? [named(l.peer) ?? []].flat() : [])), log: (line) => log(line),
         tell: (computer, sessions) => p.ask(computer, "session.told", { sessions }),
       });
+      sharedTerminals = new SharedTerminals({
+        keeper: (id) => there?.acts(id), keeps: (id) => side!.host.keptHere(id), act: (computer, act) => there!.act(computer, act),
+        up: () => links.transport.links().flatMap((l) => (l.up ? [named(l.peer) ?? []].flat() : [])), tell: (computer, what) => p.ask(computer, "session.terminals", what),
+        show: (id, tabs) => side!.host.setTerminals(id, tabs), kept: (id, tab) => terminalTabs.kept(id, tab),
+      });
       const lists: SessionLists = new SessionLists({
         host: side!.host, up: () => links.transport.links().flatMap((l) => (l.up ? [named(l.peer) ?? []].flat() : [])), log: (line) => log(line),
         offer: (computer, p2) => p.ask(computer, "session.offer", p2), again: (computer) => linked(computer),
@@ -1557,8 +1575,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const again = (): void => { for (const type of ["routines_changed", "code_routines_changed", "projects_changed"] as const) input.coreEvent?.({ type, ts: Date.now() }); };
       tellOthers = (event) => { for (const l of links.transport.links()) { const at = l.up ? named(l.peer) : undefined; if (at !== undefined) void p.ask(at, "list.changed", event).catch(() => undefined); } };
       const offRoutines = side!.routines?.watch((c) => tellOthers({ type: "routines_changed", ...(c.bot === undefined ? {} : { bot: c.bot }) }));
-      const linked = (c: string): void => { again(); moving.up(c); there?.up(c); everywhere?.up(c); void lists.up(c).then(() => told.up(c)); putAway?.up(c); };
-      const offLinks = links.transport.watch((v) => { const c = named(v.peer); if (c === undefined) return; if (v.up) linked(c); else { everywhere?.down(c); again(); } });
+      const linked = (c: string): void => { again(); moving.up(c); there?.up(c); everywhere?.up(c); void lists.up(c).then(() => { sharedTerminals?.linked(c); return told.up(c); }); putAway?.up(c); };
+      const offLinks = links.transport.watch((v) => { const c = named(v.peer); if (c === undefined) return; if (v.up) linked(c); else { everywhere?.down(c); sharedTerminals?.lost(c); again(); } });
       // (A link that was up before this.)
       for (const l of links.transport.links()) { const c = l.up ? named(l.peer) : undefined; if (c !== undefined) linked(c); }
       moving.askAgain();

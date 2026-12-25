@@ -265,6 +265,8 @@ describe("presence and the router's placement", () => {
     const cards = new Map(engine.view().cards.map((c) => [c.id, c.place]));
     expect(cards.get("card_juniper_book")).toBe("conversation");
     expect(cards.get("card_kite_delete")).toBe("strip");
+    // The engine's short question is the card's line behind the bell; an older engine's card says its own title there.
+    expect(engine.view().cards.map((c) => [c.id, c.title])).toEqual([...cards.keys()].map((id) => [id, id === "card_kite_delete" ? "Run a command?" : "Submit the booking form?"]));
     // Not in front: both go to the island, and the window draws neither.
     presence.update({ focused: false, visible: true, showing: { kind: "bot", id: "juniper" } });
     await until(() => engine.view().cards.length === 0);

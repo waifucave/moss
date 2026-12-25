@@ -98,7 +98,7 @@ import { MESSAGE_CHANGED_EVENT, MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT
 import { endsAnswer, type LiveEvent } from "../sync/live-turns";
 import { CONTEXT_EVENT, keepContext } from "./context-kept";
 import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-lines";
-import { fileNameOf, pictureReadBy, smallPreview } from "./picture-previews";
+import { fileNameOf, pictureReadBy, shownSize, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { thereIn } from "../agents/transcript";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
@@ -1414,6 +1414,7 @@ export class DurableSessionHost implements SessionHost {
     // The library keeps what the person attached; what a client says of it doesn't count.
     const attach = (full.images ?? full.files) === undefined ? undefined : this.#replyFiles?.(s.meta)?.attach;
     for (const ref of [...(full.images ?? []), ...(full.files ?? [])]) { delete ref.file; const file = attach?.(ref.path); if (file !== undefined) ref.file = file; }
+    for (const ref of full.images ?? []) { delete ref.width; delete ref.height; Object.assign(ref, shownSize(ref.path)); }
     // A turn its agent doesn't have yet (the drive is still taking its start) is not cut off: what is said meanwhile waits behind it.
     if (s.running?.begun === true && s.meta.kind === "bot") {
       const during = s.running;
@@ -2466,14 +2467,25 @@ export class DurableSessionHost implements SessionHost {
     return (s.meta.pins ?? []).flatMap((seq) => { const a = this.#answerAt(s, seq); return a === undefined ? [] : [{ seq, ...a }]; });
   }
 
-  #answerAt(s: Hosted, seq: number): { at: number; text: string } | undefined {
+  /** A coding session's answer as it is kept, whole; undefined where none stands at `seq`. */
+  answerText(id: string, seq: number): string | undefined {
+    const s = this.#must(id);
+    return s.meta.kind === "coding" ? this.#answerOf(s, seq)?.text : undefined;
+  }
+
+  #answerOf(s: Hosted, seq: number): { at: number; text: string } | undefined {
     const r = seq < this.#logOf(s).length ? this.#logOf(s).read(seq, seq + 1)[0] : undefined;
     // What shows as an answer (`wire.ts`): a piece of one still being said doesn't.
     const e = r?.type === "driver" && (r.event.type === "assistant_message" || r.event.type === "agent_text_end" || (r.event.type === "agent_text" && !r.event["reply"])) ? r.event["text"] : undefined;
-    if (r === undefined || typeof e !== "string") return undefined;
+    return r === undefined || typeof e !== "string" ? undefined : { at: r.ts, text: e };
+  }
+
+  #answerAt(s: Hosted, seq: number): { at: number; text: string } | undefined {
+    const r = this.#answerOf(s, seq), e = r?.text;
+    if (r === undefined || e === undefined) return undefined;
     // Its first line with words, without the marks of a heading, a list or bold.
     const line = e.split("\n").map((l) => titleText(l.replace(/^[\s#>*+-]+|\*\*|`/g, ""), PIN_TEXT)).find((l) => l !== "");
-    return line === undefined ? undefined : { at: r.ts, text: line };
+    return line === undefined ? undefined : { at: r.at, text: line };
   }
 
   /** The side chats of a session here, the oldest first. */
@@ -2509,8 +2521,8 @@ export class DurableSessionHost implements SessionHost {
     this.#emitView(s);
   }
 
-  /** The terminal tabs the session's agent has open now. */
-  setTerminals(id: string, tabs: readonly { id: string; title: string; running: boolean }[]): void {
+  /** The terminal tabs that hold a command beside the session now: its agent's, and the person's from its replies. */
+  setTerminals(id: string, tabs: NonNullable<SessionView["terminals"]>): void {
     const s = this.#sessions.get(id);
     if (tabs.length === 0) this.#terminals.delete(id);
     else this.#terminals.set(id, tabs.map((t) => ({ ...t })));
@@ -4512,7 +4524,7 @@ export class DurableSessionHost implements SessionHost {
     }
   }
 
-  /** The small previews of the pictures a person's message to a code session carries, each recorded once it is made
+  /** The small previews of the pictures a person's message carries, each recorded once it is made
    *  (`picture-previews.ts`). They are the person's own, checked when the message was sent. */
   #previewSent(s: Hosted, input: UserInput, seq: number): void {
     for (const image of input.images ?? []) this.#preview(s, image.path, { message: seq, n: image.n });
@@ -4537,7 +4549,8 @@ export class DurableSessionHost implements SessionHost {
   /** Makes one preview off the main loop and records it. `asSession`: the file is read as this session's own Read would (its read
    *  rules asked again), for a path that came from the agent. With no seam (a test host, a phone's engine) none are made. */
   #preview(s: Hosted, path: string, of: { message?: number; callId?: string; n: number }, asSession = false): void {
-    if (s.meta.kind !== "coding" && s.meta.kind !== "agent") return;
+    // Of a bot's conversation only what the person sent: what a bot looks at isn't shown there.
+    if (s.meta.kind !== "coding" && s.meta.kind !== "agent" && (s.meta.kind !== "bot" || of.message === undefined)) return;
     const deps = this.#replyFiles?.(s.meta);
     if (deps === undefined || !isPictureName(fileNameOf(path))) return;
     void (async () => {

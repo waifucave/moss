@@ -227,6 +227,11 @@ export interface Attachment {
   state?: string;
   /** Its id in the library's list, for one that is opened from there. */
   library?: string;
+  /** A picture the person sent, by its number in their message: its small picture comes by it (`preview`). */
+  sent?: number;
+  /** How large that one is, so its place has its size before the small picture is there. */
+  width?: number;
+  height?: number;
 }
 
 /** One file of the library's list (`library.list`): what bots and sessions sent, and the person. */

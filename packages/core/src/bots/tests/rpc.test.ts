@@ -463,7 +463,7 @@ describe("the sessions area's methods", () => {
     await call(M.sessionSend, send(1, path, "p2"), thePhone);
     await flush();
     const input = b.host.history("b_alpha").find((r) => r.type === "input");
-    expect(input?.type === "input" && input.input.from === "user" && input.input.images).toEqual([{ n: 1, path }]);
+    expect(input?.type === "input" && input.input.from === "user" && input.input.images).toEqual([{ n: 1, path, width: 1, height: 1 }]);
     // The app here names any staged copy for this session, as before.
     await call(M.sessionSend, send(1, appPath, "p3"));
     // After a restart (new methods over the same home), the phone still names what it staged.

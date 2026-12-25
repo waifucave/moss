@@ -30,6 +30,9 @@ class KeptFiles(private val client: EngineClient?, private val fetches: Fetches 
     /** Where a file goes on coming when its screen is left; null: apart from the one who asked. */
     var scope: CoroutineScope? = null
     var io: CoroutineDispatcher = Dispatchers.IO
+    /** The small pictures (JPEG) of those the person sent, by their id, as far as they were on screen; and those that have none now. */
+    var small by mutableStateOf(emptyMap<String, ByteArray>()); private set
+    private var without by mutableStateOf(emptySet<String>())
     /** Why the last press didn't get it, by the same key. */
     var refused by mutableStateOf(emptyMap<String, String>()); private set
     /** Where this phone keeps them; the screen names it. */
@@ -43,8 +46,36 @@ class KeptFiles(private val client: EngineClient?, private val fetches: Fetches 
         val said = try { client?.keptFiles(ids.take(ASKED)) ?: return } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
         states = states + said.associateBy { it.id }
         // Deleted for every device of the person's.
-        val gone = said.filter { it.state == KeptFile.State.deleted && it.id in here }.map { it.id }
-        if (gone.isNotEmpty()) { withContext(Dispatchers.IO) { gone.forEach { fetched?.drop(it) } }; here = here - gone.toSet() }
+        val gone = said.filter { it.state == KeptFile.State.deleted && (it.id in here || it.id in small) }.map { it.id }
+        if (gone.isNotEmpty()) { withContext(Dispatchers.IO) { gone.forEach { fetched?.drop(it) } }; here = here - gone.toSet(); small = small - gone.toSet() }
+    }
+
+    /** Whether a picture the person sent stands here as one: its small picture, or the place it takes until that comes. */
+    fun pictured(file: ChatReplyFile): Boolean {
+        val id = file.file ?: return false
+        if (!file.picture || file.shown == null) return false
+        return id in small || (client != null && id !in without && word(file) == null)
+    }
+    /** It is on screen: its small picture is brought, once, and stays on this phone. While the link is gone it is waited for; one there is none
+     *  of now keeps the sign of a file. */
+    suspend fun look(file: ChatReplyFile) {
+        val id = file.file ?: return; val from = client ?: return
+        if (!file.picture || file.shown == null || id in small) return
+        val mine = fetched
+        withContext(io) { mine?.small(id) }?.let { small = small + (id to it); return }
+        while (true) {
+            try {
+                val bytes = from.libraryPreview("k.$id")
+                if (bytes == null) { without = without + id; return }
+                if (states[id]?.state == KeptFile.State.deleted) return
+                withContext(io) { mine?.keepSmall(bytes, id) }
+                small = small + (id to bytes); without = without - id
+                return
+            } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                if (from.connectionState() == ConnectionState.Connected) { without = without + id; return }
+                while (from.connectionState() != ConnectionState.Connected) delay(Fetches.PAUSE_MS)
+            }
+        }
     }
 
     /** Asks, and while one of them lies only on an environment that is off, again, so its card changes when that is back. */

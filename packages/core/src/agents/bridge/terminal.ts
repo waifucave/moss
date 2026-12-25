@@ -38,9 +38,9 @@ export const TERMINAL: BridgeToolDef = {
 /** How long `open` waits for a command's first words. */
 export const FIRST_WAIT_MS = 2_500;
 
-const stateOf = (t: TerminalTabView) => (t.running ? (t.yours ? "running" : "open") : t.exitCode == null ? "ended" : `ended with code ${t.exitCode}`);
+const stateOf = (t: TerminalTabView) => (t.running ? (t.yours || t.line ? "running" : "open") : t.exitCode == null ? "ended" : `ended with code ${t.exitCode}`);
 // Titles and folders are JSON-quoted, so what a program set as a title can't start a line of its own.
-const lineOf = (t: TerminalTabView) => `- ${t.id}: ${JSON.stringify(t.title.slice(0, 200))}, ${t.yours ? "yours, " : ""}${stateOf(t)}${t.folder === undefined ? "" : `, opened in ${JSON.stringify(t.folder)}`}`;
+const lineOf = (t: TerminalTabView) => `- ${t.id}: ${JSON.stringify(t.title.slice(0, 200))}, ${t.yours ? "yours, " : t.line ? "a command from your reply, run by the user, " : ""}${stateOf(t)}${t.folder === undefined ? "" : `, opened in ${JSON.stringify(t.folder)}`}`;
 
 /** What the command's sandbox said with its end, above what stands on the tab: the person doesn't see it there. */
 const noteOf = (r: { note?: string }) => (r.note === undefined ? "" : `\n${r.note}`);

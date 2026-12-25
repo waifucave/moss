@@ -1322,6 +1322,10 @@ public actor FakeEngineClient: EngineClient {
         keptAsked.append(ids)
         return ids.map { keptStates[$0] ?? KeptFile(id: $0, state: .none) }
     }
+    /// The small pictures of sent ones, by their id, as the message carries it.
+    public var smallPictures: [String: Data] = SampleData.smallPictures
+    private var smallFails = false
+    public func setSmall(_ id: String, _ picture: Data?, fails: Bool = false) { smallPictures[id] = picture; smallFails = fails }
     /// Bytes a test stages for `replyFile`, keyed `"session#seq#n"`.
     public var replyFileBytes: [String: Data] = [:]
     public private(set) var replyFileRequests: [(session: String, seq: Int64, n: Int)] = []
@@ -1336,7 +1340,12 @@ public actor FakeEngineClient: EngineClient {
     public func setSizes(_ size: Int64?) { said = size }
     public private(set) var pieces: [(at: FileAt, offset: Int64)] = []
     public private(set) var previewsAsked: [String] = []
-    public func libraryPreview(_ id: String) async throws -> Data? { try await maybeFail(); previewsAsked.append(id); return libraryBytes[id] }
+    public func libraryPreview(_ id: String) async throws -> Data? {
+        try await maybeFail()
+        previewsAsked.append(id)
+        if smallFails { throw Failure("off") }
+        return libraryBytes[id] ?? (id.hasPrefix("k.") ? smallPictures[String(id.dropFirst(2))] : nil)
+    }
     public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece {
         try await maybeFail()
         pieces.append((at, offset))

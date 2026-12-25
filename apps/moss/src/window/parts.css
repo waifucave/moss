@@ -108,8 +108,8 @@
 .code-block__bar .cl-conv-copy__label { display: none; }
 .bubble--bot .code-block__lines { margin: 0; padding: 4px var(--bubble-x) 13px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; white-space: pre; font-family: var(--moss-font-mono); font-size: 13px; line-height: 1.5; tab-size: 4; }
 .bubble--bot .code-block__lines code { padding: 0; background: none; font: inherit; white-space: inherit; }
-.bubble--code { --code-keyword: #7D3F98; --code-string: #2F6B3A; --code-number: #0B6B6B; --code-call: #6F5A00; --code-type: #8A5220; }
-@media (prefers-color-scheme: dark) { .bubble--code { --code-keyword: #B68ACD; --code-string: #9CC79B; --code-number: #84D0D0; --code-call: #D6C784; --code-type: #DBB28B; } }
+.bubble--code { --code-keyword: #7D3F98; --code-string: #376A14; --code-number: #0B6B6B; --code-call: #1D5F9E; --code-type: #8A5220; }
+@media (prefers-color-scheme: dark) { .bubble--code { --code-keyword: #B68ACD; --code-string: #A9EA7B; --code-number: #84D0D0; --code-call: #7CBCF8; --code-type: #DBB28B; } }
 .bubble--code [data-code="keyword"] { color: var(--code-keyword); }
 .bubble--code [data-code="string"] { color: var(--code-string); }
 .bubble--code [data-code="number"] { color: var(--code-number); }

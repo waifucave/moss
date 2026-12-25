@@ -177,7 +177,7 @@ export interface ProjectOptions {
   /** A reader other than the user's own app or devices (a plugin, a session, the CLI a bot can run): sealed card parts
    *  are left out. */
   sealed?: boolean;
-  /** The small previews of a code session's pictures are sent too (`picture_preview`): to the app on this computer and to plugins that
+  /** The small previews of a conversation's pictures are sent too (`picture_preview`): to the app on this computer and to plugins that
    *  read conversations. Off for a phone (a page of them is more than its link carries in one piece) and for every other reader. */
   pictures?: boolean;
   /** What became of a message of a bot's conversation since it was written (`DurableSessionHost.standing`): its corrected words, its reactions, that it was

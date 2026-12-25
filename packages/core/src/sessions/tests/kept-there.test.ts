@@ -106,3 +106,16 @@ test("an environment still starting as it is told what is kept here is told all 
   expect(heard).toEqual({ Studio: ["agent_onlaptop01"], Laptop: ["agent_onstudio01"] });
   studio.close(); laptop.close();
 });
+
+test("an environment set to read only takes no command, no keys and no close of a session's terminal from another; what stands there is still shown", async () => {
+  const ran: string[] = [];
+  const act = (method: string, params: object, level: string) => actHere({
+    host: { get: () => ({ kind: "coding" }), keptHere: () => true } as never, method: (m) => async () => { ran.push(m); return { ok: true }; }, self: () => ({ name: "Studio", level }),
+  }, { method, params: { session: "c_here0000", terminalId: "tab_1", ...params } }, "laptop0000000000000a");
+  for (const [m, p] of [["terminal.runLine", { seq: 1, at: 0, line: "ls" }], ["terminal.write", { data: "x" }], ["terminal.close", {}]] as const) {
+    expect(await why(act(m, p, "read-only"))).toBe("Studio is set to read only, so nothing is changed there from another environment.");
+    expect(await act(m, p, "ask")).toEqual({ ok: true });
+  }
+  expect(await act("terminal.join", {}, "read-only")).toEqual({ ok: true });
+  expect(ran).toEqual(["terminal.runLine", "terminal.write", "terminal.close", "terminal.join"]);
+});

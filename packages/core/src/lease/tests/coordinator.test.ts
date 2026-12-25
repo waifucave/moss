@@ -501,6 +501,24 @@ describe("the main environment", () => {
     expect(w.service.record.epoch).toBe(from + 1);
   }, 20_000);
 
+  for (const when of ["long before", "just before"]) test(`told a second time to take the bots it already has, ${when} the user chooses another main: the holder lets go once and doesn't take them back`, async () => {
+    const w = await computers(["Studio", "Laptop"]);
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct() && w.n("Laptop").mc.choice.current() === w.id("Studio"));
+    w.n("Studio").mc.setHandBack(async () => {
+      w.n("Studio").handBacks++;
+      await w.n("Studio").mc.lease.release();
+    });
+    const from = w.service.record.epoch, said = w.service.log.length;
+    // A hand-over says it twice (the hand-back's end, and the loop's own pass); on a busy computer the second comes when the first is done.
+    (await w.n("Laptop").device.transport.connect(w.id("Studio"))).notify("link.lease.take", {});
+    if (when === "long before") await Bun.sleep(400);
+    await w.n("Laptop").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Laptop" && w.n("Laptop").mc.lease.canAct());
+    expect([w.n("Studio").handBacks, w.service.record.epoch]).toEqual([1, from + 1]);
+    expect(w.service.log.slice(said).filter((l) => /acquire|takeover/.test(l))).toEqual([`${w.id("Laptop")} acquire`]);
+  }, 20_000);
+
   for (const late of [30, 300]) test(`with a drive that takes ${late} ms longer for every flush: the holder lets go once, the chosen main has it once, and it stays there`, async () => {
     stops.push(slowDrive(late));
     const w = await computers(["Studio", "Laptop", "Server"]);

@@ -100,7 +100,7 @@ Use `bun run spikes/cowork-vm/summarize.ts <fixture> <summary.json>` to produce 
 shareable summary without host paths, unrelated process details or process IDs.
 The checked-in [full-run summary](results/2026-10-11-reviewed-offline-probe.json),
 [targeted host-enforcement summary](results/2026-10-11-host-enforcement-probe.json) and
-[measurement record](../../docs/research/2026-10-11-cowork-gate1-results.md) separate
+[measurement record](../../docs/archive/research/2026-10-11-cowork-gate1-results.md) separate
 observed success from the unresolved gate requirements.
 
 Still unproven here: production Node-API/daemon integration and signing,

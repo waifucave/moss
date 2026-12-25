@@ -1541,6 +1541,8 @@ class CoreEngineClient(
         c().libraryFiles(ids).map { f -> KeptFile(f.id, KeptFile.State.entries.firstOrNull { it.name == f.state } ?: KeptFile.State.none, f.on, f.size?.toLong()) }
     }
 
+    override suspend fun libraryPreview(id: String): ByteArray? = io { c().libraryPreview(id)?.let { android.util.Base64.decode(it, android.util.Base64.DEFAULT) } }
+
     override suspend fun newBotOptions(): NewBotOptions = io { Typed.newBot(c().models(null)) }
 
     override suspend fun createBot(name: String, model: String?, instructions: String?): Bot = io {

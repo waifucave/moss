@@ -35,7 +35,8 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
       requireUser(ctx, "look at the library");
       const f = one(id);
       try {
-        const name = id.startsWith("o.") ? id : deps.library.nameOf(id) ?? "";
+        // (One a message carries may be asked for before the list has it.)
+        const name = id.startsWith("o.") ? id : deps.library.nameOf(id) ?? (await findFile(deps.files(), f.session, f.name))?.name ?? "";
         if (isText(name) && libraryKind(name) !== "page") { const got = await read(f, 4 * PREVIEW_TEXT); return got === undefined ? {} : { text: new TextDecoder().decode(got.bytes).slice(0, PREVIEW_TEXT) }; }
         const picture = SHOWN_AS[extOf(name)]?.startsWith("image/") || /\.(heic|tiff?)$/i.test(name) ? await previewOf(deps.files(), f.session, f.name) : undefined;
         return picture === undefined ? {} : { picture };

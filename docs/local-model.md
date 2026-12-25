@@ -33,5 +33,5 @@ stages it for a build. `MOSS_LOCAL_MODEL=off` leaves it out, `MOSS_LOCAL_MODEL_C
 installed app (`where.ts`); an AppImage's is copied into the home. A build without it says so in Settings.
 
 **Proof.** `.github/workflows/local-model.yml` runs a fresh home against the real engine and model on macOS, Windows and Linux, and Linux once more
-on a network that goes away and comes back (`scripts/ci/no-internet-e2e.ts`): all day on the shared branch, and from a lane's own run when the lane
+on a network that goes away and comes back (`scripts/ci/no-internet-e2e.ts`): all day on the shared branch, and from a branch's own run when the branch
 changed what it tests. Tests: `packages/core/test/local-model/`, `packages/core/src/agents/tests/moss-code-local.test.ts`, `scripts/local-model.test.ts`.

@@ -1,6 +1,6 @@
 # Spike S5: ACP support
 
-Lane K, milestone M0. The question: can Clover's `Agent` tool drive coding agents over the Agent Client Protocol, and in particular, does Cursor's CLI accept the MCP servers Clover passes at `session/new`, and does Antigravity CLI speak ACP at all? The findings and the proposed spec edits are in [the report](../../docs/research/2026-11-05-s5-acp.md).
+Lane K, milestone M0. The question: can Clover's `Agent` tool drive coding agents over the Agent Client Protocol, and in particular, does Cursor's CLI accept the MCP servers Clover passes at `session/new`, and does Antigravity CLI speak ACP at all? The findings and the proposed spec edits are in [the report](../../docs/archive/research/2026-11-05-s5-acp.md).
 
 The prototype is `probe/`, a self-contained Bun package. It sits one level down because the root `spikes/*` workspace glob would otherwise pick it up. It has its own lockfile and changes nothing at the root.
 

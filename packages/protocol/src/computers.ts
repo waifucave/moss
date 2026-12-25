@@ -13,6 +13,7 @@ import {
 import { Card, SignedCardAnswer } from "./approvals";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
+import { SHELL_LINE_MAX } from "./shell-line";
 import { CODING_METHODS } from "./coding-texts";
 import { TAKE_OVER_METHODS } from "./take-over";
 import { SETTINGS_LIST_EVENTS, SETTINGS_LIST_METHODS } from "./settings-list";
@@ -524,6 +525,19 @@ export const COMPUTERS_METHODS = {
     params: z.object({ session: SessionId, terminalId: TerminalId }),
     result: z.object({ data: utf16(1_000_000), exited: z.object({ code: z.number().int().nullable() }).optional() }),
     doc: "Shows a terminal tab the session's agent opened (`SessionView.terminals`): what it said so far, and from then on its output as `terminal_output`; the person types into it, stops it and closes it by the calls their own terminals take.",
+  }),
+  terminalRunLine: defineMethod({
+    name: "terminal.runLine", owner: "J", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
+    params: z.object({
+      session: SessionId,
+      /** The agent's reply it stands in, by its event, and where in that reply's text its block begins. */
+      seq: z.number().int().nonnegative(), at: z.number().int().nonnegative(),
+      /** The line as the block shows it: run only when it is the one that stands there (`shellLineAt`). */
+      line: utf16(SHELL_LINE_MAX, 1),
+    }),
+    result: z.object({ terminalId: TerminalId }),
+    doc: "Runs a shell command an agent wrote in a block of its own, at the person's press: in a terminal tab beside the session (`SessionView.terminals`, `line`), in the person's shell and the session's folder. Pressed again once it has ended, it runs in the same tab.",
   }),
   terminalWrite: defineMethod({
     name: "terminal.write", owner: "J", roles: ["app", "layer", "peer"], capability: "terminal",
