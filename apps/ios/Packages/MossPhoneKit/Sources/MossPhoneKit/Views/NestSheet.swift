@@ -7,6 +7,7 @@ struct NestSheet: View {
     let under: String?
     let pick: (String) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var letters
     @State private var query = ""
 
     private var found: [SessionRow] {
@@ -18,6 +19,8 @@ struct NestSheet: View {
     }
 
     var body: some View {
+        // With very large letters the folder stands under the name.
+        let line = letters.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
         NavigationStack {
             List(found) { row in
                 let name = row.title ?? row.untitled, folder = row.project.isEmpty ? "No folder" : row.project
@@ -26,9 +29,10 @@ struct NestSheet: View {
                     pick(row.id)
                 } label: {
                     HStack(spacing: 12) {
-                        Text(name).fadesWhenLong(wrapLines: 1).layoutPriority(1)
-                        Spacer(minLength: 0)
-                        Text(folder).foregroundStyle(Theme.subtle).lineLimit(1).fixedSize()
+                        line {
+                            Text(name).fadesWhenLong(alwaysFade: true).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(folder).foregroundStyle(Theme.subtle).lineLimit(1).fixedSize()
+                        }
                         if row.id == under { MossGlyph(.check, size: 18) }
                     }
                     .frame(minHeight: 32).contentShape(.rect)

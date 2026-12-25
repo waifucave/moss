@@ -39,7 +39,7 @@ struct SessionMenu: View {
             ForEach(groups) { group in
                 if group.id != groups.first?.id { Divider().padding(.horizontal, 24).padding(.vertical, 8) }
                 if let title = group.title {
-                    Text(title).font(.footnote.weight(.medium)).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
+                    Text(title).font(.footnote.weight(.medium)).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
                         .padding(.horizontal, 24).frame(minHeight: 26).accessibilityAddTraits(.isHeader)
                 }
                 ForEach(group.entries) { entry in

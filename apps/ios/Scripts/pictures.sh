@@ -82,7 +82,7 @@ shoot() { # appearance, prefix, bundle, name, args...
       chats-move-ready) test=testMove ;;
       chats-folders) test=testFolders ;;
       nest-menu|nest-under|nest-put) test=testNest ;;
-      nest-menu-largest) test=testMenuLargest ;;
+      nest-menu-largest|nest-under-largest) test=testMenuLargest ;;
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
       layout-options) test=testOptions ;;
@@ -316,6 +316,7 @@ for AP in light dark; do
   if [ "$LABEL" = after ] || grep -q 'func testNest(' UITests/MOSSCode/CodeLayoutPictures.swift; then
     shoot $AP code $CODE nest-menu
     shoot $AP code $CODE nest-menu-largest
+    shoot $AP code $CODE nest-under-largest
     shoot $AP code $CODE nest-under
     shoot $AP code $CODE nest-put
   fi

@@ -159,6 +159,12 @@ final class CodeLayoutPictures: XCTestCase {
         try ready(app.buttons["session-more"])
         app.buttons["session-more"].tap()
         try capture("nest-menu-largest", when: app.buttons["Pin"].firstMatch)
+        app.buttons["Nest under"].firstMatch.tap()
+        try capture("nest-under-largest", when: identified("nest-under-c1"))
+        app.buttons["Done"].firstMatch.tap()
+        try ready(app.buttons["session-more"])
+        app.buttons["session-more"].tap()
+        try ready(app.buttons["Options"].firstMatch)
         app.buttons["Options"].firstMatch.tap()
         try ready(identified("session-awake"))
     }
