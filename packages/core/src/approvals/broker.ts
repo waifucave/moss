@@ -90,7 +90,7 @@ export interface MossApprovalRequest extends ApprovalRequest {
    *  app's row in Settings, and its one question, which the broker words with the bot's name as the user sees it ("Allow Alpha
    *  to use TextEdit?"). `who`: the asker's name where it is no bot; `title`: the whole question, where the card asks something else about that app (browser-choice.ts); `on`: the app's environment, when it isn't the conversation's. Never from a
    *  requester outside the core. */
-  access?: { kind: AccessKind; row: string; name: string; who?: string; on?: string; title?: string };
+  access?: { kind: AccessKind; row: string; name: string; who?: string; on?: string; title?: string; };
 }
 
 /** A bot's name as the user sees it: in the app's language when the name has one, else its English, the usual
@@ -352,7 +352,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     const signed = allowed && p.card.binds !== undefined && a.proof.via === "device"
       ? { signed: { device: a.proof.device, at: a.proof.at, signature: a.proof.signature, ...(children.length > 0 ? { children: [...children] } : {}), ...(a.proof.program !== undefined ? { program: a.proof.program } : {}) } }
       : {};
-    this.#settle(p, allowed ? "approved" : "denied", { allowed, by: "card", cardId, optionId: option.id, ...(remembered ? { remembered } : {}), ...binds, ...signed }, option.id, device, children);
+    this.#settle(p, allowed ? "approved" : "denied", { allowed, by: "card", cardId, optionId: option.id, ...(device !== undefined && this.#localDevice !== undefined && device !== this.#localDevice ? { elsewhere: true as const } : {}), ...(remembered ? { remembered } : {}), ...binds, ...signed }, option.id, device, children);
     return "accepted";
   }
 

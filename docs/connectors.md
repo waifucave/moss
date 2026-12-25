@@ -46,8 +46,10 @@ registers the app is given the same name by the agent SDK (from 0.0.143).
 ## Set up once by the person: Google and GitHub
 
 `plugins/moss/plugins/google` reaches Gmail, Google Calendar and Google Drive with a Google app the person makes for themselves, on Google's one page for it
-(https://developers.google.com/workspace/guides/configure-mcp-servers, "Quick setup for personal use"). Its own page in MOSS has the steps and the two fields. A bot doesn't offer it: until an
-app is there it would lead to a refusal. **Nobody has tried it with Google yet**; the sign-in with a fixed app id is tested against a made-up service.
+(https://developers.google.com/workspace/guides/configure-mcp-servers, "Quick setup for personal use"). Its own page in MOSS has the steps and the two fields. A bot that needs it proposes it with a
+small card, "Set up Google?", whose yes opens that page in Settings, in the app the conversation is in, and turns nothing on; the bot is told once a sign-in is made (GitHub: once it
+runs with the token). A no is kept until the person names the service themselves. On a phone the card says where the steps are: a sign-in has to come back to the computer MOSS runs on,
+so none is begun there. **Nobody has tried it with Google yet**; the sign-in with a fixed app id is tested against a made-up service.
 Not known until somebody does: whether Google takes the runtime's way back (`http://127.0.0.1:<port>/callback`) and its `resource` parameter.
 
 **GitHub** (`plugins/moss/plugins/github`) needs no app: its server takes a token the person makes for themselves

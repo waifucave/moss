@@ -14,6 +14,7 @@ import { OpenSourceRow } from "./OpenSource";
 import { unsaved, usePressBeside } from "./unsaved";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "./qr";
+import type { SetUpService } from "./door";
 import { Choice, marks, moveAmong, Row, Saves, Subhead, Toggle } from "./rows";
 import { SandboxRow } from "./SandboxRow";
 import { TerminalRow } from "./TerminalRow";
@@ -634,6 +635,14 @@ function PluginsPage({ props }: { props: SettingsModalProps }) {
   useEffect(() => { if (field !== undefined) setOpened(field); }, [field]);
   const [providers, setProviders] = useState(false);
   const page = values.plugins.find((p) => p.id === opened);
+  // The services set up once by hand stand first, each with its one next step.
+  const [services, setServices] = useState<SetUpService[]>([]);
+  useEffect(() => {
+    let live = true;
+    void door?.setUp?.services().then((r) => { if (live) setServices(r); }, () => undefined);
+    return () => { live = false; };
+  }, [door, opened]);
+  const byHand = services.flatMap((s) => { const p = values.plugins.find((x) => x.id === s.plugin); return p === undefined ? [] : [{ s, p }]; });
   if (page !== undefined && door !== undefined && ownEnvironment(door) !== undefined) return <PluginPage plugin={page} door={door} app={app} item={props.item} onBack={() => setOpened(undefined)} />;
   const row = (p: SettingsPlugin) => (
     <div key={p.id} className="cl-settings__row cl-settings__plugin" role="group" aria-label={p.name} data-state={p.state} {...marks(props.item, p.id)}>
@@ -672,9 +681,15 @@ function PluginsPage({ props }: { props: SettingsModalProps }) {
   const many = values.plugins.filter((p) => p.provider);
   return (
     <>
+      {byHand.length > 0 ? <Subhead title={S.setUpOnce} /> : null}
+      {byHand.map(({ s, p }) => (
+        <Row key={p.id} label={s.name} detail={s.about} mark={marks(props.item, p.id)} {...(s.picture !== undefined ? { icon: <img className="cl-settings__app" alt="" src={`data:image/png;base64,${s.picture}`} /> } : {})}>
+          <button type="button" className="cl-settings__button" aria-label={p.enabled ? S.pluginSettingsFor(s.name) : S.setUpFor(s.name)} data-plugin-settings={p.id} onClick={() => setOpened(p.id)}>{p.enabled ? S.pluginSettings : S.setUp}</button>
+        </Row>
+      ))}
       <Subhead title={S.plugins} help={S.pluginsDetail} />
       <ActivePickers points={props.oneAtATime} onPick={props.onPickActive} />
-      {values.plugins.filter((p) => !p.provider).map(row)}
+      {values.plugins.filter((p) => !p.provider && !byHand.some((x) => x.p.id === p.id)).map(row)}
       {many.length > 0 ? <Fold title={S.pluginProviders} count={many.length} open={providers || many.some((p) => p.id === props.item)} onOpen={setProviders}>{many.map(row)}</Fold> : null}
       {props.onOpenPluginManager && (
         <button type="button" className="cl-settings__button cl-settings__button--wide" onClick={props.onOpenPluginManager}>

@@ -5,6 +5,8 @@
 import type { MossApprovalRequest } from "../../../../packages/core/src/approvals/broker";
 import { cardSay } from "../../../../packages/core/src/approvals/card-words";
 import { partCard } from "../../../../packages/core/src/plugin-host/part-connect";
+import { setUpCardOf } from "../../../../packages/core/src/plugin-host/set-up-cards";
+import { setUpList } from "../../../../packages/core/src/registry/connector-list";
 import { connectCard } from "../../../../packages/core/src/registry/ok-cards";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -150,8 +152,13 @@ export function connectCardsAt(now: number): Card[] {
     card("juniper", partCard("moss/mac-calendar", "Studio", by("juniper", "Juniper", "To find an evening when you are free."))),
     card("kite", partCard("moss/mac-message-history", "Studio", by("kite", "Kite", "To see what Lin wrote about Friday."))),
     card("cobalt", connectCard({ row: "connector:linear", name: "Linear", does: "connect Linear, so all your bots and sessions can use it", before: "You sign in at Linear next.", more: "Finds, writes and updates your Linear issues, projects and comments." }, by("cobalt", "Cobalt", "To read the issue you named."), undefined, "Studio")),
+    card("maple", setUpCardOf(setUpServices(false).find((p) => p.id === "google")!, "Studio", by("maple", "Maple", "To read your calendar for tomorrow."))),
+    card("onyx", setUpCardOf(setUpServices(false).find((p) => p.id === "github")!, "Studio", by("onyx", "Onyx", "To look at the issue you named."))),
   ];
 }
+
+/** The services a person sets up by hand, as `plugin.connector.list` gives them; `google`: Google is on. */
+export const setUpServices = (google: boolean) => setUpList(["google", "slack", "github"].map((id) => ({ id: `moss/${id}`, state: google && id === "google" ? "running" as const : "off" as const, enabled: google && id === "google" })));
 
 const madeByEngine = () => JSON.parse(readFileSync(join(import.meta.dir, "../../../../packages/core/test/approvals/engine-cards.json"), "utf8")) as { engine: { card: Card }[] };
 /** A start with a model the bot chose and a saved key it uses, as the engine made it, asked by Juniper. */

@@ -2,6 +2,7 @@
 // search and by what a plugin brings. And one plugin opened: what it is, where it came from, what its OK lets it do, the tools it gives, its
 // settings (a key only as saved or not, entered in the app's own key dialog), its sign-ins and its log. Removing it and
 // signing out ask on a sealed card the core raises; the page says so.
+import { GUIDE_WORDS, GuideSteps } from "@waifucave/moss-plugin-sdk/ui/guide-steps";
 import { useEffect, useState, type ReactNode } from "react";
 import { HelpMark, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import { PageButton, PageHead, PageIconButton, PageRow, PageSearch } from "@waifucave/moss-plugin-sdk/page";
@@ -506,10 +507,8 @@ export function Detail(props: DetailProps) {
       )}
 
       {p.guide !== undefined && (
-        <Section title={S.guide}>
-          <ol className="cl-plugin-index__facts" data-guide="">
-            {p.guide.map((g) => <li key={g.text}>{g.text}{g.url !== undefined && <>{" "}<button type="button" className="cl-plugin-index__link" data-guide-page={g.url} onClick={() => props.onOpenLink?.(g.url!)}>{S.guideOpen}</button></>}</li>)}
-          </ol>
+        <Section title={GUIDE_WORDS.title}>
+          <GuideSteps steps={p.guide} onOpen={props.onOpenLink} className="cl-plugin-index__facts" linkClassName="cl-plugin-index__link" />
         </Section>
       )}
 

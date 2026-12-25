@@ -2081,6 +2081,11 @@
                     "core"
                   ]
                 },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
                 "secret": {
                   "type": "string",
                   "maxLength": 64
@@ -6968,6 +6973,11 @@
                   "custom",
                   "core"
                 ]
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
               },
               "secret": {
                 "type": "string",

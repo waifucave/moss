@@ -36,6 +36,10 @@ export interface SuggestDeps {
   install(session: string, source: InstallSource, wish: { why: string; about?: string[] }): Promise<{ id: string; state: PluginState; card?: string }>;
   /** Raises the card of one of the person's own apps on this computer (`plugin-host/part-connect.ts`); its end comes to `partEnded`. */
   connectPart?(session: string, plugin: string, wish: { why: string }): Promise<void>;
+  /** Raises the card of a service the person sets up by hand (`plugin-host/set-up-cards.ts`); its answer comes to `setUpAnswered`. */
+  setUp?(session: string, plugin: string, wish: { why: string }): Promise<void>;
+  /** What the person wrote last in the session. */
+  said?(session: string): string | undefined;
   /** This computer's system, for what it can offer. */
   os?: string;
   /** What is known of the session now: a side thread proposes nothing, and a turn the person didn't begin only one thing a day. */
@@ -62,11 +66,23 @@ export interface SuggestDeps {
 }
 
 /** One find that can be proposed: `key` is what a refusal is kept by. */
-interface Find { source: InstallSource | { from: "part"; id: string }; key: string; name: string; /** What the card says of it and of who is behind it, where MOSS's own list doesn't. */ about?: string[] }
+interface Find { source: InstallSource | { from: "part" | "set-up"; id: string }; key: string; name: string; /** What the card says of it and of who is behind it, where MOSS's own list doesn't. */ about?: string[] }
+
+/** Whether a service set up by hand still has a sign-in after its codes are there. */
+const signsIn = (p: PluginRecord | undefined): boolean => p === undefined || setUpList([p]).length === 0 || Object.values((p.manifest as { contributes?: { mcpServers?: Record<string, { oauth?: unknown }> } } | undefined)?.contributes?.mcpServers ?? {}).some((s) => s.oauth !== undefined);
 
 /** Somebody else's words in one line, quoted: never a line or an instruction of their own. */
 const quoted = (text: string, max: number): string => { const t = text.replace(/\s+/g, " ").trim(); return JSON.stringify(t.length > max ? `${t.slice(0, max - 1)}…` : t); };
 const plain = (t: unknown): string => (typeof t === "string" ? t : t !== null && typeof t === "object" ? String((t as { en?: unknown }).en ?? Object.values(t)[0] ?? "") : "");
+
+/** What the person wrote last, from a session's rows. */
+export const lastSaid = (rows: readonly unknown[]): string | undefined => {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i] as { type?: unknown; input?: { from?: unknown; text?: unknown } };
+    if (r?.type === "input" && r.input?.from === "user" && typeof r.input.text === "string") return r.input.text;
+  }
+  return undefined;
+};
 
 export function wordsOf(text: string): string[] {
   const words = text.toLowerCase().split(/[^\p{L}\p{N}.-]+/u).filter((w) => w.length > 1 && !EMPTY_WORDS.has(w));
@@ -149,7 +165,9 @@ export class Suggestions {
     const browser = parts.length > 0 ? [] : byBrowser(words);
     if (browser.length > 0) said.push(`${browser.join(" and ")}: there is no connector of the maker's own that MOSS can use here. Offer to do it in the user's own browser, where they are signed in, with your tools for using apps and browsers; look for no stranger's server.`);
     const byHand = parts.length > 0 ? [] : setUpList(plugins).filter((p) => has(`${p.id} ${p.name} ${p.about}`) > 0);
-    for (const p of byHand) said.push(p.on ? `${p.name} is set up already as ${p.plugin}: find its tools with Glossary.` : `${p.name}: the user can set it up themselves in a few minutes, once, on the Plugins page under ${p.name}. Tell them so in one short sentence if it would help; there is no card for it.`);
+    for (const p of byHand) if (!p.on) shown.set(p.id, { source: { from: "set-up", id: p.plugin }, key: p.plugin, name: p.name });
+    if (byHand.length > 0) said.push(["Services the user sets up once, by hand, in a few minutes. Proposing one shows a card that opens its steps:",
+      ...byHand.map((p) => `- id ${JSON.stringify(p.id)} · ${p.name} · ${p.about}${p.on ? ` · set up already as ${p.plugin}: find its tools with Glossary` : ""}`)].join("\n"));
     // What MOSS has itself comes before anything a stranger published.
     if (parts.length > 0 || browser.length > 0 || byHand.length > 0) { /* nothing more is looked for */ } else try {
       const answers = await Promise.all(words.map(async (w) => addableOf(JSON.parse(new TextDecoder().decode(await this.#o.fetch(`${REGISTRY_ADDRESS}?${new URLSearchParams({ search: w, limit: String(ASKED_FOR), version: "latest" })}`, ANSWER_MAX))))));
@@ -176,7 +194,8 @@ export class Suggestions {
   async #propose(session: string, id: string, why: string): Promise<SuggestAnswer> {
     const known = connectorList([]).find((c) => c.id === id);
     const part = partList(this.#o.plugins(), this.#o.os).find((p) => p.id === id);
-    const find: Find | undefined = this.#shown.get(session)?.get(id) ?? (part !== undefined ? { source: { from: "part", id: part.plugin }, key: part.plugin, name: part.name } : known === undefined ? undefined : { source: { from: "wrap", kind: "mcp-url", value: known.address }, key: known.address, name: known.name });
+    const byHand = setUpList(this.#o.plugins()).find((p) => p.id === id);
+    const find: Find | undefined = this.#shown.get(session)?.get(id) ?? (byHand !== undefined ? { source: { from: "set-up", id: byHand.plugin }, key: byHand.plugin, name: byHand.name } : part !== undefined ? { source: { from: "part", id: part.plugin }, key: part.plugin, name: part.name } : known === undefined ? undefined : { source: { from: "wrap", kind: "mcp-url", value: known.address }, key: known.address, name: known.name });
     if (find === undefined) return { text: `There is no ${JSON.stringify(id.slice(0, 120))} among what Suggest found in this session. Look for it with \`words\` first.`, isError: true };
     const { sessions } = this.#o;
     const waits = sessions.suggestion(session);
@@ -184,11 +203,13 @@ export class Suggestions {
     if (turn.side === true) return { text: "Nobody reads this conversation, so nothing is proposed here. Name what is needed in your answer instead.", isError: true };
     // (One that was answered where nobody listened, as the engine started.)
     if (waits !== undefined && !this.#parts.has(waits.plugin)) this.#answered(waits.plugin, this.#state(waits.plugin));
-    if (sessions.refusedSuggestions(session).includes(find.key)) return { text: "The user said no to this one in this session. Don't propose it again here.", isError: true };
+    // A service the person said no to stays unproposed until they name it themselves.
+    if (sessions.refusedSuggestions(session).includes(find.key) && !(find.source.from === "set-up" && turn.own !== true && (this.#o.said?.(session) ?? "").toLowerCase().includes(id))) return { text: "The user said no to this one in this session. Don't propose it again here.", isError: true };
     if (this.#adding.has(session) || sessions.suggestion(session) !== undefined) return { text: "One proposal of this session waits for the user's answer already. Go on without it, and propose no other until then.", isError: true };
     if (turn.own === true && now - (this.#o.lastOwn?.get() ?? 0) < DAY_MS) return { text: "The user wasn't asking, and one thing was proposed by itself in the last day already. Go on without it.", isError: true };
     const plugins = this.#o.plugins();
     if (find.source.from === "part") return this.#proposePart(session, find.key, find.name, why, turn.own === true ? now : undefined);
+    if (find.source.from === "set-up") return this.#proposeSetUp(session, find.key, find.name, why, turn.own === true ? now : undefined);
     const there = find.source.from === "wrap" ? plugins.find((p) => p.id === addedAs(plugins, find.key)) : plugins.find((p) => p.id === (find.source as { id: string }).id);
     if (there !== undefined) {
       return { text: there.state === "found" ? `${there.id} is there already and waits for the user's OK on the Plugins page.`
@@ -232,6 +253,36 @@ export class Suggestions {
     }
   }
 
+  async #proposeSetUp(session: string, plugin: string, name: string, why: string, own: number | undefined): Promise<SuggestAnswer> {
+    if (this.#o.plugins().find((p) => p.id === plugin)?.enabled === true) return { text: `${name} is set up already: find its tools with Glossary.`, isError: false };
+    if (this.#o.setUp === undefined) return { text: "It can't be set up on this environment.", isError: true };
+    if (why === "") return { text: WHY, isError: true };
+    this.#adding.add(session);
+    try {
+      this.#parts.add(plugin);
+      this.#o.sessions.setSuggestion(session, { key: plugin, plugin });
+      await this.#o.setUp(session, plugin, { why });
+      if (own !== undefined) this.#o.lastOwn?.set(own);
+      return { text: `The user is asked on a card whether to set up ${name}; their yes opens its steps, which take a few minutes. Say in one short sentence what it would help with, and end there or go on without it: once ${name} is connected you are told here, and then go on with what they asked.`, isError: false };
+    } catch (err) {
+      this.#parts.delete(plugin);
+      this.#o.sessions.setSuggestion(session, undefined);
+      return { text: `It couldn't be proposed: ${err instanceof ContractError ? err.message : "its card couldn't be shown"}.`, isError: true };
+    } finally {
+      this.#adding.delete(session);
+    }
+  }
+
+  /** The answer to a set-up card: a no is kept, a yes opened the steps, and the session is told once the service is connected. */
+  setUpAnswered(plugin: string, yes: boolean): void {
+    this.#parts.delete(plugin);
+    const { sessions } = this.#o;
+    for (const session of sessions.suggestedBy(plugin)) {
+      sessions.setSuggestion(session, undefined);
+      if (yes) this.#accepted.set(plugin, session); else sessions.refuseSuggestion(session, plugin);
+    }
+  }
+
   /** How connecting one of the person's own apps ended, wherever it was pressed. */
   partEnded(plugin: string, end: "refused" | "connected" | "not-allowed"): void {
     this.#parts.delete(plugin);
@@ -258,6 +309,8 @@ export class Suggestions {
   /** The person answered, or it is gone. A refused proposal is taken away again: nothing of it was there before. */
   #answered(plugin: string, state: PluginState | undefined): void {
     if (state === "found" || this.#parts.has(plugin)) return;
+    // Set up by hand and without a sign-in of its own (a token): it is connected once it runs.
+    if (this.#accepted.has(plugin) && state !== undefined && RUNNING_STATES.has(state) && !signsIn(this.#o.plugins().find((p) => p.id === plugin))) this.ready(plugin);
     const { sessions } = this.#o;
     for (const session of sessions.suggestedBy(plugin)) {
       const { key } = sessions.suggestion(session)!;

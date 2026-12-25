@@ -19,7 +19,7 @@ import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, Fak
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
-import { appCardsAt, connectCardsAt, askingCard, editBotCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
+import { appCardsAt, connectCardsAt, setUpServices, askingCard, editBotCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
 import { partPicture } from "../../../../packages/core/src/plugin-host/part-pictures";
 import { MAC_PARTS } from "../../../../packages/core/src/registry/connector-list";
 import { CONNECTOR_PICTURES } from "../../../../packages/core/src/registry/connector-pictures";
@@ -205,6 +205,9 @@ export interface FakeEngine {
   close(): Promise<void>;
 }
 
+/** A plugin of MOSS's own, as its folder has it: the page draws its steps. */
+const manifestOf = (id: string) => JSON.parse(readFileSync(new URL(`../../../../plugins/moss/plugins/${id}/moss.json`, import.meta.url), "utf8")) as { settings: Record<string, { type: string; title: string }> };
+
 export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine> {
   /** The plugins a key was given for (never the key). */
   const keyed = new Set<string>();
@@ -219,6 +222,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const log: { method: string; params: unknown; conn: number }[] = [];
   const answered: { id: string; option: string; program: string }[] = [];
   let actingNow = false;
+  /** The scenes about connecting: the services set up by hand are there, and with "connected" Google is on. */
+  let connecting: "connect" | "connected" | undefined;
   let pairedName: string | undefined;
   let pairCardId: string | undefined;
   let pairCount = 0;
@@ -679,7 +684,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "plugin.list":
         // Names as the real engine sends them: a plugin's `Text` may be a table of languages (the first as one, the rest
         // as plain strings), which the window must never draw as it is (it once took the whole window down).
-        return { plugins: [...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", source: "bundled", enabled: p.enabled && !disabled.has(p.id), state: disabled.has(p.id) ? "off" : "running", ...(p.id.startsWith("moss/model-") ? { labels: ["Model"] } : {}) })), ...(readme ? [] : [
+        return { plugins: [...(connecting === undefined ? [] : setUpServices(connecting === "connected").map((p) => ({ id: p.plugin, name: p.name, version: "1.0.0", source: "bundled", enabled: p.on, state: p.on ? "running" : "off" }))), ...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", source: "bundled", enabled: p.enabled && !disabled.has(p.id), state: disabled.has(p.id) ? "off" : "running", ...(p.id.startsWith("moss/model-") ? { labels: ["Model"] } : {}) })), ...(readme ? [] : [
           { id: "moss/web", name: "Web search and fetch", version: "1.0.0", source: "bundled", enabled: true, state: "running" }, { id: "weather-notes", name: "Weather notes", version: "1.0.0", source: "npm", enabled: !disabled.has("weather-notes"), state: disabled.has("weather-notes") ? "off" : "running" },
           { id: "moss/relay-cloudflare", name: "Cloudflare relay", version: "1.0.0", enabled: false, state: "off", reason: "not available in this build yet", source: "bundled", labels: ["Relay"] }])] };
       case "tool.permissions": {
@@ -752,8 +757,18 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return o.signedOutWhileFile !== undefined && existsSync(o.signedOutWhileFile) ? { signedIn: false } : account;
       case "main.get":
         return { lease: leaseNow() };
+      case "plugin.connector.list":
+        return { connectors: [], ...(connecting === undefined ? {} : { parts: setUpServices(connecting === "connected") }) };
+      case "plugin.get": {
+        const own = setUpServices(connecting === "connected").find((p) => p.plugin === params.id);
+        return own === undefined ? {} : { plugin: { id: own.plugin, name: own.name, enabled: own.on, manifest: manifestOf(own.id) } };
+      }
       case "settings.list": {
         const all = settings.list(FAKE_DEVICE, now) as { computers: { entries: unknown[] }[] };
+        // The two codes of a service set up by hand, as the engine lists a plugin's fields.
+        if (connecting !== undefined) for (const p of setUpServices(connecting === "connected")) for (const [key, f] of Object.entries(manifestOf(p.id).settings)) {
+          all.computers[0]!.entries.push({ id: `plugin:${p.plugin}.${key}`, section: `plugin:${p.plugin}`, title: f.title, belongs: "person", change: "yes", ...(f.type === "secret" ? { kind: "secret", set: p.on } : { kind: "text", value: p.on ? "made-up-app-id" : "" }) });
+        }
         all.computers[0]!.entries.push(toolType);
         return all;
       }
@@ -897,6 +912,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "plugin.auth.list":
         if (params.id === "moss/model-anthropic") return { auth: [{ index: 0, method: "api-key", state: "signed-in", ...authOrigin }] };
         if (params.id === "fish-audio") return { auth: [{ index: 0, method: "api-key", state: "signed-out" }] };
+        if (params.id === "moss/google" && connecting === "connected") return { auth: ["Gmail", "Google Calendar", "Google Drive"].map((name, index) => ({ index, name, method: "oauth-pkce", state: index === 1 ? "signed-in" : "signed-out" })) };
         return { auth: [] };
       case "plugin.settings.get":
         if (params.id === "moss/voice") {
@@ -968,7 +984,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     placements: () => router.list(),
     setActing: (acting) => { actingNow = acting; },
     setCardSet: (set) => {
-      const want = new Map((set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "connect" ? connectCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
+      connecting = set === "connect" || set === "connected" ? set : undefined;
+      const want = new Map((set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "connect" || set === "connected" ? connectCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
       // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
       for (const [base, id] of [...cardNow]) {
         if (want.has(base)) continue;

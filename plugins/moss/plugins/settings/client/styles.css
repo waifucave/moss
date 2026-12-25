@@ -207,6 +207,23 @@
   line-height: var(--moss-font-line-body);
 }
 
+.cl-settings__steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-s);
+  padding-inline-start: 1.5em;
+}
+
+.cl-settings__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--moss-color-text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .cl-settings__row {
   display: flex;
   align-items: center;

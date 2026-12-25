@@ -226,6 +226,8 @@ export interface ApprovalDecision {
   level?: Level;
   cardId?: string;
   optionId?: string;
+  /** Answered on another of the person's devices, such as a phone. */
+  elsewhere?: true;
   /** The user picked an "always" option: MOSS saved its own rule. */
   remembered?: boolean;
   /** An approved bound card's binding, as the card sealed it (rule 9). */

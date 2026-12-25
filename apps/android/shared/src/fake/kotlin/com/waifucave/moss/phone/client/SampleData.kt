@@ -398,6 +398,11 @@ object SampleData {
             options = listOf(CardOption("approve", CardOption.Kind.approve, "Connect"), CardOption("deny", CardOption.Kind.deny, "Not now")),
             say = CardSay("Connect Linear?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), line = "Alpha wants to read the issue you named."),
             access = "app", accessRow = "connector:linear"),
+        Card("card_connect0010", "plugin-ok", session = "s_alpha", bot = "alpha", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "a".repeat(64),
+            fields = linkedMapOf("title" to SealedValue.Text("Set up Google?"), "reason" to SealedValue.Text("The steps are on Beta: MOSS, Settings, Plugins, Google."), "detail" to SealedValue.Text("Gmail, Google Calendar and Google Drive, through a Google app of your own. Google lets only registered apps in. Making one for yourself takes a few minutes and costs nothing. This is on Beta.")),
+            options = listOf(CardOption("approve", CardOption.Kind.approve, "Set up"), CardOption("deny", CardOption.Kind.deny, "Not now")),
+            say = CardSay("Set up Google?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), line = "Alpha wants to read your calendar for tomorrow."),
+            access = "app", accessRow = "connector:google"),
     )
     /** Made-up pictures for the two apps: a calendar's and a speech bubble's. */
     val CONNECT_ICONS = mapOf("connector:apple-calendar" to "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABUElEQVR42u3XwY3DIBAFULfgarjntKKEHFINRVDOlMNhC/ABiRBpvPJa8QSyGyXM/MO/JfL8h4Fk+v46TZYzAQAAXV9wNaGGalJNrilvTuZZiGdzrwDw/IAySIhn/heAOFDxfeJfAObBVl16G+ZnADSU3yJ0AURF5cXtcHTgFaXxLQCkGIAeATjF5dc4CSAYAAgSABkAIAkgGQBIEkA2AJAlgGIkAAAAABhgWZZtipH8dAYAAAAAAAD0ApzPl1/5lM8AAAAAwCEIAAAAAAC4BQAAAADgEAQAAAAAANwCAAAAADoBsoEDMEsAyQBAkgDIAABJAMEAQJAAnAEAJwE0bYOBbwHa970H4BWvvm8BuCUqLB/vdT0C0HYj0FFPCWBWgkDcpRtAw3aIj/q1AKwHIw226r6lWyvA9ndC4AekD/nvkHkW4tlcT6deAHUBgHWAK+E9ITvbNaqBAAAAAElFTkSuQmCC",

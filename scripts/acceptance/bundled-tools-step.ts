@@ -34,6 +34,7 @@ import { platformsOff } from "../../packages/core/src/contracts/plugin-registry-
 import { thisPlatform } from "../../packages/core/src/registry/core";
 import { callTurn, type ExampleCtx } from "./example-steps";
 import { FAKE_PUBLIC_SITE } from "./fake-exa";
+import { setUpCardOpensItsSteps } from "./set-up-step";
 
 export const BUNDLED_TOOLS_STEP = "every tool a bundled plugin offers a bot answers one harmless call: none is \"not served on this computer\", a ContractError or a call the core doesn't serve; a refusal is an honest one this step names";
 
@@ -371,6 +372,7 @@ export async function bundledToolsStep(ctx: ExampleCtx, session: string, web: tr
       else problems.push(`${key}'s ${tool} was not offered to the session (the helper is checked by name only)`);
     }
   }
+  await setUpCardOpensItsSteps(ctx, session).then((line) => lines.push(line), (err: unknown) => problems.push(err instanceof Error ? err.message : String(err)));
   if (problems.length > 0) problems.push(`the bridge servers in the requests this step sent: ${serverShapes(ctx)}`);
   if (problems.length > 0) fail(`${problems.join(" | ")}${lines.length > 0 ? ` (the rest: ${lines.join("; ")})` : ""}`);
   return `${tools.length} bundled tools from ${servers.filter((x) => !BOTS_ONLY.has(x) && !offeredOnly.has(x)).join(", ")}${botsOnly.length > 0 ? ` (not called here, a bot's own: ${botsOnly.join(", ")})` : ""}: ${lines.join("; ")}${offeredOnly.size > 0 ? `; offered, not called here (helper app or Simulator): ${notCalled.join(", ")}` : ""}${marked.length > 0 ? `; not offered (not run here): ${all.filter((x) => x.notOffered !== undefined).map((x) => `${x.key} (${x.notOffered})`).join(", ")}` : ""}`;

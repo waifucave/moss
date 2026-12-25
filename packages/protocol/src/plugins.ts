@@ -283,6 +283,8 @@ export type PluginSettingView = z.infer<typeof PluginSettingView>;
 export const PluginAuthView = z.object({
   index: z.number().int().min(0).max(31),
   method: z.enum(["api-key", "oauth-pkce", "custom", "core"]),
+  /** The service it is for, where the plugin signs in to several ("Google Calendar"). */
+  name: utf16(80, 1).optional(),
   /** The secret it fills. */
   secret: utf16(64).optional(),
   state: z.enum(["signed-out", "signed-in", "expired", "refreshing", "failed"]),

@@ -76,7 +76,7 @@ describe("connecting one of the person's own apps", () => {
       registry: { get: (id: string) => ({ id, state: "off", enabled: false }), setEnabled: async (id: string) => void on.push(id) } as never,
       helper: () => undefined, broker: { request: () => { throw new Error("a card was raised"); } } as never, computer: () => "Studio",
     });
-    await expect(parts.card("moss/google")).rejects.toThrow("Google has to be set up first: open Google on the Plugins page and follow its steps.");
+    await expect(parts.card("moss/google")).rejects.toThrow("Google has to be set up first: its steps are in Settings, Plugins, Google.");
     expect(on).toEqual([]);
   });
 });

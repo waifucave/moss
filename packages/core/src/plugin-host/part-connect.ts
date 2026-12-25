@@ -75,7 +75,7 @@ export class PartConnects {
     const r = this.#o.registry.get(plugin);
     // One the person sets up by hand has no card: a press on Connect leads nowhere yet, and it stays off.
     const byHand = setUpList(r === undefined ? [] : [r])[0];
-    if (byHand !== undefined) throw new ContractError("refused", `${byHand.name} has to be set up first: open ${byHand.name} on the Plugins page and follow its steps.`);
+    if (byHand !== undefined) throw new ContractError("refused", `${byHand.name} has to be set up first: its steps are in Settings, Plugins, ${byHand.name}.`);
     if (macPart(plugin) === undefined || r === undefined) throw new ContractError("not_found", `${plugin} isn't one of the apps MOSS can connect here`);
     await this.#o.picture?.(plugin);
     const card = await new Promise<string>((resolve, reject) => {

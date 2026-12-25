@@ -88,7 +88,7 @@ export const MAC_PARTS: readonly MacPart[] = [
 ];
 export const macPart = (plugin: string): MacPart | undefined => MAC_PARTS.find((p) => p.plugin === plugin);
 /** What the person sets up themselves, once, on its own page: a service that takes only registered apps with an app of their own, or one with a token they make
- *  there. Suggest raises no card for one, since that would lead to a refusal; it tells the bot that it is there. */
+ *  there. Suggest proposes one with a card whose yes opens that page and turns nothing on (`plugin-host/set-up-cards.ts`). */
 const SET_UP: readonly Omit<KnownPart, "on">[] = [
   { id: "google", plugin: "moss/google", name: "Google", about: "Gmail, Google Calendar and Google Drive, through a Google app of your own.", asks: "Google lets only registered apps in. Making one for yourself takes a few minutes and costs nothing.", setUp: true },
   { id: "slack", plugin: "moss/slack", name: "Slack", about: "Your channels, direct messages and searches in Slack, through a Slack app of your own workspace.", asks: "You make an app on Slack's page, which is filled in already, and paste its two codes here.", setUp: true },
