@@ -5,8 +5,8 @@
 // outside the sandbox), yt-dlp's staged path, its words, and the announcement line into the conversation (without
 // it, nothing is read). It has no tools and no commands.
 //
-// * `cookies({ url, what? })`: says so in the conversation first (a plain line naming what is fetched — video, post
-//   or page), then reads the person's browser through MOSS's staged yt-dlp into a jar in this plugin's private temp
+// * `cookies({ url, what? })`: says so in the conversation first (a plain line naming what is fetched: video, post,
+//   page or a video's captions), then reads the person's browser through MOSS's staged yt-dlp into a jar in this plugin's private temp
 //   folder; keeps only that one site's cookies, removes the jar, and answers `{ jar }`, or `{ text }`.
 // * `signIn({ url, browser?, what? })`: still refused with those cookies: opens the site's sign-in page in that
 //   browser and answers `{ text }`.
@@ -80,7 +80,7 @@ function announceOf(ctx: SignInContext): Announce | undefined {
   return async (text) => { await note(session, { label: "Sign-in", text }); };
 }
 
-const whatOfArg = (v: unknown): SignInWhat | undefined => (v === "video" || v === "post" || v === "page" ? v : undefined);
+const whatOfArg = (v: unknown): SignInWhat | undefined => (v === "video" || v === "post" || v === "page" || v === "captions" ? v : undefined);
 
 export async function cookies(args: unknown, ctx: SignInContext): Promise<{ jar: string; browser: Browser } | { text: string }> {
   const a = (args ?? {}) as { url?: unknown; what?: unknown };
