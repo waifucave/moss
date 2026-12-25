@@ -111,7 +111,9 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertFalse(rail.exists)
         swipe(-110, 0)
         XCTAssertFalse(rail.exists)
-        if app.buttons["Cancel reply"].exists { app.buttons["Cancel reply"].tap() }
+        // (Over a message that swipe opens its thread, which would take the next one: begun anew.)
+        app.launch()
+        XCTAssertTrue(drawer.waitForExistence(timeout: 30))
         swipe(130, 0)
         XCTAssertTrue(rail.waitForExistence(timeout: 10))
         middle.tap()

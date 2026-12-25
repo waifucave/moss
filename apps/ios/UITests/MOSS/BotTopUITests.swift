@@ -74,7 +74,9 @@ final class BotTopUITests: XCTestCase {
         let thread = element(app, "reply-thread")
         XCTAssertTrue(thread.waitForExistence(timeout: 10))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
-        app.buttons["Close thread"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        // Beside its messages, under the bar with the bot's name: with the keyboard up the button begins behind that bar and ends at the message box.
+        XCTAssertTrue(app.buttons["Close thread"].exists)
+        app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: element(app, "bot-top-name").frame.maxY + 40)).tap()
         XCTAssertTrue(thread.waitForNonExistence(timeout: 10))
         bubble.press(forDuration: 0.8)
         XCTAssertTrue(app.buttons["Reply"].waitForExistence(timeout: 10))
