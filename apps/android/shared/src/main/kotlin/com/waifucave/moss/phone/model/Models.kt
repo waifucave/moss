@@ -422,6 +422,8 @@ data class SessionRow(
     val chat: Boolean = false,
     /** Another version of a chat, from a message the person wrote anew. */
     val version: ChatVersion? = null,
+    /** The session whose agent started it: it stands under that one until the person puts it elsewhere. */
+    val startedBy: String? = null,
 ) {
     /** What it is called while it has no title. */
     val untitled: String get() = if (chat) "New chat" else "Untitled"
@@ -429,9 +431,11 @@ data class SessionRow(
     val place: String get() = if (chat) "Chat" else project
     val isProjectLead: Boolean get() = codingProject?.id == id
     /** The session it stands under: where the person put it, else the one it came from. */
-    val standsUnder: String? get() = if (placed) under else parent
+    val standsUnder: String? get() = if (placed) under else parent ?: startedBy
     /** Whether the lists show it: one an agent started is that session's (the canvas joins them) until the person gives it a place. */
     val isListed: Boolean get() = bot == null && (parent == null || placed)
+    /** A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`). */
+    val isBots: Boolean get() = bot != null && kind == "agent"
     /** The person can put it under another one: a session in no project, and no chat. */
     val nests: Boolean get() = (kind == "coding" || kind == "agent") && bot == null && sideOf == null && codingProject == null && !chat && archived != true
     val motion: SessionMotion get() = sessionMotion(status, waiting)
