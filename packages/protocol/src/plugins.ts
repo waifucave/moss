@@ -468,10 +468,11 @@ export const ToolSettingsChangedEvent = coreEvent("tool_settings_changed", {
 export const PLUGINS_METHODS = {
   pluginList: defineMethod({
     name: "plugin.list", owner: "B", roles: ["app", "cli", "remote"],
-    params: Empty,
+    params: z.object({ /** Another environment's own; without it, this one's. */ computer: ComputerName.optional() }),
     /** `adultConfirmed`: the user already confirmed they are 18 or older (§5.7), so Settings needn't ask again before an
      *  adult plugin is switched on (lane F's ask). The registry always sends it; absent reads as not confirmed. */
-    result: z.object({ plugins: z.array(PluginSummary), adultConfirmed: z.boolean().optional() }),
+    /** `computer`: the environment that answered, where one was asked for by name. An older MOSS leaves it out: what it lists is its own. */
+    result: z.object({ plugins: z.array(PluginSummary), adultConfirmed: z.boolean().optional(), computer: ComputerName.optional() }),
     doc: "Every plugin and child plugin on this computer, with its state and reason, and whether the user confirmed they are 18 or older.",
   }),
   pluginGet: defineMethod({
@@ -493,9 +494,11 @@ export const PLUGINS_METHODS = {
       /** `app`: only the plugin's parts beside its bot (§5.5), keeping the bot; the plugin's own switch is untouched.
        *  Refused for a plugin with no such parts. */
       part: z.literal("app").optional(),
+      /** The environment whose switch it is; without it, this one's. The others hear of it as of any switch. */
+      computer: ComputerName.optional(),
     }),
     /** A paired phone's Settings has the plugin's own switch and nothing else of this call. */
-    roleParams: { remote: z.strictObject({ id: AnyPluginId, enabled: z.boolean() }) },
+    roleParams: { remote: z.strictObject({ id: AnyPluginId, enabled: z.boolean(), computer: ComputerName.optional() }) },
     result: ChangeResult,
     doc: "Switches a plugin or child on or off, or with `part: \"app\"` only its parts beside its bot; switching a parent off switches its children off (§5.1); a found plugin's switch is its OK card.",
   }),
@@ -655,7 +658,7 @@ export const PLUGINS_METHODS = {
   }),
   pluginAuthList: defineMethod({
     name: "plugin.auth.list", owner: "A", roles: ["app", "cli", "remote"],
-    params: IdParams, result: z.object({
+    params: IdParams.extend({ /** As that environment has them; without it, this one. */ computer: ComputerName.optional() }), result: z.object({
       auth: z.array(PluginAuthView).max(32),
       /** A plugin that serves a local server (2026-11-24): whether it answers now, and how many models it lists. */
       local: z.object({ running: z.boolean(), models: z.number().int().nonnegative().max(100_000) }).optional(),

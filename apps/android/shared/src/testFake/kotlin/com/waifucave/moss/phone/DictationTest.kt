@@ -141,7 +141,7 @@ class DictationTest {
         val client = FakeEngineClient(Scenario.quiet)
         val source = if (code) ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c2" }) else ConversationModel.Source.OfBot(SampleData.bots.first())
         model = ConversationModel(source, client)
-        val cards = CardsModel(client, if (code) PhoneApp.code else PhoneApp.moss) { SampleData.now }
+        val cards = CardsModel(client, if (code) PhoneApp.code else PhoneApp.moss, now = { SampleData.now })
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalStill provides true, LocalDictationEar provides { ear }) {
                 MossTheme(dark) { ConversationScreen(model, cards, onBack = {}) }

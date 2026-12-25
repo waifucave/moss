@@ -78,10 +78,11 @@ export function callBindingOf(b: CallRequestBinding, sha256: (text: string) => s
 export const ALWAYS_CARD_KINDS: readonly CardKind[] = ["change", "confirm", "plugin-ok", "elicitation", "person-browser"];
 
 /** The kinds whose card is denied after 10 minutes unanswered when the user's own message didn't start the turn
- *  (rule 6): every kind but a plugin's OK, which waits for the user. A run of the person's own coding routine
+ *  (rule 6): every kind but a plugin's OK and a coding agent's request, which wait for the user. A run of the person's own coding routine
  *  (`routineRun`, `codingRoutineRun`) waits as a turn they started does. */
 export function cardExpires(kind: CardKind, origin: TurnOrigin, routineRun = false): boolean {
-  if (kind === "plugin-ok") return false;
+  // A coding agent's request too: the agent waits as its bot would, which is told that it does (agents/manager.ts, `#waitsForPerson`).
+  if (kind === "plugin-ok" || kind === "agent-permission") return false;
   return kind === "confirm" || !(isUserTurn(origin) || routineRun);
 }
 

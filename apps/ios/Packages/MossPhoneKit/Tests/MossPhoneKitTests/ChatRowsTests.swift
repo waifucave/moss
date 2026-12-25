@@ -65,6 +65,29 @@ final class ChatRowsTests: XCTestCase {
         XCTAssertEqual(PermissionLevel.ask.title(chat: false), PermissionLevel.ask.title)
     }
 
+    @MainActor func testALevelThatMeansSomethingElseForTheAgentSaysSo() {
+        let notes = ["ask-risky": "Codex has no mode for this: MOSS answers what it asks."]
+        XCTAssertEqual(PermissionLevel.askRisky.detail(chat: false, notes: notes), notes["ask-risky"])
+        XCTAssertEqual(PermissionLevel.ask.detail(chat: false, notes: notes), PermissionLevel.ask.detail(chat: false))
+        XCTAssertTrue(ComposerControls.permissionMore().contains(ComposerControls.ownModeLine))
+        XCTAssertFalse(ComposerControls.permissionMore(chat: true).contains(ComposerControls.ownModeLine))
+    }
+
+    /// A coding agent's card leads to its session; a bot's own card, or one of a session nobody lists, to none.
+    @MainActor func testACodingAgentsCardOpensItsSession() async {
+        let row = SampleData.sessions.first { $0.kind == "coding" }!
+        var card = SampleData.cards[0]
+        card.session = row.id; card.kind = "agent-permission"
+        XCTAssertEqual(card.agentSession, row.id)
+        card.kind = "tool"
+        XCTAssertNil(card.agentSession)
+        let fake = FakeEngineClient(scenario: .idle)
+        let model = await ConversationModel.ofSession(row.id, client: fake, hostID: "default", draftStore: nil)
+        XCTAssertEqual(model?.title, row.title)
+        let none = await ConversationModel.ofSession("coding_nobody", client: fake, hostID: "default", draftStore: nil)
+        XCTAssertNil(none)
+    }
+
     func testTheGreetingFollowsTheHour() {
         XCTAssertEqual([2, 9, 14, 20, 23].map { CodeHome.greeting($0) }, ["Still awake?", "Good morning", "Good afternoon", "Good evening", "Still awake?"])
     }

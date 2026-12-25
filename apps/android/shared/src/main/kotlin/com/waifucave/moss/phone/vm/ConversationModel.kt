@@ -657,9 +657,7 @@ class ConversationModel(
      */
     suspend fun linkedConversation(id: String): ConversationModel? {
         if (source !is Source.OfBot) return null
-        val rows = try { client.sessions() } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
-        val row = rows.firstOrNull { it.id == id && it.kind == "coding" } ?: return null
-        return ConversationModel(Source.OfSession(row), client, hostID = hostID, draftStore = draftStore).also { it.link = link }
+        return sessionConversation(id, client, hostID, draftStore)?.also { it.link = link }
     }
 
     suspend fun sendPress(text: String): Boolean {
@@ -1067,4 +1065,11 @@ class ConversationModel(
         try { client.stop(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work." }
         finally { isInterrupting = false }
     }
+}
+
+/** A coding session of this environment, to show beside what points to it. */
+suspend fun sessionConversation(id: String, client: EngineClient, hostID: String, draftStore: HostDraftStore?): ConversationModel? {
+    val rows = try { client.sessions() } catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
+    val row = rows.firstOrNull { it.id == id && it.kind == "coding" } ?: return null
+    return ConversationModel(ConversationModel.Source.OfSession(row), client, hostID = hostID, draftStore = draftStore)
 }

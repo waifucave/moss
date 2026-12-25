@@ -856,6 +856,8 @@ public struct ComposerOffers: Equatable, Sendable {
     public var fileKeptDays: Int?
     /// The session's agent has a plan mode: `PermissionLevel.plan` can be chosen.
     public var plans = false
+    /// The levels that mean something else for its agent, by id: the line shown in place of the level's own.
+    public var levelNotes: [String: String] = [:]
     public var isEmpty: Bool { !pictures && !files && commands.isEmpty && efforts.isEmpty && models.isEmpty && modes.isEmpty }
 }
 

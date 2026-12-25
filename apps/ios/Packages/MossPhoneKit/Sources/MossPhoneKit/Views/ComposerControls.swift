@@ -41,6 +41,8 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
         case .askRisky, .acceptEdits: return "Ask when needed"
         }
     }
+    /// The level's line for one session: the engine's own for its agent, else the level's.
+    func detail(chat: Bool, notes: [String: String]) -> String { notes[rawValue] ?? detail(chat: chat) }
     func detail(chat: Bool) -> String {
         guard chat else { return detail }
         switch self {
@@ -100,8 +102,10 @@ enum ComposerControls {
     }
     /// The approval sheet's question, and what its "Learn more" opens in place.
     static func permissionQuestion(chat: Bool = false) -> String { "What may this \(chat ? "chat" : "session") do without asking?" }
+    /// What fully automatic comes to for an agent of another maker.
+    static let ownModeLine = "At fully automatic another maker's agent works in its own mode that asks nothing: your read rules and Always block then hold for MOSS's own tools alone."
     static func permissionMore(chat: Bool = false) -> String {
-        "This is for this \(chat ? "chat" : "session") alone: your other \(chat ? "chats and " : "")sessions keep theirs. You still get a card for whatever it asks about."
+        "This is for this \(chat ? "chat" : "session") alone: your other \(chat ? "chats and " : "")sessions keep theirs. You still get a card for whatever it asks about.\(chat ? "" : " \(ownModeLine)")"
     }
     /// The model and effort sheet's title (the desktop's own words for that menu).
     static let modelSheetTitle = "Advanced"
@@ -534,6 +538,8 @@ struct PermissionSheet: View {
     var chat = false
     /// The session's agent has a plan mode.
     var plans = false
+    /// The levels that mean something else for the session's agent (`ComposerOffers.levelNotes`).
+    var notes: [String: String] = [:]
     /// The level picked; `confirmed` is true only for fully automatic, after its confirmation.
     var onPick: (PermissionLevel, _ confirmed: Bool) -> Void = { _, _ in }
     /// The computer that runs the session, named where the session follows its level.
@@ -571,7 +577,7 @@ struct PermissionSheet: View {
                         Button { pick(level) } label: { row(level) }
                             .buttonStyle(.plain)
                             .accessibilityLabel(level.title(chat: chat))
-                            .accessibilityHint(level.detail(chat: chat))
+                            .accessibilityHint(level.detail(chat: chat, notes: notes))
                             .accessibilityAddTraits(level == current ? .isSelected : [])
                             .accessibilityIdentifier("permission-\(level.rawValue)")
                         if i < levels.count - 1 { Divider().padding(.leading, 56) }
@@ -614,7 +620,7 @@ struct PermissionSheet: View {
             MossGlyph(level.symbol, size: 23, relativeTo: .title3).foregroundStyle(ink).frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(level.title(chat: chat)).font(.body).foregroundStyle(ink).multilineTextAlignment(.leading)
-                Text(level.detail(chat: chat)).font(.subheadline).foregroundStyle(level.isWidest ? Theme.waitingText : Theme.subtle).multilineTextAlignment(.leading)
+                Text(level.detail(chat: chat, notes: notes)).font(.subheadline).foregroundStyle(level.isWidest ? Theme.waitingText : Theme.subtle).multilineTextAlignment(.leading)
             }
             Spacer(minLength: 8)
             if level == current { MossGlyph(.check, size: 18).foregroundStyle(.primary) }

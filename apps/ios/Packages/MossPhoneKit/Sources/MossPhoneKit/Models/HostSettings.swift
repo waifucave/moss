@@ -193,6 +193,14 @@ public struct KeylessProvider: Identifiable, Hashable, Sendable {
     public init(plugin: String, index: Int, name: String, onComputer: Bool = false) { self.plugin = plugin; self.index = index; self.name = name; self.onComputer = onComputer }
 }
 
+/// The connector whose page a yes opens, and the other environment it is on; nil for the one this phone is with.
+public struct SetUpPlace: Hashable, Sendable, Identifiable {
+    public var plugin: String
+    public var there: String?
+    public var id: Self { self }
+    public init(plugin: String, there: String? = nil) { self.plugin = plugin; self.there = there }
+}
+
 /// How a connector is set up by hand (`plugin.list`'s `setUp`): its steps, the id its card names it by, and whether a sign-in follows, which ends on
 /// the environment and so is made there.
 public struct PluginSetUp: Hashable, Sendable {
@@ -285,7 +293,7 @@ private enum Wire {
     struct PluginRow: Decodable { let id: String; let name: Words; let state: String; let enabled: Bool; let reason: String?; let source: String; let labels: [String]?; let setUp: SetUp?; let macAsks: Bool? }
     struct SetUp: Decodable { let steps: Lossy<Step>; let connector: String; let signIn: Bool? }
     struct Step: Decodable { let text: Words; let url: String? }
-    struct PluginList: Decodable { let plugins: Lossy<PluginRow> }
+    struct PluginList: Decodable { let plugins: Lossy<PluginRow>; let computer: String? }
     struct SignInRow: Decodable { let index: Int; let method: String; let state: String; let secret: String?; let name: String?; let account: String?; let reason: String? }
     struct SignInList: Decodable { let auth: Lossy<SignInRow> }
     struct RuleRow: Decodable { let bot: String?; let computers: [String] }
@@ -336,7 +344,8 @@ public extension HostRequest where Answer == HostOutcome {
             return .applied
         }
     }
-    static func setPlugin(_ id: String, enabled: Bool) -> Self { change("plugin.setEnabled", ["id": id, "enabled": enabled]) }
+    /// `there`: another environment of the person's, by name; nil for the one this phone is with.
+    static func setPlugin(_ id: String, enabled: Bool, there: String? = nil) -> Self { change("plugin.setEnabled", ["id": id, "enabled": enabled].merging(there.map { ["computer": $0] } ?? [:]) { a, _ in a }) }
     /// A plain field that asks on a card first. A key never goes this way.
     static func setField(plugin: String, key: String, value: SettingValue) -> Self {
         let v: Any
@@ -378,9 +387,13 @@ public extension HostRequest where Answer == Data? {
 }
 
 public extension HostRequest where Answer == [HostPlugin] {
-    static var plugins: Self {
-        make("plugin.list") { data, visible in
-            return try JSONDecoder().decode(Wire.PluginList.self, from: data).plugins.rows.compactMap { r in
+    static var plugins: Self { plugins(there: nil) }
+    /// One environment's plugins. An older MOSS answers with its own whoever was asked for: that is no answer here.
+    static func plugins(there: String?) -> Self {
+        make("plugin.list", there.map { ["computer": $0] } ?? [:]) { data, visible in
+            let read = try JSONDecoder().decode(Wire.PluginList.self, from: data)
+            if let there, read.computer != there { throw HostSettingsNotOffered() }
+            return read.plugins.rows.compactMap { r in
                 guard let state = HostPlugin.State(rawValue: r.state), visible(r.id) == r.id else { return nil }
                 let name = visible(r.name.text)
                 return HostPlugin(id: r.id, name: name.isEmpty ? r.id : name, state: state, enabled: r.enabled, reason: r.reason.map(visible), source: r.source, provider: r.labels == ["Model"],
@@ -396,8 +409,8 @@ public extension HostRequest where Answer == [HostPlugin] {
 private func page(_ url: String) -> URL? { URL(string: url).flatMap { $0.scheme == "https" && $0.host != nil ? $0 : nil } }
 
 public extension HostRequest where Answer == [ServiceSignIn] {
-    static func serviceSignIns(_ plugin: String) -> Self {
-        make("plugin.auth.list", ["id": plugin]) { data, visible in
+    static func serviceSignIns(_ plugin: String, there: String? = nil) -> Self {
+        make("plugin.auth.list", ["id": plugin].merging(there.map { ["computer": $0] } ?? [:]) { a, _ in a }) { data, visible in
             return try JSONDecoder().decode(Wire.SignInList.self, from: data).auth.rows.filter { $0.method != "api-key" && $0.method != "core" }.map { r in
                 let words = r.state == "signed-in" ? r.account.map(visible) ?? "Signed in" : r.state == "expired" ? "The sign-in ended" : r.reason.map(visible) ?? "Signed out"
                 return ServiceSignIn(id: r.index, name: r.name.map(visible), signedIn: r.state == "signed-in", words: words)

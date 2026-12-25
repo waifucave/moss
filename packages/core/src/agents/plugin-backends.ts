@@ -26,6 +26,8 @@ import type { AgentBackend, AgentQuirks } from "../contracts/agent-backend";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { RESERVED_ENV } from "@waifucave/moss-plugin-sdk";
 import { AdapterDeclSchema, LockFileSchema, type AdapterDecl, type AdapterDeclFile } from "./adapter/types";
+import { QuestionMarkSchema } from "./agent-questions";
+import { LevelModesSchema, type LevelModes } from "./level-modes";
 import { ModelListDeclSchema, type ModelListDecl } from "./model-list";
 import { SavedSessionsSchema, type SavedSessionsDecl } from "./saved-sessions";
 
@@ -77,6 +79,7 @@ export const AgentQuirksSchema = z.strictObject({
     optionKinds: z.array(z.enum(["allow_once", "allow_always", "reject_once", "reject_always"])).max(4),
     neverAsks: Strings,
     mcpNames: z.strictObject({ server: z.string().max(256), tool: z.string().max(256) }).nullable(),
+    questions: QuestionMarkSchema.optional(),
   }),
   config: z.strictObject({ modelOption: z.string().max(128).nullable(), effortOption: z.string().max(128).nullable(), effortInModel: z.boolean(), choicePersists: z.boolean() }),
   auth: z.strictObject({
@@ -100,6 +103,8 @@ export const QuirksFileSchema = z.strictObject({
   notes: z.string().max(8192).optional(),
   source: z.string().max(256),
   readOnlyMode: z.strictObject({ option: z.string().max(128), values: z.array(z.string().max(128)).min(1).max(8) }).optional(),
+  /** Which of the agent's own permission modes fits each of MOSS's levels (`agents/level-modes.ts`). Left out: none known, MOSS answers what it asks. */
+  levelModes: LevelModesSchema.optional(),
   /** Where the agent keeps its own model list (its list command, or one file of its own folder), read before any session
    *  exists (`agents/model-list.ts`). Only MOSS's bundled plugin's is acted on (`ContributedBackend.modelList`): another
    *  plugin's would run a program of its choosing, or read a file of the user's home, with no OK. */
@@ -117,6 +122,7 @@ export interface QuirksFile {
   notes?: string;
   source: string;
   readOnlyMode?: { option: string; values: readonly string[] };
+  levelModes?: LevelModes;
   modelList?: ModelListDecl;
   savedSessions?: SavedSessionsDecl;
   /** `launch.adapter`: the program is an adapter MOSS provides (the lock not read yet: `readAdapter`). */

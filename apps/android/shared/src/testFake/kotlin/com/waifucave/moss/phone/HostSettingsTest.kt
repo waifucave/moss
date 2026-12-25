@@ -289,7 +289,7 @@ class HostSettingsTest {
     private fun show(app: PhoneApp = PhoneApp.moss, fontScale: Float = 1f, scenario: Scenario = Scenario.quiet): FakeEngineClient {
         val client = FakeEngineClient(scenario)
         val model = SettingsModel(client, "1.0 (1)", app)
-        val cards = CardsModel(client, app)
+        val cards = CardsModel(client, app, now = { SampleData.now })
         compose.setContent {
             CompositionLocalProvider(LocalNow provides SampleData.now, LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 MossTheme(dark = false) {
@@ -435,9 +435,61 @@ class HostSettingsTest {
             val screen = kotlinx.coroutines.Job()
             c.beforeAnswer = { m.apply(EngineEvent.CardResolved(card.id)); screen.cancel(); kotlinx.coroutines.yield() }
             kotlinx.coroutines.CoroutineScope(coroutineContext + screen).launch { m.answerShown(card, card.options.first { (it.kind == CardOption.Kind.deny) != yes }) }.join()
-            assertEquals(if (yes) "moss/github" else null, m.setUpPage())
+            assertEquals(if (yes) SetUpPlace("moss/github") else null, m.setUpPage())
             assertNull("only once", m.setUpPage())
         }
+    }
+
+    /** A bot of another environment asked: the page is that one's, as long as it can be asked. An older MOSS here, which would show its own, opens none. */
+    @Test fun aYesToACardOfAnotherEnvironmentLeadsToThePageThere() = runTest {
+        suspend fun answered(prepare: (FakeEngineClient) -> Unit): SetUpPlace? {
+            val c = FakeEngineClient(Scenario.connectThere)
+            val m = CardsModel(c, PhoneApp.moss, { SampleData.now }, steppingClock())
+            m.load()
+            prepare(c)
+            val card = m.cards.single()
+            m.answerShown(card, card.options.first { it.kind == CardOption.Kind.approve })
+            return m.setUpPage()
+        }
+        assertEquals(SetUpPlace("moss/github", "Laptop"), answered {})
+        assertNull(answered { it.setOnline("Laptop", false) })
+        assertNull(answered { it.knowsOthers = false })
+    }
+
+    /** The page of a connector on another environment: what is entered and switched goes there, and to no other. */
+    @Test fun aConnectorOfAnotherEnvironmentIsFilledInAndSwitchedOnThere() = runTest {
+        val c = FakeEngineClient(Scenario.connectThere)
+        val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss, there = "Laptop")
+        m.load(); m.host.refresh()
+        assertEquals("Laptop" to "On Laptop", m.named to m.place)
+        assertTrue(m.setSecret(m.fieldsOf("moss/github").single(), "made-up"))
+        m.host.setPlugin(m.host.plugins.first { it.id == "moss/github" }, true)
+        assertTrue(m.host.plugins.first { it.id == "moss/github" }.enabled)
+        assertEquals(listOf("Laptop"), c.settingsList(null).filter { l -> l.entries.any { it.id == "plugin:moss/github.token" && it.set == true } }.map { it.computer })
+        assertTrue(c.host(HostCalls.plugins).none { it.id == "moss/github" })
+        assertTrue(c.hostCalls.filter { it.first == "plugin.setEnabled" }.let { it.size == 1 && "\"computer\":\"Laptop\"" in it.single().second })
+        assertTrue(c.hostCalls.none { "made-up" in it.second })
+    }
+
+    @Test fun aYesToACardOfAnotherEnvironmentOpensThePageThere() {
+        val client = FakeEngineClient(Scenario.connectThere)
+        val l = com.waifucave.moss.phone.client.FakeLaunch.of(com.waifucave.moss.phone.ui.AppLaunch.Screen.conversation, scenario = Scenario.connectThere, openID = "alpha").still()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { com.waifucave.moss.phone.ui.MossApp(client, l.launch, false) }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Set up").fetchSemanticsNodes().isNotEmpty() }
+        val shown = System.nanoTime()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitUntil(10_000) { (System.nanoTime() - shown) / 1_000_000 >= 2 * com.waifucave.moss.phone.vm.ARM_MS }
+        compose.onNodeWithText("Set up").assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("settings-set-up-place").performScrollTo().assertTextEquals("On Laptop")
+        type("Paste it here", "made-up-" + UUID.randomUUID())
+        compose.onNodeWithContentDescription("Save Token").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Saved").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isEmpty() }
     }
 
     /** "Set up GitHub?": the yes opens its page, the token is entered there once and never shown again, and the switch goes on. */
