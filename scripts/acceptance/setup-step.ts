@@ -67,6 +67,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface SetupState { ready: boolean; missing: string[]; providers: string[]; default?: { model: string; source: string; effort?: string }; recommended?: Record<string, { model: string; effort?: string }>; dismissed: boolean }
 
+const PAGE_SIZE = "[innerWidth, innerHeight, devicePixelRatio].join('x')";
 /** The page keeps the last click it heard, for `SHOWN`. */
 const HEAR_PRESSES = `(() => { if (window.__pressed !== undefined) return; window.__pressed = 'none'; addEventListener('click', (e) => { const b = e.target.closest?.('button, [data-setup], [data-moss-welcome]') ?? e.target; window.__pressed = '"' + (b.innerText || b.getAttribute?.('aria-label') || b.tagName || '').trim().slice(0, 40) + '" at ' + Math.round(e.clientX) + ',' + Math.round(e.clientY); }, true); })()`;
 /** The guide's step and words as the page shows them, and that click. */
@@ -129,6 +130,7 @@ export class Doc {
     mkdirSync(dir, { recursive: true });
     const s = await this.session();
     const out: string[] = [];
+    const own = await this.eval<string>(PAGE_SIZE);
     await this.cdp.send("Emulation.setDeviceMetricsOverride", { width: 1180, height: 760, deviceScaleFactor: 2, mobile: false }, s).catch(() => undefined);
     for (const scheme of schemes) {
       await before?.(scheme);
@@ -156,6 +158,9 @@ export class Doc {
     }
     for (const d of await this.cdp.documents()) await this.cdp.send("Emulation.setEmulatedMedia", { features: [] }, d.session).catch(() => undefined);
     await this.cdp.send("Emulation.clearDeviceMetricsOverride", {}, s).catch(() => undefined);
+    // The page has its own size again, and has drawn it, before anything is pressed: a press aimed in between met nothing (run 51797299346).
+    await this.x.until(`${this.name}'s window at its own size after the pictures`, 10_000, async () => ((await this.eval<string>(PAGE_SIZE).catch(() => "")) === own ? true : undefined), 100);
+    await this.eval("new Promise((r) => { setTimeout(() => r(true), 1000); requestAnimationFrame(() => requestAnimationFrame(() => r(true))); })").catch(() => undefined);
     // Two schemes that came out byte for byte the same are one scheme drawn twice: said, so the pictures aren't trusted.
     if (out.length === 2 && readFileSync(out[0]!).equals(readFileSync(out[1]!))) console.error(`acceptance: setup pictures: ${name}'s light and dark pictures are the same bytes`);
     return out;

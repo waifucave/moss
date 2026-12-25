@@ -1,12 +1,12 @@
 # Connecting everyday services
 
 What was read about each service, and what is still open. The list itself is `packages/core/src/registry/connector-list.ts`; how it works is in
-`docs/moss-spec.md` ("The connectors MOSS knows by itself"). Everything here was read on the makers' own pages on 2026-12-24. Who changes an entry
+`docs/moss-spec.md` ("The connectors MOSS knows by itself"). Everything here was read on the makers' own pages, on 2026-12-24 or on the day it names. Who changes an entry
 reads its page again.
 
 ## The person's own apps on a Mac
 
-Calendar, Mail, Messages (sending), message history, Reminders, Contacts and Notes are parts of MOSS's own tree (`plugins/moss/plugins/mac-*`), each off until
+Calendar, Mail, Messages (sending), message history, Reminders, Contacts, Notes and Music are parts of MOSS's own tree (`plugins/moss/plugins/mac-*`), each off until
 the person connects it. MOSS Connect, a small app with no window (`plugins/moss/plugins/mac-connect`), does the work and holds macOS's permissions. The
 accounts the person added in macOS are in these apps already, Google's and Outlook's too, so on a Mac this is the way to Gmail and Google Calendar
 that needs no registration with anybody.
@@ -16,8 +16,12 @@ that needs no registration with anybody.
 | Calendar | "MOSS Connect" would like full access to your Calendar | Calendars |
 | Reminders | the same for Reminders | Reminders |
 | Contacts | access to your contacts | Contacts |
-| Mail, Notes, Messages (sending) | to control that app | Automation, under MOSS Connect |
+| Mail, Notes, Messages (sending), Music | to control that app | Automation, under MOSS Connect |
 | Message history | nothing: the person turns the switch themselves | Full Disk Access |
+
+**Music** (`moss/mac-music`, 2026-12-25) plays, pauses, goes on and sets how loud, finds songs and playlists of the person's own library, makes playlists and adds songs of the library
+to them. It reaches nothing of Apple's catalogue or store: Music's own scripting has no way to look there, and the part offers no address to open. Its scripts are read against Music's
+dictionary on a hosted Mac (`mac-connect/test/probe.sh`); nobody has heard it play yet.
 
 macOS keeps a yes with the app's identifier and MOSS's team (its designated requirement), not with one build, so an update keeps it. A build signed any other
 way (ad hoc, on a developer's machine) loses it each time.
@@ -42,6 +46,37 @@ workflow "connector sign-ins".
 
 The app is named MOSS at the maker's: a service that reads who asks at an address is given MOSS's own page (`https://moss.waifucave.com/oauth-client.json`), and one that
 registers the app is given the same name by the agent SDK (from 0.0.143).
+
+### For building and creating (2026-12-25)
+
+Every address, whether any app may sign in and what it costs was read on the maker's page (`docs` in the list), never in the public registry, which is full of strangers' servers under these
+names. Each sign-in was begun with nobody's account and ends on the maker's own login or consent page. Those whose page is drawn in a browser alone (Base44, RevenueCat, ElevenLabs, Netlify,
+PostHog, Replit, Trello, Tripo) were seen only as far as that page's address: it could still say no there, and the first real press decides. Nobody has signed in through MOSS yet.
+
+"Marks" is whether the server says of its tools which ones only read (`readOnlyHint`), as far as the maker's documentation or public source shows it without an account.
+
+| Service | Marks | Good to know |
+| :- | :- | :- |
+| Stripe | not shown | signs in again every 14 days; `stripe_api_read` and `stripe_api_write` do most of it |
+| RevenueCat | not shown (its page lists which tools read and which write) | |
+| AWS | yes (https://github.com/aws/mcp-proxy-for-aws, `--read-only`) | the person's AWS user needs the policy `AWSMCPSignInOAuthAccessPolicy`; the script tool can do everything |
+| Runpod | yes (https://github.com/runpod/runpod-mcp) | |
+| Railway | only what destroys is said to be marked | |
+| Netlify | yes (https://github.com/netlify/netlify-mcp) | |
+| Expo | in its public package (https://github.com/expo/expo-mcp); for the hosted server not shown | searching its documentation needs a paid plan |
+| Lovable | not shown | see below |
+| Base44 | not shown | Builder plan or higher; the person picks one workspace |
+| Replit | not shown | |
+| Higgsfield | not shown | a paid plan |
+| ElevenLabs | not shown | an account kept in the EU, India or Singapore has another address |
+| Tripo | not shown | personal accounts alone; its site turns scripts away, so its guide was read through a search and its install steps in https://github.com/Tripo-Developer/Tripo-Studio-MCP, which the guide names |
+| Replicate | not shown | its sign-in page asks for a token made at Replicate |
+| Resend | yes (https://github.com/resend/resend-mcp) | |
+| PostHog | yes (https://github.com/PostHog/posthog, `services/mcp`) | some apps are given one tool, `exec`, for everything: then nothing of it is marked |
+| Trello | not shown | works on every Trello plan |
+
+**Lovable** says that it takes an app by its own web address, and then refuses MOSS's ("Client not supported"). A program on the person's computer may register itself instead
+(https://docs.lovable.dev/integrations/lovable-mcp-server, "Connect another AI client"): the list says so of it (`registers`), and the sign-in does that.
 
 ## Which Mac answers
 
@@ -80,14 +115,25 @@ new one opens filled in from an app manifest in its address (https://docs.slack.
 tools need. Its server takes only apps with a secret, and Slack's pages name `localhost` alone as a way back on one's own computer, which the agent SDK does from the version with
 `oauth.callbackHost`. Not tried with Slack yet.
 
+Read on 2026-12-25. No sign-in of these was begun: that takes an app or a key of the person's own, and nobody has made one for it yet; each page's steps are its manifest's `guide`:
+
+* **Canva** (`moss/canva`, https://www.canva.dev/docs/apps/quickstart/, "Canva for AI assistants"): its server takes only an app with a secret, which anybody can make in its Developer Portal at once.
+  An app that names itself by a web address is let in after a waitlist (https://www.canva.dev/blog/developers/canva-mcp-ga/). Whether an app that was never handed in for review signs in its own maker isn't said. Marks: not shown.
+* **Google Cloud** (`moss/google-cloud`, https://docs.cloud.google.com/sdk/use-gcloud-mcp and https://docs.cloud.google.com/mcp/set-up-authentication-mcp-servers): one server that runs `gcloud` and `bq` commands,
+  with a desktop client of the person's own. The project needs billing and the Cloud CLI Execution API. Google asks for one wide permission (`cloud-platform`). Marks: yes, and says of both its tools that they can change things.
+* **Meta** (`moss/meta`, https://developers.facebook.com/documentation/ads-commerce/ads-ai-connectors/ads-mcp-server/ads-mcp-server-get-started): the server is for ads alone, and new ads start paused. MOSS's own registration
+  was refused, so it takes the id of a Meta app of the person's own, which needs no secret. Writing posts on Instagram or Facebook has no server of Meta's. Marks: not shown.
+* **Render** (`moss/render`, https://render.com/docs/mcp-server): apps can't register themselves, but a key made in the account's settings works as a header. Marks: yes (https://github.com/render-oss/render-mcp-server).
+
 ## Held back
 
 * **Google for everyone** (Gmail, Calendar, Drive, and Docs, Sheets, Tasks, Contacts, Chat): Google's own servers, https://developers.google.com/workspace/guides/configure-mcp-servers. They take only an app registered with Google; a desktop app counts as public and its secret is optional (https://developers.google.com/identity/protocols/oauth2/native-app).
 * **Slack**: https://docs.slack.dev/ai/slack-mcp-server/. Only apps in Slack's Marketplace and apps internal to one workspace may use the server; the Marketplace asks for at least 10 active workspaces and 20 people a month.
 * **GitHub, signed in to without a token**: https://github.com/github/github-mcp-server/blob/main/docs/host-integration.md. It takes a registered app; its device sign-in needs the public id alone.
 * **Calendly**: only apps whose way back is an https address (https://developer.calendly.com/calendly-mcp-server); beginning it from MOSS on 2026-12-24 was refused for that.
+* **PayPal** (2026-12-25): its page (https://developer.paypal.com/ai-tools/mcp-server) names `https://mcp.paypal.com/http`, which answers "not found". `https://mcp.paypal.com/mcp` works and leads to PayPal's own login, but only the description its sign-in service publishes names it, no page. Once a page does, the entry is offered.
 * **Zapier**: only the apps Zapier names sign in; any other needs a token from its page (https://docs.zapier.com/mcp/overview/how-connections-work). What is asked and answered passes through Zapier.
-* **Canva**: needs an app of its own with a secret and Canva's check (https://www.canva.dev/docs/apps/mcp/access/). **Dropbox**: only the apps it names.
+* **Dropbox**: only the apps it names.
 
 ### Open questions about Google's review, before anybody registers MOSS for everyone
 
@@ -101,6 +147,13 @@ A bot offers these in the person's own signed-in browser instead, and looks for 
 
 * **WhatsApp**: Meta's server is for businesses. **Outlook** with a personal account: Microsoft's server signs in work and school accounts. **Discord**: a server answers at mcp.discord.com, but no page of Discord's says who may use it.
 * **Telegram** (https://telegram.org/tos/content-licensing) and **Spotify** forbid giving what comes through their interfaces to language models.
+
+* Read on 2026-12-25. **Unsplash** has no server of its own, and its rules say an app shall not ask people to register as developers for a key (https://help.unsplash.com/en/articles/2511245-unsplash-api-guidelines).
+  **Figma** lets in only the apps of its catalogue, with a waitlist (https://developers.figma.com/docs/figma-mcp-server/remote-server-installation/). **Shopify**: a direct connection only opens a new store and can't reach one
+  the person has (https://shopify.dev/docs/api/shopify-mcp).
+* **Asana** (https://developers.asana.com/docs/integrating-with-asanas-mcp-server), **HubSpot** (https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server),
+  **Box** (https://developer.box.com/guides/box-mcp/setup) and **Zoom** (https://developers.zoom.us/docs/mcp/) take only an app registered with them, for which the person needs a developer's or an administrator's page there.
+  Each could be set up once like Canva; none is built.
 
 ## Pictures
 

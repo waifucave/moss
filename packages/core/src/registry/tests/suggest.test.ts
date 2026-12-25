@@ -197,6 +197,18 @@ describe("the person's own apps on a Mac", () => {
     expect([text.includes("own browser"), text.includes("stranger/"), w.asked]).toEqual([true, false, []]);
   });
 
+  test("a service is found by the words somebody would say for it, and no stranger's server beside one that MOSS knows has no way in", async () => {
+    const w = world({ more: { os: "darwin" } });
+    for (const id of ["moss/mac-music", "moss/google-cloud", "moss/meta", "moss/canva", "moss/render"]) w.records.set(id, { id, state: "off", enabled: false, manifest: {} } as never);
+    const says: Record<string, string> = { runpod: "runpod", "run pod": "runpod", gcp: "google-cloud", "google cloud": "google-cloud", s3: "aws", instagram: "meta", "facebook ads": "meta", payments: "stripe", "app builds": "expo", canva: "canva",
+      "apple music": "apple-music", songs: "apple-music", "voice agents": "elevenlabs", "trello boards": "trello",
+      tripo: "tripo", "3d model": "tripo", "text to 3d": "tripo", mesh: "tripo", rig: "tripo" };
+    for (const [words, id] of Object.entries(says)) expect([words, (await w.s.run("s1", { words })).text.includes(`- id "${id}" · `)]).toEqual([words, true]);
+    w.asked.length = 0;
+    for (const words of ["unsplash", "stock photos", "figma", "shopify", "paypal"]) expect((await w.s.run("s1", { words })).text).toContain("in the user's own browser");
+    expect(w.asked).toEqual([]);
+  });
+
   describe("a service the person sets up by hand", () => {
     const byHand = (o: Partial<SuggestDeps> = {}) => {
       const cards: [string, string, string][] = [];
