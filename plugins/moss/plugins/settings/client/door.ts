@@ -3,7 +3,19 @@
 // takes a change only right after the person's press. Nothing is kept here: a change goes to the engine and the list is read again.
 import { guideSteps, type GuideStep } from "@waifucave/moss-plugin-sdk/guide-steps";
 import { S } from "./strings";
-import type { PluginState, SettingsPlugin } from "./types";
+import type { PluginState, SettingsPlugin, ToolPermission, ToolsView } from "./types";
+
+/** `tool.permissions`' answer, as the pages draw it: a kept rule names its bot by its name. */
+export interface ToolsAnswer { plugins: (Omit<ToolsView["plugins"][number], "tools"> & { tools: (Omit<ToolsView["plugins"][number]["tools"][number], "cardRules"> & { cardRules: { bot?: string; computers: string[] }[] })[] })[]; unconnected?: ToolsView["unconnected"] }
+export function toolsView(raw: ToolsAnswer, nameOf: (bot: string) => string): ToolsView {
+  return {
+    plugins: raw.plugins.map((p) => ({ ...p, tools: p.tools.map((t) => ({ ...t, cardRules: t.cardRules.map((r) => ({ ...r, botName: r.bot === undefined ? "" : nameOf(r.bot) })) })) })),
+    ...(raw.unconnected !== undefined ? { unconnected: raw.unconnected } : {}),
+  };
+}
+/** `tool.setPermission`'s params: one tool as `tool`, several as `tools`, every one as neither. */
+export const toolChange = (server: string, tool: string | readonly string[] | undefined, permission: ToolPermission) =>
+  ({ server, ...(tool === undefined ? {} : typeof tool === "string" ? { tool } : tool.length === 1 ? { tool: tool[0]! } : { tools: [...tool] }), permission });
 
 export type SettingsCall = (method: string, params: unknown) => Promise<unknown>;
 

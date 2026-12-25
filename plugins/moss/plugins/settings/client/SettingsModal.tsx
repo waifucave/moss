@@ -4,6 +4,7 @@
 // computer's level. Pages with nothing to set yet say so. It fills the shell's `settings.section` spot
 // with its own sections; a plugin adds one there.
 import { HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/moss-plugin-sdk/ui";
+import { hasToolGroups, PermissionChoice, TOOL_WORDS, ToolGroups } from "@waifucave/moss-plugin-sdk/tool-groups";
 import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconCheck, IconChevron, IconMenuBar, IconPlugin, IconSearch, IconToolType, IconVoice, SECTION_ICONS } from "./icons";
@@ -43,7 +44,7 @@ export const INDEX: Record<SettingsSection, string[]> = {
   notifications: [S.notifyNeedsYou, S.notifyAgentDone, S.notifyRoutineFailed, S.notifySounds],
   coding: [S.codingProjects, S.codingNotes, "MOSS.md", "AGENTS.md", "CLAUDE.md", "worktree"],
   plugins: [S.plugins, S.pluginManager, S.pluginLogs],
-  tools: [S.toolsTitle, S.toolAllow, S.toolDeny],
+  tools: [S.toolsTitle, TOOL_WORDS.allow, TOOL_WORDS.deny, TOOL_WORDS.readOnly, "connectors"],
   opensky: ["computer use", "apps", "mouse and keyboard"],
   levels: [S.levels],
 };
@@ -84,22 +85,6 @@ function AccountRow({ account }: { account: AccountControls }) {
   );
 }
 
-const TOOL_VALUES = ["allow", "ask", "deny"] as const;
-const TOOL_LABEL: Record<ToolPermission, string> = { allow: S.toolAllow, ask: S.toolAsk, deny: S.toolDeny };
-
-/** The three-way control: one radio group, the value that holds pressed. */
-function ThreeWay({ label, value, mixed, onPick }: { label: string; value: ToolPermission | undefined; mixed?: boolean; onPick?: (v: ToolPermission) => void }) {
-  return (
-    <div className="cl-settings__three" role="radiogroup" aria-label={label} data-mixed={mixed ? "" : undefined}>
-      {TOOL_VALUES.map((v) => (
-        <button key={v} type="button" role="radio" aria-checked={value === v} data-value={v} className="cl-settings__three-option" disabled={!onPick} onClick={() => onPick?.(v)}>
-          {TOOL_LABEL[v]}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 const AVAILABILITIES = ["off", "on-demand", "always"] as const;
 const AVAILABILITY_LABEL: Record<ToolAvailability, string> = { off: S.toolOff, "on-demand": S.toolOnDemand, always: S.toolAlways };
 /** What a plugin's declaration gives with nothing chosen (spec §6.7): a preloaded tool is always on, the rest on demand. */
@@ -109,13 +94,13 @@ const declaredAvailability = (declared: "preload" | "on-demand" | undefined): To
  *  permission's: "Off" hides a tool, "Always block" refuses a call to one that is offered. */
 function Availability({ label, value, mixed, fallback, onPick }: { label: string; value: ToolAvailability | undefined; mixed?: boolean; fallback?: ToolAvailability | undefined; onPick?: (v: ToolAvailability) => void }) {
   return (
-    <div className="cl-settings__three" role="radiogroup" aria-label={label} data-mixed={mixed ? "" : undefined}>
+    <span className="cl-tools__choice" role="radiogroup" aria-label={label} data-mixed={mixed ? "" : undefined}>
       {AVAILABILITIES.map((v) => (
-        <button key={v} type="button" role="radio" aria-checked={value === v} data-value={v} {...(fallback === v ? { "data-default": "", title: S.toolDefaultMark } : {})} className="cl-settings__three-option" disabled={!onPick} onClick={() => onPick?.(v)}>
+        <button key={v} type="button" role="radio" aria-checked={value === v} data-value={v} {...(fallback === v ? { "data-default": "", title: S.toolDefaultMark } : {})} disabled={!onPick} onClick={() => onPick?.(v)}>
           {AVAILABILITY_LABEL[v]}{fallback === v ? S.toolDefaultSuffix : ""}
         </button>
       ))}
-    </div>
+    </span>
   );
 }
 
@@ -156,7 +141,7 @@ function ToolsPage({ tools, onSet, onSetAvailability, onTakeBack, item }: { tool
   const flip = (id: string): void => setOpen((o) => { const n = new Set(o); if (!n.delete(id)) n.add(id); return n; });
   return (
     <>
-      <Subhead title={S.toolsTitle} help={[S.toolsDetail, S.toolsReadsDetail, S.toolsAlwaysDetail, tools.plugins.some((p) => p.tools.some((t) => t.availability !== undefined)) ? S.toolsOfferedDetail : ""].filter(Boolean).join(" ")} />
+      <Subhead title={S.toolsTitle} help={[S.toolsDetail, S.toolsReadsDetail, S.toolsConnectorDetail, S.toolsAlwaysDetail, tools.plugins.some((p) => p.tools.some((t) => t.availability !== undefined)) ? S.toolsOfferedDetail : ""].filter(Boolean).join(" ")} />
       <p className="cl-settings__note">{S.toolsWarn}</p>
       {tools.plugins.length === 0 && <p className="cl-settings__note">{S.toolsNone}</p>}
       {tools.plugins.map((p) => {
@@ -168,7 +153,7 @@ function ToolsPage({ tools, onSet, onSetAvailability, onTakeBack, item }: { tool
         return (
           <section key={p.server} className="cl-settings__tool-group" aria-label={p.name} data-item={p.pluginId} {...(item === p.pluginId ? { "data-marked": true } : {})}>
             <Row label={p.name} {...(fresh ? { detail: S.toolsNew } : {})}>
-              <ThreeWay label={S.toolsAllFor(p.name)} value={every} mixed={every === undefined} {...(onSet ? { onPick: (v: ToolPermission) => onSet(p.server, undefined, v) } : {})} />
+              <PermissionChoice label={S.toolsAllFor(p.name)} value={every} onPick={onSet && ((v) => onSet(p.server, undefined, v))} />
               <button type="button" className="cl-settings__fold" aria-expanded={shown} aria-label={S.toolsEachFor(p.name)} title={S.toolsEach} onClick={() => flip(p.pluginId)}><IconChevron /></button>
             </Row>
             {shown ? (
@@ -178,24 +163,18 @@ function ToolsPage({ tools, onSet, onSetAvailability, onTakeBack, item }: { tool
                     <Availability label={S.toolsAllOfferedFor(p.name)} value={everyOffered} mixed={everyOffered === undefined} {...(onSetAvailability ? { onPick: (v: ToolAvailability) => onSetAvailability(p.server, undefined, v) } : {})} />
                   </Row>
                 )}
-                {p.tools.map((t) => (
-                  <Row key={t.name} label={t.title ?? t.name} detail={t.isNew ? S.toolsNew : undefined} {...(t.availability === "on-demand" ? { help: S.toolOnDemandRunning } : {})}>
-                    {t.availability !== undefined && (
+                <ToolGroups
+                  name={p.name} tools={p.tools}
+                  onSet={onSet && ((names, v) => onSet(p.server, names.length === 1 ? names[0] : names, v))}
+                  onTakeBack={onTakeBack && ((tool, bot) => onTakeBack(p.server, tool, bot))}
+                  mark={(g) => (p.tools.find((t) => t.name === g.name)?.availability === "on-demand" ? <HelpMark text={S.toolOnDemandRunning} /> : null)}
+                  before={(g) => {
+                    const t = p.tools.find((x) => x.name === g.name);
+                    return t?.availability === undefined ? null : (
                       <Availability label={S.toolOfferedFor(t.name)} value={t.availability} fallback={declaredAvailability(t.declared)} {...(onSetAvailability ? { onPick: (v: ToolAvailability) => onSetAvailability(p.server, t.name, v) } : {})} />
-                    )}
-                    <ThreeWay label={S.toolFor(t.name)} value={t.permission} {...(onSet ? { onPick: (v: ToolPermission) => onSet(p.server, t.name, v) } : {})} />
-                    {t.cardRules.map((r) => (
-                      <span key={r.bot} className="cl-settings__tool-rule">
-                        {S.toolRule(r.botName, r.computers)}
-                        {onTakeBack && (
-                          <button type="button" className="cl-settings__button" aria-label={S.toolTakeBackFor(r.botName, t.name)} onClick={() => onTakeBack(p.server, t.name, r.bot)}>
-                            {S.toolTakeBack}
-                          </button>
-                        )}
-                      </span>
-                    ))}
-                  </Row>
-                ))}
+                    );
+                  }}
+                />
               </div>
             ) : null}
           </section>
@@ -656,7 +635,7 @@ function PluginsPage({ props }: { props: SettingsModalProps }) {
     return () => { live = false; };
   }, [door, opened]);
   const byHand = services.flatMap((s) => { const p = values.plugins.find((x) => x.id === s.plugin); return p === undefined ? [] : [{ s, p }]; });
-  if (page !== undefined && door !== undefined && ownEnvironment(door) !== undefined) return <PluginPage plugin={page} door={door} app={app} item={props.item} onBack={() => setOpened(undefined)} />;
+  if (page !== undefined && door !== undefined && ownEnvironment(door) !== undefined) return <PluginPage plugin={page} door={door} app={app} item={props.item} tools={props.tools} onSetTool={props.onSetTool} onTakeBackRule={props.onTakeBackRule} onBack={() => setOpened(undefined)} />;
   const row = (p: SettingsPlugin) => (
     <div key={p.id} className="cl-settings__row cl-settings__plugin" role="group" aria-label={p.name} data-state={p.state} {...marks(props.item, p.id)}>
       <div className="cl-settings__text">
@@ -672,7 +651,7 @@ function PluginsPage({ props }: { props: SettingsModalProps }) {
       </div>
       {/* Not available in this build yet: the reason is its one line, nothing to open, read or switch. */}
       {!p.notYet && <div className="cl-settings__control">
-        {hasPluginPage(door, app, p) && (
+        {(hasPluginPage(door, app, p) || (door !== undefined && hasToolGroups(props.tools, p.id))) && (
           <button type="button" className="cl-settings__button" aria-label={S.pluginSettingsFor(p.name)} data-plugin-settings={p.id} onClick={() => setOpened(p.id)}>
             {S.pluginSettings}
           </button>
