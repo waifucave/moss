@@ -55,6 +55,36 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
   return { routes, core, picks };
 }
 
+test("a downloaded update shows a row over the account, which a press installs; pressed it says what it waits for, and with nothing ready it is gone", async () => {
+  let now: Record<string, unknown> = { state: "none" };
+  const { core } = await mount(undefined, { calls: { "app.update": () => now, "app.installUpdate": () => { now = { state: "waiting", agents: 1, bots: 2 }; return now; } } });
+  const row = () => document.querySelector<HTMLElement>(".cl-sidebar__update");
+  const changed = () => act(async () => { core.emit("moss.update.changed", { type: "moss.update.changed" }); await settle(); });
+  expect(row()).toBeNull();
+  now = { state: "ready" };
+  await changed();
+  const button = screen.getByRole("button", { name: "Relaunch to update" });
+  expect(button.compareDocumentPosition(document.querySelector(".cl-sidebar__footer")!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  fireEvent.click(button);
+  await changed();
+  expect([row()?.textContent, row()?.getAttribute("aria-disabled")]).toEqual(["Waiting for 1 agent and 2 bots", "true"]);
+  fireEvent.click(row()!);
+  expect(core.calls.filter((c) => c.method === "app.installUpdate")).toHaveLength(1);
+  for (const [why, words] of [["answer", "Waiting for your answer"], ["unsaved", "Waiting for unsaved work"], ["engine", "Waiting for MOSS"]]) {
+    now = { state: "waiting", agents: 0, bots: 0, for: why };
+    await changed();
+    expect(row()?.textContent).toBe(words!);
+  }
+  now = { state: "none" };
+  await changed();
+  expect(row()).toBeNull();
+});
+
+test("a window that loads anew shows the update again at once, with no event", async () => {
+  await mount(undefined, { calls: { "app.update": () => ({ state: "ready" }) } });
+  expect(document.querySelector(".cl-sidebar__update")?.textContent).toBe("Relaunch to update");
+});
+
 test("Library leads to the page with what the sessions made, and is marked while it shows", async () => {
   const { routes } = await mount();
   fireEvent.click(screen.getByRole("button", { name: "Library" }));

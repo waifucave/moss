@@ -530,6 +530,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "computer.list": { needs: ["computers.read"], gesture: false },
   "app.news": { needs: ["shell.control"], gesture: false },
   "app.openNews": { needs: ["shell.control"], gesture: true },
+  "app.update": { needs: ["shell.control"], gesture: false },
+  "app.installUpdate": { needs: ["shell.control"], gesture: true },
   "screen.remote.displays": { needs: ["screen.remote"], gesture: false },
   "screen.remote.watch": { needs: ["screen.remote"], gesture: true },
   "screen.remote.stop": { needs: ["screen.remote"], gesture: false },
@@ -731,6 +733,8 @@ const WORST: Record<string, Worst> = {
   "plugin.grant.list": "read", // the files and folders picked for one plugin: paths only the user chose
   "command.list": "read", // each command's default key and whether it is bound, for the Plugins page's Keys lines
   "app.news": "read", // whether the last update has something to show: yes or no
+  "app.update": "read", // whether an update of the app is downloaded and what it waits for: counts, no name and no version
+  "app.installUpdate": "user's permission press", // installs the app's own checked update and opens it again: the person's own press, MOSS Code's own parts only
   "app.openNews": "harmless change", // that release's page, the app's own address, in the person's browser
   "computer.list": "read", // the computers' names, to tick which a plugin's server runs on
   "screen.remote.displays": "read", // the displays of one of the person's own computers: sizes and which is the main one
@@ -1020,6 +1024,10 @@ describe("the door, table by table: what each entry needs, with what press", () 
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Moving a session is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
             continue;
           }
+          if (method === "app.installUpdate") {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Updating MOSS Code is its own window's." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
           if (method.startsWith("coderoutines.")) {
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Coding routines are MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
             continue;
@@ -1112,7 +1120,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen", "session.skipQuestion", "session.answerPlan", "session.planThen", "session.answerProposal", "terminal.runLine"],
       [SHELL_PART]: ["session.closePrivate", "session.search", "account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
-      "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize", "session.read", "session.programs"],
+      "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize", "session.read", "session.programs", "app.update", "app.installUpdate"],
       "moss/panel": ["session.outputs", "session.context", "session.connectors", "session.keepAwake", "session.setPlugin", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.own", "library.place", "library.open", "library.space", "library.remove"],
       "moss/canvas": ["app.news", "app.openNews"],
       "moss/browser-view": ["session.servers"],
@@ -1431,6 +1439,19 @@ describe("the Plugins page's calls as main sends them", () => {
     await expect(routeCall(call(true, ["files"]))).rejects.toThrow("capability");
     await expect(routeCall(call(true, ["app.settings"], false))).rejects.toThrow("no setup guide");
     expect(opened).toBe(1);
+  });
+
+  test("app.update and app.installUpdate: where a downloaded update stands; only the person's press in MOSS Code's own window installs it", async () => {
+    const did: string[] = [];
+    const appUpdate = { read: (id: string) => { did.push(`read ${id}`); return { state: "ready" as const }; }, press: () => { did.push("press"); return { state: "installing" as const }; } };
+    const call = (method: string, pluginId: string, gesture: boolean, there = true) => routeCall(route({ tree: { windowId: 1, pluginId }, caps: ["shell.control"], method, params: {}, gesture, ...(there ? { appUpdate } : {}) }).r);
+    expect(await call("app.update", "moss/sidebar", false)).toEqual({ state: "ready" });
+    await expect(call("app.installUpdate", "moss/sidebar", false)).rejects.toThrow("only right after the user's own");
+    await expect(call("app.installUpdate", THIRD, true)).rejects.toThrow("its own window's");
+    expect(did).toEqual(["read moss/sidebar"]);
+    expect(await call("app.installUpdate", "moss/sidebar", true)).toEqual({ state: "installing" });
+    expect(did).toEqual(["read moss/sidebar", "press"]);
+    expect(await call("app.update", "moss/sidebar", false, false)).toEqual({ state: "none" });
   });
 
   test("app.news and app.openNews: whether an update has something to show; its page opens on the person's press, and never one the page named", async () => {

@@ -45,7 +45,7 @@ describe("the app's main bundle and the test-build markers", () => {
     expect(acceptance.includes(TEST_BUILD_SENTINEL)).toBe(false);
   }, 180_000);
 
-  test("the test feed seam: a real build carries none of it (its variables, its marker) and the release's feed key; a test build carries the seam", async () => {
+  test("the test feed seam: a real build carries none of it (its variables, its marker) and the release's feed key; a test build carries the seam, and so does the source acceptance's (its update row)", async () => {
     const real = await compile(false);
     for (const t of FEED_SEAM_STRINGS) expect([t, real.includes(t)]).toEqual([t, false]);
     for (const id of Object.values(TEST_TWIN_IDENTIFIERS)) expect([id, real.includes(id)]).toEqual([id, false]);
@@ -55,8 +55,8 @@ describe("the app's main bundle and the test-build markers", () => {
     const test = await compile(true);
     for (const t of FEED_SEAM_STRINGS) expect([t, test.includes(t)]).toEqual([t, true]);
     expect(test.includes("testFeed")).toBe(true);
-    // The source acceptance's build isn't a test build: the seam is the test twin's alone.
+    // The source acceptance's build, which is never shipped: its running-app row reads a feed of its own and installs nothing.
     const acceptance = await compile(false, true);
-    for (const t of FEED_SEAM_STRINGS) expect([t, acceptance.includes(t)]).toEqual([t, false]);
+    for (const t of FEED_SEAM_STRINGS) expect([t, acceptance.includes(t)]).toEqual([t, true]);
   }, 180_000);
 });
