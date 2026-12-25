@@ -63,3 +63,13 @@
 /* The canvas and, in the Quiet style, the strip that rests on it (plugins/creative/client/quiet.tsx). */
 .creative__work { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .creative__work[data-shown="false"] { flex-grow: 0; }
+/* A question of the panel's own, floating over the editor as its other cards do; a word on what was done goes under it. */
+.creative__ask { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 4px; box-sizing: border-box; width: max-content; max-width: calc(100% - 32px); padding: 8px 8px 8px 14px; border-radius: var(--moss-radius-large, 12px); background: var(--moss-color-float, #fff); color: var(--moss-color-text, #1f1f1f); box-shadow: var(--moss-shadow-float, 0 10px 30px #1c1b2224); font-size: var(--moss-font-size-label, 13px); }
+.creative__ask p { min-width: 0; margin: 0 10px 0 0; overflow-wrap: anywhere; }
+.creative__ask button { flex: none; height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.creative__ask button:hover:not(:disabled) { background: var(--moss-color-hover, #efefef); }
+.creative__ask button:disabled { opacity: 0.45; cursor: default; }
+.creative__ask button:focus-visible { outline: var(--moss-focus-ring-width, 1.5px) solid var(--moss-focus-ring-color, #7a7a7a); outline-offset: 1px; }
+.creative__ask button.creative__ask-main, .creative__ask button.creative__ask-main:hover:not(:disabled) { background: var(--moss-color-text, #0a0a0a); color: var(--moss-color-bg, #fff); font-weight: 600; }
+.creative__ask button.creative__ask-main:hover:not(:disabled) { opacity: 0.86; }
+.creative__work:has(.creative__ask) .moss-quiet__note { top: 110px; }
