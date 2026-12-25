@@ -461,6 +461,8 @@ describe("own: the core's Linux job for a diff that only feeds its scans", () =>
     expect(t).toContain("packages/core/src/agents/tests/plugin-reach.test.ts");
     // a file nothing reads: none, and the job says so and passes
     expect(coreReadsTests(["VERSIONS.json.nothing"])).toEqual([]);
+    // A test that names the file from its own folder: join(import.meta.dir, "../src/…").
+    expect(coreReadsTests(["packages/core/src/agents/claude-code/hook-shim.ts"])).toContain("packages/core/test/hook-shim-exemption.test.ts");
   });
 
   // The scans are found from the tests' own text (test-reads.ts), so a new core test that walks a top-level folder is in the list with no entry

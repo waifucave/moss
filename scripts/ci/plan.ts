@@ -219,10 +219,13 @@ export function ownTests(changed: readonly string[], root = ROOT): OwnTest[] {
       const read = [...readsOf(src, t)].find((r) => changed.some((c) => (r.endsWith("/") ? c.startsWith(r) : c === r)));
       if (read !== undefined) why = `reads ${read}`;
       else {
-        for (const m of src.matchAll(/(?:\bfrom\s+|\bimport\(\s*|\brequire\(\s*)(["'])(\.{1,2}\/[^"']+)\1/g)) {
-          const r = join("/r", dirname(f), m[2]!).replace(/^\/r\//, "");
+        // Paths from the test's own folder: what it imports, and what it joins to `import.meta.dir` to read or run.
+        const own = [...src.matchAll(/(?:\bfrom\s+|\bimport\(\s*|\brequire\(\s*)(["'])(\.{1,2}\/[^"']+)\1/g)].map((m) => ({ verb: "imports", path: m[2]! }));
+        for (const m of src.matchAll(/\bimport\.meta\.dir\s*,\s*((?:(["'])[^"'\n]+\2\s*,?\s*)+)\)/g)) own.push({ verb: "reads", path: [...m[1]!.matchAll(/["']([^"']+)["']/g)].map((x) => x[1]!).join("/") });
+        for (const { verb, path } of own) {
+          const r = join("/r", dirname(f), path).replace(/^\/r\//, "");
           const hit = [r, `${r}.ts`, `${r}.tsx`, `${r}.js`, `${r}.mjs`, `${r}/index.ts`].find((x) => changedSet.has(x));
-          if (hit !== undefined) { why = `imports ${hit}`; break; }
+          if (hit !== undefined) { why = `${verb} ${hit}`; break; }
         }
       }
     }
