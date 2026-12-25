@@ -25,7 +25,7 @@ internal class FakeHostSettings(name: String, now: Long) {
 
     val plugins = mutableListOf(
         Plugin("moss/web", "Web"), Plugin("moss/voice", "Voice"), Plugin("moss/memory", "Memory"),
-        Plugin("weather", "Weather", source = "index"), Plugin("mcp-notes", "Notes", source = "wrapped"), Plugin("moss/slack", "Slack"), Plugin("reading-list", "Reading list", source = "npm", enabled = false),
+        Plugin("weather", "Weather", source = "index"), Plugin("mcp-notes", "Notes", source = "wrapped"), Plugin("mcp-billing", "Billing", source = "wrapped"), Plugin("moss/slack", "Slack"), Plugin("reading-list", "Reading list", source = "npm", enabled = false),
         Plugin("moss/maps", "Maps", enabled = false, reason = "not available in this build yet"),
         Plugin("moss/model-anthropic", "Anthropic", model = true, stored = true), Plugin("moss/model-fireworks", "Fireworks", model = true, stored = true),
         Plugin("moss/model-mistral", "Mistral", model = true, stored = false), Plugin("moss/model-groq", "Groq", model = true, stored = false), Plugin("moss/model-xai", "xAI", model = true, stored = false),
@@ -35,6 +35,8 @@ internal class FakeHostSettings(name: String, now: Long) {
             Tool("WebFetch", "Read a page", rules = listOf(Rule("alpha", listOf(name))), readOnly = true))),
         Group("weather", "Weather", "weather", listOf(Tool("Forecast", "Forecast", isNew = true), Tool("Alerts", "Weather alerts"))),
         Group("mcp-notes", "Notes", "notes", connectorTools(name)),
+        // One whose server says of none of its tools whether it only reads.
+        Group("mcp-billing", "Billing", "billing", listOf("List customers", "Find a payment", "Create an invoice", "Refund a payment").map { Tool(it.lowercase().replace(' ', '_'), it) }),
     )
     /** The connectors that aren't connected yet. */
     private val waiting = listOf("moss/slack" to "Slack")
@@ -110,7 +112,7 @@ internal class FakeHostSettings(name: String, now: Long) {
             "notify.mutes" -> answer("muted" to list(muted))
             "notify.setMuted" -> { val x = p.getString("pluginId"); muted.remove(x); if (p.getBoolean("muted")) muted.add(x); answer("ok" to true) }
             "tool.permissions" -> answer("unconnected" to list(waiting.map { json("pluginId" to it.first, "name" to it.second) }), "plugins" to list(tools.map { g ->
-                json("pluginId" to g.plugin, "name" to g.name, "server" to g.server, "tools" to list(g.tools.map { t ->
+                json("pluginId" to g.plugin, "name" to g.name, "server" to g.server, "unmarked" to (g.plugin == "mcp-billing"), "tools" to list(g.tools.map { t ->
                     json("name" to t.name, "title" to t.title, "permission" to t.permission, "availability" to t.availability, "declared" to t.declared, "isNew" to t.isNew, "readOnly" to t.readOnly,
                         "cardRules" to list(t.rules.map { json("bot" to it.bot.ifEmpty { null }, "computers" to list(it.computers)) }))
                 }))

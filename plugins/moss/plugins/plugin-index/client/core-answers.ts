@@ -427,6 +427,7 @@ export interface CoreAnswers {
       name: string;
       server: string;
       connector?: boolean;
+      unmarked?: boolean;
       tools: (Omit<GroupedTool, "cardRules"> & { cardRules: { bot?: string; computers: string[] }[] })[];
     }[];
     unconnected?: {

@@ -168,6 +168,11 @@ class HostSettingsTest {
         fun notes() = host.tools!!.first { it.server == "notes" }
         assertEquals(listOf("Read only" to 11, "Can change things" to 14), notes().parts.map { it.title to it.tools.size })
         assertEquals("a connector that isn't connected yet has no tools to show", listOf("moss/slack"), host.waitingTools.map { it.plugin })
+        // One that marks none of its tools: one group, all at Ask, and a line that says why.
+        val billing = host.tools!!.first { it.server == "billing" }
+        assertEquals(listOf("Can change things" to ToolPermission.ask), billing.parts.map { it.title to it.permission })
+        assertEquals("Billing doesn't say which of its tools only read, so all of them start at Ask.", billing.unmarkedLine)
+        assertNull(notes().unmarkedLine)
         host.setTools("notes", notes().parts[1], ToolPermission.deny)
         assertEquals(ToolPermission.deny, notes().parts[1].permission)
         assertNull("the other group stays as it was", notes().parts[0].permission)

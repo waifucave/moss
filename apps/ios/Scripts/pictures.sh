@@ -437,6 +437,7 @@ for AP in light dark; do
     shoot $AP $APP host-connector-changes -screen settings -scenario quiet -settingsTab 'plugins|mcp-notes' -scrollTo create_page
     shoot $AP $APP host-connector-end -screen settings -scenario quiet -settingsTab 'plugins|mcp-notes' -scrollTo update_row
   done
+  shoot $AP moss $MOSS host-connector-unmarked -screen settings -scenario quiet -settingsTab 'plugins|mcp-billing'
   shoot $AP moss $MOSS host-connector-waiting -screen settings -scenario quiet -settingsTab 'plugins|moss/slack'
   shoot $AP moss $MOSS host-connector-largest -screen settings -scenario quiet -settingsTab 'plugins|mcp-notes' -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS host-connector-tools -screen settings -scenario quiet -settingsTab 'tools|notes'

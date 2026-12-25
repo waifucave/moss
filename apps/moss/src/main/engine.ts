@@ -1605,14 +1605,14 @@ export class MossEngine {
   async plugins(): Promise<PluginRow[] | { waiting: true }> {
     const list = await this.read<{ plugins: { id: string; name: string | { en: string }; enabled: boolean; parent?: string }[] }>("plugins", "plugin.list");
     if (list === undefined) return { waiting: true };
-    const perms = await this.read<{ plugins: { pluginId: string; name: string; server: string; connector?: boolean; tools: { name: string; title?: string; permission: "allow" | "ask" | "deny"; availability?: ToolRow["availability"]; declared?: "preload" | "on-demand"; readOnly?: boolean; isNew?: boolean; cardRules?: { bot?: string; computers: string[] }[] }[] }[]; unconnected?: { pluginId: string; name: string }[] }>("tools", "tool.permissions");
+    const perms = await this.read<{ plugins: { pluginId: string; name: string; server: string; connector?: boolean; unmarked?: boolean; tools: { name: string; title?: string; permission: "allow" | "ask" | "deny"; availability?: ToolRow["availability"]; declared?: "preload" | "on-demand"; readOnly?: boolean; isNew?: boolean; cardRules?: { bot?: string; computers: string[] }[] }[] }[]; unconnected?: { pluginId: string; name: string }[] }>("tools", "tool.permissions");
     const toolsOf = new Map<string, ToolRow[]>();
     const named = (bot: string): string => { const n = this.records.get(bot)?.name; return n === undefined ? bot : textOf(n); };
     // MOSS's own parts stand in one tree, not one by one; but a connector among them (Google, Slack, an app of this Mac) has a page of its own once it is on.
     const connector = (p: { id: string; enabled: boolean }) => p.enabled && ((perms?.plugins ?? []).some((x) => x.pluginId === p.id && x.connector === true) || (perms?.unconnected ?? []).some((x) => x.pluginId === p.id));
-    const servicesOf = (id: string): Pick<PluginRow, "services" | "unconnected"> => {
+    const servicesOf = (id: string): Pick<PluginRow, "services" | "unconnected" | "unmarked"> => {
       const own = (perms?.plugins ?? []).filter((p) => p.pluginId === id), waiting = (perms?.unconnected ?? []).filter((p) => p.pluginId === id).map((p) => p.name);
-      return { ...(own.length + waiting.length > 1 ? { services: own.map((p) => ({ server: p.server, name: p.name })) } : {}), ...(waiting.length > 0 ? { unconnected: waiting } : {}) };
+      return { ...(own.length + waiting.length > 1 ? { services: own.map((p) => ({ server: p.server, name: p.name })) } : {}), ...(waiting.length > 0 ? { unconnected: waiting } : {}), ...(own.some((p) => p.unmarked === true) ? { unmarked: own.filter((p) => p.unmarked === true).map((p) => p.server) } : {}) };
     };
     for (const p of perms?.plugins ?? []) {
       const rows = p.tools.map((t) => {

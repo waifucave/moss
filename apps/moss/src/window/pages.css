@@ -40,6 +40,7 @@
 .ma2-tools__group { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 14px 0 8px; }
 .ma2-tools__group h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .ma2-tools__group h3 span { margin-inline-start: 6px; color: var(--faint); font-weight: 400; }
+.ma2-tools__unmarked { padding: 0 0 10px; color: var(--muted); font-size: 12px; }
 .ma2-tool__rule { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--muted); font-size: 12px; }
 .ma2-tool__name { font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: clip; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 .ma2-seg button { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }

@@ -38,7 +38,7 @@ export type ToolAvailability = "off" | "on-demand" | "always";
 /** The Tools tab's data (`tool.permissions`), the bots named for their cards' rules. `availability` and `declared` come from an
  *  engine that serves the tool setting: `declared` is what the plugin says, the default. */
 export interface ToolsView {
-  plugins: { pluginId: string; name: string; server: string; connector?: boolean; tools: (GroupedTool & { availability?: ToolAvailability; declared?: "preload" | "on-demand" })[] }[];
+  plugins: { pluginId: string; name: string; server: string; connector?: boolean; unmarked?: boolean; tools: (GroupedTool & { availability?: ToolAvailability; declared?: "preload" | "on-demand" })[] }[];
   /** The connectors that list no tools yet. */
   unconnected?: { pluginId: string; name: string }[];
 }

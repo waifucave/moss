@@ -529,6 +529,8 @@ interface Listed {
   stopped?: string;
   /** It waits for the person's sign-in: its last listing is kept, and its calls answer this sentence. */
   signIn?: string;
+  /** It says of none of its tools whether it only reads (no `readOnlyHint` at all, true or false): a connector's page says so (`toolListing`). */
+  unmarked?: true;
   /** It says it has resources. */
   resources?: true;
   /** What its files of now last answered, its plugin not running: asked once it runs, and before a call to one of its tools. */
@@ -940,10 +942,11 @@ export class PluginMcp {
         });
       }));
       point("plugin MCP: listing tools ready");
+      const marks = isObject(r) && Array.isArray(r.tools) && r.tools.some((t) => isObject(t) && isObject(t.annotations) && typeof t.annotations.readOnlyHint === "boolean");
       const instructions = await during("plugin MCP: a server's instructions read", () => this.#instructions(c));
       point("plugin MCP: listing instructions ready");
       const record = blocking("plugin MCP: listing registry lookup", () => this.#o.registry.get(c.pluginId));
-      return { plugin: c.pluginId, bundled: record !== undefined && isBundledMoss(record), name, entry: c.value as HostServerEntry, tools, ...(instructions === undefined ? {} : { instructions }), ...(client.resources ? { resources: true as const } : {}) };
+      return { plugin: c.pluginId, bundled: record !== undefined && isBundledMoss(record), name, entry: c.value as HostServerEntry, tools, ...(marks ? {} : { unmarked: true as const }), ...(instructions === undefined ? {} : { instructions }), ...(client.resources ? { resources: true as const } : {}) };
     } finally {
       clearTimeout(timer);
     }
@@ -1883,13 +1886,13 @@ export class PluginMcp {
   }
 
   /** Every server listed here with the tools it gives, local or not, by the key a bot sees it under: the Tools tab's list. */
-  toolListing(): { server: string; plugin: string; name: string; connector?: boolean; tools: { name: string; title?: string; declared: "preload" | "on-demand"; readOnly?: boolean }[] }[] {
+  toolListing(): { server: string; plugin: string; name: string; connector?: boolean; unmarked?: boolean; tools: { name: string; title?: string; declared: "preload" | "on-demand"; readOnly?: boolean }[] }[] {
     return this.#orderedListed().map(([key, l]) => {
       const loads = l.entry.tools ?? {};
       return {
         server: this.#exposed(key, l.bundled), plugin: l.plugin, name: l.name,
         // Whether it is a connector (`approvals/connector-tools.ts`), and each tool as its server marks it: what its tools start at.
-        ...(isConnectorServer(this.#o.registry.get(l.plugin), l.entry) ? { connector: true } : {}),
+        ...(isConnectorServer(this.#o.registry.get(l.plugin), l.entry) ? { connector: true, ...(l.unmarked === true ? { unmarked: true } : {}) } : {}),
         // `declared`: what the manifest says, which is the tool setting's default.
         tools: l.tools.map((t) => ({ name: t.name, ...(t.title === undefined ? {} : { title: t.title }), declared: declaredLoad(l.bundled, loads, t.name), ...(t.annotations?.readOnlyHint === true ? { readOnly: true } : {}) })),
       };

@@ -25,6 +25,13 @@
   font-weight: var(--moss-font-weight-medium);
 }
 
+.cl-tools__unmarked {
+  margin: 0;
+  padding-bottom: 8px;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-caption);
+}
+
 .cl-tools__waiting {
   margin: 0;
   color: var(--moss-color-text-secondary);

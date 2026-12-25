@@ -96,6 +96,7 @@ val PICTURES = listOf(
     host("connector", "tab-plugins", "plugin-mcp-notes"), host("connector", "tab-plugins", "plugin-mcp-notes", code = true),
     host("connector-changes", "tab-plugins", "plugin-mcp-notes", "tool-row-move_page").copy(show = true), host("connector-changes", "tab-plugins", "plugin-mcp-notes", "tool-row-move_page", code = true).copy(show = true),
     host("connector-end", "tab-plugins", "plugin-mcp-notes", "tool-row-create_view").copy(show = true),
+    host("connector-unmarked", "tab-plugins", "plugin-mcp-billing"),
     host("connector-waiting", "tab-plugins", "plugin-moss/slack"),
     host("connector-largest", "tab-plugins", "plugin-mcp-notes").copy(fontScale = 2f),
     host("connector-tools", "tab-tools", "tools-notes"),

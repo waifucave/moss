@@ -92,6 +92,7 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
                       <Choice label={`${g.title}: when a bot uses them`} kind="group" value={g.tools.every((t) => t.permission === g.tools[0]!.permission) ? g.tools[0]!.permission : undefined} options={PERMISSION}
                         onPick={(x) => void change("tool.setPermission", toolChange(g.server, g.tools.map((t) => t.tool), x))} />
                     </li>,
+                    ...(g.unmarked === undefined ? [] : [<li key={`${g.server}/unmarked`} className="ma2-tools__unmarked" data-unmarked>{TOOL_WORDS.unmarked(g.unmarked)}</li>]),
                   ]),
                   ...g.tools.map((t) => (
                   <li key={`${t.server}/${t.tool}`} className="ma2-tool" data-tool={t.tool} data-server={t.server}>
@@ -121,12 +122,12 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
 
 /** A plugin's tools in the page's groups, server by server: "Read only" and "Can change things" as the engine marks them, each with its service's
  *  name before it where the plugin has several. An engine that marks none gives one list with no heading. */
-export function groupsOf(p: PluginRow): { title: string | undefined; server: string; tools: ToolRow[] }[] {
+export function groupsOf(p: PluginRow): { title: string | undefined; server: string; tools: ToolRow[]; /** The name of a connector that marks none of its tools: a line under its one group says so. */ unmarked?: string }[] {
   return [...new Set(p.tools.map((t) => t.server))].flatMap((server) => {
     const own = p.tools.filter((t) => t.server === server), service = p.services?.find((s) => s.server === server)?.name;
     if (!own.every((t) => t.readOnly !== undefined)) return [{ title: service, server, tools: own }];
     const said = (group: string) => (service === undefined ? group : `${service}: ${group.toLowerCase()}`);
-    return [{ title: said(TOOL_WORDS.readOnly), server, tools: own.filter((t) => t.readOnly) }, { title: said(TOOL_WORDS.changes), server, tools: own.filter((t) => !t.readOnly) }].filter((g) => g.tools.length > 0);
+    return [{ title: said(TOOL_WORDS.readOnly), server, tools: own.filter((t) => t.readOnly) }, { title: said(TOOL_WORDS.changes), server, tools: own.filter((t) => !t.readOnly), ...(p.unmarked?.includes(server) === true ? { unmarked: service ?? p.name } : {}) }].filter((g) => g.tools.length > 0);
   });
 }
 

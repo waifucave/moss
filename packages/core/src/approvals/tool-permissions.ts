@@ -35,7 +35,8 @@ import { permissionOf, serverHeading } from "./connector-tools";
 
 export interface ToolPermissionDeps {
   /** Every server listed here with its tools (`PluginMcp.toolListing`). */
-  listing(): { server: string; plugin: string; name: string; connector?: boolean; tools: { name: string; title?: string; declared?: "preload" | "on-demand"; readOnly?: boolean }[] }[];
+  /** `unmarked`: a connector that says of none of its tools whether it only reads. */
+  listing(): { server: string; plugin: string; name: string; connector?: boolean; unmarked?: boolean; tools: { name: string; title?: string; declared?: "preload" | "on-demand"; readOnly?: boolean }[] }[];
   /** The connectors here that list no tools yet, for their own pages. */
   unconnected?(): { pluginId: string; name: string }[];
   /** A plugin's own name, for its heading. */
@@ -180,7 +181,7 @@ export function toolPermissionMethods(deps: ToolPermissionDeps): Record<string, 
             // A plugin with several services (Google's three) heads each with the service's own name.
             name: listing.some((o) => o !== l && o.plugin === l.plugin) ? serverHeading(l.name) : deps.pluginName(l.plugin) ?? l.plugin,
             server: l.server,
-            ...(l.connector === true ? { connector: true as const } : {}),
+            ...(l.connector === true ? { connector: true as const, ...(l.unmarked === true ? { unmarked: true as const } : {}) } : {}),
             tools: l.tools.map((t) => {
               const stored: ConnectorPermission | undefined = row[t.name];
               return {
