@@ -215,6 +215,9 @@ export function LibraryPanel({ session, editor }: { session?: string; editor?: L
     if (stage.current !== null) ed.attach(stage.current);
   }, [ed]);
 
+  // Files that wait for a place are unsaved work: the panel isn't put to sleep, and closing it or quitting asks first.
+  useHoldAwake(view.made !== undefined);
+
   const started = view.fetched === "ready" && view.editor !== "idle";
   const lib = view.library;
   return (
@@ -247,6 +250,13 @@ export function LibraryPanel({ session, editor }: { session?: string; editor?: L
         <p className="creative__line" role="status" data-library-notice="">{LIBRARY_NOTICE} <button type="button" className="creative__quiet" onClick={() => ctl.dismissNotice()}>Got it</button></p>
       ) : null}
       {lib.backup === "failed" || lib.restore === "failed" ? <p className="creative__line creative__line--error" role="alert" data-library-problem="">{lib.restoreError ?? lib.backupError}</p> : null}
+      {view.made !== undefined ? (
+        <div className="creative__sheet" role="dialog" aria-label={view.made.text} data-library-made="">
+          <p role="status">{view.made.text}</p>
+          <button type="button" className="creative__primary" disabled={view.busy !== undefined} onClick={() => void ctl.saveMade()}>{view.made.many ? "Save them…" : "Save it…"}</button>
+          <button type="button" className="creative__quiet" disabled={view.busy !== undefined} onClick={() => ctl.dropMade()}>Don't save</button>
+        </div>
+      ) : null}
       {view.editor === "loading" ? <p className="creative__line" data-creative-starting="">Starting {LIBRARY.title}…</p> : null}
       {view.editor === "failed" ? <p className="creative__line creative__line--error" role="alert">{LIBRARY.title} couldn't start: {view.editorError ?? "no reason given"}</p> : null}
       <div className="creative__work" data-shown={started && view.editor !== "failed" ? "true" : "false"}>
