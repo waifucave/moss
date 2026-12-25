@@ -100,8 +100,8 @@ internal fun PrivateKeyField(slot: FieldSlot, label: String, hint: String, modif
     DisposableEffect(slot) { onDispose { slot.field?.wipe(); slot.field = null } }
     Box(modifier.heightIn(min = 44.dp).background(c.softButton, RoundedCornerShape(10.dp)), contentAlignment = Alignment.CenterStart) {
         if (active) AndroidView(factory = { context ->
-            PrivateField(context, hint).also { it.background = null; it.textSize = 16f; it.contentDescription = label; slot.field = it }
-        }, modifier = Modifier.fillMaxWidth().testTag("private-field"), onReset = null, onRelease = { it.wipe(); if (slot.field === it) slot.field = null },
+            PrivateField(context, hint).also { it.background = null; it.textSize = 16f; it.typeface = android.graphics.Typeface.DEFAULT; it.contentDescription = label; slot.field = it }
+        }, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp).testTag("private-field"), onReset = null, onRelease = { it.wipe(); if (slot.field === it) slot.field = null },
             update = { it.setTextColor(c.text.toArgb()); it.setHintTextColor(c.secondary.toArgb()) })
     }
 }

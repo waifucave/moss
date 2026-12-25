@@ -291,7 +291,7 @@ private fun PluginPage(id: String, model: SettingsModel, field: @Composable (Set
         if (plugin.state != HostPlugin.State.running && plugin.state != HostPlugin.State.off) HostNote(plugin.state.words)
         HostNote(plugin.reason)
         HostNote(host.notes["plugin:$id"])
-        if (plugin.macAsks && !plugin.enabled) HostNote("macOS asks on $here. Connect it there: MOSS, Settings, Plugins.")
+        if (plugin.macAsks && !plugin.enabled) HostNote("macOS asks on $here. Connect it there: MOSS, Settings, Plugins.", Modifier.padding(bottom = 8.dp))
         if (up == null) fields.forEach { key(it.id) { field(it) } }
         val muted = host.muted
         if (plugin.mutable && muted != null) {
@@ -328,7 +328,7 @@ private fun SetUpSteps(steps: List<PluginSetUp.Step>) {
                     Text(step.text, style = MossType.body, color = c.text)
                     step.page?.let { page ->
                         TextButton(onClick = { runCatching { browser.openUri(page) } }, modifier = Modifier.heightIn(min = 44.dp).testTag("settings-set-up-page"), shape = CircleShape,
-                            colors = ButtonDefaults.textButtonColors(containerColor = c.softButton, contentColor = c.text), contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Open the page", style = MossType.body) }
+                            colors = ButtonDefaults.textButtonColors(containerColor = c.text.copy(alpha = if (c.dark) 0.12f else 0.07f), contentColor = c.text), contentPadding = PaddingValues(horizontal = 16.dp)) { Text("Open the page", style = MossType.body) }
                     }
                 }
             }

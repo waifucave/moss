@@ -417,11 +417,11 @@ class HostSettingsTest {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { com.waifucave.moss.phone.ui.MossApp(client, l.launch, false) }
         }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Set up").fetchSemanticsNodes().isNotEmpty() }
-        compose.waitUntil(20_000) {
-            compose.mainClock.advanceTimeBy(500)
-            if (compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isEmpty()) compose.onAllNodesWithText("Set up").apply { if (fetchSemanticsNodes().isNotEmpty()) onFirst().performClick() }
-            compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isNotEmpty()
-        }
+        // A card takes no press in its first moment, by the clock on the wall and by the screen's.
+        Thread.sleep(1_500)
+        compose.mainClock.advanceTimeBy(1_500); compose.waitForIdle()
+        compose.onNodeWithText("Set up").assertIsEnabled().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("settings-set-up-page").assertExists()
         compose.onNodeWithTag("settings-key-plugin:moss/github.token").performScrollTo()
         val value = "made-up-" + UUID.randomUUID()
