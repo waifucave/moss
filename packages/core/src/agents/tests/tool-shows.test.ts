@@ -199,6 +199,27 @@ describe("MCP Apps through the bridge", () => {
     expect((call.messages[0] as { result?: unknown }).result).toBeDefined();
   });
 
+  test("a connector that runs on another environment: its page is listed and read there, and what the page asks for runs there", async () => {
+    const service = new McpAppsService({ version: "0", deliver: async () => undefined });
+    const went: unknown[] = [];
+    const tools = agentPluginTools({
+      servers: () => [{ ...server, computers: ["Attic"] }],
+      runner: { run: async (_s, tool, _i, c) => { went.push(["run", tool, c.at]); return { result: { content: [{ type: "text", text: `ran ${tool}` }], structuredContent: { on: "Attic" } }, computer: "Attic" }; } },
+      judge: async (_s, _c, call) => ({ allowed: true, input: call.input }),
+      registry: { entries: () => [], get: () => undefined, list: () => [], points: () => [] } as never,
+      mcpApps: { service, ui: {
+        tools: (_s, _t, at) => { went.push(["list", at]); return [{ name: "plot", ui: { resourceUri: "ui://charts/p", visibility: ["model", "app"] } }, { name: "refresh", ui: { visibility: ["app"] } }]; },
+        read: async (_s, _t, uri, _as, o) => { went.push(["read", o?.at]); return [{ uri, mimeType: "text/html;profile=mcp-app", text: "<p>there</p>" }]; },
+      } },
+    });
+    const r = await tools.call("s_code", { callId: "b1", tool: "charts__plot", input: {} }, ctx);
+    r.app!.bind("t1");
+    expect((await service.open("s_code", "t1")).html).toBe("<p>there</p>");
+    const asked = await service.request("s_code", "t1", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "refresh", arguments: {} } });
+    expect((asked.messages[0] as { result: unknown }).result).toEqual({ content: [{ type: "text", text: "ran refresh" }], structuredContent: { on: "Attic" } });
+    expect(went).toEqual([["run", "plot", undefined], ["list", "Attic"], ["read", "Attic"], ["list", "Attic"], ["run", "refresh", "Attic"]]);
+  });
+
   test("a call the judge refuses never runs, and the page is told its words; the page is taken once", async () => {
     const allow = { now: true };
     const { service, tools, ran } = setup({ allow });

@@ -66,7 +66,7 @@ interface Binding {
   site: AppSite; bridge?: AppBridge; approvals: number; budget: { sent: number }; opens: number; late: Record<string, unknown>[];
   /** What the page saved for itself, and what it last told the agent (`told`: with a message already). */
   state: Record<string, unknown> | null;
-  context?: { text: string; told: boolean };
+  context?: { text: string; told: boolean; /** It can't be kept (a secret in it): the rest of the page is. */ unkept?: true };
   /** Whether the page is kept: tried when it is first shown. */
   kept?: Promise<boolean>;
   /** The page's last write: the next one waits for it, so the newest is what stays. */
@@ -155,7 +155,7 @@ export class McpAppsService {
       await this.deps.kept.write(sessionId, callId, {
         v: 1, plugin: site.pluginId, server: site.server, tool: site.tool, resourceUri: site.resourceUri, ...(site.at === undefined ? {} : { at: site.at }),
         input: site.input, result: { content, ...(isError === true ? { isError } : {}), structuredContent, _meta },
-        state: state === undefined ? b.state : state.to, ...(b.context === undefined ? {} : { context: b.context }),
+        state: state === undefined ? b.state : state.to, ...(b.context === undefined || b.context.unkept === true ? {} : { context: { text: b.context.text, told: b.context.told } }),
       });
       if (state !== undefined) b.state = state.to;
     });
@@ -218,7 +218,8 @@ export class McpAppsService {
     const context = (text: string | undefined): void => {
       if (text === b.context?.text) return;
       if (text === undefined) delete b.context; else b.context = { text, told: false };
-      if (kept) void this.#write(sessionId, callId, b).catch(() => undefined);
+      const said = b.context;
+      if (kept) void this.#write(sessionId, callId, b).catch(() => { if (said !== undefined) said.unkept = true; });
     };
     const save = async (state: Record<string, unknown> | null): Promise<void> => {
       try { await this.#write(sessionId, callId, b, { to: state }); } catch (err) {

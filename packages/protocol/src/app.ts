@@ -303,6 +303,13 @@ export const APP_METHODS = {
     result: McpAppReply,
     doc: "One JSON-RPC message from the page's frame (the MCP Apps bridge): the engine answers it, or refuses it, under the approvals every tool call gets.",
   }),
+  mcpAppRead: defineMethod({
+    name: "mcpApp.read", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.opens,
+    params: z.strictObject({ environment: utf16(128, 1), server: utf16(64, 1), tool: utf16(128, 1), uri: utf16(2_048, 6).regex(/^ui:\/\/[!-~]+$/) }),
+    result: z.object({ contents: z.array(z.object({ uri: z.string(), mimeType: z.string().optional(), text: z.string().optional(), blobBase64: z.string().optional(), _meta: z.unknown().optional() })).max(8) }),
+    doc: "A connector's page (`ui://`) as its own server on that environment gives it: what a session kept elsewhere shows of a tool that ran there. It reads and changes nothing.",
+  }),
   homeErase: defineMethod({
     /** The person only (the deletion lane, item 5), from an app's Settings: the engine raises its sealed card naming
      *  what goes and what stays, and only its yes erases. Never a bot, an agent, a plugin, a phone, the web page or

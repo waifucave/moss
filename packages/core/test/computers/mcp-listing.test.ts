@@ -75,6 +75,15 @@ describe("parseMcpList", () => {
     expect(list({ Render: true })).toEqual([undefined]);
   });
 
+  test("a tool's page comes along, checked again; a tool only its page may call is offered to no model; said in another shape, or not at all, there is none", () => {
+    const ui = (v: unknown) => parseMcpList({ servers: [entry("charts", { tools: [tool("Plot", { ui: v })] })] }, ["charts"], known)[0]!.tools.map((t) => t.ui);
+    expect(ui({ resourceUri: "ui://charts/p", visibility: ["model", "app"] })).toEqual([{ resourceUri: "ui://charts/p", visibility: ["model", "app"] }]);
+    expect(ui(undefined)).toEqual([undefined]);
+    for (const bad of [{ resourceUri: "https://example.com/x", visibility: ["model"] }, { visibility: [] }, "ui://x/y", 5]) expect(ui(bad)).toEqual([undefined]);
+    const l = parseMcpList({ servers: [entry("charts", { tools: [tool("Plot", { ui: { resourceUri: "ui://charts/p", visibility: ["model", "app"] } }), tool("Refresh", { ui: { visibility: ["app"] } })] })] }, ["charts"], known)[0]!;
+    for (const raw of [false, true]) expect(botServer(l, ["Studio"], raw).tools.map((t) => [t.name, t.ui?.resourceUri])).toEqual([["Plot", "ui://charts/p"]]);
+  });
+
   test("a key two plugins claim in one listing is left out for both", () => {
     const raw = { servers: [entry("blender"), entry("blender", { plugin: "acme/other" }), entry("paint")] };
     expect(parseMcpList(raw, ["blender", "paint"], (_p, name) => ({ server: name })).map((l) => l.server)).toEqual(["paint"]);

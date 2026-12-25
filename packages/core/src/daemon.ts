@@ -290,6 +290,7 @@ import { SessionMessaging } from "./agent/session-messaging";
 import { McpAppsService } from "./mcp-apps/service";
 import { pageResult, type PageResult } from "./mcp-apps/bridge";
 import { KeptPages, secretParts } from "./mcp-apps/kept";
+import type { UiResourceContent } from "./mcp-apps/resource";
 import { loggedCall } from "./agents/page-again";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
@@ -486,7 +487,7 @@ import { makeDaemonRoutineRunner } from "./routines/runner";
 import { makeRoutineScheduler } from "./routines/scheduler";
 import type { AgentBackendOptions, AgentBackendView, Caller, Level, NewSessionEvent, PluginProvenance, TurnOrigin } from "@waifucave/moss-protocol";
 import type { TurnInput } from "./contracts/session-host";
-import { AppRenderResult, BUNDLED_ROOT_PLUGIN, topPluginIdOf, dataKindOfSession } from "@waifucave/moss-protocol";
+import { APP_METHODS, AppRenderResult, BUNDLED_ROOT_PLUGIN, topPluginIdOf, dataKindOfSession } from "@waifucave/moss-protocol";
 import { CORE_VERSION } from "./version";
 import { applyLoginShellPath, describeLoginShellPath, loginShellPathDisabled, profileDigest, profileStamps, startLoginShellRefresh, type LoginShellPathDeps } from "./login-shell-path";
 import { zshenvZdotdir } from "./fence/run-later";
@@ -2940,7 +2941,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     log: (line) => console.error(`mcp-apps: ${line}`),
     kept: new KeptPages({
       home: mossHome,
-      may: (sid) => { const v = daemonParts?.bots?.host.get(sid); return v !== undefined && v.private !== true; },
+      may: (sid) => { const v = daemonParts?.bots?.host.get(sid); return v?.kind === "coding" && v.private !== true; },
       secrets: async (plugin) => {
         const items = (await Promise.all([...new Set([plugin, topPluginIdOf(plugin)])].map((pluginId) => contractSecrets.list({ kind: "plugin", pluginId })))).flat();
         return (await Promise.all(items.map((m) => contractSecrets.get(m.ref)))).flatMap((v) => (v === null ? [] : secretParts(v.value.reveal())));
@@ -4837,7 +4838,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   Object.assign(mossLaneHandlers, laneMethodHandlers(proposalMethods(proposals, (device) => mayStartSessions(ownDevices?.get(device)))));
   Object.assign(mossLaneHandlers, laneMethodHandlers(projectMethods(() => daemonParts?.projects)));
   Object.assign(mossLaneHandlers, laneMethodHandlers(codeRoutineMethods(() => daemonParts?.codeRoutines)));
-  Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
+  Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps, async ({ server, tool, uri }) => {
+    if (pluginMcp === undefined) throw new ContractError("not_found", "the connectors aren't running here yet");
+    return pluginMcp.readUi(server, tool, uri, { kind: "user", client: "app" });
+  }));
   Object.assign(mossLaneHandlers, cardMethods(() => daemonParts?.cards ?? daemonParts?.broker, (pluginId) => grantsInForce(partsRegistry?.registry.get(pluginId)), {
     log: (line) => console.error(`[approvals] ${line}`),
     press: (conn, id) => (mossServer === undefined ? "MOSS isn't taking answers yet" : cardPressGate(mossServer.surfaces, conn.connId, id)),
@@ -6655,7 +6659,17 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // key files, its one card from this broker), over the agent session's own check context: as a Read or Write of the same path by the same session.
           ...(broker === undefined ? {} : { judgeHere: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => botPathsJudge(broker, checkOpts)(ctx, origin, signal) }),
           // MCP Apps: a plugin tool's page, bound where the agent's call is served (the plugin MCP's own listing and reads).
-          mcpApps: { service: mcpApps, ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
+          // One that ran on another of the person's environments is listed and read there, through the one door.
+          mcpApps: { service: mcpApps, ui: {
+            tools: (server, tool, at) => (at === undefined ? mcp.uiTools(server, tool) : (daemonParts?.node as { mcpUiTools?: ComputerNode["mcpUiTools"] } | undefined)?.mcpUiTools?.(at, server) ?? []),
+            read: async (server, tool, uri, as, o) => {
+              if (o?.at === undefined) return mcp.readUi(server, tool, uri, as, o);
+              const there = daemonParts?.there;
+              if (there === undefined) throw new ContractError("computer_offline", `${o.at} can't be reached now.`);
+              const { name, result } = APP_METHODS.mcpAppRead;
+              return result.parse(await there.act(o.at, { method: name, params: { environment: o.at, server, tool, uri } }, "environment")).contents as UiResourceContent[];
+            },
+          } },
           // What a code session's (or a bot's agent's) plugin call saw, kept as a bot's call's is.
           observeResult: (ctx, tool, response, toolInput) => observeToolResult(ctx, tool, response, toolInput),
           // An attached session's environments (`tree/run-tool.ts`): where it is, where it has been, the tools only others have.

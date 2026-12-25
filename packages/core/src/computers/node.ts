@@ -34,7 +34,7 @@ import type { PluginRegistry } from "../contracts/plugin-registry";
 import { CloudComputers, FileCloudStateStore, type CloudAnswer, type CloudCard } from "./cloud";
 import { CloudPoint, leaseAuthority, pluginProviders, providerIds } from "./cloud-point";
 import { HoldRouter, serveHolds } from "./holds";
-import { McpRouter, mirror, placementFields, serveMirror, type McpCaller, type McpFields, type McpInstaller, type McpRouterOptions, type McpServerPlacement } from "./mcp";
+import { McpRouter, mirror, placementFields, serveMirror, type McpCaller, type McpFields, type McpInstaller, type McpRouterOptions, type McpServerPlacement, type ToolUi } from "./mcp";
 import { botServer, kindServed, RemoteMcpListings, servedKinds, serveMcpList, type KnownMcpPlugin, type McpListing, type McpScope } from "./mcp-listing";
 import { FileMcpTicks, mcpTicksPath, type McpTicks } from "./mcp-ticks";
 import type { BotMcpServer } from "../runtime-sdk/turn-loop/servers";
@@ -178,6 +178,8 @@ export interface ComputerNode {
   /** Whether that computer lists the tool as one that asks the person itself, app by app (approvals/app-access.ts). */
   mcpAsksPerApp(computer: string, server: string, tool: string): boolean;
   mcpRemoteServers(kind: "bot" | "side-thread" | "agent" | "coding", bot?: string, o?: { raw?: boolean }): BotMcpServer[];
+  /** The tools of a server that `computer` runs, with the pages they name (MCP Apps), whoever may call them. */
+  mcpUiTools(computer: string, server: string): { name: string; ui?: ToolUi }[];
   /** Mirror: installs a local server on other computers, with the user's answer for each. */
   mirror(server: string, config: unknown, computers: readonly string[], session?: string): ReturnType<typeof mirror>;
   /** Settles once the tree folder is made (at once without `treeRoot`). */
@@ -608,6 +610,10 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     mcpComputers,
     mcpTicks,
     mcpRemoteServers,
+    mcpUiTools: (computer, server) => {
+      const device = registry.get(computer)?.device;
+      return device === undefined ? [] : (remoteMcp?.toolsOn(device, server) ?? []).map((t) => ({ name: t.name, ...(t.ui === undefined ? {} : { ui: t.ui }) }));
+    },
     mcpAsksPerApp: (computer, server, tool) => {
       const device = registry.get(computer)?.device;
       return device !== undefined && remoteMcp?.asksPerApp(device, server, tool) === true;
