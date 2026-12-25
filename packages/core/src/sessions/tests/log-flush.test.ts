@@ -196,6 +196,39 @@ describe("a turn ended", () => {
   }
 });
 
+describe("a conversation made short", () => {
+  test("who asked for it hears of it once the drive holds it, and a look at that word finds it made short", async () => {
+    const disk = drive(), host = start(temp());
+    class Compacts extends FakeSessionDriver { compact = () => Promise.resolve({ compacted: true }); }
+    host.open(BOT, new Compacts());
+    await host.settled("b_alpha");
+    disk.hold();
+    const ended = (): unknown[] => host.history("b_alpha").flatMap((r) => (r.type === "driver" && r.event.type === "compaction" && r.event["phase"] === "ended" ? [r.event["outcome"]] : []));
+    let heard: unknown;
+    void host.compact("b_alpha", "user").then((outcome) => { heard = { outcome, ended: ended() }; });
+    await until(() => host.compactingOf("b_alpha") === undefined && disk.waiting().length > 0);
+    await aWhile();
+    expect([heard, ended()]).toEqual([undefined, []]);
+    disk.go();
+    await until(() => heard !== undefined);
+    expect(heard).toEqual({ outcome: "compacted", ended: ["compacted"] });
+    await host.close();
+  });
+
+  test("the drive refuses it: who asked isn't left waiting", async () => {
+    const disk = drive(), host = start(temp());
+    class Compacts extends FakeSessionDriver { compact = () => Promise.resolve({ compacted: true }); }
+    host.open(BOT, new Compacts());
+    await host.settled("b_alpha");
+    disk.hold();
+    const asked = host.compact("b_alpha", "user");
+    await until(() => disk.waiting().length > 0);
+    disk.refuse(new Error("the drive is full"));
+    expect(await asked).toBe("compacted");
+    await host.close().catch(() => undefined);
+  });
+});
+
 describe("a card answered", () => {
   /** A coding session's agent waits for the person's answer; the person gives it while the drive holds its flushes. */
   async function answered() {

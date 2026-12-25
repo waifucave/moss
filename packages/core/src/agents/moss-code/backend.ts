@@ -22,6 +22,7 @@
 // * **The hooks** join the base options' with lane A's `mergedHooks`: the pause and the fence's check first, the
 //   base's (never allowing), then the pause and the fence's check again, last. The provider fill is lane A's
 //   `fillProvider`, which may set only the model's own keys.
+import { openEnv } from "../../fence/open-env";
 import { opensAt, openSandbox } from "../../fence/open-level";
 import { noDefaultModelReason } from "../../default-model";
 import { fillOf } from "../../sessions/context-kept";
@@ -934,6 +935,7 @@ export class MossCodeBackend implements AgentBackend {
     // MOSS's own shells on Windows keep the whole home closed: notes go through the file tools there.
     sessionSandbox = options.sandbox;
     if (memory !== undefined && !open) Object.assign(options, { sandbox: withMemoryOpen(options.sandbox!, memory), sandboxFromHost: true });
+    if (open) options.env = { ...openEnv(), ...options.env };
     const drawn = options.sandbox!;
     if (chat !== undefined) Object.assign(options, { sandboxFromHost: true, env: chatEnv(options.env ?? {}, chat) });
     await fillProvider(deps.fillProvider ? { provider: (m, o) => deps.fillProvider!(m, o) } : {}, options);

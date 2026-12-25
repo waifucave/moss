@@ -330,7 +330,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.132 v0.0.150 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.150 → 0.0.151 (a session's first message never waits for ever on a git question): checked 2026-12-25 with
     // `git diff v0.0.132 v0.0.151 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.151");
+    // 0.0.151 → 0.0.152 (a command with no sandbox can have its host's launcher in front of it (another computer's live folder)): checked 2026-12-25 with
+    // `git diff v0.0.132 v0.0.152 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.152");
   });
 
 

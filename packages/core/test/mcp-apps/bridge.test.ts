@@ -1,6 +1,7 @@
 // MCP Apps' bridge (`mcp-apps/bridge.ts`): what a page's frame may ask, with hostile input.
 import { describe, expect, test } from "bun:test";
-import { AppBridge, MESSAGES_PER_PAGE_MAX, RPC, type BridgeHost, type BridgeTool } from "../../src/mcp-apps/bridge";
+import { AppBridge, CALLS_WAITING_MAX, CONTEXT_MAX, MESSAGES_PER_PAGE_MAX, RPC, type BridgeHost, type BridgeTool } from "../../src/mcp-apps/bridge";
+import { McpAppRefusal } from "../../src/mcp-apps/resource";
 
 interface Calls { approved: { name: string; args: Record<string, unknown> }[]; called: string[]; said: string[]; read: string[] }
 
@@ -98,18 +99,19 @@ describe("a page's call to a tool", () => {
     expect(errorOf(r)).toEqual({ code: RPC.refused, message: "denied by the user" });
     expect(calls.called).toEqual([]);
   });
-  test("one call waits at a time: a second is refused while the first waits for its card", async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((r) => { release = r; });
-    const { host: h, calls } = host({ approve: async () => { await gate; return { allowed: true }; } });
+  test("several calls at once are asked one after the other, never two cards, and each gets its answer; past the most that wait, one is refused", async () => {
+    let asking = 0, most = 0;
+    const answers: (() => void)[] = [];
+    const { host: h, calls } = host({ approve: async () => { most = Math.max(most, ++asking); await new Promise<void>((r) => answers.push(r)); asking--; return { allowed: true }; } });
     const b = new AppBridge(h);
-    const first = b.handle(req("tools/call", { name: "refresh" }, 1));
-    await Promise.resolve();
-    const second = await b.handle(req("tools/call", { name: "refresh" }, 2));
-    expect(errorOf(second)!.message).toContain("already has a call waiting");
-    release();
-    expect(resultOf(await first)).toBeDefined();
-    expect(calls.called).toEqual(["refresh"]);
+    const all = Array.from({ length: CALLS_WAITING_MAX }, (_, i) => b.handle(req("tools/call", { name: "refresh" }, i + 1)));
+    await Bun.sleep(1);
+    expect(answers.length).toBe(1);
+    expect(errorOf(await b.handle(req("tools/call", { name: "refresh" }, 99)))!.message).toContain("as many calls waiting");
+    for (let i = 0; i < all.length; i++) { answers[i]!(); await Bun.sleep(1); }
+    for (const r of await Promise.all(all)) expect(resultOf(r)).toBeDefined();
+    expect(most).toBe(1);
+    expect(calls.called.length).toBe(CALLS_WAITING_MAX);
   });
   test("malformed or huge arguments and names are refused before anything is asked", async () => {
     const { host: h, calls } = host();
@@ -196,10 +198,10 @@ describe("links, messages and resources", () => {
 });
 
 describe("everything else, and malformed input", () => {
-  test("another method is told 'method not found' and nothing runs; ui/update-model-context isn't offered", async () => {
+  test("another method is told 'method not found' and nothing runs; so are a context and a state where the session has no way for them", async () => {
     const { host: h, calls } = host();
     const b = new AppBridge(h);
-    for (const method of ["ui/update-model-context", "tools/list", "resources/list", "prompts/get", "sampling/createMessage", "elicitation/create", "ui/resource-teardown", "initialize", "card.answer", "approval.respond", "user.send"]) {
+    for (const method of ["ui/update-model-context", "ui/set-view-state", "ui/download-file", "tools/list", "resources/list", "prompts/get", "sampling/createMessage", "elicitation/create", "ui/resource-teardown", "initialize", "card.answer", "approval.respond", "user.send"]) {
       expect(errorOf(await b.handle(req(method, {})))!.code).toBe(RPC.methodNotFound);
     }
     expect(calls).toEqual({ approved: [], called: [], said: [], read: [] });
@@ -224,5 +226,55 @@ describe("everything else, and malformed input", () => {
     const b = new AppBridge(host().host);
     const r = await ready(b);
     expect(r.messages).toHaveLength(2);
+  });
+});
+
+describe("what the library of the extension sends (2.2.0)", () => {
+  test("a message's content is a list of blocks, as well as one block; anything but text in it is refused", async () => {
+    const { host: h, calls } = host();
+    const b = new AppBridge(h);
+    expect(resultOf(await b.handle(req("ui/message", { role: "user", content: [{ type: "text", text: "Show" }, { type: "text", text: "more" }] }), true))).toEqual({});
+    expect(calls.said).toEqual(["Show\n\nmore"]);
+    expect(errorOf(await b.handle(req("ui/message", { role: "user", content: [{ type: "text", text: "x" }, { type: "image", data: "aa" }] }), true))!.code).toBe(RPC.invalidParams);
+    expect(errorOf(await b.handle(req("ui/message", { role: "user", content: [] }), true))).toBeDefined();
+  });
+
+  test("the page gets the whole result, with what the model isn't given", async () => {
+    const { host: h } = host({ result: { content: [{ type: "text", text: "3 rows" }], structuredContent: { rows: [1, 2, 3] }, _meta: { page: 1 } } });
+    const b = new AppBridge(h);
+    await b.handle(req("ui/initialize", {}));
+    const r = await b.handle({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+    expect(r.messages[1]).toEqual({ jsonrpc: "2.0", method: "ui/notifications/tool-result", params: { content: [{ type: "text", text: "3 rows" }], structuredContent: { rows: [1, 2, 3] }, _meta: { page: 1 } } });
+  });
+
+  test("what the agent is to know: the last one counts, an empty one takes it back, too much is refused, and it is said that it can be told", async () => {
+    const told: (string | undefined)[] = [];
+    const { host: h } = host({ context: (t) => { told.push(t); } });
+    const b = new AppBridge(h);
+    expect((resultOf(await b.handle(req("ui/initialize", {}))) as { hostCapabilities: Record<string, unknown> }).hostCapabilities["updateModelContext"]).toEqual({ text: {}, structuredContent: {} });
+    expect(resultOf(await b.handle(req("ui/update-model-context", { content: [{ type: "text", text: "Row 2 is picked." }], structuredContent: { row: 2 } })))).toEqual({});
+    await b.handle(req("ui/update-model-context", { structuredContent: { row: 3 } }));
+    await b.handle(req("ui/update-model-context", {}));
+    expect(told).toEqual(['Row 2 is picked.\n\n{"row":2}', '{"row":3}', undefined]);
+    for (const params of [{ content: [{ type: "image", data: "a" }] }, { structuredContent: [1] }, { content: [{ type: "text", text: "x".repeat(CONTEXT_MAX + 1) }] }]) expect(errorOf(await b.handle(req("ui/update-model-context", params)))!.code).toBe(RPC.invalidParams);
+    expect(told.length).toBe(3);
+  });
+
+  test("the page's state: handed back as it starts, replaced whole, and an error leaves what was there", async () => {
+    const saved: unknown[] = [];
+    let fail: McpAppRefusal | undefined;
+    const { host: h } = host({ view: { state: { tab: 1 }, save: async (s) => { if (fail !== undefined) throw fail; saved.push(s); } } });
+    const b = new AppBridge(h);
+    const start = async () => resultOf(await b.handle(req("ui/initialize", {}))) as { hostCapabilities: Record<string, unknown>; hostContext: Record<string, unknown> };
+    expect(await start()).toMatchObject({ hostCapabilities: { viewState: { maxBytes: 65536 } }, hostContext: { viewState: { tab: 1 } } });
+    expect(resultOf(await b.handle(req("ui/set-view-state", { state: { tab: 2 } })))).toEqual({});
+    fail = new McpAppRefusal("not_now", "the state can't be stored now");
+    expect(errorOf(await b.handle(req("ui/set-view-state", { state: { tab: 3 } })))!.code).toBe(RPC.internal);
+    fail = undefined;
+    for (const state of [undefined, 5, [1], { big: "x".repeat(70_000) }]) expect(errorOf(await b.handle(req("ui/set-view-state", { state })))!.code).toBe(RPC.invalidParams);
+    expect((await start()).hostContext["viewState"]).toEqual({ tab: 2 });
+    await b.handle(req("ui/set-view-state", { state: null }));
+    expect((await start()).hostContext["viewState"]).toBeNull();
+    expect(saved).toEqual([{ tab: 2 }, null]);
   });
 });

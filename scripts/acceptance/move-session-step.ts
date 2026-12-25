@@ -8,11 +8,12 @@
 // what the provider was sent, never from what a view says.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { PAGE_THERE_STEP } from "./page-there-step";
 import { PROJECT_SESSIONS_STEP } from "./project-sessions-step";
 
 export const MOVE_SESSION_STEP = "move: a coding session on Alpha goes to Beta with its uncommitted work; with Alpha's engine stopped it works on on Beta and knows what was said on Alpha; Alpha back on, its copy has what was said on Beta, and a message sent from Alpha is answered on Beta; one started from Alpha on Beta works on there with Alpha off too";
-/** With the row of a project's sessions on both, which needs the same pair (project-sessions-step.ts). */
-export const MOVE_SESSION_STEPS = [MOVE_SESSION_STEP, PROJECT_SESSIONS_STEP] as const;
+/** With the rows of a project's sessions on both (project-sessions-step.ts) and of a connector's page (page-there-step.ts), which need the same pair. */
+export const MOVE_SESSION_STEPS = [MOVE_SESSION_STEP, PROJECT_SESSIONS_STEP, PAGE_THERE_STEP] as const;
 
 export type MoveWho = "Alpha" | "Beta";
 export interface MoveSessionDeps {
@@ -27,6 +28,8 @@ export interface MoveSessionDeps {
   stopAlpha(): Promise<void>;
   /** Alpha's engine on its home again, the run connected to it, and Beta online on it. */
   startAlpha(): Promise<void>;
+  /** The yes to a card waiting on that environment, if one is that `match` picks. */
+  approve(who: MoveWho, match: (card: { id: string; kind: string; session?: string; pluginId?: string }) => boolean): Promise<true | undefined>;
   until<T>(what: string, ms: number, probe: () => Promise<T | undefined> | T | undefined, everyMs?: number): Promise<T>;
   fail(detail: string): never;
 }

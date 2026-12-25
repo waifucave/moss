@@ -1,6 +1,7 @@
 // OpenSky's question whether a session may use an app, over the real `PluginMcp` and a server that asks as OpenSky does
 // (`opensky/access`): who is told that this side answers, whose question is answered, and that `js` runs without a card of its
 // own only where the server confirmed that it asks app by app.
+import { showsPages } from "../../src/mcp-apps/resource";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -97,10 +98,13 @@ async function world(o: { confirms: boolean; modules?: boolean; source?: "bundle
   return { mcp, sky, broker, access, server, js, book, noticed, over };
 }
 
+/** What every server is told as its tools are listed: that a page of its could be shown (`mcp-apps/resource.ts`). */
+const PAGES = { extensions: showsPages() };
+
 describe("the question over MCP", () => {
   test("a server of the build's own is told that this side answers; its question reaches the store with the calling session", async () => {
     const w = await world();
-    expect(w.sky.hellos).toEqual([{ experimental: { [ACCESS_META]: { version: 1, blocked: true } } }]);
+    expect(w.sky.hellos).toEqual([{ ...PAGES, experimental: { [ACCESS_META]: { version: 1, blocked: true } } }]);
     expect(await w.js("s_alpha")).toBe("told cancel");
     expect(w.broker.cards().map((c) => [c.session, c.bot, c.access])).toEqual([["s_alpha", "alpha", "app"]]);
   });
@@ -139,7 +143,7 @@ describe("the question over MCP", () => {
 
   test("a plugin that isn't the build's own is not told, and has no say in its own card", async () => {
     const w = await world({ confirms: true, source: "user" });
-    expect(w.sky.hellos).toEqual([{}]);
+    expect(w.sky.hellos).toEqual([PAGES]);
     expect(w.mcp.asksPerApp(w.server, "js")).toBeUndefined();
   });
 });

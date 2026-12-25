@@ -6,6 +6,7 @@
 // tool setting (FakeToolSettings). A method it doesn't serve answers as the real engine does: "not served yet" (-32601).
 //
 // It never touches a real home: the tests give it a temp folder. Everything it is asked goes to `<home>/fake/calls.jsonl`.
+import type { ToolsAnswer } from "../../../../plugins/moss/plugins/settings/client/door";
 import { stepOfTool } from "@waifucave/moss-protocol/status-line";
 import { createHmac, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -101,6 +102,8 @@ export interface FakeEngineOptions {
   pairScanWhileFile?: string;
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
+  /** A connector beside the plugins, as `tool.permissions` answers for it (its own plugin row follows from it). */
+  connector?: ToolsAnswer;
   /** A third card waiting (Cobalt's): the strip scene with three cards. */
   thirdCard?: boolean;
   /** Juniper's short card and one long card: the strip scene with a card too tall for the strip's room. */
@@ -737,17 +740,18 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "plugin.list":
         // Names as the real engine sends them: a plugin's `Text` may be a table of languages (the first as one, the rest
         // as plain strings), which the window must never draw as it is (it once took the whole window down).
-        return { plugins: [...(connecting === undefined ? [] : setUpServices(connecting === "connected").map((p) => ({ id: p.plugin, name: p.name, version: "1.0.0", source: "bundled", enabled: p.on, state: p.on ? "running" : "off" }))), ...(cloud === undefined ? [] : [{ id: "moss/model-moss-cloud", name: "MOSS Cloud", version: "1.0.0", source: "bundled", enabled: true, state: "running", labels: ["Model"] }]), ...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", source: "bundled", enabled: p.enabled && !disabled.has(p.id), state: disabled.has(p.id) ? "off" : "running", ...(p.id.startsWith("moss/model-") ? { labels: ["Model"] } : {}) })), ...(readme ? [] : [
+        return { plugins: [...(o.connector?.plugins ?? []).map((p) => ({ id: p.pluginId, name: p.name, version: "1.0.0", source: "wrapped", enabled: true, state: "running", labels: ["Tools"] })), ...(o.connector?.unconnected ?? []).map((p) => ({ id: p.pluginId, name: p.name, version: "1.0.0", source: "bundled", parent: "moss", enabled: true, state: "running" })), ...(connecting === undefined ? [] : setUpServices(connecting === "connected").map((p) => ({ id: p.plugin, name: p.name, version: "1.0.0", source: "bundled", enabled: p.on, state: p.on ? "running" : "off" }))), ...(cloud === undefined ? [] : [{ id: "moss/model-moss-cloud", name: "MOSS Cloud", version: "1.0.0", source: "bundled", enabled: true, state: "running", labels: ["Model"] }]), ...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", source: "bundled", enabled: p.enabled && !disabled.has(p.id), state: disabled.has(p.id) ? "off" : "running", ...(p.id.startsWith("moss/model-") ? { labels: ["Model"] } : {}) })), ...(readme ? [] : [
           { id: "moss/web", name: "Web search and fetch", version: "1.0.0", source: "bundled", enabled: true, state: "running" }, { id: "weather-notes", name: "Weather notes", version: "1.0.0", source: "npm", enabled: !disabled.has("weather-notes"), state: disabled.has("weather-notes") ? "off" : "running" },
           { id: "moss/relay-cloudflare", name: "Cloudflare relay", version: "1.0.0", enabled: false, state: "off", reason: "not available in this build yet", source: "bundled", labels: ["Relay"] }])] };
       case "tool.permissions": {
         piece("tools", method);
         const rows = tools.list();
         return {
-          plugins: PLUGINS.filter((p) => Object.keys(p.tools).length > 0).map((p) => ({
+          ...(o.connector?.unconnected !== undefined ? { unconnected: o.connector.unconnected } : {}),
+          plugins: [...(o.connector?.plugins ?? []), ...PLUGINS.filter((p) => Object.keys(p.tools).length > 0).map((p) => ({
             pluginId: p.id, name: p.name, server: p.server,
             tools: rows.filter((r) => r.server === p.server).map((r) => ({ name: r.tool, permission: r.permission, availability: r.availability, declared: r.declared, cardRules: [] })),
-          })),
+          }))],
         };
       }
       case "tool.setAvailability":
@@ -756,6 +760,11 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { ok: true };
       case "tool.setPermission":
         piece("tools", method);
+        if (o.connector?.plugins.some((p) => p.server === params.server)) {
+          const names = Array.isArray(params.tools) ? params.tools : [params.tool];
+          for (const t of o.connector.plugins.find((p) => p.server === params.server)!.tools) if (names[0] === undefined || names.includes(t.name)) t.permission = params.permission as never;
+          return { ok: true };
+        }
         tools.setPermission(String(params.server), typeof params.tool === "string" ? params.tool : undefined, params.permission as never);
         return { ok: true };
       case "plugin.auth.signIn":

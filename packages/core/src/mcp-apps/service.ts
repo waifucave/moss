@@ -7,7 +7,8 @@
 // bridge), whose listing keeps a tool's `_meta.ui` (`McpToolDef.ui`). At the place a call's result comes back to the engine,
 // when the tool names a page and the call succeeded, the session's driver builds a SITE (the doors of that one server, as
 // closures of the host) and `bind`s it under (session, call id); the event carries only the page's address
-// (`tool_result.app`). The window asks for the page by (session, call id) alone (`open`): what is read is the binding's
+// (`tool_result.app`). After a restart of MOSS nothing is bound: the site is made again from what was kept of the page (`kept.ts`), else from the
+// session's log, by the same code (`McpAppsDeps.again`). The window asks for the page by (session, call id) alone (`open`): what is read is the binding's
 // address, checked against the server's live listing first, never what an event or a page says.
 //
 // THE BINDING IS THE HOST'S, NEVER THE PAGE'S. A page can only name a tool; the server it is called on is the site's, so
@@ -15,7 +16,8 @@
 // door a model's call to that tool meets: its level, the tool setting, the saved answers, the card), so what the
 // person sees and can refuse is what they see for the model.
 import { MCP_APP_HEIGHT_MAX, type McpAppOpen, type McpAppReply, type ToolApp } from "@waifucave/moss-protocol";
-import { AppBridge, type BridgeHost, type BridgeTool } from "./bridge";
+import { AppBridge, type BridgeHost, type BridgeTool, type PageResult } from "./bridge";
+import type { KeptPage, KeptPages } from "./kept";
 import { McpAppRefusal, parseUiResource, uiCspHeader, uiResourceUriOf, type UiResourceContent } from "./resource";
 
 /** One page's doors to its own server, made at the place its result came back. */
@@ -28,13 +30,17 @@ export interface AppSite {
   resourceUri: string;
   /** The call the page belongs to: its input, and its result's content (the page's first messages). */
   input: Record<string, unknown>;
-  result: { content: unknown[]; isError?: boolean };
+  result: PageResult;
+  /** The environment its server runs on, when it isn't this one. */
+  at?: string;
+  /** What the page tells the agent goes with the person's next message (`McpAppsService.takeContext`). */
+  hears?: true;
   /** The server's own tool listing now (`_meta.ui` kept), never another server's. */
   listTools(): Promise<readonly BridgeTool[]>;
   /** `resources/read` on the same connection that serves the tool. */
   readResource(uri: string): Promise<readonly UiResourceContent[]>;
   /** Runs a tool of the server (called only after `approve` allowed it). */
-  callTool(name: string, args: Record<string, unknown>, signal: AbortSignal, ticket?: unknown): Promise<{ content: unknown[]; isError?: boolean }>;
+  callTool(name: string, args: Record<string, unknown>, signal: AbortSignal, ticket?: unknown): Promise<PageResult>;
   /** The session's own approval for that tool call: what a model's call gets, with `callId` as the card's id. */
   approve(name: string, args: Record<string, unknown>, signal: AbortSignal, callId: string): Promise<{ allowed: true; input?: Record<string, unknown>; ticket?: unknown } | { allowed: false; message: string }>;
 }
@@ -44,6 +50,10 @@ export interface McpAppsDeps {
   /** `ui/message`: the page's words, delivered to the session as its plugin's message (`from: "plugin"`, with the call that
    *  drew the page), which is never the user's. */
   deliver(sessionId: string, message: { pluginId: string; callId: string; text: string }): Promise<void>;
+  /** The pages kept across a start of MOSS; without it none is. */
+  kept?: Pick<KeptPages, "may" | "read" | "write">;
+  /** The site of a page that isn't bound: MOSS started again since its call. `kept`: what was kept of it. Undefined: it can't be made. */
+  again?(sessionId: string, callId: string, kept: KeptPage | undefined): Promise<AppSite | undefined>;
   log?: (line: string) => void;
 }
 
@@ -52,7 +62,18 @@ const READ_MS = 15_000;
 
 /** `bridge` is made by the first open and lives as long as the binding: later opens (a view that woke, a re-mounted conversation, a
  *  second holder part) attach to it. `opens` counts the attachments; `late` holds answers that landed after a newer view attached. */
-interface Binding { site: AppSite; bridge?: AppBridge; approvals: number; budget: { sent: number }; opens: number; late: Record<string, unknown>[] }
+interface Binding {
+  site: AppSite; bridge?: AppBridge; approvals: number; budget: { sent: number }; opens: number; late: Record<string, unknown>[];
+  /** What the page saved for itself, and what it last told the agent (`told`: with a message already). */
+  state: Record<string, unknown> | null;
+  context?: { text: string; told: boolean; /** It can't be kept (a secret in it): the rest of the page is. */ unkept?: true };
+  /** Whether the page is kept: tried when it is first shown. */
+  kept?: Promise<boolean>;
+  /** The page's last write: the next one waits for it, so the newest is what stays. */
+  writing?: Promise<unknown>;
+  /** Made again after a start of MOSS: a window that stayed open still shows its page. */
+  again?: true;
+}
 
 /** What a driver keeps between a call's result and its projected `tool_result`: the page's address, taken once. */
 export class ToolApps {
@@ -82,7 +103,7 @@ export class McpAppsService {
     if (mine === undefined) this.#sessions.set(sessionId, (mine = new Map()));
     mine.get(callId)?.bridge?.close();
     mine.delete(callId);
-    mine.set(callId, { site, approvals: 0, budget: { sent: 0 }, opens: 0, late: [] });
+    mine.set(callId, { site, approvals: 0, budget: { sent: 0 }, opens: 0, late: [], state: null });
     while (mine.size > BINDINGS_MAX) {
       const oldest = mine.keys().next().value!;
       mine.get(oldest)?.bridge?.close();
@@ -97,17 +118,66 @@ export class McpAppsService {
     this.#sessions.delete(sessionId);
   }
 
-  #binding(sessionId: string, callId: string): Binding {
-    // Not bound: the session isn't running on this computer (its tool, and so its server, belong to another one), the page
-    // is older than this run of the engine, or it was never stamped. Said plainly; the result shows as text.
-    const b = this.#sessions.get(sessionId)?.get(callId);
-    if (b === undefined) throw new McpAppRefusal("not_here", "this page isn't available on this environment (its session isn't running here, or the page is older than this run)");
+  readonly #making = new Map<string, Promise<Binding | undefined>>();
+
+  async #binding(sessionId: string, callId: string): Promise<Binding> {
+    const b = this.#sessions.get(sessionId)?.get(callId) ?? await this.#again(sessionId, callId);
+    // Not bound and not to be made again (its connector is gone, or nothing here ever named it): said plainly; the result shows as text.
+    if (b === undefined) throw new McpAppRefusal("not_here", "this page can't be shown any more (its connector isn't here, or nothing is known of it)");
     return b;
+  }
+
+  /** A page from before MOSS started. One at a time for a page: two views of it ask at once. */
+  #again(sessionId: string, callId: string): Promise<Binding | undefined> {
+    const key = JSON.stringify([sessionId, callId]);
+    let made = this.#making.get(key);
+    if (made === undefined) {
+      made = (async () => {
+        const kept = await this.deps.kept?.read(sessionId, callId);
+        const site = await this.deps.again?.(sessionId, callId, kept);
+        if (site === undefined) return undefined;
+        this.bind(sessionId, callId, site);
+        const b = this.#sessions.get(sessionId)!.get(callId)!;
+        b.again = true;
+        if (kept !== undefined) { b.state = kept.state; b.kept = Promise.resolve(true); if (kept.context !== undefined) b.context = kept.context; }
+        return b;
+      })().finally(() => this.#making.delete(key));
+      this.#making.set(key, made);
+    }
+    return made;
+  }
+
+  /** Writes what is known of a page then, after its writes before; `state`: the one it asks to save, which counts once it is written. */
+  #write(sessionId: string, callId: string, b: Binding, state?: { to: Record<string, unknown> | null }): Promise<void> {
+    const done = (b.writing ?? Promise.resolve()).then(async () => {
+      const { site } = b, { content, isError, structuredContent, _meta } = site.result;
+      if (this.deps.kept === undefined) throw new McpAppRefusal("unsupported", "nothing is kept here");
+      await this.deps.kept.write(sessionId, callId, {
+        v: 1, plugin: site.pluginId, server: site.server, tool: site.tool, resourceUri: site.resourceUri, ...(site.at === undefined ? {} : { at: site.at }),
+        input: site.input, result: { content, ...(isError === true ? { isError } : {}), structuredContent, _meta },
+        state: state === undefined ? b.state : state.to, ...(b.context === undefined || b.context.unkept === true ? {} : { context: { text: b.context.text, told: b.context.told } }),
+      });
+      if (state !== undefined) b.state = state.to;
+    });
+    b.writing = done.catch(() => undefined);
+    return done;
+  }
+
+  /** What the session's pages told the agent since it was last told, each once: for the person's next message, or a page's. */
+  takeContext(sessionId: string): { pluginId: string; tool: string; text: string }[] {
+    const out: { pluginId: string; tool: string; text: string }[] = [];
+    for (const [callId, b] of this.#sessions.get(sessionId) ?? []) {
+      if (b.context === undefined || b.context.told) continue;
+      b.context = { ...b.context, told: true };
+      out.push({ pluginId: b.site.pluginId, tool: b.site.tool, text: b.context.text });
+      void b.kept?.then((kept) => (kept ? this.#write(sessionId, callId, b) : undefined)).catch(() => undefined);
+    }
+    return out;
   }
 
   /** `mcpApp.open`: reads the page and starts its bridge. */
   async open(sessionId: string, callId: string): Promise<McpAppOpen> {
-    const b = this.#binding(sessionId, callId);
+    const b = await this.#binding(sessionId, callId);
     const { site } = b;
     // The server must still list the tool with this very page: what the event said, or a changed server, proves nothing.
     const tool = (await withTimeout(site.listTools(), READ_MS)).find((t) => t.name === site.tool);
@@ -116,14 +186,21 @@ export class McpAppsService {
     // ONE BRIDGE PER BINDING, for the binding's life: a second open (an ordinary event here: a far frame sleeps and wakes, the
     // conversation re-mounts, the shell reloads) attaches another view to it, so a call waiting for its card is never cut off.
     // Only the binding's end (`detach`, `bind` of the same call again, the cap) closes it.
-    b.bridge ??= new AppBridge(this.#hostFor(sessionId, callId, b, tool));
+    // Shown now, so kept from now on; what can't be kept of it (a private chat, a secret in it, too much) is said to the page and to nobody else.
+    b.kept ??= this.#write(sessionId, callId, b).then(() => true, (err: unknown) => {
+      if (this.deps.kept?.may(sessionId) === true) this.deps.log?.(`a page of ${site.pluginId} isn't kept (${err instanceof McpAppRefusal ? err.code : "error"})`);
+      return false;
+    });
+    const kept = await b.kept;
+    b.bridge ??= new AppBridge(this.#hostFor(sessionId, callId, b, tool, kept));
     b.opens++;
-    return { csp: uiCspHeader(page.csp), html: page.html, ...(page.prefersBorder !== undefined ? { prefersBorder: page.prefersBorder } : {}), maxHeight: MCP_APP_HEIGHT_MAX };
+    return { csp: uiCspHeader(page.csp), html: page.html, ...(page.prefersBorder !== undefined ? { prefersBorder: page.prefersBorder } : {}), ...(page.modes === undefined ? {} : { modes: page.modes }), maxHeight: MCP_APP_HEIGHT_MAX };
   }
 
   /** `mcpApp.request`: one message from the page's frame. */
   async request(sessionId: string, callId: string, message: unknown, pressed = false): Promise<McpAppReply> {
-    const b = this.#binding(sessionId, callId);
+    const b = await this.#binding(sessionId, callId);
+    if (b.bridge === undefined && b.again === true) await this.open(sessionId, callId);
     if (b.bridge === undefined) throw new McpAppRefusal("not_here", "this page isn't open");
     const at = b.opens;
     const reply = await b.bridge.handle(message, pressed);
@@ -136,8 +213,20 @@ export class McpAppsService {
     return reply;
   }
 
-  #hostFor(sessionId: string, callId: string, b: Binding, tool: BridgeTool): BridgeHost {
+  #hostFor(sessionId: string, callId: string, b: Binding, tool: BridgeTool, kept: boolean): BridgeHost {
     const { site } = b;
+    const context = (text: string | undefined): void => {
+      if (text === b.context?.text) return;
+      if (text === undefined) delete b.context; else b.context = { text, told: false };
+      const said = b.context;
+      if (kept) void this.#write(sessionId, callId, b).catch(() => { if (said !== undefined) said.unkept = true; });
+    };
+    const save = async (state: Record<string, unknown> | null): Promise<void> => {
+      try { await this.#write(sessionId, callId, b, { to: state }); } catch (err) {
+        if (err instanceof McpAppRefusal) throw err;
+        throw new McpAppRefusal("not_now", "the state can't be stored now");
+      }
+    };
     return {
       hostInfo: { name: "MOSS Code", version: this.deps.version },
       tool, input: site.input, result: site.result,
@@ -152,6 +241,8 @@ export class McpAppsService {
       // Counted by the binding, so closing and opening the same page again never earns a fresh allowance.
       budget: b.budget,
       log: this.deps.log,
+      ...(site.hears === true ? { context } : {}),
+      ...(kept ? { view: { state: b.state, save } } : {}),
     };
   }
 }

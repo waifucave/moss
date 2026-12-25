@@ -267,6 +267,8 @@ export const McpAppOpen = z.strictObject({
   csp: utf16(8_000, 1),
   html: utf16(MCP_APP_HTML_MAX, 1),
   prefersBorder: z.boolean().optional(),
+  /** The ways the page says it can be shown; it is in no other. Absent: it didn't say it here (it may as it starts). */
+  modes: z.array(z.enum(["inline", "fullscreen", "pip"])).max(3).optional(),
   maxHeight: z.number().int().positive().max(MCP_APP_HEIGHT_MAX),
 });
 export type McpAppOpen = z.infer<typeof McpAppOpen>;
@@ -300,6 +302,13 @@ export const APP_METHODS = {
     }),
     result: McpAppReply,
     doc: "One JSON-RPC message from the page's frame (the MCP Apps bridge): the engine answers it, or refuses it, under the approvals every tool call gets.",
+  }),
+  mcpAppRead: defineMethod({
+    name: "mcpApp.read", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.opens,
+    params: z.strictObject({ environment: utf16(128, 1), server: utf16(64, 1), tool: utf16(128, 1), uri: utf16(2_048, 6).regex(/^ui:\/\/[!-~]+$/) }),
+    result: z.object({ contents: z.array(z.object({ uri: z.string(), mimeType: z.string().optional(), text: z.string().optional(), blobBase64: z.string().optional(), _meta: z.unknown().optional() })).max(8) }),
+    doc: "A connector's page (`ui://`) as its own server on that environment gives it: what a session kept elsewhere shows of a tool that ran there. It reads and changes nothing.",
   }),
   homeErase: defineMethod({
     /** The person only (the deletion lane, item 5), from an app's Settings: the engine raises its sealed card naming

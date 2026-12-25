@@ -417,6 +417,12 @@ export interface ToolRow {
   /** What the plugin declares, which is the default (`preload` is always on, `on-demand` on demand). */
   declared?: ToolAvailability;
   permission: "allow" | "ask" | "deny";
+  title?: string;
+  /** The server marks it as changing nothing: which of the page's two groups it stands in. */
+  readOnly?: boolean;
+  isNew?: boolean;
+  /** What a card's "Always allow" kept, for one bot or, with none, for the coding sessions. */
+  cardRules?: { bot?: string; botName: string; computers: string[] }[];
 }
 
 export interface PluginRow {
@@ -424,6 +430,11 @@ export interface PluginRow {
   name: string;
   enabled: boolean;
   tools: ToolRow[];
+  /** Its services by the names the person knows them by, when it has several, and those that list no tools until they are connected. */
+  services?: { server: string; name: string }[];
+  unconnected?: string[];
+  /** The servers of its connectors that say of none of their tools whether it only reads. */
+  unmarked?: string[];
 }
 
 /** MOSS's own Settings (spec §6.10, R8): each section is the engine's data, or "waiting" while its piece isn't served. */
@@ -436,6 +447,8 @@ export interface SettingsView {
   devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; here?: boolean; main?: boolean; online?: boolean; lastSeen?: number; since?: number }[] | "waiting";
   /** Devices this environment alone had removed: the person's others have them, and one can be added back. */
   removedHere?: { id: string; name: string; kind: string }[];
+  /** Devices the list names that this environment's MOSS never confirmed: none is let in. */
+  unconfirmed?: { id: string; name: string; kind: string }[];
 }
 
 /** A choice as the one settings list describes it: its title, choices and help, and the one in force. */

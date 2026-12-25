@@ -86,18 +86,20 @@ describeWithEmbeddedRuntime("the in-process subagents, as the core registers the
   // The review's blocker on cb5bac9a6, on the real runtime: a link inside the granted folder to an ungranted ordinary
   // folder. The root is that folder's real path, which no grant covers, so the command asks on a card; answered no,
   // nothing is written there.
-  darwinTest("a link inside the granted folder to an ungranted folder: the child's command cards, and the folder is never written", async () => {
-    const w = make(spawn, { level: "ask", childCommandsHeld: (c) => grantsCover([granted], c.rootPath, "macos") });
+  for (const [level, card] of [["ask", true], ["ask-risky", undefined]] as const) darwinTest(`a link inside the granted folder to an ungranted folder, at ${level}: the child's command is ${card ? "a card every time" : "the reviewer's, never let through as contained"}, and on a no the folder is never written`, async () => {
+    const w = make(spawn, { level, childCommandsHeld: (c) => grantsCover([granted], c.rootPath, "macos") });
     const granted = w.project;
     const documents = join(w.userHome, "Documents");
     mkdirSync(documents, { recursive: true });
     symlinkSync(documents, join(w.project, "x"));
-    const asked: { cardAlways?: boolean; effect: string }[] = [];
+    const asked: { cardAlways?: boolean; contained?: boolean; effect: string }[] = [];
     const real = w.approvals.request.bind(w.approvals);
     (w.approvals as { request: typeof real }).request = async (r, o) => {
-      if (r.kind === "agent-permission") asked.push({ effect: r.effect, ...((r as { cardAlways?: boolean }).cardAlways ? { cardAlways: true } : {}) });
-      // Every card is answered no; the rest as the broker decides.
-      if ((r as { cardAlways?: boolean }).cardAlways === true) return { allowed: false, by: "card" };
+      if (r.kind === "agent-permission") {
+        // Whatever of the child's comes here is answered no, as the person or the reviewer may.
+        asked.push({ effect: r.effect, cardAlways: (r as { cardAlways?: boolean }).cardAlways, contained: r.contained });
+        return { allowed: false, by: "card" };
+      }
       return real(r, o);
     };
     const pwned = join(documents, "pwned.txt");
@@ -108,7 +110,7 @@ describeWithEmbeddedRuntime("the in-process subagents, as the core registers the
     });
     await waitFor(() => notification(w), "the task notification");
     expect(r.sessionId).toBeTruthy();
-    expect(asked).toEqual([{ effect: "execute", cardAlways: true }]);
+    expect(asked).toEqual([{ effect: "execute", cardAlways: card, contained: undefined }]);
     expect(existsSync(pwned)).toBe(false);
     expect(existsSync(join(documents, "pwned-cwd.txt"))).toBe(false);
   });

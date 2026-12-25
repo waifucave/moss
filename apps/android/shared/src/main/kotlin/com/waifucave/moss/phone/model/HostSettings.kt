@@ -37,12 +37,23 @@ data class HostPlugin(val id: String, val name: String, val state: State = State
 enum class ToolPermission(val title: String) { allow("Always allow"), ask("Ask"), deny("Always block") }
 enum class ToolAvailability(val wire: String, val title: String) { Off("off", "Off"), OnDemand("on-demand", "On demand"), Always("always", "Always on") }
 
-/** What a card's "Always allow" kept for one bot's use of one tool. */
+/** What a card's "Always allow" kept for one bot's use of one tool. An empty `bot` is the person's own coding sessions. */
 data class HostToolRule(val bot: String, val environments: List<String> = emptyList())
+/** `readOnly`: its server marks it as changing nothing; null from an engine that doesn't say it, which takes no several tools at once either. */
 data class HostTool(val name: String, val title: String, val permission: ToolPermission = ToolPermission.ask, val availability: ToolAvailability? = null,
-                    val declared: ToolAvailability? = null, val isNew: Boolean = false, val rules: List<HostToolRule> = emptyList())
-/** One plugin's tools (`tool.permissions`). */
-data class HostToolGroup(val plugin: String, val name: String, val server: String, val tools: List<HostTool>) {
+                    val declared: ToolAvailability? = null, val isNew: Boolean = false, val rules: List<HostToolRule> = emptyList(), val readOnly: Boolean? = null)
+/** The tools of one kind: those that only read, or those that can change things. `title` is null where the engine doesn't say which is which. */
+data class HostToolPart(val id: String, val title: String?, val tools: List<HostTool>) {
+    val permission get() = tools.map { it.permission }.distinct().singleOrNull()
+}
+/** One plugin's tools (`tool.permissions`), or a connector that lists none until it is connected (`waits`). */
+data class HostToolGroup(val plugin: String, val name: String, val server: String, val tools: List<HostTool>, val waits: Boolean = false,
+                         /** Its server says of none of its tools whether it only reads. */ val unmarked: Boolean = false) {
+    /** Why every tool stands in one group, under a connector that marks none. */
+    val unmarkedLine get() = if (unmarked) "$name doesn't say which of its tools only read, so all of them start at Ask." else null
+    /** The engine's own two groups, the empty one left out. */
+    val parts: List<HostToolPart> get() = if (tools.any { it.readOnly == null }) listOf(HostToolPart("all", null, tools)) else
+        listOf(HostToolPart("read-only", "Read only", tools.filter { it.readOnly == true }), HostToolPart("can-change", "Can change things", tools.filter { it.readOnly != true })).filter { it.tools.isNotEmpty() }
     /** The value every tool shares, or null when they are set apart. */
     val permission get() = tools.map { it.permission }.distinct().singleOrNull()
     val availability get() = tools.map { it.availability }.distinct().singleOrNull()
@@ -54,7 +65,9 @@ data class HostToolGroup(val plugin: String, val name: String, val server: Strin
 data class HostDevice(val id: String, val name: String, val kind: Kind = Kind.Environment, val apps: List<PhoneApp> = emptyList(), val isSelf: Boolean = false,
                       val isMain: Boolean = false, val online: Boolean = false, val lastSeen: Long? = null, val isCaller: Boolean = false,
                       /** When it was paired. */
-                      val added: Long? = null) {
+                      val added: Long? = null,
+                      /** Named in the environment's list, but never confirmed by its MOSS: not let in. */
+                      val isUnconfirmed: Boolean = false) {
     enum class Kind { Environment, Phone, Browser }
     /** Another device of the same kind has the same name. */
     fun isTwin(devices: List<HostDevice>) = devices.any { it.id != id && it.kind == kind && it.name == name }
@@ -64,6 +77,7 @@ data class HostDevice(val id: String, val name: String, val kind: Kind = Kind.En
     /** In one group: this phone leaves, the main environment hands that on, any other device is removed; the environment that is asked can't remove itself.
      *  An environment from before the group makes another one the main one from that one's page. */
     fun offers(devices: List<HostDevice>): List<Offer> = when {
+        isUnconfirmed -> listOf(Offer.Remove)
         devices.none { it.isCaller } -> listOfNotNull(Offer.MakeMain.takeIf { kind == Kind.Environment && !isMain }, Offer.Remove.takeIf { !isSelf })
         isCaller -> listOf(Offer.Leave)
         isMain -> listOf(Offer.TransferMain)
@@ -159,6 +173,7 @@ object HostCalls {
     fun setMuted(plugin: String, muted: Boolean) = change("notify.setMuted", of("pluginId" to plugin, "muted" to muted))
 
     val tools get() = HostRequest("tool.permissions") { o, visible ->
+        val waiting = (if (o.has("unconnected")) o.rows("unconnected") else emptyList()).mapNotNull { r -> r.text("pluginId")?.let { HostToolGroup(it, visible(r.text("name") ?: it), "", emptyList(), waits = true) } }
         o.rows("plugins").mapNotNull { g ->
             val server = g.text("server")?.takeIf { visible(it) == it } ?: return@mapNotNull null
             val tools = g.rows("tools").mapNotNull { t ->
@@ -166,14 +181,17 @@ object HostCalls {
                 val permission = ToolPermission.entries.firstOrNull { it.name == t.text("permission") } ?: return@mapNotNull null
                 HostTool(name, visible(t.text("title") ?: name), permission, ToolAvailability.entries.firstOrNull { it.wire == t.text("availability") },
                     t.text("declared")?.let { if (it == "preload") ToolAvailability.Always else ToolAvailability.OnDemand }, t.optBoolean("isNew"),
-                    t.rows("cardRules").mapNotNull { r -> r.text("bot")?.takeIf { visible(it) == it }?.let { HostToolRule(it, r.optJSONArray("computers").words().map(visible)) } })
+                    t.rows("cardRules").mapNotNull { r -> r.text("bot").orEmpty().takeIf { visible(it) == it }?.let { HostToolRule(it, r.optJSONArray("computers").words().map(visible)) } },
+                    if (t.has("readOnly")) t.optBoolean("readOnly") else null)
             }
-            if (tools.isEmpty()) null else HostToolGroup(g.text("pluginId").orEmpty(), visible(g.text("name") ?: server), server, tools)
-        }
+            if (tools.isEmpty()) null else HostToolGroup(g.text("pluginId").orEmpty(), visible(g.text("name") ?: server), server, tools, unmarked = g.optBoolean("unmarked"))
+        } + waiting
     }
     fun setTool(server: String, tool: String?, permission: ToolPermission) = change("tool.setPermission", of("server" to server, "tool" to tool, "permission" to permission.name))
     fun setTool(server: String, tool: String?, availability: ToolAvailability) = change("tool.setAvailability", of("server" to server, "tool" to tool, "availability" to availability.wire))
-    fun takeBack(server: String, tool: String, bot: String) = HostRequest("tool.takeBackRule", of("server" to server, "tool" to tool, "bot" to bot)) { _, _ -> HostOutcome.Applied }
+    /** Several at once, one of the two groups say. */
+    fun setTools(server: String, tools: List<String>, permission: ToolPermission) = change("tool.setPermission", of("server" to server, "tools" to JSONArray(tools), "permission" to permission.name))
+    fun takeBack(server: String, tool: String, bot: String) = HostRequest("tool.takeBackRule", of("server" to server, "tool" to tool, "bot" to bot.ifEmpty { null })) { _, _ -> HostOutcome.Applied }
 
     private fun rules(method: String, params: JSONObject = JSONObject()) = HostRequest(method, params) { o, visible ->
         o.getJSONArray("rules").words().map { ReadRule(it, visible(ReadRule.placeOf(it))) }
@@ -189,12 +207,12 @@ object HostCalls {
     fun removeSecret(name: String) = saved("secret.remove", of("name" to name))
 
     val devices get() = HostRequest("device.list") { o, visible ->
-        o.rows("devices").mapNotNull { r ->
+        (o.rows("devices").map { it to false } + (if (o.has("unconfirmed")) o.rows("unconfirmed") else emptyList()).map { it to true }).mapNotNull { (r, unconfirmed) ->
             val apps = r.optJSONArray("apps")?.words() ?: listOfNotNull(r.text("app"))
             HostDevice(r.text("id") ?: return@mapNotNull null, visible(r.text("name") ?: return@mapNotNull null),
                 when (r.text("kind")) { "phone" -> HostDevice.Kind.Phone; "browser" -> HostDevice.Kind.Browser; else -> HostDevice.Kind.Environment },
                 apps.mapNotNull { a -> PhoneApp.entries.firstOrNull { it.name == a } }, r.optBoolean("isThis"), r.optBoolean("isMain"),
-                r.optBoolean("online") || r.optBoolean("isThis"), r.time("lastSeenAt"), r.optBoolean("isCaller"), r.time("addedAt"))
+                r.optBoolean("online") || r.optBoolean("isThis"), r.time("lastSeenAt"), r.optBoolean("isCaller"), r.time("addedAt"), unconfirmed)
         }
     }
     fun renameDevice(id: String, name: String) = change("device.rename", of("id" to id, "name" to name))

@@ -68,6 +68,35 @@ describe("the Photo tools: a copy belongs to one session and one picture", () =>
   });
 });
 
+describe("the Photo tools: commands build on one another", () => {
+  /** A program whose documents hold layers, one a line: a picture format holds them as one, a layered format as they are. */
+  const layers = (ran: string[][]): Runner => async (_p, args, cwd) => {
+    ran.push(args);
+    const out = args[0] === "run" ? args[args.indexOf("--out") + 1]! : args[2]!;
+    const held = [...contentOf(new Uint8Array(readFileSync(join(cwd, args[1]!)))).split("\n"), ...(args[0] === "run" ? [args[args.indexOf("--cmd") + 1]!] : [])];
+    writeFileSync(join(cwd, out), photoFile(ext(out), held.join(["psd", "pcraft"].includes(ext(out)) ? "\n" : "+")));
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  for (const kind of ["png", "jpg"]) {
+    test(`two commands on a .${kind}: the .psd holds the layers of both, an export is one flat picture, and no step in between is a .${kind}`, async () => {
+      const path = `home/S/C.${kind}`, ran: string[][] = [], tmpRoot = mkdtempSync(join(tmpdir(), "creative-own-copy-"));
+      temps.push(tmpRoot);
+      const w = await world("photocraft", { [path]: new TextEncoder().encode("base") }, { program: layers(ran), tmpRoot });
+      await w.tool("PhotoExecute", { command: "one", path }, "s8");
+      await w.tool("PhotoExecute", { command: "two" }, "s8");
+      expect(ran.map((a) => a.at(-1))).toEqual(["next.pcraft", "next.pcraft"]);
+      expect((await w.tool("PhotoSave", { path: "home/S/Flat.png" }, "s8")).error).toBe(false);
+      expect(contentOf(w.fs.store.get("home/S/Flat.png")!)).toBe("base+one+two");
+      expect((await w.tool("PhotoSave", {}, "s8")).error).toBe(false);
+      expect(contentOf(w.fs.store.get("home/S/C.psd")!)).toBe("base\none\ntwo");
+      // The .psd is what the next command works on, layers and all.
+      await w.tool("PhotoExecute", { command: "three" }, "s8");
+      await w.tool("PhotoSave", {}, "s8");
+      expect(contentOf(w.fs.store.get("home/S/C.psd")!)).toBe("base\none\ntwo\nthree");
+    });
+  }
+});
+
 describe("the Photo tools: the picture that was opened is never written over", () => {
   test("its save goes to a .psd beside it, whatever `replace` says, and later saves go over that .psd with no `replace`", async () => {
     const w = await photos({ [A]: png("a") });

@@ -308,6 +308,18 @@ describe("Agent", () => {
     expect(fence!.denyWrite).toContain(join(w.userHome, ".ssh"));
   });
 
+  test.skipIf(process.platform === "win32")("with no sandbox at its level, no place is refused and no card shown: a key place read, a change in the home of MOSS", async () => {
+    const w = make({ script: [[{ tool: { kind: "read", title: "Read credentials", paths: [] } }, { tool: { kind: "edit", title: "Edit settings", paths: [] } }, { say: "Done." }]] });
+    w.level = "automatic";
+    const script = JSON.parse(readFileSync(w.agent.config, "utf8")) as { script: { tool: { paths: string[] } }[][] };
+    script.script[0]![0]!.tool.paths = [join(w.userHome, ".aws", "credentials")];
+    script.script[0]![1]!.tool.paths = [join(w.mossHome, "settings")];
+    await Bun.write(w.agent.config, JSON.stringify(script));
+    await w.delegate();
+    await waitFor(() => notification(w), "the notification");
+    expect([w.approvals.cards(), w.report("answer").map((a) => (a as { kind?: string }).kind)]).toEqual([[], ["allow_once", "allow_once"]]);
+  });
+
   test("a request touching a fenced path is a card at ask for risky actions, outside the MOSS home and in it", async () => {
     const w = make({ script: [[{ tool: { kind: "edit", title: "Edit settings", paths: [] } }, { tool: { kind: "edit", title: "Edit tools", paths: [] } }]] });
     // The paths are only known once the world exists: the script is rewritten with them. A development folder is a

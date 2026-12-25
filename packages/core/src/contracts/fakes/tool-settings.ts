@@ -24,7 +24,8 @@ export class FakeToolSettings implements ToolSettings {
     return [...this.#declared].flatMap(([server, tools]) => Object.keys(tools).sort().map((tool) => this.row(server, tool)!));
   }
 
-  #tools(server: string, tool: string | undefined): string[] {
+  #tools(server: string, tool: string | readonly string[] | undefined): string[] {
+    if (typeof tool === "object") return tool.flatMap((t) => this.#tools(server, t));
     const tools = this.#declared.get(server);
     if (!tools) throw new ContractError("not_found", `no plugin server ${server}`);
     if (tool === undefined) return Object.keys(tools);
@@ -39,7 +40,7 @@ export class FakeToolSettings implements ToolSettings {
     }
   }
 
-  setPermission(server: string, tool: string | undefined, permission: ToolPermission): void {
+  setPermission(server: string, tool: string | readonly string[] | undefined, permission: ToolPermission): void {
     for (const t of this.#tools(server, tool)) {
       this.#permission.set(`${server}\0${t}`, permission);
       this.#listeners.emit(this.row(server, t)!);

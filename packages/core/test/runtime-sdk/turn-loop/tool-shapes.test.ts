@@ -31,6 +31,7 @@ import { deviceLineText } from "../../../src/sessions/device-line";
 import { getFileTool } from "../../../src/sessions/get-file-tool";
 import { sendFileTool } from "../../../src/sessions/send-file-tool";
 import { settingsTools } from "../../../src/settings-list/bot-tools";
+import { toolPermissionTools } from "../../../src/settings-list/tool-change";
 import { tools as simulatorTools } from "../../../../../plugins/preview/host/tools";
 import { secretsTool } from "../../../src/settings-list/secrets-tool";
 import { computerTools } from "../../../src/tree/computer-tools";
@@ -48,7 +49,7 @@ function tools(): Def[] {
   return [
     ...botToolDefs(none, "s_1"), ...agentToolDefs(none, none, stop), routineToolDef(none, none), ...recordToolDefs(none, "s_1"), ...messageTools({} as never),
     ...workshopToolDefs(none, none), appScreenshotToolDef(none, none), requestAccessTool(none, none, () => undefined),
-    ...settingsTools(none), secretsTool(none, { prompts: {} } as never), glossaryTool(none), runToolDef(none), getFileTool(none), sendFileTool(none),
+    ...settingsTools(none), ...toolPermissionTools(none), secretsTool(none, { prompts: {} } as never), glossaryTool(none), runToolDef(none), getFileTool(none), sendFileTool(none),
     ...environments, ...group, chatDeleteTool({ remove: none })!, ...windowsShellTools(none), ...simulatorTools,
     { name: RESOURCES_NAME, description: RESOURCES_DESCRIPTION, inputSchema: RESOURCES_SCHEMA },
     ...BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, SESSIONS, ROUTINES, TERMINAL, PANEL, WORKSPACE, SETTINGS,
@@ -60,7 +61,7 @@ const HELD = [
   "agents/chat.ts", "fence/win-shell-tools.ts",
   "agents/bridge/group.ts", "agents/bridge/panel.ts", "agents/bridge/routines.ts", "agents/bridge/sessions.ts", "agents/bridge/settings.ts", "agents/bridge/terminal.ts", "agents/bridge/tools.ts",
   "agents/bridge/workspace.ts", "agents/tools.ts", "approvals/request-access.ts", "bots/app-screenshot.ts", "bots/edit-bot.ts", "bots/messages/tools.ts", "bots/records-tools.ts", "bots/tools.ts", "registry/workshop.ts", "routines/tool.ts",
-  "runtime-sdk/turn-loop/glossary.ts", "sessions/get-file-tool.ts", "sessions/send-file-tool.ts", "settings-list/bot-tools.ts", "settings-list/secrets-tool.ts", "tree/computer-tools.ts", "tree/run-tool.ts",
+  "runtime-sdk/turn-loop/glossary.ts", "sessions/get-file-tool.ts", "sessions/send-file-tool.ts", "settings-list/bot-tools.ts", "settings-list/secrets-tool.ts", "settings-list/tool-change.ts", "tree/computer-tools.ts", "tree/run-tool.ts",
 ];
 /** Files that hand on tools made elsewhere (a plugin's, the runtime's) or put a held one on a list, and make none of their own. */
 const PASSES_ON = [

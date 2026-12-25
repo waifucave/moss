@@ -92,6 +92,7 @@ import { exposureOf, listChangeModeOf } from "./exposure";
 import { withCodeAnswers } from "./code-answers";
 import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, projectTools } from "./projects";
 import type { Told } from "../notify/core-updates";
+import { windowWords } from "../mcp-apps/window-words";
 import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, bridgeInstructions, isBridgeOwnTool, worksAlone, waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, lateResultsOf, LATE_RESULT_NOTE, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { AgentToolDisplays } from "./tool-shows";
@@ -103,7 +104,7 @@ import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlot
 import { brakeRefusal, type ExchangeDepths } from "../sessions/exchange-depth";
 import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
 import type { SessionProposals } from "../sessions/proposals";
-import { formatSessionMessage, formatTurnInput, PAGE_MESSAGE_FRAME, type AboutAgent } from "../runtime-sdk/turn-loop/input";
+import { formatPageContext, formatSessionMessage, formatTurnInput, PAGE_MESSAGE_FRAME, type AboutAgent } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, MAX_CHECKED_PATHS, namesUnlistedPaths } from "./paths";
 import { answeredWith, cardQuestions, formContent, type AgentForm, type AgentPage, type FormAnswer } from "./agent-questions";
 import type { AcpAgentSession } from "./acp/session";
@@ -115,7 +116,7 @@ import { withPersonLiterals } from "../fence/person-fence";
 import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 import { OutsideHistory, type OutsideSession } from "./acp/outside";
 import { FolderPoints } from "../sessions/work/points";
-import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, noteAgentSession, noteOpener, removeAgentRecord, removeBegan, writeAgentRecord, markMoving, settleMoving, unmarkMoving, type HandedRecord } from "./records";
+import { agentRecordPath, type DaemonAgentRecord, readAgentRecord, readAgentRecordFully, noteAgentSession, noteOpener, removeAgentRecord, removeBegan, writeAgentRecord, markMoving, settleMoving, unmarkMoving, type HandedRecord } from "./records";
 import { aboutSession, PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
 import { checkHeldStart, forClaudeCode, mayHave, type HeldTools } from "./held-tools";
 import { redactDeep, AgentTranscript, thereIn, type AgentRecordFile } from "./transcript";
@@ -191,6 +192,8 @@ export interface AgentManagerOptions {
   watchdog: StallWatchdog;
   clock: Clock;
   pluginTools?: BridgeToolSource;
+  /** What the pages of a session's tools told its agent since it was last told (`McpAppsService.takeContext`). */
+  pageContext?: (sessionId: string) => { pluginId: string; tool: string; text: string }[];
   /** `Glossary` on the bridge: the plugins' skills, agent definitions and tools in the session's scope. */
   glossary?: (sessionId: string, q: { query?: string | string[]; load?: string | string[] }, session?: AgentSessionFacts, own?: readonly BridgeToolDef[]) => Promise<GlossaryAnswer>;
   /** `NotifyPerson`: which sessions may tell the person something, and the way it goes (`notify/core-updates.ts`). Without it none is offered it. */
@@ -273,6 +276,8 @@ export interface AgentManagerOptions {
    *  Otherwise, and without this, every command a bot's agent asks to run at ask is a card (from ask for risky actions up
    *  the reviewer reads it, as the bot's own). Asked at each command. */
   childCommandsHeld?: (child: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => boolean;
+  /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: this one. */
+  opensOn?: () => Os;
   /** Test seam: the PATH folders a bot's agent's exec sandbox holds by name (`execSandboxOf`). Default: this machine's, read at each draw
    *  (agents/bot-child.ts `hostShellHeldFolders`). */
   pathFolders?: () => readonly string[];
@@ -421,6 +426,8 @@ export interface SessionTurn { origin(): TurnOrigin; started?: TurnInput }
 interface Entry extends ReadState {
   /** What started its turn. */
   began?: TurnInput;
+  /** The running turn is the person's own from a window of MOSS Code, and nothing else joined it (`mcp-apps/window-words.ts`). */
+  inWindow?: boolean;
   /** What fills its context, as its agent last said it. */
   said?: SessionContextFill;
   importHistory?: OutsideHistory;
@@ -677,6 +684,16 @@ export class AgentManager {
   /** A session's runtime compacted its conversation: a plugin's text comes again with the next use of its tools. */
   compacted(id: string): void {
     this.#entries.get(id)?.told?.clear();
+  }
+
+  /** What a page of a coding session's tool is judged as, whether its agent runs now or not (`agentPageAgain`). */
+  pageFacts(id: string): AgentSessionFacts | undefined {
+    const e = this.#entries.get(id);
+    if (e !== undefined) return e.peer === undefined && e.bot === undefined ? this.#facts(e) : undefined;
+    const v = this.#o.host.get(id), r = v?.kind === "coding" ? readAgentRecord(this.#o.home, id) : undefined;
+    if (r === undefined || r.bot !== undefined || r.computer !== this.#o.computer) return undefined;
+    const off = this.#o.host.pluginsOff?.(id) ?? [];
+    return { id, kind: "coding", backend: r.backend, computer: r.computer, root: this.#hostPathOf(r.root), ...(off.length === 0 ? {} : { off }), ...(r.held === undefined ? {} : { held: r.held }) };
   }
 
   /** What decides which plugins reach the session, and where its calls are judged. */
@@ -1991,10 +2008,12 @@ export class AgentManager {
         // The person wrote on: a plan that still waits is out of date.
         if (entry.bot === undefined && this.#o.host.get(id)?.planning !== undefined) this.#o.plans?.()?.endPlans(id);
         entry.began = input;
+        entry.inWindow = entry.bot === undefined && windowWords.from(input);
         entry.toldNotOpened = entry.notOpened === true;
         entry.notOpened = false;
         this.#o.turnStarted?.(id, input, origin);
       },
+      turnJoined: (input) => { if (!windowWords.from(input)) entry.inWindow = false; },
       toolShows: entry.shows,
       ownCallNote: (call) => this.#ownCallNote(entry, call),
       keepsLines: (file) => this.#mayRead(entry, file),
@@ -2012,7 +2031,8 @@ export class AgentManager {
         if (input.from === "task" && input.task === LATE_RESULT_TASK) return asked;
         const prompt = entry.daemon.first === undefined ? asked : { ...asked, text: `${entry.daemon.first}\n\n${asked.text}` };
         // One of the agent's own commands goes as it is: it would take these for its words. They wait for the next message.
-        const more = [this.#skillLine(entry, input), ...(command ? [] : [...this.#newsFor(entry, input), this.#rootLine(entry), this.#foldersLine(entry), this.#backLine(entry), this.#styleLine(entry)])].filter((l) => l !== undefined);
+        const pages = command || (input.from !== "user" && !(input.from === "plugin" && input.app !== undefined)) ? [] : (this.#o.pageContext?.(id) ?? []).map(formatPageContext);
+        const more = [...pages, this.#skillLine(entry, input), ...(command ? [] : [...this.#newsFor(entry, input), this.#rootLine(entry), this.#foldersLine(entry), this.#backLine(entry), this.#styleLine(entry)])].filter((l) => l !== undefined);
         return more.length === 0 ? prompt : { ...prompt, text: [prompt.text, ...more].join("\n\n") };
       },
       redact: (v) => transcript.redacted(v),
@@ -3085,7 +3105,7 @@ export class AgentManager {
    *  the bot's builder (`drawsBotChildSandbox`), and only while the bot holds its root. False on any doubt. */
   async #childCommandsHeld(e: Entry): Promise<boolean> {
     if (e.bot === undefined) return false;
-    if (opensAt(this.#levelOf(e))) return true;
+    if (opensAt(this.#levelOf(e), this.#o.opensOn?.())) return true;
     if ((e.backend as { drawsBotChildSandbox?: boolean }).drawsBotChildSandbox !== true) return false;
     try {
       // The root still leads where it led at the start: its real path recorded then is still a real path, and the
@@ -3101,7 +3121,7 @@ export class AgentManager {
   /** Whether a bot's agent's change of `path` is a run-later place: the names always (`runLaterByName`), and the
    *  child's drawn denies and the path classes when `childRunsLater` is given. True on any doubt. */
   #childRunsLater(e: Entry, path: string): boolean {
-    if (opensAt(this.#levelOf(e))) return false;
+    if (opensAt(this.#levelOf(e), this.#o.opensOn?.())) return false;
     try {
       if (this.#o.userHome !== undefined && runLaterByName(path, { os: hostOsOf(), userHome: this.#o.userHome, mossHome: this.#o.home })) return true;
       if (this.#o.childRunsLater === undefined || e.bot === undefined) return false;
@@ -3800,6 +3820,7 @@ export class AgentManager {
           computer: e.computer, origin: e.driver.currentOrigin() ?? "agent",
           ...(e.bot === undefined ? {} : { bot: e.bot }), ...(this.#routineLevelOf(e) === undefined ? {} : { level: this.#routineLevelOf(e)! }), ...(signal ? { signal } : {}),
           session: this.#facts(e),
+          ...(e.inWindow === true ? { inWindow: true } : {}),
         });
         // What its result shows stays in MOSS, for the conversation; the agent gets the content.
         if (r.display !== undefined && !r.isError) e.shows.put(c.tool, c.input, r.display);
@@ -3953,7 +3974,7 @@ export class AgentManager {
     const e = this.#entries.get(sessionId);
     // (A chat's commands are its own runtime's: `agents/chat.ts`.)
     if (e === undefined || e.peer !== undefined || e.chat === true) return undefined;
-    if (opensAt(this.#levelOf(e))) return openSandbox();
+    if (opensAt(this.#levelOf(e), this.#o.opensOn?.())) return openSandbox();
     const fence = this.#fenceOf(e);
     if (e.bot === undefined) {
       // Its notes' folder is open to it as to its Bash (which on Windows keeps the whole home closed, and never opens it to the local model).

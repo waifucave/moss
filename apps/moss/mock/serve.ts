@@ -29,6 +29,7 @@ const sheets: Record<string, () => string> = {
   "plugins/moss/plugins/shell/client/panel-tabs.css": () => `@scope (.bot-tabs, .cl-tab-float, .cl-panel-tabs__menu) {\n${file("plugins/moss/plugins/shell/client/styles.css")}\n${file("plugins/moss/plugins/shell/client/panel-tabs.css")}\n}`,
   "apps/moss/src/window/window.css": () => file("apps/moss/src/window/window.css"),
   "packages/plugin-sdk/src/ui/ultra-thin-material.css": () => file("packages/plugin-sdk/src/ui/ultra-thin-material.css"),
+  "packages/plugin-sdk/src/ui/tool-groups/tool-groups.css": () => file("packages/plugin-sdk/src/ui/tool-groups/tool-groups.css"),
   "apps/moss/src/window/pages.css": () => file("apps/moss/src/window/pages.css"),
   "plugins/moss/plugins/settings/client/styles.css": () => file("plugins/moss/plugins/settings/client/styles.css"),
   "plugins/moss/plugins/voice/client/styles.css": () => file("plugins/moss/plugins/voice/client/styles.css"),

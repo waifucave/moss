@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMemoryMcpOAuthStore, decodeMcpOAuthClientSecretItem, encodeMcpOAuthClientRecord, encodeMcpOAuthTokenRecord, mcpOAuthClientAccount, mcpOAuthClientSecretAccount, mcpOAuthTokenAccount, McpOAuthError, type McpOAuthLogin } from "@waifucave/clover-agent-runtime/mcp-auth";
+import { MOSS_MCP_CLIENT_METADATA_URL } from "../../../src/agent/mcp/client-document";
 import { McpOAuthDoors } from "../../../src/agent/mcp/oauth-doors";
 
 const URL_ = "https://mcp.example.test/mcp";
@@ -26,6 +27,13 @@ function fakeLogin(issuer: string): McpOAuthLogin {
   const issuerOrigin = new URL(issuer).origin;
   return { authUrl: `${issuerOrigin}/authorize?state=x`, issuer, issuerOrigin, authorizeOrigin: issuerOrigin, done: new Promise(() => {}), cancel: () => {} };
 }
+
+test("MOSS says who asks by its own page, and registers at a maker of its list that doesn't take that", async () => {
+  const said: unknown[] = [], lovable = "https://mcp.lovable.dev";
+  const doors = new McpOAuthDoors({ home: homeWith({ s: { type: "http", url: URL_ }, l: { type: "http", url: lovable } }), store: createMemoryMcpOAuthStore, startLogin: async (opts) => { said.push([opts.serverUrl, opts.clientMetadataUrl]); return fakeLogin("https://legit.example.test"); } });
+  for (const name of ["s", "l"]) await doors.login(doors.resolve({ name }));
+  expect(said).toEqual([[URL_, MOSS_MCP_CLIENT_METADATA_URL], [lovable, ""]]);
+});
 
 describe("McpOAuthDoors.login — the registration snapshot (fix round 1, I1)", () => {
   test("a first leg that REGISTERS and then throws leaves the stored registration exactly as it was", async () => {

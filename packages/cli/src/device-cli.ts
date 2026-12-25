@@ -68,9 +68,10 @@ export async function runDevice(args: readonly string[], conn: DeviceConn, io: D
   const [sub, ...rest] = args;
   try {
     if (sub === "list") {
-      const { devices, removedHere } = await conn.request<{ devices: Device[]; removedHere?: Device[] }>("device.list", {});
+      const { devices, removedHere, unconfirmed } = await conn.request<{ devices: Device[]; removedHere?: Device[]; unconfirmed?: Device[] }>("device.list", {});
       const line = (d: Device, more = ""): string => `${plain(d.name)}${d.isThis === true ? " (this environment)" : ""}${d.kind ? `  ${plain(d.kind, 20)}` : ""}${d.isMain === true ? "  main" : ""}${more}`;
-      const lines = [...devices.map((d) => line(d)), ...(removedHere ?? []).map((d) => line(d, "  removed here"))];
+      const lines = [...devices.map((d) => line(d)), ...(removedHere ?? []).map((d) => line(d, "  removed here")),
+        ...(unconfirmed ?? []).map((d) => line(d, "  not confirmed, so it isn't let in: pair it again, or `moss device revoke`"))];
       return { code: 0, output: lines.length === 0 ? "no devices" : lines.join("\n") };
     }
     if (sub === "relay") {
@@ -85,8 +86,8 @@ export async function runDevice(args: readonly string[], conn: DeviceConn, io: D
     if (sub === "revoke" || sub === "rename") {
       const name = rest[0];
       if (name === undefined || rest.length !== (sub === "rename" ? 2 : 1)) return { code: 2, output: DEVICE_USAGE };
-      const { devices } = await conn.request<{ devices: Device[] }>("device.list", {});
-      const named = devices.filter((x) => x.name === name);
+      const { devices, unconfirmed } = await conn.request<{ devices: Device[]; unconfirmed?: Device[] }>("device.list", {});
+      const named = [...devices, ...(sub === "revoke" ? unconfirmed ?? [] : [])].filter((x) => x.name === name);
       if (named.length === 0) return { code: 1, output: `no paired device is named ${plain(name)}` };
       // Two of one name: which one is meant isn't said, so none is removed.
       if (named.length > 1) return { code: 1, output: `${named.length} devices are named ${plain(name)}: rename one first (${named.map((x) => `${plain(x.kind ?? "device", 20)} ${plain(x.id, 40)}`).join(", ")})` };

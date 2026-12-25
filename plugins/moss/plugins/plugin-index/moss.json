@@ -15,7 +15,8 @@
     "plugins.watch",
     "plugins.manage",
     "logs.read",
-    "computers.read"
+    "computers.read",
+    "tools.permissions"
   ],
   "contributes": {
     "ui": [

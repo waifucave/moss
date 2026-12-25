@@ -55,6 +55,8 @@ export function fakeAdmissions(sandbox: "protected" | "none", modeFloor?: (level
 }
 
 export interface WorldOptions {
+  /** Its sessions are held to their drawn folders whatever the level, as on a system whose levels open nothing (`fence/open-level.ts`). */
+  held?: boolean;
   /** With `durableHost`: the bots' conversations run on another environment. */
   botsElsewhere?: true;
   /** The scripted agent under another id (MOSS's own, for a chat). */
@@ -100,6 +102,8 @@ export interface WorldOptions {
   suggest?: AgentManagerOptions["suggest"];
   /** The plugins' turn hooks, as the manager reads them (`AgentManagerOptions.hooks`). */
   hooks?: AgentManagerOptions["hooks"];
+  /** What the pages of a session's tools told its agent (`AgentManagerOptions.pageContext`). */
+  pageContext?: AgentManagerOptions["pageContext"];
   quirks?: AgentQuirks;
   /** The bridge's `Glossary` (the daemon's `lateAgentPlugins` one), for a world that tests loads. */
   glossary?: ConstructorParameters<typeof AgentManager>[0]["glossary"];
@@ -237,7 +241,7 @@ export class World {
     this.fence = new FakeFence({ home: this.userHome, mossHome: this.mossHome, temp: fenceTemp });
     const others = Object.fromEntries(Object.entries(o.otherComputers ?? {}).map(([name, home]) => [name, { home }]));
     this.tree = new FakeTree({ clock: this.clock, computers: { ...others, [this.computer]: { home: this.userHome } }, botComputer: () => "Studio" });
-    this.approvals = new FakeApprovalBroker({ clock: this.clock, localComputer: this.computer, levels: () => this.level, fence: () => this.fence, routineRun: (id) => codingRoutineRun(this.host.get(id)), ...(o.verify ? { verify: o.verify } : {}) });
+    this.approvals = new FakeApprovalBroker({ clock: this.clock, localComputer: this.computer, ...(o.held === true ? { opensOn: () => "windows" as const } : {}), levels: () => this.level, fence: () => this.fence, routineRun: (id) => codingRoutineRun(this.host.get(id)), ...(o.verify ? { verify: o.verify } : {}) });
     this.host = (o.durableHost ? new DurableSessionHost({ home: this.mossHome, clock: this.clock, approvals: this.approvals, ...(o.namedHost ? { computer: this.computer } : {}), ...(o.forward ? { forward: o.forward } : {}), ...(o.forwardStop ? { forwardStop: o.forwardStop } : {}), ...(o.mayStart ? { mayStart: o.mayStart } : {}), ...(o.botsElsewhere ? { runsHere: (v: { kind: string }) => v.kind !== "bot" } : {}) }) : new FakeSessionHost({ clock: this.clock, approvals: this.approvals })) as unknown as FakeSessionHost;
     this.host.open({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, this.parentDriver);
     this.tokens = new BridgeTokens({ ...(o.table ? { table: o.table } : {}), ...(o.tokenTtlMs ? { ttlMs: o.tokenTtlMs, now: () => this.clock.now() } : {}) });
@@ -262,6 +266,7 @@ export class World {
     });
     const extra = o.extraBackends?.((id) => manager.wire(id), this) ?? [];
     manager = new AgentManager({
+      ...(o.held === true ? { opensOn: () => "windows" as const } : {}),
       home: this.mossHome, userHome: this.userHome, computer: this.computer, host: this.host, approvals: this.approvals, tree: this.tree, fence: this.fence,
       backends: () => [this.backend, ...extra], tokens: this.tokens, bridge: { ...bridgeCommand(), socketPath: sock, ...(o.bridgeServerName ? { serverName: o.bridgeServerName } : {}) }, watchdog: this.watchdog, clock: this.clock,
       ...(o.depths ? { depths: o.depths } : {}),
@@ -277,6 +282,7 @@ export class World {
       ...(o.memoryFolder ? { memoryFolder: (root: string) => o.memoryFolder!(this.mossHome, root) } : {}),
       ...(o.bundledPlugin ? { bundledPlugin: o.bundledPlugin } : {}),
       ...(o.noApprovals ? {} : { pluginTools: o.pluginTools ?? ALLOWS_SENDS }),
+      ...(o.pageContext ? { pageContext: o.pageContext } : {}),
       ...(o.watchTools ? { watchTools: o.watchTools } : {}),
       ...(o.oks ? { oks: o.oks } : {}),
       ...(o.pluginParts ? { pluginParts: o.pluginParts } : {}),

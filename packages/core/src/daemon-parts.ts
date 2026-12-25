@@ -463,6 +463,7 @@ export interface DaemonAgentsInput {
   /** Each agent or coding session's turn as it starts (what the conversation saw, as a bot's turn reports it). */
   turnStarted?: AgentsOptions["turnStarted"];
   deviceLine?: AgentsOptions["deviceLine"];
+  pageContext?: AgentsOptions["pageContext"];
   tellPerson?: AgentsOptions["tellPerson"];
   sessionCalls?: AgentsOptions["sessionCalls"];
   sessionStart?: AgentsOptions["sessionStart"];
@@ -1025,6 +1026,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.botWriteRoots ? { botWriteRoots: a.botWriteRoots } : {}),
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
+            ...(a.pageContext ? { pageContext: a.pageContext } : {}),
             ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}),
             ...(a.sessionCalls ? { sessionCalls: a.sessionCalls } : {}),
             ...(a.sessionStart ? { sessionStart: a.sessionStart } : {}),

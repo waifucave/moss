@@ -124,6 +124,7 @@
       "main.handOver",
       "main.set",
       "mcpApp.open",
+      "mcpApp.read",
       "mcpApp.request",
       "memory.list",
       "memory.read",

@@ -100,6 +100,7 @@ import { FileFormStream, filesInWords, takeFileForms } from "../../bots/file-for
 import { RUN_TOOL_NAME, isRunTool, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, runToolDef, withInnerArguments, type OtherTool } from "../../tree/run-tool";
 import { partsServe } from "./only-backends";
 import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFlagOf, windowsFileToolInput } from "../../approvals/bot-check";
+import { openEnv } from "../../fence/open-env";
 import { isOpenSandbox, openSandbox } from "../../fence/open-level";
 import { BOT_KEY_PATHS, RUNTIME_STATE_STORES, RUNTIME_STATE_SUFFIXES, fenceSearchOutput, fileToolFenceRefusal, type FileFence } from "./file-fence";
 import { secretReadPlaces, type Fence } from "../../contracts/fence";
@@ -2512,6 +2513,7 @@ export class BotSessionDriver implements SessionDriver {
     // floor, so nothing MOSS draws (an allow, a mount point, a scratch folder) and no per-command answer re-opens a place
     // inside one (`fence/person-reads.ts`).
     const base = embeddedSessionOptions({ ...this.#d, readRules: () => person }, { model: bot.model, ...(bot.effort === undefined ? {} : { effort: bot.effort }), cwd });
+    if (this.#builtOpen) base.env = { ...openEnv(), ...base.env };
     // This runtime's life as its hooks see it (`#promptHold`): marked closing when its close begins.
     const life: IncarnationLife = { closing: false };
     // The host's sandbox, or the runtime's default floor, with the bot's own floor over it (`botSandbox`: `BOT_SANDBOX`
