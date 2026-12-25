@@ -16,6 +16,9 @@ public final class ConversationModel {
         return above.isEmpty ? held : held.filter { !above.contains($0.id) }
     }
     private var held: [ChatMessage] = []
+    /// Counts the person's own messages as they are sent, one that waits over the box too: the conversation goes to its end for each, wherever
+    /// they were reading.
+    public private(set) var sentRevision = 0
     /// The same identity is used for drawing, VoiceOver and the real-engine receipt check.
     public var seenMessageID: String? {
         guard kind == .bot, let newest = held.last(where: { $0.role == .user && !$0.takenBack }),
@@ -360,6 +363,7 @@ public final class ConversationModel {
                 reread()
             } else {
                 hear(m)
+                if m.role == .user { sentRevision += 1 }
             }
         case .eventsMissed:
             toolMarks.removeAll()

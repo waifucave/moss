@@ -26,6 +26,8 @@ export interface Projection {
   turn: TurnState;
   /** The event (`seq`) each item came with, by the item's id; a step's by its call's too. */
   came: ReadonlyMap<string, number>;
+  /** The person's own last message, one that waits over the box too: a higher number is a message they just sent. 0: none here. */
+  sent: number;
   /** The session's title, once the core gave it one. */
   title?: string;
 }
@@ -631,5 +633,6 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) failedNote.retry = true;
   const waits = (item: ConversationItem) => options.waitingAbove === true && item.kind === "user" && item.delivery?.state === "queued";
   const visible = nested.size || options.waitingAbove ? items.filter((item) => !waits(item) && (item.kind !== "tool" || !nested.has(item.call))) : items;
-  return { items: visible, came, turn: turn.running && startedAt !== undefined ? { ...turn, startedAt } : turn, ...(title ? { title } : {}) };
+  const sent = items.reduce((n, i) => (i.kind === "user" && i.seq !== undefined && i.seq > n ? i.seq : n), 0);
+  return { items: visible, came, sent, turn: turn.running && startedAt !== undefined ? { ...turn, startedAt } : turn, ...(title ? { title } : {}) };
 }

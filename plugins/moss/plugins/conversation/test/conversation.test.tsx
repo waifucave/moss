@@ -248,6 +248,50 @@ describe("the view", () => {
   });
 });
 
+describe("the person sends while they read further up", () => {
+  const items = [user(at(0, 1, 0), "one"), bot(at(0, 1, 1), "two")];
+  function up(props: Partial<ConversationViewProps>) {
+    const { container, rerenderWith } = renderView({ items: items.slice(0, 1), session: "s_alpha", ...props });
+    const viewport = container.querySelector(".cl-conv__viewport") as HTMLElement;
+    const m = { top: 0 };
+    Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => 2000 });
+    Object.defineProperty(viewport, "clientHeight", { configurable: true, get: () => 400 });
+    Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => m.top, set: (v: number) => { m.top = Math.min(v, 1600); } });
+    rerenderWith({ items, session: "s_alpha", ...props });
+    m.top = 200;
+    fireEvent.scroll(viewport);
+    return { m, viewport, rerenderWith };
+  }
+
+  test("the view goes to their message at the end and follows from there; the way back down goes", () => {
+    const { m, rerenderWith } = up({ sent: 1 });
+    rerenderWith({ items: [...items, bot(at(0, 1, 2), "three")], session: "s_alpha", sent: 1 });
+    expect(m.top).toBe(200);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).not.toBeNull();
+    rerenderWith({ items: [...items, bot(at(0, 1, 2), "three"), user(at(0, 1, 3), "mine")], session: "s_alpha", sent: 4 });
+    expect(m.top).toBe(1600);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+  });
+
+  test("one that waits over the box counts as it is sent; when the agent takes it later, a reader stays where they are", () => {
+    const { m, viewport, rerenderWith } = up({ sent: 1 });
+    rerenderWith({ items, session: "s_alpha", sent: 4 });
+    expect(m.top).toBe(1600);
+    m.top = 200;
+    fireEvent.scroll(viewport);
+    rerenderWith({ items: [...items, user(at(0, 1, 3), "mine")], session: "s_alpha", sent: 4 });
+    expect(m.top).toBe(200);
+  });
+
+  test("what the first page holds, or another session's, was sent before: no one is moved", () => {
+    const { m, rerenderWith } = up({ sent: 0, loaded: false });
+    rerenderWith({ items: [...items, user(at(0, 1, 3), "old")], session: "s_alpha", sent: 4, loaded: true });
+    expect(m.top).toBe(200);
+    rerenderWith({ items: [...items, user(at(0, 1, 3), "old")], session: "s_luna", sent: 9, loaded: true });
+    expect(m.top).toBe(200);
+  });
+});
+
 describe("user and bot messages", () => {
   test("attachments draw as thumbnails and chips; the meta says a late arrival, never the device a message came from", () => {
     const { container } = renderView({ items: [...ATTACHMENTS, ...DEVICES] });
