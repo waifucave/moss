@@ -30,6 +30,15 @@ describe("colours in a code block", () => {
     for (const c of ['echo "a $(b "c', "case x in a) go", ")) }} ;; <<", "$(".repeat(5_000), "a\\", "cat <<X\nnever"]) expect(pieces(c, "sh")!.map((p) => p.text).join("")).toBe(c);
   });
 
+  test("a command for Windows' own shells wears the colours of any other", () => {
+    for (const mark of ["powershell", "pwsh", "cmd"]) {
+      const cut = pieces("cd shop; .\\start.cmd --port 4000", mark)!;
+      expect(cut.filter((p) => p.is === "call").map((p) => p.text)).toEqual(["cd", ".\\start.cmd"]);
+      expect(cut.map((p) => p.text).join("")).toBe("cd shop; .\\start.cmd --port 4000");
+    }
+    expect(pieces("$env:PORT = 4000; npm start", "powershell")!.filter((p) => p.is === "call").map((p) => p.text)).toEqual(["npm"]);
+  });
+
   test("an unknown language, none, or a very long block stays plain", () => {
     expect(pieces("x = 1", "brainfog")).toBeUndefined();
     expect(pieces("x = 1", undefined)).toBeUndefined();

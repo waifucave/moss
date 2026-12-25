@@ -2439,14 +2439,25 @@ export class DurableSessionHost implements SessionHost {
     return (s.meta.pins ?? []).flatMap((seq) => { const a = this.#answerAt(s, seq); return a === undefined ? [] : [{ seq, ...a }]; });
   }
 
-  #answerAt(s: Hosted, seq: number): { at: number; text: string } | undefined {
+  /** A coding session's answer as it is kept, whole; undefined where none stands at `seq`. */
+  answerText(id: string, seq: number): string | undefined {
+    const s = this.#must(id);
+    return s.meta.kind === "coding" ? this.#answerOf(s, seq)?.text : undefined;
+  }
+
+  #answerOf(s: Hosted, seq: number): { at: number; text: string } | undefined {
     const r = seq < this.#logOf(s).length ? this.#logOf(s).read(seq, seq + 1)[0] : undefined;
     // What shows as an answer (`wire.ts`): a piece of one still being said doesn't.
     const e = r?.type === "driver" && (r.event.type === "assistant_message" || r.event.type === "agent_text_end" || (r.event.type === "agent_text" && !r.event["reply"])) ? r.event["text"] : undefined;
-    if (r === undefined || typeof e !== "string") return undefined;
+    return r === undefined || typeof e !== "string" ? undefined : { at: r.ts, text: e };
+  }
+
+  #answerAt(s: Hosted, seq: number): { at: number; text: string } | undefined {
+    const r = this.#answerOf(s, seq), e = r?.text;
+    if (r === undefined || e === undefined) return undefined;
     // Its first line with words, without the marks of a heading, a list or bold.
     const line = e.split("\n").map((l) => titleText(l.replace(/^[\s#>*+-]+|\*\*|`/g, ""), PIN_TEXT)).find((l) => l !== "");
-    return line === undefined ? undefined : { at: r.ts, text: line };
+    return line === undefined ? undefined : { at: r.at, text: line };
   }
 
   /** The side chats of a session here, the oldest first. */
@@ -2482,8 +2493,8 @@ export class DurableSessionHost implements SessionHost {
     this.#emitView(s);
   }
 
-  /** The terminal tabs the session's agent has open now. */
-  setTerminals(id: string, tabs: readonly { id: string; title: string; running: boolean }[]): void {
+  /** The terminal tabs that hold a command beside the session now: its agent's, and the person's from its replies. */
+  setTerminals(id: string, tabs: NonNullable<SessionView["terminals"]>): void {
     const s = this.#sessions.get(id);
     if (tabs.length === 0) this.#terminals.delete(id);
     else this.#terminals.set(id, tabs.map((t) => ({ ...t })));

@@ -7,7 +7,7 @@
 import { LIVES } from "./lives";
 
 export const PHONE_LACKS = {
-  terminal: { why: "It shows no terminal.", calls: "terminal.join terminal.open terminal.write terminal.resize terminal.close" },
+  terminal: { why: "It shows no terminal.", calls: "terminal.join terminal.runLine terminal.open terminal.write terminal.resize terminal.close" },
   disk: { why: "It takes a file by its place on the disk of the environment it is pressed at. A phone sends the bytes (session.stageFile).", calls: "session.putFile" },
   picture: { why: "It moves a view in a window of that environment's own app. A phone watches and takes over the same page or screen as a live picture (browser.stream, screen.watch).", calls: "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp" },
   key: { why: "It shows a key, once, to paste at that computer. No key is ever sent to a phone.", calls: "routine.webhookKey" },

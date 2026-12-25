@@ -37,6 +37,10 @@ export interface MessageContext {
   pinned?: ReadonlySet<number>;
   /** The terminals the agent opened that are still there, by id. */
   terminals?: readonly string[];
+  /** The commands of replies the person ran whose terminals are still there. */
+  ran?: readonly import("./types").RanLine[];
+  /** The session's environment is a Windows one. */
+  windowsThere?: boolean;
   /** The environment this session runs on: a step says where it ran only when that was another one. */
   environment?: string;
   /** The connectors with a picture of their own, by the name their tools go by (`mcp__<name>__…`): where the app serves it. */
