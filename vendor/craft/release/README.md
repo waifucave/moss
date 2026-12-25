@@ -1,7 +1,7 @@
 # moss-craft
 
 MOSS's builds of the Craft editors, made for the editor panels of the [MOSS](https://github.com/waifucave/moss) app.
-Each release holds the nine browser builds and the Sheets command-line program for every
+Each release holds the ten browser builds and the Sheets command-line program for every
 system MOSS ships on (what MOSS's bots use while the panel is closed), all built by this repository's release workflow on
 GitHub's runners.
 
@@ -21,10 +21,11 @@ their authors. Problems with them belong here, or in MOSS, not upstream.
 | DeckCraft (MOSS's Slides) | [storytold/deckcraft](https://github.com/storytold/deckcraft) | tag `v0.20.0`, commit `99f845c691382f9d6e38d224cd19b617ac49096d` | MIT or Apache-2.0 |
 | FilmCraft (MOSS's Video) | [storytold/filmcraft](https://github.com/storytold/filmcraft) | tag `v0.21.1`, commit `b2853f13f27f3bafdaf96666f9c5f121bf98f7df` | MIT or Apache-2.0 |
 | EffectCraft (MOSS's Motion) | [storytold/effectcraft](https://github.com/storytold/effectcraft) | tag `v0.26.0`, commit `c9339144c4ed1c5fc58292273b1c2c81c6116b58` | MIT or Apache-2.0 |
+| PhotoCraft (MOSS's Photo) | [storytold/photocraft](https://github.com/storytold/photocraft) | tag `v0.24.6`, commit `3d66f4ef4448acd3ff969884df052d4b8cacf2f7` | MIT or Apache-2.0 |
 | Design shared crates | [storytold/craft-libs](https://github.com/storytold/craft-libs) | commit `d45308b704a4c60e3538c38294b911ba6fa514f0` | MIT or Apache-2.0 |
 | (shared crates) | [storytold/craft-libs](https://github.com/storytold/craft-libs) | commit [`8fa4db64a9bb943520259ea95331a303ba788f21`](https://github.com/storytold/craft-libs/tree/8fa4db64a9bb943520259ea95331a303ba788f21) | MIT or Apache-2.0 |
 
-Based on GridCraft, FigCraft, VectorCraft, PdfCraft, LightCraft, WordCraft, DeckCraft, FilmCraft and EffectCraft by the ArtCraft team. The builds carry none of the ArtCraft marks, and no link to the upstream's site,
+Based on GridCraft, FigCraft, VectorCraft, PdfCraft, LightCraft, WordCraft, DeckCraft, FilmCraft, EffectCraft and PhotoCraft by the ArtCraft team. The builds carry none of the ArtCraft marks, and no link to the upstream's site,
 chat or update service: the build fails if any output names them outside its licence and notice files (`scripts/craft/names.ts`).
 
 `vendor/craft/pins.json` holds every input: the upstream commits and each patch's SHA-256. A patch that doesn't match its pin
@@ -44,6 +45,10 @@ them in place once the patches are applied.
 - `0004-moss-control-names.patch` uses MOSS drawings for shared editor controls in Design, Sheets and PDF.
 - `0005-vector-control-names.patch` connects Vector's version of the control registry to the same drawings.
 - `0006-moss-disclosures.patch` uses the MOSS chevron in menu buttons, pickers and expanding rows.
+- `0014-spot-plates-name.patch` (Photo): the name under which a written PDF lists a picture's spot colours is MOSS's own.
+
+**To decide before the first release in which Photo offers PDF:** that name (`urn:moss:photo:spot-plates:1.0/`) is written into people's files
+and can't be changed afterwards without old files losing the list. Photo's panel offers no PDF today, so nothing depends on it yet.
 
 `vendor/craft/figcraft/patches/` (FigCraft) adapts the Design canvas and its controls to the host theme, leaves the document bar to MOSS and removes the standalone branding. `0007-quiet.patch` draws it in MOSS's Quiet style: the canvas fills the panel, with one bar of tools, a bubble beside what is selected, and cards that show when asked for. See the file-by-file record in `vendor/craft/README.md`.
 
