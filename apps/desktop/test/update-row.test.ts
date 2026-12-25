@@ -7,7 +7,7 @@ const waits = (...busy: string[]) => updateView({ kind: "waiting", busy });
 
 test("what it waits for is told as counts of agents and bots, else as whose turn it is; never a name", () => {
   expect(updateView({ kind: "ready" })).toEqual({ state: "ready" });
-  expect(waits("turns:1", "agents:2", "bot-turns:1", "approvals:1")).toEqual({ state: "waiting", agents: 3, bots: 1 });
+  expect(waits("agent-turns:1", "agents:2", "bot-turns:1", "approvals:1")).toEqual({ state: "waiting", agents: 3, bots: 1 });
   expect(waits("approvals:2")).toEqual({ state: "waiting", agents: 0, bots: 0, for: "answer" });
   expect(waits("bot-questions:1", "unsaved:1")).toEqual({ state: "waiting", agents: 0, bots: 0, for: "answer" });
   expect(waits("unsaved:1")).toEqual({ state: "waiting", agents: 0, bots: 0, for: "unsaved" });

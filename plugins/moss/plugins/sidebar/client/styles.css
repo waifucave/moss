@@ -960,11 +960,12 @@
   gap: var(--moss-space-s);
   height: 36px;
   margin: var(--moss-space-s) 0;
-  padding: 0 10px 0 11px;
+  padding: 0 11px;
   border: 1px solid color-mix(in srgb, var(--moss-color-text) 4%, transparent);
   border-radius: var(--moss-radius-medium);
   background: var(--moss-color-surface);
   color: var(--moss-color-text);
+  font-size: var(--moss-font-size-label);
   line-height: 18px;
   text-align: left;
   cursor: pointer;

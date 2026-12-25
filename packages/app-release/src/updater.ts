@@ -494,6 +494,8 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
     if (nothing !== undefined) {
       autoUpdater.forceDevUpdateConfig = true;
       autoUpdater.updateConfigPath = nothing.config;
+      // Linux's updater asks for the installed program before it downloads: any file does, nothing is written over it.
+      if (process.platform === "linux") process.env.APPIMAGE ??= nothing.config;
     }
     autoUpdater.setFeedURL({ provider: "custom", updateProvider: deps.testFeed.provider, url: deps.testFeed.url } as never);
   } else {

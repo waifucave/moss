@@ -12,7 +12,7 @@ export type UpdateView =
   | { state: "waiting"; agents: number; bots: number; for?: "answer" | "unsaved" | "engine" };
 
 /** What the engine's idle verdict names (`UpdateGate.register`, packages/core), as the person knows it. */
-const AGENTS = new Set(["turns", "agents", "workflows"]), ANSWERS = new Set(["approvals", "questions", "elicitations", "bot-questions"]);
+const AGENTS = new Set(["turns", "agent-turns", "agents", "workflows"]), ANSWERS = new Set(["approvals", "questions", "elicitations", "bot-questions"]);
 
 export function updateView(stand: UpdateStand): UpdateView {
   if (stand.kind !== "waiting") return { state: stand.kind };
