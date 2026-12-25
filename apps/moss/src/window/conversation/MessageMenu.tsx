@@ -96,16 +96,32 @@ export function MessageMenu({ held, bot, kept, chosen, onReact, onReply, onClose
 }
 
 /** The person's reactions on the pieces of one message, each on its piece's lower outer corner. */
-export function Reactions({ row, message, all, onRemove }: { row: React.RefObject<HTMLElement | null>; message: string; all: Readonly<Record<string, string>>; onRemove: (key: string) => void }) {
+export function Reactions({ message, all, onRemove }: { message: string; all: Readonly<Record<string, string>>; onRemove: (key: string) => void }) {
+  const first = useRef<HTMLButtonElement>(null);
   const mine = Object.entries(all).filter(([key]) => key.startsWith(`${message}/`));
   const name = (key: string): string => `--piece-${key.replace(/[^\w]/g, "-")}`;
-  // Each time it is drawn: a reply that is written again has new pieces.
+  // A reply's pieces come and change after it is drawn (its words are laid out a moment later, and written again): then each is found again.
   useLayoutEffect(() => {
-    const pieces = new Map(row.current === null ? [] : piecesOf(row.current)), on = mine.flatMap(([key]) => { const p = pieces.get(key.slice(message.length + 1)); return p === undefined ? [] : [[p, name(key)] as const]; });
-    for (const [p, anchor] of on) { p.style.setProperty("anchor-name", anchor); p.style.marginBottom = "16px"; }
-    return () => { for (const [p] of on) { p.style.removeProperty("anchor-name"); p.style.marginBottom = ""; } };
+    // (The row they stand in: its own ref isn't set yet when they are drawn with it.)
+    const el = first.current?.parentElement;
+    if (el == null) return;
+    let on: HTMLElement[] = [];
+    const off = (): void => { for (const p of on) { p.style.removeProperty("anchor-name"); p.style.marginBottom = ""; } on = []; };
+    const place = (): void => {
+      off();
+      const pieces = new Map(piecesOf(el));
+      for (const [key] of mine) {
+        const p = pieces.get(key.slice(message.length + 1));
+        if (p === undefined) continue;
+        p.style.setProperty("anchor-name", name(key)); p.style.marginBottom = "16px"; on.push(p);
+      }
+    };
+    place();
+    const watch = new MutationObserver(place);
+    watch.observe(el, { childList: true, subtree: true });
+    return () => { watch.disconnect(); off(); };
   });
-  return <>{mine.map(([key, e]) => <button key={key} type="button" className="reaction reaction--own" style={{ positionAnchor: name(key) } as CSSProperties} title="Take it away" aria-label={`Your reaction: ${e}. Take it away`} onClick={() => onRemove(key)}>{e}</button>)}</>;
+  return <>{mine.map(([key, e], i) => <button key={key} ref={i === 0 ? first : undefined} type="button" className="reaction reaction--own" style={{ positionAnchor: name(key) } as CSSProperties} title="Take it away" aria-label={`Your reaction: ${e}. Take it away`} onClick={() => onRemove(key)}>{e}</button>)}</>;
 }
 
 /** The right button over a conversation. A press of it can select the word under it: what was selected before is what counts. */

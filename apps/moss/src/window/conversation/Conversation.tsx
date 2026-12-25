@@ -800,7 +800,7 @@ const BotReaction = ({ name, emoji }: { name: string; emoji: string }) => <span 
 
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
 const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, when a stretch of messages begins here. */ begins?: string; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
-  const m = props.m, row = useRef<HTMLDivElement>(null), own = useContext(OwnReactions);
+  const m = props.m, own = useContext(OwnReactions);
   const claimed = m.from === "bot" && m.files?.length ? galleryFiles(m.text) : undefined;
   const files = claimed?.size ? m.files?.filter(f => !(f.preview && f.kind === "image" && f.n && claimed.has(f.n))) : m.files;
   if (m.takenBack === true) return <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id}><div className="bubble-gone">{m.from === "user" ? "You" : props.askerName} took this message back</div></div>;
@@ -809,7 +809,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
   if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}{m.command !== undefined ? <> <code className="note__command" data-note-command style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", wordBreak: "break-all" }}>{m.command}</code></> : null}<DeliveryMark delivery={m.delivery} /></p>;
   return (<>
     {props.begins !== undefined ? <p className="messages__time">{props.begins}</p> : null}
-    <div ref={row} className={`bubble-row bubble-row--${m.from}`} data-message={m.id} data-live={m.live || undefined} data-sent={m.sent || undefined}>
+    <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id} data-live={m.live || undefined} data-sent={m.sent || undefined}>
       {m.quotes !== undefined ? <ReplyLine of={m.id}>{m.quotes}</ReplyLine> : null}
       {m.from !== "bot" && m.files !== undefined && m.files.length > 0 ? <SentFiles files={m.files} {...(m.text === "" && m.reaction !== undefined ? { reaction: <BotReaction name={props.askerName} emoji={m.reaction} /> } : {})} /> : null}
       {m.text !== "" && m.from === "bot"
@@ -819,7 +819,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
       {m.edited === true ? <small className="bubble-edited">Edited</small> : null}
       {m.from === "bot" && files !== undefined && files.length > 0 && <BotReplyFiles files={files} bot={props.asker} seq={m.seq} caption={m.replyCaption} />}
       <DeliveryMark delivery={m.delivery} />
-      <Reactions row={row} message={m.id} all={own.all} onRemove={own.remove} />
+      <Reactions message={m.id} all={own.all} onRemove={own.remove} />
     </div>
   </>);
 });
