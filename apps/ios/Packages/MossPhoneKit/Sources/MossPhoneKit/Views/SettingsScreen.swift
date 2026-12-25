@@ -644,6 +644,7 @@ struct SettingEntryRow: View {
                                 text: Binding(get: { model.draft(for: entry) }, set: { model.setDraft($0, for: entry) }),
                                 prompt: Text("Number").foregroundStyle(Theme.subtle)
                             )
+                            .accessibilityLabel(entry.title)
                             .keyboardType(.numbersAndPunctuation)
                             .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                             .submitLabel(.done)
@@ -677,6 +678,8 @@ struct SettingEntryRow: View {
                                 // The one setting of more than a line: Return starts a new one, Save keeps it.
                                 axis: entry.id == "coding.instructions" ? .vertical : .horizontal
                             )
+                            // With a prompt, a field is named by that ("Value"): it says which setting it is.
+                            .accessibilityLabel(entry.title)
                             .lineLimit(entry.id == "coding.instructions" ? 6 : 1)
                             .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                             .submitLabel(.done)
