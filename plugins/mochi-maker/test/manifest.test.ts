@@ -59,11 +59,11 @@ describe("moss.json", () => {
   test("the editor is pinned to a release tag, a commit, an address, a SHA-256 and a size; the build file's pin is the lock's, and the manifest has no downloads", () => {
     const lock = JSON.parse(readFileSync(join(root, "editor-lock.json"), "utf8")) as Record<string, unknown>;
     expect(lock.repo).toBe("waifucave/Mochi-Maker");
-    expect(lock.tag).toBe("v0.1.1");
+    expect(lock.tag).toBe("v0.2.0");
     expect(String(lock.commit)).toMatch(/^[0-9a-f]{40}$/);
-    expect(String(lock.url)).toMatch(/^https:\/\/github\.com\/waifucave\/Mochi-Maker\/releases\/download\/v0\.1\.1\//);
+    expect(String(lock.url)).toMatch(/^https:\/\/github\.com\/waifucave\/Mochi-Maker\/releases\/download\/v0\.2\.0\//);
     expect(String(lock.sha256)).toMatch(/^[0-9a-f]{64}$/);
-    expect(lock.size).toBe(561341);
+    expect(lock.size).toBe(569754);
     expect((manifest as { downloads?: unknown }).downloads).toBeUndefined();
     const build = JSON.parse(readFileSync(join(root, "moss.build.json"), "utf8")) as { fetch: { all: { url: string; sha256: string; into: string; format: string; strip: number }[] } };
     expect(build.fetch.all).toEqual([{ url: lock.url as string, sha256: lock.sha256 as string, into: "editors/editor-web", format: "zip", strip: 0 }]);
