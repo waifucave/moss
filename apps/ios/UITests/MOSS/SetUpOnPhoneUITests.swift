@@ -87,7 +87,7 @@ final class SetUpOnPhoneUITests: XCTestCase {
     func testWhatIsLeftForTheEnvironmentIsSaidWithItsName() {
         let app = launch(["-screen", "settings", "-scenario", "connectToken", "-settingsTab", "plugins|moss/slack"])
         XCTAssertTrue(app.navigationBars["Slack"].waitForExistence(timeout: 40))
-        let line = app.staticTexts["You sign in on Studio: MOSS, Settings, Plugins, Slack."]
+        let line = app.staticTexts["Finish the sign-in on Studio: MOSS, Settings, Plugins, Slack."]
         var tries = 0
         while !(line.exists && line.isHittable) && tries < 8 { app.swipeUp(); tries += 1 }
         XCTAssertTrue(line.exists)

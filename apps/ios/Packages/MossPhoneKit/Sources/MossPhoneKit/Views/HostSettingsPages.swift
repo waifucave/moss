@@ -211,7 +211,7 @@ struct PluginPage: View {
         Section {
             ForEach(all) { FadingDetailRow(label: $0.name ?? plugin.name, value: $0.words) }
             if all.isEmpty || !all.allSatisfy(\.signedIn) {
-                Text("You sign in on \(here): MOSS, Settings, Plugins, \(plugin.name).").foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                Text("Finish the sign-in on \(here): MOSS, Settings, Plugins, \(plugin.name).").foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 8)
                     .accessibilityIdentifier("settings-sign-in-there").id("sign-in")
             }

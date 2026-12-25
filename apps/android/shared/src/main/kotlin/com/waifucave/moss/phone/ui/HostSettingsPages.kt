@@ -352,7 +352,7 @@ private fun SignIns(plugin: HostPlugin, model: SettingsModel, here: String) {
     SettingsSectionHeader("Sign-ins")
     SettingsGroup {
         all.forEach { FadingDetailRow(it.name ?: plugin.name, it.words) }
-        if (all.isEmpty() || all.any { !it.signedIn }) Text("You sign in on $here: MOSS, Settings, Plugins, ${plugin.name}.", style = MossType.body, color = MossTheme.colors.secondary,
+        if (all.isEmpty() || all.any { !it.signedIn }) Text("Finish the sign-in on $here: MOSS, Settings, Plugins, ${plugin.name}.", style = MossType.body, color = MossTheme.colors.secondary,
             modifier = Modifier.testTag("settings-sign-in-there").padding(horizontal = 16.dp, vertical = 14.dp))
     }
 }

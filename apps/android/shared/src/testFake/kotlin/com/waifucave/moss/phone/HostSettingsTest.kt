@@ -442,7 +442,7 @@ class HostSettingsTest {
     @Test fun whatIsLeftForTheEnvironmentIsSaidWithItsName() {
         show(scenario = Scenario.connectToken)
         press("settings-tab-plugins", "settings-plugin-moss/slack")
-        compose.onNodeWithText("You sign in on Studio: MOSS, Settings, Plugins, Slack.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Finish the sign-in on Studio: MOSS, Settings, Plugins, Slack.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         press("settings-plugin-moss/mac-calendar")
         compose.onNodeWithText("macOS asks on Studio. Connect it there: MOSS, Settings, Plugins.").assertIsDisplayed()
