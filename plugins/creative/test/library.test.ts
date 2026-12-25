@@ -707,6 +707,29 @@ describe("the bot's tools", () => {
     expect((JSON.parse(r.text) as { controls: unknown[] }).controls).toEqual(controls);
   });
 
+  test("LibraryCommands gives the editor's commands a line each, those with a tool of their own left out, and finds one", async () => {
+    const light = new FakeLight({ created: false });
+    const real = light.command.bind(light);
+    light.command = async (id: string, params?: unknown) => id === "engine.commands" ? [
+      { id: "photo.rate", label: "Rate", menu: ["Photo"], shortcut: null, params: "{rating: 0..5}", enabled: true },
+      { id: "edit.undo", label: "Undo", menu: ["Edit"], shortcut: "Mod+Z", params: "", enabled: false, disabled_reason: "nothing to undo" },
+      { id: "file.backupLibrary", label: "Back Up Library", menu: ["File"], shortcut: null, params: "", enabled: true },
+      { id: "view.grid", label: "Grid", menu: ["View"], shortcut: "G", enabled: true, ui: true },
+    ] : real(id, params);
+    const w = await libraryWorld({ light });
+    expect((await w.tool("LibraryCommands", {})).text).toBe("3 of 3 commands:\nphoto.rate  Rate  {rating: 0..5}\nedit.undo  Undo  (not now: nothing to undo)\nview.grid  Grid");
+    expect((await w.tool("LibraryCommands", { search: " RATING" })).text).toBe('1 of 3 commands matching "rating":\nphoto.rate  Rate  {rating: 0..5}');
+  });
+
+  test("LibraryCommands says so when the build of the editor has no list", async () => {
+    const light = new FakeLight({ created: false });
+    light.command = async (id: string) => { throw new Error(`unknown command \`${id}\``); };
+    const w = await libraryWorld({ light });
+    const r = await w.tool("LibraryCommands", {});
+    expect(r.error).toBe(true);
+    expect(r.text).toContain("this build of the editor can't list its commands");
+  });
+
   test("LibraryList goes on after the photo named, to the last one", async () => {
     const w = await libraryWorld({ light: new FakeLight({ created: false }) });
     const first = (await w.tool("LibraryList", {})).text;

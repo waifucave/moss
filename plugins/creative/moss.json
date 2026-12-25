@@ -80,7 +80,8 @@
           "PhotoInspect",
           "LibraryStatus",
           "LibraryList",
-          "LibraryInspect"
+          "LibraryInspect",
+          "LibraryCommands"
         ]
       }
     },
