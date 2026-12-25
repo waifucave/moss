@@ -167,22 +167,8 @@ export async function run(ctx: Ctx): Promise<void> {
     } catch (e) { failed = e; }
     if (failed !== undefined) { await picture(`${id}-failed`).catch(() => undefined); say(`${id}: NOT DONE: ${why(failed)}`); say(`  buttons: ${await page<string>("[...document.querySelectorAll('button, [role=menuitem], [role=menuitemradio]')].filter((b) => b.getBoundingClientRect().width > 0).slice(0, 70).map((b) => (b.getAttribute('aria-label') || (b.innerText || '').trim()).slice(0, 34)).join(' | ')").catch(() => "?")}`); throw failed; }
   };
-  // How long a program takes to start on this machine by itself (Windows, 2026-12-25: each of the engine's git reads took seconds there), with everything a person's
-  // shell has and with the few variables the engine gives its reads.
-  const programs = (): string => {
-    const few = Object.fromEntries(["PATH", "HOME", "USER", "TMPDIR", "SYSTEMROOT"].flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]!]])));
-    const quiet = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
-    const time = (what: string, cmd: string, args: string[], env: Record<string, string | undefined>, cwd?: string) => { const t = performance.now(); const r = spawnSync(cmd, args, { env: env as NodeJS.ProcessEnv, ...(cwd === undefined ? {} : { cwd }), timeout: 30_000 }); return `${what} ${Math.round(performance.now() - t)} ms${r.status === 0 ? "" : ` (ended ${r.status})`}`; };
-    return [
-      time("cmd", "cmd.exe", ["/c", "exit", "0"], process.env),
-      time("git --version", "git", ["--version"], process.env),
-      time("git rev-parse", "git", ["rev-parse", "HEAD"], { ...process.env, ...quiet }, web),
-      time("the same with few variables", "git", ["rev-parse", "HEAD"], { ...few, ...quiet }, web),
-    ].join(", ");
-  };
   const station = async (name: string, ms: number, fn: () => Promise<void>): Promise<void> => {
     say(`== ${name}`);
-    if (process.platform === "win32") say(`programs started here, outside the engine: ${programs()}`);
     const t0 = Date.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try { await Promise.race([fn(), new Promise<never>((_, bad) => { timer = setTimeout(() => bad(new Error(`not done within ${ms / 1000} s`)), ms); })]); say(`== ${name}: walked in ${Math.round((Date.now() - t0) / 1000)} s`); }

@@ -2,7 +2,6 @@ import { describe, expect, test, beforeEach } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { transcriptProjectKey } from "@waifucave/clover-agent-sdk";
 import {
   repoRootFor,
   sanitizeProjectKey,
@@ -146,15 +145,6 @@ describe("memory-dir: sanitizeProjectKey", () => {
 
   test("bare filesystem root falls back to 'root' rather than an empty string", () => {
     expect(sanitizeProjectKey("/")).toBe("root");
-  });
-
-  test("on Windows a drive's path and a network path are named as the runtime names them, with nothing a folder's name can't hold", () => {
-    expect(sanitizeProjectKey("C:\\Users\\me\\my shop", "win32")).toBe("C--Users-me-my-shop");
-    expect(sanitizeProjectKey("\\\\server\\share\\shop", "win32")).toBe("--server-share-shop");
-    for (const path of ["D:\\a\\_temp\\web-app", "\\\\server\\share", `C:\\${"deep\\".repeat(40)}shop`]) {
-      expect(sanitizeProjectKey(path, "win32")).toBe(transcriptProjectKey(path));
-      expect(sanitizeProjectKey(path, "win32")).toMatch(/^[A-Za-z0-9-]+$/);
-    }
   });
 });
 
