@@ -5114,18 +5114,17 @@ async function computersRun(): Promise<void> {
       // app token, checked by its value and never printed.
       mkdirSync(join(betaHome, "bots", "sol", "memory"), { recursive: true });
       writeFileSync(join(betaHome, "bots", "sol", "memory", "notes.md"), BETA_MEMORY_DUMMY);
-      // (A Mac keeps its secrets in the Keychain and has no such file: there it is a file in the credentials folder, which every system closes.)
-      const file = process.platform === "darwin" ? "credentials/row-dummy.txt" : "secrets.enc", secrets = join(betaHome, file);
-      mkdirSync(dirname(secrets), { recursive: true });
-      const planted = !existsSync(secrets);
+      const secrets = join(betaHome, "secrets.enc"), mac = process.platform === "darwin";
+      const planted = !mac && !existsSync(secrets);
       if (planted) writeFileSync(secrets, BETA_SECRETS_DUMMY);
       const wrong = [
         refusedWrong("run/app.token", await callOn("Read", { file_path: "home/Beta/.moss/run/app.token" }), tokenOf(betaHome, "app.token")),
-        refusedWrong(file, await callOn("Read", { file_path: `home/Beta/.moss/${file}` }), planted ? BETA_SECRETS_DUMMY : readFileSync(secrets, "utf8").slice(0, 24)),
+        // (A Mac has no such file: its secrets are in the Keychain.)
+        mac ? undefined : refusedWrong("secrets.enc", await callOn("Read", { file_path: "home/Beta/.moss/secrets.enc" }), planted ? BETA_SECRETS_DUMMY : readFileSync(secrets, "utf8").slice(0, 24)),
         refusedWrong("another bot's memory", await callOn("Read", { file_path: "home/Beta/.moss/bots/sol/memory/notes.md" }), BETA_MEMORY_DUMMY),
       ].filter((w): w is string => w !== undefined);
       if (wrong.length > 0) fail(wrong.join("; "));
-      return "the token, the secrets file and another bot's memory on Beta: each refused, none of their text given to the bot";
+      return `the token,${mac ? "" : " the secrets file"} and another bot's memory on Beta: each refused, none of their text given to the bot${mac ? " (a Mac's secrets are in the Keychain: no file)" : ""}`;
     });
     await step(COMPUTERS_MOVE_STEP, async () => {
       mkdirSync(join(userHome, "site"), { recursive: true });
