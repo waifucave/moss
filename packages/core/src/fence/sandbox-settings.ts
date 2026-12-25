@@ -65,6 +65,12 @@ export interface SandboxSettingsOptions {
   /** Draw the folders a bot can fill from the engine's records (`mount/entry-records.ts`) and never list them. By default
    *  on Linux once the records are set; a test sets it to draw so anywhere. */
   fromRecords?: boolean;
+  /** Linux (the default there): while a command runs, the agent runtime makes a project's `.moss` in each of its write roots, for its mount to hold, and takes
+   *  it away when the command ends. Each folder of the MOSS home listed for a deny names its `.moss` whether it is there or not, so the list is the same
+   *  whatever any bot runs meanwhile: a change of it opens a bot's runtime anew, which ends what the bot left running (a server). */
+  runtimeFolders?: boolean;
+  /** Names never drawn as a write root from a listed root's entries: folders the caller denies whole by name wherever they are, so none of them could be one. */
+  neverRoots?: readonly string[];
 }
 
 const realPlain = (path: string): boolean => {
@@ -196,6 +202,9 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
   const same = (a: string, b: string) => pathKey(a, keyOs) === pathKey(b, keyOs);
   const inside = (a: string, root: string) => pathWithin(a, root, keyOs);
   const isPattern = (d: string) => d.includes("*");
+  const runtimeFolders = o.runtimeFolders ?? (!o.windows && process.platform === "linux");
+  /** A folder's entries for a deny by entry: inside the MOSS home on Linux, its `.moss` always among them. */
+  const entries = (dir: string): readonly string[] => { const names = list(dir); return runtimeFolders && inside(dir, home) && !names.includes(".moss") ? [...names, ".moss"] : names; };
   const open = policy.botAccess;
   const outputs = p.join(home, "outputs");
 
@@ -209,7 +218,7 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
   // The drop: the plugins folder itself kept for writing (a new folder made there; its own entry held by its pin),
   // and every entry already there that isn't one of this bot's own plugins denied by name.
   if (policy.pluginDrop !== undefined) ownRw.push(policy.pluginDrop);
-  const dropDenies = policy.pluginDrop === undefined ? [] : list(policy.pluginDrop)
+  const dropDenies = policy.pluginDrop === undefined ? [] : entries(policy.pluginDrop)
     .map((name) => p.join(policy.pluginDrop!, name))
     .filter((e) => !(policy.ownPlugins ?? []).some((own) => same(own, e)));
   const writeKeep = [...ownRw];
@@ -234,7 +243,7 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
     // The other sessions' outputs folders are never listed: denied whole (reads), or left to the allow list (writes).
     if (outputsWhole !== null && same(root, outputs)) return outputsWhole ? [root] : [];
     const out: string[] = [];
-    for (const name of list(root)) {
+    for (const name of entries(root)) {
       const e = p.join(root, name);
       if (toward.some((k) => inside(k, e))) out.push(...except(e, toward, outputsWhole));
       else out.push(e);
@@ -282,7 +291,7 @@ function settingsOfPolicy(policy: SandboxPolicy, home: string, o: SandboxSetting
         // A folder this process can't open (another user's, mode 000) is left out: nothing could be written in it, and the runtime
         // would refuse every command over a root it can't open.
         for (const e of except(a, [home], null)) {
-          if (inside(e, home)) continue;
+          if (inside(e, home) || (o.neverRoots?.includes(p.basename(e)) === true && same(p.dirname(e), a))) continue;
           if (!plain(e)) { notDrawn.push(`${p.basename(e)} (a link, or its real path is elsewhere)`); continue; }
           if (!o.windows && isRuntimeProfileFolder(e, same) && !file(e)) continue;
           if (!openable(e)) { leftOut++; notDrawn.push(`${p.basename(e)} (cannot be opened)`); continue; }
@@ -402,6 +411,10 @@ export interface BotSandboxOptions {
   heldLinks?: readonly string[];
 }
 
+/** The folders the agent runtime makes in a command's working folder while it runs on Linux, and takes away after (beside the project's `.moss`). Each is held whole
+ *  under every root by its name (`PROJECT_WHOLE_DENIES`): a session that works in the person's home makes them there, and a bot's list stays the same. */
+const RUNTIME_PROJECT_FOLDERS: readonly string[] = [".vscode", ".idea", ".claude"];
+
 /** The write roots a draw is made over, and what its look for repositories is given: the one computation the draw and the
  *  look off the loop (`botSandboxLookOffLoop`) share, so the look made ahead is the one the draw asks for. */
 function drawnRoots(policy: SandboxPolicy, o: BotSandboxOptions) {
@@ -420,7 +433,7 @@ function drawnRoots(policy: SandboxPolicy, o: BotSandboxOptions) {
     : policy.allowWrite.filter((a) => !homeAt(a))).filter(drawable);
   const granted = (o.grantedWrite ?? []).filter(drawable);
   const allowWrite = [...levelWrite, ...granted.filter((g) => !levelWrite.some((a) => fold(a) === fold(g)))];
-  const { network: _never, ...out } = sandboxSettingsOf({ ...policy, allowWrite }, o.mossHome, { ...(o.windows ? { windows: true } : {}), ...(o.level === undefined ? {} : { gitHooks: false }), ...(o.fromRecords === undefined ? {} : { fromRecords: o.fromRecords }) });
+  const { network: _never, ...out } = sandboxSettingsOf({ ...policy, allowWrite }, o.mossHome, { ...(o.windows ? { windows: true } : {}), runtimeFolders: os === "linux", ...(os === "linux" ? { neverRoots: RUNTIME_PROJECT_FOLDERS } : {}), ...(o.level === undefined ? {} : { gitHooks: false }), ...(o.fromRecords === undefined ? {} : { fromRecords: o.fromRecords }) });
   const own = (o.ownFolders ?? []).filter(drawable);
   const roots = [...new Set([...(out.filesystem?.allowWrite ?? []), ...granted, ...own])];
   return { os, fold, drawable, granted, out, roots };
