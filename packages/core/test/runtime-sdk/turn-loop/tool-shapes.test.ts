@@ -17,6 +17,7 @@ import { windowsShellTools } from "../../../src/fence/win-shell-tools";
 import { agentToolDefs } from "../../../src/agents/tools";
 import { requestAccessTool } from "../../../src/approvals/request-access";
 import { appScreenshotToolDef } from "../../../src/bots/app-screenshot";
+import { messageTools } from "../../../src/bots/messages/tools";
 import { recordToolDefs } from "../../../src/bots/records-tools";
 import { botToolDefs, describeSession } from "../../../src/bots/tools";
 import { timeWords } from "../../../src/clock/time-words";
@@ -44,7 +45,7 @@ function tools(): Def[] {
   const group = new HarnessGroup({ routing: { tools: environments }, exec: {} } as never).defs();
   if (group.length !== GROUP_TOOLS.length) throw new Error("the harness group isn't whole here");
   return [
-    ...botToolDefs(none, "s_1"), ...agentToolDefs(none, none, stop), routineToolDef(none, none), ...recordToolDefs(none, "s_1"),
+    ...botToolDefs(none, "s_1"), ...agentToolDefs(none, none, stop), routineToolDef(none, none), ...recordToolDefs(none, "s_1"), ...messageTools({} as never),
     ...workshopToolDefs(none, none), appScreenshotToolDef(none, none), requestAccessTool(none, none, () => undefined),
     ...settingsTools(none), secretsTool(none, { prompts: {} } as never), glossaryTool(none), runToolDef(none), getFileTool(none), sendFileTool(none),
     ...environments, ...group, chatDeleteTool({ remove: none })!, ...windowsShellTools(none),
@@ -57,7 +58,7 @@ function tools(): Def[] {
 const HELD = [
   "agents/chat.ts", "fence/win-shell-tools.ts",
   "agents/bridge/group.ts", "agents/bridge/panel.ts", "agents/bridge/routines.ts", "agents/bridge/sessions.ts", "agents/bridge/settings.ts", "agents/bridge/terminal.ts", "agents/bridge/tools.ts",
-  "agents/bridge/workspace.ts", "agents/tools.ts", "approvals/request-access.ts", "bots/app-screenshot.ts", "bots/edit-bot.ts", "bots/records-tools.ts", "bots/tools.ts", "registry/workshop.ts", "routines/tool.ts",
+  "agents/bridge/workspace.ts", "agents/tools.ts", "approvals/request-access.ts", "bots/app-screenshot.ts", "bots/edit-bot.ts", "bots/messages/tools.ts", "bots/records-tools.ts", "bots/tools.ts", "registry/workshop.ts", "routines/tool.ts",
   "runtime-sdk/turn-loop/glossary.ts", "sessions/get-file-tool.ts", "sessions/send-file-tool.ts", "settings-list/bot-tools.ts", "settings-list/secrets-tool.ts", "tree/computer-tools.ts", "tree/run-tool.ts",
 ];
 /** Files that hand on tools made elsewhere (a plugin's, the runtime's) or put a held one on a list, and make none of their own. */
