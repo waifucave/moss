@@ -39,6 +39,12 @@ const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .c
   ".cl-conv-folded__toggle"];
 
 describe("the conversation stylesheet", () => {
+  test("a private chat's line stands below the window's bar, and the conversation below the line", () => {
+    const of = (selector: string) => parseCss(css).filter((r) => r.prelude === selector).flatMap((r) => r.declarations.map((d) => `${d.property}: ${d.value}`));
+    expect(of(".cl-conv__private")).toContain("padding-top: var(--cl-inset-top, 0px)");
+    expect(of(".cl-conv__private + *")).toContain("--cl-inset-top: 0px");
+  });
+
   test("visual answers use the transcript surface and align tables to the prose", () => {
     const rules = parseCss(css).filter(r => r.context.some(c => c.startsWith("@scope (.cl-conv-ui")));
     const props = (selector: string) => Object.fromEntries(rules.find(r => r.prelude === selector)!.declarations.map(d => [d.property, d.value]));
