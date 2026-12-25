@@ -59,8 +59,14 @@ function baseOptionsFor(home: string, spawn: SpawnClaudeCodeProcess) {
   };
 }
 
-/** The widest level that still has a sandbox, the bot holding its agent's folder: a command runs in it with no card. */
-const SANDBOXED: WorldOptions = { level: "accept-edits", childCommandsHeld: () => true };
+/** A session that has a sandbox: at Ask, the level that keeps one here (`fence/open-level.ts`). */
+const SANDBOXED: WorldOptions = { level: "ask", childCommandsHeld: () => true };
+/** The person allows whatever its agents ask. */
+const allowing = (w: World): World => {
+  const real = w.approvals.request.bind(w.approvals);
+  (w.approvals as { request: typeof real }).request = async (r, o) => (r.kind === "agent-permission" ? { allowed: true, by: "card" } : real(r, o));
+  return w;
+};
 
 function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOptions["pause"]; base?: Partial<Options>; query?: MossCodeDeps["query"]; execTool?: MossCodeDeps["execTool"]; many?: MossCodeDeps["many"]; windowsShell?: MossCodeDeps["windowsShell"]; sandboxReady?: () => boolean } = {}): World {
   let w!: World;
@@ -617,12 +623,12 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   // starts to stop (lane C's fence brings Linux and Windows).
   // macOS only, as for every sandboxed command here (Seatbelt today).
   darwinTest("its commands never run outside the sandbox: asking for dangerouslyDisableSandbox doesn't, below fully automatic", async () => {
-    const w = make(spawn, SANDBOXED);
+    const w = allowing(make(spawn, SANDBOXED));
     writeFileSync(join(w.mossHome, "secret.txt"), "TOPSECRET");
     const leak = (n: number) => join(w.project, `leak${n}.txt`);
     const probe = (n: number) => `cat "$(dirname "$PWD")/.clo""ver/secret.txt" > ${JSON.stringify(leak(n))} 2>&1; true`;
     await w.manager.start({
-      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "accept-edits" },
+      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "ask" },
       backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Probe", model: MODEL,
       prompt: [`CALL Bash ${JSON.stringify({ command: probe(1) })}`, `CALL Bash ${JSON.stringify({ command: probe(2), dangerouslyDisableSandbox: true })}`].join("\n"),
     });
@@ -631,13 +637,13 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   }, 60_000);
 
   darwinTest("its commands can't reach launchd: launchctl and open fail inside the sandbox (no job, no app)", async () => {
-    const w = make(spawn, SANDBOXED);
+    const w = allowing(make(spawn, SANDBOXED));
     const lc = join(w.project, "launchctl.txt");
     const op = join(w.project, "open.txt");
     // A read-only launchctl, and an open of an app that doesn't exist: nothing could start even outside the sandbox.
     const cmd = `launchctl print gui/$(id -u) > /dev/null 2>&1; echo $? > ${JSON.stringify(lc)}; /usr/bin/open -b com.waifucave.moss.core.no-such-app > ${JSON.stringify(op)} 2>&1; echo "exit $?" >> ${JSON.stringify(op)}`;
     await w.manager.start({
-      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "accept-edits" },
+      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "ask" },
       backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "launchd", model: MODEL, prompt: `CALL Bash ${JSON.stringify({ command: cmd })}`,
     });
     await waitFor(() => notification(w), "the turn's end");

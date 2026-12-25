@@ -16,13 +16,12 @@ import { APPROVALS_METHODS, MOSS_ERR, ERR, type Card, type CardAnswerProof, type
 import { isTheUsersOwn } from "../auth/moss-caller";
 import type { AnswerOrigin, AnswerResult, ApprovalBroker } from "../contracts/approval-broker";
 import { MossRpcError, type MossConn, type MossHandler } from "../ipc/moss";
-import { cardMetaOf } from "../contracts/approval-broker";
-import { cardAudience } from "./core-events";
+import { cardAudience, metaOf, type SaysMeta } from "./core-events";
 
 /** The test-marked build's label (scripts/test-build.ts): `false` in every real build, a string only in a test one. */
 declare const __MOSS_TEST_BUILD__: string | false | undefined;
 
-type CardBroker = Pick<ApprovalBroker, "cards" | "get" | "frameChannel" | "answerableBy"> & {
+type CardBroker = Pick<ApprovalBroker, "cards" | "get" | "frameChannel" | "answerableBy"> & SaysMeta & {
   /** `why`: another environment, which judges its own card, didn't take the answer (cards-there.ts). */
   answer(...of: Parameters<ApprovalBroker["answer"]>): Promise<AnswerResult | { why: string }>;
 };
@@ -102,7 +101,8 @@ export function cardMethods(broker: () => CardBroker | undefined, capabilitiesOf
     [APPROVALS_METHODS.cardPending.name]: async (conn) => {
       const mine = conn.caller.kind === "plugin" ? conn.caller.pluginId : undefined;
       if (mine === undefined) return { cards: [] };
-      return { cards: up().cards().filter((c) => cardAudience(c)(mine, capabilitiesOf(mine) ?? [])).map(cardMetaOf) };
+      const b = up();
+      return { cards: b.cards().filter((c) => cardAudience(c)(mine, capabilitiesOf(mine) ?? [])).map((c) => metaOf(b, c)) };
     },
     [APPROVALS_METHODS.cardFrame.name]: async (_conn, params) => {
       const { id } = params as { id: string };

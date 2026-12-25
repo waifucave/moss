@@ -60,6 +60,9 @@ export const APPROVAL_START: ApprovalCard = {
   ],
 };
 
+/** A coding agent's request, which opens the agent's session too. */
+export const APPROVAL_AGENT: ApprovalCard = { ...APPROVAL_START, id: "approval-6", session: "agent_1", options: [{ id: "approve", kind: "approve" }, { id: "deny", kind: "deny" }] };
+
 export const QUESTION: QuestionCard = {
   id: "question-1",
   kind: "question",
@@ -125,5 +128,11 @@ export const SEALED: SealedFixtures = {
     preview: "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.",
     always: "Always: Alpha may start OpenCode on Beta",
     options: { once: "Approve", always: "Always allow", deny: "Not now" },
+  },
+  "approval-6": {
+    title: "Run a command",
+    summary: "Alpha's agent wants to run a command on Beta",
+    preview: "npm install --save-dev prettier",
+    options: { approve: "Allow once", deny: "Deny" },
   },
 };

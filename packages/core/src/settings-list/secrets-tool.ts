@@ -46,6 +46,8 @@ export interface SecretUse {
   blocked(): readonly string[];
   fetch?: PlatformFetch;
   command(command: string, variable: string, value: string, signal: AbortSignal): Promise<FencedRunResult>;
+  /** Whether such a command runs with no sandbox now (`fence/open-level.ts`): then it isn't held to anything, and is judged as any command. */
+  open?(): boolean;
 }
 
 // Collect both streams before masking, then cut. No progress, native errors, headers or output files.
@@ -110,7 +112,7 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
           if (refused !== undefined) return no(`Not sent: ${refused}.`);
           const allowed = await d.request({
             kind: "tool", origin: d.origin(), session: d.session, bot: d.bot, computers: [use.computer],
-            effect: shell ? "execute" : "fetch", contained: shell,
+            effect: shell ? "execute" : "fetch", contained: shell && use.open?.() !== true,
             fields: { title: { type: "text", text: shell ? "Run a command with a saved secret?" : "Send a saved secret to this address?" },
               detail: { type: "rows", rows: [{ label: "Secret", value: n }] }, command: { type: "code", code: shell ? p.command! : p.url! } },
             words: { act: shell ? "run a command with a saved secret" : "send a saved secret to a web address", said: ["title"], labels: { detail: "Which secret", ...(shell ? {} : { command: "Address" }) },

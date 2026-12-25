@@ -97,6 +97,9 @@ const STARTED = new RegExp(`^background task (${UUID}) started\\noutput_file: `)
 /** Processes a command left running: the runtime's note, the result's last line (a failed command's `[exit N]` may follow). */
 const LEFT = new RegExp(`(?:^|\\n)Processes this command started are still running\\. They are background task (${UUID})(?: \\(output_file: [^\\n]*\\))?; task_stop stops them\\.(?: Note: [^\\n]*)?(?:\\n\\[exit -?\\d+\\])?\\s*$`);
 
+/** Whether a command that ended left processes running (the runtime's note on its result). */
+export const leftRunning = (result: unknown): boolean => typeof result === "string" && LEFT.test(result);
+
 /** The background task ids a Bash result names in the runtime's own two forms, else none. */
 export function backgroundTaskIds(result: unknown): string[] {
   if (typeof result !== "string") return [];

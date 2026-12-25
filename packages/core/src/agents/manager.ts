@@ -32,6 +32,8 @@
 // The bridge's server name is `moss_` and a random suffix, new for each session (review 14), so no MCP server of
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
+import { takeCommandStart } from "../approvals/command-start";
+import { harmlessHere } from "../approvals/harmless-command";
 import { opensAt, openSandbox } from "../fence/open-level";
 import { stageSessionImage, type StageImageMediaType } from "../agent/stage-image";
 import type { BotQuestions, PlanAnswer } from "../bots/questions";
@@ -74,7 +76,7 @@ import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissi
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, WRITE_EFFECTS, acpOutcomeFor, writesRunLater } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
-import { ContractError, isContractError } from "../contracts/common";
+import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import { secretReadPlaces, type Fence, type SandboxPolicy } from "../contracts/fence";
 import { prepareMemberFiles, ProjectKeysRefusal, projectRootsOffLoop } from "../runtime-sdk/project-keys";
 import { RESUMABLE_STOP_REASONS, type SessionSpec, type SessionDriver, type SessionHost, type TurnInput } from "../contracts/session-host";
@@ -423,7 +425,7 @@ type AtRest = Pick<Entry, "id" | "backend" | "daemon" | "bot" | "model" | "said"
 /** The turn a session is in: who started it, and with what. */
 export interface SessionTurn { origin(): TurnOrigin; started?: TurnInput }
 
-interface Entry extends ReadState {
+interface Entry extends ReadState, Waits {
   /** What started its turn. */
   began?: TurnInput;
   /** The running turn is the person's own from a window of MOSS Code, and nothing else joined it (`mcp-apps/window-words.ts`). */
@@ -510,9 +512,6 @@ interface Entry extends ReadState {
   news?: WeakMap<TurnInput, readonly string[]>;
   /** It was told that the person is there now. */
   toldHere?: true;
-  /** Its permission requests that wait for the person, and whether its bot was told that it waits. */
-  waits?: number;
-  waitTold?: true;
   /** What its running process was started by for its level (`#startKey`). */
   startedAt?: string;
   /** A raise of the chosen level waits for the running turn's end: the level in force until then. */
@@ -539,8 +538,10 @@ export interface PeerHostedAgent {
 /** An agent this computer's bot placed on another computer (A's side of remote.ts): its session is in this host. */
 /** Whether an agent has read all that was sent to its session (`#withUnread`); not known until the session's record was looked through once. */
 interface ReadState { allRead?: boolean }
+/** An agent's permission requests that wait for the person, and whether its bot was told that it waits. */
+interface Waits { waits?: number; waitTold?: true }
 
-export interface RemoteAgentEntry extends ReadState {
+export interface RemoteAgentEntry extends ReadState, Waits {
   id: string;
   computer: string;
   device: string;
@@ -839,9 +840,10 @@ export class AgentManager {
 
   /** What an agent may reach, from this computer's fence: the MOSS home (but its root, when that is its bot's own work folder),
    *  the user's secret places and the person's read rules denied; a bot's agent's commands write no more than its bot's. */
-  #fenceOf(e: { bot?: string; chat?: true; rootPath: string }): SandboxPolicy {
+  /** `open`: at its level nothing is held to this (`fence/open-level.ts`). */
+  #fenceOf(e: { bot?: string; chat?: true; rootPath: string }, open = false): SandboxPolicy {
     const base = agentPolicyOf(this.#o.fence.policy());
-    return withPersonLiterals(withSecretsDenied(withHomeDenied(e.chat === true ? chatPolicy(base, e.rootPath) : e.bot === undefined ? base : botChildPolicy(base, e.rootPath, this.#o.userHome), this.#o.home, this.#ownRoot(e.rootPath, e.bot)), this.#o.userHome, hostOsOf()), this.#o.readRules);
+    return withPersonLiterals(withSecretsDenied(withHomeDenied(e.chat === true ? chatPolicy(base, e.rootPath) : e.bot === undefined ? base : botChildPolicy(base, e.rootPath, this.#o.userHome, open), this.#o.home, this.#ownRoot(e.rootPath, e.bot)), this.#o.userHome, hostOsOf()), this.#o.readRules);
   }
 
   async #chatPlaces(e: Entry): Promise<ChatPlaces> {
@@ -2628,7 +2630,7 @@ export class AgentManager {
       // The user's secret places too (`SECRET_READ_PLACES`), so an agent's own commands and file tools read none.
       // An agent a bot started writes with its commands no more than its bot does: not the user's home (a bot's own
       // commands write its working folder and temp), only temp; its file tools ask at the bot's level, as the bot's do.
-      fence: this.#fenceOf(e),
+      fence: this.#fenceOf(e, opensAt(this.#levelOf(e), this.#o.opensOn?.())),
       ...(reattach ? { reattach } : fork ? { fork } : {}),
       begunAnew: () => {
         if (e.daemon.agentSessionId !== undefined && this.#reattachOf(e, e.daemon.agentSessionId) !== undefined) this.#owe(e);
@@ -2816,6 +2818,14 @@ export class AgentManager {
     // But for its root, when that is its bot's own work folder: `resolved.paths` holds each path as written and as it really is, and
     // both must be in it.
     const work = this.#ownRoot(e.rootPath, e.bot);
+    // Where the level opens this environment (`fence/open-level.ts`) the agent works as the person does, and at a level that judges risk its command is judged
+    // as its bot's own are: a plainly harmless one at once, the reviewer reads the rest.
+    const open = e.chat !== true && opensAt(this.#levelOf(e), this.#o.opensOn?.());
+    const homeOf = this.#o.userHome;
+    const said = (raw.rawInput ?? {}) as { command?: unknown; cwd?: unknown };
+    const startsIn = takeCommandStart(e.id, raw.toolCallId) ?? (typeof said.cwd === "string" ? said.cwd : undefined);
+    const harmless = open && homeOf !== undefined && typeof said.command === "string"
+      && harmlessHere(said.command, { cwd: startsIn, roots: [e.rootPath, ...this.#foldersOf(e)], userHome: homeOf, mossHome: this.#o.home, os: hostOsOf(), reads: this.#o.readRules });
     // What holds at every level: the folders where other environments' appear in its bot's work folder, which only MOSS makes.
     const realHome = e.bot === undefined ? undefined : realOf(() => realpathSync.native(this.#o.home));
     if (realHome !== undefined && WRITE_EFFECTS.includes(effectOf(raw.toolKind)) && resolved.paths.some((p) => inLiveFolders(p, realHome, e.bot!, hostOsOf()))) {
@@ -2826,6 +2836,8 @@ export class AgentManager {
     const special = resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined))
       || ((askEffect === "read" || askEffect === "search" || writes) && this.#o.userHome !== undefined && resolved.paths.some((p) => secretPlaceOf(p, { userHome: this.#o.userHome!, os: hostOsOf(), cwd: e.rootPath }) !== undefined))
       || (writes && ((e.bot !== undefined && resolved.paths.some((p) => this.#childRunsLater(e, p))) || writesRunLater({ effect: askEffect, paths: resolved.paths, computers: [e.computer] }, () => this.#o.fence)));
+    // Where nothing is sandboxed such a place is the reviewer's to read, and what it doesn't pass is a card (`careful`).
+    const careful = open && (special || (writes && homeOf !== undefined && resolved.paths.some((p) => runLaterByName(p, { os: hostOsOf(), userHome: homeOf, mossHome: this.#o.home }))));
     // The plugins' tool.before hooks, before the broker (best effort: see the header). A plugin's tool on the bridge
     // meets them where it runs (plugin-reach.ts), under its own name, so not here a second time.
     const pluginOnBridge = raw.mcp !== undefined && raw.mcp.server === e.serverName && e.bridgeTools.includes(raw.mcp.tool)
@@ -2881,7 +2893,8 @@ export class AgentManager {
     // so the request is unresolved (a card every time, ahead of rule 3 and the level), and the card says why.
     const own = effectOf(ask.toolKind);
     // (A deletion stays one: it asks at every level below fully automatic as it is.)
-    const effect: ActionEffect = special && own !== "delete" ? "other" : own;
+    // (Where the reviewer reads it, `careful`, it stays what it is, so that it is told what is done to which file.)
+    const effect: ActionEffect = special && !careful && own !== "delete" ? "other" : own;
     const unlisted = over || ((effect === "move" || effect === "delete") && namesUnlistedPaths(raw.rawInput));
     // At ask a bot's agent's command is a card every time unless its backend draws the child by the bot's builder and the
     // bot holds the child's root (a grant covering it), asked now: a grant withdrawn mid-run cards again. Fails closed.
@@ -2892,7 +2905,7 @@ export class AgentManager {
     // At accept edits a coding session's file edit is free only where its sandbox writes (the owner's ruling, 2026-12-01):
     // a path outside those folders asks on a card (the broker, `outsideWriteRoots`). A bot's OWN coding agent is judged the same way,
     // against its sandbox's write folders (`writable`: its policy's, or its root), as the owner's "tie them" ruling reaches it too.
-    const outsideRoots = effect === "edit" && !unlisted && ask.paths.length > 0 && this.#levelOf(e) === "accept-edits" && !(await this.#insideWriteRoots(e, ask.paths));
+    const outsideRoots = !open && effect === "edit" && !unlisted && ask.paths.length > 0 && this.#levelOf(e) === "accept-edits" && !(await this.#insideWriteRoots(e, ask.paths));
     const req: ApprovalRequest & { pathsUnresolved?: boolean; pathsUnlisted?: boolean; cardAlways?: boolean; outsideWriteRoots?: boolean } = {
       ...(unlisted ? { pathsUnresolved: true, pathsUnlisted: true } : {}),
       ...(outsideRoots ? { outsideWriteRoots: true } : {}),
@@ -2906,7 +2919,10 @@ export class AgentManager {
       effect,
       // R5: a command of an agent whose sandbox MOSS admitted runs inside it (never unsandboxed), so it is contained;
       // a bot's agent's in a folder its bot doesn't hold isn't: the reviewer reads it.
-      ...(e.sandboxHeld === true && effect === "execute" && heldCommand ? { contained: true } : {}),
+      // One with no sandbox is contained only where its command is plainly harmless (`approvals/harmless-command.ts`).
+      ...(effect === "execute" && (open ? harmless : e.sandboxHeld === true && heldCommand) ? { contained: true } : {}),
+      ...(careful ? { careful: true } : {}),
+      ...(open && effect === "execute" && startsIn !== undefined ? { cwd: startsIn } : {}),
       paths: ask.paths,
       // No rule from a bot's agent's card (the adversarial review): its request carries its bot's id, so an "always" saved
       // there would answer the bot's own calls too. Without a rule key the card offers no "always".
@@ -2964,12 +2980,31 @@ export class AgentManager {
    *  something else or say so to the person. It can't answer for them. Returns what to call when the answer is there. */
   #waitsForPerson(e: Entry, what: string): () => void {
     const parent = this.#o.host.get(e.id)?.parent;
+    // (One run here for another environment: that one shows the card too, and tells its bot, `followCards`.)
     if (e.bot === undefined || e.peer !== undefined || parent === undefined) return () => {};
+    return this.#botHearsIt(e, () => !e.gone.signal.aborted, parent, `Your agent "${lineOf(e.title ?? e.backend.id, 120)}" (${e.id}) waits for the person's answer: it asked to ${what}.`);
+  }
+
+  /** The same for an agent run for this environment on another one (remote.ts): what it waits on is that one's card, which this one shows too
+   *  (approvals/cards-there.ts). Its own word there comes to its bot no other way. */
+  followCards(cards: Pick<ApprovalBroker, "watch">): Unsubscribe {
+    const waiting = new Map<string, () => void>();
+    const off = cards.watch((ev) => {
+      if (ev.type === "resolved") { waiting.get(ev.cardId)?.(); waiting.delete(ev.cardId); return; }
+      const { id, kind, session } = ev.card;
+      const r = session === undefined ? undefined : this.#remote.get(session);
+      if (kind !== "agent-permission" || r?.bot === undefined || r.parent === undefined || waiting.has(id)) return;
+      waiting.set(id, this.#botHearsIt(r, () => this.#remote.get(r.id) === r, r.parent, `Your agent "${lineOf(this.#o.host.get(r.id)?.title ?? r.backend, 120)}" (${r.id}) on ${r.computer} waits for the person's answer to a card.`));
+    });
+    return () => { off(); for (const end of waiting.values()) end(); waiting.clear(); };
+  }
+
+  #botHearsIt(e: Waits & { id: string }, there: () => boolean, parent: string, says: string): () => void {
     e.waits = (e.waits ?? 0) + 1;
     const timer = this.#o.clock.setTimeout(() => {
-      if (e.waitTold === true || e.gone.signal.aborted) return;
+      if (e.waitTold === true || !there()) return;
       e.waitTold = true;
-      void this.#o.host.deliver(parent, { from: "notice", label: "Its agent waits", text: `Your agent "${lineOf(e.title ?? e.backend.id, 120)}" (${e.id}) waits for the person's answer: it asked to ${what}. It goes on by itself once they have answered; you can't answer for them. Go on with something else meanwhile, or tell them.` })
+      void this.#o.host.deliver(parent, { from: "notice", label: "Its agent waits", text: `${says} It goes on by itself once they have answered; you can't answer for them. Go on with something else meanwhile, or tell them.` })
         .catch((err: unknown) => this.#o.log?.(`[agents] ${e.id}: its bot wasn't told that it waits: ${err instanceof Error ? err.message : String(err)}`));
     }, BOT_TOLD_AFTER_MS);
     return () => {
@@ -3717,7 +3752,7 @@ export class AgentManager {
         }
         const signal = e.driver.currentSignal();
         if (this.#windowTools(e).some((t) => t.name === c.tool)) {
-          const judged = async (call: { served: string; input: Record<string, unknown>; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[]; makesRoutine?: MakesRoutine }) => {
+          const judged = async (call: { served: string; input: Record<string, unknown>; cwd?: string; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[]; makesRoutine?: MakesRoutine }) => {
             const level = this.#routineLevelOf(e);
             return source.judge?.(this.#facts(e), {
               computer: e.computer, origin: e.driver.currentOrigin() ?? "agent", ...(e.bot === undefined ? {} : { bot: e.bot }), ...(level === undefined ? {} : { level }), ...(signal ? { signal } : {}), session: this.#facts(e),
@@ -3798,7 +3833,7 @@ export class AgentManager {
                 own: {
                   terminals: agentTabs, cwd: e.rootPath, ...(folder === undefined ? {} : { folder }),
                   // Its own shell command, judged as one; outside its sandbox, as one in the person's shell. With nothing to judge it, none runs.
-                  mayRun: async (command, outside) => (await judged({ served: hostOsOf() === "windows" ? "PowerShell" : "Bash", input: { command }, ...(outside ? { outsideTab: { cwd: e.rootPath } } : {}) }))
+                  mayRun: async (command, outside) => (await judged({ served: hostOsOf() === "windows" ? "PowerShell" : "Bash", input: { command }, cwd: e.rootPath, ...(outside ? { outsideTab: { cwd: e.rootPath } } : {}) }))
                     ?? { allowed: false as const, message: "The terminal was refused: this environment has no approvals to judge it." },
                   opened: (tab) => this.#o.panel?.show(e.id, { what: "terminal", tab }),
                 },
@@ -4460,14 +4495,14 @@ function definitionOf(req: AgentRequest): { definition?: string } {
 
 /** The sandbox of an agent a bot started: the agents' policy with every write root that holds its folder taken out
  *  (the user's home), so its commands write temp alone, as a bot's commands write no more than their own folders and
- *  temp. Its file tools still ask at the bot's level. */
-export function botChildPolicy(policy: SandboxPolicy, rootPath: string, userHome: string | undefined): SandboxPolicy {
+ *  temp. Its file tools still ask at the bot's level. A level with no sandbox (`open`) starts it in any folder, one inside the temp folder too. */
+export function botChildPolicy(policy: SandboxPolicy, rootPath: string, userHome: string | undefined, open = false): SandboxPolicy {
   const holds = (w: string) => {
     const rel = relative(w, rootPath);
     return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
   };
   const allowWrite = policy.allowWrite.filter((w) => w !== userHome && !holds(w));
-  if (allowWrite.length === 0) throw new ContractError("refused", "an agent a bot starts needs a temp folder to write, and this environment's fence names none");
+  if (allowWrite.length === 0 && !open) throw new ContractError("refused", "an agent a bot starts needs a temp folder to write, and this environment's fence names none");
   return { ...policy, allowWrite };
 }
 

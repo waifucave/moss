@@ -117,6 +117,15 @@ for (const way of ["by the one door", "that one's MOSS older"] as const) describ
     expect(await w.call(w.app, "card.get", { id: card.id })).toMatchObject({ card: { id: card.id }, outcome: "denied" });
   });
 
+  test("a plugin hears which session it is of only where that session is", async () => {
+    const w = await two();
+    const { card } = await w.raise(ask({ session: BOTS, bot: "mia" }));
+    expect(w.shown.meta(card)).toMatchObject({ id: card.id, session: BOTS });
+    w.here.host.views.delete(BOTS);
+    expect(w.shown.meta(card)).not.toHaveProperty("session");
+    expect(w.shown.cards()[0]!.session).toBe(BOTS);
+  });
+
   test("a newer MOSS's card is handed on as it came, with what this one doesn't know, so its hash still holds", async () => {
     newer = true;
     try {

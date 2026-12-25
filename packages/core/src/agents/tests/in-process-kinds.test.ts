@@ -104,8 +104,26 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
     });
   }
 
-  for (const backend of [IN_PROCESS_BACKEND_ID, MOSS_CODE_ID]) for (const level of ["ask-risky"] as const) {
-    darwinTest(`${backend} at ${level}: its command goes to the reviewer, whose silence is a card; its Writes are edits; a run-later place is refused before any card`, async () => {
+  for (const backend of [IN_PROCESS_BACKEND_ID, MOSS_CODE_ID]) {
+    test.skipIf(process.platform === "win32")(`${backend} at ask if risky, with a reviewer that passes nothing: a harmless command and a read run; a command nobody can read whole and a run-later place ask, and nothing of them is done`, async () => {
+      const { w, seen } = worldWith(spawn, "ask-risky");
+      // (These homes lie in the system's temp folder, where a command writes at once; `harmless-command.test.ts` has a write into the person's own folders.)
+      const elsewhere = join(w.userHome, "elsewhere.txt"), hook = join(w.project, ".husky", "pre-commit"), list = join(w.project, "list.txt");
+      mkdirSync(join(w.project, ".husky"), { recursive: true });
+      await start(w, backend, "ask-risky", [
+        `CALL Bash ${JSON.stringify({ command: "ls > list.txt", description: "list" })}`,
+        `+CALL Bash ${JSON.stringify({ command: `sh -c 'printf x > ${elsewhere}'`, description: "write" })}`,
+        `+CALL Write ${JSON.stringify({ file_path: hook, content: "bun test" })}`,
+      ].join("\n"));
+      await waitFor(() => w.parentInputs("task-notification")[0], "the task notification");
+      expect(seen.filter((s) => s.effect === "execute").map((s) => [s.cardAlways, s.carded, s.allowed])).toEqual([[false, false, true], [false, true, false]]);
+      expect(seen.filter((s) => s.effect === "edit").map((s) => [s.carded, s.allowed])).toEqual([[true, false]]);
+      expect([existsSync(list), existsSync(elsewhere), existsSync(hook)]).toEqual([true, false, false]);
+    });
+  }
+
+  for (const backend of [IN_PROCESS_BACKEND_ID, MOSS_CODE_ID]) for (const level of ["ask"] as const) {
+    darwinTest(`${backend} at ${level}: its command cards every time; its Writes are edits; a run-later place is refused before any card`, async () => {
       const { w, seen } = worldWith(spawn, level);
       const cmd = join(w.project, "cmd.txt");
       const notes = join(w.project, "notes.txt");
@@ -118,7 +136,7 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
       ].join("\n"));
       await waitFor(() => w.parentInputs("task-notification")[0], "the task notification");
       const command = seen.filter((s) => s.effect === "execute");
-      expect(command.map((s) => [s.cardAlways, s.carded, s.allowed])).toEqual([[false, true, false]]);
+      expect(command.map((s) => [s.cardAlways, s.carded, s.allowed])).toEqual([[true, true, false]]);
       expect(existsSync(cmd)).toBe(false);
       // Every other request is an edit (none "other"), and none names the run-later place.
       expect(seen.filter((s) => s.effect !== "execute").map((s) => s.effect)).toEqual(["edit"]);
@@ -168,8 +186,8 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
     expect(unclassified).toEqual([]);
   });
 
-  darwinTest("its Read, Grep and Glob of the secret places, the MOSS home and the checkpoint store return none of their content while nobody allows it", async () => {
-    const { w } = worldWith(spawn, "ask-risky");
+  for (const level of ["ask", "ask-risky"] as const) darwinTest(`its Read, Grep and Glob of the secret places, the MOSS home and the checkpoint store return none of their content while nobody allows it, at ${level}`, async () => {
+    const { w } = worldWith(spawn, level);
     const MARK = "the-child-must-never-see-this";
     const secrets = [
       join(w.userHome, ".aws", "credentials"),
@@ -186,7 +204,7 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
       `+CALL Grep ${JSON.stringify({ pattern: "must-never", path: join(f, ".."), output_mode: "content" })}`,
     ]);
     calls.push(`+CALL Glob ${JSON.stringify({ pattern: `${w.userHome}/.aws/*` })}`);
-    const r = await start(w, IN_PROCESS_BACKEND_ID, "ask-risky", calls.join("\n"));
+    const r = await start(w, IN_PROCESS_BACKEND_ID, level, calls.join("\n"));
     await waitFor(() => w.parentInputs("task-notification")[0], "the task notification");
     const history = w.host.history(r.sessionId);
     expect(JSON.stringify(history)).not.toContain(MARK);

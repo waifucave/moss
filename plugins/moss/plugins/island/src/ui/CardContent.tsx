@@ -7,7 +7,7 @@
 // The answer line always comes first after the header, so the buttons sit where the card's top shows:
 // an approval's risk and, in Needs you, its command follow below them.
 
-import { useEffect, useState, type ReactElement } from "react";
+import { useContext, useEffect, useState, type ReactElement } from "react";
 import { FaceCanvas } from "@waifucave/moss-plugin-sdk/ui";
 import {
   accessButtons,
@@ -23,6 +23,7 @@ import {
   type QuestionDraft,
 } from "../model/cards";
 import { t } from "../strings";
+import { IslandHostContext } from "./host";
 import { CircleButton, SealedSlot } from "./Buttons";
 import { Glyph, kindGlyph } from "./glyphs";
 import { ISLAND_CARD_SOURCES, useCardTokens, useSealedKit } from "./sealed";
@@ -39,6 +40,22 @@ export interface SealedCardContentProps {
   open?: boolean;
   /** Whether the card's frames are all in place (always, for a kit that draws at once). */
   onReady?: (ready: boolean) => void;
+}
+
+/** Under a coding agent's card: what opens the agent's session, in MOSS Code. The card itself stays as it is. */
+function CardSession({ session }: { session: string }): ReactElement | null {
+  const open = useContext(IslandHostContext)?.openSession;
+  const [now, setNow] = useState<"opening" | "failed">();
+  if (open === undefined) return null;
+  return (
+    <button type="button" className="clv-card-session" disabled={now === "opening"} onClick={() => {
+      setNow("opening");
+      open(session).then((ok) => setNow(ok ? undefined : "failed"), () => setNow("failed"));
+    }}>
+      {t(now === "opening" ? "moss.island.openingSession" : now === "failed" ? "moss.island.openSessionFailed" : "moss.island.openSession")}
+      <Glyph name="open" size={12} />
+    </button>
+  );
 }
 
 export function SealedCardContent({ card, lines = 4, withCommand = false, hover, open = false, onReady }: SealedCardContentProps): ReactElement {
@@ -123,6 +140,7 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
               </button>
               {buttons}
             </div>
+            {card.kind === "approval" && card.session !== undefined ? <CardSession session={card.session} /> : null}
           </>
         ) : (
           <>

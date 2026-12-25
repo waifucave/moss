@@ -67,6 +67,8 @@ export interface AcpBackendOptions {
   /** Overrides the quirks' command (an `agentBackends` entry's `command` and `args`). */
   command?: BackendCommand;
   os?: Os;
+  /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: `os`. */
+  opensOn?: () => Os;
   /** Where each session's wire goes, and its stderr: the transcript (transcript.ts). */
   wire?: (sessionId: string) => AgentWire;
   /** The environment the allow-list reads from; the daemon's own by default. */
@@ -234,7 +236,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
   startKeyOf(level: Level): string {
     const row = (this.#opts.admissions ?? ADMISSIONS)[this.id]?.[this.#opts.os ?? currentOs()];
     // (Where MOSS draws the agent's sandbox, being without one is said at the start too.)
-    return levelStartKey(this.#opts.levelModes, level) + (row?.status === "protected" && opensAt(level, this.#opts.os) ? " open" : "");
+    return levelStartKey(this.#opts.levelModes, level) + (row?.status === "protected" && opensAt(level, this.#opts.opensOn?.() ?? this.#opts.os) ? " open" : "");
   }
 
   get readOnlyMode(): { option: string; values: readonly string[] } | undefined {
@@ -485,7 +487,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     // The fenced set, in the backend's own format, where its sandbox is admitted: none where the level opens this environment.
     const sandbox = this.admission(d.version);
     let setup: ReturnType<Extract<SandboxAdmission, { status: "protected" }>["writer"]> = {};
-    if (sandbox.status === "protected" && !opensAt(spec.level, this.#opts.os)) {
+    if (sandbox.status === "protected" && !opensAt(spec.level, this.#opts.opensOn?.() ?? this.#opts.os)) {
       const dir = wire.setupDir ?? this.#opts.setupDir?.(spec.sessionId);
       if (!dir) throw new ContractError("refused", `${this.id}'s sandbox needs a setup folder`);
       mkdirSync(dir, { recursive: true, mode: 0o700 });

@@ -3,6 +3,7 @@
 // set is worked out once for that, and nothing of either is kept past the check: not for the next call, and not while the
 // check waits on the broker's answer (a card), so a level or grant changed meanwhile is in the next draw.
 // What the check answers is the decision table's (permission-decision-table.test.ts); this file counts the work only.
+// (A session held to its drawn folders, as on a system whose levels open nothing, `fence/open-level.ts`: `opensOn` says so to the broker.)
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,7 +36,7 @@ function world(onCard?: (card: Card, answer: (optionId: string) => void) => void
   } as unknown as BotSessionContext;
   const s = { level: "ask-risky" as Level, draws: 0, grants: [] as string[] };
   const folderClass = (paths: readonly string[]) => pathsClassOnDisk(paths, { home: user, os, mossHome: moss, pathFolders: [] });
-  const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => s.level, localComputer: "Studio", pathClass: folderClass, reviewer: async () => "safe" });
+  const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => s.level, localComputer: "Studio", opensOn: () => "windows", pathClass: folderClass, reviewer: async () => "safe" });
   const cards: Card[] = [];
   broker.watch((e) => {
     if (e.type !== "requested") return;
