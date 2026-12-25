@@ -303,6 +303,8 @@ jobs:
       - name: The engine's and the app's last log lines
         if: ${{ !cancelled() }}
         run: |
+          # (The tail below is short: what the engine said of sessions that ended by themselves, from the whole of its log.)
+          grep -E "embedded session|thread hasn't loaded|unexpected process death|didn't start|no memory folder" "$RUNNER_TEMP/walk-logs/daemon.log" 2>/dev/null | tail -n 60 | cut -c1-400 || true
           for f in "$RUNNER_TEMP/walk-logs/main-stacks.txt" "$RUNNER_TEMP/walk-logs/daemon.log" "$RUNNER_TEMP/walk-logs/app.log"; do echo "=== $f"; [ -f "$f" ] && tail -n 200 "$f" | cut -c1-400 || echo "(none)"; done
       - name: The pictures, printed
         if: ${{ !cancelled() }}
@@ -400,6 +402,8 @@ jobs:
       - name: The engine's and the app's last log lines
         if: ${{ !cancelled() }}
         run: |
+          # (The tail below is short: what the engine said of sessions that ended by themselves, from the whole of its log.)
+          grep -E "embedded session|thread hasn't loaded|unexpected process death|didn't start|no memory folder" "$RUNNER_TEMP/walk-logs/daemon.log" 2>/dev/null | tail -n 60 | cut -c1-400 || true
           for f in "$RUNNER_TEMP/walk-logs/main-stacks.txt" "$RUNNER_TEMP/walk-logs/daemon.log" "$RUNNER_TEMP/walk-logs/app.log"; do echo "=== $f"; [ -f "$f" ] && tail -n 200 "$f" | cut -c1-400 || echo "(none)"; done
       - name: The pictures, printed
         if: ${{ !cancelled() }}

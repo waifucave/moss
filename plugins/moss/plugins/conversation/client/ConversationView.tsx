@@ -618,7 +618,8 @@ export function ConversationView(props: ConversationViewProps) {
       // A tab that had no size when its first page came has one now.
       readBackNow.current();
     });
-    observer.observe(inner);
+    // Its edge with its padding: the message box's height is in that, and a box that grows (pictures put in it) covered the end without a word of it.
+    observer.observe(inner, { box: "border-box" });
     return () => observer.disconnect();
   }, []);
   // A card that starts waiting comes into view at the view's lower edge, even when the reader had scrolled away.
