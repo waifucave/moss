@@ -193,16 +193,16 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     if (ctx.window === true) windowWords.heard(id);
     return id;
   };
-  /** The person's first message to a session just begun on `computer`, which keeps it. */
-  const saidThere = async (there: KeptThere, computer: string, id: string, text: string, { caller, window }: { caller: Extract<Caller, { kind: "user" }>; window?: true | undefined }): Promise<{ session: string }> => {
+  /** The person's first message to a session just begun on `computer`, which keeps it. `by`: another session's agent began it, so these aren't their words. */
+  const saidThere = async (there: KeptThere, computer: string, id: string, text: string, { caller, window, by }: { caller: Extract<Caller, { kind: "user" }>; window?: true | undefined; by?: unknown }): Promise<{ session: string }> => {
     const message = { text, clientMessageId: firstWords({ window }), sentAt: Date.now() };
-    if (text !== "") await there.send(computer, id, { ...message, device: caller.device ?? o.localDevice() }, message).catch((err: unknown) => {
+    if (text !== "") await there.send(computer, id, { ...message, device: caller.device ?? o.localDevice() }, message, by === undefined ? true : undefined).catch((err: unknown) => {
       const lost = !(err instanceof ContractError) || ["offline", "computer_offline", "timeout", "closed"].includes(err.code);
       throw new ContractError(lost ? "computer_offline" : err.code, `${lost ? `Your message didn't reach ${computer}.` : err.message} The session is there, without your message.`, { about: "environment" });
     });
     return { session: id };
   };
-  const startChat = async (p: z.output<typeof AGENTS_METHODS.agentStart.params>, ctx: { caller: Extract<Caller, { kind: "user" }>; once?: string | undefined; window?: true | undefined }): Promise<{ session: string }> => {
+  const startChat = async (p: z.output<typeof AGENTS_METHODS.agentStart.params>, ctx: { caller: Extract<Caller, { kind: "user" }>; once?: string | undefined; window?: true | undefined; by?: unknown }): Promise<{ session: string }> => {
     if (p.backend !== MOSS_CODE_ID) throw new ContractError("refused", "Chats are with MOSS's own agent.", { about: "agent" });
     if (p.root !== undefined || p.projectName !== undefined || p.worktree !== undefined || p.definition !== undefined) throw new ContractError("invalid", "A chat has a folder of its own.", { about: "folder" });
     const started = o.startThere?.(), there = o.there?.();
@@ -238,7 +238,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     }
     if (o.backends().find((b) => b.id === p.backend)?.userStartable === false) throw new ContractError("refused", `${p.backend.slice(0, 64)} is not an agent a person opens a session with`);
     if (p.private === true && (p.chat !== true || fromPhone || ctx.caller.client !== "app" || p.computer !== o.computer)) throw new ContractError("refused", "A private chat is started in MOSS Code's own window, on this environment.", { about: "agent" });
-    if (p.chat === true) return startChat(p, { caller: ctx.caller, once: ctx.once, window: ctx.window });
+    if (p.chat === true) return startChat(p, { caller: ctx.caller, once: ctx.once, window: ctx.window, by: ctx.by });
     const { root } = p;
     if (root === undefined) throw new ContractError("invalid", "Choose a folder for the session.", { about: "folder" });
     const def = p.definition === undefined ? undefined : o.definition?.(p.definition, p.backend);
@@ -277,7 +277,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
         // A MOSS there from before `by` starts it at its own level: brought down before anything is said to it.
         const level = o.session?.(id)?.level;
         if (by !== undefined && level !== undefined && levelAbove(level as Level, by.atMost)) await there.act(p.computer, { method: SESSIONS_METHODS.sessionSetLevel.name, params: { id, level: by.atMost } });
-        return saidThere(there, p.computer, id, prompt, { caller: ctx.caller, window: ctx.window });
+        return saidThere(there, p.computer, id, prompt, { caller: ctx.caller, window: ctx.window, by });
       }
       if (p.projectName !== undefined || fromPhone || by !== undefined) throw older(p.computer, p.projectName !== undefined ? "a project" : "a session");
     }
