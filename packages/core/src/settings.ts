@@ -425,6 +425,9 @@ export const Settings = z.object({
     /** Settings' Tools tab: the tools each plugin server listed when the user last set a value for it (server → names), so a
      *  tool the plugin adds later is marked new and starts at Ask (`approvals/tool-permissions.ts`). */
     toolsSeen: z.record(z.string(), z.array(z.string())).optional(),
+    /** What each connector listed the first time it listed anything HERE (server → names), so a tool it adds later is marked new before the person
+     *  set anything on it. Written by the engine itself, so it stays this environment's own: never synced (`approvals/tool-permissions.ts`). */
+    toolsListed: z.record(z.string(), z.array(z.string())).optional(),
     /** The plugin that gave each server's tools when the user set a value (Settings, Tools), so uninstalling it clears them. */
     toolsOwner: z.record(z.string(), z.string()).optional(),
     /** The tool setting (spec §6.7, lane TS): server → tool → `"off" | "on-demand" | "always"`, only what the user chose;
@@ -929,7 +932,8 @@ export type Settings = z.infer<typeof Settings>;
  *   `provider` syncs whole (its `model` is required, so the effort alone is no valid block).
  * - `mcp.toolPermissions`, `mcp.toolAvailability`, `mcp.disabled`: connector permissions and picks (spec). `mcp.toolsSeen` goes
  *   with them: without it a synced value would read as a "new tool" and fall back to Ask. `mcp.toolsOwner` stays local: it
- *   tracks which plugin installed on THIS computer gave a server's tools, and is cleared when that plugin goes.
+ *   tracks which plugin installed on THIS computer gave a server's tools, and is cleared when that plugin goes. So does `mcp.toolsListed`:
+ *   the engine writes it by itself, and two environments doing that would conflict over what nobody changed.
  * - `reviewer.allow` stays local: it is the reviewer's saved allow rules.
  * - `toolSearch`, `worktree.baseRef`, `webSearch`, `workflows`, `cleaner.enabled`, `setup.dismissed`: plain preferences.
  * Local on purpose: `permissions` (levels, saved rules, development folders), `plugins` (trust consents, supervisor tuning; the

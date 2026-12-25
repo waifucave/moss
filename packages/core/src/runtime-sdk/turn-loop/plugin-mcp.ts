@@ -48,6 +48,7 @@ import { toolVisibilityOf, uiResourceUriOf } from "../../mcp-apps/resource";
 import type { BotMcpServer, BotMcpTool, McpRunner } from "./servers";
 import type { Level, ToolAvailability } from "@waifucave/moss-protocol";
 import { toolOffMessage } from "../../approvals/tool-settings";
+import { isConnectorServer } from "../../approvals/connector-tools";
 import { scopeOf, servesBackend, servesScope, type PluginScope } from "./only-backends";
 import { LEVEL_META, SESSION_META, descriptionAt, readDescriptionByLevel } from "./description-by-level";
 import { blocking, during, point } from "../../loop-watch";
@@ -913,7 +914,8 @@ export class PluginMcp {
           return need === undefined || granted.includes(need);
         }).map((t) => {
           // The tool's `title`, for display only (plain, one line, 60 at most). Of its MCP `annotations` only
-          // `readOnlyHint` is read, and only `true` is kept: it rides this computer's listing to another
+          // `readOnlyHint` is read, and only `true` is kept: it says which group the tool stands in on its page and what a
+          // connector's tool starts at (`approvals/connector-tools.ts`), and it rides this computer's listing to another
           // computer, where it decides only whether a `run_tool` call of this tool may run beside a round's
           // other calls (`tree/run-tool.ts`); every other annotation is never read.
           const title = toolDisplayTitle(t.title);
@@ -1873,13 +1875,15 @@ export class PluginMcp {
   }
 
   /** Every server listed here with the tools it gives, local or not, by the key a bot sees it under: the Tools tab's list. */
-  toolListing(): { server: string; plugin: string; name: string; tools: { name: string; title?: string; declared: "preload" | "on-demand" }[] }[] {
+  toolListing(): { server: string; plugin: string; name: string; connector?: boolean; tools: { name: string; title?: string; declared: "preload" | "on-demand"; readOnly?: boolean }[] }[] {
     return this.#orderedListed().map(([key, l]) => {
       const loads = l.entry.tools ?? {};
       return {
         server: this.#exposed(key, l.bundled), plugin: l.plugin, name: l.name,
+        // Whether it is a connector (`approvals/connector-tools.ts`), and each tool as its server marks it: what its tools start at.
+        ...(isConnectorServer(this.#o.registry.get(l.plugin), l.entry) ? { connector: true } : {}),
         // `declared`: what the manifest says, which is the tool setting's default.
-        tools: l.tools.map((t) => ({ name: t.name, ...(t.title === undefined ? {} : { title: t.title }), declared: declaredLoad(l.bundled, loads, t.name) })),
+        tools: l.tools.map((t) => ({ name: t.name, ...(t.title === undefined ? {} : { title: t.title }), declared: declaredLoad(l.bundled, loads, t.name), ...(t.annotations?.readOnlyHint === true ? { readOnly: true } : {}) })),
       };
     });
   }

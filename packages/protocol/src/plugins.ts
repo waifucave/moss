@@ -451,7 +451,7 @@ export function defaultAvailability(declared: "preload" | "on-demand"): ToolAvai
 
 export const ToolSettingsChangedEvent = coreEvent("tool_settings_changed", {
   server: utf16(256, 1),
-  /** One tool, or absent for every tool the plugin lists now. */
+  /** One tool, or absent for several or every tool the plugin lists now. */
   tool: utf16(256, 1).optional(),
   permission: z.enum(["allow", "ask", "deny"]).optional(),
   availability: ToolAvailability.optional(),
@@ -578,40 +578,51 @@ export const PLUGINS_METHODS = {
     result: z.object({
       plugins: z.array(z.object({
         pluginId: AnyPluginId,
-        /** The plugin's own name, for the group heading. */
+        /** The plugin's own name, for the group heading; a plugin with several servers says the server's. */
         name: utf16(200),
         /** The server's key as a bot sees it in a tool's name (`mcp__<server>__<tool>`). */
         server: utf16(256, 1),
+        /** A connector (a service on the web, a server the person brought, one of their own apps): its read-only tools start at Always allow, the
+         *  rest at Ask, and Ask is a card at every level below fully automatic. Absent: a plugin's own tools, where the level decides Ask. */
+        connector: z.boolean().optional(),
         tools: z.array(z.object({
           /** The tool's own name (`Export`), never `mcp__<server>__Export`. */
           name: utf16(256, 1),
           title: utf16(200).optional(),
-          /** This computer's value for every bot: `ask` (the default) is what happens with no value stored. */
+          /** This computer's value for every bot: what the person set, else its start value (`ask`, or for a connector's read-only tool `allow`). */
           permission: z.enum(["allow", "ask", "deny"]),
-          /** A tool that was not listed when the user last set a value for this plugin: it starts at `ask`. */
+          /** The server marks it as changing nothing (`readOnlyHint: true`): which of the two groups it stands in. Absent from an engine that
+           *  doesn't say it, which takes no `tools` in `tool.setPermission` either. */
+          readOnly: z.boolean().optional(),
+          /** A tool that was not listed when the user last set a value for this plugin, or when a connector first listed its tools here. */
           isNew: z.boolean().optional(),
           /** The tool setting (§6.7, lane TS): this computer's value, and what the manifest declares, which gives the
            *  default. Absent from an engine that doesn't serve the setting yet. */
           availability: ToolAvailability.optional(),
           declared: z.enum(["preload", "on-demand"]).optional(),
-          /** What a card's "Always allow" saved for one bot, on which computers: taken back one bot at a time. */
-          cardRules: z.array(z.object({ bot: BotId, computers: z.array(ComputerName).max(64) })).max(256),
+          /** What a card's "Always allow" saved for one bot, on which computers: taken back one bot at a time. No bot: the person's own coding
+           *  sessions, all of them. */
+          cardRules: z.array(z.object({ bot: BotId.optional(), computers: z.array(ComputerName).max(64) })).max(256),
         })).max(1024),
       })).max(512),
+      /** The connectors here that list no tools (off, not signed in, not reached yet): their own page says their tools show once they are connected. */
+      unconnected: z.array(z.object({ pluginId: AnyPluginId, name: utf16(200) })).max(512).optional(),
     }),
-    doc: "Settings' Tools tab: every installed plugin that gives bots tools, each with its tools, this computer's value for each (Always allow, Ask, Always block) and the card rules saved for single bots. The user's own view: a plugin, a bot or an agent never reads it.",
+    doc: "Settings' Tools tab and a connector's own page: every installed plugin that gives bots tools, each with its tools (whether it only reads, this computer's value: Always allow, Ask, Always block) and the card rules saved for single bots. The user's own view: a plugin, a bot or an agent never reads it.",
   }),
   toolSetPermission: defineMethod({
     name: "tool.setPermission", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { action: "tool.setPermission" },
     params: z.object({
       server: utf16(256, 1),
-      /** One tool, or absent for every tool the plugin lists now (a tool added later starts at Ask). */
+      /** One tool, or absent for every tool the plugin lists now (a tool added later starts by the rule). */
       tool: utf16(256, 1).optional(),
+      /** Several at once, one of the two groups say. Only to an engine whose rows say `readOnly`: an older one doesn't know the field. */
+      tools: z.array(utf16(256, 1)).min(1).max(1024).optional(),
       permission: z.enum(["allow", "ask", "deny"]),
     }),
     result: Ok,
-    doc: "Always allow (no card, whatever the call is given), Ask (what the approval level decides) or Always block (refused, with no card, and the bot is told the user blocked it in Settings), for every bot on this computer. Takes effect on the next call. Only the user sets it.",
+    doc: "Always allow (no card, whatever the call is given), Ask (what the approval level decides; for a connector a card at every level below fully automatic) or Always block (refused, with no card, and the bot is told the user blocked it in Settings), for every bot on this computer. Takes effect on the next call. Only the user sets it.",
   }),
   toolSetAvailability: defineMethod({
     name: "tool.setAvailability", owner: "TS", roles: ["app", "cli", "remote"], userOnly: true,
@@ -628,7 +639,7 @@ export const PLUGINS_METHODS = {
   toolTakeBackRule: defineMethod({
     name: "tool.takeBackRule", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { action: "tool.takeBackRule" },
-    params: z.object({ server: utf16(256, 1), tool: utf16(256, 1), bot: BotId }),
+    params: z.object({ server: utf16(256, 1), tool: utf16(256, 1), /** Absent: the rule of the person's own coding sessions. */ bot: BotId.optional() }),
     result: z.object({ removed: z.number().int().nonnegative() }),
     doc: "Takes back what a card's \"Always allow\" saved for one bot's use of one tool.",
   }),
