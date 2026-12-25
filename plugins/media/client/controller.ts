@@ -1,5 +1,5 @@
-// One Media panel's state and actions, apart from how it is drawn: its editor's download (fetched only on the person's press of "Get
-// the editor"), the editor's start, the open project and where its Save writes, the media the project records and which of them were
+// One Media panel's state and actions, apart from how it is drawn: its editor's build (MOSS's own, in the plugin's folder), the
+// editor's start, the open project and where its Save writes, the media the project records and which of them were
 // loaded, the person's Open…, Import…, Save and Save as…, and the channel to the host half that relays a bot's calls, reads the media
 // from beside the project and carries every write.
 //
@@ -16,13 +16,15 @@ import { exportKindOf } from "../shared/exports";
 import { guardPlan, looksLike, planSave, relocateMedia, targetName, type LoadedMedia, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
 import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
+import type { Bundled } from "../../../vendor/craft/bundle";
 import { onSaveKey, savesInPage } from "../../../vendor/craft/save-key";
 import { renamedPath } from "../../creative/shared/rename";
 
 export interface MissingMedia { name: string; recorded: string; why: string }
 
 export interface PanelView {
-  fetched: PanelState["fetched"];
+  /** "unbundled": the editor ships with MOSS (`MediaApp.bundled`), and this MOSS has no build of it. */
+  fetched: PanelState["fetched"] | "unbundled";
   got?: number;
   size: number;
   fetchError?: string;
@@ -53,6 +55,9 @@ export interface ControllerOptions {
   pollMs?: number;
   reconnectMs?: number;
   now?: () => number;
+  /** MOSS's own build of the editor: when it answers a build, the editor starts from it and nothing is downloaded; when it
+   *  answers none, the panel says this MOSS has no build of it. Left out: the manifest's download. */
+  bundle?: () => Promise<Bundled | undefined>;
 }
 
 export const WRITE_MS = 40_000;
@@ -154,7 +159,7 @@ export class PanelController {
     const hidden = !this.#front || (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden === true;
     return {
       app: this.#o.app.id, ...(this.#session !== undefined ? { session: this.#session } : {}),
-      fetched: v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
+      fetched: v.fetched === "unbundled" ? "failed" : v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
       ...(v.name !== undefined ? { name: v.name } : {}),
       ...(v.target !== undefined ? { target: v.target.kind === "path" ? v.target.path : `${v.target.name} (picked${v.target.writable ? "" : ", read-only"})` } : {}),
       ...(this.#loaded.length > 0 ? { media: this.#loaded.map((m) => m.tree) } : {}),
@@ -173,6 +178,14 @@ export class PanelController {
 
   async init(): Promise<void> {
     void this.#connect();
+    if (this.#o.bundle !== undefined) {
+      const b = await this.#o.bundle().catch(() => undefined);
+      if (this.#disposed) return;
+      if (b === undefined) return this.#update({ fetched: "unbundled" });
+      this.#update({ fetched: "ready" });
+      void this.#o.editor.start(b.base, b.load, b.files);
+      return;
+    }
     try {
       const s = await this.#o.api.downloads.status(this.#o.app.id);
       this.#update({ fetched: s.state, size: s.size || this.#o.app.size, ...(s.got !== undefined ? { got: s.got } : {}), ...(s.error !== undefined ? { fetchError: s.error } : {}) });

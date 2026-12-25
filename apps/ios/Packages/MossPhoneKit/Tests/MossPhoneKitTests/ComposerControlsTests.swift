@@ -21,8 +21,8 @@ final class ComposerControlsTests: XCTestCase {
         let m = ConversationModel(source: .session(row), client: FakeEngineClient(scenario: .composerControls))
         XCTAssertNil(PermissionLevel.of(level: m.level))
         XCTAssertEqual(m.computerName, row.computer)
-        XCTAssertEqual(ComposerControls.followsLine("Studio"), "Follows Studio's level")
-        XCTAssertEqual(ComposerControls.followsLine(nil), "Follows your environment's level")
+        XCTAssertEqual(ComposerControls.followsLine("Studio"), "Same as Studio")
+        XCTAssertEqual(ComposerControls.followsLine(nil), "Same as your environment")
         await m.setPermission(.acceptEdits, confirmed: false)
         XCTAssertEqual(PermissionLevel.of(level: m.level), .acceptEdits)
         XCTAssertNil(m.permissionNote)
@@ -96,8 +96,30 @@ final class PermissionChangeTests: XCTestCase {
         ConversationModel(source: .session(SampleData.sessions.first { $0.id == "c2" }!), client: c)
     }
 
+    /// While it plans the level names the one it goes on with; the plan's box changes that, and fully automatic only once confirmed.
+    func testASessionThatPlansKeepsTheLevelItGoesOnWith() async throws {
+        let c = FakeEngineClient(scenario: .composerControls)
+        let m = model(c)
+        await m.setPermission(.ask)
+        await m.setPermission(.plan)
+        XCTAssertEqual(PermissionLevel.of(level: m.level), .plan)
+        XCTAssertEqual(PermissionLevel.then(level: m.level), .ask)
+        await m.setPlanThen(.automatic)
+        XCTAssertEqual(PermissionLevel.then(level: m.level), .ask)
+        await m.setPlanThen(.automatic, confirmed: true)
+        XCTAssertEqual(PermissionLevel.then(level: m.level), .automatic)
+        XCTAssertNil(PermissionLevel.then(level: "ask"))
+    }
+
+    /// A finished plan is answered as any question is, and says in a word what came of it.
+    func testAPlanSaysWhatCameOfIt() throws {
+        let part = try XCTUnwrap(SampleData.codePlan.compactMap(\.question).first?.parts.first)
+        XCTAssertEqual(part.plan?.hasPrefix("## Dark mode"), true)
+        XCTAssertEqual(["Start", "Keep planning", "Look at the charts too."].flatMap(part.rows), ["Started", "Kept planning", "Look at the charts too."])
+    }
+
     func testEveryLevelHasItsPolicyAndOnlyFullyAutomaticAsksFirst() {
-        XCTAssertEqual(PermissionLevel.allCases.map(\.level), ["read-only", "ask", "ask-risky", "accept-edits", "automatic"])
+        XCTAssertEqual(PermissionLevel.allCases.map(\.level), ["plan", "read-only", "ask", "ask-risky", "accept-edits", "automatic"])
         for level in PermissionLevel.allCases { XCTAssertEqual(PermissionLevel.of(level: level.level), level) }
         XCTAssertEqual(PermissionLevel.allCases.filter(\.needsConfirmation), [.automatic])
     }

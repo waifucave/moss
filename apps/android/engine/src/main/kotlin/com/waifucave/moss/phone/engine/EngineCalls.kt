@@ -73,7 +73,7 @@ object Decode {
         val say = o["say"].obj()?.let { s ->
             text(s["ask"])?.ifBlank { null }?.let { ask ->
                 CardSay(clean(ask), (s["labels"].obj() ?: JsonObject(emptyMap())).mapNotNull { (k, v) -> text(v)?.ifBlank { null }?.let { k to clean(it) } }.toMap(),
-                    text(s["always"])?.ifBlank { null }?.let(clean), s["said"].arr().mapNotNull { it.str() }.toSet())
+                    text(s["always"])?.ifBlank { null }?.let(clean), s["said"].arr().mapNotNull { it.str() }.toSet(), line = text(s["line"])?.ifBlank { null }?.let { clean(it) })
             }
         }
         return Card(
@@ -171,6 +171,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
             is SessionEdit.Title -> "title" to JsonPrimitive(edit.value.trim())
             is SessionEdit.Pinned -> "pinned" to JsonPrimitive(edit.value)
             is SessionEdit.Archived -> "archived" to JsonPrimitive(edit.value)
+            is SessionEdit.Under -> "under" to JsonPrimitive(edit.session)
         }
         val payload = JsonObject(mapOf("id" to JsonPrimitive(id), "edit" to JsonObject(mapOf(field))))
         check(call("session.organize", payload)["ok"].bool() == true)

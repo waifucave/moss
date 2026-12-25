@@ -39,6 +39,14 @@ describe("what the windows had open", () => {
     expect(readFileSync(file, "utf8")).not.toMatch(/one|two/);
   });
 
+  test("an emptied box is gone from the file at once, not with the next late write", () => {
+    const file = at(), a = open(file);
+    a.keepBox(NEW_BOX, "A present for Sam", []);
+    a.flush();
+    a.keepBox(NEW_BOX, "", []);
+    expect(readFileSync(file, "utf8")).not.toContain("present");
+  });
+
   test("attached files come back from where they lie, by a word that never names the place; one that is gone is left out", () => {
     const file = at(), a = open(file), notes = join(dir, "notes.csv"), gone = join(dir, "gone.png");
     writeFileSync(notes, "a,b");

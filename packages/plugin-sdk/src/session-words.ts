@@ -5,9 +5,13 @@ import type { SessionView } from "./views";
 /** The role is an instruction for every backend. Only MOSS can trim the native coding tools. */
 export function projectLeadHint(backend: string): string {
   return backend === "moss-code"
-    ? "MOSS limits built-in tools to coordination and checks. Plugins stay available."
-    : "This agent keeps its own tools and delegates by instruction.";
+    ? "It hands out the work and checks it. Your plugins still work."
+    : "It keeps its own tools and is asked to hand out the work.";
 }
+
+/** What a private chat says of itself (`SessionView.private`), where one begins and at its top; the second behind a question mark. */
+export const PRIVATE_LINE = "Not saved. It's gone when you close it.";
+export const PRIVATE_HELP = "The model's provider reads what you write, as in any chat. MOSS keeps only how much it used, for Usage: it's in no list or search, and your phones and other environments don't have it.";
 
 /** How an agent ended: the protocol's `agent_finished.stopReason` kept apart so each reads as what happened. */
 export type AgentEnd = "finished" | "stopped" | "declined" | "stalled" | "sign-in" | "crashed" | "failed" | "ended";

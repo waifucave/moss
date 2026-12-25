@@ -262,6 +262,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
           {...(does.onBranchOff && session.branches ? { onBranchOff: () => does.onBranchOff!(session.id) } : {})}
           {...(does.onNest && does.placesFor && session.nests && !session.archived ? { nest: { places: () => does.placesFor!(session.id), ...session.nests, onPick: (under: string | null) => does.onNest!(session.id, under) } } : {})}
           {...(does.onProject && session.joins && does.projects?.length ? { projects: does.projects, onProject: (to: string) => does.onProject!(session.id, to) } : {})}
+          {...(does.onNewProject && session.joins && !session.archived ? { onNewProject: () => does.onNewProject!(session.id) } : {})}
           {...(does.onMove && session.moveTo?.length ? { moveTo: session.moveTo, onMove: (to: string) => does.onMove!(session.id, session.title, to) } : {})}
           {...(does.onOrganize ? {
             ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming("title"), labels: {

@@ -1,10 +1,10 @@
 // A notice's `approval` (a bot's command that waited for the person) goes to another computer only when its hello names
-// `LINK_FEATURE_APPROVAL_NOTE`: an older MOSS gets the notice without the field, and takes it.
+// `LINK_FEATURE_APPROVAL_NOTE`: an older MOSS gets the notice without the field, and takes it. A failure's sentence for the person (`said`) likewise.
 import { describe, expect, test } from "bun:test";
-import { LINK_FEATURE_APPROVAL_NOTE } from "@waifucave/moss-protocol";
+import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import type { DeliveredInput } from "../../contracts/session-host";
-import { inputForPeer, linkDeliverySender } from "../bot-relay";
+import { inputForPeer, linkDeliverySender, mountSessionDelivery } from "../bot-relay";
 
 const notice: DeliveredInput = {
   from: "notice", label: "Command approval", text: "The person declined your Bash command; it did not run",
@@ -51,6 +51,47 @@ describe("a notice's approval field and an older environment", () => {
     const { sender, sent } = peer([LINK_FEATURE_APPROVAL_NOTE]);
     await sender.deliver("Laptop", "b_alpha", { from: "task-notification", agent: "a_1", backend: "x", stopReason: "end_turn", text: "Done.", transcript: "t", tookMs: 5_000 }, { deliveryId: "r1" });
     expect(sent[0]!.params["input"]).toEqual({ from: "task-notification", agent: "a_1", backend: "x", stopReason: "end_turn", text: "Done.", transcript: "t" });
+  });
+
+  const RAW = 'provider request failed (server): HTTP 529 — {"type":"error"}';
+  const report: DeliveredInput = { from: "task-notification", agent: "a_1", backend: "x", stopReason: "error", text: RAW, transcript: "t" };
+  const run: DeliveredInput = { from: "routine", routine: "r", name: "R", sideThread: "t_12345678", text: `The run failed (error): ${RAW}`, failed: true, notify: true };
+  /** Both as `link.session.deliver` took them before `said`. */
+  const OLDER = z.discriminatedUnion("from", [
+    z.strictObject({ from: z.literal("task-notification"), agent: z.string(), backend: z.string(), stopReason: z.string(), text: z.string(), transcript: z.string() }),
+    z.strictObject({ from: z.literal("routine"), routine: z.string(), name: z.string(), sideThread: z.string(), text: z.string(), failed: z.boolean(), notify: z.boolean() }),
+  ]);
+
+  test("a failure's sentence for the person goes where it is taken, on a report and on a run's result; an older environment gets them without it", async () => {
+    for (const input of [report, run]) {
+      const withWords = { ...input, said: "Anthropic is busy." } as DeliveredInput;
+      const newer = peer([LINK_FEATURE_SAID]);
+      await newer.sender.deliver("Laptop", "b_alpha", withWords, { deliveryId: "delivery-2" });
+      expect(newer.sent[0]!.params["input"]).toEqual(withWords);
+      expect(DEVICES_METHODS.linkSessionDeliver.params.safeParse(newer.sent[0]!.params).error).toBeUndefined();
+      expect(OLDER.safeParse(newer.sent[0]!.params["input"]).success).toBe(false);
+      for (const features of [[LINK_FEATURE_APPROVAL_NOTE], undefined]) {
+        const older = peer(features);
+        await older.sender.deliver("Laptop", "b_alpha", withWords, { deliveryId: "delivery-3" });
+        expect(older.sent[0]!.params["input"]).toEqual(input);
+        expect(OLDER.safeParse(older.sent[0]!.params["input"]).success).toBe(true);
+      }
+    }
+  });
+
+  test("a failure that comes without the sentence is worded on arrival, its text as it came; one that has it, and any other input, stays as sent", async () => {
+    const took: DeliveredInput[] = [];
+    let door!: (raw: unknown, from: string) => Promise<unknown>;
+    mountSessionDelivery(
+      { handle: (_m: string, fn: typeof door) => { door = fn; return () => {}; } } as never,
+      { get: () => ({ id: "studio", runsCore: true, computer: "Studio" }) } as never,
+      async (_session, input) => { took.push(input); return { disposition: "turn", seq: 1 }; },
+    );
+    const busy = "The provider is busy or not working right now. Try again in a moment.";
+    const plain = { ...run, text: "The run failed (error): the disk is full" } as DeliveredInput;
+    const inputs = [report, run, { ...report, said: "Anthropic is busy." } as DeliveredInput, plain, { ...report, stopReason: "end_turn" } as DeliveredInput];
+    for (const input of inputs) await door({ id: "b_alpha", computer: "Studio", input }, "studio");
+    expect(took).toEqual([{ ...report, said: busy }, { ...run, said: `The run failed. ${busy}` }, ...inputs.slice(2)] as DeliveredInput[]);
   });
 
   test("anything but a notice with the field goes as it is", () => {

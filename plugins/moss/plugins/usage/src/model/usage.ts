@@ -6,7 +6,7 @@
 import { ownDays } from "@waifucave/moss-plugin-sdk/own-day";
 import { isEnglish, language, t } from "../strings";
 
-export const USAGE_SOURCES = ["moss", "codex", "claude-code", "opencode", "antigravity"] as const;
+export const USAGE_SOURCES = ["moss", "moss-cloud", "codex", "claude-code", "opencode", "antigravity"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
 
 export interface UsageRow {
@@ -38,6 +38,8 @@ export interface PlanReading {
   usedPercent: number;
   resetsAt?: number;
   readAt: number;
+  /** The source's one sentence about it ("Today’s share is smaller…"). */
+  note?: string;
 }
 
 export type GroupBy = "source" | "model" | "bot" | "computer" | "day" | "session";
@@ -64,6 +66,7 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export function sourceTitle(source: string): string {
+  if (source === "private-chats") return t("moss.usage.source.private-chats");
   return USAGE_SOURCES.includes(source as UsageSource) ? t(`moss.usage.source.${source}`) : source;
 }
 
@@ -100,6 +103,11 @@ export function formatCost(usd: number | undefined): string {
   return money(Math.round(usd), 0);
 }
 
+/** What some use cost: a sum, "Free" where there was use and it cost nothing, "not priced" where nobody knows. */
+export function costWords(g: { inputTokens: number; outputTokens: number; costUsd?: number }): string {
+  return g.costUsd === 0 && tokensOf(g) > 0 ? t("moss.usage.free") : formatCost(g.costUsd);
+}
+
 const formats = new Map<string, Intl.NumberFormat>();
 
 /** One formatter per language and options, made once; an unknown language falls back to English. */
@@ -132,6 +140,10 @@ export const STALE_AFTER = 6 * HOUR;
 
 export function windowTitle(window: string): string {
   const w = window.toLowerCase();
+  // A window of another length, or of a group the source names ("other@1440", "other:everyone, this month").
+  const other = /^other(?:@(\d+))?(?::(.+))?$/.exec(w);
+  if (other?.[2] !== undefined) return other[2].replace(/^./, (c) => c.toUpperCase());
+  if (other?.[1] === "1440") return t("moss.usage.window.daily");
   if (/^\d+h$/.test(w)) return t("moss.usage.window.hours", { count: Number(w.slice(0, -1)) });
   if (w === "weekly" || w === "7d" || w === "week") return t("moss.usage.window.weekly");
   if (w === "daily" || w === "1d" || w === "day") return t("moss.usage.window.daily");
@@ -174,10 +186,14 @@ export interface PlanRow {
   status: string;
   /** "Resets in 2 h 14 min", or "Read 7 h ago" for a stale one. */
   detail: string | null;
+  /** The source's own sentence, where it has one. */
+  note?: string;
   stale: boolean;
+  /** What everybody together uses (`other:everyone, …`, for whoever runs the service), not what the person has. */
+  everyone: boolean;
 }
 
-/** The plans, the fullest first; a stale reading after the fresh ones. */
+/** The plans, the fullest first; everybody's after the person's own, a stale reading after the fresh ones. */
 export function planRows(readings: readonly PlanReading[], now: number): PlanRow[] {
   const computers = new Set(readings.map((r) => r.computer));
   const rows = readings.map((r): PlanRow => {
@@ -196,10 +212,12 @@ export function planRows(readings: readonly PlanReading[], now: number): PlanRow
       level,
       status,
       detail,
+      ...(r.note !== undefined && !stale ? { note: r.note } : {}),
       stale,
+      everyone: /^other:everyone\b/i.test(r.window),
     };
   });
-  return rows.sort((a, b) => Number(a.stale) - Number(b.stale) || b.fraction - a.fraction || a.title.localeCompare(b.title));
+  return rows.sort((a, b) => Number(a.stale) - Number(b.stale) || Number(a.everyone) - Number(b.everyone) || b.fraction - a.fraction || a.title.localeCompare(b.title));
 }
 
 export type UsageRange = "day" | "week" | "month" | "all";
@@ -227,9 +245,9 @@ export function tokensOf(g: { inputTokens: number; outputTokens: number }): numb
 export interface UsageTotals {
   inputTokens: number;
   outputTokens: number;
-  /** Absent when no group was priced. */
+  /** Absent when no group was priced, or only free ones beside others without a price. */
   costUsd?: number;
-  /** Some groups were priced and some weren't: the cost is a floor. */
+  /** Some groups cost something and some have no price: the cost is a floor. */
   partlyPriced: boolean;
 }
 
@@ -244,6 +262,7 @@ export function totals(groups: readonly UsageGroup[]): UsageTotals {
     if (g.costUsd === undefined) unpriced++;
     else cost = (cost ?? 0) + g.costUsd;
   }
+  if (cost === 0 && unpriced > 0) cost = undefined;
   return { inputTokens, outputTokens, costUsd: cost, partlyPriced: cost !== undefined && unpriced > 0 };
 }
 
@@ -305,5 +324,5 @@ export function breakdown(groups: readonly UsageGroup[], by: GroupBy, metric: Me
 /** "1.2M tokens · $3.40", the island's line for a source today. */
 export function amountWords(g: { inputTokens: number; outputTokens: number; costUsd?: number }): string {
   const tokens = t("moss.usage.tokens", { count: compactCount(tokensOf(g)) });
-  return g.costUsd === undefined ? tokens : `${tokens} · ${formatCost(g.costUsd)}`;
+  return g.costUsd === undefined ? tokens : `${tokens} · ${costWords(g)}`;
 }

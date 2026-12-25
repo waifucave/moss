@@ -5,11 +5,13 @@ package com.waifucave.moss.phone.model
  * `plugins/moss/plugins/composer/client/strings.ts`). `session.setLevel` takes the id and `SessionView.level` carries it.
  */
 enum class PermissionLevel(val id: String, val title: String, val detail: String) {
+    /** The session reads and writes a plan, and changes nothing until the person starts it. Its level is then `plan:` and the one it goes on with. */
+    Plan("plan", "Plan", "Looks around and writes a plan; nothing changes until you start it"),
     ReadOnly("read-only", "Read only", "Looks around, never changes anything"),
     Ask("ask", "Ask before every action", "Asks before it does anything"),
     AskRisky("ask-risky", "Ask before risky actions", "Asks only before actions that could do harm"),
     AcceptEdits("accept-edits", "Ask before risky actions, edits allowed", "Edits files freely, asks for the rest"),
-    Automatic("automatic", "Fully automatic", "Never asks; the fences still hold");
+    Automatic("automatic", "Fully automatic", "Works without asking. MOSS's own agent can't open your secrets.");
 
     /** The one level that asks once, plainly, before it applies (and then goes with `confirmed: true`). */
     val needsConfirmation: Boolean get() = this == Automatic
@@ -19,7 +21,7 @@ enum class PermissionLevel(val id: String, val title: String, val detail: String
      * (the desktop's `CHAT_LEVEL_WORDS` and `chatLevels`).
      */
     fun title(chat: Boolean): String = if (!chat) title else when (this) {
-        ReadOnly, Automatic -> title
+        Plan, ReadOnly, Automatic -> title
         Ask -> "Ask before every tool"
         AskRisky, AcceptEdits -> "Ask when needed"
     }
@@ -27,23 +29,26 @@ enum class PermissionLevel(val id: String, val title: String, val detail: String
         ReadOnly -> "Reads what you send, never changes anything"
         Ask -> "Connectors, plugins and other apps ask each time"
         AskRisky, AcceptEdits -> "Connectors, plugins and other apps ask before anything risky"
-        Automatic -> detail
+        Plan -> detail
+        Automatic -> "Works without asking. Your secrets stay closed."
     }
 
     companion object {
         /** The levels to choose from. "Edits allowed" is nothing of its own in a chat: it stands there only where it is the level. */
-        fun choices(chat: Boolean, current: PermissionLevel?): List<PermissionLevel> =
-            if (chat) values().filter { it != if (current == AcceptEdits) AskRisky else AcceptEdits } else values().toList()
-        const val CONFIRM_CHAT = "This chat will use your connectors, plugins and other apps without asking; the fences around your folders and secrets still hold."
+        fun choices(chat: Boolean, current: PermissionLevel?, /** The session's agent has a plan mode. */ plans: Boolean = false): List<PermissionLevel> =
+            values().filter { (it != Plan || !chat && (plans || current == Plan)) && !(chat && it == if (current == AcceptEdits) AskRisky else AcceptEdits) }
+        const val CONFIRM_CHAT = "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it."
         /** The level a session's `level` names; `null` when it is absent or a value this phone doesn't know (a newer engine's). */
-        fun of(id: String?): PermissionLevel? = values().firstOrNull { it.id == id }
+        fun of(id: String?): PermissionLevel? = values().firstOrNull { it.id == id?.substringBefore(':') }
+        /** The level a session that plans goes on with once its plan is started; `null` when it doesn't plan. */
+        fun then(id: String?): PermissionLevel? = if (of(id) == Plan) of(id?.substringAfter(':', ""))?.takeIf { it != Plan } else null
 
         const val CONFIRM_TITLE = "Switch to fully automatic?"
-        const val CONFIRM_BODY = "This session will run commands and change files without asking; the fences around your folders and secrets still hold."
+        const val CONFIRM_BODY = "This session will run commands and change files without asking. MOSS's own agent can't open your secrets or private files; another maker's agent may."
         /** The question over the levels, and what its "Learn more" opens in place (the iPhone's words). */
         fun question(chat: Boolean): String = "What may this ${if (chat) "chat" else "session"} do without asking?"
         fun more(chat: Boolean): String =
-            "The level is this ${if (chat) "chat" else "session"}'s own: your other ${if (chat) "chats and " else ""}sessions keep theirs. Cards still come for what a level asks about."
+            "This is for this ${if (chat) "chat" else "session"} alone: your other ${if (chat) "chats and " else ""}sessions keep theirs. You still get a card for whatever it asks about."
         const val APPLIES_LATER = "Applies when this turn ends."
         const val UPDATE_LINE = "Update MOSS on the environment to change this here."
         const val CHANGE_FAILED = "That didn't work."
@@ -52,6 +57,6 @@ enum class PermissionLevel(val id: String, val title: String, val detail: String
 
         /** What the sheet says when the session carries no level this phone knows: it follows its computer's level, read only. */
         fun followsLine(computer: String?): String =
-            if (computer.isNullOrEmpty()) "Follows your environment's level" else "Follows $computer's level"
+            if (computer.isNullOrEmpty()) "Same as your environment" else "Same as $computer"
     }
 }

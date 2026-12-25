@@ -1,10 +1,10 @@
 // The avatar plugin's words: its panel, its window on the screen and its Settings section.
 export const S = {
-  noFigure: "No figure to show yet. Add an avatar pack and a renderer plugin that draws its format.",
-  noRenderer: (format: string) => `Nothing installed draws ${format} figures. Install or turn on a renderer plugin for it.`,
-  settingsDetail: "One figure at a time, beside your sessions and, if you like, on your screen. Figures come from avatar packs; renderer plugins draw them.",
+  noFigure: "No figure to show yet. Add an avatar pack in Plugins.",
+  noRenderer: (format: string) => `Nothing here draws ${format} figures. Add a plugin that does, or turn it on.`,
+  settingsDetail: "One figure at a time, beside your sessions and, if you like, on your screen. Figures come from avatar packs.",
   pick: "Figure",
-  none: "No avatar packs are installed yet. Find one in the plugin index.",
+  none: "No avatar packs are installed yet. Find one in Plugins.",
   from: (by: string) => `From ${by}`,
   own: "Your own model",
   notDrawn: (format: string) => `Nothing draws ${format} figures now`,

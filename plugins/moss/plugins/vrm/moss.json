@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "VRM avatar",
-  "description": "Draws the avatar plugin's figure when it is a VRM model, breathing and blinking, its mouth moving with what MOSS Voice says (loudness and brightness on the audio clock). It hears nothing itself.",
+  "description": "Draws the avatar plugin's figure when it is a VRM model, breathing and blinking, its mouth moving with what MOSS Voice says. It hears nothing itself.",
   "engines": {
     "moss": "^1.0.0"
   },

@@ -258,6 +258,7 @@ export interface SidebarProps {
     onMove?: (id: string, title: string, to: string) => void;
     /** Puts it into one of `projects`. */
     onProject?: (id: string, project: string) => void;
+    onNewProject?: (id: string) => void;
     projects?: readonly { id: string; name: string }[];
     /** Where its permissions are changed. */
     onLevel?: (id: string) => void;

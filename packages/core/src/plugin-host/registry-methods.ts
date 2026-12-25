@@ -34,7 +34,7 @@ import { readReviewTree, REVIEW_CHANGED, type PluginReviews, type ReviewTree } f
 import { folderTreeHash } from "../registry/tree";
 import { manifestPathIn } from "../old-names";
 import { homedir } from "node:os";
-import { connectorAt, connectorList } from "../registry/connector-list";
+import { connectorAt, connectorList, partList, setUpList } from "../registry/connector-list";
 import { installWrapped } from "../registry/wrap";
 import { DataFolderBusy, forgetRemovedPlugin, hasRemovingMark, removingMarkIsBound, pendingRemovals, RemovalIncomplete, settleMarkedRemoval } from "../registry/leftovers";
 import { redactReadText } from "../computer-use/browser/http-read";
@@ -44,6 +44,7 @@ import type { CardOpener } from "../devices/rpc";
 import { realpathSync, statSync } from "node:fs";
 import { PluginSecretFiles } from "../registry/secret-files";
 import { nameInLine } from "../approvals/title-name";
+import { filePluginSettings } from "./api/settings";
 
 /** The last `n` lines of a plugin's log (`<home>/logs/plugins/<id>.log`). */
 export function pluginLogTail(home: string, pluginId: string, n: number): string[] {
@@ -283,7 +284,11 @@ export function pluginRegistryMethods(o: {
    *  the app waits for it. Absent until the daemon's broker is wired, when adding one from the app is refused. */
   openCard?: CardOpener;
   /** The kept picture of a connector whose server gave one (`connector-icons.ts`). */
+  /** The picture of one of the person's own apps, as this Mac has it (`part-pictures.ts`). */
+  partPicture?: (plugin: string) => string | undefined;
   connectorIcon?: (pluginId: string) => { folder: string; icon: string } | undefined;
+  /** Raises the card of one of the person's own apps on this computer (`part-connect.ts`). */
+  connectPart?: (plugin: string) => Promise<string>;
   /** "Connect" was pressed for a connector of the list, and its card is up. */
   connecting?: (pluginId: string, card: string) => void;
   /** Asked before a plugin is removed, after the checks and before its card: a part of the core that holds something the
@@ -349,6 +354,7 @@ export function pluginRegistryMethods(o: {
   /** The one install door (`plugin.install` from the user, `plugins.install` from a component): whatever the source,
    *  the folder lands found and waits behind its sealed OK card; `who` is its provenance (the card's "from" line). */
   const installDoor = async (source: InstallSource, who: { by: "user-app" | "user-terminal" } | { by: "plugin"; plugin: string }, asks = false) => {
+      if (source.from === "part") throw new ContractError("refused", "an app of this environment is connected by the person's own press");
       if (source.from === "npm" && o.indexes === undefined) notServed("installing from npm", "this environment has no index client");
       if (source.from === "index" && o.indexes === undefined) notServed("installing from a plugin index", "this environment has no index client");
       const by = who.by;
@@ -447,7 +453,7 @@ export function pluginRegistryMethods(o: {
       const partly = partlyRemovedIds(o.home, all);
       return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r, keptIcon(r.id)), partlyRemoved: true as const } : summaryOf(r, keptIcon(r.id)))), adultConfirmed: registry.adultConfirmed };
     }),
-    [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => ({ connectors: connectorList(registry.list()) })),
+    [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => { const parts = [...partList(registry.list()).map(({ finds: _, ...p }) => { const picture = o.partPicture?.(p.plugin); return picture === undefined ? p : { ...p, picture }; }), ...setUpList(registry.list())]; return { connectors: connectorList(registry.list()), ...(parts.length > 0 ? { parts } : {}) }; }),
     [M.pluginGet.name]: handler(M.pluginGet, ({ id }) => {
       const r = asItIs(must(id));
       const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id));
@@ -459,6 +465,13 @@ export function pluginRegistryMethods(o: {
       const held = must(id);
       // A removal that stopped part-way (its data moved, its keys or settings maybe gone) can't be switched on: it runs again, or is removed.
       if (enabled === true && hasRemovingMark(o.home, id, held)) throw new ContractError("refused", `${id} is only partly removed: finish removing it first (Remove it again)`);
+      // One of MOSS's own that the person sets up by hand stays off until it is: on, it would only lead to a refusal.
+      if (enabled === true && part === undefined && setUpList([held]).length > 0) {
+        const values = filePluginSettings(o.home).read(id), kept = new Set((await o.secrets?.list({ kind: "plugin", pluginId: id }) ?? []).map((m) => m.ref.name));
+        const missing = Object.entries((held.manifest?.settings ?? {}) as Record<string, { type?: string; title?: unknown; required?: boolean }>)
+          .find(([k, f]) => f.required === true && !(f.type === "secret" ? kept.has(k) : String(values.device[k] ?? values.account[k] ?? "").trim() !== ""));
+        if (missing !== undefined) throw new ContractError("refused", `Fill in ${typeof missing[1].title === "string" ? missing[1].title : missing[0]} first: the steps on ${held.name}'s page say where it comes from.`);
+      }
       // Switching a plugin off with machines it runs (a cloud computer provider) asks first, and does what the answer says.
       if (enabled === false && part === undefined) await (await o.beforeDisable?.(id))?.commit();
       // `part: "app"`: only its parts beside its bot (§5.5), the bot kept.
@@ -640,6 +653,11 @@ export function pluginRegistryMethods(o: {
     // OK card raised at once (§5.1). The index and npm wait for their clients.
     [M.pluginInstall.name]: handler(M.pluginInstall, async ({ source, connect }, ctx) => {
       const user = requireUser(ctx, "install a plugin");
+      if (source.from === "part") {
+        if (o.connectPart === undefined) notServed("connecting an app of this environment", "it isn't up yet");
+        const card = await o.connectPart!(source.id);
+        return { id: source.id, state: registry.get(source.id)!.state, card };
+      }
       // A half-done removal's mark is dealt with where the folder lands (`target.leftovers`): the old removal's leftovers are cleared and its mark goes.
       const done = await installDoor(source, user.client === "cli" ? { by: "user-terminal" } : { by: "user-app" });
       // "Connect" on one of the list: its maker's sign-in follows the person's yes (`agent/mcp/connect-through.ts`).

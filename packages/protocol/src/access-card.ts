@@ -16,12 +16,12 @@ const textOf = (v: unknown): string | undefined => {
   return f?.type === "text" && typeof f.text === "string" ? f.text : undefined;
 };
 
-/** The app's name inside the engine's own question ("Allow Alpha to use TextEdit?"): its first letter is the tile's. None in a question that
+/** The app's name inside the engine's own question ("Allow Alpha to use TextEdit?", "Connect Linear?", "Set up Google?"): its first letter is the tile's. None in a question that
  *  asks something else about the person's browser ("Use MOSS's browser instead?"): the tile has the browser's mark then. */
 const letterOf = (title: string): string => {
-  const at = title.lastIndexOf(" to use ");
-  if (at < 0) return "";
-  const name = title.slice(at + 8).trim();
+  const at = title.lastIndexOf(" to use "), connects = /^(?:Connect|Set up) (.+)\?$/.exec(title)?.[1];
+  if (at < 0 && connects === undefined) return "";
+  const name = connects ?? title.slice(at + 8).trim();
   return (Array.from(name.normalize("NFC")).find((c) => /[\p{L}\p{N}]/u.test(c)) ?? "?").toLocaleUpperCase("en");
 };
 

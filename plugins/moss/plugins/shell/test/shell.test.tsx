@@ -1183,6 +1183,22 @@ describe("the shell", () => {
     expect(route()).toContain('"route":"plugins"');
   });
 
+  test("closing a private chat's tab deletes it, with no question; one that couldn't be deleted stays open and says so", async () => {
+    const own: SessionView = { ...SESSIONS.find((s) => s.kind === "coding")!, id: "own", title: "A present", chat: {}, private: true };
+    let away = true;
+    const { core } = await mount({ route: { route: "agent", params: { session: "own" } }, tabs: ["code-1", "own"] }, [], SESSIONS, undefined, {}, { "session.closePrivate": () => { if (away) throw new Error("away"); return { ok: true }; } } as never);
+    // No list has it: the window's own event does.
+    await act(async () => { core.emit("session_changed", { type: "session_changed", session: own } as never); await settle(20); });
+    const close = () => fireEvent.click(document.querySelector(".cl-tab[data-selected] .cl-tab__close")!);
+    const asked = () => core.calls.filter((c: { method: string }) => c.method === "session.closePrivate").map((c: { params: unknown }) => c.params);
+    // An engine that can't be reached: it stays, and says so.
+    await act(async () => { close(); await settle(20); });
+    expect([title(), screen.getByRole("alertdialog").textContent]).toEqual(["A present", expect.stringContaining("The private chat couldn't be deleted now, so it's still open.")]);
+    away = false;
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); await settle(20); });
+    expect([screen.queryByRole("alertdialog"), title() === "A present", asked()]).toEqual([null, false, [{ id: "own" }, { id: "own" }]]);
+  });
+
   test("a page that edits a file asks before another one takes its place", async () => {
     await mount({ route: { route: "library", params: { title: "Library" } } }, [{ pluginId: "moss/panel", id: "library", spot: "main", key: "library", component: "Editing", source: "bundled" } as UiEntry]);
     await hold(true);

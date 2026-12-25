@@ -5,6 +5,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { pluginLoadFoldersOf } from "./plugin-load-folders";
 import { agentConfigPaths, pluginLoadDenies } from "../contracts/fence";
 import { autoRunEntriesNow, runLaterExtras } from "../fence/run-later";
+import { passOnSlow } from "../platform/git-ask";
 import { linksOnTheWay } from "../fence/canonical";
 import { linkHoldGlob } from "../fence/sandbox-settings";
 import { makeAllowedHomeFolders } from "../fence/home-record";
@@ -1066,11 +1067,11 @@ export const HOME_RUNTIME_STATE_DIRS = ["workflows", "tasks", "teams"] as const;
  *  project tier from — for a linked worktree, the worktree's own top). */
 function projectSandboxDenyWrite(cwd: string): string[] {
   let root = cwd;
-  try { root = repoRootFor(cwd); } catch { /* an unresolvable cwd: its own spelling is the only base */ }
+  try { root = repoRootFor(cwd); } catch (err) { passOnSlow(err); /* an unresolvable cwd: its own spelling is the only base */ }
   // R.3 residual: `repoRootFor`'s root stays on this FENCE (a superset — a linked worktree's session keeps the
   // main checkout's `.moss/` fenced too); every project-scope READER resolves `projectScopeRootFor` alone.
   let tierRoot = root;
-  try { tierRoot = projectScopeRootFor(cwd); } catch { /* as above */ }
+  try { tierRoot = projectScopeRootFor(cwd); } catch (err) { passOnSlow(err); /* as above */ }
   const out: string[] = [];
   for (const base of new Set([cwd, root, tierRoot])) {
     for (const name of PROJECT_DIR_NAMES) for (const f of ["mcp.json", "settings.json", "settings.local.json", "agents", ...PROTECTED_ITEM_DIRS]) out.push(join(base, name, f));

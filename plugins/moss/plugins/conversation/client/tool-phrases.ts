@@ -1,6 +1,8 @@
-// What a run of tool calls says in one line: "Ran 3 commands, read 2 files", "Running a command".
+// What a run of tool calls says in one line: "Ran 3 commands (1 stopped), read 2 files", "Running a command".
 // Pure, so the sentence a run reads as is tested apart from any view.
 import { editVerb, editedFiles } from "./edits";
+import { formatTokens } from "./format";
+import { S } from "./strings";
 import type { ToolCall, ToolStatus } from "./types";
 
 /** A tool's phrase: its verb in three forms and its object, one or many (`#` is the count). */
@@ -68,8 +70,9 @@ const PHRASES: Record<string, Phrase> = {
   Edit: p("made", "making", "make", "an edit", "# edits"),
   Glob: p("looked for", "looking for", "look for", "files", "files # times"),
   Grep: p("searched", "searching", "search", "files", "files # times"),
-  SendMessage: p("sent", "sending", "send", "a message", "# messages"),
-  Agent: p("started", "starting", "start", "an agent", "# agents"),
+  SendMessage: p("messaged", "messaging", "message", "an agent", "an agent # times"),
+  Agent: p("started", "running", "start", "an agent", "# agents"),
+  Workflow: p("sent off", "sending off", "send off", "many agents", "many agents # times"),
   TaskStop: p("stopped", "stopping", "stop", "an agent", "# agents"),
   ListAgents: p("checked", "checking", "check", "running sessions", "running sessions # times"),
   ListSessions: p("checked", "checking", "check", "running sessions", "running sessions # times"),
@@ -78,6 +81,8 @@ const PHRASES: Record<string, Phrase> = {
   McpResources: p("looked through", "looking through", "look through", "a connector", "connectors # times"),
   Routine: p("wrote", "writing", "write", "a routine", "# routines"),
   Glossary: p("searched", "searching", "search", "the glossary", "the glossary # times"),
+  EnterPlanMode: p("started", "starting", "start", "to plan", "to plan # times"),
+  ExitPlanMode: p("wrote", "writing", "write", "a plan", "# plans"),
   AskUserQuestion: p("asked", "asking", "ask", "a question", "# questions"),
   TaskCreate: p("added", "adding", "add", "a task", "# tasks"),
   TaskUpdate: p("updated", "updating", "update", "a task", "# tasks"),
@@ -216,9 +221,7 @@ export function callWords(call: ToolCall): { words: string; file?: string } | un
 export function toolFragment(name: string, count: number, form: PhraseForm = "done", full = false): string {
   const phrase = phraseFor(name, full);
   const object = count === 1 ? phrase.one : phrase.many.replace("#", String(count));
-  if (form === "doing") return `${phrase.doing} ${object}`;
-  if (form === "stopped") return `stopped ${phrase.doing} ${object}`;
-  return `${phrase.past} ${object}`;
+  return `${form === "doing" ? phrase.doing : phrase.past} ${object}`;
 }
 
 /** The kind of every finished call that changed files. */
@@ -230,16 +233,21 @@ function editsFragment(calls: readonly ToolCall[]): string {
   return `${editVerb(files)} ${files.length === 1 ? "a file" : `${files.length} files`}`;
 }
 
-/** The calls of a run by tool and form, each kind once, in the order it first came: a run says how much of each it did. */
-export function stretches(calls: readonly ToolCall[]): { name: string; form: PhraseForm; calls: ToolCall[] }[] {
-  const out: { name: string; form: PhraseForm; calls: ToolCall[] }[] = [];
+/** The calls of a run by tool, what is over apart from what goes on, each kind once, in the order it first came: a run says how much of each it
+ *  did. What was cut off counts with the rest of its kind, and is told after it (`stopped`). */
+export function stretches(calls: readonly ToolCall[], atWork?: ReadonlySet<string>): { name: string; form: "done" | "doing"; calls: ToolCall[]; stopped: number; over?: number }[] {
+  const out: { name: string; form: "done" | "doing"; calls: ToolCall[]; stopped: number; over?: number }[] = [];
+  // Agents sent off together are one thing that goes on until the last of them is back, also those in the background, whose calls are over.
+  const works = (c: ToolCall) => atWork?.has(c.callId) === true || formOf(c.status) === "doing";
+  const sent = calls.some((c) => sendsAgent(c) && works(c));
   for (const call of calls) {
-    const form = formOf(call.status);
+    const cut = formOf(call.status) === "stopped", together = sent && sendsAgent(call) && !cut, form = together || formOf(call.status) === "doing" ? "doing" : "done";
     // Whatever tool it was, a call that changed files is one kind of step.
-    const name = form === "done" && call.edits !== undefined ? EDITED : call.does ?? call.tool ?? call.name;
+    const name = form === "done" && !cut && call.edits !== undefined ? EDITED : call.does ?? call.tool ?? call.name;
     const kind = out.find((s) => s.name === name && s.form === form);
-    if (kind) kind.calls.push(call);
-    else out.push({ name, form, calls: [call] });
+    if (kind) { kind.calls.push(call); if (cut) kind.stopped++; }
+    else out.push({ name, form, calls: [call], stopped: cut ? 1 : 0 });
+    if (together && !works(call)) { const mine = kind ?? out.at(-1)!; mine.over = (mine.over ?? 0) + 1; }
   }
   return out;
 }
@@ -257,9 +265,15 @@ export function scriptAction({ name, status, callId, edits, does }: ToolCall): T
 /** A call that sends off an agent: the steps under it are that agent's, not a script's. */
 export const sendsAgent = (call: Pick<ToolCall, "name" | "tool">): boolean => ["Agent", "Task"].includes(call.tool ?? call.name);
 
-/** The whole run as one summary line, first letter capitalized: "Ran a command, edited 2 files, and
+/** A task of many agents that runs (`SessionView.manyAgents`): the call that began it, and how it stands. */
+export interface ManyAtWork { call: string; running: number; finished: number; tokens?: number }
+const manyFragment = (m: ManyAtWork): string => `${S.runningAgents(m.running + m.finished, m.finished)}${m.tokens === undefined || m.tokens === 0 ? "" : ` · ${formatTokens(m.tokens)}`}`;
+
+/** The whole run as one summary line, first letter capitalized: "Ran 2 commands (1 stopped), edited 2 files,
  *  read a file"; past three kinds, the rest count as calls ("…, and 3 more"). */
-export function toolSentence(calls: readonly ToolCall[], full = false): string {
+export function toolSentence(calls: readonly ToolCall[], full = false, /** The calls whose agent works on in the background. */ atWork?: ReadonlySet<string>, many?: ManyAtWork): string {
+  const manyOf = (list: readonly ToolCall[]) => (many !== undefined && list.some((c) => c.callId === many.call) ? many : undefined);
+  if (calls.length === 1 && manyOf(calls) !== undefined) return manyFragment(many!);
   const children = calls.length === 1 && !sendsAgent(calls[0]!) ? calls[0]?.children : undefined;
   if (children?.length) {
     // Both the host's lower-case names and the coding bridge's runtime
@@ -268,17 +282,12 @@ export function toolSentence(calls: readonly ToolCall[], full = false): string {
   }
   const alone = calls.length === 1 ? callWords(calls[0]!) : undefined;
   if (alone) return alone.file === undefined ? alone.words : `${alone.words} ${alone.file}`;
-  const all = stretches(calls);
+  const all = stretches(calls, atWork);
   const named = all.length > SUMMARY_FRAGMENTS ? all.slice(0, SUMMARY_FRAGMENTS - 1) : all;
-  const parts = named.map((s) => s.name === EDITED ? editsFragment(s.calls) : toolFragment(s.name, s.calls.length, s.form, full));
+  const parts = named.map((s) => (manyOf(s.calls) !== undefined ? `r${manyFragment(many!).slice(1)}` : s.name === EDITED ? editsFragment(s.calls) : toolFragment(s.name, s.calls.length, s.form, full)) + (s.stopped > 0 ? ` (${s.stopped} stopped)` : "") + (s.over === undefined ? "" : ` (${s.over} finished)`));
   const rest = all.slice(named.length).reduce((n, s) => n + s.calls.length, 0);
-  if (rest > 0) parts.push(rest === 1 ? "1 more" : `${rest} more`);
-  const sentence =
-    parts.length <= 1
-      ? (parts[0] ?? "")
-      : parts.length === 2
-        ? `${parts[0]} and ${parts[1]}`
-        : `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
+  if (rest > 0) parts.push(`and ${rest} more`);
+  const sentence = parts.join(", ");
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
 }
 

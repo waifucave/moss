@@ -64,6 +64,8 @@ export interface WorldOptions {
   outputStyles?: AgentManagerOptions["outputStyles"];
   contextWindowOf?: AgentManagerOptions["contextWindowOf"];
   memoryFolder?: (home: string, root: string) => string | undefined;
+  /** `AgentManagerOptions.plans`: where a session's finished plan is put to the person. */
+  plans?: AgentManagerOptions["plans"];
   /** The manager's log lines. */
   log?: (line: string) => void;
   /** `AgentManagerOptions.shellMode` and `attachedOf`: how a MOSS coding session made now picks its computer, and where it starts. */
@@ -79,6 +81,8 @@ export interface WorldOptions {
   bundledPlugin?: (pluginId: string) => boolean;
   /** The manager's `warmStart` (default on). */
   warmStart?: boolean;
+  /** The manager's `transcript`. */
+  transcript?: () => "short" | "all" | undefined;
   /** Each session's turn as it starts (`AgentManagerOptions.turnStarted`). */
   turnStarted?: AgentManagerOptions["turnStarted"];
   trash?: AgentManagerOptions["trash"];
@@ -272,7 +276,9 @@ export class World {
       ...(o.pluginParts ? { pluginParts: o.pluginParts } : {}),
       ...(o.glossary ? { glossary: o.glossary } : {}),
       ...(o.log ? { log: o.log } : {}),
+      ...(o.plans ? { plans: o.plans } : {}),
       ...(o.warmStart === undefined ? {} : { warmStart: o.warmStart }),
+      ...(o.transcript === undefined ? {} : { transcript: o.transcript }),
       ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
       ...(o.trash ? { trash: o.trash } : {}),
       ...(o.hooks ? { hooks: o.hooks } : {}),

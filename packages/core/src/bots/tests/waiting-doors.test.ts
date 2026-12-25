@@ -1,11 +1,12 @@
 // The message box's own doors on a coding session: what it can do (`session.offers`), a message told to wait (`session.send`'s `wait`), and
 // a waiting one taken back or sent now. A session another environment keeps answers there. Throwaway homes only.
 import { afterEach, expect, test } from "bun:test";
-import { carried, SESSIONS_METHODS as M, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
+import { carried, PLAN_QUESTION, PLAN_START, SESSIONS_METHODS as M, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { KeptThere } from "../../sessions/kept-there";
 import { doored } from "../../links/tests/doored";
+import { botQuestions } from "../questions";
 import { sessionsMethods } from "../rpc";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "./fixtures";
 
@@ -19,7 +20,8 @@ async function setup() {
   const b = await boot({ home, clock, plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
   const driver = Object.assign(new FakeSessionDriver(), { canFold: false });
   b.host.open({ id: "c_one", kind: "coding", computer: "Studio" }, driver);
-  const there: unknown[] = [];
+  const there: unknown[] = [], started: string[] = [], levels: unknown[] = [];
+  const questions = botQuestions({ host: b.host });
   const folders: unknown[] = [];
   const kept = new KeptThere({ host: b.host, send: () => Promise.reject(new Error("no message goes there here")), ask: async (computer, call, act) => { there.push([computer, act]); expect(call).toBe("session.act"); return { joins: false, compacts: false, commands: [], waiting: [] }; } });
   const phoneMay = (device: string) => device === "phone00000000000000";
@@ -29,11 +31,12 @@ async function setup() {
     phoneMay,
     setAgentFolder: async (id, folder, on) => { folders.push([id, folder, on]); },
     changeAgentFolder: async (id, folder) => { folders.push([id, folder]); },
-    there: kept,
+    there: kept, questions, startAgentPlan: async (id) => { started.push(id); b.host.update(id, { level: "ask", planning: null }); },
+    setAgentLevel: async (id, level, planning) => { levels.push([id, level, planning]); return "now"; },
   }), () => kept, phoneMay);
   const call = async (spec: MethodSpec, params: unknown, caller = theApp) => spec.result.parse(await methods[spec.name]!(params, { caller }));
   const send = (text: string, wait?: true) => call(M.sessionSend, { id: "c_one", message: { text, clientMessageId: `m-${text}`, ...(wait ? { wait } : {}) } }) as Promise<{ seq: number }>;
-  return { b, call, send, there, folders };
+  return { b, call, send, there, folders, started, levels, questions };
 }
 
 test("what the box can do, with the messages that wait; one taken back is gone, and its words come back", async () => {
@@ -81,9 +84,9 @@ test("a session another environment keeps is asked there", async () => {
   expect(s.there).toEqual([["Laptop", { method: "session.offers", params: { id } }]]);
   // Its folders and its answer style too, and the environment that keeps it takes each of these.
   s.there.length = 0;
-  for (const [spec, more] of [[M.sessionAddFolder, { folder: "home/Laptop/site" }], [M.sessionRemoveFolder, { folder: "home/Laptop/site" }], [M.sessionChangeFolder, { folder: "home/Laptop/site" }], [M.sessionUnlinkPr, { url: "https://github.com/acme/tools/pull/13" }], [M.sessionSetStyle, { style: "default" }], [M.sessionSetCompactAt, { size: 500_000 }]] as const) await s.call(spec, { id, ...more }).catch(() => undefined);
-  expect(s.there.map((x) => (x as [string, { method: string }])[1].method)).toEqual(["session.addFolder", "session.removeFolder", "session.changeFolder", "session.unlinkPr", "session.setStyle", "session.setCompactAt"]);
-  for (const name of ["session.offers", "session.addFolder", "session.removeFolder", "session.changeFolder", "session.unlinkPr", "session.setStyle", "session.setCompactAt", "session.takeBack", "session.sendWaiting"]) expect(carried(name)?.key).toBe("id");
+  for (const [spec, more] of [[M.sessionAddFolder, { folder: "home/Laptop/site" }], [M.sessionRemoveFolder, { folder: "home/Laptop/site" }], [M.sessionChangeFolder, { folder: "home/Laptop/site" }], [M.sessionUnlinkPr, { url: "https://github.com/acme/tools/pull/13" }], [M.sessionSetStyle, { style: "default" }], [M.sessionSetManyAgents, { on: true }], [M.sessionSetCompactAt, { size: 500_000 }]] as const) await s.call(spec, { id, ...more }).catch(() => undefined);
+  expect(s.there.map((x) => (x as [string, { method: string }])[1].method)).toEqual(["session.addFolder", "session.removeFolder", "session.changeFolder", "session.unlinkPr", "session.setStyle", "session.setManyAgents", "session.setCompactAt"]);
+  for (const name of ["session.offers", "session.addFolder", "session.removeFolder", "session.changeFolder", "session.unlinkPr", "session.setStyle", "session.setManyAgents", "session.setCompactAt", "session.takeBack", "session.sendWaiting"]) expect(carried(name)?.key).toBe("id");
   await s.b.shutdown();
 });
 
@@ -128,5 +131,36 @@ test("another folder for a coding session to go on in: the person's alone, never
   expect(s.call(M.sessionChangeFolder, { id: s.b.bots.mainSession("alpha"), folder })).rejects.toThrow("only a coding session");
   for (const caller of [{ kind: "plugin", pluginId: "weather" }, { kind: "session", sessionId: "c_one", sessionKind: "coding" }]) expect(s.call(M.sessionChangeFolder, { id: "c_one", folder }, caller as Caller)).rejects.toThrow();
   expect(s.folders.length).toBe(1);
+  await s.b.shutdown();
+});
+
+test("a finished plan is started by the person alone, from the app or a paired phone, also when no turn waits on it any more", async () => {
+  const s = await setup();
+  const ask = async (callId: string) => {
+    s.b.host.update("c_one", { level: "read-only", planning: { then: "ask" } });
+    const over = new AbortController();
+    const asking = s.questions.askPlan("c_one", callId, "1. Make it.", over.signal, () => true);
+    over.abort();
+    expect(await asking).toBeUndefined();
+    expect(s.b.host.openQuestions("c_one").map((q) => q.callId)).toEqual([callId]);
+  };
+  const said = () => s.b.host.history("c_one").flatMap((r) => (r.type === "input" && r.input.from === "user" ? [r.input.text] : []));
+  await ask("plan_1");
+  expect(s.call(M.sessionAnswer, { id: "c_one", callId: "plan_1", answers: { [PLAN_QUESTION]: PLAN_START } }, { kind: "plugin", pluginId: "weather" } as Caller)).rejects.toThrow();
+  await s.call(M.sessionAnswer, { id: "c_one", callId: "plan_1", answers: { [PLAN_QUESTION]: PLAN_START } });
+  expect([s.started, said()]).toEqual([["c_one"], ["Start with the plan."]]);
+  await ask("plan_2");
+  await s.call(M.sessionAnswer, { id: "c_one", callId: "plan_2", answers: { [PLAN_QUESTION]: "Smaller steps." } }, { kind: "user", client: "ios", device: "phone00000000000000" } as Caller);
+  expect([s.started, said()]).toEqual([["c_one"], ["Start with the plan.", "Smaller steps."]]);
+  await s.b.shutdown();
+});
+
+test("a plan that is to go on fully automatic asks first, as that level does", async () => {
+  const s = await setup();
+  expect(s.call(M.sessionSetLevel, { id: "c_one", level: "read-only", planning: { then: "automatic" } })).rejects.toThrow("needs your confirmation");
+  expect(s.call(M.sessionSetLevel, { id: "c_one", level: "ask", planning: {} })).rejects.toThrow("read-only");
+  expect(await s.call(M.sessionSetLevel, { id: "c_one", level: "read-only", planning: {} })).toEqual({ ok: true, applies: "now" });
+  await s.call(M.sessionSetLevel, { id: "c_one", level: "read-only", planning: { then: "automatic" }, confirmed: true });
+  expect(s.levels).toEqual([["c_one", "read-only", {}], ["c_one", "read-only", { then: "automatic" }]]);
   await s.b.shutdown();
 });

@@ -1,5 +1,5 @@
 // The composer on the runtime: sends, stops, model and level changes through the core.
-import { card, computerView, fakeApi, fakeApprovals, fakeCore, fakeFiles, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { card, computerView, emitLayerMessage, fakeApi, fakeApprovals, fakeCore, fakeFiles, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { BotView, ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -24,7 +24,7 @@ async function mount(s: SessionView = session({}), opts: { onComputers?: (l: () 
   const composerHost = {
     models: opts.modelsRead ?? (async () => ({ models: opts.models ?? [{ id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI" }, { id: "xai/grok-5", name: "Grok 5", providerName: "xAI" }], ...(opts.options ? { options: opts.options } : {}) })),
     setOption: async (option: string, value: string) => { host.push(["setOption", option, value]); if (opts.refuseOption) throw new Error("refused"); },
-    setLevel: async (level: unknown) => { host.push(["setLevel", String(level)]); if (opts.refuseLevel !== undefined) throw new Error(opts.refuseLevel); },
+    setLevel: async (level: unknown, planning?: true) => { host.push(["setLevel", `${String(level)}${planning === true ? "+plan" : ""}`]); if (opts.refuseLevel !== undefined) throw new Error(opts.refuseLevel); },
     setModel: async (model: string, effort?: string) => { host.push(["setModel", model, effort ?? ""]); held = { ...held, model, ...(effort !== undefined ? { effort } : {}) }; },
     interrupt: async () => { host.push(["interrupt"]); },
     stop: async () => { host.push(["stop"]); },
@@ -360,6 +360,24 @@ describe("the composer entry", () => {
     cleanup();
     await mount();
     expect(screen.queryByRole("button", { name: /^Approval level/ })).toBeNull();
+  });
+
+  test("Plan is the menu's first choice where the session's agent has that mode, and nowhere else; while it plans the level says so", async () => {
+    const rows = () => screen.getAllByRole("menuitemradio").map((e) => e.textContent!.replace(/^(Plan|Read only).*/, "$1"));
+    const open = () => fireEvent.click(screen.getByRole("button", { name: /^Approval level: / }));
+    const coding = await mount(session({ id: "code-9", kind: "coding", bot: undefined, level: "ask" }), { calls: { "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting: [], plans: true }) } });
+    open();
+    expect(rows().slice(0, 2)).toEqual(["Plan", "Read only"]);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Plan/ }));
+    await act(() => settle());
+    expect(coding.host).toEqual([["setLevel", "read-only+plan"]]);
+    cleanup();
+    await mount(session({ id: "code-9", kind: "coding", bot: undefined, level: "read-only", planning: { then: "ask" } }));
+    expect(screen.getByRole("button", { name: "Approval level: Plan" })).toBeTruthy();
+    cleanup();
+    await mount(session({ id: "code-9", kind: "coding", bot: undefined, level: "ask" }));
+    open();
+    expect(rows()[0]).toBe("Read only");
   });
 
   test("a level the engine refuses is said; a no in MOSS's own question is not", async () => {
@@ -964,6 +982,31 @@ describe("the composer entry", () => {
     });
 
     const PLACES = [1_000_000, 700_000, 500_000, 400_000, 300_000].map((limit) => ({ limit, room: 33_000 }));
+    test("many agents: a switch at the foot of the model's menu, said beside the effort while it is on; not while it plans, and none where its agent can't", async () => {
+      const did: unknown[] = [];
+      let many: object | undefined = { on: false, atOnce: 6 };
+      const all = { ...calls({}, { "session.setManyAgents": (p: { on: boolean }) => { did.push(p); many = { on: p.on, atOnce: 6 }; return { ok: true }; } }),
+        "session.offers": () => ({ joins: true, compacts: true, commands: [], waiting: [], ...(many === undefined ? {} : { manyAgents: many }) }) } as Parameters<typeof fakeCore>[0];
+      const shown = (row: SessionView) => mount(row, { commands: [], calls: all, models: [{ id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI", signedIn: true, efforts: ["low", "high"], defaultEffort: "high" }] });
+      const pill = () => screen.getByRole("button", { name: /^Model:/ });
+      const row = () => [...document.querySelectorAll(".cl-menu [role='menuitemcheckbox']")].find((e) => /Many agents/.test(e.textContent ?? ""));
+      await shown({ ...CODING, model: "openai/gpt-6" });
+      await tick(() => { fireEvent.click(pill()); });
+      expect(row()!.textContent).toBe("Many agentsSplits a big task among many agents, 6 at once. Uses your plan up fast.");
+      expect(row()!.getAttribute("aria-checked")).toBe("false");
+      await tick(() => { fireEvent.click(row()!); });
+      expect([did, row()!.getAttribute("aria-checked"), pill().querySelector(".cl-composer__pill-detail")!.textContent]).toEqual([[{ id: "code-1", on: true }], "true", "High · Many agents"]);
+      cleanup();
+      await shown({ ...CODING, planning: { then: "ask-risky" } } as SessionView);
+      await tick(() => { fireEvent.click(pill()); });
+      expect([row(), pill().textContent!.includes("Many")]).toEqual([undefined, false]);
+      cleanup();
+      many = undefined;
+      await shown({ ...CODING, model: "openai/gpt-6" });
+      await tick(() => { fireEvent.click(pill()); });
+      expect(row()).toBeUndefined();
+    });
+
     const AUTO = { limit: 1_000_000, room: 80_000 };
     const FILL = {
       parts: { messages: 569_900, systemPrompt: 3_100, systemTools: 18_600, mcpTools: 22_500, memoryFiles: 16_400, skills: 10_000, mcpInstructions: 0, agents: 10_000 },
@@ -1265,6 +1308,29 @@ describe("the composer entry", () => {
         fireEvent.click(screen.getByRole("button", { name: "Send" }));
         await act(() => settle());
         expect(sends).toEqual([{ to: { session: "s_alpha" }, message: { text: "picked", images: [{ mediaType: "image/jpeg", data: new Uint8Array([255, 216, 255, 217]) }] } }]);
+      } finally {
+        globalThis.fetch = realFetch;
+      }
+    });
+
+    test("a file dropped on the app's icon goes into the box of the session it is for, as it opens or when the app says so, and is not sent", async () => {
+      const grant = (n: number, name: string) => ({ token: `grant:12345678-1234-4234-8234-12345678901${n}`, name, kind: "file" as const, access: "read" as const, size: 4 });
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (async () => ({ ok: true, arrayBuffer: async () => new Uint8Array([255, 216, 255, 217]).buffer })) as unknown as typeof fetch;
+      try {
+        const asked: string[] = [];
+        let waiting = [grant(1, "first.jpg")];
+        const handed = async (id: string) => { asked.push(id); return { grants: waiting.splice(0) }; };
+        const { sends } = await mount(session({}), { files: { handed, url: (t: string) => `/_g/${t.slice(6)}` } as never });
+        await act(() => settle());
+        expect(screen.getByRole("button", { name: "Remove first.jpg" })).toBeTruthy();
+        waiting = [grant(2, "second.jpg")];
+        await act(async () => { emitLayerMessage({ type: "command", name: "files-handed", args: { session: "s_other" } }); await settle(); });
+        expect(screen.queryByRole("button", { name: "Remove second.jpg" })).toBeNull();
+        await act(async () => { emitLayerMessage({ type: "command", name: "files-handed", args: { session: "s_alpha" } }); await settle(); });
+        expect(screen.getByRole("button", { name: "Remove second.jpg" })).toBeTruthy();
+        expect(asked).toEqual(["s_alpha", "s_alpha"]);
+        expect(sends).toEqual([]);
       } finally {
         globalThis.fetch = realFetch;
       }

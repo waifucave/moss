@@ -5,8 +5,8 @@
 // window grows again, the kept width returns.
 //
 // Limits: the panel is at least 320 px wide; in the column it is at most 60% of the area right of the sidebar, and the
-// conversation keeps at least 360 px. Under 720 px wide the window shows the panel as an overlay drawer (it covers the
-// conversation), whose limits are 320 px up to 92% of the window; where that leaves no room to move (a window under about 350 px),
+// conversation keeps at least 360 px. Where the two don't fit beside the sidebar, and under 720 px whatever stands there, the window shows
+// the panel as an overlay drawer (it covers the conversation), whose limits are 320 px up to 92% of the window; where that leaves no room to move (a window under about 350 px),
 // the handle is not drawn.
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Divider, DIVIDER_STEP, DIVIDER_STEP_BIG } from "./Divider";

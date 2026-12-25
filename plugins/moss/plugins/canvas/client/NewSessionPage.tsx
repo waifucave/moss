@@ -7,7 +7,8 @@
 import { CHAT_LEVEL_WORDS, ChoiceMenu, effortName, modelSections, type MenuItem, type MenuModel, type MenuSection } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { useCarried } from "@waifucave/moss-plugin-sdk/carried";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
-import { AgentMark, MossIcon, SessionShard, useDrawing, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
+import { PRIVATE_HELP, PRIVATE_LINE } from "@waifucave/moss-plugin-sdk/session-words";
+import { AgentMark, HelpMark, MossIcon, SessionShard, useDrawing, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react";
 import { byPerson } from "./Block";
 import { MOSS_CODE } from "./look";
@@ -24,6 +25,8 @@ const PICTURE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const SLOW_START_MS = 700;
 /** A picture's type by its name; undefined for any other file. */
 const pictureOf = (name: string): string | undefined => { const end = /\.(png|jpe?g|webp)$/i.exec(name)?.[1]?.toLowerCase(); return end === undefined ? undefined : `image/${end === "jpg" ? "jpeg" : end}`; };
+/** The type a picture's name says; a file that comes by its bytes alone has no other. */
+const typeOf = (name: string): string => pictureOf(name) ?? "";
 const MAX_FIELD_HEIGHT = 240;
 /** The most rows a searched list shows at once. */
 const FOUND = 60;
@@ -38,6 +41,10 @@ export interface NewSessionPageProps {
   files?: StartFiles;
   /** The session is about a file of the person's library: it starts in the folder that file lies in. */
   library?: boolean;
+  /** A folder given to the app from outside (dropped on its icon), by the app's name for it: it starts there, on this environment. */
+  handed?: string | undefined;
+  /** Counts the times the app said it has files for this box (`source.handedFiles`); absent, it isn't asked. */
+  filesTold?: number | undefined;
   /** The microphone (a voice plugin's button), given what puts its words where the cursor is; it takes no room while there is none. */
   mic?: (insert: (words: string) => void) => ReactNode;
   /** The model and effort just picked in setup, for the first session. */
@@ -66,6 +73,10 @@ export interface NewSessionPageProps {
   initialMenu?: StartMenu;
   /** Whether the page is to start a chat: at first, and as the window's own switch changes it. */
   initialChat?: boolean;
+  /** It is to be a private one (the gallery's). */
+  initialPrivate?: boolean;
+  /** Whether Private is on, kept with the words: they are as private after a look elsewhere, and on the page for a coding session. */
+  privacy?: readonly [boolean, (on: boolean) => void];
   /** The person's name, for a chat's greeting. */
   personName?: string;
   /** The hour it is (the gallery's and the tests' own). */
@@ -119,6 +130,8 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [folder, setFolder] = useState<StartFolder | undefined>();
   const [git, setGit] = useState<FolderBranches | undefined>();
   const [chat, setChat] = useState(p.initialChat === true);
+  const ownPrivacy = useState(p.initialPrivate === true);
+  const [isPrivate, setPrivate] = p.privacy ?? ownPrivacy;
   const [worktree, setWorktree] = useState<{ base?: string } | undefined>();
   const [repositories, setRepositories] = useState<{ signedIn: boolean; repositories: readonly Repository[] } | undefined>();
   const [cloning, setCloning] = useState<{ id: string; repo: string; environment: string; step?: string; percent?: number } | undefined>();
@@ -181,7 +194,8 @@ export function NewSessionPage(p: NewSessionPageProps) {
     setFolder(f);
     setGit(undefined);
     setWorktree(undefined);
-    setRefusal(undefined);
+    // What was said of the message (a file that wasn't added) is not the folder's to take away: the last folder is chosen while the page loads.
+    setRefusal((was) => (was?.about === "message" ? was : undefined));
     if (!source.wide() || on === undefined) return;
     void source.folders(on, f.token).then((l) => {
       if (mine !== turn.current) return;
@@ -227,6 +241,15 @@ export function NewSessionPage(p: NewSessionPageProps) {
     }, (e: unknown) => { if (mine === turn.current) refuse(e); });
   };
 
+  // A folder given from outside: taken with the first lists, or at once on a page that has them.
+  const given = useRef(p.handed);
+  const heard = useRef(p.handed);
+  useEffect(() => {
+    if (p.handed === undefined || p.handed === heard.current) return;
+    heard.current = p.handed;
+    if (here === undefined || environment !== here || !source.wide()) { given.current = p.handed; if (here !== undefined) setEnvironment(here); return; }
+    void source.handed(here, p.handed).then((f) => { if (f !== undefined) choose(f, here); }, refuse);
+  }, [p.handed]); // eslint-disable-line react-hooks/exhaustive-deps
   // Where the person was last: the environment, then its folders and agents.
   useEffect(() => {
     let live = true;
@@ -235,7 +258,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
       setEnvironments(list);
       setRecent(p.firstChoice?.model ? { backend: MOSS_CODE, ...p.firstChoice } : last);
       const self = list.find((e) => e.here)?.name;
-      setEnvironment((p.library === true ? self : undefined) ?? list.find((e) => e.online && e.name === wanted.current?.computer)?.name ?? list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
+      setEnvironment((p.library === true || given.current !== undefined ? self : undefined) ?? list.find((e) => e.online && e.name === wanted.current?.computer)?.name ?? list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
       if (list.length === 0) setEnvironment("");
     });
     return () => { live = false; };
@@ -256,6 +279,14 @@ export function NewSessionPage(p: NewSessionPageProps) {
       // Without the calls that reach further, a session starts on this computer only.
       if (!source.wide() && here !== undefined && on !== undefined && on !== here) return setEnvironment(here);
       if (p.library === true && on !== undefined && on === here && source.wide()) return source.library(on).then((f) => { if (live && f !== undefined) choose(f, on); }, (e: unknown) => { if (live) refuse(e); });
+      const name = given.current;
+      if (name !== undefined && on !== undefined && on === here && source.wide()) {
+        given.current = undefined;
+        came.current = undefined;
+        wanted.current = undefined;
+        const last = l.recent?.[0];
+        return source.handed(on, name).then((f) => { if (!live) return; if (f !== undefined) choose(f, on); else if (last !== undefined) choose(last, on); }, (e: unknown) => { if (live) refuse(e); });
+      }
       // The folder asked for, once: its name among the last ones there, then in the home folder. Not there, the person chooses.
       const asked = wanted.current?.computer === on ? wanted.current?.folder : undefined;
       wanted.current = undefined;
@@ -358,7 +389,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
     if (!byPerson(e) || busy) return;
     const images = attached.flatMap(({ mediaType, data }) => (mediaType === undefined ? [] : [{ mediaType, data }]));
     const files = attached.flatMap(({ mediaType, name, data }) => (mediaType === undefined ? [{ name, data }] : []));
-    const done = (session: string) => { onDraft(""); setAttached([]); p.onStarted(session); };
+    const done = (session: string) => { onDraft(""); setAttached([]); setPrivate(false); p.onStarted(session); };
     if (unsent !== undefined) {
       if (!something) return;
       setBusy(true);
@@ -375,7 +406,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
     // A token is spent by a start, refused or not: without a fresh one in the answer the same folder is looked up again by name.
     const again = () => { if (folder !== undefined) void source.folders(on).then((l) => { const same = l.recent?.find((f) => f.name === folder.name); setLists({ home: l }); if (same !== undefined) setFolder(same); else setFolder(undefined); }, () => undefined); };
     void source.start({
-      agent: agent!, ...(chat ? { chat: true as const } : {}), ...(folder !== undefined ? { folder } : {}), prompt: draft, images, files,
+      agent: agent!, ...(chat ? { chat: true as const, ...(isPrivate && !compose ? { private: true as const } : {}) } : {}), ...(folder !== undefined ? { folder } : {}), prompt: draft, images, files,
       ...(on !== undefined ? { computer: on } : {}), ...(!chat && worktree !== undefined && git !== undefined ? { worktree } : {}),
       ...(pick!.model !== undefined ? { model: pick!.model } : {}), ...(pick!.effort !== undefined ? { effort: pick!.effort } : {}),
     }).then((r) => {
@@ -411,6 +442,17 @@ export function NewSessionPage(p: NewSessionPageProps) {
       }).catch(() => no(S.unread(f.name))); // a dropped folder looks like a file until it is read
     }
   };
+  const add = useRef(addFiles);
+  add.current = addFiles;
+  useEffect(() => {
+    if (p.filesTold === undefined) return;
+    void source.handedFiles().then((got) => {
+      if (got.length === 0) return;
+      add.current(got.flatMap((f) => (f.data === undefined ? [] : [new File([f.data as Uint8Array<ArrayBuffer>], f.name, { type: typeOf(f.name) })])));
+      const not = got.find((f) => f.data === undefined);
+      if (not !== undefined) setRefusal({ about: "message", why: not.size === undefined ? S.unread(not.name) : PICTURE_TYPES.has(typeOf(not.name)) ? S.pictureTooBig : S.fileTooBig });
+    });
+  }, [source, p.filesTold]);
   // Taken from the page's first moment on, before its first folders are read: what was pasted then used to be lost.
   const onPaste = (e: ClipboardEvent) => {
     const list = [...(e.clipboardData?.files ?? [])];
@@ -449,6 +491,9 @@ export function NewSessionPage(p: NewSessionPageProps) {
     if (here !== undefined) setEnvironment(here);
   };
   // The window's switch: to a chat, or back to a session in the folder that was chosen. (A chat runs on this environment, which is known a moment later.)
+  // Only a chat is private: with nothing written any more there is nothing left to keep so.
+  const nothing = !chat && draft === "" && attached.length === 0;
+  useEffect(() => { if (nothing && isPrivate) setPrivate(false); }, [nothing, isPrivate]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (p.initialChat === true) beChat(); else if (p.initialChat === false) leaveChat(); }, [p.initialChat, here]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The menus. Each section is there only when it leads somewhere.
@@ -617,6 +662,11 @@ export function NewSessionPage(p: NewSessionPageProps) {
         )}
         {!compose && <div className="cv-start__under">
           {chat ? pill("folder", folder === undefined ? S.addFolder : S.folderPill(folder.name), <><MossIcon name="folder" size={16} /><span className="cv-start__word">{folder?.name ?? S.folder}</span></>, "folder") : pill("folder", folder === undefined ? S.pickFolder : S.folderPill(folder.name), <><MossIcon name="folder" size={16} /><span className="cv-start__word">{folder?.name ?? S.pickFolder}</span></>, "folder")}
+          {chat && (
+            <button type="button" className="cv-start__pill" aria-pressed={isPrivate} disabled={busy || unsent !== undefined} onClick={() => setPrivate(!isPrivate)}>
+              <MossIcon name={isPrivate ? "lock" : "unlock"} size={16} /><span className="cv-start__word">{S.privateChat}</span>
+            </button>
+          )}
           {!chat && git !== undefined && pill("where", `${S.whereMenu}: ${worktree === undefined ? S.inFolder : S.ownWorktree}`, <><MossIcon name={worktree === undefined ? "branch" : "worktree"} size={16} /><span className="cv-start__word">{worktree === undefined ? git.branch ?? S.inFolder : S.ownWorktree}</span></>, "worktree")}
           {!chat && environments.length > 0 && (wide
             ? pill("environment", S.environmentPill(environment ?? ""), <><MossIcon name={environment === here ? "laptop" : "monitor"} size={16} /><span className="cv-start__word">{environment}</span></>, "environment")
@@ -627,6 +677,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
           {chat && chatLevel !== undefined && <span className="cv-start__pill" data-still="" aria-label={S.levelPill(chatLevel)}><span className="cv-start__word">{chatLevel}</span></span>}
         </div>}
         {choices !== undefined && !choices.some((c) => c.installed) && <p className="cv-start__line" role="status">{S.noAgents}</p>}
+        {chat && isPrivate && !compose && <p className="cv-start__line" data-private="" role="status"><span>{PRIVATE_LINE}<HelpMark text={PRIVATE_HELP} /></span></p>}
         {chat && (p.windows ?? onWindows()) && <p className="cv-start__line" role="status">{S.chatNoCommands}</p>}
         {cloning !== undefined && (
           <p className="cv-start__line" role="status">

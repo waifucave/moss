@@ -1,0 +1,187 @@
+import type { ResultFrame } from "./conversation";
+import { accountProviders } from "../runtime-sdk/account-use";
+import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
+import { classifyResult, NOT_OPENED_AGAIN, NOT_STARTED, readableFailureText, runtimeFailureClass, sanitizeDetail, vendorFrameMessage, type AgentErrorCode } from "./errors";
+
+/**
+ * What the person reads when a turn failed: one sentence on what happened with what they can do, in MOSS, MOSS Code, the phones and the
+ * terminal alike, and after it the provider's own message where it sent a sentence ("Anthropic said: …"). Never a body as it came, a
+ * status or an error's name: those stay in `agent_error.detail`, which models, the engine's own readers and the log keep reading.
+ *
+ * What happened is read from what the runtime names (`provider request failed (<class>)`, the HTTP status, the terminal reason), which
+ * `errors.ts` has made a code of. The runtime's class is asked first where it says more than the code: an account without credit comes as
+ * a 400, and a provider that went silent has the code of one that can't be reached.
+ */
+type Kind = AgentErrorCode | "silent" | "plan_used_up" | "not_sent" | "no_key";
+
+export interface Provider { name: string; /** A server on the person's own environment (Ollama, LM Studio). */ local: boolean }
+
+/** The provider as people know it; undefined for one the catalog doesn't have. */
+export function providerNamed(id: string | undefined): Provider | undefined {
+  if (id === undefined || id === "") return undefined;
+  try {
+    const p = activeCatalog().providers.find((x) => x.id === id);
+    return p === undefined ? undefined : { name: p.displayName, local: (p.authKinds ?? []).includes("local-none") };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The provider the runtime's own first frame names (`winter_provider.providerId`). */
+export function providerOfInit(init: Record<string, unknown>): string | undefined {
+  const p = init.winter_provider;
+  const id = typeof p === "object" && p !== null ? (p as { providerId?: unknown }).providerId : undefined;
+  return typeof id === "string" && id !== "" ? id : undefined;
+}
+
+/** The provider in a model's key (`anthropic/claude-…`); undefined for a bare name. */
+export function providerOfModel(model: string): string | undefined {
+  const at = model.indexOf("/");
+  return at > 0 ? model.slice(0, at) : undefined;
+}
+
+const STOPPED = "Something went wrong and the answer stopped. Try again.";
+const AGENT_GONE = "The agent stopped unexpectedly. Try again.";
+
+const SENTENCE: Readonly<Record<Kind, (p: Provider) => string>> = {
+  network: (p) => (p.local ? `${p.name} didn't answer. Check that it is running, then try again.` : `${p.name} can't be reached. Check your internet connection, then try again.`),
+  silent: (p) => `${p.name} stopped answering. Try again.`,
+  rate_limit: (p) => `You have reached ${p.name}'s limit for now. Wait a moment, then try again.`,
+  plan_used_up: (p) => `Your plan with ${p.name} is used up for now. Try again later, or choose another model.`,
+  server: (p) => `${p.name} is busy or not working right now. Try again in a moment.`,
+  auth: (p) => `${p.name} didn't accept your key or sign-in. Check it in Settings, then try again.`,
+  no_key: (p) => `MOSS has no working key or sign-in for ${p.name}. Add one in Settings, then try again.`,
+  billing: (p) => `Your account with ${p.name} has no credit left or has reached its spending limit. Add credit there, or choose another model.`,
+  model_not_found: (p) => `This model isn't available to your account with ${p.name} any more. Choose another model.`,
+  context_overflow: () => "This is too long for the model. Send a shorter message, or choose a model that can read more.",
+  bad_request: (p) => `${p.name} refused this message. Try again, or choose another model.`,
+  not_sent: () => "MOSS couldn't send this to the model as it is set. Choose another model or effort.",
+  max_output_tokens: () => "The answer reached the longest this model can write. Ask it to go on.",
+  max_turns: () => "It stopped after too many steps. Send a message to go on.",
+  max_budget: () => "It reached its spending limit and stopped. Send a message to go on.",
+  structured_output_exhausted: () => STOPPED,
+  tool_failure: () => STOPPED,
+  unknown_error: () => STOPPED,
+  refusal: () => "The model declined to answer this. Ask in another way, or choose another model.",
+  pause_turn_limit: () => "The model kept pausing, so MOSS stopped it. Send a message to go on.",
+  data_retention: () => "This model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: choose it as the model.",
+  aborted: () => "The answer was stopped before it was finished.",
+  process_death: () => AGENT_GONE,
+  protocol_decode: () => AGENT_GONE,
+  connection_closed: () => AGENT_GONE,
+  store_error: () => "MOSS couldn't read or save this conversation. Try again.",
+  store_lease: () => "This conversation is open in another MOSS on this environment. Close it there, then try again.",
+};
+
+/** What the provider itself sent an answer about, so its own message can stand after the sentence. */
+const FROM_PROVIDER: ReadonlySet<Kind> = new Set(["rate_limit", "server", "auth", "billing", "model_not_found", "bad_request"]);
+
+const PLAN_USED_UP = /usage limit reached/i;
+const NOT_SENT = "provider request failed (capability)";
+
+function kindOf(code: AgentErrorCode, raw: unknown): Kind {
+  const text = typeof raw === "string" ? raw : "";
+  if (code === "data_retention") return code;
+  if (text.includes(NOT_SENT)) return "not_sent";
+  const named = runtimeFailureClass(text);
+  if (named === "billing" || named === "rate_limit") return named === "rate_limit" && PLAN_USED_UP.test(text) ? "plan_used_up" : named;
+  // Nothing was asked: no status, and no word of the provider's.
+  if (code === "auth" && named !== undefined && vendorFrameMessage(text) === undefined && !/error frame|HTTP \d{3}/.test(text)) return "no_key";
+  if (code === "network" && (named === "timeout" || named === "stall")) return "silent";
+  return code === "rate_limit" && PLAN_USED_UP.test(text) ? "plan_used_up" : code;
+}
+
+/** The longest the provider's own message stands on a line. */
+export const PROVIDER_SAID_MAX = 240;
+
+/** The message in an error body, wherever its dialect keeps it: `{error: {message}}`, `{error: "…"}`, `{message}`, `{detail}`. A body cut
+ *  short on the way (the runtime sends 400 characters) no longer parses: its `message` is taken when that came whole. */
+function messageIn(body: string): string | undefined {
+  const inside = (v: unknown, depth = 0): string | undefined => {
+    if (depth > 3 || typeof v !== "object" || v === null) return undefined;
+    if (Array.isArray(v)) return inside(v[0], depth + 1);
+    const o = v as Record<string, unknown>;
+    if (typeof o.error === "string") return o.error;
+    const deeper = inside(o.error, depth + 1);
+    if (deeper !== undefined) return deeper;
+    for (const k of ["message", "Message", "detail"]) if (typeof o[k] === "string") return o[k] as string;
+    return inside(o.detail, depth + 1);
+  };
+  try {
+    return inside(JSON.parse(body));
+  } catch {
+    const m = /"message"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(body)?.[1];
+    try { return m === undefined ? undefined : (JSON.parse(m) as string); } catch { return undefined; }
+  }
+}
+
+/** Words a person can read: a few of them, no markup and nothing of a body. Cut at the end of a sentence. */
+function asSentence(raw: string | undefined): string | undefined {
+  const text = sanitizeDetail(raw?.replace(/\s+/g, " "));
+  if (text === undefined || /[{}<>]/.test(text) || text.split(" ").length < 3) return undefined;
+  if (text.length <= PROVIDER_SAID_MAX) return /[.!?…]$/.test(text) ? text : `${text}.`;
+  const cut = text.slice(0, PROVIDER_SAID_MAX);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
+  return end > 40 ? cut.slice(0, end + 1) : `${cut.slice(0, cut.lastIndexOf(" "))}…`;
+}
+
+/** The provider's own message in a failure's text, when it is a sentence. */
+export function providerSaid(raw: unknown): string | undefined {
+  const framed = vendorFrameMessage(raw);
+  if (framed !== undefined) return asSentence(framed);
+  const text = readableFailureText(raw);
+  const body = typeof text === "string" ? /^HTTP \d{3} — ([\s\S]+)$/.exec(text)?.[1]?.trim() : undefined;
+  if (body === undefined || body.startsWith("<")) return undefined;
+  return asSentence(/^[{[]/.test(body) ? messageIn(body) : body);
+}
+
+/** The person's words for a classed failure. `raw` is the text it came with, `provider` the id of who was asked. */
+export function failureWords(code: AgentErrorCode, raw?: unknown, provider?: string): string {
+  // MOSS's own words for an agent that never began are said as they are.
+  if (raw === NOT_STARTED || raw === NOT_OPENED_AGAIN) return raw;
+  const kind = kindOf(code, raw);
+  const who = providerNamed(provider);
+  const said = FROM_PROVIDER.has(kind) ? providerSaid(raw) : undefined;
+  // (A free allowance is no plan of the person's. Where the message waits for it, `allowance-wait.ts` says until when instead.)
+  const words = kind === "plan_used_up" && provider !== undefined && accountProviders().has(provider)
+    ? `${who?.name ?? "This model"} is used up for now. Try again later, or choose another model.`
+    : SENTENCE[kind](who ?? { name: "the provider", local: false }).replace(/^the /, "The ");
+  return `${words}${said === undefined ? "" : ` ${who?.name ?? "It"} said: ${said}`}`;
+}
+
+/** How MOSS's own runtime words a provider's failure: the one text that names its class. */
+const RUNTIME_FAILURE = /^provider request failed(?: \([a-z_]+\))?: /;
+
+/**
+ * The person's words for a failure an agent hands over as text. MOSS's own runtime names the class in it, which gets its sentence
+ * (`provider`: whom it asked). Another maker's agent (Codex, Claude Code, OpenCode …) names none: a sentence stays as it is, and a body in
+ * it never reaches the person: its message does, when it is a sentence.
+ */
+export function agentFailureWords(text: string, provider?: string): string {
+  if (RUNTIME_FAILURE.test(text)) {
+    const status = /^[^\n]*?: HTTP (\d{3})\b/.exec(text)?.[1];
+    return failureWords(classifyResult({ type: "result", subtype: "success", terminal_reason: "api_error", api_error_status: status === undefined ? null : Number(status), result: text } as ResultFrame).code, text, provider);
+  }
+  const at = text.search(/[{[]\s*"|\[\s*\{|<!doctype|<html/i);
+  if (at < 0) return text;
+  const said = text[at] === "<" ? undefined : asSentence(messageIn(text.slice(at)));
+  return said === undefined ? "The agent couldn't go on. Try again." : `The agent couldn't go on. It was told: ${said}`;
+}
+
+/** The runtime's failure at the end of what the agent said before it. */
+const FAILURE_LAST = /(?:^|\n)(provider request failed(?: \([a-z_]+\))?: [\s\S]+)$/;
+/** How a failed run's result begins (`sideThreadResult`). */
+const RUN_FAILED = /^The run failed \([a-z-]+\): /;
+
+/**
+ * The person's words for a failed report or run that came as text alone, from a MOSS that sends no sentence with it. Undefined where the
+ * text isn't a provider's failure as it came: an agent's own words stay as they are. Who was asked isn't in it, so no name is said.
+ */
+export function reportWords(text: string): string | undefined {
+  const run = RUN_FAILED.exec(text)?.[0];
+  const own = run === undefined ? text : text.slice(run.length);
+  const failure = FAILURE_LAST.exec(own)?.[1];
+  // A body alone is only another maker's agent's end where it names an error: an answer may hold one too.
+  const words = failure !== undefined ? agentFailureWords(failure) : /"error"\s*:/.test(own) && /[}\]]\s*$/.test(own) ? agentFailureWords(own) : undefined;
+  return words === undefined || words === own ? undefined : run === undefined ? words : `The run failed. ${words}`;
+}

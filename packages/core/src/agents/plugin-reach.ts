@@ -31,6 +31,7 @@ import { ContractError } from "../contracts/common";
 import { loadAgainMessage, toolOffMessage, type LoadsForgotten } from "../approvals/tool-settings";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { LISTED_LEAD, NOT_LOADED_LEAD, PLUGIN_TEXT_RULE, pluginLine, pluginLines, textInPrompt, textsWithLoad } from "../runtime-sdk/turn-loop/plugin-texts";
+import { addsToolsAtEnd } from "../runtime-sdk/search-loads";
 import { glossaryIndex, moreLine, noMatches, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, startingLine, stillAfterWait, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
 import { partsServe } from "../runtime-sdk/turn-loop/only-backends";
@@ -685,8 +686,6 @@ function agentMarkdown(registry: Pick<PluginRegistry, "entries" | "get">, plugin
  *  tool or of a plugin names the tools it makes callable in `load`: for MOSS's own agent the runtime loads them in that turn,
  *  for an agent whose list can change the manager puts them on it, and for the rest they are on the list already. */
 export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "servers" | "resources" | "environments" | "settled" | "stillStarting" | "loads">) {
-  // What each session loaded: its definitions are in the conversation, so a search loads them no second time.
-  const had = new Map<string, Set<string>>();
   return async (_sessionId: string, q: { query?: string | string[]; load?: string | string[] }, session?: AgentSessionFacts): Promise<GlossaryAnswer> => {
     if (session === undefined) return { results: [], loaded: [] };
     const still = d.stillStarting === undefined ? [] : await stillAfterWait({ stillStarting: () => d.stillStarting!(), settled: async (ms) => { await d.settled?.(ms); } },
@@ -698,10 +697,11 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     const onBridge = servers.map((sv) => ({ ...sv, tools: sv.tools.filter((t) => names.toBridge(`mcp__${sv.server}__${t.name}`) !== undefined) }));
     // The bridge's own on-demand tools stand on the same list under names of their own.
     const own = new Map([...(session.onDemand ?? []), ...(offersResources(d, session) ? [RESOURCES] : [])].filter((t) => !listing.has(t.name)).map((t) => [t.name, t]));
-    const mine = had.get(session.id) ?? new Set<string>();
-    had.set(session.id, mine);
     // Held back until it is loaded: by MOSS's own agent's runtime, or by an agent's list that can change.
-    const held = (t: Pick<BridgeToolDef, "name" | "preload">) => t.preload !== true && !mine.has(t.name) && (session.exposure === "host-search" || waitsToLoad(t, session));
+    const held = (t: Pick<BridgeToolDef, "name" | "preload">) => (session.exposure === "host-search" ? t.preload !== true : waitsToLoad(t, session));
+    // A search loads by itself only where a definition is added at the conversation's end. An agent with a list that changes has it before the whole
+    // conversation, as most models have it with MOSS's own agent: there a load is asked for by name.
+    const searchLoads = session.exposure === "host-search" && addsToolsAtEnd(session.model);
     const items = glossaryIndex({
       tools: () => [...[...own.values()].map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, held: held(t) })), ...[...listing.values()].map((t) => ({ name: t.name, held: held({ name: t.name, preload: t.tool.load === "preload" }), ...(t.tool.description === undefined ? {} : { description: t.tool.description }), inputSchema: t.tool.inputSchema }))],
       registry: d.registry,
@@ -719,9 +719,10 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     const bridgeWords = (text: string) => order.reduce((acc, e) => (acc.includes(e) ? acc.split(e).join(names.toBridge(e)!) : acc), text);
     // A tool only another environment has is shown whole (its environment and schema, "run with run_tool"): never loaded.
     const shown = (i: GlossaryItem) => ({ name: i.name, kind: i.kind, description: i.kind === "environment tool" && i.body !== undefined ? i.body : bridgeWords(i.description) });
-    const asked = resolveGlossary(items, { query: q.query, load: q.load });
+    const asked = resolveGlossary(items, { query: q.query, load: q.load }, searchLoads);
     const results = asked.searches.flatMap((s) => s.items.map((i) => ({ query: s.query, ...shown(i) })));
-    const loaded = [...asked.found.map((item) => ({ name: item.name, item })), ...asked.loads].map((l) => {
+    // (What a search loaded is in its results; the runtime says it is callable and adds its definition.)
+    const loaded = asked.loads.map((l) => {
       if (l.item === undefined) return { name: l.name, found: false };
       const i = l.item;
       if (i.kind === "tool") {
@@ -737,9 +738,9 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     // A tool item names its bridge name already; a plugin's `loads` are the engine's names, which the bridge names again.
     const load = asked.toolNames.map((n) => names.toBridge(n) ?? (own.has(n) || names.toEngine(n) !== undefined ? n : undefined)).filter((n): n is string => n !== undefined);
     d.loads?.loaded(session.id, load.flatMap((n) => { const full = names.toEngine(n); return full === undefined ? [] : [full]; }));
-    for (const n of load) mine.add(n);
     // (Its findings are JSON: what a search says beside them goes after.)
     const beside = asked.searches.flatMap((s) => (s.items.length === 0 ? [noMatches(s.query, items)] : s.more > 0 ? [`${JSON.stringify(s.query)}: ${moreLine(s)}`] : []));
+    if (asked.hint !== undefined) beside.push(asked.hint);
     const given = new Set(asked.loads.flatMap((l) => (l.item?.kind === "plugin" ? [l.item.name] : [])));
     const texts = textsWithLoad(servers, (server, tool) => { const name = names.toBridge(`mcp__${server}__${tool}`); return name !== undefined && load.includes(name); }, session.told ?? new Set(), given);
     return { results, loaded, ...(beside.length > 0 ? { note: beside.join("\n") } : {}), ...(load.length > 0 ? { load } : {}), ...(texts.length > 0 ? { texts } : {}), ...((line) => (line === undefined ? {} : { starting: line }))(startingLine(still)) };

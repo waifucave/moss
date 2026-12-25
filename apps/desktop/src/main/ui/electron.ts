@@ -18,7 +18,7 @@ import { SEALED_BARS, SEALED_PRESS_WORDS } from "../sealed-pages";
 import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { forPage } from "./not-yet";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
-import { FileGrants, PICK_METHODS, grantResponse, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
+import { FileGrants, PICK_METHODS, grantResponse, readHanded, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
 import { PickTokens, routeCall, type KeyTarget, type PickUse } from "./tree-calls";
 import { iconRequest } from "./plugin-icon";
 import { routeComposer, type FullyAutomaticQuestion } from "./composer-calls";
@@ -489,6 +489,8 @@ export interface IpcHooks {
   open(pluginId: string, target: OpenTarget): Promise<void>;
   /** Opens a checked http or https address in the person's browser for a part of the plugin `pluginId`. */
   openLink?(pluginId: string, url: string): void;
+  /** Whether the engine that runs now has private chats. */
+  privateChats?(): boolean;
   /** Where a part's native view goes in the window (undefined: nowhere now); `used` when the person just used it. */
   viewFrame(windowId: number, mount: string, name: string, bounds: Rect | undefined, used: boolean): void;
   /** A part's plugin-API call, on its plugin's own connection to the core. */
@@ -518,6 +520,10 @@ export interface IpcHooks {
   pick?(windowId: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse): Promise<string | undefined>;
   /** Main's native open, folder or save dialog over a window, for a plugin page's `files.pick*`: the chosen paths, none on cancel. */
   pickFiles?(windowId: number, request: DialogRequest): Promise<string[]>;
+  /** The files the person gave the app from outside for this session's message box (`undefined`: the one a session is started from): once, then none. */
+  handedFiles?(session: string | undefined): string[];
+  /** The folder they gave it for a new session, by the name the page was given for it. */
+  handedFolder?(name: string): string | undefined;
   /** Tells the core about a grant (`plugin.grant.add`): throws with a reason the user may be shown when the core refuses it,
    *  answers `"unserved"` when the core has no such call yet. */
   registerGrant?(grant: Grant): Promise<"ok" | "unserved">;
@@ -874,6 +880,22 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       log(`layers: ${pluginId}: ${reach.kind === "none" ? method : reach.call} refused (${browserWhy}); frame ${s.frame.processId}:${s.frame.routingId}, active ${a.active === true}`);
       throw new LayerError(browserWhy);
     }
+    // Files the person gave the app from outside (dropped on its icon, opened with it), for the session whose message box asks: tokens as a
+    // drop's. Only the app's own parts are told of them.
+    if (method === "files.handed") {
+      const asked = a.params as { session?: unknown; start?: unknown } | undefined;
+      // The page a session is started from holds them itself until there is one: what is in them, for a part that may start a session with files.
+      if (asked?.start === true) {
+        const may = runtime.capabilitiesOf(s.frame, mount);
+        if (!pluginId.startsWith("moss/") || !may.has("sessions.start") || !may.has("user.send") || hooks.handedFiles === undefined) return { files: [] };
+        return { files: await readHanded(hooks.handedFiles(undefined)) };
+      }
+      const session = str(asked?.session, 128);
+      if (!pluginId.startsWith("moss/") || session === undefined || hooks.handedFiles === undefined || hooks.registerGrant === undefined || hooks.grants === undefined) return { grants: [] };
+      const paths = hooks.handedFiles(session);
+      if (paths.length === 0) return { grants: [] };
+      return (await routeDrop({ paths, plugin: { id: pluginId, capabilities: runtime.capabilitiesOf(s.frame, mount) }, grants: hooks.grants, register: hooks.registerGrant, log })) ?? { grants: [] };
+    }
     // The pickers are main's own: a plugin that holds `files`, the user's own click, main's dialog; the page gets tokens.
     if (PICK_METHODS.has(method)) {
       if (pluginId === "core" || hooks.pickFiles === undefined || hooks.registerGrant === undefined || hooks.grants === undefined) throw new LayerError("this part can't ask for a file");
@@ -895,6 +917,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       method,
       params: a.params,
       tokens: pickTokens,
+      ...(hooks.handedFolder ? { handedFolder: hooks.handedFolder } : {}),
       ...(hooks.pick ? { pick: (w: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse) => hooks.pick!(w, kind, filters, use) } : {}),
       ...(hooks.pickFiles ? { saveAs: async (w: number, suggestedName: string, filters: readonly { name: string; extensions: string[] }[]) => (await hooks.pickFiles!(w, { kind: "save", multiple: false, forWriting: true, suggestedName, filters: filters.map((f) => ({ name: f.name, extensions: [...f.extensions] })) }))[0] } : {}),
       ...(hooks.openKey ? { openKey: (target: KeyTarget) => hooks.openKey!(target) } : {}),
@@ -902,6 +925,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       ...(hooks.news ? { news: hooks.news } : {}),
       ...(hooks.confirmFullyAutomatic ? { confirmFullyAutomatic: (w: number, q: { environment: string; self: boolean; choice: string }) => hooks.confirmFullyAutomatic!(w, q) } : {}),
       ...(hooks.openLink ? { openLink: (url: string) => hooks.openLink!(pluginId, url) } : {}),
+      ...(hooks.privateChats ? { privateChats: hooks.privateChats } : {}),
       // The key press or click must have come to THIS frame: its own transient activation (read in the preload) AND a press the
       // main process saw land in this frame (F2); a refused call spends nobody's gesture.
       takeGesture: (w: number) => press(w) || (method === "screen.remote.watch" && hooks.watchAgain?.(a.params) === true),

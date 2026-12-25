@@ -305,7 +305,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Core · the Windows fence's unit tests (arm64)
         working-directory: packages/core
-        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/fence/win-sandbox.test.ts test/fence/win-marks.test.ts test/fence/win-fenced.test.ts test/fence/win-profile.test.ts test/win-registry.test.ts test/daemon-log-file.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-setup-record.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts test/parity/windows/outside-folders-windows.test.ts
+        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/platform/program-answer.test.ts test/stuck-thread.test.ts test/fence/win-sandbox.test.ts test/fence/win-marks.test.ts test/fence/win-fenced.test.ts test/fence/win-profile.test.ts test/win-registry.test.ts test/daemon-log-file.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-setup-record.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts test/parity/windows/outside-folders-windows.test.ts
 
   # The Windows fence's own unit tests, which no other job ran (the core suite's Windows run doesn't exist; the Linux
   # shards skip them): the named pipe, the job object and the launcher's pure half.
@@ -335,7 +335,7 @@ jobs:
 
       - name: Core · the Windows fence's unit tests
         working-directory: packages/core
-        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/fence/win-sandbox.test.ts test/fence/win-marks.test.ts test/fence/win-fenced.test.ts test/fence/win-profile.test.ts test/win-registry.test.ts test/daemon-log-file.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-setup-record.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts test/parity/windows/outside-folders-windows.test.ts
+        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/platform/program-answer.test.ts test/stuck-thread.test.ts test/fence/win-sandbox.test.ts test/fence/win-marks.test.ts test/fence/win-fenced.test.ts test/fence/win-profile.test.ts test/win-registry.test.ts test/daemon-log-file.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-setup-record.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts test/parity/windows/outside-folders-windows.test.ts
 
       - name: Core · the plugin host's link, the plugin guard, the secrets store and the ACL read-back on Windows
         working-directory: packages/core
@@ -343,7 +343,7 @@ jobs:
         # own rename and flush; pairing: a device removed while its pairing is being written down.
         run: bun test --timeout 60000 src/plugin-host/tests/process.test.ts src/plugin-host/tests/windows-link.test.ts src/registry/tests/plugin-guard-windows.test.ts src/registry/tests/remove-busy.test.ts src/deletion/tests/held-folder.test.ts src/secrets/tests/windows-store.test.ts test/platform/win-acl.test.ts test/platform/caller-probe.test.ts test/platform/one-shot-pipes-windows.test.ts test/secrets/private-file-flush.test.ts src/links/tests/pairing.test.ts
 
-      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.144)
+      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.145)
         working-directory: packages/core
         run: |
           $env:MOSS_WIN_RUNTIME_E2E = "1"
@@ -355,7 +355,7 @@ jobs:
           # Lane WS8: MOSS's coding agent's real turn on Windows, its Bash MOSS's.
           bun test --timeout 300000 src/agents/tests/moss-code.test.ts -t "a real agent turn on Windows"
 
-      - name: Core · exec_command's shells and the runtime's path keys against real git on Windows (agent SDK 0.0.144)
+      - name: Core · exec_command's shells and the runtime's path keys against real git on Windows (agent SDK 0.0.145)
         # Read whatever the steps before it gave: the real-git rows are the pin's condition.
         if: ${{ !cancelled() }}
         working-directory: packages/core

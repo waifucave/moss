@@ -130,7 +130,7 @@ struct FakeHostSettings {
                 return .json(json(["routine": routines[i].wire]))
             }
             return .json(json(["routine": routines[i].wire, "instructions": routines[i].text + "\n"]))
-        case "settings.icon": return .json(json(["png": id == "opensky:com.example.notebook" ? SampleData.appIconPNG as Any : NSNull()]))
+        case "settings.icon": return .json(json(["png": id == "opensky:com.example.notebook" ? SampleData.appIconPNG as Any : (SampleData.connectIcons[id].map { $0 as Any } ?? NSNull())]))
         case "reads.list": return .json(ruleList)
         case "reads.deny":
             let typed = p["rule"] as? String ?? ""

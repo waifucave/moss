@@ -5,7 +5,7 @@ import { openChannel, useHoldAwake, usePluginApi, useTokens } from "@waifucave/m
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { answerRequests } from "./answer";
 import { CHANNEL_NAME, channelAdapter, type ChannelLike, type HostEvents } from "./channel";
-import { bootEditor, domFrameHost, type BootedEditor, type EditorEntry } from "./editor-frame";
+import { bootEditor, domFrameHost, scriptInFrame, type BootedEditor, type EditorEntry } from "./editor-frame";
 import { MossDesktop, type FilesLike } from "./editor-files";
 import type { PanelChannel } from "./channel";
 import { canvasScaler } from "./images";
@@ -69,10 +69,10 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
             return runPanelTool(req, { mochi: win.mochi, scaler, imageBytes: Math.max(16 * 1024, link.limit - REPLY_OVERHEAD), ...exporters(desktop, () => win.mochiEditor) });
           },
         });
-        // The host half fetches the editor's download, reads its page and says where its files are and which to load.
-        const entry = await link.request<EditorEntry>("editorEntry", undefined, { timeoutMs: 10 * 60_000 });
+        // The host half reads the editor's page (its build comes with MOSS) and says where its files are and which to load.
+        const entry = await link.request<EditorEntry>("editorEntry", undefined, { timeoutMs: 60_000 });
         if (stopped || holder.current === null) return;
-        booted = await bootEditor(domFrameHost(), holder.current, desktop, entry, (path, frame) => api.downloads.import("editor", path, { frame: frame as HTMLIFrameElement }));
+        booted = await bootEditor(domFrameHost(), holder.current, desktop, entry, (path, frame) => scriptInFrame(`${entry.base.endsWith("/") ? entry.base : `${entry.base}/`}${path}`, frame));
         if (stopped) { booted.stop(); return; }
         setPage(holder.current?.querySelector("iframe")?.contentDocument ?? undefined);
         for (let waited = 0; booted.mochi() === undefined; waited += 100) {

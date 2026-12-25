@@ -42,11 +42,13 @@ export interface GlossaryItem {
   loads?: readonly string[];
   /** Extra text the search reads but never shows (a tool's schema). */
   searchText?: string;
-  /** A tool the session has and hasn't loaded: a search it plainly fits loads it. */
+  /** A tool that waits to be loaded: a search it plainly fits loads it, again too: what a conversation had is gone once it starts over. */
   held?: true;
 }
 
 export interface GlossaryDeps {
+  /** Whether a search loads what plainly fits (`addsToolsAtEnd` of the model in use now); absent: it does. */
+  searchLoads?(): boolean;
   modelName?(name: string): string;
   /** The session's tools, loaded or on-demand: `name`, its description and schema. */
   tools(): readonly { name: string; description?: string; inputSchema?: unknown; held?: boolean }[];
@@ -402,8 +404,10 @@ function line(item: GlossaryItem): string {
  *  in any case), and the tools the loads make callable (a tool's own name, and a plugin's tools with it, each still judged
  *  as that tool). The one place a bot's `Glossary` and an agent's bridge `Glossary` both read their index, so what a load
  *  reaches cannot drift between them; each formats its own answer. */
-export function resolveGlossary(items: readonly GlossaryItem[], input: { query?: unknown; load?: unknown }): {
+export function resolveGlossary(items: readonly GlossaryItem[], input: { query?: unknown; load?: unknown }, searchLoads = true): {
   empty: boolean;
+  /** What to do next, when the searches found something that waits to be loaded and loaded none of it. */
+  hint?: string;
   /** `more`: how many matched besides the ones given. */
   searches: { query: string; items: GlossaryItem[]; more: number }[];
   /** The tools the searches loaded by themselves: held ones that plainly fit, when they are few. */
@@ -422,11 +426,15 @@ export function resolveGlossary(items: readonly GlossaryItem[], input: { query?:
   const plain = searches.map((s) => s.items.filter((i) => i.kind === "tool" && i.held === true && fitsPlainly(i, s.query))).filter((f) => f.length <= SEARCH_LOADS_MAX).flat();
   // Nothing here: the tool that looks for what isn't here yet comes with the answer.
   const suggest = searches.some((s) => s.items.length === 0) ? items.filter((i) => i.kind === "tool" && i.name === SUGGEST_NAME && i.held === true) : [];
-  const found = [...new Set([...suggest, ...plain])].slice(0, SEARCH_LOADS_MAX);
+  const found = searchLoads ? [...new Set([...suggest, ...plain])].slice(0, SEARCH_LOADS_MAX) : [];
+  const waits = found.length === 0 && (suggest.length > 0 || searches.some((s) => s.items.some((i) => i.kind === "tool" && i.held === true)));
+  // `run_tool` waits to be loaded with a bot alone; a coding agent has it from its start.
+  const waitsToRun = !searchLoads && searches.some((s) => s.items.some((i) => i.kind === "environment tool")) && items.some((i) => i.kind === "tool" && i.name === RUN_TOOL_NAME && i.held === true);
+  const hint = waits ? `${LOAD_HINT}${waitsToRun ? ` For a tool on another environment, that one is ${RUN_TOOL_NAME}.` : ""}` : waitsToRun ? RUN_HINT : undefined;
   toolNames.push(...found.map((i) => i.name));
-  // A tool of another environment runs with `run_tool`, which comes with finding one.
+  // A tool of another environment runs with `run_tool`, which comes with loading one, and with finding one where a search loads.
   const elsewhere = (item: GlossaryItem) => { if (item.kind === "environment tool") toolNames.push(RUN_TOOL_NAME); };
-  for (const s of searches) s.items.forEach(elsewhere);
+  if (searchLoads) for (const s of searches) s.items.forEach(elsewhere);
   const loads = loadNames.map((name) => {
     // A name a tool here and a tool only another environment has share is this environment's tool.
     const here = items.filter((i) => i.kind !== "environment tool");
@@ -438,7 +446,7 @@ export function resolveGlossary(items: readonly GlossaryItem[], input: { query?:
     else if (item.loads !== undefined) toolNames.push(...item.loads);
     return { name, item };
   });
-  return { empty: queries.length === 0 && loadNames.length === 0, searches, found, loads, toolNames: [...new Set(toolNames)] };
+  return { empty: queries.length === 0 && loadNames.length === 0, ...(hint === undefined ? {} : { hint }), searches, found, loads, toolNames: [...new Set(toolNames)] };
 }
 
 /** How long a search or a load waits for a plugin that is still starting. */
@@ -461,18 +469,21 @@ export const noMatches = (query: string, items: readonly GlossaryItem[]): string
 /** That more matched than are shown. */
 export const moreLine = (s: { items: readonly GlossaryItem[]; more: number }): string => `(${s.items.length} of ${s.items.length + s.more} matches; more words narrow them)`;
 
+/** What a search that loaded nothing says to do next. */
+export const LOAD_HINT = "This search loaded nothing: load the one you want by its name, then call it.";
+/** The same, when all it found that waits is on another environment. */
+export const RUN_HINT = `This search loaded nothing: load ${RUN_TOOL_NAME}, then call it with the tool, its environment and its arguments.`;
+
 /** The result key the agent runtime reads as "load these tools in this turn" (its `hostToolSearch` door); the bridge's Glossary sends the same. */
 export const RUNTIME_LOAD_KEY = "clover/load";
 
 /** The `Glossary` core tool. Its result asks the runtime to load the tools it names (`_meta["clover/load"]`). */
 export function glossaryTool(deps: GlossaryDeps): CoreToolDef {
-  // What was loaded since this runtime was opened: its definition is in the conversation already.
-  const had = new Set<string>();
   return {
     name: GLOSSARY_TOOL_NAME,
     description: [
       "Find and load anything you might want: tools (some aren't loaded until you load them), skills, agent definitions, plugins and extension points.",
-      "query: free text, one or several (\"deploy to hetzner\", \"pdf\"); answers the matching items with their name, what they are and a short description, and loads the tools that plainly fit when they are few.",
+      "query: free text, one or several (\"deploy to hetzner\", \"pdf\"); answers the matching items with their name, what they are and a short description, and says whether it loaded the tools that plainly fit.",
       "load: names to load, one or several: a tool becomes callable, a skill's instructions are returned (follow them), an agent definition becomes available to Agent, a plugin answers its instructions and what it offers and makes its tools callable, a point is described.",
       "Several searches and loads can go in one call. Load a tool before you call it.",
       "Also here, not loaded: making and changing bots, building plugins, watching a command as it runs (Monitor), and what MCP servers offer to read.",
@@ -487,11 +498,12 @@ export function glossaryTool(deps: GlossaryDeps): CoreToolDef {
     async run(input) {
       const rec = (input ?? {}) as { query?: unknown; load?: unknown };
       const still = await deps.starting?.() ?? [];
-      const items = glossaryIndex(deps).map((i) => { if (!had.has(i.name) || i.held !== true) return i; const { held: _had, ...rest } = i; return rest; });
-      const asked = resolveGlossary(items, { query: rec.query, load: rec.load });
+      const items = glossaryIndex(deps);
+      const asked = resolveGlossary(items, { query: rec.query, load: rec.load }, deps.searchLoads?.() ?? true);
       if (asked.empty) return { text: "Give a query to search, or names to load.", isError: true };
       const out: string[] = [];
       for (const s of asked.searches) out.push(s.items.length === 0 ? noMatches(s.query, items) : [`Matches for ${JSON.stringify(s.query)}:`, ...s.items.map(line), ...(s.more === 0 ? [] : [moreLine(s)])].join("\n"));
+      if (asked.hint !== undefined) out.push(asked.hint);
       for (const l of asked.loads) {
         if (l.item === undefined && still.some((p) => p.id === l.name)) continue;
         if (l.item === undefined) { out.push(`${l.name}: ${deps.gone !== undefined && Object.hasOwn(deps.gone, l.name) ? deps.gone[l.name] : "nothing by that name. Search for it first."}`); continue; }
@@ -503,7 +515,6 @@ export function glossaryTool(deps: GlossaryDeps): CoreToolDef {
       const starting = startingLine(still);
       if (starting !== undefined) out.push(starting);
       deps.loaded?.(asked.toolNames);
-      for (const n of asked.toolNames) had.add(n);
       const loading = new Set(asked.toolNames);
       const model = deps.modelName ?? ((name: string) => name);
       const given = new Set(asked.loads.flatMap((l) => (l.item?.kind === "plugin" ? [l.item.name] : [])));

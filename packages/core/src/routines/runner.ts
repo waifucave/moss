@@ -1,3 +1,4 @@
+import { agentErrorText } from "@waifucave/moss-protocol";
 import type { SessionStore } from "../sessions/store";
 import type { SessionHub } from "../sessions/hub";
 import type { RoutineRunner } from "./scheduler";
@@ -102,10 +103,10 @@ export function makeDaemonRoutineRunner(deps: {
         // fall back to the message-prefix match only for a code-less agent_error.
         const isQuota = lastError.code !== undefined
           ? lastError.code === "rate_limit"
-          : lastError.message.startsWith(QUOTA_ERROR_PREFIX);
+          : agentErrorText(lastError).startsWith(QUOTA_ERROR_PREFIX);
         return {
           ok: false,
-          error: lastError.message,
+          error: agentErrorText(lastError),
           ...(isQuota ? { quotaLimited: true } : {}),
         };
       }

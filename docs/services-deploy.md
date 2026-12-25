@@ -30,6 +30,7 @@ check cannot see them). A dry run never passes the Cloudflare lines to wrangler.
   never re-puts a secret already there, whatever the env file holds now. `--rotate MOSS_TAG_KEYS,...` replaces the named ones.
   `MOSS_ACCOUNT_ID_KEY` names each account's object: a new value orphans every account's held webhooks for good, so replacing it needs
   `--rotate MOSS_ACCOUNT_ID_KEY --rotate-account-id-key` and prints a warning.
+- **An account's deletion waits for the services that run, and no other.** With accounts in the deploy, the script also reads which of the others Cloudflare has and tells the accounts Worker (`DELETION_SERVICES`); the plan names them. So a service that is new (`handshake`, `push`, `forwarder`, `cloud`) is deployed together with accounts: alone it is refused, since no deletion would reach it.
 - **Each deploy is checked.** After a Worker's deploy the script reads its secret names again and stops if one it was to put is not there.
 - **A failure stops everything at once** and says what was already deployed; run the same command again after fixing it.
 - `--only accounts,push` deploys part; `--skip-secrets` redeploys code only; `--strict` makes the dry run fail while a required name is unset.
@@ -46,6 +47,7 @@ check cannot see them). A dry run never passes the Cloudflare lines to wrangler.
 | 3 | `services/push` | `moss-<service>` | `push.<domain>` | after accounts |
 | 4 | `services/forwarder` | `moss-<service>` | `hooks.<domain>` | after accounts |
 | 5 | `services/web` | `moss-<service>` | `app.moss.<domain>` (a placeholder host, not final; it is set in `services/web/wrangler.jsonc` and in the companion-web plugin's `DEFAULT_WEB`, and a test fails if they differ) | after the handshake: its `/config.json` points at it (the handshake's `WEB_ORIGINS` names this host, which does not need to exist yet) |
+| - | `services/cloud` | `moss-<service>` | `cloud.<domain>` | MOSS Cloud, the model with a free daily allowance. Only when named (`--only accounts,cloud`), since it spends money; `services/cloud/README.md` has its own steps. The accounts Worker is deployed with it: it names this service among its audiences once `MOSS_CLOUD_UPSTREAM_URL` is set |
 | - | `services/relay` | `moss-<service>` | the user's own `workers.dev` address | NOT in this deploy: each user runs it in their own Cloudflare account (spec §8.3); `--only relay` with `MOSS_RELAY_ORIGIN` and `MOSS_RELAY_KEY` |
 | - | `services/hello` | `moss-<service>` | never | the layout's example and the emulator's smoke test |
 
@@ -60,10 +62,11 @@ It never edits the committed ones.
 
 | Service | One line | Durable Objects | Variables (by name) | Secrets | Bindings besides |
 |---|---|---|---|---|---|
-| accounts | account sign-in sessions in, short account tokens out; each account's device list; publishes the keys the others check tokens against | `AccountDO` (`ACCOUNTS`), `KeysDO` (`KEYS`, local keys only) | `ISSUER`, `PATH_PREFIX`, `AUTH_URL`, `AUTH_ANON_KEY`, `AUDIENCES`, `TOKEN_TTL?`; local profile only: `EPHEMERAL_KEYS`, `DEV_MINT` (never in production) | `SIGNING_JWKS` | rate limits `ADDRESS_RATE`, `API_RATE` |
+| accounts | account sign-in sessions in, short account tokens out; each account's device list; publishes the keys the others check tokens against | `AccountDO` (`ACCOUNTS`), `KeysDO` (`KEYS`, local keys only) | `ISSUER`, `PATH_PREFIX`, `AUTH_URL`, `AUTH_ANON_KEY`, `AUDIENCES`, `DELETION_SERVICES`, `TOKEN_TTL?`; local profile only: `EPHEMERAL_KEYS`, `DEV_MINT` (never in production) | `SIGNING_JWKS` | rate limits `ADDRESS_RATE`, `API_RATE` |
 | handshake | introduces devices to each other (pair, short code, dial-now, WebRTC signalling, all sealed between them), holds the main computer's lease | `HandshakeDO`, `RendezvousDO` | `ACCOUNT_ISSUER`, `ACCOUNT_JWKS_URL`, `HANDSHAKE_AUDIENCE`, `HANDSHAKE_ORIGIN`, `WEB_ORIGINS` | `TICKET_SECRET` | service binding `ACCOUNT_SERVICE` to the accounts Worker; `REGISTER_RATE`, `API_RATE`, `ADDRESS_RATE` |
 | push | the content-free "you have N updates" push to phones (APNs) and browsers (Web Push) | `PushDO` | `ACCOUNT_ISSUER`, `ACCOUNT_JWKS_URL`, `PUSH_AUDIENCE`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_TOPIC_MOSS`, `APNS_TOPIC_CODE`, `APNS_PRODUCTION_ORIGIN`, `APNS_SANDBOX_ORIGIN`, `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `WEBPUSH_HOSTS`, `MAX_TARGETS` | `APNS_PRIVATE_KEY`, `VAPID_PRIVATE_KEY` | service binding `ACCOUNT_SERVICE`; `NOTIFY_RATE`, `API_RATE` |
 | forwarder | takes routines' webhooks, seals them to the account's computers, holds them 7 days | `ForwarderDO` | `ACCOUNT_ISSUER`, `ACCOUNT_JWKS_URL`, `HOOKS_AUDIENCE`, `HOOKS_ORIGIN`, `HOLD_DAYS` and the `MAX_*` limits | `TAG_KEYS`, `ACCOUNT_ID_KEY`, `TICKET_SECRET` | service binding `ACCOUNT_SERVICE`; `HOOK_RATE`, `API_RATE`, `TAG_RATE`, `CHECK_RATE` |
+| cloud | a signed-in account's model requests to the upstream set for it, with a daily allowance and ceilings for everybody | `AccountUseDO` (`USE`), `AllUseDO` (`ALL`) | `ACCOUNT_ISSUER`, `ACCOUNT_JWKS_URL`, `CLOUD_AUDIENCE`, `ACCESS`, `ALLOWED_ACCOUNTS`, `OWNER_ACCOUNTS`, `MODEL`, `UPSTREAM_*`, `PRICE_*` and the limits | `UPSTREAM_KEY`, `PERSON_KEY`, `STATUS_KEY` | service binding `ACCOUNT_SERVICE`; `ADDRESS_RATE` |
 | web | the web companion's page and its `/config.json` | none | `HANDSHAKE_ORIGIN`, `ALLOWED_HANDSHAKES` | none | static assets (`dist/`, built by `bun scripts/build.ts` first) |
 | relay | the user's own relay (rooms for encrypted frames, mailboxes for sealed sync mail) | `RoomDO`, `MailboxDO` | `RELAY_ORIGIN`, `TICKET_HOURS` | `RELAY_KEY` | `CONNECT_RATE`, `API_RATE` |
 

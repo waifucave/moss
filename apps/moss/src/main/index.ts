@@ -43,6 +43,9 @@ import { PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
 import { DragsOut, fileNameOf } from "./shown-files";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
+import { IconMenu, MOSS_ICON_FLAGS, type IconAsk } from "@waifucave/moss-app-release/icon-menu";
+import { OpenedPaths, pathsIn, sorted } from "@waifucave/moss-app-release/opened-paths";
+import { botIconRows } from "./icon-rows";
 import type { BotEdit, ShowWhat } from "../shared/view";
 import { devAppIcon, engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
 import { answerWindowSettings } from "./window-settings";
@@ -403,13 +406,48 @@ async function offerReleaseChoice(n: ReleaseNotice | undefined): Promise<void> {
 /** A bot's conversation the engine asked this window to show, held until the window's page has asked for it. */
 let pendingShow: ShowWhat | undefined;
 /** The app menu's and Ctrl+,'s Settings: the window shows the settings page (a window already open is told; a new one reads it at load). */
-function showSettings(section?: "menu-bar"): void {
-  const page: ShowWhat = { page: "settings", ...(section ? { section } : {}) };
-  const open = mainWindow !== undefined && !mainWindow.isDestroyed();
-  if (!open) pendingShow = page;
-  if (!headless) void openWindow();
-  if (open) { if (!headless) { mainWindow!.show(); mainWindow!.focus(); } mainWindow!.webContents.send("moss:show", page); }
+function showSettings(section?: string, item?: string): void {
+  showInWindow({ page: "settings", ...(section !== undefined ? { section } : {}), ...(item !== undefined ? { item } : {}) });
 }
+function showInWindow(what: ShowWhat): void {
+  const open = mainWindow !== undefined && !mainWindow.isDestroyed();
+  if (!open) pendingShow = what;
+  if (!headless) void openWindow();
+  if (open) { if (!headless) { mainWindow!.show(); mainWindow!.focus(); } mainWindow!.webContents.send("moss:show", what); }
+}
+/** What waits for a window that isn't there yet, or whose page hasn't asked (`moss:show-pending`). */
+let handedWaits: { bot: string; items: readonly Taken[]; why?: string } | undefined;
+let pageAsked = false;
+/** Brings what main has for the message to a bot into its message box, unsent: the window opens that bot first. */
+function handTo(bot: string, items: readonly Taken[], why?: string): void {
+  if (mainWindow === undefined || mainWindow.isDestroyed() || !pageAsked) { handedWaits = { bot, items, ...(why !== undefined ? { why } : {}) }; return; }
+  mainWindow.webContents.send("moss:handed", bot, items, why);
+}
+/** Files opened with MOSS or dropped on its icon, until it is known which bot was chosen last. */
+let openedWaiting: string[] = [];
+let lastBot: string | undefined;
+let mayOpen = false;
+const openedPaths = new OpenedPaths((paths) => { openedWaiting.push(...paths); placeOpened(); });
+function placeOpened(): void {
+  if (openedWaiting.length === 0 || headless || !mayOpen) return;
+  // The page says which bot it shows (`moss:showing`); that brings us back here.
+  void openWindow();
+  if (lastBot === undefined || !engine.hasBot(lastBot)) return;
+  const { files, folders } = sorted(openedWaiting.splice(0));
+  if (files.length === 0 && folders.length === 0) return;
+  handTo(lastBot, files.slice(0, STORE_FILES_MAX).flatMap((path) => { const t = attachments.take(path); return t === undefined ? [] : [t]; }),
+    folders.length > 0 ? "A folder can't go into a message. Its files can." : undefined);
+}
+/** The menu on MOSS's icon: the Mac's Dock menu, Windows' tasks. Its lines only open a bot, or the panel a new one is made in. */
+const iconMenu = new IconMenu({
+  platform: process.platform, createWords: "New bot", flags: MOSS_ICON_FLAGS, ...(app.isPackaged ? { program: process.execPath } : {}),
+  setDock: (items) => app.dock?.setMenu(Menu.buildFromTemplate(items)),
+  setTasks: (tasks) => { app.setUserTasks(tasks); },
+  go: (ask) => showInWindow(askedPlace(ask)),
+  log,
+});
+/** A bot that isn't there (any more) leaves the window at the one it shows. */
+const askedPlace = (ask: IconAsk): ShowWhat => ("create" in ask ? { page: "new-bot" } : { bot: ask.open });
 // Only the app handles the pairing code or the sign-in link. Neither is a tool result.
 connection.handle("app.setupStep", async (params) => {
   const p = params as { bot: string; provider?: string; index?: number };
@@ -442,6 +480,12 @@ connection.handle("app.show", async (params) => {
     pendingShow = { bot };
     if (!headless) void openWindow();
     if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send("moss:show", { bot });
+    return { ok: true };
+  }
+  const place = what as { kind?: unknown; section?: unknown; item?: unknown } | undefined;
+  if (place?.kind === "settings") {
+    const words = (v: unknown): string | undefined => (typeof v === "string" && v.length <= 256 ? v : undefined);
+    showSettings(words(place.section), words(place.item));
     return { ok: true };
   }
   // A page in the person's own browser (a connector's sign-in, after their yes): https only, and no window with it.
@@ -630,6 +674,7 @@ async function openWindow(): Promise<BrowserWindow> {
     },
   });
   mainWindow = win;
+  pageAsked = false;
   wireWindow(win, false);
   win.once("ready-to-show", () => {
     startClock.at("window ready to show");
@@ -847,10 +892,6 @@ const dragsOut = new DragsOut<Electron.NativeImage>({
   temp: () => app.getPath("temp"),
 });
 app.on?.("will-quit", () => dragsOut.end());
-/** Brings what main has for the message to a bot into its message box, unsent: the window opens that bot first. */
-function handTo(bot: string, items: readonly Taken[], why?: string): void {
-  mainWindow?.webContents.send("moss:handed", bot, items, why);
-}
 
 /** A table of at most four texts keyed by texts (an answer to a question, keyed by the question's own words), or null. */
 function textMap(v: unknown): Record<string, string> | null {
@@ -980,6 +1021,7 @@ function wireBridge(): void {
       pushPresence();
     }
     if (a.dismiss === true) menuPanel.dismiss();
+    if (typeof a.stopWork === "string" && personPressed(w)) void engine.stopWork(a.stopWork);
     if (a.open && personPressed(w)) {
       menuPanel.close();
       if (a.open === "settings") showSettings("menu-bar");
@@ -1000,10 +1042,20 @@ function wireBridge(): void {
     const w = BrowserWindow.fromWebContents(event.sender);
     event.returnValue = w === null ? false : windowPause.isPaused(w.id);
   });
-  handle("moss:show-pending", () => { const w = pendingShow; pendingShow = undefined; return w; });
+  handle("moss:show-pending", () => {
+    const w = pendingShow;
+    pendingShow = undefined;
+    pageAsked = true;
+    const h = handedWaits;
+    handedWaits = undefined;
+    // After this answer, so that the bot it opens is the one that stays.
+    if (h !== undefined) setImmediate(() => handTo(h.bot, h.items, h.why));
+    return w;
+  });
   on("moss:showing", (_w, a) => {
     if (typeof a.bot === "string" && engine.hasBot(a.bot)) menuPanel?.select(a.bot);
     showing = typeof a.bot === "string" ? { bot: a.bot } : { page: typeof a.page === "string" ? a.page : "none" };
+    if (typeof a.bot === "string" && engine.hasBot(a.bot)) { lastBot = a.bot; placeOpened(); }
     pushPresence();
   });
   handle("moss:conversation", (_w, a) => {
@@ -1496,6 +1548,8 @@ function wireBridge(): void {
 
   engine.onView((v) => {
     menuPanel?.update(v);
+    const rows = headless ? undefined : botIconRows(v);
+    if (rows !== undefined) iconMenu.show(rows);
     menuPanel?.window?.webContents.send("moss:view", v);
     const w = mainWindow;
     if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:view", { ...v, localEnvironment, firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current });
@@ -1751,8 +1805,11 @@ if (!app.requestSingleInstanceLock()) {
   // A second launch with `--quit` (the Linux launcher's "Quit MOSS", a second run on Windows) quits this one; any other opens the window.
   app.on("second-instance", (_event, argv) => {
     if (parseLaunchArgs(argv).quit) app.quit();
-    else if (!headless) void openWindow();
+    else if (!headless) { const ask = parseLaunchArgs(argv).ask; if (ask !== undefined) showInWindow(askedPlace(ask)); else void openWindow(); if (app.isPackaged) openedPaths.add(pathsIn(argv)); }
   });
+  // Dropped on the Dock's icon or opened with MOSS: the Mac says it here, also before the app is ready.
+  app.on("open-file", (event, path) => { event.preventDefault(); if (!headless) openedPaths.add([path]); });
+  if (app.isPackaged && !headless) openedPaths.add(pathsIn(process.argv));
   // Closing the window only closes it; on macOS the app stays until quit, elsewhere it leaves. Neither stops any work.
   app.on("window-all-closed", () => {
     if (windowsClosedQuits(process.platform, headless)) app.quit();
@@ -1843,6 +1900,10 @@ if (!app.requestSingleInstanceLock()) {
     }
     wireSealed();
     // The window loads while the engine is placed and dialled (the start's seconds were these three one after another).
+    if (args.ask !== undefined) pendingShow = askedPlace(args.ask);
+    // The Mac forgets the Dock's menu with each quit; Windows keeps its tasks until the bots are read.
+    if (!headless && process.platform === "darwin") iconMenu.show([]);
+    mayOpen = true;
     const opened = openWindow().then((w) => { startClock.at("window loaded"); return w; });
     // Where this copy is, under the home, before the first dial (a packaged run or a test build; a source run records nothing).
     if (app.isPackaged || (typeof __MOSS_TEST_BUILD__ === "string")) writeOwnRecord(home, { bundlePath: ownBundle(), release, carriesEngine: carriesEngine(), carriesHost: ownHost() }, log);

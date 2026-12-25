@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { GROUP_DESCRIPTIONS, HarnessGroup } from "../../../src/agents/bridge/group";
+import { GROUP_TOOLS, HarnessGroup } from "../../../src/agents/bridge/group";
 import { PANEL } from "../../../src/agents/bridge/panel";
 import { ROUTINES } from "../../../src/agents/bridge/routines";
 import { SESSIONS, sessionsCall } from "../../../src/agents/bridge/sessions";
@@ -12,6 +12,8 @@ import { SETTINGS } from "../../../src/agents/bridge/settings";
 import { TERMINAL } from "../../../src/agents/bridge/terminal";
 import { BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST } from "../../../src/agents/bridge/tools";
 import { WORKSPACE } from "../../../src/agents/bridge/workspace";
+import { chatDeleteTool } from "../../../src/agents/chat";
+import { windowsShellTools } from "../../../src/fence/win-shell-tools";
 import { agentToolDefs } from "../../../src/agents/tools";
 import { requestAccessTool } from "../../../src/approvals/request-access";
 import { appScreenshotToolDef } from "../../../src/bots/app-screenshot";
@@ -38,11 +40,14 @@ const none = {} as never;
 
 function tools(): Def[] {
   const stop = { stopRuntimeTask: async () => ({ text: "", isError: false }) };
+  const environments = computerTools({ router: none, directory: none, names: () => [], transfer: async () => ({ text: "", isError: false }) });
+  const group = new HarnessGroup({ routing: { tools: environments }, exec: {} } as never).defs();
+  if (group.length !== GROUP_TOOLS.length) throw new Error("the harness group isn't whole here");
   return [
     ...botToolDefs(none, "s_1"), ...agentToolDefs(none, none, stop), routineToolDef(none, none), ...recordToolDefs(none, "s_1"),
     ...workshopToolDefs(none, none), appScreenshotToolDef(none, none), requestAccessTool(none, none, () => undefined),
     ...settingsTools(none), secretsTool(none, { prompts: {} } as never), glossaryTool(none), runToolDef(none), getFileTool(none), sendFileTool(none),
-    ...computerTools({ router: none, directory: none, names: () => [], transfer: async () => ({ text: "", isError: false }) }),
+    ...environments, ...group, chatDeleteTool({ remove: none })!, ...windowsShellTools(none),
     { name: RESOURCES_NAME, description: RESOURCES_DESCRIPTION, inputSchema: RESOURCES_SCHEMA },
     ...BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, SESSIONS, ROUTINES, TERMINAL, PANEL, WORKSPACE, SETTINGS,
   ];
@@ -50,13 +55,14 @@ function tools(): Def[] {
 
 /** The files `tools()` covers, by the import that brings each. */
 const HELD = [
+  "agents/chat.ts", "fence/win-shell-tools.ts",
   "agents/bridge/group.ts", "agents/bridge/panel.ts", "agents/bridge/routines.ts", "agents/bridge/sessions.ts", "agents/bridge/settings.ts", "agents/bridge/terminal.ts", "agents/bridge/tools.ts",
   "agents/bridge/workspace.ts", "agents/tools.ts", "approvals/request-access.ts", "bots/app-screenshot.ts", "bots/edit-bot.ts", "bots/records-tools.ts", "bots/tools.ts", "registry/workshop.ts", "routines/tool.ts",
   "runtime-sdk/turn-loop/glossary.ts", "sessions/get-file-tool.ts", "sessions/send-file-tool.ts", "settings-list/bot-tools.ts", "settings-list/secrets-tool.ts", "tree/computer-tools.ts", "tree/run-tool.ts",
 ];
 /** Files that hand on tools made elsewhere (a plugin's, the runtime's) or put a held one on a list, and make none of their own. */
 const PASSES_ON = [
-  "agents/chat.ts", "agents/plugin-reach.ts", "computer-use/browser/engine.ts", "computers/mcp-listing.ts", "computers/mcp.ts", "daemon.ts", "fence/win-shell-tools.ts", "glossary/index.ts", "mcp-apps/bridge.ts",
+  "agents/plugin-reach.ts", "computer-use/browser/engine.ts", "computers/mcp-listing.ts", "computers/mcp.ts", "daemon.ts", "glossary/index.ts", "mcp-apps/bridge.ts",
   "runtime-sdk/turn-loop/driver.ts", "runtime-sdk/turn-loop/plugin-mcp.ts", "runtime-sdk/turn-loop/servers.ts",
 ];
 
@@ -102,8 +108,6 @@ describe("the house rule for tools", () => {
     const rows = tools().map((d) => [d.name, Math.round((d.name.length + d.description.length + JSON.stringify(d.inputSchema).length) / 4)] as const).sort((a, b) => b[1] - a[1]);
     console.log(`tool definitions, about ${rows.reduce((n, r) => n + r[1], 0)} tokens in all\n${rows.map(([n, t]) => `${String(t).padStart(5)}  ${n}`).join("\n")}`);
     expect(rows.length).toBeGreaterThan(30);
-    expect(Object.keys(GROUP_DESCRIPTIONS).length).toBe(7);
-    expect(typeof HarnessGroup).toBe("function");
   });
 });
 

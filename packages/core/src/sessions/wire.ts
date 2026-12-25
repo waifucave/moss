@@ -124,7 +124,7 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }, 
     }
     case "agent_notice":
       // The local model answered: the notice a bot's conversation carries for it.
-      if ((s("warning") === "local_model" || s("warning") === "waiting_for_internet" || s("warning") === "model_ended") && s("text") !== undefined) return { type: "continuity_warning", warning: s("warning"), text: s("text") };
+      if ((s("warning") === "local_model" || s("warning") === "waiting_for_internet" || s("warning") === "waiting_for_allowance" || s("warning") === "model_ended") && s("text") !== undefined) return { type: "continuity_warning", warning: s("warning"), text: s("text") };
       return s("text") === undefined ? undefined : { type: "hook_notice", text: s("text"), level: "notice" };
     case "agent_tool_call": {
       const id = s("id");
@@ -325,11 +325,11 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
     case "task-notification":
       return {
         type: "agent_finished", ...envelope, agent: input.agent, backend: input.backend, stopReason: input.stopReason,
-        text: input.text, transcript: input.transcript, ...(input.usage === undefined ? {} : { usage: input.usage }), ...(input.tookMs === undefined ? {} : { tookMs: input.tookMs }),
+        text: input.said ?? input.text, transcript: input.transcript, ...(input.usage === undefined ? {} : { usage: input.usage }), ...(input.tookMs === undefined ? {} : { tookMs: input.tookMs }),
       };
     case "routine":
       if (opts.kind === "side-thread" || opts.kind === "coding") {
-        return { type: "note", ...envelope, from: { kind: "core" }, label: input.name.slice(0, 120), text: input.text };
+        return { type: "note", ...envelope, from: { kind: "core" }, label: input.name.slice(0, 120), text: input.said ?? input.text };
       }
       // A notification is the bot's to write up: projected under its own type, which clients do not draw (a client
       // that doesn't know the type ignores it the same way). A posted result is shown as it is, as before.
@@ -339,7 +339,7 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
           text: input.text, failed: input.failed ?? false, ...(input.at === undefined ? {} : { at: input.at }),
         };
       }
-      return { type: "routine_result", ...envelope, routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.text, failed: input.failed ?? false };
+      return { type: "routine_result", ...envelope, routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.said ?? input.text, failed: input.failed ?? false };
     case "plugin":
       return {
         type: "plugin_message", ...envelope, from: { kind: "plugin", pluginId: input.pluginId }, text: input.text,

@@ -5,6 +5,7 @@ import type { Options, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sd
 import { MOSS_CODE_ID, MossCodeBackend } from "../moss-code/backend";
 import { botChildFor } from "../bot-child";
 import { DATA_RETENTION_TEXT } from "../../model-retention";
+import { failureWords } from "../../projector/failure-words";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { runtimeModelId } from "../../runtime-sdk/model-tag";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
@@ -78,7 +79,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent and a model that needs data ret
     const w = make(spawn, api.url, { defaultModel: () => OLD, waits: () => { offered++; return true; } });
     const id = await start(w, "hello", NEW);
     await waitFor(() => ends(w, id).length === 1, "the refused turn");
-    expect(ends(w, id)[0]).toEqual({ reason: "failed", failure: "error", text: DATA_RETENTION_TEXT });
+    expect(ends(w, id)[0]).toEqual({ reason: "failed", failure: "error", text: DATA_RETENTION_TEXT, said: failureWords("data_retention") });
     expect([offered, w.host.get(id)!.model]).toEqual([0, NEW]);
   }, 60_000);
 });

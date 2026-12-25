@@ -50,7 +50,7 @@ import { NewSession } from "./NewSession";
 import { TasksView } from "./TasksView";
 import { Waiting, waitingSessions } from "./Waiting";
 import { SessionTabs, markOf, type OpenTab } from "./SessionTabs";
-import { useCloseGuard } from "./close-guard";
+import { CloseConfirm, useCloseGuard } from "./close-guard";
 import { Bell } from "./Bell";
 import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { FoundKind } from "./find";
@@ -186,7 +186,7 @@ function NothingHere({ title }: { title: string }) {
  *  none live, the newest that has stopped (it stays in the lists, marked). An archived one never. */
 export function newestCoding(sessions: readonly SessionView[]): SessionView | undefined {
   const newest = (list: readonly SessionView[]) => list.reduce<SessionView | undefined>((a, x) => (a === undefined || x.startedAt > a.startedAt ? x : a), undefined);
-  const mine = sessions.filter((x) => x.kind === "coding" && x.archived !== true && x.sideOf === undefined);
+  const mine = sessions.filter((x) => x.kind === "coding" && x.archived !== true && x.sideOf === undefined && x.private !== true);
   return newest(mine.filter((x) => x.status !== "stopped")) ?? newest(mine);
 }
 
@@ -388,6 +388,20 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const [note, setNote] = useState<Omit<ShellTrail, "kind">>({ n: 0 });
   // What stands beside a coding session: its side chats (sessions of their own, which only this tab's panel shows), and what its agent can do.
   const core = useCore();
+  // A private chat (`SessionView.private`) is in no list: this window alone hears of it, and drops it once it is deleted.
+  useEffect(() => {
+    if (core === undefined) return;
+    const heard = core.on("session_changed", (e) => { const s = (e as { session?: SessionView }).session; if (s?.private === true) setById((l) => (l.some((x) => x.id === s.id) ? l.map((x) => (x.id === s.id ? s : x)) : [...l, s])); });
+    const gone = core.on("session_removed", (e) => { const id = (e as { id?: string }).id; setById((l) => (l.some((x) => x.id === id) ? l.filter((x) => x.id !== id) : l)); });
+    return () => { heard?.(); gone?.(); };
+  }, [core]);
+  const isPrivate = (id: string | undefined): boolean => sessions?.some((x) => x.id === id && x.private === true) === true;
+  // A private chat is deleted as it closes, without a question. Only one that couldn't be is said, and stays open.
+  const [endsPrivate, setEndsPrivate] = useState<{ id: string; then: () => void } | undefined>(undefined);
+  const endPrivate = (id: string, then: () => void) => {
+    setEndsPrivate(undefined);
+    (core === undefined ? Promise.reject(new Error("no engine")) : core.call("session.closePrivate", { id })).then(then, () => setEndsPrivate({ id, then }));
+  };
   const besideAgent = useBesideAgent(core as never, session?.kind === "coding" ? session.backend : undefined);
   const sideChats = useMemo(() => sideChatsOf(sessions ?? [], session?.id), [sessions, session?.id]);
   const [sideAsks, setSideAsks] = useState<Readonly<Record<string, SideAsk>>>({});
@@ -632,6 +646,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // or the start page with none; a panel of the tab shown that holds unsaved work asks first, as the sidebar's close does.
   const closeSessionTab = (id: string) => {
     if (shownId !== id) {
+      if (isPrivate(id)) return endPrivate(id, () => dropTab(id));
       dropTab(id);
       return;
     }
@@ -639,7 +654,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const rest = openTabs.filter((t) => t.id !== id);
     const next = rest[at] ?? rest[at - 1];
     const to: ShellRoute = next !== undefined ? { route: "agent", params: { session: next.id } } : { route: "start", params: {} };
-    const finish = () => { dropTab(id); go(to); };
+    const leave = () => { dropTab(id); go(to); };
+    const finish = isPrivate(id) ? () => endPrivate(id, leave) : leave;
     const heldId = viewIds.find((v) => guard.holds(elOfView(v)));
     if (heldId === undefined) finish();
     else guard.request(titleOfView(heldId), elOfView(heldId), finish);
@@ -672,7 +688,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // A tab's menu: open it in a window of its own (the main window), or move it back (a session window's own tab).
   const menu = useMenu();
   const tabMenu = (id: string, at: { x: number; y: number }) => {
-    if (props.onWindow === undefined) return;
+    // (A private chat stays in the window it was begun in.)
+    if (props.onWindow === undefined || isPrivate(id)) return;
     const items = pinned !== undefined ? [{ id: "back", label: S.moveBack }] : [{ id: "window", label: S.openInWindow }];
     void Promise.resolve(menu(items, at)).then((picked) => {
       if (picked === "back" && pinned !== undefined) props.onWindow?.({ op: "back", session: pinned });
@@ -684,8 +701,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     <SessionTabs
       tabs={openTabs}
       single={pinned !== undefined}
-      {...(props.onWindow !== undefined ? { onDropOut: (id: string, outside: boolean) => props.onWindow?.({ op: "drop", session: id, ...(outside ? { outside: true } : {}) }), onMenu: tabMenu } : {})}
-      {...(props.onWindow !== undefined && pinned === undefined ? { onOpenWindow: (id: string) => props.onWindow?.({ op: "open", session: id }) } : {})}
+      {...(props.onWindow !== undefined ? { onDropOut: (id: string, outside: boolean) => { if (!isPrivate(id)) props.onWindow?.({ op: "drop", session: id, ...(outside ? { outside: true } : {}) }); }, onMenu: tabMenu } : {})}
+      {...(props.onWindow !== undefined && pinned === undefined ? { onOpenWindow: (id: string) => { if (!isPrivate(id)) props.onWindow?.({ op: "open", session: id }); } } : {})}
       selected={shownId}
       startSelected={shown?.route === "start"}
       page={stripPage}
@@ -994,7 +1011,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     showVersion(r.id);
   };
   const versions = useMemo(() => (session?.chat === undefined ? [] : versionsIn(session.id, sessions ?? [])), [session?.id, session?.chat, sessions]);
-  const beside = session?.kind !== "coding" || besideAgent === undefined ? {} : {
+  const beside = session?.kind !== "coding" || session.private === true || besideAgent === undefined ? {} : {
     ...(besideAgent.sideChats === true ? { onSideChat: openBeside } : { sideChatOff: S.sideChatOff(besideAgent.name) }),
     ...(besideAgent.branches !== undefined ? { onBranch: branchFrom, branchFrom: besideAgent.branches, ...(session.chat !== undefined && besideAgent.branches === "answer" ? { onEditMessage: editMessage } : {}), ...(versions.length > 0 ? { versions, onVersion: (id: string, at: number) => { setFound({ session: id, seq: at, ask: ++foundAsk.current, later: true }); showVersion(id); } } : {}) } : { forkOff: S.forkOff(besideAgent.name) }),
   };
@@ -1121,7 +1138,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   // What a panel holds now, as the session's own row says it.
   const madeCount = useMadeCount(core, kind && madeHere && model.shown && T.frontTab(model) === undefined ? tabSession : undefined);
-  const noteOf = (id: string): Pick<PanelOption, "note"> => {
+  const noteOf = (id: string) => {
     const added = session?.added ?? 0, removed = session?.removed ?? 0;
     const on = Math.max(session?.waiting?.tasks ?? 0, (session?.subagents ?? []).filter((a) => a.state === "running").length); // (An agent in the background is one of its tasks too.)
     if (id === "diff" && added + removed > 0) return { note: <>{added > 0 && <span className="cl-panel-options__added">+{added.toLocaleString("en-US")}</span>}{removed > 0 && <span className="cl-panel-options__removed">−{removed.toLocaleString("en-US")}</span>}</> };
@@ -1434,7 +1451,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       {...(pinned === undefined ? { places: walkable } : {})}
       {...(searching !== undefined && !asksOverAll ? { search: { cards: cardPending, onClose: closeSearch, content: (beside: boolean) => (
         <SearchWindow beside={beside}
-          sessions={sessions ?? []} {...(shownId !== undefined ? { shown: shownId } : {})} waits={cardSessions} off={offlineComputers} {...(here !== undefined ? { here } : {})}
+          sessions={(sessions ?? []).filter((x) => x.private !== true)} {...(shownId !== undefined ? { shown: shownId } : {})} waits={cardSessions} off={offlineComputers} {...(here !== undefined ? { here } : {})}
           actions={searched()}
           {...(core ? { ask: (method: string, params: unknown) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, params) } : {})}
           {...(searching.kind !== undefined ? { kind: searching.kind } : {})}
@@ -1477,6 +1494,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       {main}
     </Window>
     {guard.dialog}
+    {endsPrivate !== undefined && (
+      <CloseConfirm title="" words={{ text: S.privateNotClosed, close: S.closeAgain }} onKeep={() => setEndsPrivate(undefined)} onClose={() => endPrivate(endsPrivate.id, endsPrivate.then)} />
+    )}
     {wantsSettings && pinned === undefined && (
       <div hidden data-settings-rows=""><Spot name="main" spotKey="settings" props={{ route: "settings", params: {}, navigate, onActions: setSettingActions }} /></div>
     )}

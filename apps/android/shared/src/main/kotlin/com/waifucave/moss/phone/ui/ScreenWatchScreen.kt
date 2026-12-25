@@ -71,10 +71,14 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -89,6 +93,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.ScreenDisplaysModel
@@ -132,7 +138,9 @@ fun ScreenFlow(client: EngineClient, computerName: String, openDisplay: Long? = 
     val open = watching
     if (open != null) {
         BackHandler { watching = null }
-        ScreenWatchScreen(open, computerName, displays.displays, onShow = { next -> watching = displays.watchModel(next).also { it.useDirectTouch(open.directTouch) } }) { watching = null }
+        ScreenWatchScreen(open, computerName, displays.displays, displays.away, onShow = { next ->
+            watching = displays.watchModel(next).also { it.useDirectTouch(open.directTouch); it.wantsSound = open.hears }
+        }) { watching = null }
     } else {
         ScreenDisplaysScreen(displays, computerName, onOpen = { watching = displays.watchModel(it) }, onBack = onBack)
     }
@@ -194,19 +202,38 @@ internal fun ScreenHeader(title: String, onBack: () -> Unit) {
 
 /**
  * The live view of a display of the person's computer, with the person's touches and keys going to it: upright with its controls below, and on its side with
- * the picture over the whole phone. [displays] are all the computer's displays, and [onShow] shows another one in the same place.
+ * the picture over the whole phone. [displays] are all the computer's displays, and [onShow] shows another one in the same place; [away] is what can't be done
+ * from here while no one is there.
  */
 @Composable
-fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: List<ComputerDisplay> = emptyList(), onShow: (ComputerDisplay) -> Unit = {}, onDone: () -> Unit) {
+fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: List<ComputerDisplay> = emptyList(), away: List<String> = emptyList(), onShow: (ComputerDisplay) -> Unit = {}, onDone: () -> Unit) {
     var typing by remember { mutableStateOf(false) }
     val c = MossTheme.colors
+    val app = LocalContext.current.applicationContext
     DisposableEffect(model) {
+        if (model.makeSpeaker == null) model.makeSpeaker = { ScreenSpeaker(app, it) }
+        if (model.putOnClipboard == null) model.putOnClipboard = { ScreenClipboard.put(app, it) }
         model.start()
         // Leaving the screen lets go of every button and key held, then stops the watch.
         onDispose {
             model.stop()
             model.video.release()
         }
+    }
+    // The sound goes with the app, and comes back with it.
+    val context = LocalContext.current
+    val lifecycle = remember(context) { context.lifecycleOwner() }?.lifecycle
+    DisposableEffect(model, lifecycle) {
+        val o = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) model.rest() else if (e == Lifecycle.Event.ON_START) model.back() }
+        lifecycle?.addObserver(o)
+        onDispose { lifecycle?.removeObserver(o) }
+    }
+    // The phone doesn't lock itself while this is in front and pictures come; once the watch has ended, or the page is left, it does as ever.
+    val page = LocalView.current
+    val live = model.state == ScreenWatchModel.State.Live
+    DisposableEffect(page, live) {
+        page.keepScreenOn = live
+        onDispose { page.keepScreenOn = false }
     }
     val activity = LocalContext.current.activity()
     // Leaving the page leaves the phone as the person holds it.
@@ -250,6 +277,7 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
                                 if (!over) EdgeTap(Modifier.align(edge)) { over = true }
                             }
                             Column(Modifier.align(Alignment.BottomCenter).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                ScreenSaid(model)
                                 if (model.state != ScreenWatchModel.State.Live) ScreenStatus(model)
                                 ScreenNote(model)
                             }
@@ -261,7 +289,9 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
             }
         } else Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
             ScreenHeader(computerName, onDone)
-            Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // As it fits, what stands under the picture may be longer than the page; made larger, the picture takes what height there is.
+            val fits = !typing && scale.doubleValue <= 1.0
+            Column(Modifier.weight(1f).fillMaxWidth().then(if (fits) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (model.relayed) {
                     Text(ScreenWatchModel.relayWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-relay-note"))
                 } else if (model.pictures) {
@@ -270,17 +300,26 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
                 model.computerNotice?.let {
                     Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-notice"))
                 }
+                model.session?.words?.let {
+                    Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-session"))
+                }
                 // The picture alone near the top, as high as it is, with its buttons under it; made larger it takes what height there is.
-                Box(Modifier.weight(1f, fill = false).fillMaxWidth().pictureHeight(display) { scale.doubleValue }.clip(RoundedCornerShape(8.dp))) { room(typing, Color.Transparent) {} }
-                ScreenStatus(model)
+                Box((if (fits) Modifier else Modifier.weight(1f, fill = false)).fillMaxWidth().pictureHeight(display) { scale.doubleValue }.clip(RoundedCornerShape(8.dp))) {
+                    room(typing, Color.Transparent) {}
+                    Box(Modifier.align(Alignment.BottomCenter).padding(8.dp)) { ScreenSaid(model) }
+                }
+                val inControl = live && model.canControl
+                if (!inControl) ScreenStatus(model)
                 if (model.canControl) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         KeyboardButton(typing) { typing = it }
                         ScreenButtons(model, displays, onShow, turn)
                     }
+                    if (inControl) ScreenStatus(model)
                     if (!typing) ScreenHelp(model)
                 }
                 ScreenNote(model)
+                if (fits && live && away.isNotEmpty()) ScreenAwayLines(away)
             }
             if (model.canControl && typing) Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { ScreenKeyRow(model) }
         }
@@ -439,7 +478,7 @@ private fun ScreenStatus(model: ScreenWatchModel) {
         ScreenWatchModel.State.Live -> Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(c.secondary, CircleShape))
             Spacer(Modifier.width(6.dp))
-            Text("Live", style = MossType.footnote, color = c.secondary)
+            Text(if (model.canControl) ScreenWatchModel.inControlWords else "Live", style = MossType.footnote, color = c.secondary)
         }
         is ScreenWatchModel.State.Ended -> ScreenEnded(model, s.words)
         is ScreenWatchModel.State.Failed -> ScreenEnded(model, s.words)
@@ -460,6 +499,28 @@ private fun ScreenNote(model: ScreenWatchModel) {
     model.controlNote?.let { Text(it, style = MossType.footnote, color = MossTheme.colors.secondary, textAlign = TextAlign.Center) }
 }
 
+/** About what he just did, over the picture's lower edge for a moment. */
+@Composable
+private fun ScreenSaid(model: ScreenWatchModel) {
+    val c = MossTheme.colors
+    model.said?.let {
+        Text(
+            it, style = MossType.footnote, color = c.text, textAlign = TextAlign.Center,
+            modifier = Modifier.background(c.card, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp).testTag("screen-said").semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
+}
+
+/** The computer's own sentences, said before he relies on it. */
+@Composable
+private fun ScreenAwayLines(lines: List<String>) {
+    val c = MossTheme.colors
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("screen-away"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("When no one is there", style = MossType.footnote, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.semantics { heading() })
+        for (l in lines) Text(l, style = MossType.footnote, color = c.secondary)
+    }
+}
+
 /** What the touches do, in a plain line. */
 @Composable
 private fun ScreenHelp(model: ScreenWatchModel) {
@@ -475,27 +536,56 @@ private fun KeyboardButton(typing: Boolean, setTyping: (Boolean) -> Unit) {
     Box(Modifier.testTag("screen-keyboard")) { RoundButton((if (typing) MossIcon.HideKeyboard else MossIcon.Keyboard).vector, if (typing) "Hide keyboard" else "Keyboard") { setTyping(!typing) } }
 }
 
-/** Turning, the computer's other displays, and direct touch. */
+/** Copy and paste, the computer's sound, turning, and what is there to choose and to know beside them. */
 @Composable
 private fun ScreenButtons(model: ScreenWatchModel, displays: List<ComputerDisplay>, onShow: (ComputerDisplay) -> Unit, turn: () -> Unit) {
     val c = MossTheme.colors
-    var choosing by remember { mutableStateOf(false) }
+    var clipboard by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
-    RoundButton(MossIcon.RotateDevice.vector, "Turn the picture", onClick = turn)
-    if (displays.size > 1) Box {
-        RoundButton(MossIcon.Monitor.vector, "Display") { choosing = true }
-        DropdownMenu(choosing, { choosing = false }) {
-            for (d in displays) DropdownMenuItem(
-                text = { Text("${d.name}, ${d.sizeText}", style = MossType.body, color = c.text) },
-                trailingIcon = { RadioButton(selected = d.id == model.display.id, onClick = null) },
-                onClick = { choosing = false; if (d.id != model.display.id) onShow(d) },
-                modifier = Modifier.testTag("screen-show-${d.id}"),
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    if (model.canShareClipboard) Box {
+        RoundButton(MossIcon.Clipboard.vector, "Clipboard") { clipboard = true }
+        DropdownMenu(clipboard, { clipboard = false }) {
+            DropdownMenuItem(
+                text = { Text("Copy", style = MossType.body, color = c.text) }, leadingIcon = { Icon(MossIcon.Copy.vector, null, tint = c.text) },
+                onClick = { clipboard = false; model.copy() }, modifier = Modifier.testTag("screen-copy"),
+            )
+            DropdownMenuItem(
+                text = { Text("Paste", style = MossType.body, color = c.text) }, leadingIcon = { Icon(MossIcon.Paste.vector, null, tint = c.text) },
+                onClick = {
+                    clipboard = false
+                    // The one place the phone's clipboard is read: this press.
+                    val now = ScreenClipboard.now(context)
+                    scope.launch { model.paste(ScreenClipboard.clip(context, now)) }
+                },
+                modifier = Modifier.testTag("screen-paste"),
             )
         }
     }
+    if (model.canHear) Box(Modifier.testTag("screen-sound").semantics { stateDescription = if (model.hears) "On" else "Off" }) {
+        RoundButton((if (model.hears) MossIcon.Volume else MossIcon.Mute).vector, "Sound") { model.turnSound(!model.hears) }
+    }
+    RoundButton(MossIcon.RotateDevice.vector, "Turn the picture", onClick = turn)
     Box {
         RoundButton(MossIcon.More.vector, "More") { more = true }
         DropdownMenu(more, { more = false }) {
+            if (displays.size > 1) {
+                for (d in displays) DropdownMenuItem(
+                    text = { Text("${d.name}, ${d.sizeText}", style = MossType.body, color = c.text) },
+                    trailingIcon = { RadioButton(selected = d.id == model.display.id, onClick = null) },
+                    onClick = { more = false; if (d.id != model.display.id) onShow(d) },
+                    modifier = Modifier.testTag("screen-show-${d.id}"),
+                )
+                HorizontalDivider(color = c.stroke)
+            }
+            // A menu's heading: to be read, not pressed.
+            model.numbers?.let { n ->
+                Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 2.dp).testTag("screen-numbers").semantics(mergeDescendants = true) { heading() }) {
+                    Text(n.line, style = MossType.footnote, color = c.secondary)
+                    n.why?.let { Text(it, style = MossType.footnote, color = c.secondary) }
+                }
+            }
             DropdownMenuItem(
                 text = { Text("Direct touch", style = MossType.body, color = c.text) },
                 trailingIcon = { Checkbox(checked = model.directTouch, onCheckedChange = null) },
@@ -713,14 +803,28 @@ private suspend fun PointerInputScope.watchMouse(report: (ScreenGesture, Dim) ->
 
 // Keys
 
-private fun handleKey(model: ScreenWatchModel, e: KeyEvent): Boolean {
+private fun handleKey(model: ScreenWatchModel, e: KeyEvent, paste: () -> Unit): Boolean {
     val down = when (e.type) {
         KeyEventType.KeyDown -> true
         KeyEventType.KeyUp -> false
         else -> return false
     }
+    // Ctrl+V on a keyboard attached to the phone pastes what is on the phone, as on a computer.
+    val k = e.nativeKeyEvent
+    if (k.keyCode == android.view.KeyEvent.KEYCODE_V && k.isCtrlPressed && !k.isShiftPressed && !k.isAltPressed && !k.isMetaPressed && model.canShareClipboard) {
+        if (down && k.repeatCount == 0) paste()
+        return true
+    }
     // A key with no code (Back, Home, the volume) goes to the system as usual.
     return model.hardwareKey(down, e.nativeKeyEvent.keyCode, e.nativeKeyEvent.metaState)
+}
+
+/** What the paste keys do: the phone's clipboard, read at that press. */
+@Composable
+private fun pastes(model: ScreenWatchModel): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    return { val now = ScreenClipboard.now(context); scope.launch { model.paste(ScreenClipboard.clip(context, now)) } }
 }
 
 /**
@@ -730,6 +834,7 @@ private fun handleKey(model: ScreenWatchModel, e: KeyEvent): Boolean {
  */
 @Composable
 private fun HardwareKeys(model: ScreenWatchModel) {
+    val paste = pastes(model)
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         // After the view is laid out: asking for the focus sooner finds nothing to give it to.
@@ -739,7 +844,7 @@ private fun HardwareKeys(model: ScreenWatchModel) {
     Box(
         Modifier.size(1.dp).focusRequester(focus)
             .onFocusChanged { if (!it.isFocused) model.cancelKeys() }
-            .onPreviewKeyEvent { handleKey(model, it) }
+            .onPreviewKeyEvent { handleKey(model, it, paste) }
             .focusable(),
     )
 }
@@ -754,6 +859,7 @@ private const val KEY_SENTINEL = "\u200B"
  */
 @Composable
 private fun SoftKeys(model: ScreenWatchModel) {
+    val paste = pastes(model)
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     var value by remember { mutableStateOf(TextFieldValue(KEY_SENTINEL, TextRange(KEY_SENTINEL.length))) }
@@ -778,6 +884,6 @@ private fun SoftKeys(model: ScreenWatchModel) {
         keyboardActions = KeyboardActions(onAny = { model.press(ScreenKeys.RETURN) }),
         modifier = Modifier.size(1.dp).focusRequester(focus)
             .onFocusChanged { if (!it.isFocused) model.cancelKeys() }
-            .onPreviewKeyEvent { handleKey(model, it) },
+            .onPreviewKeyEvent { handleKey(model, it, paste) },
     )
 }

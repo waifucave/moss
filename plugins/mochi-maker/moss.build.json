@@ -1,0 +1,15 @@
+{
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Mochi Maker's own web build (waifucave/Mochi-Maker, pinned by url and SHA-256, the pin the manifest's `downloads` held before MOSS shipped it), in editors/editor-web/, served to the panel from the plugin's own folder. Read only by the release and build scripts, never by the engine.",
+  "build": 1,
+  "fetch": {
+    "all": [
+      {
+        "url": "https://github.com/waifucave/Mochi-Maker/releases/download/v0.1.1/mochi-maker-web.zip",
+        "sha256": "0e04fe58a0a4c3509267cf7b122f2c89e8f9a5b9c8f79ea1ed4bdd48378b40e7",
+        "into": "editors/editor-web",
+        "format": "zip",
+        "strip": 0
+      }
+    ]
+  }
+}

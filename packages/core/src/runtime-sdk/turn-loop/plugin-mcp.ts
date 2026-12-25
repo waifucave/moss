@@ -491,6 +491,8 @@ export interface PluginMcpOptions {
     notice?(said: unknown, ask: (method: string, params: Record<string, unknown>) => Promise<unknown>): void;
     /** The server these sessions asked is gone. */
     gone?(sessions: readonly string[]): void;
+    /** The last call of a session that ran on such a server is over, however it ended. */
+    over?(call: { as: Caller; session: string }): void;
   };
   /** Yields one event-loop turn between starting or publishing servers (default `setTimeout(..., 0)`). */
   turn?(): Promise<void>;
@@ -1940,7 +1942,9 @@ export class PluginMcp {
       refusals: at.refusals,
       over: () => {
         const now = of.get(session);
-        if (now !== undefined && --now.n <= 0) of.delete(session);
+        if (now === undefined || --now.n > 0) return;
+        of.delete(session);
+        if (this.#clients.get(server)?.client.confirmed !== undefined) this.#o.appAccess?.over?.({ as, session });
       },
     };
   }

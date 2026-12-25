@@ -610,7 +610,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       const a = args as Record<string, unknown> | undefined;
       if (op === "setModel") return fn(a?.model, a?.effort);
       if (op === "setOption") return fn(a?.option, a?.value);
-      if (op === "setLevel") return fn((args as { level?: unknown } | undefined)?.level);
+      if (op === "setLevel") return fn(a?.level, ...(a?.planning === undefined ? [] : [a.planning]));
       if (op === "runCommand") return fn(a?.name, a?.args);
       return fn();
     },

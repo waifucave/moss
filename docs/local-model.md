@@ -41,7 +41,8 @@ fall to it is refused with that sentence and the other ways (a provider, a sign-
 
 **Where the engine is.** `resources/local-model` beside `daemon` and `plugins`, in both apps, with both licence texts and `THIRD-PARTY.md`. `scripts/local-model.ts`
 stages it for a build. `MOSS_LOCAL_MODEL=off` leaves it out, `MOSS_LOCAL_MODEL_CACHE` keeps its download. MOSS's engine finds it in its own build or in an
-installed app (`where.ts`); an AppImage's is copied into the home. A build without it says so in Settings.
+installed app (`where.ts`); an AppImage's is copied into the home. A dev copy (`bun run dev:copy`) stages the same file with the same check into `dist/dev/local-model`,
+and says in one line when it couldn't be downloaded. A build without the engine has no local model: Settings shows nothing of it, and nothing is asked or downloaded.
 
 **Proof.** `.github/workflows/local-model.yml` runs a fresh home against the real engine and model on macOS, Windows and Linux, and Linux once more
 on a network that goes away and comes back (`scripts/ci/no-internet-e2e.ts`): all day on the shared branch, and from a branch's own run when the branch

@@ -9,6 +9,7 @@ import {
 } from "./children";
 import { createEchoWindow, type EchoWindow } from "./dedupe";
 import { classifyThrown, sanitizeDetail } from "./errors";
+import { failureWords, providerOfInit, providerOfModel } from "./failure-words";
 import { isKnownUnpersistedKind, kindOf, summarize } from "./hooks";
 import { isQuestionTool } from "./questions";
 import { ThinkingBlocks, asReasoningProgressFrame } from "./thinking";
@@ -190,6 +191,8 @@ class ProjectorImpl implements Projector {
    * behaviour is byte-identical to before this release.
    */
   private mainModel: MainModelKey | undefined;
+  /** Who the runtime asks, by provider id: a failure's sentence names them. */
+  private provider: string | undefined;
   /**
    * 0.0.17 (P-B1 item 3): has a subagent or a web tool's inner pass been able to spend on the MAIN
    * ledger row since the previous terminal?
@@ -432,6 +435,7 @@ class ProjectorImpl implements Projector {
     if (init !== undefined) {
       this.backendSessionId = typeof init.session_id === "string" ? init.session_id : undefined;
       this.mainModel = mainModelKeyFrom(init);
+      this.provider = providerOfInit(init);
       this.deps.log.debug?.("[projector] session init", {
         sessionId: this.deps.sessionId, mode: this.deps.mode,
         model: typeof init.model === "string" ? init.model : undefined,
@@ -460,6 +464,7 @@ class ProjectorImpl implements Projector {
       if (typeof to === "string" && to.length > 0) {
         const slash = to.lastIndexOf("/");
         this.mainModel = { key: to, modelId: slash >= 0 ? to.slice(slash + 1) : to };
+        this.provider = providerOfModel(to) ?? this.provider;
         // The DELTA is rebased too, and it must be: `previous.main` is the OLD row's cumulative
         // input, and the new row starts at zero from here — subtracting one from the other would
         // answer 0 for the first turn on the new model (an absent `contextTokens` at exactly the
@@ -753,6 +758,7 @@ class ProjectorImpl implements Projector {
         const out = projectTerminal({
           result: resultFrame, sessionId: this.deps.sessionId, threadId: MAIN_THREAD,
           previous: this.totals, rounds, ...(this.mainModel === undefined ? {} : { mainModel: this.mainModel }),
+          ...(this.provider === undefined ? {} : { provider: this.provider }),
           ...(sawSharedRowActivity ? { sawSharedRowActivity } : {}),
           ...(this.stopAnnounced ? { stopAlreadyAnnounced: true } : {}),
         });
@@ -948,7 +954,7 @@ class ProjectorImpl implements Projector {
       ...(aborted
         ? [{ type: "turn_completed", sessionId: this.deps.sessionId, threadId: MAIN_THREAD, stopReason: "aborted", inputTokens: 0, outputTokens: 0 } as const]
         : [
-            { type: "agent_error", sessionId: this.deps.sessionId, threadId: MAIN_THREAD, message: classified.message, code: classified.code } as const,
+            { type: "agent_error", sessionId: this.deps.sessionId, threadId: MAIN_THREAD, message: failureWords(classified.code, err instanceof Error ? err.message : undefined, this.provider), detail: classified.message, code: classified.code } as const,
             { type: "turn_completed", sessionId: this.deps.sessionId, threadId: MAIN_THREAD, stopReason: "error", inputTokens: 0, outputTokens: 0 } as const,
           ]),
     ]);

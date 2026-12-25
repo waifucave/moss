@@ -4,9 +4,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assetNames, buildOf, sha256sums, versionOf } from "./package-release";
-import { craftEntryOf, parseSums, pinBuildFile, pinDownload, pinnedEntry, programIn, provenanceProblem, type ReleaseAsset } from "./pin-release";
+import { craftEntryOf, parseSums, pinBuildFile, pinnedEntry, provenanceProblem, type ReleaseAsset } from "./pin-release";
 import { parseBuildFile } from "../release/plugin-staging";
-import { ROOT } from "./prepare";
+import { readPins, ROOT } from "./prepare";
 
 const H = (c: string) => c.repeat(64);
 
@@ -78,38 +78,17 @@ describe("pinning a published release into the build files", () => {
     expect(provenanceProblem(null, H("a"), "waifucave/moss-craft", "v1.0.0")).toContain("not an SLSA");
   });
 
-  test("the office plugin's build file pins every Craft build from a moss-craft release: no CI artifact is left", () => {
-    const build = parseBuildFile(readFileSync(join(ROOT, "plugins", "office", "moss.build.json"), "utf8"), "office");
-    expect(Object.values(build.ci).flat()).toEqual([]);
-    const craft = Object.values(build.fetch).flat().filter((d) => d.into.startsWith("editors/gridcraft"));
-    expect(craft.length).toBe(5);
-    for (const d of craft) expect(d.url).toStartWith("https://github.com/waifucave/moss-craft/releases/download/");
-  });
-});
-
-describe("pinning an editor a person downloads", () => {
-  const plugin = join(import.meta.dir, "../../plugins/media");
-  const names = ["moss.json", "shared/apps.ts", "test/manifest.test.ts"];
-  const texts = Object.fromEntries(names.map((n) => [n, readFileSync(join(plugin, n), "utf8")]));
-  const was = (JSON.parse(texts["moss.json"]!) as { downloads: Record<string, { url: string; sha256: string; size: number }> }).downloads.effectcraft!;
-  const now = { url: "https://github.com/waifucave/moss-craft/releases/download/v9.9.9/effectcraft-0.26.0-web.zip", sha256: "ab".repeat(32), size: 12345678, program: "effectcraft-web-0123abcd" };
-
-  test("its address, hash, size and program names are the new ones in the manifest, the list of apps and the test; the plugin's other editor stays", () => {
-    const next = pinDownload(texts, "effectcraft", was, now);
-    const downloads = JSON.parse(next["moss.json"]!).downloads;
-    expect(downloads.effectcraft).toMatchObject({ url: now.url, sha256: now.sha256, size: now.size });
-    expect(downloads.filmcraft).toEqual(JSON.parse(texts["moss.json"]!).downloads.filmcraft);
-    expect(next["shared/apps.ts"]).toContain("size: 12345678");
-    expect(next["shared/apps.ts"]).toContain('glue: "effectcraft-web-0123abcd.js", wasm: "effectcraft-web-0123abcd_bg.wasm"');
-    expect(next["shared/apps.ts"]).toContain('glue: "filmcraft_web.js"');
-    expect(next["test/manifest.test.ts"]).toContain(now.sha256);
-    expect(next["test/manifest.test.ts"]).toContain("(12,345,678 bytes)");
-    for (const text of Object.values(next)) expect(text.includes(was.sha256) || text.includes(was.url)).toBe(false);
-  });
-
-  test("a build's program file is found by its name, and a build without one is refused", () => {
-    expect(programIn("wordcraft", ["index.html", "wordcraft-web-b69d8.js", "wordcraft-web-b69d8_bg.wasm", "moss-boot.js"])).toBe("wordcraft-web-b69d8");
-    expect(programIn("filmcraft", ["filmcraft_web.js", "filmcraft_web_bg.wasm"])).toBe("filmcraft_web");
-    expect(() => programIn("filmcraft", ["index.html"])).toThrow("no program file");
+  test("every plugin's Craft builds are pinned from a moss-craft release, the nine web builds and Sheets' four programs: no CI artifact is left", () => {
+    const into: string[] = [];
+    for (const plugin of ["office", "creative", "media"]) {
+      const build = parseBuildFile(readFileSync(join(ROOT, "plugins", plugin, "moss.build.json"), "utf8"), plugin);
+      expect(Object.values(build.ci).flat()).toEqual([]);
+      for (const d of Object.values(build.fetch).flat().filter((x) => x.into.startsWith("editors/"))) {
+        expect(d.url).toStartWith("https://github.com/waifucave/moss-craft/releases/download/");
+        into.push(d.into.slice("editors/".length));
+      }
+    }
+    expect(into.filter((d) => d.endsWith("-web")).sort()).toEqual(Object.keys(readPins().editors).map((e) => `${e}-web`).sort());
+    expect(into.filter((d) => !d.endsWith("-web"))).toEqual(Array(4).fill("gridcraft-cli"));
   });
 });

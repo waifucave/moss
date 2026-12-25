@@ -68,6 +68,21 @@ describe("the settings window", () => {
     expect(h.onClose).toHaveBeenCalledTimes(1);
   });
 
+  test("a provider reached with the MOSS account is the first to add: a few words under its name, the rest behind its question mark; on, neither", () => {
+    const key = { id: "a", name: "Alpha", method: "api-key" as const, connected: false, status: "" };
+    const cloud = { id: "m", name: "MOSS Cloud", method: "core" as const, connected: false, status: "", byAccount: { signedIn: false, waiting: false } };
+    const h = setup({ section: "keys", keysListed: true, keys: [key, cloud] });
+    fireEvent.click(document.querySelector("[data-keys-add-open]")!);
+    expect([...document.querySelectorAll("[data-key-row]")].map((r) => r.getAttribute("data-key-row"))).toEqual(["m", "a"]);
+    const row = () => document.querySelector<HTMLElement>('[data-key-row="m"]')!;
+    expect(row().querySelector(".cl-settings__text")!.textContent).toBe("MOSS CloudFree with your MOSS account.");
+    expect(document.querySelector('[data-key-row="a"] [data-help-mark]')).toBeNull();
+    fireEvent.click(row().querySelector("[data-help-mark] button")!);
+    expect(row().querySelector("[data-help-text]")!.textContent).toBe(S.keysByAccountHelp);
+    h.rerender(<SettingsModal {...h.props} keys={[key, { ...cloud, connected: true, status: "Sam", byAccount: undefined }]} />);
+    expect(row().querySelector(".cl-settings__text")!.textContent).toBe("MOSS CloudSam");
+  });
+
   test("a press beside the window closes it, one inside does not; with something typed and not kept it stays, and the field has the focus", () => {
     const onClose = mock(() => {});
     render(<div className="cl-window__dialog" data-testid="beside"><SettingsModal section="keys" onSection={() => {}} onClose={onClose} values={VALUES} onChange={() => {}} keysListed

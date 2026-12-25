@@ -118,6 +118,8 @@ export interface AcpStartSpec extends AgentStartSpec {
   /** The session's memory folder, there and as it really is, for MOSS's coding agent in a session the person opened: the one folder of the
    *  MOSS home it reads and writes. None: the runtime keeps no memory for it. */
   memory?: string;
+  /** The agent's finished plan, put to the person (MOSS's own agent hands it over through `ExitPlanMode`); undefined: not here, it is asked about as any call. */
+  planAsked?: (callId: string, input: unknown, signal: AbortSignal) => Promise<import("../bots/questions").PlanAnswer | undefined>;
   /** The session runs at read-only: an agent that acts without asking must start in its read-only mode. */
   readOnly?: boolean;
   /** The session's level, for its sandbox writer (which modes it may run in). */
@@ -248,7 +250,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       let runtime: string | undefined;
       let why: string | undefined;
       try {
-        runtime = await (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
+        runtime = await (this.#opts.runtime ?? (() => { throw new Error("MOSS can't run it on this environment yet"); }))();
       } catch (err) {
         why = `MOSS's own runtime can't start it: ${err instanceof Error ? err.message : String(err)}`;
       }
@@ -345,7 +347,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     const store = this.#opts.adapters;
     if (a === undefined || store === undefined) return undefined;
     try {
-      await (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
+      await (this.#opts.runtime ?? (() => { throw new Error("MOSS can't run it on this environment yet"); }))();
     } catch {
       return undefined; // `detect` says why it can't start
     }
@@ -490,7 +492,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     let usesEnv: Record<string, string> = {};
     if (provided) {
       try {
-        command = await (this.#opts.runtime ?? (() => { throw new Error("MOSS has no runtime for it here"); }))();
+        command = await (this.#opts.runtime ?? (() => { throw new Error("MOSS can't run it on this environment yet"); }))();
       } catch (err) {
         throw new ContractError("refused", `${this.id} wasn't started: MOSS's own runtime can't start its adapter (${err instanceof Error ? err.message : String(err)})`);
       }

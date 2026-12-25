@@ -118,7 +118,7 @@ function useWindowWidth(): number {
   }, []);
   return w;
 }
-const WORDS: Record<string, string> = { idle: "Here with you", thinking: "Thinking it over", asleep: "Asleep on another computer", paused: "Paused" };
+const WORDS: Record<string, string> = { idle: "Here with you", thinking: "Thinking it over", asleep: "Asleep on another environment", paused: "Paused" };
 const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 export function AlphaRoom({ props }: { props: { bot: BotRef } }) {

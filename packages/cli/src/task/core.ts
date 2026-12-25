@@ -259,7 +259,7 @@ export function turnsOf(events: readonly Ev[], ourSeq?: number): Turn[] {
         if (open && mainThread(e)) open.run = [];
         break;
       case "agent_error":
-        if (open && mainThread(e) && typeof e.message === "string") open.error = e.message;
+        if (open && mainThread(e) && typeof e.message === "string") open.error = typeof e.detail === "string" ? e.detail : e.message;
         break;
       case "user_message":
         if (open && e.seq !== ourSeq) open.users.push(e.seq);

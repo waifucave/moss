@@ -25,6 +25,7 @@ export const S = {
   takeOffLists: "Take off the lists",
   toEnvironment: "To an environment",
   toProject: "Into a project",
+  newProject: "New project",
   refusedSeen: "OK",
   notMoved: "The session wasn't moved.",
   move: "Move",

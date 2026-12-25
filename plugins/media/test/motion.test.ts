@@ -31,11 +31,15 @@ function pressSave(canvas: HTMLElement): { reached: boolean } {
 }
 
 describe("the panel's first state and the start", () => {
-  test("a panel starts by checking whether the editor is downloaded, not by offering it", () => {
+  test("a panel starts by looking for its editor; a copy of MOSS without one says so, and downloads nothing", async () => {
     const app = appById("effectcraft")!;
     const ctl = new PanelController({ api: { downloads: {}, host: { on: () => () => undefined }, streams: {} } as never, app, editor: new EffectEditor(app) });
     expect(ctl.view.fetched).toBe("checking");
     ctl.dispose();
+    const none = new PanelController({ api: { downloads: { status: () => { throw new Error("no download is asked for"); } }, host: { call: async () => { throw new Error("no host"); }, on: () => () => undefined }, streams: {} } as never, app, editor: new EffectEditor(app), bundle: async () => undefined });
+    await none.init();
+    expect([none.view.fetched, none.state().fetched]).toEqual(["unbundled", "failed"]);
+    none.dispose();
   });
 
   test("the editor has no ready event: it is ready once start() settles and an inspect is answered; the blank-project flag is on the document", async () => {

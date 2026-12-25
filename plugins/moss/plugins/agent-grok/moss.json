@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Grok",
-  "description": "Grok CLI (`grok agent stdio`) as an agent bots can delegate to.",
+  "description": "Grok CLI for your coding sessions, and for work your bots hand on.",
   "engines": {
     "moss": "^1.0.0"
   },

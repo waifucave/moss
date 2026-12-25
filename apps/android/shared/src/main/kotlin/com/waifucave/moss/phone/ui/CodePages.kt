@@ -84,7 +84,7 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
                     if (model.prompt.isEmpty()) FadingText(dictationHint(dictation, if (model.chat) "Ask or tell me anything" else "Message"), MossType.body, c.secondary, Modifier.fillMaxWidth(),
                         textAlign = if (editing) TextAlign.Start else TextAlign.Center)
                     BasicTextField(box.value, { if (it.text != box.value.text) dictation.off(); box.value = it }, enabled = !starting && !model.starting,
-                        textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text), maxLines = 5,
+                        textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(codeAccent()), maxLines = 5,
                         modifier = Modifier.fillMaxWidth().onFocusChanged { editing = it.isFocused }.testTag("new-prompt"))
                 }
             // As much room at the start as the microphone has at the end: the resting words stay in the middle.
@@ -92,8 +92,8 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
                 val mic = ComposerRules.showsMic(starting || model.starting, model.prompt, dictation.here, editing || spoken, dictation.isOn)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (mic) DictationButton(dictation, box, editing)
-                    if (model.prompt.isNotBlank()) InverseCircle(36.dp, "Start and send", !starting && !pending && model.canStart, { dictation.off(); start() }) {
-                        Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse)
+                    if (model.prompt.isNotBlank()) InverseCircle(32.dp, "Start and send", !starting && !pending && model.canStart, { dictation.off(); start() }, fill = codeAccent()) {
+                        Icon(MossIcon.ArrowUp.vector, null, tint = arrowOn(codeAccent()), modifier = Modifier.size(20.dp))
                     } else if (!mic) Spacer(Modifier.size(44.dp))
                 }
             }) {}
@@ -234,10 +234,9 @@ internal fun StatusDot(state: String) {
         "running", "working" -> codeAccent()
         "waiting" -> codeAccent()
         "needs you" -> c.destructive
-        "failed" -> c.destructive
         else -> c.secondary
     }
-    Box(Modifier.size(9.dp).background(color, CircleShape).semantics { contentDescription = state })
+    Box(Modifier.size(10.dp).background(color, CircleShape).semantics { contentDescription = state })
 }
 
 /** Retain the viewport and filters while another tab or an opened conversation is on screen. */
@@ -356,25 +355,23 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
                 item("folder-$group") {
                     Row(Modifier.fillMaxWidth().clickable { browser.folded = if (group in folded) folded - group else folded + group }
                         .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (key == CHATS || !key.second.isNullOrBlank()) IconButton(onClick = { project(sessions.first()) }) {
-                            Icon(MossIcon.Pencil.vector, if (key == CHATS) "New chat" else "New session in " + sessions.first().project)
-                        }
                         Icon(if (key == CHATS) MossIcon.Chat.vector else if (group in folded) MossIcon.Folder.vector else MossIcon.FolderOpen.vector, null)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             NameText(if (key == CHATS) "Chats" else sessions.first().project.ifBlank { "No folder" }, MossType.name, c.text)
                             if (selected == null && key != CHATS) NameText(key.first, MossType.footnote, c.secondary)
                         }
+                        if (key == CHATS || !key.second.isNullOrBlank()) IconButton(onClick = { project(sessions.first()) }) {
+                            Icon(MossIcon.Edit.vector, if (key == CHATS) "New chat" else "New session in " + sessions.first().project, tint = c.secondary, modifier = Modifier.size(22.dp))
+                        }
                         Icon(if (group in folded) MossIcon.ChevronDown.vector else MossIcon.ChevronUp.vector, null, tint = c.secondary)
                     }
                 }
                 if (group !in folded) items(sessions, key = { it.id }) { row ->
                     Row(Modifier.fillMaxWidth().testTag("project-session-" + row.id).clickable { pick(row) }.padding(start = 36.dp, end = 8.dp)
-                        .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                            NameText(row.title ?: row.untitled, MossType.body, c.text)
-                            NameText(AgentLook.of(row.backend).name + " · " + row.computer, MossType.footnote, c.secondary)
-                        }
+                        .heightIn(min = 52.dp).semantics { stateDescription = AgentLook.of(row.backend).name + ", " + row.computer }, verticalAlignment = Alignment.CenterVertically) {
+                        // One line, as in the side panel's list: whose agent it is and where it runs is said, not drawn.
+                        NameText(row.title ?: row.untitled, MossType.body, c.text, Modifier.weight(1f))
                         Spacer(Modifier.width(12.dp))
                         SessionMark(row.badge)
                     }

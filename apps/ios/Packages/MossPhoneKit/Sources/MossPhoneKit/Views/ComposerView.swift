@@ -96,6 +96,7 @@ struct ComposerView: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.personalShard) private var design
 
     private var twoRow: Bool { model.kind == .codingSession }
     /// A restored draft or attachment is content, never a request to expand the field.
@@ -144,7 +145,8 @@ struct ComposerView: View {
             if let box = model.box, !box.waiting.isEmpty {
                 WaitingMessages(messages: box.waiting, joins: box.joins, sendNow: { m in Task { await model.sendNow(m) } }, takeBack: { m in Task { await model.takeBack(m) } })
             }
-            if !model.staged.isEmpty || !model.stagedFiles.isEmpty { stagedStrip }
+            if !model.handed.isEmpty { HandedLine(model: model) }
+            if !model.staged.isEmpty || !model.stagedFiles.isEmpty || !model.coming.isEmpty { stagedStrip }
             if case let rows = model.commandRows, !rows.isEmpty {
                 CommandList(rows: rows) { c in
                     let line = "/\(c.name) "
@@ -187,13 +189,21 @@ struct ComposerView: View {
             }
             #endif
         }
+        // Asked for from outside ("New message"): the keyboard comes up in this box.
+        .task(id: PhoneDoors.shared.writeIn) {
+            guard PhoneDoors.shared.writeIn == model.subject else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            focused = true
+            PhoneDoors.shared.writeIn = nil
+        }
         .photosPicker(isPresented: $showPhotos, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
             Task { await addPhoto(item) }
         }
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item]) { result in
-            if case .success(let url) = result { Task { await addFile(url) } }
+            if case .success(let url) = result { Task { await model.stageFile(at: url) } }
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { data in if let data { Task { await add(data) } } }.ignoresSafeArea()
@@ -205,7 +215,7 @@ struct ComposerView: View {
 
     private var composerBody: some View {
         // The 3× pill is 138 px high with 72 px margins. Open, its 300 px
-        // height comes from 18 + 22 + 12 + 44 + 4 pt, growing with the field.
+        // height comes from 18 + 22 + 14 + 44 + 2 pt, growing with the field.
         let resting: CGFloat = 46
         return fieldBody
         .padding(.vertical, (textSize.isAccessibilitySize || spoken) && !tall ? 6 : 0)
@@ -225,7 +235,7 @@ struct ComposerView: View {
         .background {
             if twoRow {
                 AboveKeyboard(isPresented: sliderOpen && offers.efforts.count > 1) {
-                    EffortOverlay(modelName: modelName ?? "Model", levels: offers.efforts, effort: offers.effort, note: model.changeNote,
+                    EffortOverlay(modelName: modelName ?? "Model", levels: offers.efforts, effort: offers.effort, note: model.changeNote, colour: ShardLibrary.shared.accent(for: design),
                                   composer: cardFrame, label: labelFrame,
                                   onCommit: { level in
                                       guard level != offers.effort else { return }
@@ -271,7 +281,7 @@ struct ComposerView: View {
         }
         .sheet(isPresented: $showModelSheet) { ModelEffortSheet(model: model) }
         .sheet(isPresented: $showPermissionSheet) {
-            PermissionSheet(current: permission, chat: model.isChat,
+            PermissionSheet(current: permission, chat: model.isChat, plans: model.offers?.plans == true,
                             onPick: { level, confirmed in
                                 Task {
                                     await model.setPermission(level, confirmed: confirmed)
@@ -286,7 +296,7 @@ struct ComposerView: View {
     }
 
     private var fieldBody: some View {
-        VStack(alignment: .leading, spacing: tall ? 12 : 0) {
+        VStack(alignment: .leading, spacing: tall ? 14 : 0) {
             HStack(spacing: 8) {
                 if !tall, hasRows { attachmentMenu(slot: twoRow ? 44 : ComposerMetrics.iconSlot) }
                 composerField
@@ -311,9 +321,9 @@ struct ComposerView: View {
                     if !model.isSideChat { PermissionButton(level: permission, computerName: model.computerName, chat: model.isChat) { letGoOfKeyboard(); showPermissionSheet = true } }
                     codingTrailing
                 }
-                .padding(.leading, hasRows ? 4 : 10)
-                .padding(.trailing, 4)
-                .padding(.bottom, 4)
+                .padding(.leading, hasRows ? 2 : 10)
+                .padding(.trailing, 2)
+                .padding(.bottom, 2)
             }
         }
     }
@@ -346,6 +356,8 @@ struct ComposerView: View {
                 .font(.body)
                 .lineLimit(1...(tall || spoken ? 5 : 1))
                 .focused($focused)
+                // The cursor wears the person's colour in a coding session.
+                .tint(twoRow ? PersonColour.line(for: design) : Theme.accent)
                 // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
                 .submitLabel(twoRow ? .return : .send)
                 .accessibilityLabel(hint)
@@ -525,10 +537,12 @@ struct ComposerView: View {
         }
     }
 
-    private var sendGlyph: some View {
-        darkCircle { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(Color(uiColor: .systemBackground)) }
-            .dynamicTypeSize(...ComposerMetrics.iconCap)
-            .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
+    @ViewBuilder private var sendGlyph: some View {
+        if twoRow { CodeSendGlyph() } else {
+            darkCircle { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(Color(uiColor: .systemBackground)) }
+                .dynamicTypeSize(...ComposerMetrics.iconCap)
+                .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
+        }
     }
 
     /// Where the agent takes a message inside its turn a press sends it in at once, and holding lets it wait; elsewhere it waits by itself.
@@ -583,6 +597,7 @@ struct ComposerView: View {
     private var stagedStrip: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
+                ForEach(model.coming) { file in comingChip(file) }
                 ForEach(model.stagedFiles) { file in fileChip(file) }
                 ForEach(model.staged) { image in
                     ZStack(alignment: .topTrailing) {
@@ -604,6 +619,23 @@ struct ComposerView: View {
         .scrollIndicators(.hidden)
     }
 
+    /// A file from another app that isn't here yet.
+    private func comingChip(_ file: IncomingFile) -> some View {
+        HStack(spacing: 8) {
+            ProgressView().accessibilityHidden(true)
+            Text(file.name).font(.subheadline.weight(.semibold)).fadesWhenLong(wrapLines: 1)
+                .accessibilityLabel("\(file.name), on its way")
+            Button { model.stopComing(file) } label: {
+                MossGlyph(.close, size: 14).padding(4).foregroundStyle(Color(uiColor: .systemBackground)).background(Theme.inverse, in: Circle())
+                    .frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+            }
+            .buttonStyle(.plain).accessibilityLabel("Stop \(file.name)")
+        }
+        .padding(.leading, 12).padding(.vertical, 2)
+        .glassEffect(.regular, in: .rect(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+
     private func fileChip(_ file: StagedFile) -> some View {
         HStack(spacing: 8) {
             MossGlyph(AttachmentSymbol.forName(file.name)).foregroundStyle(Theme.subtle).accessibilityHidden(true)
@@ -620,32 +652,6 @@ struct ComposerView: View {
         .padding(.leading, 12).padding(.vertical, 2)
         .glassEffect(.regular, in: .rect(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .contain)
-    }
-
-    private func addFile(_ url: URL) async {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let limit = model.offers?.fileLimit ?? StagingLimits.maxFileBytes
-        if let known = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
-            // The size is known: over the limit is refused before a byte is read.
-            await model.stageFile(name: url.lastPathComponent, size: Int64(known), data: Self.read(url, upTo: limit))
-        } else {
-            // The size isn't known: read with a running count and stop one byte past the limit, never the whole file.
-            let data = Self.read(url, upTo: limit)
-            await model.stageFile(name: url.lastPathComponent, size: data.map { Int64($0.count) } ?? 0, data: data)
-        }
-    }
-
-    /// At most `limit + 1` bytes of the file, in chunks (one more than the limit says it is over it).
-    static func read(_ url: URL, upTo limit: Int64) -> Data? {
-        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? h.close() }
-        var out = Data()
-        while Int64(out.count) <= limit {
-            guard let chunk = try? h.read(upToCount: 512 * 1024), !chunk.isEmpty else { break }
-            out.append(chunk)
-        }
-        return out
     }
 
     private func addPhoto(_ item: PhotosPickerItem) async {
@@ -675,6 +681,84 @@ struct CameraPicker: UIViewControllerRepresentable {
             done((info[.originalImage] as? UIImage)?.jpegData(compressionQuality: 0.85)); picker.dismiss(animated: true)
         }
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil); picker.dismiss(animated: true) }
+    }
+}
+
+/// A coding session's finished plan, in the composer's place: the plan scrolls inside the box, and at its foot stay a line for the person's
+/// words, the level it goes on with, and the two answers. Words go along with Keep planning; while some stand there Start waits, so none are lost.
+struct PlanComposerView: View {
+    let question: AskQuestion
+    let plan: String
+    /// The level it goes on with; `nil` when the environment doesn't say: no row.
+    let then: PermissionLevel?
+    let onThen: (PermissionLevel, _ confirmed: Bool) async -> Void
+    let onAnswer: (AskQuestion, [String: String]) async -> Bool
+    @State private var words = ""
+    @State private var busy = false
+    @State private var choosing = false
+    @State private var planHeight: CGFloat?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var own: Bool { !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private func answer(_ said: String) {
+        busy = true
+        let drawn = question
+        Task { _ = await onAnswer(drawn, [drawn.text: said]); busy = false }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Plan").font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    MarkdownText(plan).frame(maxWidth: .infinity, alignment: .leading)
+                    // At the largest text sizes the answers come after the plan: pinned under it they took its room.
+                    if typeSize.isAccessibilitySize { foot }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { planHeight = $0 }
+            }
+            .frame(maxHeight: min(planHeight ?? 400, typeSize.isAccessibilitySize ? 640 : 400)).scrollBounceBehavior(.basedOnSize)
+            .accessibilityIdentifier("plan-text")
+            if !typeSize.isAccessibilitySize { foot }
+        }
+        .padding(16)
+        .background(Color(uiColor: .systemBackground).opacity(0.92), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .modifier(ComposerChrome(horizontal: 12, bottom: 12, radius: 28))
+        .sheet(isPresented: $choosing) {
+            PermissionSheet(current: then, onPick: { level, confirmed in Task { await onThen(level, confirmed) }; choosing = false }, onDone: { choosing = false })
+        }
+    }
+
+    private var foot: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            TextField("What should change?", text: $words, prompt: Text("What should change?").foregroundStyle(Theme.subtle), axis: .vertical)
+                .lineLimit(1...5).padding(.vertical, 8).accessibilityIdentifier("plan-words")
+            if let then {
+                Button { choosing = true } label: {
+                    HStack(spacing: 8) {
+                        Text("Goes on with").foregroundStyle(Theme.subtle)
+                        Spacer(minLength: 8)
+                        Text(then.title).multilineTextAlignment(.trailing)
+                        MossGlyph(.chevronRight, size: 14).foregroundStyle(Theme.subtle)
+                    }
+                    .font(.footnote).frame(minHeight: 44).contentShape(.rect)
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("plan-then")
+            }
+            HStack {
+                Button(AskQuestion.keepPlanning) { answer(own ? words.trimmingCharacters(in: .whitespacesAndNewlines) : AskQuestion.keepPlanning) }
+                    .buttonStyle(.plain).frame(minHeight: 44).disabled(busy).accessibilityIdentifier("plan-keep")
+                Spacer()
+                Button { answer(AskQuestion.start) } label: {
+                    Text(AskQuestion.start).font(.body.weight(.semibold))
+                        .foregroundStyle(own ? Theme.subtle : Color(uiColor: .systemBackground))
+                        .padding(.horizontal, 20).padding(.vertical, 8).frame(minHeight: 44)
+                        .background(own ? Color.primary.opacity(0.08) : Color.primary, in: Capsule())
+                }
+                .buttonStyle(UndimmedButtonStyle()).disabled(own || busy).accessibilityIdentifier("plan-start")
+            }
+        }
     }
 }
 

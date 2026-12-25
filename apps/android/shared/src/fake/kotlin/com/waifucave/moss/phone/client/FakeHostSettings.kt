@@ -93,7 +93,7 @@ internal class FakeHostSettings(name: String, now: Long) {
                 answer("routine" to json("id" to r.id, "bot" to p.getString("bot"), "name" to r.name, "state" to r.state, "nextRunAt" to r.next, "lastRunAt" to r.last,
                     "triggers" to list(listOf(json("type" to "schedule", "summary" to r.schedule))), "model" to r.model, "effort" to r.effort), "instructions" to r.text + "\n")
             }
-            "settings.icon" -> answer("png" to if (id == "opensky:com.example.notebook") SampleData.APP_ICON_PNG else JSONObject.NULL)
+            "settings.icon" -> answer("png" to if (id == "opensky:com.example.notebook") SampleData.APP_ICON_PNG else SampleData.CONNECT_ICONS[id] ?: JSONObject.NULL)
             "plugin.setEnabled" -> { (plugin ?: throw SettingsRefused("$id isn't installed")).enabled = p.getBoolean("enabled"); answer("applied" to true) }
             "plugin.remove" -> {
                 if (plugin == null || p.opt("card") != true) throw SettingsRefused("$id isn't installed")

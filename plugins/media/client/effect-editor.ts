@@ -14,7 +14,7 @@ import { baseName } from "../shared/apps";
 import type { ExportKind } from "../shared/exports";
 import { looksLike } from "../shared/save";
 import { sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
-import { isExport, NO_LOADER, msg, sleep, toBytes, within, type CallMethod, type EditorLike, type EditorStatus, type GlueLoader, type HeldFile, type MediaRow, type OpenResult } from "./editor";
+import { isExport, NO_LOADER, msg, sleep, toBytes, within, type CallMethod, type EditorFiles, type EditorLike, type EditorStatus, type GlueLoader, type HeldFile, type MediaRow, type OpenResult } from "./editor";
 import { pageHooks, type PageHooks } from "./page-hooks";
 
 export const E_CALL_MS = 22_000;
@@ -218,7 +218,7 @@ export class EffectEditor implements EditorLike {
 
   // ---- start ----
 
-  start(base: string, load?: GlueLoader): Promise<void> {
+  start(base: string, load?: GlueLoader, files?: EditorFiles): Promise<void> {
     if (this.#starting !== undefined) return this.#starting;
     this.#set("loading");
     this.#starting = (async () => {
@@ -240,8 +240,8 @@ export class EffectEditor implements EditorLike {
         this.#hooks.install(base, w);
         // (A bot's render that ends after its wait isn't the person's, and a render's log isn't an export.)
         this.#hooks.unasked = (d) => { if (isExport(d.name) && !/^render-\d+-[0-9a-z]+\.|RenderLog\.txt$/i.test(d.name)) for (const fn of [...this.#held]) fn(d); };
-        const mod = (await load(this.app.glue)) as unknown as Glue;
-        const wasmUrl = new URL(this.app.wasm, root).href;
+        const mod = (await load(files?.glue ?? this.app.glue)) as unknown as Glue;
+        const wasmUrl = new URL(files?.wasm ?? this.app.wasm, root).href;
         // The editor's page compiles the module once (its render workers get the same compiled module) and hands it over by this global.
         const module = await within(this.o.compile !== undefined ? this.o.compile(wasmUrl) : compileStreaming(wasmUrl), 120_000, "compile");
         w.effectcraftModule = module;

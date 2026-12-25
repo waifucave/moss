@@ -73,6 +73,7 @@ object Controls {
 
 /** A level's own icon, the same on the button in the composer and in the sheet (no colour: the palette stays neutral). */
 fun PermissionLevel.icon(): ImageVector = when (this) {
+    PermissionLevel.Plan -> MossIcon.Route.vector
     PermissionLevel.ReadOnly -> MossIcon.Eye.vector
     PermissionLevel.Ask -> MossIcon.Hand.vector
     PermissionLevel.AskRisky -> MossIcon.Shield.vector
@@ -318,7 +319,7 @@ private fun LevelSheet(model: ConversationModel, onConfirm: () -> Unit, onDismis
     BottomSheet(null, "level-sheet", onDismiss) {
         LevelsTop(model.isChat)
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)) {
-            PermissionLevel.choices(model.isChat, current).forEachIndexed { i, level ->
+            PermissionLevel.choices(model.isChat, current, model.offers?.plans == true).forEachIndexed { i, level ->
                 if (i > 0) RowLine()
                 SheetRow(level.title(model.isChat), level.detail(model.isChat), selected = level == current, tag = "level-" + level.id, icon = level.icon(), risk = level.needsConfirmation, enabled = current != null) {
                     when {

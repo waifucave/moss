@@ -76,7 +76,7 @@ describe("the office tools", () => {
     const s = JSON.parse(textOf(r));
     expect(s.sheets.downloaded).toBe("comes with MOSS");
     expect(s.sheets.panels).toEqual([{ session: "s1", editor: "ready", showing: true, file: "Budget.xlsx", savesTo: "home/S/Budget.xlsx", unsaved: true }]);
-    expect(s.documents).toMatchObject({ downloaded: "absent", panels: [] });
+    expect(s.documents).toMatchObject({ downloaded: "comes with MOSS", panels: [] });
   });
 
   test("no panel open: the answer says so and names its button", async () => {
@@ -94,10 +94,13 @@ describe("the office tools", () => {
     expect(p.asked).toEqual([]);
   });
 
-  test("the editor not downloaded, or still starting", async () => {
+  test("an editor this copy of MOSS doesn't have, one the panel is still looking for, and one still starting", async () => {
     const frames = new Frames();
-    await panel(frames, "deckcraft", { state: { fetched: "absent", ready: false } });
-    expect(textOf(await runTool(deps(frames), "OfficeInspect", { app: "slides" }))).toContain(`press "Get the editor" in the Slides panel`);
+    await panel(frames, "deckcraft", { state: { fetched: "failed", ready: false } });
+    expect(textOf(await runTool(deps(frames), "OfficeInspect", { app: "slides" }))).toBe("Slides's editor comes with MOSS, and this copy of MOSS doesn't have it.");
+    const f1 = new Frames();
+    await panel(f1, "deckcraft", { state: { fetched: "absent", ready: false } });
+    expect(textOf(await runTool(deps(f1), "OfficeInspect", { app: "slides" }))).toContain("still starting");
     const f2 = new Frames();
     await panel(f2, "deckcraft", { state: { fetched: "ready", ready: false } });
     expect(textOf(await runTool(deps(f2), "OfficeInspect", { app: "slides" }))).toContain("still starting");
@@ -309,7 +312,7 @@ describe("opening and saving", () => {
   });
 
   test("another computer that must ask the person first: the refusal is said plainly, nothing written (a small save and a big one alike, at the pieced begin)", async () => {
-    const said = "Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level.";
+    const said = "Saving to Studio needs your OK first, and it can't be asked for here. Save it on this environment, or change the permission mode.";
     const refusal = (method: string) => Object.assign(new Error("the other computer refused this"), { code: "refused", detail: { needsAnswer: true, computer: "Studio", method } });
     for (const [size, o] of [[20, { failBegin: refusal("files.writeBegin") }], [17 * 1024 * 1024, { failBegin: refusal("files.writeBegin") }]] as const) {
       const files = fakeFiles({}, o);

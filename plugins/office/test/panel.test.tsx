@@ -169,7 +169,7 @@ describe("the download card", () => {
     (w.api.downloads as { status: unknown }).status = () => new Promise<DownloadStatus>((r) => (answer = r));
     const editor = new FakeEditor(slides);
     const runtime = runtimeWith({ api: () => w.api });
-    const { container } = render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={slides} editor={editor} /></TestLayer>);
+    const { container } = render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={slides} editor={editor} bundle={null} /></TestLayer>);
     await act(() => settle());
     expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
     expect(screen.getByText(`Starting ${slides.title}…`)).toBeTruthy();
@@ -223,9 +223,9 @@ describe("the download card", () => {
     const w = world({ fetch: () => new Promise((r) => (finish = r)) });
     const editor = new FakeEditor(slides);
     const runtime = runtimeWith({ api: () => w.api });
-    render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={slides} editor={editor} /></TestLayer>);
+    render(<TestLayer runtime={runtime} pluginId="office"><OfficePanel app={slides} editor={editor} bundle={null} /></TestLayer>);
     await act(() => settle());
-    expect(screen.getByText(/about 14 MB, from github\.com\/waifucave\/moss-craft/)).toBeTruthy();
+    expect(screen.getByText("Slides runs a presentation editor in this panel.")).toBeTruthy();
     expect(screen.getByText(/Based on DeckCraft 0\.20\.0 by the ArtCraft team \(MIT or Apache-2\.0\), in MOSS's own build of it/)).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Get the editor" })); await settle(); });
     w.setStatus({ state: "fetching", size: sheets.size, got: 7_226_000 });
@@ -539,12 +539,12 @@ describe("saves from the panel", () => {
   });
 
   test("a write the host half fails is said as Not saved: with its reason, and the document stays unsaved", async () => {
-    const w = world({ failWrite: "Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level." });
+    const w = world({ failWrite: "Saving to Studio needs your OK first, and it can't be asked for here. Save it on this environment, or change the permission mode." });
     const { c, editor } = await ready(w);
     await c.openBytes("Big.xlsx", zip(10), { kind: "path", path: "home/Studio/Big.xlsx" });
     const r = await c.save(true);
-    expect(r).toEqual({ saved: false, reason: "Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level." });
-    expect(c.view.note).toEqual({ text: "Not saved: Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level.", error: true });
+    expect(r).toEqual({ saved: false, reason: "Saving to Studio needs your OK first, and it can't be asked for here. Save it on this environment, or change the permission mode." });
+    expect(c.view.note).toEqual({ text: "Not saved: Saving to Studio needs your OK first, and it can't be asked for here. Save it on this environment, or change the permission mode.", error: true });
     expect(editor.savedNames).toEqual([]);
     c.dispose();
   });

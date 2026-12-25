@@ -93,6 +93,9 @@ export class KeptWindows {
     if (words === "" && places.length === 0) {
       if (this.#kept.boxes[box] === undefined) return;
       delete this.#kept.boxes[box];
+      // Gone from the file at once: words that were made private, or sent, don't wait there.
+      this.#writeLate();
+      return this.flush();
     } else {
       this.#kept.boxes[box] = { words: words.slice(0, WORDS_MAX), files: places, at: this.o.now() };
       this.#kept.boxes = newest(this.#kept.boxes, BOXES_MAX);

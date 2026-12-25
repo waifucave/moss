@@ -606,6 +606,27 @@ const MENU_LIST_CHECK = `(async () => {
   check(true);
 })()`;
 
+/** The guide's row for MOSS Cloud, opened. */
+const CLOUD_GUIDE = `(async () => {
+  for (let i = 0; i < 40; i++) {
+    const row = document.querySelector('[data-setup-provider="moss/model-moss-cloud"]');
+    if (row && !row.classList.contains("is-open")) row.querySelector(".setup__provider-head").click();
+    if (row && row.classList.contains("is-open")) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  if (!document.querySelector('[data-setup-provider="moss/model-moss-cloud"].is-open')) throw new Error("no MOSS Cloud in the guide");
+  await new Promise((r) => setTimeout(r, 500));
+})()`;
+/** MOSS Cloud on Keys and sign-ins: under "Add a provider" while it is off, in the list once it is on. */
+const CLOUD_ROW = (add: boolean): string => `(async () => {
+  await new Promise((r) => setTimeout(r, 900));
+  const b = document.querySelector("[data-keys-add-open]");
+  if (${add} && b) b.click();
+  await new Promise((r) => setTimeout(r, 500));
+  const row = document.querySelector('[data-key-row^="moss/model-moss-cloud"]');
+  if (!row) throw new Error("no MOSS Cloud on Keys and sign-ins");
+  row.scrollIntoView({ block: "center" });
+})()`;
 /** Presses one control on the open Settings page once it is there, and brings what it opened into view. */
 const SETTINGS_PRESS = (selector: string): string => `(async () => {
   for (let i = 0; i < 80; i++) {
@@ -621,6 +642,9 @@ export const SCENES: readonly Scene[] = [
   { name: "menu-bar-code", go: { menu: "code" }, run: MENU_LIST_CHECK },
   { name: "menu-bar-flight", go: { menu: "flight" } },
   { name: "menu-bar-marks", go: { menu: "marks" } },
+  { name: "menu-bar-work", go: { menu: "work" } },
+  { name: "menu-bar-work-code", go: { menu: "code-work" } },
+  { name: "menu-bar-work-marks", go: { menu: "work-marks" } },
   { name: "menu-bar-card", go: { menu: "juniper" } },
   // The conversation with its file and its own card whole (the strip has a scene of its own).
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
@@ -744,6 +768,16 @@ export const SCENES: readonly Scene[] = [
   { name: "lease-running", lease: "running", go: { bot: "juniper", panel: false, strip: false } },
   { name: "lease-paused", lease: "paused", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); document.querySelector("[data-person]").click(); await new Promise((r) => setTimeout(r, 200)); const m = document.querySelector("[data-bots-run] [data-help-mark] button"); if (!m) throw new Error("no question mark on the paused line"); m.focus(); })()` },
   // Whether a bot may use an app: the small card, its other answers open, one that can run commands, the mouse and keyboard, and the list in Settings.
+  // Connecting the person's own apps on a Mac, and a service with a sign-in: the engine's own cards, where a bot proposed them.
+  { name: "connect-calendar", cards: "connect", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "connect-messages", cards: "connect", go: { bot: "kite", panel: false, strip: false } },
+  { name: "connect-linear", cards: "connect", go: { bot: "cobalt", panel: false, strip: false } },
+  // A service the person sets up by hand: the card with a letter and with its maker's logo, its place in Settings, its page before and after it is on.
+  { name: "connect-set-up-google", cards: "connect", go: { bot: "maple", panel: false, strip: false } },
+  { name: "connect-set-up-github", cards: "connect", go: { bot: "onyx", panel: false, strip: false } },
+  { name: "connect-settings-list", cards: "connect", go: { page: "settings", section: "plugins", strip: false } },
+  { name: "connect-settings-steps", cards: "connect", go: { page: "settings", section: "plugins", item: "plugin:moss/google.", strip: false } },
+  { name: "connect-settings-signed", cards: "connected", go: { page: "settings", section: "plugins", item: "plugin:moss/google.", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); [...document.querySelectorAll("[data-set-up-sign-in]")].at(-1)?.scrollIntoView({ block: "end" }); })()` },
   { name: "app-access", cards: "app", go: { bot: "juniper", panel: false, strip: false } },
   { name: "app-access-more", cards: "app", go: { bot: "juniper", panel: false, strip: false }, card: `document.querySelector(".access-more").open = true` },
   { name: "app-access-commands", cards: "app", go: { bot: "kite", panel: false, strip: false } },
@@ -762,6 +796,14 @@ export const SCENES: readonly Scene[] = [
   // The website's pictures of the setup guide (MOSS_RENDER_SCENES=site-setup-, a fake engine that serves the guide).
   { name: "site-setup-provider", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Anthropic/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide lists no provider"); })()` },
   { name: "site-setup-model", go: { bot: "juniper", panel: false, strip: false, guide: "model" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Claude Opus 5\\.6/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide shows no default model"); })()` },
+  // MOSS Cloud (MOSS_RENDER_SCENES=cloud-): its choice in the guide with nobody signed in to an account and with one signed in, its row in
+  // Settings off and on with what is left today, and the line under a message once the day is used up.
+  { name: "cloud-guide-out", cards: "cloud-out", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
+  { name: "cloud-settings-out", cards: "cloud-out", go: { page: "settings", section: "keys", strip: false, guide: false }, run: CLOUD_ROW(true) },
+  { name: "cloud-guide-off", cards: "cloud-off", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
+  { name: "cloud-settings-on", cards: "cloud-on", go: { page: "settings", section: "keys", strip: false, guide: false }, run: CLOUD_ROW(false) },
+  { name: "cloud-guide-on", cards: "cloud-on", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
+  { name: "cloud-used-up", cards: "cloud-on", go: { bot: "juniper", panel: false, strip: false, guide: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
   { name: "readme-bot-settings", go: { page: "settings", bot: "juniper", botTab: "model", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); if (!document.querySelector("[data-settings=effort]")) throw new Error("no Effort on Juniper's page"); })()` },
   { name: "readme-plugins", go: { page: "plugins", strip: false } },
@@ -798,8 +840,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only?.startsWith("sidebar")) {
     const go = { bot: "luna", panel: false, strip: false };
     const all: Scene[] = [
-      // The first picture waits for the start page to have left.
-      { name: "sidebar-chat", go, run: `(async () => { for (const id of ["luna", "juniper", "tansy"]) window.moss.pinBot(id, false); for (let i = 0; i < 300 && document.getElementById("moss-start"); i++) await new Promise((r) => setTimeout(r, 100)); })()` },
+      { name: "sidebar-chat", go, run: `(async () => { for (const id of ["luna", "juniper", "tansy"]) window.moss.pinBot(id, false); })()` },
       { name: "sidebar-name", go, hover: '[data-bot-row="alpha"]' },
       { name: "sidebar-find", go, press: "[data-find-open]", opens: { row: ".finder .find", name: ".row__name" } },
       { name: "sidebar-new", go, press: '[aria-label="New bot"]' },
@@ -914,8 +955,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   }
   // A reply's files that lie on other environments (scripts/render.ts says which).
   if (only === "bot-files") return [{ name: only, go: { bot: "maple", panel: false, strip: false }, run: `(async () => {
-    for (let i = 0; i < 80 && (document.querySelector(".reply-files__get") === null || document.getElementById("moss-start") !== null); i++) await new Promise((r) => setTimeout(r, 100));
-    await new Promise((r) => setTimeout(r, 1500)); // (the opening's own page fades)
+    for (let i = 0; i < 80 && document.querySelector(".reply-files__get") === null; i++) await new Promise((r) => setTimeout(r, 100));
     if (document.querySelectorAll(".reply-files__chip").length !== 4 || document.querySelector(".reply-files__get") === null) throw new Error("Missing the files");
   })()` }];
   if (only === "openui-transcript") return [{
@@ -964,7 +1004,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       if (!document.querySelector("[data-bot-panel] [data-eyes=capsule][aria-checked=true]")) throw new Error("Capsule eyes were not selected");
     })()`,
   }];
-  return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-") && !x.name.startsWith("pair-") && !x.name.startsWith("site-")) : SCENES.filter((x) => x.name.startsWith(only));
+  return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-") && !x.name.startsWith("pair-") && !x.name.startsWith("site-") && !x.name.startsWith("cloud-")) : SCENES.filter((x) => x.name.startsWith(only));
 }
 
 /** Words that must never be in a README picture: the test world's phrases, temp and home paths, a runner's or a machine's name,
@@ -1026,6 +1066,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   }, 30_000);
   const written: string[] = [];
   const measured: Record<string, unknown>[] = [];
+  /** The window has loaded and no picture was taken since (`opened`). */
+  let loaded = true;
   // A scene that opened a form or said a refusal leaves the window as it was found for the next one.
   const reset = async (scene: Scene): Promise<void> => {
     if (scene.account !== undefined) rmSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), { force: true });
@@ -1041,8 +1083,25 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       t.dispatchEvent(new Event("input", { bubbles: true }));
     })()`).catch(() => undefined);
     win.webContents.reload();
+    loaded = true;
     await sleep(500);
     await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
+  };
+  /** After a load, MOSS's opening page has left the window, and the frames show it. The bots are drawn under that page while it still plays its way
+   *  out; and a runner's first frames come seconds after what they show, so a picture was of the page's empty ground, or of its fading, long after it
+   *  was gone. So a mark is put in the page until a frame has it, and taken away until a frame is without it. */
+  const opened = async (): Promise<boolean> => {
+    if (!loaded) return true;
+    loaded = false;
+    if (!(await until(async () => await win.webContents.executeJavaScript(`document.getElementById("moss-start") === null`).catch(() => false) === true, 30_000))) return false;
+    const marked = async (): Promise<boolean> => {
+      const [red, green, blue] = meanOf(await win.webContents.capturePage({ x: 0, y: 0, width: 8, height: 8 }), 1, { x: 2, y: 2, w: 4, h: 4 });
+      return red! > 180 && green! < 90 && blue! > 180;
+    };
+    await win.webContents.executeJavaScript(`(() => { const m = document.documentElement.appendChild(document.createElement("div")); m.id = "moss-frame-mark"; m.style.cssText = "position:fixed;left:0;top:0;width:16px;height:16px;background:#f0f;z-index:2147483647"; })()`);
+    const shown = await until(marked, 30_000);
+    await win.webContents.executeJavaScript(`document.getElementById("moss-frame-mark")?.remove()`);
+    return shown && await until(async () => !(await marked()), 30_000);
   };
   let scriptFailed = false;
   if (ready) {
@@ -1089,6 +1148,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             // The engine answers signed out from the next read: the window reads it afresh.
             writeFileSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), "signed-out");
             win.webContents.reload();
+            loaded = true;
             await sleep(500);
             await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
           }
@@ -1096,6 +1156,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             // The engine's `main.get` answers this lease from the next read: the window reads it afresh.
             writeFileSync(join(o.dir, LEASE_FILE), scene.lease);
             win.webContents.reload();
+            loaded = true;
             await sleep(500);
             await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
           }
@@ -1108,7 +1169,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             cardSetNow = wantCards;
             await sleep(1_500);
           }
-          if (only?.startsWith("sidebar") || only === "design") {
+          if (only?.startsWith("sidebar") || only?.startsWith("connect") || only === "design") {
             // A runner may ask for less transparency; the strip's pictures are of a computer that asks for nothing the scene doesn't say.
             const page = win.webContents.debugger;
             if (!page.isAttached()) page.attach("1.3");
@@ -1116,6 +1177,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             win.webContents.setZoomFactor(scene.zoom ?? 1);
           }
           await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ calm: true, ...scene.go })})`).catch(() => undefined);
+          if (!(await opened())) { scriptFailed = true; console.error("MOSS's opening page did not leave the frames", scene.name); }
           let approvalReport = "";
           const menuCard = scene.name.startsWith("menu-bar-card") && process.env.MOSS_RENDER_MEASURE !== "1";
           if (menuCard) {

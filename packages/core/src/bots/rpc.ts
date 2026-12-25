@@ -9,6 +9,7 @@
 // `peerSessionMethods` is the receiving side of `peer.session.send` (devices.ts), for a computer that runs a bot the
 // user messaged from another device: the sending device's signature decides whether the turn is the user's (N3).
 import type { AgentOffers } from "../agents/manager";
+import { MANY_REFUSED } from "../agents/many-agents";
 import type { RoutineEngine } from "../routines/engine";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
@@ -76,7 +77,9 @@ export interface SessionsMethodsDeps {
   setAgentModel?(id: string, model: string, effort?: string): Promise<void>;
   /** `session.setLevel` for an agent or a coding session (`AgentManager.setLevel`): records the level (`null`: none of its own, it follows its
    *  environment's again) and says when it applies. Without it the level can't be changed. */
-  setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  setAgentLevel?(id: string, level: Level | null, planning?: { then?: Level }): Promise<"now" | "at-turn-end">;
+  /** The person started the session's plan with no turn waiting on it: it goes on with the level it had. */
+  startAgentPlan?(id: string): Promise<void>;
   /** A session's own plugins changed: its agent's tools and skills follow. */
   pluginsSwitched?(id: string): Promise<void>;
   /** The level a coding session follows when it has none of its own: its environment's now, as far as it is known here. */
@@ -91,12 +94,14 @@ export interface SessionsMethodsDeps {
   changeAgentFolder?(id: string, folder: string): Promise<void>;
   /** `session.setStyle`. */
   setAgentStyle?(id: string, style: string): Promise<void>;
+  /** `session.setManyAgents`. */
+  setAgentMany?(id: string, on: boolean): Promise<void>;
   /** `session.setCompactAt`. */
   setAgentCompactAt?(id: string, size: number | null): Promise<void>;
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
   /** The questions of connectors (`runtime-sdk/turn-loop/connector-tasks.ts`): undefined for a question that isn't one of theirs. */
   connectorQuestion?(session: string, callId: string, given: { answers: Record<string, string>; skipped: boolean }): { ok: true } | { ok: false; code: "not_found" | "invalid"; message: string } | undefined;
-  questions?: Pick<BotQuestions, "answer" | "canSkip" | "skip" | "openCard" | "settleOpen" | "wasSettled">;
+  questions?: Pick<BotQuestions, "answer" | "canSkip" | "skip" | "openCard" | "settleOpen" | "wasSettled" | "isPlan" | "settlePlan">;
   /** A plugin's capabilities in force (its OK's), for what it may hear of `session.links`; without it a plugin hears none. */
   capabilitiesOf?(pluginId: string): readonly string[];
   /** Whether the paired phone `device` may act on this computer now (`mayStartSessions` over the device registry's record of
@@ -657,6 +662,19 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         }
         return { ok: true as const };
       }
+      // A finished plan: starting it is the person's own press. One no turn waits on any more (the engine stopped, or they did) reaches the agent as their message.
+      if (deps.questions?.isPlan(id, callId) === true) {
+        const user = requireUser(ctx, "answer a session's plan");
+        refuseWhileUpdating(deps.updateGate);
+        const said = deps.questions.settlePlan(id, callId, { answers: skipped === true ? {} : answers, ...(notes === undefined ? {} : { notes }) });
+        if (said !== undefined) {
+          if (said.start) await deps.startAgentPlan?.(id);
+          await answerKept(id);
+          const text = said.start ? "Start with the plan." : said.words;
+          if (text !== undefined) await host.sendUser(id, { text, device: user.device ?? deps.localDevice, sentAt: deps.clock.now(), clientMessageId: `${ANSWER_MESSAGE_ID_PREFIX}${callId}` });
+          return { ok: true as const };
+        }
+      }
       if (deps.questions?.wasSettled(id, callId) === true) throw new ContractError("not_found", "That question was already answered or skipped.");
       const by = caller.kind === "user" ? "user" : `plugin:${caller.pluginId}`;
       if (skipped === true) requireUser(ctx, "skip an agent's question");
@@ -744,7 +762,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
-    [M.sessionSetLevel.name]: handler(M.sessionSetLevel, async ({ id, level, confirmed }, ctx) => {
+    [M.sessionSetLevel.name]: handler(M.sessionSetLevel, async ({ id, level, confirmed, planning }, ctx) => {
       requireUser(ctx, "choose a session's level");
       const v = view(id);
       // A bot, its side threads and its background agents use their computer's level; only a coding session has its own.
@@ -753,10 +771,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (v.status === "stopped" || v.status === "failed") throw new ContractError("closed", `session ${id} has ended`);
       // Fully automatic is the one level that asks first: the person's press in the composer, then this confirmation, from any client.
       // Following an environment that is there, or whose level isn't known here, is the same step.
-      const wanted = level ?? deps.followedLevel?.(id) ?? "automatic";
+      // A plan that is to go on at it is the same step; one that goes on at the level the session has now is none.
+      if (planning !== undefined && level !== "read-only") throw new ContractError("invalid", "a session plans at read-only");
+      const wanted = planning?.then ?? level ?? deps.followedLevel?.(id) ?? "automatic";
       if (wanted === "automatic" && confirmed !== true) throw new ContractError("refused", "fully automatic needs your confirmation first");
       if (deps.setAgentLevel === undefined) throw new ContractError("refused", "this environment can't change a session's level");
-      const applies = await deps.setAgentLevel(id, level);
+      const applies = await deps.setAgentLevel(id, level, planning);
       return { ok: true as const, applies };
     }),
 
@@ -825,6 +845,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session has an answer style");
       if (deps.setAgentStyle === undefined) throw new ContractError("refused", "this session has no answer style");
       await deps.setAgentStyle(id, style);
+      return { ok: true as const };
+    }),
+    [M.sessionSetManyAgents.name]: handler(M.sessionSetManyAgents, async ({ id, on }, ctx) => {
+      requireUser(ctx, "let a session work with many agents at once");
+      if (view(id).kind !== "coding" || deps.setAgentMany === undefined) throw new ContractError("refused", MANY_REFUSED);
+      await deps.setAgentMany(id, on);
       return { ok: true as const };
     }),
     [M.sessionSetCompactAt.name]: handler(M.sessionSetCompactAt, async ({ id, size }, ctx) => {

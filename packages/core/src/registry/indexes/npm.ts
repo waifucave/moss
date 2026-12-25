@@ -49,9 +49,9 @@ export function npmVersionOf(meta: unknown, name: string, version?: string): { v
   if (dist === undefined) throw new ContractError("not_found", `${name} ${v} isn't on npm`);
   if (typeof dist.tarball !== "string" || !dist.tarball.startsWith("https://")) throw new ContractError("invalid", `${name} ${v} has no https tarball`);
   const integrity = typeof dist.integrity === "string" ? dist.integrity.split(/\s+/).find((x) => x.startsWith("sha512-")) : undefined;
-  if (integrity === undefined) throw new ContractError("invalid", `${name} ${v} has no SHA-512 integrity record, so its bytes can't be checked`);
+  if (integrity === undefined) throw new ContractError("invalid", `${name} ${v} has no checksum on npm, so MOSS can't check the download`);
   const sha512 = Buffer.from(integrity.slice("sha512-".length), "base64").toString("hex");
-  if (sha512.length !== 128) throw new ContractError("invalid", `${name} ${v}'s integrity record isn't a SHA-512`);
+  if (sha512.length !== 128) throw new ContractError("invalid", `${name} ${v} has a checksum on npm that MOSS can't use, so it can't check the download`);
   return { version: v, tarball: dist.tarball, sha512 };
 }
 
@@ -82,7 +82,7 @@ export async function stageNpmVersion(client: IndexClient, name: string, v: { ve
   } catch (err) {
     throw new ContractError("failed", `${name} ${v.version} couldn't be downloaded: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`);
   }
-  if (createHash("sha512").update(bytes).digest("hex") !== v.sha512) throw new ContractError("invalid", `${name} ${v.version}'s download doesn't match npm's integrity record`);
+  if (createHash("sha512").update(bytes).digest("hex") !== v.sha512) throw new ContractError("invalid", `${name} ${v.version}'s download isn't the file npm lists, so it wasn't installed`);
   const unpacked = unpackTarGz(bytes, join(stageDir, "unpacked"));
   let id: unknown;
   try {
