@@ -41,6 +41,8 @@ export interface PromptMcpServer {
 /** One computer as the devices block lists it. */
 export interface PromptComputer {
   name: string;
+  /** Its environment_id. */
+  id?: string;
   os?: string;
   online: boolean;
   /** The main computer, the one that runs the bots (§6.4). */
@@ -181,7 +183,7 @@ export function mcpBlock(servers: readonly PromptMcpServer[]): string {
 export function devicesBlock(computer: string, computers: readonly PromptComputer[] | undefined, mounted = false, attached = false, attachedNote?: string): string {
   const list = computers === undefined || computers.length === 0 ? [{ name: computer, online: true } satisfies PromptComputer] : computers;
   const lines = list.map((c) => {
-    const bits = [c.os === undefined ? undefined : defuseTags(c.os), c.online ? "on" : "off", c.main === true ? "the main environment" : undefined, c.name === computer ? "this session runs here" : undefined].filter((b): b is string => b !== undefined);
+    const bits = [c.id === undefined ? undefined : `environment_id ${defuseTags(c.id)}`, c.os === undefined ? undefined : defuseTags(c.os), c.online ? "on" : "off", c.main === true ? "the main environment" : undefined, c.name === computer ? "this session runs here" : undefined].filter((b): b is string => b !== undefined);
     return `- ${defuseTags(c.name)} (${bits.join(", ")})`;
   }).slice(0, 64);
   return [

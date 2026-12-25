@@ -709,10 +709,11 @@ daemon-log-file.ts | statSync | 1 | NOT YET JUDGED (LS)
 daemon-log-file.ts | writeSync | 1 | NOT YET JUDGED (LS)
 daemon-parts.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 daemon.ts | existsSync | 4 | NOT YET JUDGED (LS)
-daemon.ts | mkdirSync | 3 | NOT YET JUDGED (LS)
-daemon.ts | readFileSync | 1 | NOT YET JUDGED (LS)
+daemon.ts | mkdirSync | 4 | NOT YET JUDGED (LS)
+daemon.ts | readFileSync | 2 | NOT YET JUDGED (LS)
 daemon.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 daemon.ts | realpathSync | 3 | NOT YET JUDGED (LS)
+daemon.ts | writeFileSync | 1 | a few bytes, at most once a day (a proposal nobody asked for)
 deletion/erase-home.ts | closeSync | 1 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | existsSync | 3 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | lstatSync | 5 | NOT YET JUDGED (LS)
@@ -1094,9 +1095,10 @@ local-model/reading.ts | rmSync | 1 | the local model's own folder under MOSS's 
 local-model/service.ts | mkdirSync | 2 | MOSS's own run folder, made once before the engine starts
 local-model/service.ts | writeFileSync | 1 | one small file in MOSS's own run folder, written once
 local-model/where.ts | cpSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
-local-model/where.ts | existsSync | 1 | the path of an installed app, from the app's own record; never a live folder
-local-model/where.ts | readFileSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
-local-model/where.ts | renameSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | existsSync | 3 | the path of an installed app, from the app's own record; never a live folder
+local-model/where.ts | mkdirSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | readFileSync | 2 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | renameSync | 2 | only in `engine install`, a program of its own that ends with it; never in the running engine
 local-model/where.ts | rmSync | 2 | only in `engine install`, a program of its own that ends with it; never in the running engine
 local-model/where.ts | statSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
 lock.ts | closeSync | 2 | NOT YET JUDGED (LS)
@@ -1402,6 +1404,10 @@ plugin-host/daemon-host.ts | realpathSync | 1 | TO FIX (LS): may run in a listen
 plugin-host/daemon-host.ts | renameSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/daemon-host.ts | statSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/link.ts | writeSync | 1 | NOT YET JUDGED (LS)
+plugin-host/part-pictures.ts | existsSync | 1 | one small picture, once per app, at the press that shows its card
+plugin-host/part-pictures.ts | mkdtempSync | 1 | one small picture, once per app, at the press that shows its card
+plugin-host/part-pictures.ts | readFileSync | 1 | one small picture, once per app, at the press that shows its card
+plugin-host/part-pictures.ts | rmSync | 1 | one small picture, once per app, at the press that shows its card
 plugin-host/paths.ts | existsSync | 1 | NOT YET JUDGED (LS)
 plugin-host/paths.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 plugin-host/paths.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -1888,6 +1894,9 @@ sessions/open-with.ts | Bun.which | 1 | an editor's or terminal's file (a PATH l
 sessions/outdir.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 sessions/panel-reads.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 sessions/panel-reads.ts | statSync | 1 | NOT YET JUDGED (LS)
+sessions/picture-previews.ts | closeSync | 1 | kept sync: the head of a picture its send has just opened the same way to check it (agent/stage-image.ts), once at a press
+sessions/picture-previews.ts | openSync | 1 | kept sync: the head of a picture its send has just opened the same way to check it (agent/stage-image.ts), once at a press
+sessions/picture-previews.ts | readSync | 1 | kept sync: the head of a picture its send has just opened the same way to check it (agent/stage-image.ts), once at a press
 sessions/session-icons.ts | existsSync | 1 | the session icons file under MOSS's home, read once and kept; never a live folder
 sessions/session-icons.ts | readFileSync | 1 | the session icons file under MOSS's home, read once and kept; never a live folder
 sessions/store.ts | appendFileSync | 2 | NOT YET JUDGED (LS)

@@ -61,6 +61,8 @@
 .ma2-key { flex-wrap: wrap; }
 .ma2-key__who { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 160px; }
 .ma2-key__do { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.ma2-key__do:first-child { justify-content: flex-start; }
+.ma2-key__who > .chip:first-child { margin-left: 0; }
 .ma2-key__do .ma2-field { width: 220px; }
 .ma2-key__note { flex-basis: 100%; margin: 0 !important; }
 
@@ -213,3 +215,48 @@
 
 .settings-layer:has(> [data-app-settings]) { padding: var(--bar-h) 0 0; background: var(--surface); }
 .settings-layer [data-app-settings] .cl-settings__section > span { animation-name: moss-fade-end; }
+
+/* A bot's look and name (BotLook.tsx): the search's ground and its Done. */
+.bot-look { display: flex; flex-direction: column; box-sizing: border-box; width: min(608px, 100%); max-height: 100%; border-radius: 30px; background: var(--float); box-shadow: var(--float-shadow); overflow: hidden; outline: none; }
+.bot-look__head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 8px 24px; }
+.bot-look__head h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.bot-look__page { min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 24px 24px; overflow-y: auto; }
+.bot-look__page > .face { flex: none; }
+.bot-look__page > p { margin: 0; color: var(--muted); font-size: 13px; }
+.bot-look__name { flex: none; box-sizing: border-box; width: 240px; height: 40px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--mark-fill); color: var(--text); font: inherit; font-size: 17px; font-weight: 600; text-align: center; }
+.bot-look .ma2-face { align-self: stretch; }
+
+/* MOSS's Settings on the desktop stand in cards, as on the iPhone and the iPad (the owner, 2026-12-24: "moss bot apps yes"; MOSS Code's own page
+   is the settings plugin's sheet alone and keeps its lines). Rows that follow one another are one card, with a thin line between them; the page
+   lies on the sidebar's grey as a conversation does. */
+.settings-layer:has(> [data-app-settings]), [data-app-settings].cl-settings, [data-app-settings] .cl-settings__nav { background: var(--list-bg); }
+[data-app-settings] .cl-settings__nav { border: 0; }
+[data-app-settings] .cl-settings__page { background: var(--bg); border-radius: var(--page-radius) 0 0 0; box-shadow: 0 0 0 1px var(--page-rim), 0 0 20px var(--page-shadow); }
+[data-app-settings] {
+  --set-corner: 25px;
+  .cl-settings__page-title { margin-bottom: 16px; padding-inline: 16px; font-size: 20px; font-weight: 600; }
+  .cl-settings__subhead { margin: 28px 0 8px; padding-inline: 16px; color: var(--muted); }
+  .cl-settings__note { margin: 8px 0; padding-inline: 16px; }
+  :is(.cl-settings__row, .cl-settings__add, .cl-settings__pick, .ma2-pair > .ma2-pair__row) { position: relative; min-height: 54px; margin: 0; padding: 10px 16px; border: 0; border-radius: var(--set-corner); corner-shape: superellipse(1.65); background: var(--bot-bg); }
+  /* Another follows, itself or in a part of the page of its own: no corner between the two, and the line. */
+  :is(.cl-settings__row, .cl-settings__pick):has(+ :is(.cl-settings__row, .cl-settings__add, .cl-settings__pick), + section > .cl-settings__row:first-child),
+  section:has(+ .cl-settings__row, + section > .cl-settings__row:first-child) > .cl-settings__row:last-child { border-end-start-radius: 0; border-end-end-radius: 0; }
+  :is(.cl-settings__row, .cl-settings__pick):has(+ :is(.cl-settings__row, .cl-settings__add, .cl-settings__pick), + section > .cl-settings__row:first-child)::after,
+  section:has(+ .cl-settings__row, + section > .cl-settings__row:first-child) > .cl-settings__row:last-child::after { content: ""; position: absolute; inset: auto 0 0 16px; height: 1px; background: var(--card-rim); }
+  :is(.cl-settings__row, .cl-settings__pick) + :is(.cl-settings__row, .cl-settings__add, .cl-settings__pick),
+  .cl-settings__row + section > .cl-settings__row:first-child, section:has(> .cl-settings__row:last-child) + section > .cl-settings__row:first-child,
+  section:has(> .cl-settings__row:last-child) + .cl-settings__row { border-start-start-radius: 0; border-start-end-radius: 0; }
+  .cl-settings__row:has(> .cl-settings__app)::after { inset-inline-start: 66px !important; }
+  .cl-settings__row[data-marked] { background: color-mix(in srgb, var(--text) 8%, var(--bot-bg)); }
+  /* On the card's grey a control's own grey is a step further. */
+  :is(.cl-settings__segmented, .cl-settings__three) { background: color-mix(in srgb, var(--text) 7%, transparent); }
+  .cl-settings__button--wide { margin-top: 12px; }
+  /* What a row opens is the card's own next part, a step in. */
+  .cl-settings__row:has(+ .cl-settings__folded) { border-end-start-radius: 0 !important; border-end-end-radius: 0 !important; }
+  .cl-settings__row:has(+ .cl-settings__folded)::after { content: ""; position: absolute; inset: auto 0 0 16px; height: 1px; background: var(--card-rim); }
+  .cl-settings__folded { position: relative; margin: 0; padding: 0 0 0 16px; border: 0; border-radius: 0 0 var(--set-corner) var(--set-corner); corner-shape: superellipse(1.65); background: var(--bot-bg); }
+  .cl-settings__folded .cl-settings__row { border-radius: 0 !important; background: none; }
+  :is(section:has(+ section > .cl-settings__row:first-child) > .cl-settings__folded:last-child, .cl-settings__folded:has(+ .cl-settings__row)) { border-radius: 0; }
+  section:has(+ section > .cl-settings__row:first-child) > .cl-settings__folded:last-child::after { content: ""; position: absolute; inset: auto 0 0 16px; height: 1px; background: var(--card-rim); }
+  :is(section:has(> .cl-settings__folded:last-child) + section > .cl-settings__row:first-child, .cl-settings__folded + .cl-settings__row) { border-start-start-radius: 0; border-start-end-radius: 0; }
+}

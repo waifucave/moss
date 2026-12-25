@@ -28,7 +28,7 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { CHAT_LEVEL_WORDS, effortName, LEVEL_WORDS, modelName, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { MoveHere, useMoveSession } from "@waifucave/moss-plugin-sdk/move";
 import { useCarried } from "@waifucave/moss-plugin-sdk/carried";
-import { Spot, useApprovals, useComposerHost, useDrawing, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useFill, useWordsAtCursor, useCore, useOpenLink, placeWords } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useApprovals, useComposerHost, useDrawing, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useFill, useLayerMessage, useWordsAtCursor, useCore, useOpenLink, placeWords } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Composer } from "./Composer";
@@ -449,6 +449,18 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   }, [api, setNotice, take, takesFiles]);
   // Files dropped on the page arrive as grants too (above): take those the composer's own drop didn't already bring.
   useEffect(() => api.files?.onDrop?.((grants) => addGrants(grants)), [api, addGrants]);
+  // Files dropped on the app's icon or opened with it, for this session: asked for as the box opens, and when the app says there are some.
+  const takeHanded = useCallback((): void => {
+    const files = api.files as { handed?: (session: string) => Promise<unknown> } | undefined;
+    if (id === undefined) return;
+    void Promise.resolve(files?.handed?.(id)).then((r) => {
+      const got = r as { grants?: unknown[]; refused?: string } | undefined;
+      if (got?.grants !== undefined && got.grants.length > 0) { addGrants(got.grants); field.current?.focus(); }
+      if (got?.refused !== undefined) setNotice(got.refused);
+    }, () => undefined);
+  }, [api, addGrants, id, setNotice]);
+  useEffect(() => takeHanded(), [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayerMessage((m) => { if (m.type === "command" && m.name === "files-handed" && m.args?.session === id) takeHanded(); });
   const attach = useCallback((): void => {
     void Promise.resolve(api.files?.pickOpen?.({ multiple: true })).then(
       (r) => { if (r !== undefined && "grants" in r) addGrants(r.grants as unknown[]); },

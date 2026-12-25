@@ -60,6 +60,9 @@ interface EngineClient {
     suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing
     /** What a bot did by itself (`bot.looks`), by its conversation's session. */
     suspend fun looks(session: String): com.waifucave.moss.phone.model.OwnWorkListing = throw MessageBoxNotOffered()
+    /** What a bot remembers, read only: its files, and the words of one. */
+    suspend fun memory(bot: String): List<com.waifucave.moss.phone.model.BotMemoryFile> = emptyList()
+    suspend fun memoryText(bot: String, path: String): String = ""
     suspend fun botActivity(): List<BotActivity> = emptyList()
     suspend fun bots(): List<Bot>
     suspend fun botSummaries(): List<BotSummary>
@@ -148,6 +151,8 @@ interface EngineClient {
     suspend fun filePiece(at: com.waifucave.moss.phone.model.FileAt, offset: Long): com.waifucave.moss.phone.model.FilePiece
     /** Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry. */
     suspend fun keptFiles(ids: List<String>): List<com.waifucave.moss.phone.model.KeptFile> = emptyList()
+    /** The small picture (JPEG) of a file of the library (`library.preview`), by its id in the list; one a message carries by `k.` and its id. null: there is none now. */
+    suspend fun libraryPreview(id: String): ByteArray? = null
     /** The library's list, newest first (`library.list`): [query], words of a name; [cursor]: where the last page ended. */
     suspend fun library(query: String, cursor: String?): com.waifucave.moss.phone.model.LibraryPage = throw UnsupportedOperationException("library.list")
     /** What the kept files take, and where. */

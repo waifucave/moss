@@ -218,9 +218,9 @@ enum Records {
             let change: DeliveryChange
             switch state { case .taken: change = .taken; case .waiting: change = .waiting; case .notDelivered: change = .notDelivered; case .takenBack: change = .takenBack }
             return .delivery(messages: messages, change: change, why: why)
+        case .agentOpened(let agent, let backend, _, let title): return .message(AgentReport.opened(id: i.id, session: agent, backend: backend, title: title, at: i.at))
         // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
-        case .agentStartRefused(let backend, let reason):
-            return .message(ChatMessage(id: i.id, role: .note, text: DeliveryWords.agentNotStarted(backend: AgentLook.of(backend).name, reason: reason), at: i.at))
+        case .agentStartRefused(let backend, let reason): return .message(AgentReport.notStarted(id: i.id, backend: backend, reason: reason, at: i.at))
         case .questionAsked(let q):
             // Where it was asked, as asked: every question of the call.
             guard let first = q.questions.first else { return .other }
@@ -257,7 +257,7 @@ enum Records {
     }
     /// One file a reply showed, as the phone draws it: no path ever crosses.
     static func replyFile(_ f: MossPhoneCore.ReplyFile) -> MossPhoneKit.ChatReplyFile {
-        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview, file: f.file)
+        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview, file: f.file, shown: f.width.flatMap { w in f.height.map { CGSize(width: Double(w), height: Double($0)) } })
     }
     static func notice(_ n: MossPhoneCore.Notice) -> MossPhoneKit.EngineNotice {
         MossPhoneKit.EngineNotice(id: n.id, text: n.text, names: n.names, more: n.more.map { Int(clamping: $0) }, first: n.first, at: n.at, count: Int(clamping: n.count), seen: n.seen)
@@ -479,6 +479,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { let s = try await c.librarySpace(); return MossPhoneKit.LibrarySpace(on: s.on, bytes: Int64(clamping: s.bytes), waiting: Int(clamping: s.waiting)) }
     }
     func removeFromLibrary(_ files: [String]) async throws { try await mapped { try await c.libraryRemove(files: files) } }
+    func libraryPreview(_ id: String) async throws -> Data? { try await mapped { try await c.libraryPreview(id: id).flatMap { Data(base64Encoded: $0) } } }
     func libraryFiles(_ ids: [String]) async throws -> [MossPhoneKit.KeptFile] {
         try await mapped { try await c.libraryFiles(ids: ids).map { MossPhoneKit.KeptFile(id: $0.id, state: .init(rawValue: $0.state) ?? .none, on: $0.on, size: $0.size.map { Int64(clamping: $0) }) } }
     }
@@ -486,7 +487,21 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     private struct ActivityChange: Decodable { let type: String; let activity: PhoneActivity }
     private struct ActivityList: Decodable { let activity: [PhoneActivity] }
 
-    // These two read-only methods use the core's existing remote call transport.
+    private struct MemoryList: Decodable { struct Entry: Decodable { let path: String; let modifiedAt: Double }; let entries: [Entry] }
+    private struct MemoryText: Decodable { let text: String }
+    /// What a bot remembers, read only.
+    func memory(bot: String) async throws -> [BotMemoryFile] {
+        let params = String(decoding: try JSONEncoder().encode(["bot": bot]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "memory.list", paramsJson: params) }
+        return try JSONDecoder().decode(MemoryList.self, from: Data(json.utf8)).entries.prefix(500).map { BotMemoryFile(path: $0.path, at: Int64($0.modifiedAt)) }
+    }
+    func memoryText(bot: String, path: String) async throws -> String {
+        let params = String(decoding: try JSONEncoder().encode(["bot": bot, "path": path]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "memory.read", paramsJson: params) }
+        return String(try JSONDecoder().decode(MemoryText.self, from: Data(json.utf8)).text.prefix(100_000))
+    }
+
+    // These read-only methods use the core's existing remote call transport.
     func activities(kind: String) async throws -> [PhoneActivity] {
         // Subscribe separately on every connection. Older hosts may reject this
         // area without interrupting the mandatory card and conversation streams.

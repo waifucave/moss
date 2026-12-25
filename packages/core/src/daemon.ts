@@ -34,7 +34,7 @@ import type { SandboxPolicy } from "./contracts/fence";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
 import { botPaths } from "./bots/paths";
 import { syncedPause } from "./bots/gate";
-import { isLocalModel, localModel } from "./local-model/address";
+import { isLocalModel, localModel, localModelNotHere, localModelWhere } from "./local-model/address";
 import { withLocalModel } from "./local-model/bot-driver";
 import { noInternetCard } from "./local-model/card";
 import { Offline } from "./local-model/offline";
@@ -42,7 +42,7 @@ import { keptMeanwhile } from "./local-model/meanwhile";
 import { keptConversation } from "./agents/heard";
 import { personMessages, recordsAsTheyStand } from "./bots/messages/host";
 import { TALKING_NAMES } from "./bots/messages/tools";
-import { LocalModelService } from "./local-model/service";
+import { LocalModelService, type LocalModelServiceOptions } from "./local-model/service";
 import { smallSession } from "./local-model/small-session";
 import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/bot-child";
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
@@ -50,7 +50,8 @@ import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./
 import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore, phoneAccessLine, type AccessAsker } from "./approvals/app-access";
 import { OwnBrowser, connectionSaid, extensionName, extensionStage, fileOwnBrowserStore } from "./browser/own-browser";
 import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice } from "./approvals/browser-choice";
-import { AccessLink, callRunsOn, peerSession } from "./approvals/app-access-link";
+import { AccessLink, callRunsOn, partsOfPeerSession, peerSession } from "./approvals/app-access-link";
+import { AtWorkList, atWorkMethods } from "./approvals/at-work";
 import { OpenedLast } from "./plugin-host/opened-last";
 import { StartLine } from "./plugin-host/start-line";
 import { keptListings } from "./runtime-sdk/turn-loop/kept-listings";
@@ -75,7 +76,7 @@ import { CoworkRepository } from "./cowork/repository";
 import { CoworkWorkspaceService, type CoworkHostPorts } from "./cowork/service";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { readFile as readSettingsFile } from "node:fs/promises";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { launchApp } from "./host/world";
 import { DIST_BUILD, isCompiledBinary, missingProcessHolder } from "./build-kind";
 import { devCopyNoIsland, engineAbout } from "./dev-copy";
@@ -278,7 +279,7 @@ import { defaultTreeRoot } from "./tree/root";
 import { hostOs } from "./tree/names";
 import { treePathFor } from "./tree/tools";
 import { shellModeOf } from "./tree/route";
-import { attachedPhoneName, COMPUTER_TOOL_NAMES } from "./tree/computer-tools";
+import { environmentIdOf, attachedPhoneName, COMPUTER_TOOL_NAMES } from "./tree/computer-tools";
 import { VisitingSessions } from "./browser/visitors";
 import { homedir, tmpdir } from "node:os";
 import { machineName } from "./platform/machine-name";
@@ -288,10 +289,12 @@ import { SessionMessaging } from "./agent/session-messaging";
 import { McpAppsService } from "./mcp-apps/service";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
+import { AllowanceWait, withAllowanceWait } from "./allowance-wait";
+import { compactionPolicyFor } from "./sessions/compaction";
 import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-retention";
 import { endedName, movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
-import { clearProviderModel, agentsPerBotFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
+import { clearProviderModel, agentsPerBotFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -328,10 +331,11 @@ import { defaultPlace, ReleaseService, releaseHandlers } from "./update/release-
 import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
-import { AGENTS_METHODS, BROWSER_METHODS, SCREEN_METHODS, APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
+import { AGENTS_METHODS, BROWSER_METHODS, SCREEN_METHODS, SESSIONS_METHODS, APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
 import { SecretPrompts } from "./settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
+import { aboutSession, environmentNames, type EnvironmentNames } from "./tree/environment-names";
 import { managesSettings, settingsTools, type SettingsTools } from "./settings-list/bot-tools";
 import { readRuleMethods, readRules, setReadRule } from "./settings-list/reads";
 import { ProjectTexts, projectTextMethods } from "./agents/moss-code/project-texts";
@@ -418,7 +422,12 @@ import { NET_FETCH_CROSSES_PLUGIN_HOST, NET_FETCH_GAP } from "./contracts/plugin
 import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
 import { HttpMcpOpener } from "./computers/http-mcp";
 import { RESOURCES_DESCRIPTION, RESOURCES_NAME, RESOURCES_SCHEMA, runResources, withResources } from "./runtime-sdk/turn-loop/mcp-resources";
-import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA, Suggestions, type SuggestDeps } from "./registry/suggest";
+import { PartConnects } from "./plugin-host/part-connect";
+import { SetUpCards } from "./plugin-host/set-up-cards";
+import { partPicture, pictureNow } from "./plugin-host/part-pictures";
+import { CONNECTOR_PICTURES } from "./registry/connector-pictures";
+import { CONNECTOR_ROW } from "./registry/ok-words";
+import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA, Suggestions, lastSaid, type SuggestDeps } from "./registry/suggest";
 import { underWish } from "./approvals/wanted-by";
 import { DOWNLOAD_LIMITS, httpsFetch, INDEX_FETCH_TIMEOUT_MS } from "./registry/indexes/client";
 import { announceAuthOnOrigins, createPluginAuth, pluginAuthMethods, type PluginAuth } from "./runtime-sdk/plugin-auth";
@@ -426,6 +435,7 @@ import { credentialDisplayNameFor, evictSessionsForCredential, evictSessionsForM
 import { activeCatalog, installedModelPlugins, modelProviderKey, onModelCatalogChange } from "./runtime-sdk/model-plugins";
 import { isLocalServerProvider, localModelOffer, localRecommendation, localServerEndpoints, localServers, LocalServers, setLocalServers } from "./runtime-sdk/model-plugins/local-servers";
 import { catalogModelListings, contributedProviders, installAccountTiers, listModels, modelOffer, modelsMethods, type ModelsListDeps } from "./runtime-sdk/models-list";
+import { accountProviders, accountUseOn } from "./runtime-sdk/account-use";
 import { AccountTierLists, accountListedProviders } from "./runtime-sdk/model-plugins/account-tiers";
 import { catalogApiEndpointFor, catalogApiEndpointRawFor, internalAdapterFor } from "./providers/internal-adapters";
 import { internalCredentialAccountFor } from "./providers/internal-provider";
@@ -792,6 +802,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   localModelDir?: string;
   /** How long its engine is kept after its last turn: a test's, and the runner's proof (`scripts/ci/local-model-e2e.ts`). Default: the agent SDK's five minutes. */
   localModelIdleMs?: number;
+  /** A test's: another model, and how its files are fetched (`local-model/files.ts`). */
+  localModelFiles?: Pick<LocalModelServiceOptions, "model" | "files">;
   coworkHost?: CoworkHostPorts;
   /** Isolated clock for host schedule metadata tests. */
   coworkScheduleNow?: () => number;
@@ -1765,6 +1777,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     return signInGate.renewAccount(account, (a) => codexGrant(a));
   }
   let internalView: InternalProviderView | undefined;
+  /** What is reached with the person's MOSS account and on now, once the plugins' sign-ins can be read. */
+  let byAccountOn: (() => Promise<ReadonlySet<string>>) | undefined;
   let internalRouter: InternalRouter | null = null;
   if (opts.agentProvider === null) {
     internalRouter = null;
@@ -1773,7 +1787,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     internalView = staticInternalProviderView(presentProviders);
     internalRouter = staticInternalRouter({ view: internalView, provider: opts.agentProvider.provider, model: opts.agentProvider.model });
   } else if (settings) {
-    internalView = createInternalProviderView({ secrets, seed: presentProviders });
+    internalView = createInternalProviderView({ secrets, seed: presentProviders, byAccount: async () => (await byAccountOn?.()) ?? new Set() });
     // N-2 (review): ONE probe at boot, not two. `presentProviders` is `credentialPresenceFrom`'s own
     // result from a few hundred lines up, and the ONLY thing that can have moved it since is
     // `migrateLegacyCredentialMaterial` just above — which reports, per provider, whether it actually
@@ -2852,7 +2866,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     doors: () => mcpSignInDoors, store: sessionMcpOAuthStore, refresh: (o) => signInGate.refreshMcp(o), nameOf: pluginNameOf,
     changed: (id, name) => { void pluginAuth?.announceConnector(id, name).catch(() => undefined); connectorCards.asks(id, name); if (connectorSignIns.waits(id, name) !== undefined) connectThrough.asks(id, name); },
     relist: (id, names) => void pluginMcp?.relist(id, names).catch(() => undefined),
-    ended: (id, name, why) => connectorCards.ended(id, name, why),
+    ended: (id, name, why) => { connectorCards.ended(id, name, why); if (why === undefined) suggestions?.ready(id); },
   });
   oauthStoreForThisDaemon.onChange((account) => connectorSignIns.synced(account));
   const connectorCards = new ConnectorSignInCards({
@@ -3916,10 +3930,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   });
   installAccountTiers(accountTierLists);
   // The model MOSS runs itself (`local-model/service.ts`): nothing starts until a turn needs it.
+  let localModelMoved: (() => void) | undefined;
   const localModels = new LocalModelService({
     home: mossHome,
     ...(opts.localModelDir === undefined ? {} : { dir: opts.localModelDir }),
     enabled: () => localModelEnabledFrom(settings),
+    choice: () => localModelFilesFrom(settings),
+    // What the person waits for: a turn. An agent that works on for hours, or a card that waits for them, holds nothing up.
+    busy: () => updateGate.verdict().busy.some((b) => /^(bot-)?turns:/.test(b)),
+    changed: () => { setup.settle(); localModelMoved?.(); },
+    ...opts.localModelFiles,
     ...(opts.localModelIdleMs === undefined ? {} : { engine: { idleMs: opts.localModelIdleMs } }),
     log: (line) => console.error(`[local-model] ${line}`),
   });
@@ -3939,6 +3959,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     writeModel: (model, effort) => writeSettings((s) => ({ ...s, provider: { model: model as ModelTag, ...(effort !== undefined ? { reasoningEffort: effort as NonNullable<Settings["provider"]>["reasoningEffort"] } : {}) } })),
     clearModel: () => writeSettings((s) => clearProviderModel(s)),
     localModel,
+    localNotHere: localModelWhere,
     movedDefault: () => ({ looked: defaultMovedFrom(settings), ...((to) => (to === undefined ? {} : { to }))(movedDefault(activeCatalog(), settings?.provider?.model, settings?.provider?.reasoningEffort)) }),
     writeLooked: () => writeSettings((s) => ({ ...s, setup: { ...s.setup, defaultMoved: true } })),
     dismissed: () => setupDismissedFrom(settings),
@@ -3953,9 +3974,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     log: (line) => console.error(line),
   });
   // The switch followed, live: the door opened or everything stopped, and the clients told when that changes what they show.
-  const followLocalModel = async (): Promise<void> => { await localModels.apply(); setup.settle(); };
+  const followLocalModel = async (): Promise<void> => { await localModels.apply(); setup.settle(); localModelMoved?.(); };
   // A turn refused for want of a model names the weak-only case on its own (default-model.ts).
-  setNoDefaultModelContext(() => ({ catalog: activeCatalog(), present: setup.present() }));
+  setNoDefaultModelContext(() => {
+    const out = setup.signedOut(), notHere = out === undefined || isLocalModel(out) ? localModelNotHere() : undefined;
+    return { catalog: activeCatalog(), present: setup.present(), ...(notHere === undefined ? {} : { localNotHere: notHere }) };
+  });
   const liveModel = liveSelection && liveProvider
     ? () => (setup.defaultModel() ?? "") as ModelTag
     : undefined;
@@ -3986,6 +4010,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     resume: () => offlineParts?.side()?.host.resume(),
     stillWaits: (session) => { const host = offlineParts?.side()?.host; return host === undefined || (host.get(session) !== undefined && (host.waiting(session) > 0 || host.turnOrigin(session) !== undefined)); },
     log: (line) => console.error(`[setup] ${line}`),
+  });
+  // The free allowance of a provider reached with the person's MOSS account is used up: what is asked of it waits until it is new.
+  const allowance = new AllowanceWait({
+    name: (provider) => activeCatalog().providers.find((p) => p.id === provider)?.displayName ?? provider,
+    local: () => localModel() !== undefined,
+    resume: () => offlineParts?.side()?.host.resume(),
+    stillWaits: (session) => { const host = offlineParts?.side()?.host; return host === undefined || (host.get(session) !== undefined && (host.waiting(session) > 0 || host.turnOrigin(session) !== undefined)); },
+    history: (session) => offlineParts?.side()?.host.history(session) ?? [],
   });
   const routineEndpoint = (bot: string, model: string | undefined): string | undefined => endpointOfModel(model ?? offlineParts?.side()?.bots.effective(bot).model ?? "");
   const internetForRoutines: NonNullable<BotSideOptions["offline"]>["routines"] = {
@@ -4223,8 +4255,23 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     }
     return desktop.wayland;
   };
+  const appIcons = fileIconStore(mossHome);
+  /** Who uses an app or the screen here now, for the menu bar's sign (approvals/at-work.ts). */
+  const atWork = new AtWorkList({ now: () => Date.now(), changed: (list) => void mossServer?.coreEvent({ type: "computers_at_work_changed", list }) });
+  Object.assign(mossLaneHandlers, atWorkMethods(atWork));
   const appAccess = new AppAccess({
-    store: fileAccessStore(mossHome), icons: fileIconStore(mossHome), broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(machineName())) ?? "this environment",
+    acted: (q, who) => {
+      const peer = who.there === undefined ? undefined : partsOfPeerSession(who.session), id = peer?.session ?? who.session;
+      const side = daemonParts?.bots, view = side?.host.get(id);
+      const bot = who.bot !== undefined && side?.bots.has(who.bot) === true ? plainText(side.bots.effective(who.bot).name) : undefined;
+      const on = peer === undefined ? undefined : daemonParts?.node?.registry.byDevice(peer.device)?.name ?? "Another environment";
+      atWork.acted({
+        session: who.session, id, kind: who.bot === undefined ? "sessions" : "bots", ...(on === undefined ? {} : { on }),
+        name: (bot ?? (view?.title?.trim() || who.agent || (who.bot === undefined ? "An agent" : "A bot"))).slice(0, 200), action: q.action, about: q,
+      });
+    },
+    ended: (session) => atWork.ended(session),
+    store: fileAccessStore(mossHome), icons: appIcons, broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(machineName())) ?? "this environment",
     now: () => Date.now(), standing: () => [APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER],
     about: (id) => (id === APP_ACCESS_FOREGROUND && waylandHere() ? "Bots and agents can't use them in this environment's Wayland session. Apps' own buttons and text fields still work." : undefined),
     tell: (session, text) => tellOfAccess(session, text),
@@ -4318,7 +4365,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       });
     },
     apps: () => appAccess.settingRows(), setApp: (row, answer) => appAccess.setRow(row, answer),
-    appIcon: (row) => appAccess.icon(row),
+    appIcon: (row) => (row.startsWith(CONNECTOR_ROW) ? CONNECTOR_PICTURES[row.slice(CONNECTOR_ROW.length)] ?? appIcons.read(row) : appAccess.icon(row)),
     ownBrowser: async () => {
       const state = await ownBrowser.state();
       return state === undefined ? undefined : { name: state.browser.name, extension: extensionName(state.browser), on: state.on, connected: state.connected, review: state.review };
@@ -4341,6 +4388,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     toolType: (bot) => toolTypeFrom(settings, bot),
     localModel: () => localModels.state(),
     setLocalModel: async (on) => { writeSettings((s) => ({ ...s, localModel: { ...s.localModel, enabled: on } })); await followLocalModel(); },
+    localFiles: () => localModels.files(),
+    setLocalFiles: async (what) => {
+      const files = what === "paused" || what === "removed" ? what : undefined;
+      writeSettings((s) => { const { files: _was, ...rest } = s.localModel ?? {}; return { ...s, localModel: { ...rest, ...(files === undefined ? {} : { files }) } }; });
+      await localModels.filesAre(what);
+      setup.settle();
+      localModelMoved?.();
+    },
     offline: () => ({ when: whenOfflineFrom(settings), routines: routinesOfflineFrom(settings) }),
     setOffline: async (patch) => { writeSettings((s) => ({ ...s, localModel: { ...s.localModel, ...patch } })); await offline.look(); },
     setToolType: async (value, bot) => writeSettings((s) => ({
@@ -4372,6 +4427,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     return r.success ? r.data.settings : undefined;
   };
   /** What a coding session's agent reaches of the settings, and its cards for them. */
+  let environmentsNow: EnvironmentNames | undefined;
   const agentSettings = (session: string, { origin, started }: SessionTurn): SettingsTools | undefined => {
     const broker = daemonParts?.broker, bots = daemonParts?.bots;
     return broker === undefined ? undefined : {
@@ -4380,6 +4436,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const n = kind === "bot" ? bots?.bots.records?.get(id)?.name : kind === "plugin" ? partsRegistry?.registry.get(id)?.name : bots?.host.get(id)?.title;
         return typeof n === "string" ? n.trim() || undefined : n?.en;
       },
+      ...(environmentsNow === undefined ? {} : { environments: environmentsNow }),
       list: settingsListWire.list, changed: listChanged, window: windowSettings, step: async () => ({ ok: false }), dispatch: async () => { throw new Error("not from here"); },
       request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
     };
@@ -4406,7 +4463,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let personInstall: PersonInstallDoor | undefined;
   let wrappedNames: () => string[] = () => [];
   const takeOver = new TakeOver({
-    userHome: homedir(), sdkHome: join(mossHome, "sdk"), wrapped: () => wrappedNames(), reads: () => readRules(mossHome),
+    userHome: homedir(), sdkHome: join(mossHome, "sdk"), stagingDir: installStagingDir(mossHome), wrapped: () => wrappedNames(), reads: () => readRules(mossHome),
     install: async (source, o) => { if (personInstall === undefined) throw new ContractError("busy", "The plugins are still starting."); return personInstall(source, o); },
     instructions: () => projectTexts.read({}), setInstructions: (text) => projectTexts.set({}, text),
     denyRead: async (rule) => { setReadRule(mossHome, rule, true); listChanged("reads"); },
@@ -4508,7 +4565,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** The core's own notices, made with the bot side: what an agent's `NotifyPerson` goes through. */
   let coreNotices: CoreNotices | undefined;
   /** `Suggest`: what an agent or a bot finds and proposes to the person (`registry/suggest.ts`), once the registry is open. */
-  let suggestions: Suggestions | undefined;
+  let suggestions: Suggestions | undefined, partConnects: PartConnects | undefined;
   // Picked files (`plugin.grant.*`, lane G's pickers): served from the start, not through the registry's late-bound
   // names (`PLUGIN_METHOD_NAMES`), which these were missing from in 14c (main read the -32601 as "the core keeps no
   // grants yet"). A pick before the registry opens is refused as "still opening" (`installed` above).
@@ -4589,6 +4646,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     return where !== undefined && named !== undefined && named.revokedAt === undefined && named.runsCore === true && (named.computer ?? named.name) === where;
   }
   let daemonParts: DaemonParts | undefined;
+  // From here on: what the list reads exists.
+  localModelMoved = () => settingsListWire.heard("local_model_changed");
   /** MOSS's own tools of a bot's conversation, as the approval check knows them. */
   let ownToolsOf: ((ctx: BotSessionContext) => string[]) | undefined;
   /** A MOSS or MOSS Code window said hello this run: this computer is a desktop for agents (`computers/environment-kind.ts`), told to
@@ -4764,7 +4823,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const movesThere = movedThere(moving);
   // (What the environment that shows a page or a screen can't see: how the phone is linked to this one.)
   const viewersLink = (caller: { device?: string }) => (daemonLinks?.links?.transport.links().some((l) => l.up && l.peer === caller.device && l.path === "relay") === true ? { relayed: true } : {});
-  const oneDoor = new OneDoor({ done: { ...startedThere({ startOptions, there: () => daemonParts?.there }), ...movesThere.done }, where: movesThere.where, listed: (id) => daemonParts?.bots?.host.get(id) !== undefined, along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }), [BROWSER_METHODS.browserStream.name]: viewersLink, [SCREEN_METHODS.screenWatch.name]: viewersLink }, there: () => daemonParts?.there, library: () => daemonParts?.keptFiles?.keeper(), environment: (word) => (word === ownDevices?.self().id ? undefined : ownDevices?.get(word)?.computer), routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
+  const oneDoor = new OneDoor({ done: { ...startedThere({ startOptions, there: () => daemonParts?.there }), ...movesThere.done, [SESSIONS_METHODS.sessionInterrupt.name]: ({ params, answer }) => { atWork.stopped(String(params["id"]), true); return answer; } }, where: { ...movesThere.where, [SESSIONS_METHODS.sessionInterrupt.name]: (id, keeper) => keeper ?? atWork.where(id) },
+    failed: { [SESSIONS_METHODS.sessionInterrupt.name]: ({ params }) => atWork.stopped(String(params["id"]), false) }, listed: (id) => daemonParts?.bots?.host.get(id) !== undefined, along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }), [BROWSER_METHODS.browserStream.name]: viewersLink, [SCREEN_METHODS.screenWatch.name]: viewersLink }, there: () => daemonParts?.there, library: () => daemonParts?.keptFiles?.keeper(), environment: (word) => (word === ownDevices?.self().id ? undefined : ownDevices?.get(word)?.computer), routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
     routines: { read: () => readJsonFile(join(mossHome, "devices", "routines-there.json")), write: (lists) => writeJsonFile(join(mossHome, "devices", "routines-there.json"), lists) }, log: (line) => console.error(line), phoneMay: (device) => mayStartSessions(ownDevices?.get(device)) });
   mossServer = createMossServer({
     handlers: mossLaneHandlers, door: (method, params, caller, here) => oneDoor.through(method, params, caller, here),
@@ -5356,9 +5416,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (partsStopping) return undefined;
     const opened = await during("registry: open", () => openPluginRegistry({
       mossHome, os: hostOs(), secrets: contractSecrets, ...(bundled !== undefined ? { bundledDirs: [bundled.dir] } : {}),
-      broker: pluginsBroker, stopping: () => partsStopping,
+      broker: pluginsBroker, stopping: () => partsStopping, computer: () => daemonParts?.node?.registry.self().name,
       log: (line) => console.error(`[plugins] ${line}`),
       onOkApproved: (id) => okTicks.approved(id),
+      ...(devCopyNoIsland(process.env, resolveMossProfile(), DIST_BUILD) ? { tryServices: true } : {}),
       indexes: {
         cacheDir: join(mossHome, "plugins-state", "index-cache"),
         // A test build only (compiled out of a real one), or a test's own seam: the indexes and npm reach the acceptance
@@ -5550,7 +5611,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }
       },
     });
-    stopRegistryEvents = () => { stopEvents(); stopConnects(); stopGrantDrops(); notices.stop(); stopRunLines(); stopGrantRefence(); activeNotices.close(); suggestions?.close(); };
+    stopRegistryEvents = () => { stopEvents(); stopConnects(); stopGrantDrops(); notices.stop(); stopRunLines(); stopGrantRefence(); activeNotices.close(); suggestions?.close(); partConnects?.close(); };
     glossary = new GlossaryIndex({ registry: opened.registry });
     const notifyRouter = pluginHost.gate;
     // What a plugin runs outside its module, ended before a removal moves its data folder (`plugin.remove`, and the start's
@@ -5575,7 +5636,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       ...glossaryMethods(glossary),
       // Its sealed cards (a development folder from the app, a removal or an update from the Plugins page) ask on the
       // daemon's one broker once the parts are up (`pluginsBroker`); before, they wait for it, bounded.
-      ...pluginRegistryMethods({ connectorIcon: (id) => connectorIcons?.of(id), connecting: (id, card) => connectThrough.pressed(id, card), stopProcesses: stopPluginProcesses, beforeRemove: (id) => askCloudComputers(id, "remove"), afterRemove: () => pluginGrants.kept(), beforeDisable: (id) => askCloudComputers(id, "switch-off"), componentInstalls: (door) => { componentInstall = door; }, personInstalls: (door) => { personInstall = door; wrappedNames = () => opened.registry.list().filter((r) => r.provenance.wrapped !== undefined).flatMap((r) => (typeof r.name === "string" ? [r.name] : [])); }, onRestart: (id) => notices.userRestarted(id), opened, host: pluginHost.host, home: mossHome, secrets: contractSecrets, os: hostOs(), openCard: brokerCardOpener(pluginsBroker), emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line), ...(pluginIndexes ? { indexes: pluginIndexes } : {}), ...(opened.updater ? { updater: opened.updater } : {}), ...(pluginReviews ? { reviews: pluginReviews } : {}),
+      ...pluginRegistryMethods({ connectPart: (id) => partConnects?.card(id) ?? Promise.reject(new ContractError("busy", "the plugins are still starting")), connectorIcon: (id) => connectorIcons?.of(id), partPicture: (plugin) => pictureNow(plugin, appIcons), connecting: (id, card) => connectThrough.pressed(id, card), stopProcesses: stopPluginProcesses, beforeRemove: (id) => askCloudComputers(id, "remove"), afterRemove: () => pluginGrants.kept(), beforeDisable: (id) => askCloudComputers(id, "switch-off"), componentInstalls: (door) => { componentInstall = door; }, personInstalls: (door) => { personInstall = door; wrappedNames = () => opened.registry.list().filter((r) => r.provenance.wrapped !== undefined).flatMap((r) => (typeof r.name === "string" ? [r.name] : [])); }, onRestart: (id) => notices.userRestarted(id), opened, host: pluginHost.host, home: mossHome, secrets: contractSecrets, os: hostOs(), openCard: brokerCardOpener(pluginsBroker), emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line), ...(pluginIndexes ? { indexes: pluginIndexes } : {}), ...(opened.updater ? { updater: opened.updater } : {}), ...(pluginReviews ? { reviews: pluginReviews } : {}),
         // The synced plugin list once it is up (`plugin.setComputers` refuses until then); a removal here goes to the
         // other computers as a delete.
         pluginList: {
@@ -5631,7 +5692,45 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     }).catch((err: unknown) => console.error(`[plugins] finishing the removals left part-way failed: ${err instanceof Error ? err.message : String(err)}`));
     const host = pluginHost;
     const suggestHost = () => daemonParts?.bots?.host;
+    // The person's own apps on a Mac: their card, and macOS's own question at the yes.
+    partConnects = new PartConnects({
+      registry: opened.registry, helper: (id) => host.helperFor(id), broker: pluginsBroker, picture: (id) => partPicture(id, appIcons),
+      computer: () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "this Mac"),
+      log: (line) => console.error(`[plugins] ${line}`),
+    });
+    partConnects.onEnd((id, end, card) => {
+      suggestions?.partEnded(id, end);
+      if (end === "not-allowed" && card !== undefined) void mossServer?.coreEvent({ type: "plugin_card_note", card, change: "connector-sign-in", note: "macOS doesn't allow it yet. Connect it again, or switch it on for MOSS Connect in System Settings › Privacy & Security." });
+    });
+    const setUpCards = new SetUpCards({
+      registry: opened.registry, broker: pluginsBroker,
+      computer: () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "this computer"),
+    });
+    setUpCards.onEnd((id, { yes, here, session }) => {
+      suggestions?.setUpAnswered(id, yes);
+      // The steps are on the plugin's own page in Settings, of the program the conversation is in.
+      if (yes && here) void mossServer?.openPlace(session === undefined ? "moss" : programOf(session), { kind: "settings", section: "plugins", item: `plugin:${id}.` }).catch((err: unknown) => console.error(`[plugins] the steps of ${id} didn't open: ${err instanceof Error ? err.message : String(err)}`));
+    });
+    const wisher = (session: string): string => {
+      const v = daemonParts?.bots?.host.get(session);
+      const name = v?.bot !== undefined ? daemonParts?.bots?.bots.records?.get(v.bot)?.name : v?.title;
+      const who = plainText(typeof name === "string" ? name : (name as { en?: string } | undefined)?.en ?? "").slice(0, 120);
+      // Always somebody: the person didn't add it.
+      return v?.bot !== undefined ? (who === "" ? "One of your bots" : `The bot ${who}`) : who === "" ? "A session of yours" : `The session ${who}`;
+    };
+    const wishOf = (session: string, wish: { why: string; about?: string[] }) => { const bot = suggestHost()?.get(session)?.bot; return { by: wisher(session), session, ...(bot === undefined ? {} : { bot }), ...wish }; };
+    // When a turn nobody asked for last proposed something: one a day, over every bot here.
+    const ownSuggested = join(mossHome, "run", "own-suggestion");
     suggestions = new Suggestions({
+      connectPart: async (session, plugin, wish) => { await underWish(wishOf(session, wish), () => partConnects!.card(plugin)); },
+      setUp: async (session, plugin, wish) => { await underWish(wishOf(session, wish), () => setUpCards.card(plugin)); },
+      said: (session) => lastSaid(suggestHost()?.history(session) ?? []),
+      turn: (session) => { const h = suggestHost(), origin = h?.turnOrigin(session); return { side: h?.get(session)?.kind === "side-thread", own: origin !== undefined && origin !== "user" }; },
+      lastOwn: {
+        get: () => { try { return Number(readFileSync(ownSuggested, "utf8")) || undefined; } catch { return undefined; } },
+        set: (at) => { try { mkdirSync(join(mossHome, "run"), { recursive: true }); writeFileSync(ownSuggested, String(at), { mode: 0o600 }); } catch { /* It may propose again sooner. */ } },
+      },
+      tell: (session, text) => void suggestHost()?.deliver(session, { from: "notice", label: "Connected", text }).catch((err: unknown) => console.error(`[plugins] a conversation wasn't told of a connector: ${err instanceof Error ? err.message : String(err)}`)),
       sessions: {
         refusedSuggestions: (id) => suggestHost()?.refusedSuggestions(id) ?? [], refuseSuggestion: (id, key) => suggestHost()?.refuseSuggestion(id, key),
         suggestion: (id) => suggestHost()?.suggestion(id), setSuggestion: (id, s) => suggestHost()?.setSuggestion(id, s), suggestedBy: (plugin) => suggestHost()?.suggestedBy(plugin) ?? [],
@@ -5642,12 +5741,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       fetch: httpsFetch(8_000, pinnedFetch(opts.pluginFetch ?? (typeof __MOSS_TEST_BUILD__ === "string" ? mappedNamesSeam(process.env.MOSS_TEST_OUTSIDE_WORLD) : undefined)), { tries: 1 }),
       // The same door and the same card as the person's own press on the Plugins page; the card says which conversation wanted it.
       install: async (session, source, wish) => {
-        const v = daemonParts?.bots?.host.get(session);
-        const name = v?.bot !== undefined ? daemonParts?.bots?.bots.records?.get(v.bot)?.name : v?.title;
-        const who = plainText(typeof name === "string" ? name : (name as { en?: string } | undefined)?.en ?? "").slice(0, 120);
-        // Always somebody: the person didn't add it.
-        const by = v?.bot !== undefined ? (who === "" ? "One of your bots" : `The bot ${who}`) : who === "" ? "A session of yours" : `The session ${who}`;
-        return (await underWish({ by, ...wish }, () => mossServer!.dispatch("plugin.install", { source }, { caller: { kind: "user", client: "app" }, role: "app" }))) as Awaited<ReturnType<SuggestDeps["install"]>>;
+        return (await underWish(wishOf(session, wish), () => mossServer!.dispatch("plugin.install", { source }, { caller: { kind: "user", client: "app" }, role: "app" }))) as Awaited<ReturnType<SuggestDeps["install"]>>;
       },
       remove: async (id) => { await mossServer!.dispatch("plugin.remove", { id }, { caller: { kind: "user", client: "app" }, role: "app" }); },
       watch: (fn) => opened.registry.watch(fn),
@@ -5697,6 +5791,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // A provider the user pointed at an endpoint of their own: its plugin reaches that origin alone, read live.
         userEndpoint: (id) => userEndpointOf(host.registry.get(id), settings),
         accountTokens: () => accountTokenSource(daemonLinks?.account, partsClock),
+        accountUse: (id) => accountUseOn(contractSecrets, id),
         log: (line) => console.error(line),
       }).then(
         (started) => {
@@ -5705,6 +5800,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             modelPlugins = started;
             // The plugins' providers can be read in full now: the setup's read is complete from here on.
             void setup.refresh();
+            // And what is reached with the person's account, for the internal jobs: no slot of theirs says it.
+            if (accountProviders().size > 0) void internalRouter?.view.refresh();
           }
         },
         (err: unknown) => {
@@ -5723,6 +5820,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         signIns: connectorSignIns,
         servers: (id) => Object.entries((opened.registry.get(id)?.manifest as { contributes?: { mcpServers?: Record<string, { type?: unknown }> } } | undefined)?.contributes?.mcpServers ?? {}).filter(([, s]) => s.type === "http").map(([name]) => name),
       },
+      account: async () => {
+        if (daemonLinks === undefined) return opts.links === false ? { signedIn: false } : undefined;
+        const who = await daemonLinks.account?.status();
+        return who?.signedIn === true ? { signedIn: true, ...(who.user?.email === undefined ? {} : { name: who.user.email }) } : { signedIn: false };
+      },
       changed: async (id, auth) => {
         // The bots' view first, as `credentialChanged` does: a turn started on the event, or once the sign-in's call
         // returns, already sees it.
@@ -5734,6 +5836,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The person signed out: a default model on what the sign-in covered is replaced or taken away (setup-state.ts).
       signedOut: async (providers) => { for (const p of providers) await setup.providerRemoved(p); },
       credentialChanged: async (provider) => {
+        // Another account's allowance, or none asked for any more.
+        allowance.forget(provider);
         // The bots' view of the stored keys first, so the next bot turn runs on the key just added or removed.
         await botKeys?.refresh();
         await evictSessionsForCredential({
@@ -5748,6 +5852,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       },
       log: (line) => console.error(line),
     }), { openCard: brokerCardOpener(pluginsBroker), nameOf: (id) => { const n = opened.registry.get(id)?.name; return typeof n === "string" ? n : undefined; }, bundled: (id) => { const r = opened.registry.get(id); return r !== undefined && isBundledMoss(r); }, emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line) })));
+    byAccountOn = () => pluginAuth!.accountProvidersOn();
     // Lead L12's key sync: where a key came from, or which computer renews a sign-in, moved. Each sign-in that moved is announced as
     // `plugin_auth_changed` (the event the apps' sign-in rows already read again on), once a moment later, so a
     // catch-up burst of hundreds of records sends one event per sign-in, not hundreds.
@@ -5858,7 +5963,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const connection = connectionSaid(said);
           if (connection !== undefined) ownBrowser.heard(connection, ask);
         },
-        gone: (sessions) => { browserChoice.gone(sessions); ownBrowser.gone(); },
+        gone: (sessions) => { browserChoice.gone(sessions); ownBrowser.gone(); atWork.gone(sessions); },
+        over: ({ as, session }) => atWork.callOver(as.kind === "peer" && accessLink?.with(as.device) === true ? peerSession(as.device, session) : session),
         answer: async (question, { as, session, icon }) => {
           const blocked = BlockedQuestion.safeParse(question);
           const busy = blocked.success ? undefined : BusyQuestion.safeParse(question);
@@ -5874,6 +5980,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const q = AccessQuestion.safeParse(question);
           if (!q.success) return "cancel";
           if (as.kind === "peer" && accessLink?.with(as.device) === true) {
+            const stopped = atWork.refusal(peerSession(as.device, session));
+            if (stopped !== undefined) return { refused: stopped };
             const there = await accessLink.asker(as.device, session);
             return there === undefined ? "cancel" : appAccess.ask(q.data, { ...there, icon: () => icon(q.data.id) });
           }
@@ -6131,13 +6239,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       assetUrl: (pluginId, path) => `/_t/${encodeURIComponent(pluginId)}/${path.split("/").map(encodeURIComponent).join("/")}`,
       // The tools only other computers have, for an attached agent session's attach answer (`tree/run-tool.ts`).
       otherTools: (kind, bot) => pluginMcp?.remoteOnly(kind, undefined, bot) ?? [],
+      // Before the bot side is up (its own start reads this too), the usual numbers.
+      compaction: (view) => { const bots = daemonParts?.bots?.bots; return compactionPolicyFor(view.bot !== undefined && bots?.has(view.bot) === true ? bots.effective(view.bot).model : undefined); },
       drivers: ({ side, node, main, broker, fence, agents, attachments, phones }) => {
         offlineParts = { side, ...(broker === undefined ? {} : { broker }) };
         attachedPhone = (session) => attachedPhoneName(attachments, phones?.() ?? [], session);
+        environmentsNow = node === undefined ? undefined : environmentNames({ directory: node.peers.directory(), names: () => node.registry.list().map((c) => c.name), ...(phones === undefined ? {} : { phones }) });
         sessionsOf = () => side()?.host;
         deviceLineTold = new DeviceLineTold({
           history: (id) => side()?.host.history(id) ?? [],
-          device: (d) => { const r = ownDevices?.get(d); return r === undefined || r.revokedAt !== undefined ? undefined : { name: r.name, kind: r.kind }; },
+          device: (d) => { const r = ownDevices?.get(d); return r === undefined || r.revokedAt !== undefined ? undefined : { name: r.name, kind: r.kind, id: environmentIdOf({ name: r.name, device: d }) }; },
         });
         // The bots' Agent tool (the controller's ruling): lane K's manager, its starts judged by `agentStartPolicy`
         // (MOSS's own sandboxed agents with no card, any other by the level: no card at fully automatic, a card with
@@ -6311,7 +6422,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const setupTools = (ctx: BotSessionContext, origin: SettingsTools["origin"], started?: SettingsTools["started"]) => {
           if (!granted(ctx) || !broker) return [];
           const deps: SettingsTools & { bot: string } = {
-            bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, ...(started ? { started } : {}),
+            bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, ...(started ? { started } : {}), ...(environmentsNow === undefined ? {} : { environments: environmentsNow }),
             nameOf: (kind, id) => {
               const n = kind === "bot" ? side()?.bots.records?.get(id)?.name : kind === "plugin" ? registry?.get(id)?.name : side()?.host.get(id)?.title;
               return typeof n === "string" ? n.trim() || undefined : n?.en;
@@ -6679,6 +6790,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // What the conversation saw, for a fetch of an address already seen (the user's messages and the web search's
         // hits only: never a fetched page), and each turn's start, for its fetch budget.
         deviceLine: (ctx, input) => deviceLineTold?.lineFor(ctx.sessionId, input),
+        aboutAgent: (id) => aboutSession(side()?.host.get(id), environmentsNow),
         // `send_file` (sessions/send-file-tool.ts): the same checks the reply scan uses, per bot session.
         replyFiles: (ctx) => node === undefined ? undefined : replyFilesDepsFor(
           { tree: node.tree, fence, mossHome, userHome, self: node.registry.self().name, personReads, kept: () => daemonParts?.keptFiles },
@@ -6748,7 +6860,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         shellGrants: shellGrantsWatch,
         ...(node ? {
           holds: node.holds, terminals: node.terminals,
-          computers: () => node.registry.list().map((c) => ({ name: c.name, os: c.os, online: c.state === "online", main: c.isMain })),
+          computers: () => node.registry.list().map((c) => ({ name: c.name, ...(c.device === undefined ? {} : { id: environmentIdOf(c) }), os: c.os, online: c.state === "online", main: c.isMain })),
           // Lane XC: a bot's own calls on tree paths (`home/<this computer>/…`, `home/memory/…`) run on the real paths.
           // A call on another computer's path runs there through the node's tree tools, judged and fenced by that computer.
           tree: {
@@ -6816,10 +6928,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         // The model MOSS runs itself: a bot on it, or one whose provider can't be reached, is answered by the small driver.
         const makeDriver = withEndedModels(withRetentionOffer(withLocalModel({
-          own: botDriverFactory({ ...botDeps, kept: (ctx) => keptConversation(recordsAsTheyStand(side()?.host.history(ctx.sessionId) ?? [], side()?.host.standing(ctx.sessionId))),
+          own: withAllowanceWait(botDriverFactory({ ...botDeps, kept: (ctx) => keptConversation(recordsAsTheyStand(side()?.host.history(ctx.sessionId) ?? [], side()?.host.standing(ctx.sessionId))),
             // A bot's own thread (spec §6.4): what it writes stays its own, and it messages the person. The small model below stays with the way before: five more
             // tools and a choice at every turn are too much for it.
-            messages: personMessages(() => { const s = side(); if (s === undefined) throw new ContractError("not_yet", "MOSS is still starting."); return s; }) }),
+            messages: personMessages(() => { const s = side(); if (s === undefined) throw new ContractError("not_yet", "MOSS is still starting."); return s; }) }), allowance, (id) => (side()?.routines?.offlineRule(id) ?? routinesOfflineFrom(settings)) === "skip"),
           small: botDriverFactory({ ...botDeps, small: smallSession({ home: mossHome, os: hostOs(), records: (id) => side()?.host.history(id) ?? [] }) }),
           local: localModel,
           endpointOf: endpointOfModel,
@@ -7065,7 +7177,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     });
     daemonLinks = started;
     void phoneAlerts.sweep().catch(() => {});
-    started.account?.watch(() => { void phoneAlerts.sweep().catch(() => {}); });
+    // Until now what is reached with the account counted as had; signed out meanwhile, it isn't.
+    void started.account?.status().then((who) => (who.signedIn ? undefined : pluginAuth?.accountChanged())).catch(() => {});
+    started.account?.watch(() => { void phoneAlerts.sweep().catch(() => {}); void pluginAuth?.accountChanged().catch(() => {}); });
     console.error(`[parts] the links part is up (${started.links ? "with links" : "local-only"}); waiting for the plugin registry`);
     if (partsStopping) return void (await closeStarted());
     if (!started.links) {
@@ -7270,12 +7384,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         ...(p.approvals ? { approvals: p.approvals } : {}),
         // The bots' running turns keep an update's restart waiting.
         updateGate,
-        offline: { mayStart: (id) => offline.mayStart(id) && retention.mayStart(id), routines: internetForRoutines },
+        offline: { mayStart: (id) => offline.mayStart(id) && retention.mayStart(id) && allowance.mayStart(id), routines: internetForRoutines },
         // What the bots do by themselves (bots/own-work.ts). An engine a test or an acceptance run started does nothing by itself
         // unless it is asked to (`MOSS_OWN_WORK=on`, or the parts' own); a release is never one of those.
         ...((process.env["MOSS_OWN_WORK"] ?? (underTest() ? "off" : "on")) === "off" && p.ownWork === undefined ? {} : { ownWork: {
           // Every plan the Usage page can read, by the same readers and at their pace.
           plans: async () => (usage === undefined ? [] : planReadings({ readers: usage.service, computer: () => "" })),
+          // A provider on the person's MOSS account: its small daily amount, and whether it is used up (`allowance`).
+          onAccount: (model) => allowance.applies(model), usedUp: (model) => allowance.usedUp(model),
           ...(p.ownWork ?? {}),
         } }),
         // Lane K's agents on the embedded runtime, over the bot side's host.
@@ -7283,6 +7399,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           socketPath: dirs.socketPath, spawn: (options) => embeddedSessions.spawn(options), doors: agentDoors,
           defaultModel: p.agents?.defaultModel ?? turnModel,
           retention,
+          allowance,
           local: {
             now: localModel, meanwhile: (id) => keptMeanwhile(mossHome, id),
             withoutInternet: async (model, o) => (await offline.none(endpointOfModel(model)) ? offline.decide({ ...o, endpoint: () => endpointOfModel(model) }) : undefined),
@@ -7628,6 +7745,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       if (localServers() === localServerProbe) setLocalServers(undefined);
       installAccountTiers(undefined);
       offline.close();
+      allowance.close();
       const localModelGone = tracked("the local model", localModels.close()); // its process ended with this one
       modelPlugins?.stop(); // A-M2: the compiled catalog back, the registry watch let go
       // The app is told to quit (`app.quit`, written now; no wait for it), and the pair starts nothing

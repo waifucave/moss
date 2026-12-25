@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "alpha",
   "name": "MOSS's stage",
-  "description": "The stage, scenes and helpers of MOSS, the default bot the MOSS app offers. She is engine data, not a plugin; her figure and scenes become a pack for the bundled avatar plugin.",
+  "description": "The stage, scenes and helpers of MOSS, the bot the MOSS app starts with.",
   "icon": "assets/portrait.svg",
   "version": "1.0.0",
   "scope": "own-bot",

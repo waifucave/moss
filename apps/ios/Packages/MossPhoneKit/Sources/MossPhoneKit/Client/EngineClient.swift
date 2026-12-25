@@ -20,6 +20,8 @@ public protocol EngineClient: AnyObject, Sendable {
     /// The computer this phone is paired with; `nil` before the first pairing.
     var pairedComputer: PairedComputer? { get async }
     func joinSharedEnvironments() async
+    /// It keeps reactions, and which message a reply answers, for every message that has an id there (`ChatMessage.message`).
+    var keepsReplies: Bool { get }
 
     /// Pairing. `code` is the text of the QR the computer shows (`device.pair.begin`'s `qr`); the proposal holds the
     /// four words both screens show. `confirmPairing` is the person's yes when the words agree.
@@ -31,6 +33,11 @@ public protocol EngineClient: AnyObject, Sendable {
     func routines(bot: String) async throws -> RoutineListing
     /// What a bot did by itself (`bot.looks`), by its conversation's session.
     func looks(session: String) async throws -> OwnWorkListing
+    /// What a bot remembers (`memory.list`, `memory.read`), to read.
+    func memory(bot: String) async throws -> [BotMemoryFile]
+    func memoryText(bot: String, path: String) async throws -> String
+    /// What a bot is looking at now; no engine serves a phone this yet.
+    func screenNow(bot: String) async throws -> BotScreenNow?
     func botMoods() async -> [String: String]
     /// `bot.list` joined with `bot.summaries`.
     func bots() async throws -> [Bot]
@@ -115,6 +122,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func stageFile(session: String, name: String, data: Data) async throws -> StagedFile
     /// A file a reply listed (`session.replyFile`): only one an entry in this conversation lists, fetched whole.
     func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece
+    /// A small picture of a file of the library (`library.preview`), by its id in the list; one a message carries by `k.` and its id. nil: there is none now.
+    func libraryPreview(_ id: String) async throws -> Data?
     /// Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile]
     /// The library's list, newest first (`library.list`): `query`, words of a name; `cursor`: where the last page ended.
@@ -260,6 +269,7 @@ public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
 }
 
 public extension EngineClient {
+    var keepsReplies: Bool { false }
     func finishProject(session: String) async throws { throw SessionEditUnavailable() }
     func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?) async throws {
         try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files)
@@ -285,6 +295,9 @@ public extension EngineClient {
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
     func looks(session: String) async throws -> OwnWorkListing { throw RepliesNotOffered() }
+    func memory(bot: String) async throws -> [BotMemoryFile] { [] }
+    func memoryText(bot: String, path: String) async throws -> String { "" }
+    func screenNow(bot: String) async throws -> BotScreenNow? { nil }
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)
         return (page.messages, page.hasMore ? page.messages.first?.at : nil)

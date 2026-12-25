@@ -26,6 +26,9 @@ private const val NOT_WAITING = "That message isn't waiting any more."
 
 /** Said when a press of a reply's interface did not go. */
 const val PRESS_FAILED = "Your choice wasn't sent."
+/** The most one message carries of pictures, and of one file where the environment doesn't say (the engine's own bounds). */
+private const val PICTURES_MOST = 20
+private const val FILE_MOST = 50L * 1024 * 1024
 
 /** One conversation: a bot's single one, or a coding session's. A turn shows as ONE plain status line, never its tool calls. */
 class ConversationModel(
@@ -50,8 +53,10 @@ class ConversationModel(
     /** What the conversation shows: a message that waits stands over the box, not in it. */
     val messages: List<ChatMessage> by derivedStateOf {
         val above = box?.waiting.orEmpty().map { "$sessionID#${it.seq}" }.toSet()
-        // (Where one was taken back, its outline comes with the conversation's new look: until then nothing stands there.)
-        kept.filter { !it.takenBack && it.id !in above }
+        // A bot's chat leaves out what only the bot is told; an agent it started is there as its session's block, and of a message that was
+        // taken back its outline.
+        val bot = source is Source.OfBot
+        kept.filter { it.id !in above && !(bot && it.forBot) && (bot || !it.takenBack) }
     }
     /** The turn's own line ("Alpha is thinking"), as the computer says it. */
     // Only live insertions count. Loading history or reconnecting must not announce an old answer.
@@ -103,6 +108,41 @@ class ConversationModel(
     }
     /** The message the next one answers (its [ChatMessage.id]), in a bot's conversation. */
     var answering by mutableStateOf<String?>(null)
+    /** The environment keeps reactions to this message and what answers it. Without that neither is offered: a reply is a message with the words it answers. */
+    fun keepsReplies(id: String): Boolean = source is Source.OfBot && kept.lastOrNull { it.id == id }?.message != null
+    private val read by derivedStateOf { com.waifucave.moss.phone.ui.readQuestions(messages) }
+    /** The thread of replies that is open, by its first message, and what of it isn't loaded here. [answering]: the message that is answered in it; none: its last. */
+    var openThread by mutableStateOf<String?>(null)
+        private set
+    private var elsewhere by mutableStateOf<List<ChatMessage>>(emptyList())
+    /** It was asked to close: its messages go back to their places first ([threadGone]). */
+    var threadCloses by mutableStateOf(false)
+        private set
+    /** Opens the thread a message is in; [answer]: to write a reply to that message. */
+    suspend fun openThread(id: String, answer: Boolean = false) {
+        threadCloses = false
+        val root = read.root(id)
+        openThread = root; elsewhere = emptyList()
+        answering = if (answer) id else null
+        wholeThread(id)?.let { if (openThread == root) elsewhere = it }
+    }
+    fun closeThread() { if (openThread != null) threadCloses = true; answering = null }
+    fun threadGone() { openThread = null; elsewhere = emptyList(); threadCloses = false; answering = null }
+    /** The newest message is the bot's and stands beside the open thread: the chat goes on. */
+    val saidBeside: Boolean get() {
+        val root = openThread ?: return false
+        val last = messages.lastOrNull()?.takeIf { it.role != MessageRole.user } ?: return false
+        return read.root(last.id) != root
+    }
+    /** The open thread's messages, in order, and what was picked in its questions. */
+    class OpenThread(val messages: List<ChatMessage>, val given: Map<String, List<QuestionAnswer>>)
+    val thread: OpenThread by derivedStateOf {
+        val root = openThread ?: return@derivedStateOf OpenThread(emptyList(), emptyMap())
+        val here = read.messages.filter { read.root(it.id) == root }
+        val known = here.map { it.id }.toSet()
+        val more = elsewhere.filter { it.id !in known }
+        OpenThread(if (more.isEmpty()) here else (more + here).sortedBy { it.at }, read.given)
+    }
     var quote by mutableStateOf(draftStore?.quote(hostID, draftSessionID))
         private set
     fun replyTo(message: ChatMessage?) {
@@ -175,7 +215,7 @@ class ConversationModel(
     /** A reply's interface may send a press now: the turn is not running, no question waits and no press is on its way. */
     val canPress: Boolean get() = !isRunning && question == null && !pressInFlight && !gone
     val placeholder: String get() = when (source) {
-        is Source.OfBot -> "Message ${source.bot.name}"
+        is Source.OfBot -> if (openThread != null) "Reply" else "Message ${source.bot.name}"
         is Source.OfSession -> if (source.session.chat) "Reply" else "Message"
     }
 
@@ -564,16 +604,26 @@ class ConversationModel(
             waits = waits || (does.own && isRunning)
         }
         showAll()
+        // What is written while a bot's question waits is its answer. Pictures, files and a quote can't go in one: they are a message.
+        val asked = question
+        if (source is Source.OfBot && asked != null && staged.isEmpty() && stagedFiles.isEmpty() && quote == null && answering == null && openThread == null) {
+            val taken = draft
+            if (!answerQuestion(asked.callId, runOf(asked).withWords(body))) return false
+            sentRevision++
+            draft = if (draft == taken) "" else draft.removePrefix(taken)
+            return true
+        }
         val sent = draft
         val sentQuote = quote
-        val to = answering
+        val inThread = thread.messages
+        val to = answering ?: inThread.lastOrNull { it.message != null && !it.takenBack }?.id
         val text = MessageQuote.compose(sentQuote, body)
         val id = failedSend?.takeIf { it.first == text }?.second ?: makeID()
         return try {
             sending++
             val images = staged.map { it.path }
             val files = stagedFiles.map { it.path }
-            val answered = to?.let { at -> kept.firstOrNull { it.id == at }?.message }
+            val answered = to?.let { at -> (kept + inThread).firstOrNull { it.id == at }?.message }
             if (waits) client.sendWaiting(sessionID, text, id, images, files)
             else if (answered != null) client.send(sessionID, text, id, images, files, answered) else client.send(sessionID, text, id, images, files)
             if (answering == to) answering = null
@@ -894,6 +944,62 @@ class ConversationModel(
         catch (e: FileTooLarge) { errorText = "That file is too big. The limit is ${byteCount(e.limit)}." }
         catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That file couldn't be added." }
     }
+
+    /** What something shared put into this box. */
+    class TakenIn {
+        var words = ""
+        val pictures = mutableListOf<StagedImage>()
+        val files = mutableListOf<StagedFile>()
+    }
+
+    /**
+     * Something another app shared goes into the box behind what stands there already, unsent: its words, then each file as a picked one
+     * would (a picture as a picture where the conversation takes them). What doesn't go in is said, and the rest goes in all the same.
+     */
+    suspend fun takeIn(what: Handed, from: HandedReader, put: TakenIn) {
+        val words = what.words(first = draft.isBlank())
+        if (words.isNotEmpty()) {
+            put.words = words
+            draft = if (draft.isBlank()) words else "$draft\n$words"
+        }
+        if (what.files.isEmpty()) return
+        val takes = offers ?: ComposerOffers()
+        val limit = takes.fileLimit ?: FILE_MOST
+        var said: String? = null
+        for (uri in what.files) {
+            errorText = null
+            val about = from.about(uri)
+            val picture = if (about.picture && takes.pictures && staged.size < PICTURES_MOST) from.picture(uri, limit) else null
+            if (picture != null) {
+                val had = staged.size
+                stage(picture.full, picture.small)
+                put.pictures += staged.drop(had)
+            } else if (!takes.files) errorText = "Files can't be added here."
+            else {
+                val full = takes.fileCount?.let { stagedFiles.size >= it } == true
+                val data = if (full || about.size > limit) null else from.bytes(uri, limit)
+                val had = stagedFiles.size
+                stageFile(about.name, data?.size?.toLong() ?: about.size) { data }
+                put.files += stagedFiles.drop(had)
+            }
+            said = said ?: errorText
+        }
+        errorText = said
+    }
+
+    /** It goes to another conversation instead: what it put here leaves, and what the person wrote or added themselves stays. */
+    fun takeOut(put: TakenIn) {
+        if (put.words.isNotEmpty()) draft = if (draft == put.words) "" else draft.removeSuffix("\n" + put.words)
+        staged = staged.filter { it !in put.pictures }
+        stagedFiles = stagedFiles.filter { it !in put.files }
+        errorText = null
+    }
+
+    fun holds(put: TakenIn): Boolean {
+        val text = draft; val pictures = staged; val files = stagedFiles
+        return (put.words.isNotEmpty() && put.words in text) || pictures.any { it in put.pictures } || files.any { it in put.files }
+    }
+
     fun unstageFile(file: StagedFile) { stagedFiles = stagedFiles.filter { it != file } }
     fun unstage(image: StagedImage) { staged = staged.filter { it != image } }
     /**
@@ -904,6 +1010,15 @@ class ConversationModel(
         val q = drawn(callId) ?: return false
         return try { client.answerQuestion(sessionID, q, answers); question = null; errorText = null; true }
         catch (e: CancellationException) { throw e } catch (e: Exception) { failedOn(q); false }
+    }
+
+    /** How far a bot's open question is answered in the conversation. A new question begins anew: nothing picked for one is ever shown, or sent, for another. */
+    fun runOf(of: AskQuestion): QuestionRun = questionRun?.takeIf { it.question.callId == of.callId } ?: QuestionRun(of).also { questionRun = it }
+    private var questionRun: QuestionRun? = null
+    suspend fun answer(run: QuestionRun, answers: Map<String, String>) {
+        if (run.sending) return
+        run.sending = true
+        try { answerQuestion(run.question.callId, answers) } finally { run.sending = false }
     }
 
     /** The open question, if it is the one drawn; otherwise says the question changed and gives nothing. */

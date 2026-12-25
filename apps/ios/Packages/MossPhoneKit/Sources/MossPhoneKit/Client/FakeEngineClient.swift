@@ -16,6 +16,8 @@ public actor FakeEngineClient: EngineClient {
         case replyFiles
         /// Files the library keeps: one that can be opened, one on an environment that is off, one deleted from the library.
         case keptFiles
+        /// A file's card in each of its states: where it lies, on its way with a stop, too large, why it can't be had.
+        case fileStates
         /// The README's pictures; the same with a bot's card waiting.
         case readme, readmeCard
         case paleRail
@@ -25,6 +27,8 @@ public actor FakeEngineClient: EngineClient {
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
         case toolActivity
+        /// Paired; coding sessions with sessions of their own under them, one that asks two questions.
+        case codeNested
         /// Paired; a message is sent and Alpha answers it, again and again (the film of the message motion).
         case botSteps
         /// The same under a long conversation, all of it loaded (240 messages, or `-messages`): does it stay as smooth?
@@ -60,10 +64,20 @@ public actor FakeEngineClient: EngineClient {
         /// run commands, the mouse and keyboard).
         case appAccess
         case appAccessAll
+        /// What a bot proposes to connect: one in its conversation, and all of them.
+        case connect
+        case connectHistory
+        case connectService
+        case connectSetUp
+        case connectAll
         /// Paired; Alpha asks for the person's own browser, or can't use it: refused, or macOS's permissions missing.
         case browserAsks, browserRefused, browserPermissions
         /// Paired; a card of a kind, fields, shapes and an answer this phone has never heard of, at the foot of Alpha's conversation.
         case inventedCard
+        /// Paired; one card of each kind a bot can bring up, one after the other (`-kind N`: that one alone).
+        case cardKinds
+        /// Paired, with something in every tab: files, agents, routines, memory, a screen.
+        case everything
         /// Paired; a change another bot wanted, at the foot of Alpha's conversation, and a plugin's OK card it wanted (no bot's, MOSS Code's).
         case wantedBy
         /// An agent proposed a connector from its session.
@@ -172,7 +186,7 @@ public actor FakeEngineClient: EngineClient {
     private var optionsBySession: [String: SessionOptions] = [:]
     private var cardList: [Card]
     private var noticeList: [EngineNotice] = []
-    private var settingsEnvironments: [SettingsComputerList] = SampleData.settingsEnvironments
+    private var settingsEnvironments: [SettingsComputerList] = SampleData.withLocalModel(SampleData.settingsEnvironments)
     private var settingsChoicesByList: [String: [SettingChoice]] = ["models": SampleData.settingsModelChoices]
     private var olderSettings = false
     private var nextSettingsRefusal: String?
@@ -207,7 +221,7 @@ public actor FakeEngineClient: EngineClient {
     public func setFail(_ f: Failure?) { failNext = f }
 
     private let waitForComputer: Bool
-    public init(scenario: Scenario = .idle, sharedPhone: Bool = false, waitForComputer: Bool = false, previewGlow: Bool = false, replyPage: String? = nil, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
+    public init(scenario: Scenario = .idle, sharedPhone: Bool = false, waitForComputer: Bool = false, previewGlow: Bool = false, everyLook: Bool = false, replyPage: String? = nil, clock: @escaping @Sendable () -> Int64 = { SampleData.now }) {
         self.clock = clock
         self.sharedPhone = sharedPhone
         self.scenario = scenario
@@ -219,10 +233,15 @@ public actor FakeEngineClient: EngineClient {
         for bot in SampleData.bots { conversations[bot.mainSession] = SampleData.conversation(for: bot.id) }
         conversations["s_alpha"] = SampleData.conversation(for: "alpha")
         for s in SampleData.sessions { conversations[s.id] = SampleData.sessionMessages(for: s.id) }
+        if everyLook { settingsEnvironments[0].entries += SampleData.looks(like: settingsEnvironments[0].entries) }
         if previewGlow, let i = settingsEnvironments[0].entries.firstIndex(where: { $0.id == "bot:alpha.material" }) {
             settingsEnvironments[0].entries[i].value = .text("glow")
             botList[0].face?.material = "glow"
         }
+        #if DEBUG
+        // For pictures: what the engine has to say, beside whatever the scenario holds.
+        if ProcessInfo.processInfo.arguments.contains("-withNotices") { noticeList = SampleData.notices }
+        #endif
         switch scenario {
         case .paleRail:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
@@ -270,6 +289,14 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             conversations["s_alpha"] = SampleData.keptConversation
+        case .fileStates:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.fileStatesConversation
+            keptStates = Dictionary(uniqueKeysWithValues: SampleData.fileStates.map { ($0.id, $0) })
+            #if DEBUG
+            Task { @MainActor in Fetches.shared.pose(SampleData.filesComing, here: [SampleData.fileStates[1].id]) }
+            #endif
         case .readme, .readmeCard:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = scenario == .readmeCard ? [SampleData.readmeCard] : []
@@ -348,6 +375,11 @@ public actor FakeEngineClient: EngineClient {
                 return ChatMessage(id: "talk-\(i)", role: talk[i % 4].0, text: named + talk[i % 4].1 + table, at: now - Int64(50 + (count - i) * 10) * 1000)
             }
             self.clock = Self.wall
+            replyFileBytes = SampleData.foundBytes
+            sessionList += SampleData.botAgents
+            for bot in ["luna", "juniper", "tansy"] {
+                conversations["s_" + bot] = (SampleData.found(for: bot) + SampleData.conversation(for: bot)).sorted { $0.at < $1.at }
+            }
         case .toolActivity:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -355,6 +387,10 @@ public actor FakeEngineClient: EngineClient {
             conversations["c1"] = [ChatMessage(id: "tool-read", role: .user, text: "Find the settings view and check its tests.", at: SampleData.ago(40))]
             statusLines["s_alpha"] = "Using the browser"
             statusLines["c1"] = "Reading a file"
+        case .codeNested:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList += SampleData.nestedSessions
         case .midTurn:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             statusLines["s_alpha"] = "Alpha is working"
@@ -376,7 +412,10 @@ public actor FakeEngineClient: EngineClient {
         case .botLimit:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             botsMadeToday = Self.botsPerDay
-        case .sendFails: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+        case .sendFails:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            // A waiting card has the message box's place: here there is something to send.
+            cardList = []
         case .providerConsent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.providerConsentCard]
@@ -395,12 +434,41 @@ public actor FakeEngineClient: EngineClient {
         case .startAgentModel:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentModelCard]
+        case .connect, .connectHistory, .connectService, .connectSetUp, .connectAll:
+            cardList = scenario == .connectAll ? SampleData.connectCards : [SampleData.connectCards[scenario == .connect ? 0 : scenario == .connectHistory ? 1 : scenario == .connectService ? 2 : 3]]
         case .appAccess, .appAccessAll:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = scenario == .appAccess ? [SampleData.accessCards[0]] : SampleData.accessCards
         case .browserAsks, .browserRefused, .browserPermissions:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.browserCards[scenario == .browserAsks ? 0 : scenario == .browserRefused ? 1 : 2]]
+        case .everything:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            sessionList += SampleData.botAgents
+            for bot in ["luna", "juniper", "tansy", "wren", "ember", "fig"] {
+                conversations["s_" + bot] = (SampleData.found(for: bot) + SampleData.more(for: bot) + (conversations["s_" + bot] ?? SampleData.conversation(for: bot))).sorted { $0.at < $1.at }
+            }
+            replyFileBytes = SampleData.foundBytes
+            for bot in ["juniper", "tansy", "wren", "ember", "fig"] {
+                for message in SampleData.more(for: bot) { for file in message.files { replyFileBytes["\(message.id)#\(file.n)"] = file.preview.flatMap { Data(base64Encoded: $0) } ?? Data(message.text.utf8) } }
+            }
+            libraryItems = []
+            for bot in botList {
+                for message in SampleData.found(for: bot.id) + SampleData.more(for: bot.id) where message.role != .user {
+                    for file in message.files {
+                        let id = "s." + message.id.replacingOccurrences(of: "#", with: ".") + ".\(file.n)"
+                        libraryItems.append(LibraryItem(id: id, name: file.name, kind: SampleData.libraryKind(file), at: message.at, size: file.size, on: SampleData.computerName, of: bot.name))
+                        libraryBytes[id] = replyFileBytes["\(message.id)#\(file.n)"]
+                    }
+                }
+            }
+            libraryItems.sort { $0.at > $1.at }
+        case .cardKinds:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            let one = UserDefaults.standard.object(forKey: "kind") == nil ? nil : UserDefaults.standard.integer(forKey: "kind")
+            // `-kindColour`: the bot in another of its colours.
+            if let colour = UserDefaults.standard.string(forKey: "kindColour"), let i = botList.firstIndex(where: { $0.id == "alpha" }) { botList[i].face?.color = colour }
+            cardList = SampleData.cardKinds.enumerated().filter { one == nil || $0.offset == one }.map(\.element)
         case .inventedCard:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.inventedCard]
@@ -750,7 +818,20 @@ public actor FakeEngineClient: EngineClient {
     private var muted = false
     /// While muted the fake changes its data without telling the stream: the gap a reconnect has to close by listing again.
     public func setMuted(_ m: Bool) { muted = m }
-    private func emit(_ e: EngineEvent) { if muted, case .connection = e {} else if muted { return }; for c in continuations.values { c.yield(e) } }
+    private func emit(_ e: EngineEvent) {
+        if muted, case .connection = e {} else if muted { return }
+        var e = e
+        if case .message(let subject, let m) = e { e = .message(subject: subject, named(m, in: subject)) }
+        for c in continuations.values { c.yield(e) }
+    }
+    public nonisolated var keepsReplies: Bool { true }
+    /// In a bot's conversation every message has an id the environment knows it by: here its own.
+    private func named(_ m: ChatMessage, in session: String) -> ChatMessage {
+        guard m.message == nil, [.user, .bot].contains(m.role), botList.contains(where: { $0.mainSession == session }) else { return m }
+        var m = m
+        m.message = m.id
+        return m
+    }
 
     // MARK: Pairing
 
@@ -802,7 +883,7 @@ public actor FakeEngineClient: EngineClient {
             rec = HostRecord(
                 id: id, paired: p, bots: SampleData.bots, summaries: SampleData.summaries,
                 conversations: convs, sessions: SampleData.sessions, cards: SampleData.cards,
-                notices: [], settingsEnvironments: SampleData.settingsEnvironments,
+                notices: [], settingsEnvironments: SampleData.withLocalModel(SampleData.settingsEnvironments),
                 settingsChoicesByList: ["models": SampleData.settingsModelChoices],
                 olderSettings: false, connection: .connected, statusLines: [:], delivered: [:],
                 answeredElsewhereIDs: [], efforts: [:], models: [:], recent: SampleData.recentStart
@@ -826,8 +907,18 @@ public actor FakeEngineClient: EngineClient {
     /// Environments that can't be asked for their routines now.
     public private(set) var routinesAway: [String]?
     public func setRoutinesAway(_ names: [String]?) { routinesAway = names }
+    public func memory(bot: String) async throws -> [BotMemoryFile] {
+        try await maybeFail()
+        return scenario == .everything ? SampleData.memory(for: bot).map { BotMemoryFile(path: $0.name + ".md", at: $0.at) } : []
+    }
+    public func memoryText(bot: String, path: String) async throws -> String {
+        try await maybeFail()
+        return SampleData.memory(for: bot).first { $0.name + ".md" == path }?.text ?? ""
+    }
+    public func screenNow(bot: String) async throws -> BotScreenNow? { scenario == .everything ? SampleData.screen : nil }
     public func routines(bot: String) async throws -> RoutineListing {
         try await maybeFail()
+        if scenario == .everything, bot != "alpha" { return RoutineListing(routines: SampleData.routines(for: bot), away: routinesAway) }
         guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return RoutineListing(routines: [], away: routinesAway) }
         return RoutineListing(routines: withHost { $0.routines.map(\.view) }, away: routinesAway)
     }
@@ -1018,7 +1109,7 @@ public actor FakeEngineClient: EngineClient {
     }
 
     private func page(_ session: String, before: Int64?, limit: Int) -> MessagePage {
-        var all = conversations[session] ?? []
+        var all = (conversations[session] ?? []).map { named($0, in: session) }
         if let before { all = all.filter { $0.at < before } }
         // `-paged YES`: the long sample conversation comes a page at a time, as an engine gives it.
         if scenario == .botStepsLong, !UserDefaults.standard.bool(forKey: "paged") { return MessagePage(session: session, messages: all, hasMore: false) }
@@ -1054,7 +1145,7 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         guard let i = at(message, in: session), let all = conversations[session] else { throw Failure("no such message") }
         let first = root(i, in: all)
-        return MessagePage(session: session, messages: all.indices.filter { root($0, in: all) == first }.map { all[$0] }, hasMore: false)
+        return MessagePage(session: session, messages: all.indices.filter { root($0, in: all) == first }.map { named(all[$0], in: session) }, hasMore: false)
     }
     public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?) async throws {
         if holdsSend { await withCheckedContinuation { held = $0; awaited?.resume(); awaited = nil } }
@@ -1153,6 +1244,22 @@ public actor FakeEngineClient: EngineClient {
             return row.id
         }
     }
+    private var threadAnswers: [String: Int] = [:]
+    /// Two answers in the thread, then one beside it, which closes it.
+    func answerInThread(session: String, to id: String) async {
+        let said = ["Yes, that stays as it is.", "I wrote it on the ticket too.", "By the way, it looks like rain on Friday. Take a jacket."]
+        let n = threadAnswers[session, default: 0]
+        threadAnswers[session] = n + 1
+        try? await Task.sleep(for: .seconds(3.5))
+        // A newer message of the person's is the one that is answered.
+        guard threadAnswers[session] == n + 1 else { return }
+        statusLines[session] = nil
+        emit(.statusLine(subject: session, line: nil))
+        var m = ChatMessage(id: UUID().uuidString, role: .bot, text: said[n % 3], at: clock())
+        if n % 3 != 2, let i = at(id, in: session), let all = conversations[session] { m.answers(ReplyLink(id: id, thread: root(i, in: all), said: .init(mine: true, text: all[i].text))) }
+        conversations[session, default: []].append(m)
+        emit(.message(subject: session, m))
+    }
 
     // MARK: Composer
 
@@ -1229,6 +1336,10 @@ public actor FakeEngineClient: EngineClient {
         keptAsked.append(ids)
         return ids.map { keptStates[$0] ?? KeptFile(id: $0, state: .none) }
     }
+    /// The small pictures of sent ones, by their id, as the message carries it.
+    public var smallPictures: [String: Data] = SampleData.smallPictures
+    private var smallFails = false
+    public func setSmall(_ id: String, _ picture: Data?, fails: Bool = false) { smallPictures[id] = picture; smallFails = fails }
     /// Bytes a test stages for `replyFile`, keyed `"session#seq#n"`.
     public var replyFileBytes: [String: Data] = [:]
     public private(set) var replyFileRequests: [(session: String, seq: Int64, n: Int)] = []
@@ -1242,6 +1353,13 @@ public actor FakeEngineClient: EngineClient {
     private var said: Int64?
     public func setSizes(_ size: Int64?) { said = size }
     public private(set) var pieces: [(at: FileAt, offset: Int64)] = []
+    public private(set) var previewsAsked: [String] = []
+    public func libraryPreview(_ id: String) async throws -> Data? {
+        try await maybeFail()
+        previewsAsked.append(id)
+        if smallFails { throw Failure("off") }
+        return libraryBytes[id] ?? (id.hasPrefix("k.") ? smallPictures[String(id.dropFirst(2))] : nil)
+    }
     public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece {
         try await maybeFail()
         pieces.append((at, offset))
@@ -1397,6 +1515,7 @@ public actor FakeEngineClient: EngineClient {
         // The project sample uses c5 for its lead. The tall standalone question belongs to the ordinary c5 sample.
         if scenario == .projects && session == "c5" { return nil }
         try await maybeFail()
+        if scenario == .codeNested, session == "c1" { return answeredQuestions.contains(SampleData.nestedQuestion.callId) ? nil : SampleData.nestedQuestion }
         if scenario == .questionSwitch, session == SampleData.bots[0].mainSession {
             if !switchArmed {
                 switchArmed = true
@@ -1413,6 +1532,24 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         answeredQuestions.insert(question.callId)
         questionsAnswered.append((session, answers))
+        // A bot's goes on in its conversation: the question as it was asked, the person's answer, and what the bot says to it.
+        guard let bot = botList.first(where: { $0.mainSession == session }) else { return }
+        let given = QuestionAnswer.shown(asked: question.questions.map(\.text), given: answers.map { .init(question: $0.key, answer: $0.value) }, skipped: false)
+        var said = ChatMessage(id: question.callId + "-answer", role: .user, text: QuestionAnswer.words(given), at: clock(), answersQuestion: question.callId)
+        said.answers = given; said.answersQuestionText = question.text
+        let asked = ChatMessage(id: question.callId, role: .note, text: "", at: clock(), question: AskedQuestion(callId: question.callId, parts: question.questions.map { .init(header: $0.header, text: $0.text, options: $0.options.map(\.label)) }, state: .answered))
+        for m in [asked, said] { conversations[session, default: []].append(m); emit(.message(subject: session, m)) }
+        emit(.questionChanged(subject: session))
+        statusLines[session] = "\(bot.name) is thinking"
+        emit(.statusLine(subject: session, line: statusLines[session]!))
+        Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            let reply = ChatMessage(id: question.callId + "-reply", role: .bot, text: "Got it, I'll take care of it now.", at: clock())
+            conversations[session, default: []].append(reply)
+            statusLines[session] = nil
+            emit(.statusLine(subject: session, line: nil))
+            emit(.message(subject: session, reply))
+        }
     }
     /// The second question takes the first one's place, and the stream says so.
     public func switchQuestion(_ session: String) {

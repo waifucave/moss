@@ -43,6 +43,22 @@ describe("the one door", () => {
     expect([await press("session.send", { id: FAR, message: { text: "Go", clientMessageId: "m1" } }), went]).toEqual(["here", []]);
   });
 
+  test("a call that couldn't be done there is told of, and one that was isn't", async () => {
+    let away = true;
+    const failed: unknown[] = [];
+    const door = new OneDoor({
+      there: () => ({ others: () => [], linked: () => true, acts: () => undefined, settled: async () => {}, act: async () => { if (away) throw new ContractError("computer_offline", "Laptop is off"); return { ok: true }; } }) as never,
+      where: { "session.interrupt": (id, keeper) => keeper ?? (id === "s_there" ? "Laptop" : undefined) },
+      failed: { "session.interrupt": (d) => { failed.push(d); } },
+    });
+    const stop = (id: string) => door.through("session.interrupt", { id }, APP, () => "here");
+    await expect(stop("s_there")).rejects.toThrow("Laptop is off");
+    away = false;
+    expect(await stop("s_there")).toEqual({ ok: true });
+    expect(await stop("s_here")).toBe("here");
+    expect(failed).toEqual([{ computer: "Laptop", params: { id: "s_there" } }]);
+  });
+
   test("a refusal there is the answer, also of a read", async () => {
     const { press } = setup(() => { throw new ContractError("refused", "not this one"); });
     for (const [method, key] of all) await expect(press(method, { [key]: FAR })).rejects.toThrow("not this one");

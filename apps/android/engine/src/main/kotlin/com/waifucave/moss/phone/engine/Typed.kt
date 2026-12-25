@@ -147,10 +147,12 @@ object Typed {
                 k.approval?.let { ChatMessage(i.id, MessageRole.note, words, i.at, approval = approval(it)) } ?: note(words)
             }
             is ItemKind.MessageGone -> ChatMessage(i.id, if (k.byPerson) MessageRole.user else MessageRole.bot, "", i.at, takenBack = true)
-            is ItemKind.TurnError -> note("Something went wrong: ${k.text}")
+            is ItemKind.TurnError -> note(k.text)
             is ItemKind.TurnEnded -> if (k.reason == "aborted") note(DeliveryWords.interrupted) else null
             // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
-            is ItemKind.AgentStartRefused -> note(DeliveryWords.agentNotStarted(com.waifucave.moss.phone.ui.AgentLook.of(k.backend).name, k.reason))
+            is ItemKind.AgentStartRefused -> ChatMessage.agentNotStarted(i.id, k.backend, k.reason, i.at)
+            // A coding agent the bot started is up: its session's block.
+            is ItemKind.AgentOpened -> if (bot) ChatMessage.agentOpened(i.id, k.agent, k.backend, k.title, i.at) else null
             // A question where it was asked, then how it closed (the core decided the ending once: `QuestionEnd`).
             is ItemKind.QuestionAsked -> k.question.questions.firstOrNull()?.let { q ->
                 // Only drawn, never sent back: a hidden character reads as its escape. (The answer's own key stays as it came: [question].)
@@ -175,6 +177,7 @@ object Typed {
     fun replyFile(f: CReplyFile) = ChatReplyFile(
         n = f.n.toInt(), name = f.name, picture = f.picture, state = f.state,
         size = f.size?.takeIf { it in 0uL..Long.MAX_VALUE.toULong() }?.toLong(), preview = f.preview, file = f.file,
+        shown = f.width?.let { w -> f.height?.let { h -> ChatReplyFile.Shown(w.toInt(), h.toInt()) } },
     )
 
     /** A command's approval note as the screens' model: the outcome, the exit code, who stopped it and the command's first line. */

@@ -539,12 +539,12 @@ describe("saves from the panel", () => {
   });
 
   test("a write the host half fails is said as Not saved: with its reason, and the document stays unsaved", async () => {
-    const w = world({ failWrite: "Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level." });
+    const w = world({ failWrite: "Saving to Studio needs your OK first, and it can't be asked for here. Save it on this environment, or change the permission mode." });
     const { c, editor } = await ready(w);
     await c.openBytes("Big.xlsx", zip(10), { kind: "path", path: "home/Studio/Big.xlsx" });
     const r = await c.save(true);
-    expect(r).toEqual({ saved: false, reason: "Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level." });
-    expect(c.view.note).toEqual({ text: "Not saved: Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level.", error: true });
+    expect(r).toEqual({ saved: false, reason: "Saving to Studio needs your OK first, and it can't be asked for here. Save it on this environment, or change the permission mode." });
+    expect(c.view.note).toEqual({ text: "Not saved: Saving to Studio needs your OK first, and it can't be asked for here. Save it on this environment, or change the permission mode.", error: true });
     expect(editor.savedNames).toEqual([]);
     c.dispose();
   });

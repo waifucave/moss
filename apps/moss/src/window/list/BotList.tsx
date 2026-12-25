@@ -1,7 +1,7 @@
 // The left strip (spec §6.10), the iPhone's (HostRail.swift): only the bots' faces, a plus for a new one above them, the search and
 // the person's round button under them. The chosen bot is marked by a bar in its colour at the window's edge. A face says its name
 // and what the bot is doing in a small card while the pointer rests on it or the keyboard stands on it (BotTip.tsx); a secondary
-// click opens its menu; the search lists every bot with its last line (Finder.tsx); the person's button opens where the bots run,
+// click opens its menu; the search is a sheet over the window (Finder.tsx); the person's button opens where the bots run,
 // the notices, the Plugins page and Settings (Person.tsx). Every word a bot wrote is drawn as text, never as markup.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { bridge } from "../bridge";
@@ -11,6 +11,7 @@ import { Finder } from "./Finder";
 import { NewBot } from "./NewBot";
 import { Person } from "./Person";
 import { Rows } from "./Rows";
+import { needsYou } from "../../shared/needs-you";
 import type { BotRow, MossView } from "../../shared/view";
 
 export type Page = { bot: string } | { page: "plugins" | "settings" };
@@ -18,20 +19,15 @@ export type Page = { bot: string } | { page: "plugins" | "settings" };
 /** How long the pointer rests on a face before its card opens; from one face to the next it follows at once. */
 export const REST_MS = 350;
 
-/** The bots that wait for the person: one that asks something, one with a card open, one that needs a private entry. */
-export function needsYou(view: Pick<MossView, "bots" | "cards" | "secretPrompts">): ReadonlySet<string> {
-  return new Set([
-    ...view.bots.filter((b) => b.mood === "asking").map((b) => b.id),
-    ...view.cards.flatMap((c) => (c.bot === undefined || c.own === true ? [] : [c.bot])),
-    ...(view.secretPrompts ?? []).map((p) => p.bot),
-  ]);
-}
+export { needsYou };
 
-export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) => void; /** A bot's own settings (its panel), from its menu. */ onBotSettings?: (bot: string) => void }) {
+export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) => void; /** A message the search found: its bot is opened, at it. */ onFound?: (bot: string, message: string) => void; /** A bot's own settings (its panel), from its menu. */ onBotSettings?: (bot: string) => void; /** A card of the strip a key asked for, and how often one was: again closes it. */ asked?: { what: "new" | "find"; n: number }; /** Counts the asks for a new bot from outside the window (the menu on MOSS's icon). */ newAsked?: number }) {
   const { view } = props, bots = view.bots;
   /** A bot's menu: a secondary click on its face, or Shift+F10 / the menu key on it. Its first item is the bot's settings. */
   const [menu, setMenu] = useState<{ bot: string; x: number; y: number } | undefined>(undefined);
   const [open, setOpen] = useState<"new" | "find" | undefined>(undefined);
+  const askedFor = props.asked;
+  useEffect(() => { if (askedFor !== undefined) setOpen((o) => (o === askedFor.what ? undefined : askedFor.what)); }, [askedFor]);
   const plus = useRef<HTMLButtonElement>(null), glass = useRef<HTMLButtonElement>(null);
   const [tip, setTip] = useState<{ bot: string; y: number; by: "pointer" | "keyboard" } | undefined>(undefined);
   const tipId = useId(), rest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -39,6 +35,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
   const closed = useRef(-REST_MS);
   const waiting = useMemo(() => needsYou(view), [view.bots, view.cards, view.secretPrompts]);
   const selected = "bot" in props.page ? props.page.bot : undefined;
+  useEffect(() => { if ((props.newAsked ?? 0) > 0) { setMenu(undefined); setOpen("new"); } }, [props.newAsked]);
   const hush = (): void => { clearTimeout(rest.current); setTip(undefined); };
   useEffect(() => () => clearTimeout(rest.current), []);
   const look = (bot: string, by: "pointer" | "keyboard", y: number): void => {
@@ -59,7 +56,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
     <nav className="list" data-col="list" aria-label="Bots">
       <div className="list__top">
         <button type="button" ref={plus} className="rail-button" aria-label="New bot" title="New bot" aria-haspopup="dialog" aria-expanded={open === "new"} onClick={() => setOpen((o) => (o === "new" ? undefined : "new"))}>
-          <MossIcon name="plus" size={20} />
+          <MossIcon name="plus" size={22} /><kbd className="key-hint" aria-hidden="true">N</kbd>
         </button>
         {open === "new" ? <NewBot opener={() => plus.current} onMade={go} onClose={() => setOpen(undefined)} /> : null}
       </div>
@@ -72,9 +69,9 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
         : view.botsLoading === true ? <p className="visually-hidden list__empty" role="status" data-bots-loading>Loading your other bots…</p> : null}
       <div className="list__bottom">
         <button type="button" ref={glass} className="rail-button" aria-label="Search bots" title="Search" aria-haspopup="dialog" aria-expanded={open === "find"} data-find-open onClick={() => setOpen((o) => (o === "find" ? undefined : "find"))}>
-          <MossIcon name="search" size={20} />
+          <MossIcon name="search" size={22} /><kbd className="key-hint" aria-hidden="true">K</kbd>
         </button>
-        {open === "find" ? <Finder bots={bots} waiting={waiting} empty={empty} opener={() => glass.current} onOpen={go} onClose={() => setOpen(undefined)} /> : null}
+        {open === "find" ? <Finder bots={bots} empty={empty} opener={() => glass.current} onOpen={(bot, message) => { go(bot); if (message !== undefined) props.onFound?.(bot, message); }} onClose={() => setOpen(undefined)} /> : null}
         <Person view={view} {...("page" in props.page ? { page: props.page.page } : {})} onPage={(page) => props.onPage({ page })} />
       </div>
       {shownTip !== undefined ? <BotTip id={tipId} bot={shownTip} waiting={waiting.has(shownTip.id)} {...(view.botsRun !== undefined ? { botsRun: view.botsRun } : {})} y={tip!.y} /> : null}

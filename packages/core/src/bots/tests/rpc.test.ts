@@ -26,11 +26,11 @@ const aBot: Caller = { kind: "session", sessionId: "b_alpha", sessionKind: "bot"
 const aPlugin: Caller = { kind: "plugin", pluginId: "weather" };
 const theCli: Caller = { kind: "user", client: "cli" };
 
-async function setup(readRules?: () => string[]) {
+async function setup(readRules?: () => string[], phoneMay?: () => boolean) {
   const home = tempDir();
   const clock = new FakeClock();
   const b = await boot({ home, clock, plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
-  const methods = sessionsMethods({ home, ...(readRules ? { homeReads: { fence: new MossFence({ home, mossHome: home }), userHome: home, personReads: () => personReadRules({ user: readRules(), userHome: home, sdkHome: join(home, "sdk") }) } } : {}), computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000" });
+  const methods = sessionsMethods({ home, ...(phoneMay ? { phoneMay } : {}), ...(readRules ? { homeReads: { fence: new MossFence({ home, mossHome: home }), userHome: home, personReads: () => personReadRules({ user: readRules(), userHome: home, sdkHome: join(home, "sdk") }) } } : {}), computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000" });
   const call = async <S extends MethodSpec>(spec: S, params: unknown, caller: Caller = theUser, ctx: Partial<MethodContext> = {}): Promise<z.output<S["result"]>> =>
     spec.result.parse(await methods[spec.name]!(params, { caller, ...ctx })) as z.output<S["result"]>;
   const fails = async (spec: MethodSpec, params: unknown, caller: Caller = theUser): Promise<MethodError> => {
@@ -463,7 +463,7 @@ describe("the sessions area's methods", () => {
     await call(M.sessionSend, send(1, path, "p2"), thePhone);
     await flush();
     const input = b.host.history("b_alpha").find((r) => r.type === "input");
-    expect(input?.type === "input" && input.input.from === "user" && input.input.images).toEqual([{ n: 1, path }]);
+    expect(input?.type === "input" && input.input.from === "user" && input.input.images).toEqual([{ n: 1, path, width: 1, height: 1 }]);
     // The app here names any staged copy for this session, as before.
     await call(M.sessionSend, send(1, appPath, "p3"));
     // After a restart (new methods over the same home), the phone still names what it staged.
@@ -561,7 +561,21 @@ describe("the sessions area's methods", () => {
     expect(await read("memory/MEMORY.md")).toEqual({ text: "Travel notes" });
     expect(await read("notes")).toEqual({ entries: [{ name: "trip.md", folder: false }] });
     expect(await read("notes/trip.md")).toEqual({ text: "Train at noon" });
+    // Where a file is, for MOSS's main process: the same files under the same rules, of any kind.
+    const place = (path: string) => call(M.botFile, { bot: "alpha", file: { path }, action: "place" });
+    writeFileSync(join(root, "notes/map.png"), Buffer.from([0x89, 0x50, 0, 1]));
+    expect((await fails(M.botHome, { bot: "alpha", path: "notes/map.png" })).code).toBeDefined();
+    expect(await place("notes/map.png")).toEqual({ path: join(realpathSync(root), "notes/map.png") });
+    expect(await place("notes/private.md")).toEqual({ why: "This file or folder is unavailable." });
+    expect(await place("notes")).toEqual({ why: "This file or folder is unavailable." });
+    expect(await place("../beta/notes.md")).toEqual({ why: "This file or folder is unavailable." });
+    expect((await fails(M.botFile, { bot: "alpha", file: { path: "notes/trip.md" }, action: "place" }, aPlugin)).code).toBe(MOSS_ERR.NOT_THE_USER);
+    expect([M.botFile.roles, M.botFile.windowOnly]).toEqual([["app"], true]);
+    // An id of the library that names nothing here.
+    expect(await call(M.botFile, { bot: "alpha", file: { library: "nothing" }, action: "place" })).toEqual({ why: "no such file" });
+    rmSync(join(root, "notes/map.png"));
     blocked = true;
+    expect(await place("notes/trip.md")).toEqual({ why: "This file or folder is unavailable." });
     expect(await read("notes")).toEqual({ entries: [] });
     expect((await fails(M.botHome, { bot: "alpha", path: "notes/trip.md" })).code).toBe(ERR.NOT_FOUND);
     expect((await fails(M.botHome, { bot: "alpha", path: "" }, aPlugin)).code).toBe(MOSS_ERR.NOT_THE_USER);
@@ -585,6 +599,24 @@ describe("the sessions area's methods", () => {
     expect((await fails(M.memoryRead, { bot: "alpha", path: "escape/alpha/bot.json" })).code).toBe(ERR.INVALID_PARAMS);
     expect((await fails(M.memoryRead, { bot: "alpha", path: "missing.md" })).code).toBe(ERR.NOT_FOUND);
     expect((await fails(M.memoryList, { bot: "nobody" })).code).toBe(ERR.NOT_FOUND);
+    await b.shutdown();
+  });
+
+  test("a phone reads a bot's memory, of the bots in its list, while it is paired", async () => {
+    let paired = true;
+    const { home, b, call, fails } = await setup(undefined, () => paired);
+    const dir = botPaths(home, "alpha").memory;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "a-note.md"), "A note.");
+    expect((await call(M.memoryList, { bot: "alpha" }, thePhone)).entries.map((e) => e.path)).toContain("a-note.md");
+    expect(await call(M.memoryRead, { bot: "alpha", path: "a-note.md" }, thePhone)).toEqual({ text: "A note." });
+    // One whose folder is still there, but which is in nobody's list.
+    mkdirSync(botPaths(home, "gone").memory, { recursive: true });
+    writeFileSync(join(botPaths(home, "gone").memory, "MEMORY.md"), "Old");
+    expect((await fails(M.memoryList, { bot: "gone" }, thePhone)).code).toBe(ERR.NOT_FOUND);
+    expect((await fails(M.memoryRead, { bot: "gone", path: "MEMORY.md" }, thePhone)).code).toBe(ERR.NOT_FOUND);
+    paired = false;
+    expect((await fails(M.memoryList, { bot: "alpha" }, thePhone)).message).toContain("isn't paired");
     await b.shutdown();
   });
 });

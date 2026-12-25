@@ -13,10 +13,12 @@ export function isRunTool(name: string): boolean {
 export function innerOfRunTool(input: unknown): { tool: string; environment: string; arguments: Record<string, unknown> } | undefined {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return undefined;
   const i = input as Record<string, unknown>;
-  if (typeof i.tool !== "string" || i.tool === "" || typeof i.environment !== "string" || i.environment === "") return undefined;
+  // (`environment` is what the field was called before.)
+  const environment = i.environment_id ?? i.environment;
+  if (typeof i.tool !== "string" || i.tool === "" || typeof environment !== "string" || environment === "") return undefined;
   const args = i.arguments;
   if (args === null || typeof args !== "object" || Array.isArray(args)) return undefined;
-  return { tool: i.tool, environment: i.environment, arguments: args as Record<string, unknown> };
+  return { tool: i.tool, environment, arguments: args as Record<string, unknown> };
 }
 
 /** A `run_tool` input with the inner tool's arguments replaced (a hook's or a check's rewrite of them). */

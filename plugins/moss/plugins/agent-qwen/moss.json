@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Qwen",
-  "description": "Qwen Code (`qwen --acp`) as an agent bots can delegate to.",
+  "description": "Qwen Code for your coding sessions, and for work your bots hand on.",
   "engines": {
     "moss": "^1.0.0"
   },

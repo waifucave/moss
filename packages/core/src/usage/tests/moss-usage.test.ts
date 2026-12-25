@@ -200,11 +200,24 @@ describe("MOSS's usage", () => {
     expect(day(kolkata)).toEqual([["2026-06-13", 3]]);
     const losAngeles = new UsageLedger({ path, computer: "Studio", timeZone: "America/Los_Angeles" });
     expect(day(losAngeles)).toEqual([["2026-06-12", 3]]);
+    // The one who asks says whose days: another zone than the environment's own, and a name that is none is refused.
+    const asked = (timeZone?: string) => losAngeles.summary({ from: 0, to: Date.UTC(2027, 0, 1), groupBy: "day", ...(timeZone === undefined ? {} : { timeZone }) }).map((g) => [g.key, g.inputTokens]);
+    expect([asked("Asia/Kolkata"), asked()]).toEqual([[["2026-06-13", 3]], [["2026-06-12", 3]]]);
+    expect(() => asked("Nowhere/Town")).toThrow("no time zone's name");
     // The file keeps its id; a new file gets another, so its row ids never repeat the old ones.
     expect(kolkata.database).toBe(database);
     const fresh = new UsageLedger({ path: mossUsageDbPath(tempDir()), computer: "Studio" });
     expect(fresh.database).not.toBe(database);
     for (const l of [kolkata, losAngeles, fresh]) l.close();
+  });
+
+  test("a day the clocks change on is one day, with its 23 or its 25 hours", () => {
+    const ledger = new UsageLedger({ path: mossUsageDbPath(tempDir()), computer: "Studio", timeZone: "UTC" });
+    const hours = (from: string, n: number) => Array.from({ length: n }, (_, i) => ({ dedupe: `${from}:${i}`, source: "moss" as const, at: Date.parse(from) + i * 3_600_000, inputTokens: 1, outputTokens: 0 }));
+    ledger.add([...hours("2026-03-28T00:00:00+01:00", 71), ...hours("2026-10-24T00:00:00+02:00", 73)]);
+    expect(ledger.summary({ from: 0, to: Date.UTC(2027, 0, 1), groupBy: "day", timeZone: "Europe/Berlin" }).map((g) => [g.key, g.inputTokens])).toEqual([
+      ["2026-03-28", 24], ["2026-03-29", 23], ["2026-03-30", 24], ["2026-10-24", 24], ["2026-10-25", 25], ["2026-10-26", 24]]);
+    ledger.close();
   });
 
   test("a row is never counted twice, and bad numbers are refused", () => {

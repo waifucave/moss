@@ -21,7 +21,7 @@ const WORDS = {
   skip: "Skip for now",
   next: "Next",
   back: "Back",
-  noClaude: "Claude subscriptions can't be used here; an Anthropic Console sign-in (billed to your API account) can.",
+  noClaude: "Claude subscriptions can't be used here; an Anthropic API key can.",
   search: "Search providers",
   loading: "Looking for model providers…",
   none: "No model provider is installed. Add a model plugin from Plugins, then come back here.",
@@ -41,6 +41,7 @@ const WORDS = {
   methodSignIn: "Sign in",
   methodKey: "API key",
   methodNone: "No key needed",
+  methodAccount: "Free with a MOSS account",
   talk: (bot: string) => `Talk to ${bot}`,
   failed: "That didn't work. Try again.",
   signedOut: (model: string, provider: string) => `Your default model, ${model}, needs you signed in to ${provider}.`,
@@ -52,7 +53,7 @@ const WORDS = {
 /** One plain line when the default model's provider is signed out (a key removed, a sign-in that lapsed), in the model's and
  *  the provider's own names (any provider: the catalog's row for the tag, else the tag's parts). With `onSignIn`, a button that
  *  takes the person to where they sign in (the guide's provider step). */
-export function SignedOutLine(props: { tag: string; notRunning?: boolean; onSignIn?: () => void }) {
+export function SignedOutLine(props: { tag: string; notRunning?: boolean; /** The local model's files are still to come. */ localNotHere?: string; onSignIn?: () => void }) {
   const [names, setNames] = useState<{ model: string; provider: string } | undefined>(undefined);
   useEffect(() => {
     let live = true;
@@ -62,6 +63,7 @@ export function SignedOutLine(props: { tag: string; notRunning?: boolean; onSign
     }, () => live && setNames({ model: props.tag, provider: providerOf(props.tag) ?? props.tag }));
     return () => { live = false; };
   }, [props.tag]);
+  if (props.localNotHere !== undefined && providerOf(props.tag) === "local") return <p className="setup__signed-out" role="status" data-setup-local-coming>{props.localNotHere}</p>;
   if (names === undefined) return null;
   return (
     <p className="setup__signed-out" role="status" data-setup-signed-out={props.tag}>
@@ -142,7 +144,7 @@ function Actions(props: { onBack?: () => void; onSkip?: () => void; skip?: strin
 
 /** A provider is added when one of its ways in is signed in, or when the engine counts one of its providers as one the
  *  person has (2026-11-24: a local server that answers, which takes no key). */
-const added = (p: ProviderRow, setup?: SetupRow) => p.auth.some((a) => a.state === "signed-in" || a.state === "refreshing")
+const added = (p: ProviderRow, setup?: SetupRow) => p.auth.some((a) => a.state === "signed-in" || (a.state === "refreshing" && a.method !== "core"))
   || (p.providers ?? []).some((id) => setup?.providers.includes(id) === true);
 /** A local server that answers but lists no model yet. */
 const localEmpty = (p: ProviderRow, setup?: SetupRow) => (p.providers ?? []).some((id) => setup?.local?.[id] === 0);
@@ -186,8 +188,8 @@ function Providers(props: { onBack(): void; setup: SetupRow | undefined; reaskMs
         if (row) { setRepair(row.name); setOpen(row.pluginId); }
         else load();
       }}>{setup.signedOutWhy === "not-running" ? "Check again" : "Repair sign-in"}</button>}
-      <p>Eligible keys and supported sign-ins sync to paired environments.</p>
-      {setup?.signedOut !== undefined ? <SignedOutLine tag={setup.signedOut} notRunning={setup.signedOutWhy === "not-running"} /> : null}
+      <p>Keys and sign-ins you add here also work on your other environments.</p>
+      {setup?.signedOut !== undefined ? <SignedOutLine tag={setup.signedOut} notRunning={setup.signedOutWhy === "not-running"} {...(setup.localNotHere !== undefined ? { localNotHere: setup.localNotHere } : {})} /> : null}
       {rows === undefined || rows === "waiting" ? <p className="muted">{WORDS.loading}</p> : rows.length === 0 ? <p className="muted">{WORDS.none}</p> :
         <ProviderChoices rows={rows.map(r => ({ ...r, id: r.pluginId }))} added={r => added(r, setup)} repair={repair}
           renderRow={(p, alone) => <Provider key={p.id} row={p} setup={setup} onCheck={load}
@@ -202,6 +204,7 @@ function Providers(props: { onBack(): void; setup: SetupRow | undefined; reaskMs
 function waysOf(p: ProviderRow): string {
   const ways: string[] = [];
   if (p.auth.some((a) => a.method === "oauth-pkce" || a.method === "custom")) ways.push(WORDS.methodSignIn);
+  if (p.auth.some((a) => a.method === "core")) ways.push(WORDS.methodAccount);
   if (p.auth.some((a) => a.method === "api-key")) ways.push(WORDS.methodKey);
   if (ways.length === 0 && p.local !== undefined) return WORDS.methodNone;
   return ways.join(" or ");
@@ -233,13 +236,15 @@ function Provider(props: { row: ProviderRow; setup?: SetupRow; onCheck?: () => v
               <label className="setup__check"><input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} data-setup-terms={p.pluginId} />{WORDS.accept(p.name)}</label>
             </>
           ) : null}
+          {/* Where the messages go, read while choosing; once it is on, the row has nothing left to explain. */}
+          {p.auth.map((a) => (a.method === "core" && a.help !== undefined && a.state !== "signed-in" ? <p key={`h${a.index}`} className="muted small" data-setup-help={p.pluginId}>{a.help}</p> : null))}
           <fieldset className="setup__ways" disabled={!accepted}>
             <ul className="kv ma2-keys">
               {p.auth.map((a) => (
-                <SignInRow key={a.index} row={{ pluginId: p.pluginId, name: p.name, index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}) }} onChanged={props.onChanged} />
+                <SignInRow key={a.index} underName row={{ pluginId: p.pluginId, name: p.name, index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.reason !== undefined ? { reason: a.reason } : {}) }} onChanged={props.onChanged} />
               ))}
             </ul>
-            {p.auth.map((a) => (a.help !== undefined && a.state !== "signed-in" ? <p key={`h${a.index}`} className="muted small">{a.help}</p> : null))}
+            {p.auth.map((a) => (a.help !== undefined && a.method !== "core" && a.state !== "signed-in" ? <p key={`h${a.index}`} className="muted small">{a.help}</p> : null))}
           </fieldset>
         </div>
       ) : null}

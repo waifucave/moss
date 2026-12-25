@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Sidebar",
-  "description": "The default sidebar: coding sessions grouped by folder or project, New, the apps, and the account and settings at the bottom.",
+  "description": "The sidebar: your coding sessions by folder or project, your apps, and your account and Settings.",
   "engines": {
     "moss": "^1.0.0"
   },

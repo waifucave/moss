@@ -39,4 +39,13 @@ class MessageBoxCallsTest {
         assertEquals(OwnWorkListing(listOf(OwnWorkLook(5, "did", "x", "y"), OwnWorkLook(3, "nothing")), 12), calls.looks("b_nova"))
         assertEquals("""bot.looks {"id":"b_nova"}""", asked)
     }
+
+    @Test fun aBotsMemoryIsReadFileByFile() = runBlocking {
+        val asked = mutableListOf<String>()
+        val answers = mapOf("memory.list" to """{"entries":[{"path":"MEMORY.md","size":4,"modifiedAt":7},{"path":"trips/the-coast.md","size":9,"modifiedAt":8}]}""", "memory.read" to """{"text":"Window seats."}""")
+        val calls = EngineCalls({ method, params -> asked += "$method $params"; Decode.parse(answers.getValue(method)) }) { it }
+        assertEquals(listOf("Memory" to 7L, "The coast" to 8L), calls.memory("luna").map { it.name to it.at })
+        assertEquals("Window seats.", calls.memoryText("luna", "trips/the-coast.md"))
+        assertEquals(listOf("""memory.list {"bot":"luna"}""", """memory.read {"bot":"luna","path":"trips/the-coast.md"}"""), asked)
+    }
 }

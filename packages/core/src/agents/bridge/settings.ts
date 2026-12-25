@@ -21,7 +21,7 @@ export const SETTINGS: BridgeToolDef = {
       query: { type: "string", description: "For search: words; all when left out. For get: narrows a long list of choices." },
       id: { type: "string", description: "For get and set: the setting's id, from search." },
       value: { type: ["string", "number", "boolean", "null"], description: "For set: one of its values." },
-      environment: { type: "string", description: "An environment's name; this one when left out." },
+      environment_id: { type: "string", description: "An environment, by its environment_id or name; this one when left out." },
       offset: { type: "number", description: "For search and get: the nextOffset of the answer before." },
     },
     required: ["do"],

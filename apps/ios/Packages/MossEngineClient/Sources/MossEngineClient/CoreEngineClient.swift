@@ -11,6 +11,8 @@ public struct CardNotShown: Error, Equatable, Sendable { public init() {} }
 /// each app holds its own keys and shares only enrollment grants. It keeps no key and no secret: the
 /// core keeps them in the host's store, and signs card answers and the person's messages itself.
 public actor CoreEngineClient: EngineClient {
+    /// (An older MOSS gives its messages no id: then nothing of it is offered for them.)
+    public nonisolated var keepsReplies: Bool { true }
     private let factory: CoreFactory
     private let app: MossPhoneKit.PhoneApp
     private let clientName: String
@@ -1461,6 +1463,8 @@ public actor CoreEngineClient: EngineClient {
         var body = text
         for n in images.indices where !body.contains("[Image #\(n + 1)]") { body += " [Image #\(n + 1)]" }
         for n in files.indices where !body.contains("[File #\(n + 1)]") { body += " [File #\(n + 1)]" }
+        // Attachments without a word.
+        if text.isEmpty { body = body.trimmingCharacters(in: .whitespaces) }
         // Never retried here: a timeout may have reached the computer. The person's Retry sends it again under the same
         // client id, which the engine takes as the same message.
         if let replyTo { _ = try await c.sendReply(session: session, text: body, clientMessageId: clientMessageId, images: images, files: files, to: replyTo); return }
@@ -1740,8 +1744,11 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { try await fileWords { try await link().filePiece(at, offset: offset) } }
+    public func libraryPreview(_ id: String) async throws -> Data? { try await link().libraryPreview(id) }
     public func library(_ query: String, cursor: String?) async throws -> LibraryPage { try await link().library(query, cursor: cursor) }
     public func librarySpace() async throws -> LibrarySpace { try await link().librarySpace() }
+    public func memory(bot: String) async throws -> [BotMemoryFile] { try await link().memory(bot: bot) }
+    public func memoryText(bot: String, path: String) async throws -> String { try await link().memoryText(bot: bot, path: path) }
     public func removeFromLibrary(_ files: [String]) async throws { try await link().removeFromLibrary(files) }
     /// Why an environment doesn't give a file, in its own words: it is off, too large, or not there any more.
     private func fileWords(_ body: () async throws -> FilePiece) async throws -> FilePiece {

@@ -22,6 +22,8 @@ struct SessionNest {
         }
     }
 
+    /// What stands right under a row.
+    func under(_ row: SessionRow) -> [SessionRow] { below[row.id] ?? [] }
     /// `rows`, each followed by what stands under it.
     func opened(_ rows: [SessionRow]) -> [SessionRow] { rows.flatMap { [$0] + opened(below[$0.id] ?? []) } }
     /// How many steps in a row stands.

@@ -23,7 +23,7 @@ const full: SettingsSources = {
   appearance: () => [{ pluginId: "moss/base-theme", name: "Plain", themes: [{ id: "base" }], locales: [{ lang: "de" }] }],
   coding: { instructions: async () => "Be brief.", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {} },
   defaultModel: () => "anthropic/claude-x",
-  localModel: () => ({ state: "ready", name: "Small" }), setLocalModel: async () => {}, offline: () => ({ when: "ask", routines: "wait" }), setOffline: async () => {},
+  localModel: () => ({ state: "ready", name: "Small" }), setLocalModel: async () => {}, localFiles: () => ({ at: "here", total: 1_252_647_520 }), setLocalFiles: async () => {}, offline: () => ({ when: "ask", routines: "wait" }), setOffline: async () => {},
   toolRows: () => [{ pluginId: "moss/web", name: "Web", server: "web", tools: [{ permission: "ask" }] }],
   apps: () => [{ row: "opensky:foreground", name: "Your mouse and keyboard", answer: "ask", at: 0 }, { row: "opensky:com.apple.TextEdit", name: "TextEdit", answer: "always", at: 1 }], setApp: () => {},
   self: () => ({ name: "Studio", device: "a".repeat(32), os: "windows", level: "ask" }),

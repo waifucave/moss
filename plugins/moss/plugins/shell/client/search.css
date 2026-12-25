@@ -37,6 +37,9 @@
 }
 
 .cl-search {
+  /* Its quiet words and its lines, clear on the raised ground. */
+  --moss-color-text-muted: var(--cl-quiet-lifted, color-mix(in srgb, var(--moss-color-text) 61%, transparent));
+  --cl-search-line: light-dark(var(--moss-color-hairline), color-mix(in srgb, var(--moss-color-text) 11%, transparent));
   /* The marked row and the chosen kind: the menus' row, a step from their ground in either scheme. */
   --cl-search-mark: light-dark(color-mix(in srgb, var(--moss-color-text) 7%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
   position: relative;
@@ -49,12 +52,12 @@
   max-height: 576px;
   overflow: hidden;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: calc(var(--moss-radius-large) + 2px);
+  border-radius: 20px;
   background: var(--moss-composer-background);
   box-shadow: var(--moss-shadow-raised);
   color: var(--moss-color-text);
   font-family: var(--moss-font-sans);
-  font-size: var(--moss-font-size-body);
+  font-size: var(--moss-font-size-control);
   container-type: inline-size;
 }
 
@@ -68,7 +71,7 @@
   flex: none;
   align-items: center;
   gap: var(--moss-space-s);
-  padding: 12px 12px 6px 24px;
+  padding: 12px 12px 8px 24px;
 }
 
 .cl-search__field {
@@ -98,7 +101,7 @@
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
-  color: var(--moss-color-text-secondary);
+  color: var(--moss-color-text);
   cursor: pointer;
 }
 
@@ -106,9 +109,9 @@
   display: flex;
   flex: none;
   gap: 2px;
-  padding: 0 24px 14px;
+  padding: 0 24px 15px;
   overflow-x: auto;
-  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+  border-bottom: var(--moss-line-width) solid var(--cl-search-line);
   scrollbar-width: none;
 }
 
@@ -158,22 +161,22 @@
 }
 
 .cl-search__group + .cl-search__group {
-  margin-top: 6px;
+  margin-top: 4px;
 }
 
 .cl-search__heading {
-  padding: 10px 14px 6px;
+  padding: 12px 14px 8px;
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-caption);
 }
 
 .cl-search__row {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 36px;
-  padding: 6px 12px 6px 14px;
+  padding: 6px 12px;
   border-radius: var(--moss-radius-medium);
   cursor: pointer;
   /* Sixty rows at most, and only the ones in view are laid out. */
@@ -194,7 +197,7 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  margin: -3px 0;
+  margin: -3px -2px -3px 0;
   padding: 0;
   border: none;
   border-radius: var(--moss-radius-small);
@@ -213,9 +216,12 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  margin: -2px -4px -2px -2px;
+  width: 24px;
+  height: 24px;
+  margin: -3px -4px -3px -2px;
+  /* The sign hangs high in its line. */
+  padding-top: 2px;
+  box-sizing: border-box;
   border-radius: var(--moss-radius-small);
   background: var(--moss-color-text);
   color: var(--moss-composer-background);
@@ -367,8 +373,23 @@
 .cl-search__icon {
   display: inline-flex;
   flex: none;
-  width: 18px;
+  width: 20px;
   justify-content: center;
+}
+
+/* Drawn 20, so 16 high; a row's dots smaller than a button's own. */
+.cl-search__icon > svg[data-moss-icon] {
+  width: 20px;
+  height: 20px;
+}
+
+.cl-search .cl-search__dots > svg[data-moss-icon] {
+  width: 13px;
+  height: 13px;
+}
+
+.cl-search .cl-search__dots > svg[data-moss-icon][width] path {
+  stroke-width: 3;
 }
 
 .cl-search__words {
@@ -400,7 +421,7 @@
 
 .cl-search__side {
   flex: none;
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-caption);
 }
 
 .cl-search__side[data-waits] {
@@ -444,18 +465,18 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 18px;
-  height: 40px;
+  gap: 20px;
+  height: 41px;
   padding: 0 24px;
-  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--cl-search-line);
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-label);
+  font-size: var(--moss-font-size-caption);
 }
 
 .cl-search__key {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   padding: 0;
   border: none;
   background: transparent;
@@ -474,7 +495,7 @@ button.cl-search__key:hover {
 
 .cl-search__caps {
   display: inline-flex;
-  gap: 1px;
+  gap: 2px;
 }
 
 .cl-search__still {
@@ -485,13 +506,14 @@ button.cl-search__key:hover {
 
 .cl-search__keys kbd {
   box-sizing: border-box;
-  min-width: 19px;
-  padding: 1px 5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3.5px;
   /* Clear on the raised ground. */
   border: var(--moss-line-width) solid color-mix(in srgb, var(--moss-color-text) 14%, transparent);
-  border-radius: var(--moss-radius-small);
+  border-radius: 4px;
   font: inherit;
-  font-size: var(--moss-font-size-caption);
+  line-height: 16px;
   text-align: center;
 }
 

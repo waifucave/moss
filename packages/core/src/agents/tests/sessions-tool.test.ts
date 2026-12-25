@@ -39,7 +39,7 @@ async function call(input: unknown, o: { readOnly?: boolean; fails?: string } = 
 test("list: the person's coding sessions, the newest first; no bot's conversation, no side chat, the archive on its own; a title is no line of its own", async () => {
   const lines = (await call({ do: "list" })).text.split("\n");
   expect(lines.map((l) => l.split(" ")[1])).toEqual(["s_me", "s_two"]);
-  expect(lines[0]).toContain("(this one) · coding · prompting · title \"Mine\" · in \"home/Studio/shop\" · model opus medium");
+  expect(lines[0]).toContain("(this one) · coding · prompting · title \"Mine\" · on Studio · in \"home/Studio/shop\" · model opus medium");
   expect(lines[1]).toContain("pinned · group \"Shop\"");
   expect((await call({ do: "list", archived: true })).text).toContain("s_old");
 });

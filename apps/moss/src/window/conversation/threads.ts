@@ -1,0 +1,32 @@
+// Replies to a message: each says in a line which one it answers, and a thread is every message that hangs on the same first one.
+import type { Message } from "../../shared/view";
+
+/** Whether the environment keeps what answers a message, and what is reacted to it: it has an id there. */
+export const isKept = (m: Message): boolean => m.message !== undefined;
+
+/** What a message says in a line, for the reply that stands under it. */
+export function inALine(m: Pick<Message, "text" | "takenBack" | "question"> & { files?: readonly { name: string }[] }): string {
+  if (m.takenBack === true) return "A message that was taken back";
+  if (m.question !== undefined) return m.question.questions[0]?.question ?? "A question";
+  const said = m.text.split("\n").map((l) => l.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^[\s>#-]+|[*_`~]/g, "").trim()).find((l) => l !== "");
+  return said ?? m.files?.[0]?.name ?? "A message";
+}
+
+/** The line for a message that isn't loaded here, as the environment says how it begins. */
+export const beginsWith = (said: NonNullable<Message["replied"]>): string => inALine({ text: said.text, ...(said.files !== undefined ? { files: said.files.map((name) => ({ name })) } : {}), ...(said.takenBack === true ? { takenBack: true } : {}) });
+
+/** The first message of the thread a message is in: the one the environment names, else by what each here answers. */
+export function rootOf(id: string, messages: readonly Message[]): string {
+  const up = new Map(messages.flatMap((m) => { const to = m.thread ?? m.replyTo; return to !== undefined ? [[m.id, to] as const] : []; }));
+  const seen = new Set([id]);
+  let at = id;
+  for (let to = up.get(at); to !== undefined && !seen.has(to); to = up.get(at)) { seen.add(to); at = to; }
+  return at;
+}
+export const threadOf = <M extends Message>(root: string, messages: readonly M[]): M[] => messages.filter((m) => rootOf(m.id, messages) === root);
+
+/** A thread with what of it isn't loaded in the conversation (`whole`, as the environment reads it): what is here is the newer. */
+export function wholeThread<M extends Message>(here: readonly M[], whole: readonly M[]): M[] {
+  const has = new Set(here.map((m) => m.id)), more = whole.filter((m) => !has.has(m.id));
+  return more.length === 0 ? here as M[] : [...here, ...more].sort((a, b) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0));
+}

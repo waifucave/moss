@@ -23,15 +23,17 @@ extension MossIcon {
     }
 
     /// UIKit controls and system menus use a template so the same drawing follows the current tint.
-    @MainActor func template(side: CGFloat, scale: CGFloat? = nil, selectedTab: Bool = false) -> UIImage {
+    /// `zoom` draws it larger inside the same square, so a bar's button keeps its size; `weight` thickens its lines.
+    @MainActor func template(side: CGFloat, scale: CGFloat? = nil, selectedTab: Bool = false, zoom: CGFloat = 1, weight: CGFloat = 1) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         if let scale { format.scale = scale }
-        let key = "\(rawValue) / \(side) / \(format.scale) / \(selectedTab)" as NSString
+        let key = "\(rawValue) / \(side) / \(format.scale) / \(selectedTab) / \(zoom) / \(weight)" as NSString
         if let ready = GlyphCache.templates.object(forKey: key) { return ready }
         let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { renderer in
             let context = renderer.cgContext
-            context.scaleBy(x: side / Self.gridSize, y: side / Self.gridSize)
-            context.setLineWidth(Self.stroke)
+            context.translateBy(x: side * (1 - zoom) / 2, y: side * (1 - zoom) / 2)
+            context.scaleBy(x: zoom * side / Self.gridSize, y: zoom * side / Self.gridSize)
+            context.setLineWidth(Self.stroke * weight)
             context.setLineCap(.round)
             context.setLineJoin(.round)
             if selectedTab, let parts = tabLayers {
@@ -42,7 +44,8 @@ extension MossIcon {
                 }
             } else {
                 context.addPath(outline.cgPath)
-                context.strokePath()
+                // A pen wider than a dot leaves a hole in its middle.
+                context.drawPath(using: self == .more && weight > 1 ? .fillStroke : .stroke)
             }
         }
         let tinted = image.withRenderingMode(.alwaysTemplate)
@@ -55,17 +58,18 @@ extension MossIcon {
     // template so that they show the lens behind it in either appearance.
     private var tabLayers: [(path: Path, erase: Bool, fill: Bool)]? {
         switch self {
-        case .chat, .folder, .calendar, .monitor, .canvas, .home: break
+        case .chat, .folder, .calendar, .monitor, .canvas, .home, .grid, .library, .plugin, .laptop, .memory, .agent: break
         default: return nil
         }
         return try? pathData.components(separatedBy: " M").enumerated().map { index, section in
             let path = try SVGPath.path(index == 0 ? section : "M" + section)
             let erase = switch self {
             case .calendar: index >= 3
-            case .chat, .folder, .home: index > 0
+            case .chat, .folder, .home, .memory: index > 0
+            case .agent: index > 2
             default: false
             }
-            return (path, erase, section.hasSuffix("Z") || self == .home)
+            return (path, erase, section.hasSuffix("Z") || self == .home || self == .laptop)
         }
     }
 }
@@ -76,36 +80,62 @@ extension Label where Title == Text, Icon == Image {
         let image = Image(uiImage: icon.template(side: size)).renderingMode(.template)
         self.init { Text(title) } icon: { image }
     }
+    /// A bar's button in MOSS Code (`CodeMark`).
+    @MainActor init(_ title: String, moss icon: MossIcon, mark: CodeMark) {
+        let image = Image(uiImage: icon.template(side: CodeMark.barSide, zoom: mark.zoom, weight: mark.weight)).renderingMode(.template)
+        self.init { Text(title) } icon: { image }
+    }
+}
+
+/// How MOSS Code's bars and menus draw the shared icons: a back arrow and three dots as heavy as the title beside them, and a menu's
+/// icons as tall as its words.
+struct CodeMark {
+    static let barSide: CGFloat = 20
+    static let menuSide: CGFloat = 22
+    let zoom: CGFloat
+    let weight: CGFloat
+    static let back = CodeMark(zoom: 1.42, weight: 1.2)
+    static let more = CodeMark(zoom: 1.1, weight: 1.9)
 }
 
 extension Button where Label == SwiftUI.Label<Text, Image> {
     @MainActor init(_ title: String, moss icon: MossIcon, role: ButtonRole? = nil, action: @escaping () -> Void) {
         self.init(role: role, action: action) { SwiftUI.Label(title, moss: icon) }
     }
-}
-
-extension Menu where Label == SwiftUI.Label<Text, Image> {
-    @MainActor init(_ title: String, moss icon: MossIcon, @ViewBuilder content: () -> Content) {
-        self.init(content: content) { SwiftUI.Label(title, moss: icon) }
+    /// A row of one of MOSS Code's menus. A menu colours only the words of what can't be undone: the icon brings the same red.
+    @MainActor init(_ title: String, menu icon: MossIcon, role: ButtonRole? = nil, action: @escaping () -> Void) {
+        let drawn = icon.template(side: CodeMark.menuSide)
+        let image = role == .destructive ? Image(uiImage: drawn.withTintColor(.systemRed, renderingMode: .alwaysOriginal)).renderingMode(.original)
+            : Image(uiImage: drawn).renderingMode(.template)
+        self.init(role: role, action: action) { SwiftUI.Label { Text(title) } icon: { image } }
     }
 }
 
 /// A square drawing at the surrounding text scale. The control owns its label and target.
 struct MossGlyph: View {
     private let icon: MossIcon
+    private let weight: CGFloat
     @ScaledMetric private var side: CGFloat
 
-    init(_ icon: MossIcon, size: CGFloat = 20, relativeTo style: Font.TextStyle = .body) {
+    init(_ icon: MossIcon, size: CGFloat = 20, relativeTo style: Font.TextStyle = .body, weight: CGFloat = 1) {
         self.icon = icon
+        self.weight = weight
         self._side = ScaledMetric(wrappedValue: size, relativeTo: style)
     }
 
     var body: some View {
         let ratio = side / MossIcon.gridSize
         let drawing = icon.outline.applying(CGAffineTransform(scaleX: ratio, y: ratio))
-        drawing.stroke(style: StrokeStyle(lineWidth: MossIcon.stroke * ratio, lineCap: .round, lineJoin: .round))
-            .background { if icon == .stop { drawing.fill() } }
-            .frame(width: side, height: side)
-            .flipsForRightToLeftLayoutDirection(icon.mirrored)
+        let pen = StrokeStyle(lineWidth: MossIcon.stroke * ratio * weight, lineCap: .round, lineJoin: .round)
+        Group {
+            if icon == .more && weight > 1 {
+                // A dot and its rim are one shape: on glass a fill laid behind the rim comes out darker than it.
+                drawing.strokedPath(pen).union(drawing).fill()
+            } else {
+                drawing.stroke(style: pen).background { if icon == .stop { drawing.fill() } }
+            }
+        }
+        .frame(width: side, height: side)
+        .flipsForRightToLeftLayoutDirection(icon.mirrored)
     }
 }

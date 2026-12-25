@@ -4,13 +4,11 @@
 // (lane J) and hands the view its output as text with styles. Until B pins it, the host passes the
 // output it has (`chunks`) and gets the user's keys (`onInput`) and pastes (`onPaste`) apart. The terminal
 // is a code session's only: a bot's tab never shows it.
+import type { TerminalChunk } from "@waifucave/moss-plugin-sdk/terminal-screen";
 import type { Platform } from "./keys";
 
 /** A run of output in one style. ANSI colours arrive already parsed into these. */
-export interface TerminalChunk {
-  text: string;
-  style?: "error" | "warning" | "success" | "prompt" | "dim" | "bold" | "link";
-}
+export type { TerminalChunk };
 
 export interface TerminalTab {
   id: string;
@@ -26,6 +24,10 @@ export interface TerminalPanelProps {
   active: string;
   /** The active terminal's output so far. */
   chunks: TerminalChunk[];
+  /** The terminal's environment, while it can't be reached. */
+  away?: string;
+  /** When the person asked to type in it (ms): it takes the cursor, as if pressed. */
+  typeAsk?: number;
   /** What the user typed, key by key, as the bytes a terminal sends (`\r` for Enter, `\x03` for Ctrl+C). */
   onInput?: (data: string) => void;
   /** What the user pasted, whole: the host brackets it for the shell, and asks before a paste of several

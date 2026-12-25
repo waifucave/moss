@@ -97,12 +97,15 @@ export function createInternalProviderView(deps: {
    *  seeding from it is what makes the very first internal call after boot see the real answer. */
   seed?: ReadonlySet<string>;
   log?: (message: string) => void;
+  /** The providers reached with the person's account that are on now (`runtime-sdk/account-use.ts`): there is no slot to look into. */
+  byAccount?: () => Promise<ReadonlySet<string>>;
   /** Injectable clock — `refreshSoon`'s rate limiter only, so a test can drive it without waiting 30 s. */
   now?: () => number;
 }): InternalProviderView {
-  const eligible = internalEligibleProviderIds();
+  // Read at each use: the installed model plugins bring providers of their own after this view is made.
+  const eligible = internalEligibleProviderIds;
   const log = deps.log ?? ((m: string) => console.error(m));
-  let credentialed: ReadonlySet<string> = new Set([...(deps.seed ?? [])].filter((id) => eligible.has(id)));
+  let credentialed: ReadonlySet<string> = new Set([...(deps.seed ?? [])].filter((id) => eligible().has(id)));
   let generation = 0;
   let changedAt = new Date().toISOString();
   let snapshot: InternalProviderSnapshot = { credentialed };
@@ -117,7 +120,7 @@ export function createInternalProviderView(deps: {
       : `internal-provider: MOSS's own jobs can run on ${describe(set)}`;
 
   const view: InternalProviderView = {
-    eligible: () => eligible,
+    eligible,
     credentialed: () => credentialed,
     snapshot: () => snapshot,
     preferred: (settings) => preferredInternalProviderFor(settings, snapshot),
@@ -138,11 +141,11 @@ export function createInternalProviderView(deps: {
     async refresh(opts) {
       // Only the ELIGIBLE slots, never the whole ~150-row inventory: this runs on every credential
       // write and the rows for providers MOSS's jobs can never use would be pure cost.
-      const slots = credentialInventory().filter((s) => eligible.has(s.provider));
+      const slots = credentialInventory().filter((s) => eligible().has(s.provider));
       let next: ReadonlySet<string>;
       try {
         const presence = await credentialPresenceFrom(deps.secrets, slots);
-        next = new Set(Object.keys(presence.byProvider).filter((id) => eligible.has(id)));
+        next = new Set([...Object.keys(presence.byProvider), ...(await deps.byAccount?.()) ?? []].filter((id) => eligible().has(id)));
       } catch (err) {
         // `credentialPresenceFrom` already swallows per-slot failures; a throw here would have to be
         // the store itself. Keep the last good answer rather than declaring every job inert.

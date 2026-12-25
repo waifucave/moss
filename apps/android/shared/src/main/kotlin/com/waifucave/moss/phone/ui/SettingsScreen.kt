@@ -58,6 +58,9 @@ fun SettingsScreen(
     bot: Bot? = null,
     settingsFollowed: Boolean = false,
     cards: CardsModel? = null,
+    /** One of its tabs as a page of its own: it opens there and leaves from there, with [nav] in the arrow's place. */
+    only: String? = null,
+    nav: (@Composable () -> Unit)? = null,
 ) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
@@ -81,7 +84,7 @@ fun SettingsScreen(
     }
 
     // Above the screens that stand in for this one, so coming back finds the page that was open.
-    var page by remember(model) { mutableStateOf<String?>(when { bot != null -> "look"; model.confirmingUnpair -> ""; else -> null }) }
+    var page by remember(model) { mutableStateOf<String?>(when { only != null -> only; bot != null -> "conversation"; model.confirmingUnpair -> ""; else -> null }) }
     var focus by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     /** The environment's own pages opened from a tab, the newest last. */
@@ -137,9 +140,12 @@ fun SettingsScreen(
     }
 
     // What the bot should do has a tab of its own, beside the settings list's.
-    val sections = if (bot == null) model.tabs else model.botTabs(bot.id).toMutableList().apply {
+    val sections = if (bot == null) model.tabs else if (only != null) model.botTabs(bot.id).filter { it.id == only } else model.botTabs(bot.id).filter { it.id != "look" }.toMutableList().apply {
         add(indexOfFirst { it.id.startsWith("plugin:") }.let { if (it < 0) size else it }, SettingsSectionGroup("instructions", "Instructions", emptyList()))
+        add(indexOfFirst { it.id == "instructions" } + 1, SettingsSectionGroup("memory", "Memory", emptyList()))
     }
+    // A bot whose environment lists no settings of its conversation starts with what it should do.
+    if (bot != null && page == "conversation" && model.loadedSettings && sections.none { it.id == "conversation" }) LaunchedEffect(Unit) { page = "instructions" }
     var asking by remember(model) { mutableStateOf(false) }
     val current = sections.firstOrNull { it.id == page }
     val preview = if (bot != null && page == "look") current?.entries.orEmpty().fold(bot) { value, entry ->
@@ -148,8 +154,8 @@ fun SettingsScreen(
     // A page of the environment goes when the environment changes or its pages aren't offered any more.
     val top = opened.lastOrNull()?.takeIf { model.hostHere }
     val openPage: (HostPage) -> Unit = { opened = opened + it }
-    val back: () -> Unit = { if (model.instructions?.changed == true) asking = true else if (top != null) opened = opened.dropLast(1) else if (bot != null || page == null) onBack() else { page = null; focus = null; opened = emptyList() } }
-    BackHandler(enabled = page != null, onBack = back)
+    val back: () -> Unit = { if (model.instructions?.changed == true) asking = true else if (top != null) opened = opened.dropLast(1) else if (bot != null || page == null || page == only) onBack() else { page = null; focus = null; opened = emptyList() } }
+    BackHandler(enabled = page != null && (page != only || top != null), onBack = back)
     val scroll = key(page, query, top) { rememberScrollState() }
 
     model.instructions?.let { words ->
@@ -161,20 +167,30 @@ fun SettingsScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { NameText(top?.title(model) ?: bot?.name ?: if (page == "") "This phone" else current?.title ?: "Settings", MossType.title, c.text) },
+                title = { NameText(top?.title(model) ?: (if (bot != null && only == "look") "Customize" else bot?.name) ?: if (page == "") "This phone" else if (page == "about") "About" else current?.title ?: "Settings", MossType.title, c.text) },
                 navigationIcon = {
-                    RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = back)
+                    Box(Modifier.padding(start = 8.dp)) {
+                        if (nav != null && page == only && top == null) nav()
+                        // What lies over the chat closes with a cross; a page inside it goes back.
+                        else if (page == null && bot == null || bot != null && top == null) RoundButton(MossIcon.Close.vector, "Close", onClick = back)
+                        else RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = back)
+                    }
                 },
+                actions = { if (page == null && bot == null) Box(Modifier.padding(end = 8.dp)) { RoundButton(MossIcon.Info.vector, "About $appName") { page = "about" } } },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
+        },
+        bottomBar = {
+            if (page == null && bot == null) FootSearch(query, "Find a setting", Modifier.imePadding().navigationBarsPadding().fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 10.dp), tag = "settings-search") { query = it }
         },
     ) { pad ->
         Column(
             Modifier
                 .fillMaxSize()
+                .softFoot(maxOf(pad.calculateBottomPadding(), LocalTabSpace.current)) { scroll.canScrollForward }
                 .verticalScroll(scroll)
                 .padding(pad)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 28.dp + LocalTabSpace.current),
         ) {
             if (top != null) {
                 HostPageBody(top, model, now, openPage, back = { n -> opened = opened.dropLast(n) }) { entry ->
@@ -184,7 +200,7 @@ fun SettingsScreen(
             }
             if (bot != null) {
                 val index = sections.indexOfFirst { it.id == page }.coerceAtLeast(0)
-                ScrollableTabRow(selectedTabIndex = index, edgePadding = 12.dp, containerColor = c.grouped) {
+                if (only == null) ScrollableTabRow(selectedTabIndex = index, edgePadding = 12.dp, containerColor = c.background) {
                     sections.forEachIndexed { i, section ->
                         Tab(selected = index == i, onClick = { page = section.id }, text = { Text(section.title) })
                     }
@@ -193,33 +209,35 @@ fun SettingsScreen(
                     BotFace(preview.name, preview.face, size = 96.dp, modifier = Modifier.testTag("look-preview"))
                 }
                 if (page == "instructions") model.instructions?.let { BotInstructions(bot.name, it) }
+                else if (page == "memory") BotMemory(bot.id, bot.name, model.client)
                 else if (current?.entries.isNullOrEmpty() && model.loadedSettings) Text(
                     "No settings available here.", color = c.secondary, modifier = Modifier.padding(24.dp))
             }
             if (page == null && bot == null) {
                 val q = query.trim()
-                SettingsSearch(query, "Find a setting", "settings-search") { query = it }
+                Spacer(Modifier.height(8.dp))
                 if (q.isEmpty()) SettingsGroup {
                     TabLink("", "This phone", model.computer?.name ?: "Not paired") { page = "" }
-                } else SettingsGroup {
-                    listOf("Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version", "Built")
-                        .filter { it.contains(q, true) || "This phone".contains(q, true) }
-                        .forEach { label -> TabLink("", label, "This phone") { page = ""; focus = label } }
-                }
-                if (model.app == PhoneApp.code && "Shard".contains(q, true)) SettingsGroup {
-                    Row(Modifier.fillMaxWidth().testTag("settings-shard").clickable { previewShard = true }.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        PersonalShard(null, 32.dp)
-                        Text("Shard", style = MossType.body, color = c.text)
+                    if (model.app == PhoneApp.code) { RowLine(60.dp); ShardRow { previewShard = true } }
+                    if (!model.olderMoss && model.environments.size > 1) { RowLine(60.dp); EnvironmentPicker(model) }
+                } else {
+                    val here = listOf("Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version", "Built").filter { it.contains(q, true) || "This phone".contains(q, true) }
+                    if (here.isNotEmpty()) SettingsGroup {
+                        here.forEachIndexed { i, label ->
+                            if (i > 0) RowLine(60.dp)
+                            val about = label in setOf("About", "Version", "Built")
+                            TabLink("", label, if (about) "About" else "This phone", under = true) { page = if (about) "about" else ""; focus = label }
+                        }
                     }
                 }
+                if (q.isNotEmpty() && model.app == PhoneApp.code && "Shard".contains(q, true)) { Spacer(Modifier.height(26.dp)); SettingsGroup { ShardRow { previewShard = true } } }
             }
             if (page == "") {
                 PhoneTarget(focus, "Environments")
                 SettingsSectionHeader("Environments")
                 SettingsGroup {
                     model.hosts.forEachIndexed { index, host ->
-                        if (index > 0) Spacer(Modifier.height(2.dp))
+                        if (index > 0) RowLine(16.dp)
                         HostRow(
                             host = host,
                             enabled = !model.switchingHost,
@@ -234,9 +252,7 @@ fun SettingsScreen(
                             onRemove = if (host.joined) null else ({ model.requestRemoveHost(host) }),
                         )
                     }
-                    if (model.hosts.isNotEmpty()) {
-                        Spacer(Modifier.height(2.dp))
-                    }
+                    if (model.hosts.isNotEmpty()) RowLine(16.dp)
                     PhoneTarget(focus, "Add an environment")
                     Row(
                         modifier = Modifier
@@ -275,50 +291,6 @@ fun SettingsScreen(
                         )
                     }
                 } else if (model.environments.isNotEmpty()) {
-                    Spacer(Modifier.height(16.dp))
-                    SettingsGroup {
-                        val selected = model.selectedList
-                        if (model.environments.size > 1) {
-                            var envMenuOpen by remember { mutableStateOf(false) }
-                            SettingsLabeledRow(label = "Environment") {
-                                Box {
-                                    FadingMenuTrigger(
-                                        label = "Environment",
-                                        currentTitle = selected?.computer ?: "",
-                                        onClick = { envMenuOpen = true },
-                                    )
-                                    DropdownMenu(
-                                        expanded = envMenuOpen,
-                                        onDismissRequest = { envMenuOpen = false },
-                                        containerColor = c.card,
-                                    ) {
-                                        model.environments.forEach { env ->
-                                            val isCurrent = env.computer == selected?.computer
-                                            val title = if (env.online) env.computer else "${env.computer} (Offline)"
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Row(
-                                                        Modifier.fillMaxWidth(),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                    ) {
-                                                        FadingText(title, MossType.body, c.text, maxLines = 2, modifier = Modifier.weight(1f))
-                                                        if (isCurrent) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.size(18.dp))
-                                                    }
-                                                },
-                                                onClick = {
-                                                    envMenuOpen = false
-                                                    model.selectedEnvironment = env.computer
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        } else if (selected != null) {
-                            FadingDetailRow(label = "Environment", value = selected.computer)
-                        }
-                    }
                     val offline = model.offlineAsOfText(now)
                     val olderEnv = model.olderEnvironmentText()
                     if (offline != null) {
@@ -337,31 +309,37 @@ fun SettingsScreen(
                         )
                     }
 
-                    Spacer(Modifier.height(16.dp))
-                    if (model.tabsReady) SettingsGroup {
-                        val q = query.trim()
-                        sections.forEach { section ->
-                            if (q.isEmpty()) {
-                                val only = section.entries.singleOrNull()
-                                val line = model.hostLine(section.id) ?: if (only == null) section.entries.joinToString(", ") { it.tabName() }
-                                else only.tabName() + ": " + when (only.knownKind) {
-                                    SettingKind.secret -> if (only.set == true) "Set" else "Not set"
-                                    SettingKind.choice -> model.displayTitle(only)
-                                    else -> only.value?.displayText ?: "—"
-                                }
-                                TabLink(section.id, section.title, line) { page = section.id }
-                            } else section.entries.filter {
-                                section.title.contains(q, true) || it.title.contains(q, true) || it.help?.contains(q, true) == true
-                            }.filterNot { model.hostHere && it.id.startsWith("tools:") }.forEach { entry ->
-                                TabLink(section.id, entry.tabName(), section.title) {
-                                    focus = entry.id; page = section.id
-                                    if (section.id == "plugins") opened = listOf(HostPage.Plugin(entry.section.removePrefix("plugin:")))
-                                }
-                            }
-                            if (q.isNotEmpty() && model.hostHere) hostRows(model, section.id).filter { it.first.contains(q, true) || section.title.contains(q, true) }.forEach { (title, pages) ->
-                                TabLink(section.id, title, section.title) { page = section.id; focus = null; opened = pages }
+                    val q = query.trim()
+                    if (model.tabsReady && q.isEmpty()) settingsCards(sections).forEach { card ->
+                        Spacer(Modifier.height(26.dp))
+                        SettingsGroup {
+                            card.forEachIndexed { i, section ->
+                                if (i > 0) RowLine(60.dp)
+                                TabLink(section.id, section.title, when (section.id) {
+                                    "plugins" -> model.host.plugins.size.let { if (it == 0) "" else "$it added" }
+                                    "appearance", "levels" -> section.entries.firstOrNull()?.let(model::displayTitle).orEmpty()
+                                    else -> ""
+                                }) { page = section.id }
                             }
                         }
+                    }
+                    if (model.tabsReady && q.isNotEmpty()) {
+                        val hits = mutableListOf<@Composable () -> Unit>()
+                        sections.forEach { section ->
+                            section.entries.filter {
+                                section.title.contains(q, true) || it.title.contains(q, true) || it.help?.contains(q, true) == true
+                            }.filterNot { model.hostHere && it.id.startsWith("tools:") }.forEach { entry ->
+                                hits += { TabLink(section.id, entry.tabName(), section.title, under = true) {
+                                    focus = entry.id; page = section.id
+                                    if (section.id == "plugins") opened = listOf(HostPage.Plugin(entry.section.removePrefix("plugin:")))
+                                } }
+                            }
+                            if (model.hostHere) hostRows(model, section.id).filter { it.first.contains(q, true) || section.title.contains(q, true) }.forEach { (title, pages) ->
+                                hits += { TabLink(section.id, title, section.title, under = true) { page = section.id; focus = null; opened = pages } }
+                            }
+                        }
+                        Spacer(Modifier.height(26.dp))
+                        if (hits.isNotEmpty()) SettingsGroup { hits.forEachIndexed { i, hit -> if (i > 0) RowLine(60.dp); hit() } }
                     }
                 }
             } else if (current != null) {
@@ -372,7 +350,7 @@ fun SettingsScreen(
                 if (entries.isNotEmpty()) SettingsGroup {
                     entries.forEachIndexed { idx, entry ->
                         key(entry.id) {
-                            if (idx > 0) Spacer(Modifier.height(2.dp))
+                            if (idx > 0) RowLine(16.dp)
                             val request = remember { BringIntoViewRequester() }
                             Box(Modifier.bringIntoViewRequester(request)) {
                                 // An app in OpenSky's list wears its own icon.
@@ -404,10 +382,10 @@ fun SettingsScreen(
                     if (pc != null) {
                         PhoneTarget(focus, "Environment")
                         FadingDetailRow("Environment", pc.name)
-                        Spacer(Modifier.height(2.dp))
+                        RowLine(16.dp)
                         PhoneTarget(focus, "This phone")
                         FadingDetailRow("This phone", pc.deviceName)
-                        Spacer(Modifier.height(2.dp))
+                        RowLine(16.dp)
                         PhoneTarget(focus, "Status")
                         FadingDetailRow("Status", model.lastSeenText(now))
                     } else {
@@ -453,13 +431,14 @@ fun SettingsScreen(
                     )
                 }
                 PhoneHelp("Unpair", if (model.leavesAll) "This phone leaves all of your environments. To use it with them again, pair it with any one of them." else "This phone forgets the environment. Pair it again to reconnect. To cut off a lost phone, remove it in the environment’s Settings.")
-
-                PhoneTarget(focus, "About")
-                SettingsSectionHeader("About")
+            }
+            if (page == "about") {
+                Spacer(Modifier.height(8.dp))
                 SettingsGroup {
                     PhoneTarget(focus, "Version")
                     FadingDetailRow("Version", model.version)
                     model.built?.let {
+                        RowLine(16.dp)
                         PhoneTarget(focus, "Built")
                         Box(Modifier.testTag("settings-built")) { FadingDetailRow("Built", it) }
                     }
@@ -546,6 +525,45 @@ fun SettingsScreen(
     PendingConfirmationDialog(model)
 }
 
+/** The tabs as cards: what is the person's, how it looks and tells, what bots can use, what they may do; then what plugins add. */
+internal fun settingsCards(tabs: List<SettingsSectionGroup>): List<List<SettingsSectionGroup>> {
+    val known = listOf(setOf("account", "keys", "models", "devices"), setOf("appearance", "notifications"), setOf("plugins", "tools", "opensky"), setOf("privacy", "levels"))
+    return (known.map { ids -> tabs.filter { it.id in ids } } + listOf(tabs.filter { tab -> known.none { tab.id in it } })).filter { it.isNotEmpty() }
+}
+
+@Composable
+private fun ShardRow(open: () -> Unit) {
+    val c = MossTheme.colors
+    Row(Modifier.fillMaxWidth().testTag("settings-shard").clickable(role = Role.Button, onClick = open).heightIn(min = 54.dp).padding(start = 14.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        PersonalShard(null, 32.dp)
+        Spacer(Modifier.width(14.dp))
+        Text("Shard", Modifier.weight(1f), style = MossType.chat, color = c.text)
+        Icon(MossIcon.ChevronRight.vector, null, Modifier.size(18.dp), tint = c.quiet)
+    }
+}
+
+/** Which environment's settings these are, when there are several. */
+@Composable
+private fun EnvironmentPicker(model: SettingsModel) {
+    val c = MossTheme.colors
+    var open by remember { mutableStateOf(false) }
+    val selected = model.selectedList
+    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 18.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(MossIcon.Laptop.vector, null, Modifier.size(24.dp), tint = c.text)
+        Spacer(Modifier.width(18.dp))
+        FadingText("Environment", MossType.chat, c.text, Modifier.weight(1f))
+        Box {
+            FadingMenuTrigger(label = "Environment", currentTitle = selected?.computer ?: "", onClick = { open = true })
+            DropdownMenu(open, { open = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card) {
+                model.environments.forEach { env ->
+                    DropdownMenuItem({ FadingText(if (env.online) env.computer else "${env.computer} (Offline)", MossType.body, c.text, maxLines = 2) }, { open = false; model.selectedEnvironment = env.computer },
+                        trailingIcon = if (env.computer == selected?.computer) ({ Icon(MossIcon.Check.vector, "Chosen", Modifier.size(18.dp)) }) else null)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun PendingConfirmationDialog(model: SettingsModel) {
     val c = MossTheme.colors
@@ -627,7 +645,8 @@ internal fun SettingEntryRow(
     val editable = model.canEdit(entry)
     val hereLine = if (entry.change == SettingChange.here) entry.hereLine else null
     val errorText = model.error(entry)
-    val largeText = LocalDensity.current.fontScale >= 1.5f
+    // The local model's download says where it stands in a sentence: under its label, whole, as large text has it.
+    val largeText = LocalDensity.current.fontScale >= 1.5f || entry.id == "model.localFiles"
     // Ephemeral local input for `secret` entries only: never stored in SettingsModel, cleared immediately on submit or dispose.
     var secretInput by remember(entry.id) { mutableStateOf("") }
     DisposableEffect(entry.id) { onDispose { secretInput = "" } }
@@ -732,9 +751,9 @@ internal fun SettingEntryRow(
                                 current,
                                 MossType.body,
                                 c.secondary,
-                                maxLines = 2,
+                                maxLines = if (largeText) 8 else 2,
                                 textAlign = if (largeText) TextAlign.Start else TextAlign.End,
-                                modifier = Modifier.widthIn(max = 200.dp),
+                                modifier = if (largeText) Modifier else Modifier.widthIn(max = 200.dp),
                             )
                         }
                     }
@@ -1142,7 +1161,7 @@ private fun SettingsChoicePickerScreen(
                 else -> {
                     SettingsGroup {
                         filtered.forEachIndexed { idx, choice ->
-                            if (idx > 0) Spacer(Modifier.height(2.dp))
+                            if (idx > 0) RowLine(16.dp)
                             val isSelected = choice.value == currentEntry.value
                             Row(
                                 modifier = Modifier
@@ -1188,19 +1207,24 @@ internal fun SettingsSectionHeader(text: String, end: androidx.compose.ui.unit.D
         style = MossType.footnote,
         fontWeight = FontWeight.Medium,
         color = MossTheme.colors.secondary,
-        modifier = Modifier.padding(start = 32.dp, end = end, top = 22.dp, bottom = 6.dp).semantics { heading() },
+        modifier = Modifier.padding(start = 37.dp, end = end, top = 22.dp, bottom = 6.dp).semantics { heading() },
     )
 }
 
+/** The corner of a settings card. */
+private val SETTINGS_CARD = RoundedCornerShape(25.dp)
+
+/** Settings that belong together: a card, its rows parted by [RowLine]. */
 @Composable
 internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
     val c = MossTheme.colors
     Column(
         Modifier
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 19.dp)
             .fillMaxWidth()
-            .background(c.softButton, RoundedCornerShape(20.dp))
-            .padding(vertical = 4.dp),
+            .clip(SETTINGS_CARD)
+            .background(c.botBubble)
+            .bubbleRim(SETTINGS_CARD),
         content = content,
     )
 }
@@ -1284,7 +1308,7 @@ internal fun SettingsSwitch(on: Boolean, enabled: Boolean, modifier: Modifier, c
 }
 
 @Composable
-private fun TabLink(id: String, title: String, detail: String, open: () -> Unit) {
+private fun TabLink(id: String, title: String, detail: String, /** What it is found in stands under it, not at its end. */ under: Boolean = false, open: () -> Unit) {
     val c = MossTheme.colors
     val icon = when (id.substringBefore(':')) {
         "" -> MossIcon.Phone.vector
@@ -1308,14 +1332,19 @@ private fun TabLink(id: String, title: String, detail: String, open: () -> Unit)
         "bot" -> MossIcon.Smile.vector
         else -> MossIcon.Gear.vector
     }
-    Row(Modifier.fillMaxWidth().testTag("settings-tab-$id").clickable(role = Role.Button, onClick = open).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Icon(icon, null, tint = c.text)
+    // The largest letters leave no room for both on one line.
+    val below = under || largeText() && detail.isNotEmpty()
+    Row(Modifier.fillMaxWidth().testTag("settings-tab-$id").clickable(role = Role.Button, onClick = open).heightIn(min = 54.dp).padding(start = 18.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(24.dp), tint = c.text)
+        Spacer(Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
-            NameText(title, MossType.body, c.text)
-            NameText(detail, MossType.line, c.secondary)
+            FadingText(title, MossType.chat, c.text, maxLines = 2)
+            if (below) FadingText(detail, MossType.footnote, c.quiet)
         }
-        Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary)
+        if (!below && detail.isNotEmpty()) { Spacer(Modifier.width(12.dp)); FadingText(detail, MossType.chat, c.quiet, Modifier.widthIn(max = 150.dp)) }
+        Spacer(Modifier.width(10.dp))
+        Icon(MossIcon.ChevronRight.vector, null, Modifier.size(18.dp), tint = c.quiet)
     }
 }
 

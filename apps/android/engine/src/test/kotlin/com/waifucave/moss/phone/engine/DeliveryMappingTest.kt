@@ -17,6 +17,7 @@ import com.waifucave.moss.phonecore.ReplySaid
 import com.waifucave.moss.phonecore.SessionItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The core's typed delivery events as the screens' marks and notes, through `Typed` (what the real client calls). */
@@ -117,5 +118,15 @@ class DeliveryMappingTest {
         val m = message(item(6, ItemKind.AgentStartRefused("codex", "The tool was refused: the person declined it.")))!!
         assertEquals(MessageRole.note, m.role)
         assertEquals("Codex wasn't started: The tool was refused: the person declined it.", m.text)
+        assertTrue("the bot is told, and says itself what the person should know", m.forBot)
+    }
+
+    @Test fun anAgentTheBotStartedIsItsSessionsBlock() {
+        val m = Typed.message(item(6, ItemKind.AgentOpened("c_abc12345", "codex", "Studio", "Say \"hello\"")), true) { null }!!
+        assertEquals("c_abc12345", m.opened)
+        assertTrue(!m.forBot)
+        assertEquals("```moss-bot\n{\"type\":\"session\",\"id\":\"c_abc12345\",\"title\":\"Say \\\"hello\\\"\"}\n```", m.text)
+        // With no title it is called what the agent is.
+        assertTrue("\"title\":\"Codex\"" in Typed.message(item(7, ItemKind.AgentOpened("c_abc12345", "codex", null, null)), true) { null }!!.text)
     }
 }

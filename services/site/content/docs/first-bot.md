@@ -45,7 +45,9 @@ The strip on the left has a face for each bot. Rest the pointer on one to read i
 
 ## When it needs you
 
-Before a bot does something its level doesn't let it do alone, such as deleting files or pressing *Book* on a website, it asks on a card. The card shows in its conversation. If you're looking at another bot, it shows in a strip at the top of the window, and the bot's face gets an orange dot. If you're in another app, it shows on the island at the top of your screen.
+Before a bot does something its level doesn't let it do alone, such as deleting files or pressing *Book* on a website, it asks on a card. The card takes the place of its message box until you answer, one at a time. If you're looking at another bot, the bell at the top right has a dot and lists it, and the bot's face gets an orange dot. On Windows and Linux another bot's card shows in a strip at the top of the window instead.
+
+When it only has a question, the choices stand in the conversation. Press one, or write your own answer in the message box. If you're in another app, it shows on the island at the top of your screen.
 
 [Approval cards and levels](/docs/approvals/) explains the cards and how much a bot may do on its own.
 
@@ -61,11 +63,11 @@ A new bot begins by itself, and after that it looks a few times a day, at varyin
 
 In the bot's settings, **On its own** lists what it did and when it looks next. To stop it, turn **Starts things by itself** off there, or tell the bot. A look uses the model provider you set up, and it counts towards your usage there.
 
-## The side panel
+## The strip on the right
 
-The button at the top right of the conversation opens the bot's side panel.
+The button at the top right of the conversation opens a strip with what belongs to the bot.
 
-Use the [side panel](/docs/side-panel/) to watch the browser, take over an available tab, check routines, browse the bot’s files and memory or open documents from replies.
+Use [the strip](/docs/side-panel/) to watch the browser, take over an available tab, check routines and coding agents, browse the bot’s files or open documents from replies.
 
 ## Its memory
 
@@ -75,7 +77,9 @@ You can read everything a bot keeps in its settings, on the **Memory** tab. To c
 
 ## Its settings
 
-Open a bot's settings from the side panel's settings button, the settings button at the top of its conversation, or a right click on its face in the strip. They are laid out as MOSS's Settings: a list of tabs on the left, the open tab's settings on the right. Each open starts on **Face**: the bot's name, and the shape, colour, eyes, temper and material of its face, the bot drawn beside them. Then come MOSS's own tabs: **Model**, **Visual answers**, **On its own**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own, named after the plugin; with no such plugin there is no line. Changes apply from the bot's next turn.
+Press the bot's name at the top of its conversation to change its [look](/docs/faces/) and its name.
+
+Open its settings from **Settings** at the foot of the strip on the right, or with a right click on its face in the strip on the left. They are laid out as MOSS's Settings: a list of tabs on the left, the open tab's settings on the right. Each open starts on **Model**. MOSS's own tabs are **Model**, **Visual answers**, **On its own**, **Instructions**, **Memory**, and **Archive and delete**. Below a thin line, each plugin that has settings for a bot adds a tab of its own, named after the plugin; with no such plugin there is no line. Changes apply from the bot's next turn.
 
 On **Model**, choose [Tool type](/docs/plugins/#tool-type) for this bot. On **Instructions**, choose whether it can [manage settings and use saved secrets](/docs/settings/).
 

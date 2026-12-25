@@ -348,8 +348,8 @@ describe("installing from npm", () => {
       set("plain-http", "http://x.test/plain.tgz", good, { integrity: integrity(good) });
       set("no-id", "https://x.test/no-id.tgz", noId, { integrity: integrity(noId) });
       const refused = (source: Record<string, unknown>) => npmInstall(w, source).then(() => "installed", (e: Error) => e.message);
-      expect(await refused({ name: "swapped" })).toContain("doesn't match npm's integrity record");
-      expect(await refused({ name: "no-integrity" })).toContain("no SHA-512 integrity record");
+      expect(await refused({ name: "swapped" })).toContain("isn't the file npm lists");
+      expect(await refused({ name: "no-integrity" })).toContain("no checksum on npm");
       expect(await refused({ name: "swapped", version: "9.9.9" })).toContain("isn't on npm");
       expect(await refused({ name: "swapped", version: "^1.0.0" })).toContain("named exactly");
       expect(await refused({ name: "Not/A Name" })).toContain("isn't an npm package name");

@@ -218,6 +218,8 @@ interface RoutineResultNotice {
   name: string;
   sideThread: string;
   text: string;
+  /** The person's words for a run that failed; its bot reads `text`. */
+  said?: string;
   failed: boolean;
   at?: number;
   note?: string;
@@ -834,7 +836,7 @@ export class BotService {
     });
     await host.deliver(session, { from: "routine", routine: run.routine, name: run.name, sideThread: session, text: run.text });
     const end = await ended;
-    const summary = sideThreadResult(end);
+    const text = sideThreadResult(end), said = sideThreadSaid(end);
     // Only a turn that ended on its own went well; a refusal, a failure (a timeout among them), a stop or a cut-off
     // didn't (lane G's routineFailed).
     const failed = end.reason !== "end_turn";
@@ -843,7 +845,7 @@ export class BotService {
     // bot, wherever that is: the host forwards it, review S1); one id per side thread's result, so the restart
     // sweep's "interrupted" for the same run is the same delivery and never lands beside the real one.
     if (run.quiet !== true) await this.#postRoutineResult(live.mainSession, {
-      routine: run.routine, name: run.name, sideThread: session, text: summary, failed, at: endedAt,
+      routine: run.routine, name: run.name, sideThread: session, text, ...(said === undefined ? {} : { said }), failed, at: endedAt,
       ...(chosen.note === undefined ? {} : { note: chosen.note }),
     });
     await host.stop(session, "the run ended");
@@ -851,7 +853,7 @@ export class BotService {
     this.#sideLevels.delete(session);
     return {
       routine: run.routine, session, startedAt, endedAt: this.#o.clock.now(),
-      outcome: failed ? "failed" : "done", summary,
+      outcome: failed ? "failed" : "done", summary: said ?? text,
     };
   }
 
@@ -898,7 +900,7 @@ export class BotService {
     const watcher = this.#armRoutineWatcher(mainSession, n);
     try {
       const { seq } = await host.deliver(mainSession, {
-        from: "routine", routine: n.routine, name: n.name, sideThread: n.sideThread, text: n.text, failed: n.failed,
+        from: "routine", routine: n.routine, name: n.name, sideThread: n.sideThread, text: n.text, ...(n.said === undefined ? {} : { said: n.said }), failed: n.failed,
         notify: true, ...(n.at === undefined ? {} : { at: n.at }), ...(n.note === undefined ? {} : { note: n.note }),
         deliveryId: routineResultId(n.sideThread),
       } as DeliveredInput);
@@ -916,7 +918,7 @@ export class BotService {
   async #showRoutineResult(mainSession: string, n: RoutineResultNotice): Promise<void> {
     try {
       await this.#o.host.deliver(mainSession, {
-        from: "routine", routine: n.routine, name: n.name, sideThread: n.sideThread, text: n.text, failed: n.failed,
+        from: "routine", routine: n.routine, name: n.name, sideThread: n.sideThread, text: n.text, ...(n.said === undefined ? {} : { said: n.said }), failed: n.failed,
         deliveryId: routineShownId(n.sideThread),
       } as DeliveredInput);
     } catch (err) {
@@ -2003,6 +2005,11 @@ export class BotService {
     const live = this.#bots.get(view.bot);
     if (live && live.mainSession === view.id) this.#emitBot(live);
   }
+}
+
+/** The person's words for a run that failed, where they aren't its result's own. */
+export function sideThreadSaid(end: TurnEnd): string | undefined {
+  return end.reason === "failed" && end.said !== undefined ? `The run failed. ${end.said}` : undefined;
 }
 
 /** A side thread's short result: its final text, or what stopped it. */

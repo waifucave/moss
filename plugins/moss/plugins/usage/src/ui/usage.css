@@ -251,6 +251,10 @@
   align-items: baseline;
 }
 
+.cl-usage__plan [data-plan-note] {
+  grid-column: 1 / -1;
+}
+
 .cl-usage__plan[data-stale="true"] {
   color: var(--moss-color-text-muted, #6B6B6B);
 }

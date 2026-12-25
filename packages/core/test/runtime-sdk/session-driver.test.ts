@@ -720,18 +720,18 @@ describe("WS-23 live-gate fix: Console sessions select on the Console bearer, an
       const refused = await createRefusal(t, "anthropic/claude-sonnet-5");
       expect(refused.code).toBe("runtime_selection_refused");
       expect(refused.reason).toBe("no-credential");
-      expect(refused.message).toContain("moss login --anthropic-key");
+      expect(refused.message).toContain("moss login anthropic");
       expect(t.queries).toHaveLength(0);
     } finally { await close(); }
   });
 
-  test("an API-key-only home does NOT have the Console: a console/* session refuses no-credential, naming the Console sign-in", async () => {
+  test("an API-key-only home does NOT have the Console: a console/* session refuses no-credential, naming an Anthropic API key", async () => {
     const { t, close } = await realRouterTable((secrets) => secrets.set("anthropic:default", ANTHROPIC_KEY));
     try {
       const refused = await createRefusal(t, "console/claude-sonnet-5");
       expect(refused.code).toBe("runtime_selection_refused");
       expect(refused.reason).toBe("no-credential");
-      expect(refused.message).toContain("moss login --anthropic-console");
+      expect(refused.message).toContain("moss login anthropic");
       // The live-gate report's exact wrong door — there is no key to add for the Console.
       expect(refused.message).not.toContain("console: add a credential");
       expect(t.queries).toHaveLength(0);
@@ -753,7 +753,7 @@ describe("WS-23 live-gate fix: Console sessions select on the Console bearer, an
       try { await session.send("after sign-out"); } catch (err) { caught = err; }
       expect((caught as { code?: string })?.code).toBe("runtime_selection_refused");
       expect((caught as { reason?: string })?.reason).toBe("no-credential");
-      expect((caught as Error).message).toContain("moss login --anthropic-console");
+      expect((caught as Error).message).toContain("moss login anthropic");
       expect(t.q().pushed).not.toContain("after sign-out");
       await session.end();
     } finally { await close(); }

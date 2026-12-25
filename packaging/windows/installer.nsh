@@ -57,6 +57,19 @@ Var mossCoreSelf
   !insertmacro mossHookLog "$INSTDIR: the engine's processes: exit $0: $1"
 !macroend
 
+; "Open with" for any file (it goes into a message, unsent): listed there beside the others, and never made the program a file opens with
+; by itself, which electron-builder's own fileAssociations would do.
+!macro customInstall
+  WriteRegStr HKCU "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
+  WriteRegStr HKCU "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}" "FriendlyAppName" "${PRODUCT_NAME}"
+  WriteRegStr HKCU "Software\Classes\*\OpenWithList\${APP_EXECUTABLE_FILENAME}" "" ""
+!macroend
+
+!macro customUnInstall
+  DeleteRegKey HKCU "Software\Classes\Applications\${APP_EXECUTABLE_FILENAME}"
+  DeleteRegKey HKCU "Software\Classes\*\OpenWithList\${APP_EXECUTABLE_FILENAME}"
+!macroend
+
 !macro customCheckAppRunning
   ${If} ${FileExists} "$INSTDIR\resources\daemon\moss-core.exe"
     StrCpy $mossCoreSelf "$PROFILE\.moss\bin\daemon\moss-core.exe"

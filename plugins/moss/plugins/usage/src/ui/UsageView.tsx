@@ -2,6 +2,7 @@
 // day, a table grouped by source, model, bot or computer, and every plan reading. One series in the chart, so one
 // hue and no legend; the table is the chart's numbers as text; plan states come with words, never colour alone.
 
+import { ownTimeZone } from "@waifucave/moss-plugin-sdk/own-day";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useState, type ReactElement } from "react";
 import {
@@ -34,6 +35,8 @@ export interface UsageViewProps {
   range?: UsageRange;
   metric?: Metric;
   by?: GroupBy;
+  /** Whose days the chart shows; without it, those of the computer the page is on. */
+  timeZone?: string;
   /** The gallery's: a day shown as under the pointer, by its index from the oldest. */
   hoveredDay?: number;
 }
@@ -59,7 +62,7 @@ function LevelGlyph({ level }: { level: PlanLevel }): ReactElement | null {
   return <MossIcon name={level === "out" ? "slash-circle" : "warning"} size={12} />;
 }
 
-/** A day as the user's language writes it short ("Oct 29", "29 oct.", "10月29日"); English as drawn. */
+/** A day (`DayBar.at`) as the user's language writes it short ("Oct 29", "29 oct.", "10月29日"); English as drawn. */
 function shortDate(at: number): string {
   const d = new Date(at);
   if (isEnglish()) return `${d.toLocaleString("en-US", { month: "short", timeZone: "UTC" })} ${d.getUTCDate()}`;
@@ -89,15 +92,16 @@ export function UsageView(props: UsageViewProps): ReactElement {
     api,
     async (a) => {
       const at = now();
+      const timeZone = props.timeZone ?? ownTimeZone();
       const period = rangeOf(range, at);
-      const [days, groups, plans] = await Promise.all([a.summary({ ...period, groupBy: "day" }), a.summary({ ...period, groupBy: by }), a.plans()]);
+      const [days, groups, plans] = await Promise.all([a.summary({ ...period, groupBy: "day", timeZone }), a.summary({ ...period, groupBy: by }), a.plans()]);
       // How much of each bot's was its own doing (its looks and what came of them), for the bots shown.
       const own = new Map<string, UsageGroup>();
       if (by === "bot") await Promise.all(groups.filter((g) => g.key !== "-").slice(0, 20).map(async (g) => {
         const mine = (await a.summary({ ...period, groupBy: "kind", bot: g.key }).catch(() => [])).find((k) => k.key === "own");
         if (mine !== undefined) own.set(g.key, mine);
       }));
-      return { days, groups, plans, period, at, own };
+      return { days, groups, plans, period, at, timeZone, own };
     },
     `${range}:${by}`,
   );
@@ -119,9 +123,9 @@ export function UsageView(props: UsageViewProps): ReactElement {
     );
   }
 
-  const { days, groups, plans, period, at, own } = state.data;
+  const { days, groups, plans, period, at, timeZone, own } = state.data;
   const sum = totals(groups);
-  const bars = dayBars(days, period.from, period.to, metric);
+  const bars = dayBars(days, period.from, period.to, metric, timeZone);
   const max = Math.max(...bars.map((b) => b.value), 0);
   const rows = breakdown(groups, by, metric);
   const plansShown = planRows(plans, at);
@@ -217,6 +221,7 @@ export function UsageView(props: UsageViewProps): ReactElement {
                 <span style={{ width: `${row.fraction * 100}%` }} />
               </span>
               {row.detail ? <span className="cl-usage__muted">{row.detail}</span> : null}
+              {row.note ? <span className="cl-usage__muted" data-plan-note>{row.note}</span> : null}
             </div>
           ))}
         </div>

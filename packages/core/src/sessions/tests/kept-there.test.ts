@@ -85,6 +85,16 @@ test("a phone's call carried here is the phone's own where this environment know
   expect(callers).toHaveLength(1);
 });
 
+test("a bot's own conversation is stopped from another environment where it runs, and nothing else of it is done from there", async () => {
+  const act = (method: string, id = "b_here0000", keeps = true) => actHere({
+    host: { get: (s: string) => (s === "b_here0000" ? { kind: "bot" } : undefined), keptHere: () => keeps } as never, method: () => async () => ({ ok: true }), self: () => ({ name: "Studio", level: "ask" }),
+  }, { method, params: { id, model: "m" } }, "laptop0000000000000a");
+  expect(await act("session.interrupt")).toEqual({ ok: true });
+  expect(await why(act("session.setModel"))).toBe("That session isn't here.");
+  expect(await why(act("session.interrupt", "b_none00000"))).toBe("That session isn't here.");
+  expect(await why(act("session.interrupt", "b_here0000", false))).toBe("That session isn't here.");
+});
+
 test("an environment still starting as it is told what is kept here is told all of it once it says what it keeps itself, and each once", async () => {
   type Lists = ConstructorParameters<typeof SessionLists>[0];
   const heard: Record<string, string[]> = { Studio: [], Laptop: [] };
@@ -105,4 +115,17 @@ test("an environment still starting as it is told what is kept here is told all 
   await Bun.sleep(10);
   expect(heard).toEqual({ Studio: ["agent_onlaptop01"], Laptop: ["agent_onstudio01"] });
   studio.close(); laptop.close();
+});
+
+test("an environment set to read only takes no command, no keys and no close of a session's terminal from another; what stands there is still shown", async () => {
+  const ran: string[] = [];
+  const act = (method: string, params: object, level: string) => actHere({
+    host: { get: () => ({ kind: "coding" }), keptHere: () => true } as never, method: (m) => async () => { ran.push(m); return { ok: true }; }, self: () => ({ name: "Studio", level }),
+  }, { method, params: { session: "c_here0000", terminalId: "tab_1", ...params } }, "laptop0000000000000a");
+  for (const [m, p] of [["terminal.runLine", { seq: 1, at: 0, line: "ls" }], ["terminal.write", { data: "x" }], ["terminal.close", {}]] as const) {
+    expect(await why(act(m, p, "read-only"))).toBe("Studio is set to read only, so nothing is changed there from another environment.");
+    expect(await act(m, p, "ask")).toEqual({ ok: true });
+  }
+  expect(await act("terminal.join", {}, "read-only")).toEqual({ ok: true });
+  expect(ran).toEqual(["terminal.runLine", "terminal.write", "terminal.close", "terminal.join"]);
 });

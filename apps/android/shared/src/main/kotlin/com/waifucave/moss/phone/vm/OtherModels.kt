@@ -359,7 +359,7 @@ data class HostRemovalResult(
  * plus this phone's pairing, Screen, Unpair, and About rows.
  */
 class SettingsModel(
-    private val client: EngineClient,
+    internal val client: EngineClient,
     val version: String,
     val app: PhoneApp = PhoneApp.moss,
     private val editingBot: Bot? = null,

@@ -164,6 +164,17 @@ describe("a server's daemon updating itself", () => {
     expect((await server({ releases: [] }).updater.check()).kind).toBe("up to date");
   });
 
+  posix("the local model's release, the newest in the list and a pre-release, is passed over on either channel", async () => {
+    for (const channel of ["latest", "beta"] as const) {
+      const s = server({ channel, releases: [{ version: "1.3.0", binary: versionScript("1.3.0") }] });
+      const model = { tag_name: "local-model-lfm3-vl-2b-1add221a", draft: false, prerelease: true, assets: ["LFM3-VL-2B-QAD-Q4_0.gguf", "mmproj-LFM3-VL-2B-Q8_0.gguf", "LICENSE"].map((name) => ({ name, browser_download_url: `https://github.com/waifucave/moss/releases/download/local-model-lfm3-vl-2b-1add221a/${name}` })) };
+      s.files.set(RELEASES, enc(JSON.stringify([model, ...JSON.parse(new TextDecoder().decode(s.files.get(RELEASES)!))])));
+      expect(await s.updater.check()).toMatchObject({ kind: "ready" });
+      expect(await runVersion(`${s.bin}.new`)).toBe("moss 1.3.0");
+      expect(s.asked.filter((u) => u.includes("local-model"))).toEqual([]);
+    }
+  });
+
   test("a bad signature on the update file: refused before it is read, and the binary is never fetched", async () => {
     const s = server({ releases: [{ version: "1.3.0", binary: versionScript("1.3.0"), spoil: "feed signature" }] });
     expect(await s.updater.check()).toEqual({ kind: "refused", why: "latest-core-linux-x64.yml: bad signature" });

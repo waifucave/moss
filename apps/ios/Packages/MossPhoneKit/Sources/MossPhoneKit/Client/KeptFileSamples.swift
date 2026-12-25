@@ -1,5 +1,5 @@
 #if DEBUG
-import Foundation
+import UIKit
 
 /// Files the library keeps, as a bot's conversation shows them.
 extension SampleData {
@@ -25,9 +25,45 @@ extension SampleData {
         KeptFile(id: "file_" + String(repeating: "d", count: 32), state: .ready, on: "Studio", size: 2_310_000),
         KeptFile(id: "file_" + String(repeating: "e", count: 32), state: .ready, on: "Laptop", size: 18_400),
     ]
+    /// One file in each state its card has.
+    static let fileStates: [KeptFile] = [
+        KeptFile(id: "file_" + String(repeating: "1", count: 32), state: .ready, on: "Studio", size: 1_240_000),
+        KeptFile(id: "file_" + String(repeating: "2", count: 32), state: .ready, on: "Studio", size: 318_000),
+        KeptFile(id: "file_" + String(repeating: "3", count: 32), state: .ready, on: "Laptop", size: 48_000_000),
+        KeptFile(id: "file_" + String(repeating: "4", count: 32), state: .ready, on: "Laptop", size: 96_000_000),
+        KeptFile(id: "file_" + String(repeating: "5", count: 32), state: .away, on: "Laptop"),
+        KeptFile(id: "file_" + String(repeating: "6", count: 32), state: .deleted),
+    ]
+    @MainActor static let filesComing: [String: Fetches.Coming] = [
+        fileStates[2].id: .init(got: 18_000_000, size: 48_000_000),
+        fileStates[3].id: .init(got: 61_000_000, size: 96_000_000, waits: true),
+    ]
+    static let fileStatesConversation: [ChatMessage] = [
+        ChatMessage(id: "s_alpha#1", role: .user, text: "Send me everything for the trip.", at: now - 60_000),
+        ChatMessage(id: "s_alpha#2", role: .bot, text: "Here it is.", at: now - 50_000, files: [
+            ChatReplyFile(n: 1, name: "Trip plan.pdf", picture: false, state: "ok", size: 1_240_000, file: fileStates[0].id),
+            ChatReplyFile(n: 2, name: "Tickets.pdf", picture: false, state: "ok", size: 318_000, file: fileStates[1].id),
+            ChatReplyFile(n: 3, name: "Photos.zip", picture: false, state: "ok", size: 48_000_000, file: fileStates[2].id),
+            ChatReplyFile(n: 4, name: "Boat ride.mp4", picture: false, state: "ok", size: 96_000_000, file: fileStates[3].id),
+            ChatReplyFile(n: 5, name: "Harbour map.png", picture: false, state: "ok", file: fileStates[4].id),
+            ChatReplyFile(n: 6, name: "Last year's list.txt", picture: false, state: "ok", file: fileStates[5].id),
+            ChatReplyFile(n: 7, name: "Whole trip.mov", picture: false, state: "too_large"),
+        ]),
+    ]
+    /// The small picture of the one the person sent there.
+    static let smallPictures: [String: Data] = {
+        let size = CGSize(width: 480, height: 360), format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let drawn = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.7) { c in
+            for (colour, from, to) in [(UIColor(hue: 0.56, saturation: 0.35, brightness: 0.95, alpha: 1), 0.0, 0.55), (UIColor(hue: 0.57, saturation: 0.6, brightness: 0.6, alpha: 1), 0.55, 0.8), (UIColor(hue: 0.1, saturation: 0.35, brightness: 0.8, alpha: 1), 0.8, 1.0)] {
+                colour.setFill(); c.fill(CGRect(x: 0, y: size.height * from, width: size.width, height: size.height * (to - from)))
+            }
+        }
+        return [keptFiles[3].id: drawn]
+    }()
     static let keptConversation: [ChatMessage] = [
         ChatMessage(id: "s_alpha#1", role: .user, text: "Send me the plan, the photos and last month's list. These are the ones from before. [Image #1] [File #1]", at: now - 60_000, files: [
-            ChatReplyFile(n: 1, name: "Harbour.jpg", picture: true, state: "attached", file: keptFiles[3].id),
+            ChatReplyFile(n: 1, name: "Harbour.jpg", picture: true, state: "attached", file: keptFiles[3].id, shown: CGSize(width: 1600, height: 1200)),
             ChatReplyFile(n: 2, name: "Packing list.docx", picture: false, state: "attached", file: keptFiles[4].id),
         ]),
         ChatMessage(id: "s_alpha#2", role: .bot, text: "Here they are.", at: now - 50_000, files: [

@@ -76,6 +76,9 @@ class FakeEngineClient(
         /** Paired; Alpha asks to use an app: the small card; and all three such cards (an app, one that can run commands, the mouse and keyboard). */
         appAccess,
         appAccessAll,
+        /** What a bot proposes to connect: one in its conversation, and all of them. */
+        connect,
+        connectAll,
         /** Paired; Alpha asks for the person's own browser, or can't use it: refused, or macOS's permissions missing. */
         browserAsks, browserRefused, browserPermissions,
         /** Paired; the one card waiting has more values than its area shows, so it waits to be scrolled to the end. */
@@ -299,6 +302,8 @@ class FakeEngineClient(
             Scenario.wantedBy -> cardList = SampleData.wantedCards.toMutableList()
             Scenario.editBot -> cardList = mutableListOf(SampleData.editBotCard)
             Scenario.appAccess -> cardList = mutableListOf(SampleData.accessCards[0])
+            Scenario.connect -> cardList = mutableListOf(SampleData.connectCards[0])
+            Scenario.connectAll -> cardList = SampleData.connectCards.toMutableList()
             Scenario.appAccessAll -> cardList = SampleData.accessCards.toMutableList()
             Scenario.browserAsks -> cardList = mutableListOf(SampleData.browserCards[0])
             Scenario.browserRefused -> cardList = mutableListOf(SampleData.browserCards[1])
@@ -607,6 +612,8 @@ class FakeEngineClient(
 
     // Bots
 
+    override suspend fun memory(bot: String): List<com.waifucave.moss.phone.model.BotMemoryFile> { maybeFail(); return SampleData.memory.map { it.first } }
+    override suspend fun memoryText(bot: String, path: String): String { maybeFail(); return SampleData.memory.first { it.first.path == path }.second }
     /** Environments that can't be asked for their routines now. */
     var routinesAway = emptyList<String>()
     override suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing {
@@ -918,7 +925,7 @@ class FakeEngineClient(
     private fun page(session: String, before: Long?, limit: Int): MessagePage {
         var all: List<ChatMessage> = conversations[session] ?: emptyList()
         if (before != null) all = all.filter { it.at < before }
-        return MessagePage(session, all.takeLast(limit), hasMore = all.size > limit)
+        return MessagePage(session, all.takeLast(limit).map(::named), hasMore = all.size > limit)
     }
 
     // Sending
@@ -927,6 +934,11 @@ class FakeEngineClient(
     /** (The sample's messages are named by their own `id`.) */
     private fun at(session: String, message: String) = conversations[session]?.firstOrNull { it.message == message || it.id == message }
     val reacted = mutableListOf<List<String?>>()
+    /** Agents that bots started, for a picture or a test. */
+    fun startAgents(rows: List<SessionRow>) { sessionList.addAll(rows) }
+    /** The environment keeps replies and reactions: its messages have a name, here their own [ChatMessage.id]. */
+    var keepsThreads = false
+    private fun named(m: ChatMessage) = if (keepsThreads && m.message == null && m.role in setOf(MessageRole.user, MessageRole.bot)) m.copy(message = m.id) else m
     override suspend fun react(session: String, message: String, piece: String, emoji: String?, words: String) {
         maybeFail()
         val m = at(session, message) ?: throw Failure("no such message")
@@ -1082,6 +1094,12 @@ class FakeEngineClient(
     val keptStates = KeptFileSamples.files.associateBy { it.id }.toMutableMap()
     override suspend fun keptFiles(ids: List<String>): List<com.waifucave.moss.phone.model.KeptFile> =
         ids.map { keptStates[it] ?: com.waifucave.moss.phone.model.KeptFile(it, com.waifucave.moss.phone.model.KeptFile.State.none) }
+
+    /** The small pictures of sent ones, by the id their message carries, and which previews were asked for. */
+    val smallPictures = mutableMapOf(KeptFileSamples.files[3].id to KeptFileSamples.small)
+    val previewsAsked = mutableListOf<String>()
+    var smallFails: Exception? = null
+    override suspend fun libraryPreview(id: String): ByteArray? { previewsAsked += id; smallFails?.let { throw it }; return smallPictures[id.removePrefix("k.")] }
 
     /** Bytes a test stages for `replyFile`, keyed `"session#seq#n"`. */
     val replyFileBytes = mutableMapOf<String, ByteArray>()

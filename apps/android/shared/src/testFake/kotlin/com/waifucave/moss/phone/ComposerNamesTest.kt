@@ -109,7 +109,7 @@ class ComposerNamesTest {
     @Test fun aLongConversationStillOpensAtItsEnd() {
         // Alpha's conversation is longer than the screen: it opens at its end, so its last words are in view (not its first).
         show(FakeLaunch.of(Screen.conversation))
-        val last = "It ran out of memory while building."
+        val last = "I put Claude Code on the settings page."
         compose.waitUntil(20_000) { compose.onAllNodesWithText(last, substring = true).fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         compose.onNodeWithText(last, substring = true).assertIsDisplayed()

@@ -83,7 +83,7 @@ export function botFields(edit: boolean): Record<string, unknown> {
     model: text(200, `A qualified model id (<provider>/<model>) the person has set up${edit ? "." : "; yours by default."}`, "the person's default"),
     effort: text(32, "The model's effort, as the model names it.", "the model's own"),
     greeting: text(20_000, "What it says first in an empty conversation.", "none"),
-    visualAnswers: { type: "boolean", description: "Choices, links, photos, maps and sessions in its replies." },
+    visualAnswers: { type: "boolean", description: "Links, photos, maps and sessions in its replies." },
     ownWork: { type: "boolean", description: "Starts things by itself: its first words, and a look a few times a day for something useful to do. On unless turned off; set false when the person says they don't want that." },
     settings: { type: "object", additionalProperties: { type: ["string", "number", "boolean", "null"] }, description: "The rest of its settings page, such as its voice or tool type: each setting's id after `bot:<id>.` in SettingsSearch, with its value." },
   };

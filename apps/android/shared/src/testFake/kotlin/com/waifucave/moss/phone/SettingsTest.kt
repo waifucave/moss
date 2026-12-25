@@ -39,8 +39,8 @@ class SettingsTest {
         val code = SettingsModel(c, "1.0 (1)", PhoneApp.code)
         moss.load(); code.load()
 
-        assertEquals(listOf("levels", "keys", "devices", "notifications", "account", "tools"), moss.sections.map { it.id })
-        assertEquals(listOf("levels", "keys", "devices", "tools", "account"), code.sections.map { it.id })
+        assertEquals(listOf("levels", "keys", "devices", "appearance", "notifications", "account", "tools"), moss.sections.map { it.id })
+        assertEquals(listOf("levels", "keys", "devices", "appearance", "tools", "account"), code.sections.map { it.id })
         // App filtering
         assertTrue(moss.sections.flatMap { it.entries }.any { it.id == "notifications.enabled" })
         assertFalse(moss.sections.flatMap { it.entries }.any { it.id == "tools.maxConcurrent" })
@@ -237,6 +237,17 @@ class SettingsUiTest {
         compose.onNodeWithTag("settings-search").assertIsDisplayed()
     }
 
+    @Test fun appearanceStandsOverNotificationsWithItsValueAndItsThreeChoices() {
+        val fake = FakeEngineClient(); val model = SettingsModel(fake, "1", PhoneApp.moss)
+        compose.setContent { MossTheme(dark = true) { SettingsScreen(model, "MOSS", onUnpaired = {}, onBack = {}) } }
+        compose.waitForIdle()
+        val appearance = compose.onNodeWithTag("settings-tab-appearance").performScrollTo()
+        assertTrue(appearance.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].any { it.text == "System" })
+        assertTrue(appearance.fetchSemanticsNode().positionInRoot.y < compose.onNodeWithTag("settings-tab-notifications").fetchSemanticsNode().positionInRoot.y)
+        val entry = model.tabs.first { it.id == "appearance" }.entries.first()
+        assertEquals(listOf("Light", "Dark", "System"), entry.choices.orEmpty().map { it.title })
+    }
+
     @Test fun olderMossScreenShowsPlainLineAndPhoneRows() {
         val c = FakeEngineClient(Scenario.olderSettings)
         val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
@@ -250,7 +261,7 @@ class SettingsUiTest {
         compose.waitForIdle()
         compose.onNodeWithText(m.olderMossLine).assertIsDisplayed()
         assertTrue(compose.onAllNodesWithText("This phone").fetchSemanticsNodes().isNotEmpty())
-        compose.onNodeWithText("This phone").performClick()
-        compose.onNodeWithText("About").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("About MOSS").performClick()
+        compose.onNodeWithText("Version").assertIsDisplayed()
     }
 }

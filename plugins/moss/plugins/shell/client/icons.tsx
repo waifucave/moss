@@ -34,7 +34,7 @@ export const IconArchive = iconComponent("archive", 18, "cl-panel-icon");
 export const IconLibrary = iconComponent("library", 18, "cl-panel-icon");
 /** The bell, the size of the app's own (apps/desktop/src/core/notices.ts), whose place it takes. */
 export const IconBell = iconComponent("bell", 20, "cl-panel-icon cl-bell__icon");
-export const IconSidebar = iconComponent("sidebar", 20, "cl-panel-icon");
+export const IconSidebar = iconComponent("sidebar", 19.5, "cl-panel-icon");
 export const IconEdit = iconComponent("edit", 18, "cl-panel-icon");
 /** The bar's one panel button: the whole side panel, shown or hidden. */
 export const IconPanel = iconComponent("show-panel", 18, "cl-panel-icon");
@@ -56,8 +56,8 @@ export const IconApp = iconComponent("window", 18, "cl-panel-icon");
 export const IconScreen = iconComponent("monitor", 18, "cl-panel-icon");
 export const IconClock = iconComponent("clock", 18, "cl-panel-icon");
 export const IconMemory = iconComponent("notebook", 18, "cl-panel-icon");
-export function documentIcon(name: string) {
+export function documentIcon(name: string, size = 16) {
   const icon = /\.(xlsx?|ods|csv)$/i.test(name) ? "sheet" : /\.(pptx?|odp)$/i.test(name) ? "slides"
     : /\.(jpe?g|png|gif|webp|svg)$/i.test(name) ? "file-image" : "file-text";
-  return <MossIcon name={icon} size={16} />;
+  return <MossIcon name={icon} size={size} />;
 }

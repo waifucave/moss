@@ -876,6 +876,7 @@ export class LeaseCoordinator {
         }
       }
       if (lease.holds()) {
+        if (lease.canAct()) this.#takeSpent();
         await this.#maybeHandBack();
         return this.#renewEvery;
       }
@@ -1015,6 +1016,13 @@ export class LeaseCoordinator {
     void this.#handBackTo(main);
   }
 
+  /** A word to take the lease is over once this computer has it, and once it lets it go. The word is said twice for one hand-over, and the second can come
+   *  while the lease is being taken: kept, it had this computer take the lease straight back from the one it had just handed the bots to. */
+  #takeSpent(): void {
+    this.#takeNow = false;
+    this.#takeFrom = undefined;
+  }
+
   #handBackTo(main: string): Promise<void> {
     if (this.#handingBack) return this.#handingBack;
     this.#handBackTriedAt = this.#o.clock.monotonic();
@@ -1035,6 +1043,7 @@ export class LeaseCoordinator {
         else await this.lease.release();
         this.lease.setHandingOver(false);
         if (!this.lease.holds()) {
+          this.#takeSpent();
           this.#notify(main, LEASE_LINK.take);
           this.#log(`handed the bots back to ${main}`);
         }

@@ -84,7 +84,14 @@ data class AskedQuestion(
     /** Every question of the call, in order. */
     val parts: List<Part> = if (text.isNotEmpty()) listOf(Part(header, text, options)) else emptyList(),
 ) {
-    data class Part(val header: String? = null, val text: String, val options: List<String> = emptyList())
+    data class Part(val header: String? = null, val text: String, val options: List<String> = emptyList()) {
+        /** The options an answer names; none when it is the person's own words. */
+        fun picks(answer: String?): List<String> = when {
+            answer == null -> emptyList()
+            answer in options -> listOf(answer)
+            else -> answer.split(", ").let { all -> if (all.all { it in options }) all else emptyList() }
+        }
+    }
 }
 
 /** What the person gave for one question: the answer as they chose or wrote it, with their note under it. */
@@ -147,7 +154,11 @@ data class ChatReplyFile(
     val preview: String? = null,
     /** Its id in the library, when the library keeps it ([KeptFile]). */
     val file: String? = null,
-)
+    /** How large a picture the person sent is shown: its place has that shape before its small picture is here. */
+    val shown: Shown? = null,
+) {
+    data class Shown(val width: Int, val height: Int)
+}
 
 /** Whether a file of a conversation can be opened now (`library.files`). */
 data class KeptFile(val id: String, val state: State, /** Where it lies; an older MOSS says it only of one that is away. */ val on: String? = null, val size: Long? = null) {
@@ -212,6 +223,10 @@ data class ChatMessage(
     val became: String? = null,
     /** The person sent it from this phone, just now. */
     val sent: Boolean = false,
+    /** Only the bot is told this (how an agent of its fares): its chat leaves it out, it says itself what the person should know. */
+    val forBot: Boolean = false,
+    /** The session of a coding agent the bot started: the message is that session's block. */
+    val opened: String? = null,
     // In a bot's conversation (an older MOSS says none of it):
     /** The engine's id of it, which a reply to it and a reaction name; of files sent with a message, that message's. */
     val message: String? = null,
@@ -256,13 +271,24 @@ data class ChatMessage(
         /** A background agent's end (`agent_finished`): the title, then its report as the agent's reply; with no words, the title alone as a note. */
         fun agentFinished(id: String, backend: String?, end: AgentEnd, text: String, at: Long, agent: String? = null): ChatMessage {
             val title = agentTitle(backend, end)
-            return if (text.isBlank()) ChatMessage(id, MessageRole.note, title, at, agent = agent, backend = backend)
-            else ChatMessage(id, MessageRole.agent, text, at, title = title, agent = agent, backend = backend)
+            return if (text.isBlank()) ChatMessage(id, MessageRole.note, title, at, agent = agent, backend = backend, forBot = true)
+            else ChatMessage(id, MessageRole.agent, text, at, title = title, agent = agent, backend = backend, forBot = true)
         }
 
         /** A background agent's message while it works (`agent_message`): its words with its name and no end; none, nothing to draw. */
         fun agentMessage(id: String, backend: String?, text: String, at: Long, agent: String? = null): ChatMessage? =
-            if (text.isBlank()) null else ChatMessage(id, MessageRole.agent, text, at, title = agentTitle(backend, null), agent = agent, backend = backend)
+            if (text.isBlank()) null else ChatMessage(id, MessageRole.agent, text, at, title = agentTitle(backend, null), agent = agent, backend = backend, forBot = true)
+
+        /** An agent that wasn't started (`agent_start_refused`). */
+        fun agentNotStarted(id: String, backend: String, reason: String, at: Long) =
+            ChatMessage(id, MessageRole.note, DeliveryWords.agentNotStarted(com.waifucave.moss.phone.ui.AgentLook.of(backend).name, reason), at, backend = backend, forBot = true)
+
+        /** A coding agent its bot started is up (`agent_opened`): its session's block, as the bot's own, where it stands in the chat. */
+        fun agentOpened(id: String, session: String, backend: String?, title: String?, at: Long): ChatMessage {
+            fun quoted(s: String) = "\"" + s.map { if (it.isISOControl()) ' ' else it }.joinToString("").replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+            val name = title?.take(120)?.ifBlank { null } ?: com.waifucave.moss.phone.ui.AgentLook.of(backend).name
+            return ChatMessage(id, MessageRole.agent, "```moss-bot\n{\"type\":\"session\",\"id\":${quoted(session)},\"title\":${quoted(name)}}\n```", at, opened = session)
+        }
 
         /** An agent's message names no backend; one of the same agent's other items on the page (its end) may. Such a message takes that backend's name; with none it stays "Agent". */
         fun named(messages: List<ChatMessage>): List<ChatMessage> {
@@ -424,6 +450,13 @@ data class CardSay(
     val always: String? = null,
     /** The fields those sentences already say in full: kept behind "Show everything". */
     val said: Set<String> = emptySet(),
+    /** The same in two lines: a short question ("Run a command?"), and who wants what in one sentence. An older engine sends neither. */
+    val title: String? = null,
+    val line: String? = null,
+    /** The fields that always stand open under them: what runs, is written or is sent. */
+    val acts: List<String>? = null,
+    /** That the sentence is the asker's own words about its call. */
+    val words: String? = null,
 )
 
 /**

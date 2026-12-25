@@ -13,11 +13,12 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { usedUpText } from "../../../packages/core/src/allowance-wait";
 import { WAITING_TEXT } from "../../../packages/core/src/local-model/offline";
 import { startFakeEngine } from "../test/fake-engine/engine";
 import { README_QUESTION } from "../test/fake-engine/fixtures";
 import { pagePng } from "../test/picture";
-import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, CARD_SETS, type CardSet, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "../src/main/render-marker";
+import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, CARD_SETS, type CardSet, LEASE_FILE, LOCAL_FILES, LOCAL_FILES_FILE, LONG_MODELS_FILE, TURN_FILE } from "../src/main/render-marker";
 
 // The long conversation's words (the long-scrolled scene): a person and a bot planning a week's meals.
 const ASKS = ["What's in the fridge that should go first?", "Can you make Tuesday vegetarian?", "Add a quick lunch for Wednesday.", "How much is that for the week?", "Swap the fish for something cheaper.", "Put it all in a shopping list."];
@@ -69,16 +70,18 @@ const meals = [
   ].join("\n"),
 ];
 // MOSS_RENDER_SCENES=site-setup-: the website's pictures of the setup guide, with the providers MOSS really has and Anthropic added.
-const site = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("site-");
+// MOSS_RENDER_SCENES=cloud-: MOSS Cloud in the same guide, in Settings, and in a chat once the day is used up.
+const cloud = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("cloud-");
+const site = cloud || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("site-");
 const readme = site || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
-const guidePlugins = !site ? [] : readdirSync(join(import.meta.dir, "../../../plugins/moss/plugins")).filter((d) => d.startsWith("model-")).map((d) => {
-  const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins", d, "moss.json"), "utf8")) as { name: string; contributes: { models: { name?: string; provider: string; auth?: { method: string }[] }[] } };
+const guidePlugins = !site ? [] : readdirSync(join(import.meta.dir, "../../../plugins/moss/plugins")).filter((d) => d.startsWith("model-") && (cloud || d !== "model-moss-cloud")).map((d) => {
+  const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins", d, "moss.json"), "utf8")) as { name: string; contributes: { models: { name?: string; provider: string; auth?: { method: string; help?: string }[] }[] } };
   const e = m.contributes.models[0]!;
-  return { id: `moss/${d}`, name: e.name ?? m.name, provider: e.provider, auth: (e.auth ?? []).map((a) => a.method) };
+  return { id: `moss/${d}`, name: e.name ?? m.name, provider: e.provider, auth: (e.auth ?? []).map((a) => a.method), ...(e.auth?.[0]?.method === "core" && e.auth[0].help !== undefined ? { help: e.auth[0].help } : {}) };
 });
 const strip = process.env.MOSS_RENDER_SCENES?.startsWith("sidebar") === true;
 const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: true, leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid }) : site
-  ? await startFakeEngine({ home, world: "readme", noCards: true, peerPid: () => pid, guide: { plugins: guidePlugins, added: "anthropic", model: "anthropic/claude-opus-5-6", effort: "medium" } })
+  ? await startFakeEngine({ home, world: "readme", noCards: true, peerPid: () => pid, guide: cloud ? { plugins: guidePlugins, added: "", model: "moss-cloud/claude-haiku-5-5", effort: "high" } : { plugins: guidePlugins, added: "anthropic", model: "anthropic/claude-opus-5-6", effort: "medium" } })
   : readme
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
     // Maple reads the grocery list. The spoken status includes the file name.
@@ -105,8 +108,10 @@ if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
 // A scene with its own set of waiting cards writes the marker (test-runs.ts); the engine raises and resolves cards to match.
 let cardSet: CardSet = "default";
 let offlineSaid = false;
+let usedUpSaid = false;
 let turnMarker = "";
 let leaseMarker = "";
+let localFilesMarker = "";
 const cardSetWatch = setInterval(() => {
   if (process.env.MOSS_RENDER_SCENES === "pair-one") {
     const file = join(resolve(out), PAIR_SCAN_FILE);
@@ -121,6 +126,10 @@ const cardSetWatch = setInterval(() => {
   let leaseNow = "";
   try { leaseNow = readFileSync(join(resolve(out), LEASE_FILE), "utf8"); } catch { /* held here */ }
   if (leaseNow !== leaseMarker) { leaseMarker = leaseNow; engine.leaseFileChanged(); }
+  let localFilesNow = "";
+  try { localFilesNow = readFileSync(join(resolve(out), LOCAL_FILES_FILE), "utf8"); } catch { /* as they stood */ }
+  const localFiles = LOCAL_FILES.find((x) => x === localFilesNow);
+  if (localFiles !== undefined && localFilesNow !== localFilesMarker) { localFilesMarker = localFilesNow; engine.localFiles(localFiles); }
   let marker = "";
   try { marker = readFileSync(join(resolve(out), TURN_FILE), "utf8"); } catch { /* no turn scene yet */ }
   if (marker && marker !== turnMarker) {
@@ -136,6 +145,12 @@ const cardSetWatch = setInterval(() => {
     cardSet = set;
     engine.setCardSet(set);
     if (set === "retention") engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "retention-1" });
+    if (set === "cloud-on" && !usedUpSaid) {
+      usedUpSaid = true;
+      const at = Date.now();
+      engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "cloud-1" });
+      engine.say("juniper", { type: "continuity_warning", warning: "waiting_for_allowance", text: usedUpText({ name: "MOSS Cloud", now: at, until: Math.ceil(at / 86_400_000) * 86_400_000, local: true }) });
+    }
     if (set === "offline" && !offlineSaid) {
       offlineSaid = true;
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "offline-1" });
@@ -181,6 +196,23 @@ if (readme) {
   // Two cards open at once in one conversation (Juniper).
   ask("juniper", "call_render_two_a", [{ question: "Which airline should I check first?", header: "Airline", multiSelect: false, options: opts("The one with the 8:05 nonstop", "The cheapest one") }]);
   ask("juniper", "call_render_two_b", [{ question: "Is a checked bag still needed?", header: "Bag", multiSelect: false, options: opts("Yes, one bag", "No, carry-on only") }]);
+}
+// Replies, reactions, a corrected message and one the bot took back (Cobalt; the design's scenes only).
+if (process.env.MOSS_RENDER_SCENES === "design") {
+  const said = (by: "person" | "bot", text: string) => ({ by, text }), id = (n: number) => `m${n}-aaaaa`;
+  const booked = "Booked: the 9:40, coach 4, seats 31 and 32.", dentist = "Your dentist can also see you on Tuesday at 11.", window = "Is one of the two by the window?", now = "Both are now: I changed them to seats 35 and 36.";
+  engine.feed.set({ subject: { kind: "bots", id: "cobalt" }, state: "idle", name: "Cobalt", since: Date.now() });
+  engine.setTalk("cobalt", []);
+  const say = (e: Record<string, unknown>, n: number) => engine.say("cobalt", { ...e, message: id(n) });
+  say({ type: "user_message", text: "Can you book the train for Friday, two seats?", clientName: "MOSS" }, 1);
+  say({ type: "assistant_message", text: booked, reactions: { person: "👍" } }, 2);
+  say({ type: "assistant_message", text: dentist }, 3);
+  say({ type: "user_message", text: window, clientName: "MOSS", replyTo: { message: id(2), thread: id(2), said: said("bot", booked) } }, 4);
+  say({ type: "assistant_message", text: now, edited: Date.now(), replyTo: { message: id(4), thread: id(2), said: said("person", window) } }, 5);
+  say({ type: "user_message", text: "Tuesday works, thanks!", clientName: "MOSS", reactions: { bot: "👍" }, replyTo: { message: id(3), thread: id(3), said: said("bot", dentist) } }, 6);
+  say({ type: "message_gone", by: "bot" }, 7);
+  say({ type: "assistant_message", text: "It's in your calendar." }, 8);
+  say({ type: "assistant_message", text: "The 9:40 leaves from platform 3, not 5.", replyTo: { message: id(5), thread: id(2), said: said("bot", now) } }, 9);
 }
 if (visual || neutral) {
   await engine.bots.edit("fern", { face: { shape: "tile", color: neutral ? "ink" : "mint", eyes: "round" } });

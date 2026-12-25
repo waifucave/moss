@@ -43,6 +43,8 @@ export const PlanReading = z.object({
   usedPercent: z.number().min(0).max(1000),
   resetsAt: Timestamp.optional(),
   readAt: Timestamp,
+  /** The source's one plain sentence about it, where there is something to say (its share is smaller today). */
+  note: utf16(200).optional(),
 });
 export type PlanReading = z.infer<typeof PlanReading>;
 
@@ -71,9 +73,11 @@ export const USAGE_METHODS = {
       from: Timestamp, to: Timestamp,
       /** Another environment's own; without it, this one's. */
       computer: ComputerName.optional(),
-      /** `day` is the UTC date; a row with no bot, session or kind groups under `-`. */
+      /** `day` is the date in `timeZone`; a row with no bot, session or kind groups under `-`. */
       groupBy: z.enum(["source", "model", "bot", "computer", "day", "session", "kind"]),
       bot: BotId.optional(), session: SessionId.optional(),
+      /** With `day`: the zone of the one who looks (an IANA name, `Europe/Berlin`), whose midnights part the days. Without it, the environment's own. */
+      timeZone: utf16(64, 1).optional(),
     }),
     result: z.object({
       groups: z.array(z.object({

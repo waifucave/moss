@@ -633,12 +633,14 @@
       }
     },
     "library.preview": {
-      "doc": "A small preview of one file of the library: a small picture (base64 JPEG), or a text's first lines. Neither when there is none.",
+      "doc": "A small preview of one file of the library: a small picture (longest side 480, base64 JPEG), or a text's first lines; one a message carries by `k.` and its id. Neither when there is none, or when the file can't be had now.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
+      "capability": "conversation.*",
       "userOnly": true,
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2225,6 +2227,42 @@
                       },
                       "running": {
                         "type": "boolean"
+                      },
+                      "line": {
+                        "type": "object",
+                        "properties": {
+                          "seq": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "at": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "seq",
+                          "at"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "code": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "away": {
+                        "type": "boolean",
+                        "const": true
                       }
                     },
                     "required": [
@@ -3171,6 +3209,42 @@
                     },
                     "running": {
                       "type": "boolean"
+                    },
+                    "line": {
+                      "type": "object",
+                      "properties": {
+                        "seq": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "seq",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "code": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "away": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [
@@ -8183,6 +8257,15 @@
                       "additionalProperties": false
                     }
                   },
+                  "left": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 400
+                    }
+                  },
                   "project": {
                     "type": "object",
                     "properties": {
@@ -10071,6 +10154,11 @@
                 ],
                 "additionalProperties": false
               },
+              "localNotHere": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
               "dismissed": {
                 "type": "boolean"
               }
@@ -10228,6 +10316,11 @@
               "name"
             ],
             "additionalProperties": false
+          },
+          "localNotHere": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           },
           "dismissed": {
             "type": "boolean"
@@ -10388,6 +10481,11 @@
               "name"
             ],
             "additionalProperties": false
+          },
+          "localNotHere": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           },
           "dismissed": {
             "type": "boolean"
@@ -10849,6 +10947,106 @@
         ]
       }
     },
+    "bot.file": {
+      "doc": "A file MOSS's own window shows, for its main process: attached to a message, dragged out of the window, opened or shown in its folder. The same files and the same read rules as `bot.home` and `session.replyFileOpen`.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "bot": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "seq": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "n": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  }
+                },
+                "required": [
+                  "seq",
+                  "n"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "maxLength": 1024
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "library": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 700
+                  }
+                },
+                "required": [
+                  "library"
+                ]
+              }
+            ]
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "place",
+              "near",
+              "open",
+              "reveal"
+            ]
+          }
+        },
+        "required": [
+          "bot",
+          "file",
+          "action"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "memory.list": {
       "doc": "A bot's memory files: `MEMORY.md` and the files it links to (§6.5).",
       "owner": "D",
@@ -10856,6 +11054,7 @@
       "roles": [
         "app",
         "cli",
+        "remote",
         "layer"
       ],
       "capability": "memory.read",
@@ -10919,6 +11118,7 @@
       "roles": [
         "app",
         "cli",
+        "remote",
         "layer"
       ],
       "capability": "memory.read",
@@ -12170,6 +12370,11 @@
                   "name"
                 ]
               },
+              "localNotHere": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
               "dismissed": {
                 "type": "boolean"
               }
@@ -13014,6 +13219,41 @@
                     },
                     "running": {
                       "type": "boolean"
+                    },
+                    "line": {
+                      "type": "object",
+                      "properties": {
+                        "seq": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "seq",
+                        "at"
+                      ]
+                    },
+                    "code": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "away": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [

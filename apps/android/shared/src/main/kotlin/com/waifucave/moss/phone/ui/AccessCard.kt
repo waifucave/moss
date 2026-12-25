@@ -9,7 +9,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -33,7 +32,18 @@ import kotlinx.coroutines.delay
  * and its short lines (what to know about the app, how far "Always allow" reaches), and what stands for the app where the environment
  * has no icon of it.
  */
-data class AccessAbout(val question: String, val lines: List<String>, val mark: AppMarkKind, val letter: String)
+data class AccessAbout(
+    val question: String,
+    /** What to know about the app ("This app can run commands."), and how far "Always allow" reaches. */
+    val lines: List<String>,
+    val mark: AppMarkKind,
+    /** The app's first letter, on its tile. */
+    val letter: String,
+    /** What the bot wants to do with it, in one sentence; null from an engine that doesn't say. */
+    val does: String? = null,
+    /** What the engine wants read before the answer (`Card.say.acts`): in view under the sentence. */
+    val open: List<String> = emptyList(),
+)
 enum class AppMarkKind { App, Pointer, Browser }
 
 const val MOUSE_ROW = "opensky:foreground"
@@ -49,9 +59,22 @@ fun appLetterOf(name: String): String = name.firstOrNull { it.isLetterOrDigit() 
  *  the person's browser ("Use MOSS's browser instead?"): the tile has the browser's mark then. */
 fun Card.about(): AccessAbout? {
     if ((access != "app" && access != "foreground") || broken != null) return null
-    val question = (fields["title"] as? SealedValue.Text)?.text ?: return null
-    val lines = listOfNotNull((fields["reason"] as? SealedValue.Text)?.text, say?.always).filter { it.isNotBlank() }
-    return AccessAbout(question, lines, appMarkOf(accessRow, access), if (" to use " in question) appLetterOf(question.substringAfterLast(" to use ")) else "")
+    fun words(name: String) = (fields[name] as? SealedValue.Text)?.text?.ifBlank { null }
+    val question = words("title") ?: return null
+    // Whether something is connected or set up names the service, not an app.
+    val service = listOf("Connect ", "Set up ").firstOrNull { question.startsWith(it) }?.let { question.removePrefix(it) }
+    val line = say?.line
+    val acts = if (line == null) emptyList() else say?.acts.orEmpty()
+    val lines = buildList {
+        if ("reason" !in acts) words("reason")?.let { add(it) }
+        // Whatever else the engine sent and didn't say yet, under its own heading.
+        if (say != null && line != null) for (name in fields.keys.sorted()) if (name !in say.said && name !in acts && name !in setOf("title", "what", "computer", "source", "reason"))
+            words(name)?.let { t -> add(say.labels[name]?.let { "$it: $t" } ?: t) }
+        say?.always?.ifBlank { null }?.let { add(it) }
+        if (line != null) say?.words?.ifBlank { null }?.let { add(it) }
+    }
+    return AccessAbout(say?.title ?: question, lines, appMarkOf(accessRow, access), if (service != null) appLetterOf(service) else if (" to use " in question) appLetterOf(question.substringAfterLast(" to use ")) else "",
+        does = line ?: words("what"), open = acts.mapNotNull(::words))
 }
 
 /** The app's own icon, or its letter; the mouse and keyboard and the person's own browser have their marks. */
@@ -79,10 +102,9 @@ private fun BrowserMark(size: Dp) = Icon(MossIcon.Window.vector, null, tint = Mo
 @Composable
 internal fun AccessCard(
     card: Card, about: AccessAbout, icons: AppIcons?, busy: Boolean, note: CardNote?, onAnswer: (CardOption) -> Unit, onSettle: () -> Unit, modifier: Modifier,
-    wait: Long, waitKey: Any?, onScrolled: (Boolean, Boolean) -> Unit, refusal: String?, accent: String?, onOpened: () -> Unit,
+    wait: Long, waitKey: Any?, onScrolled: (Boolean, Boolean) -> Unit, refusal: String?, accent: String?, onOpened: () -> Unit, boxed: Boolean = false, titled: Boolean = true,
 ) {
     val c = MossTheme.colors
-    val tint = accent?.let { CardPalette.colour(it, c.dark) }
     var more by remember(card.id, card.hash) { mutableStateOf(false) }
     // A card new to the screen takes no press for a moment, as any card; and one that moved as its other answers opened: the second tap
     // of two never lands on an answer.
@@ -99,33 +121,34 @@ internal fun AccessCard(
         val press = { if (armed && card.away == null) onAnswer(option) }
         val said = Modifier.semantics { contentDescription = option.label; stateDescription = if (quiet) "Refuses this request" else "Approves this request" }
         val label = Sealed.visible(option.label)
-        FilledTonalButton(press, m.then(said), enabled = !busy && armed && card.away == null, colors = answerColours(tint, first = option == first.firstOrNull(), quiet = quiet)) { Text(label) }
+        FilledTonalButton(press, m.then(said), enabled = !busy && armed && card.away == null, colors = answerColours(accent, quiet)) { Text(label, style = MossType.chat) }
     }
 
-    Column(modifier.fillMaxWidth().cardSurface(c).padding(14.dp).alpha(if (note == null || note == CardNote.failed) 1f else 0.75f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(if (boxed) modifier.fillMaxWidth() else modifier.fillMaxWidth().cardSurface(c).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             AppMark(icons?.icon(card.computer, card.accessRow), about.mark, about.letter)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(Sealed.visible(about.question), style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
-                for (line in about.lines) Text(Sealed.visible(line), style = MossType.footnote, color = c.secondary)
+                if (titled) Text(Sealed.visible(about.question), style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
+                about.does?.let { Text(Sealed.visible(it), style = MossType.chat, color = c.text) }
+                for (line in if (about.does == null) about.lines else about.open) Text(Sealed.visible(line), style = MossType.footnote, color = c.quiet)
             }
         }
-        refusal?.let { Text(it, style = MossType.footnote, color = c.secondary) }
+        refusal?.let { Text(it, style = MossType.footnote, color = c.quiet) }
         if (note != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (note == CardNote.failed) MossIcon.Alert.vector else MossIcon.Timeout.vector, null, tint = c.secondary, modifier = Modifier.size(16.dp))
+                Icon(if (note == CardNote.failed) MossIcon.Alert.vector else MossIcon.Timeout.vector, null, tint = c.quiet, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(note.text, style = MossType.footnote, color = c.secondary)
+                Text(note.text, style = MossType.footnote, color = c.quiet)
             }
-            OutlinedButton(onClick = onSettle, modifier = Modifier.fillMaxWidth()) { Text(if (note == CardNote.failed) "Try again" else "Dismiss", color = c.secondary) }
+            OutlinedButton(onClick = onSettle, modifier = Modifier.fillMaxWidth()) { Text(if (note == CardNote.failed) "Try again" else "Dismiss", color = c.quiet) }
             return@Column
         }
         CardAway(card)
         val toggle: @Composable () -> Unit = {
-            if (rest.isNotEmpty()) TextButton(onClick = { more = !more }, contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("more-options").semantics { stateDescription = if (more) "Shown" else "Hidden" }) {
-                Text("More options", style = MossType.line, color = c.secondary)
+            if (rest.isNotEmpty() || (about.does != null && about.lines.isNotEmpty())) TextButton(onClick = { more = !more }, contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("more-options").semantics { stateDescription = if (more) "Shown" else "Hidden" }) {
+                Text(if (rest.isEmpty()) "Details" else "More options", style = MossType.line, color = c.quiet)
                 Spacer(Modifier.width(4.dp))
-                Icon(if (more) MossIcon.ChevronUp.vector else MossIcon.ChevronDown.vector, null, tint = c.secondary, modifier = Modifier.size(16.dp))
+                Icon(if (more) MossIcon.ChevronUp.vector else MossIcon.ChevronDown.vector, null, tint = c.quiet, modifier = Modifier.size(16.dp))
             }
         }
         if (largeText()) {
@@ -144,6 +167,10 @@ internal fun AccessCard(
         }
         if (more) {
             LaunchedEffect(Unit) { withFrameNanos { }; onOpened() }
+            // With the other answers, where the card says what the bot wants: what to know about the app, and how far "Always allow" reaches.
+            if (about.does != null) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                for (line in about.lines) Text(Sealed.visible(line), style = MossType.footnote, color = c.quiet)
+            }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { rest.forEach { button(it, Modifier.fillMaxWidth()) } }
         }
     }

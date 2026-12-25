@@ -29,7 +29,7 @@ class ReplyTest {
         m.apply(EngineEvent.Reacted(s, "a", true, "1", null))
         assertEquals(emptyMap<String, String>(), m.now("a")?.reactions)
         for (id in listOf("a", "f")) m.apply(EngineEvent.Delivered(s, id, Delivery.TakenBack))
-        assertNull(m.now("a")); assertNull(m.now("f"))
+        assertEquals("its place stays, empty", true to "", m.now("a")?.let { it.takenBack to it.text }); assertNull(m.now("f"))
     }
 
     @Test fun bubblesSayWhichMessageTheyAnswer() = runTest {

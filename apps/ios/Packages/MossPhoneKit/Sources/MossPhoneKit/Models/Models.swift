@@ -91,6 +91,13 @@ public struct AskedQuestion: Hashable, Sendable {
         public var text: String
         public var options: [String]
         public init(header: String? = nil, text: String, options: [String]) { self.header = header; self.text = text; self.options = options }
+        /// The options an answer names; none when it is the person's own words.
+        func picks(in answer: String?) -> [String] {
+            guard let answer else { return [] }
+            if options.contains(answer) { return [answer] }
+            let parts = answer.components(separatedBy: ", ")
+            return parts.allSatisfy(options.contains) ? parts : []
+        }
     }
     public var callId: String
     /// Every question of the call (up to four).
@@ -144,8 +151,10 @@ public struct ChatReplyFile: Hashable, Sendable {
     public var preview: String?
     /// Its id in the library, when the library keeps it (`KeptFile`).
     public var file: String?
-    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil, file: String? = nil) {
-        self.file = file; self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
+    /// How large a picture the person sent is shown: its place has that shape before its small picture is here.
+    public var shown: CGSize?
+    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil, file: String? = nil, shown: CGSize? = nil) {
+        self.shown = shown; self.file = file; self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
     }
 }
 
@@ -221,6 +230,10 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     var became: String?
     /// The person sent it from this phone, just now.
     var sent = false
+    /// Something only the bot is told (an agent's end or message, another session's or bot's words): its chat doesn't show it.
+    var forBot = false
+    /// The coding session this message says the bot started (`agent_opened`): its block stands here, and not again where the bot names it.
+    var opened: String?
 
     // In a bot's conversation (an older MOSS says none of it):
     /// The engine's id of it, which a reply to it and a reaction name; of files sent with a message, that message's.
@@ -255,13 +268,16 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
         var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
         message.markdownOnly = true
+        message.forBot = true
         return message
     }
 
     public static func routine(id: String, name: String?, text: String, failed: Bool, at: Int64) -> ChatMessage {
         let label = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let title = (label.isEmpty ? "Routine" : label) + (failed ? " failed" : "")
-        return report(id: id, title: title, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No result was returned." : text, at: at)
+        var result = report(id: id, title: title, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No result was returned." : text, at: at)
+        result.forBot = false
+        return result
     }
 
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
@@ -951,14 +967,31 @@ public enum AgentReport {
     /// A background agent's end (`agent_finished`).
     public static func finished(id: String, backend: String?, end: AgentEnd, text: String, at: Int64, agent: String? = nil) -> ChatMessage {
         let title = title(backend: backend, end: end)
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ChatMessage(id: id, role: .note, text: title, at: at, agent: agent, backend: backend) }
-        return ChatMessage(id: id, role: .agent, text: text, at: at, title: title, agent: agent, backend: backend)
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return forBot(ChatMessage(id: id, role: .note, text: title, at: at, agent: agent, backend: backend)) }
+        return forBot(ChatMessage(id: id, role: .agent, text: text, at: at, title: title, agent: agent, backend: backend))
     }
 
     /// A background agent's message while it works (`agent_message`): its words with its name and no end; none, nothing to draw.
     public static func message(id: String, backend: String?, text: String, at: Int64, agent: String? = nil) -> ChatMessage? {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : ChatMessage(id: id, role: .agent, text: text, at: at, title: title(backend: backend, end: nil), agent: agent, backend: backend)
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : forBot(ChatMessage(id: id, role: .agent, text: text, at: at, title: title(backend: backend, end: nil), agent: agent, backend: backend))
     }
+
+    /// An agent that wasn't started (`agent_start_refused`): the bot is told, and says itself what the person should know.
+    public static func notStarted(id: String, backend: String, reason: String, at: Int64) -> ChatMessage {
+        forBot(ChatMessage(id: id, role: .note, text: DeliveryWords.agentNotStarted(backend: AgentLook.of(backend).name, reason: reason), at: at, backend: backend))
+    }
+
+    /// A coding agent its bot started is up (`agent_opened`): its session's block, as the bot's own, where it stands in the chat.
+    public static func opened(id: String, session: String, backend: String?, title: String?, at: Int64) -> ChatMessage {
+        struct Block: Encodable { let type = "session", id: String, title: String }
+        let name = title.map { $0.components(separatedBy: .controlCharacters).joined(separator: " ") }.map { String($0.prefix(120)) } ?? AgentLook.of(backend).name
+        let block = (try? JSONEncoder().encode(Block(id: session, title: name))).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        var message = ChatMessage(id: id, role: .agent, text: "```moss-bot\n\(block)\n```", at: at)
+        message.opened = session
+        return message
+    }
+
+    private static func forBot(_ m: ChatMessage) -> ChatMessage { var m = m; m.forBot = true; return m }
 
     /// An agent's message names no backend; one of the same agent's other items on the page (its end) may. Such a message
     /// takes that backend's name; with none, it stays "Agent".

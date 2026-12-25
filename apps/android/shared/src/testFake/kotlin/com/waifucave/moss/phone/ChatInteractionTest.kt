@@ -257,13 +257,15 @@ class ChatInteractionTest {
         assertEquals("and stands where it was afterwards", stood, left(), 1f)
     }
 
-    @Test fun holdingAMessageOffersNativeTextActions() {
+    @Test fun holdingAMessageShowsReplyAndCopyOnly() {
         chat()
-        compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick(Offset(width - 40f, height / 2f)) }
+        // It comes over the page in a window of its own.
+        compose.waitForIdle(); compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
         compose.onNodeWithText("Copy").assertIsDisplayed()
         compose.onNodeWithText("Reply").assertIsDisplayed()
-        compose.onNodeWithText("Select text").performClick()
-        compose.onNodeWithText("Done").assertIsDisplayed()
+        compose.onNodeWithTag("message-menu").onChildren().assertCountEquals(2)
+        compose.onNodeWithText("Select text").assertDoesNotExist()
     }
 
     @Test fun swipingRightFromTheMiddleOpensTheRail() {
@@ -314,21 +316,30 @@ class ChatInteractionTest {
         chat()
         val first = compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?")
         val y = first.fetchSemanticsNode().boundsInRoot.top
-        compose.onNodeWithContentDescription("Files").performClick()
-        compose.onNodeWithTag("tab-Files").assertIsSelected()
+        compose.onNodeWithTag("tab-Library").performClick()
+        compose.onNodeWithTag("tab-Library").assertIsSelected()
         compose.onNodeWithTag("tab-Chat").assertIsNotSelected()
         compose.onNodeWithContentDescription("Routines").performClick().assertIsSelected()
         compose.onNodeWithText("Morning brief").assertIsDisplayed()
-        compose.onNodeWithText("Last run", substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Chat").performClick().assertIsSelected()
         compose.waitForIdle()
         assertEquals(y, first.fetchSemanticsNode().boundsInRoot.top, 1f)
     }
 
-    @Test fun tappingTheHeaderShowsOnlyThisBotsRoutines() {
+    @Test fun tappingTheHeaderOpensTheBotsLookAndName() {
         chat()
-        compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("bot-top-title").performClick()
+        compose.onNodeWithText("Customize").assertIsDisplayed()
+        compose.onNodeWithTag("look-preview").assertIsDisplayed()
+        compose.onNodeWithText("Instructions").assertDoesNotExist()
+    }
+
+    @Test fun theRoutinesTabShowsOnlyThisBotsRoutines() {
+        chat()
+        compose.onNodeWithTag("tab-Routines").performClick()
         compose.onNodeWithText("Morning brief").assertIsDisplayed()
+        compose.onNodeWithText("Weekly review").assertDoesNotExist()
+        compose.onNodeWithTag("routines-Paused").performClick()
         compose.onNodeWithText("Weekly review").assertIsDisplayed()
     }
 
@@ -362,11 +373,13 @@ class ChatInteractionTest {
         }
     }
 
-    @Test fun holdingTheHeaderOpensLook() {
+    @Test fun holdingTheHeaderOpensTheBotsSettingsWithoutItsLook() {
         chat()
         compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-        compose.onNodeWithText("Look").assertIsSelected()
-        compose.onNodeWithTag("look-preview").assertIsDisplayed()
+        compose.onNodeWithText("Conversation").assertIsSelected()
+        for (tab in listOf("Instructions", "Memory")) compose.onNodeWithText(tab).assertExists()
+        compose.onNodeWithText("Look").assertDoesNotExist()
+        compose.onNodeWithTag("look-preview").assertDoesNotExist()
         compose.onNodeWithText("This phone").assertDoesNotExist()
     }
 

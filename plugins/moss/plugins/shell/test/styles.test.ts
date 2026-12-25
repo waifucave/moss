@@ -95,6 +95,11 @@ describe("the search window's stylesheet", () => {
     expect(positionedRules(search)).toEqual([".cl-window__search", ".cl-search__beside", ".cl-search__menu"].map((selector) => ({ selector, escapes: false })));
     expect(frameUnsafeRules(`${css}\n${search}`, [...LEAVES, ".cl-search__list", ".cl-search__line", ".cl-search__said"])).toEqual([]);
   });
+  test("its words are 14 with 12 around them, its corner 20, a sign drawn 20 with its name 8 after it", () => {
+    const of = (selector: string, property: string) => parseCss(search).filter((r) => r.prelude === selector).flatMap((r) => r.declarations).filter((d) => d.property === property).pop()?.value;
+    expect([of(".cl-search", "font-size"), of(".cl-search", "border-radius"), of(".cl-search__heading", "font-size"), of(".cl-search__side", "font-size"), of(".cl-search__keys", "font-size")]).toEqual(["var(--moss-font-size-control)", "20px", ...Array(3).fill("var(--moss-font-size-caption)")]);
+    expect([of(".cl-search__icon > svg[data-moss-icon]", "width"), of(".cl-search__row", "gap"), of(".cl-search__row", "min-height"), of(".cl-search__keys kbd", "height")]).toEqual(["20px", "8px", "36px", "18px"]);
+  });
   test("while a card waits in view it wears no scrim and is only as large as the search", () => {
     const room = parseCss(search).find((r) => r.prelude === ".cl-window__search[data-room]")!;
     expect(Object.fromEntries(room.declarations.map((d) => [d.property, d.value]))).toMatchObject({ background: "none", padding: "0" });
@@ -213,7 +218,7 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-tabs", "align-self")).toBe("stretch");
     expect(decl(".cl-tabs", "align-items")).toBe("center");
     expect(decl(".cl-tab", "flex")).toBe("0 1 180px");
-    expect([decl(".cl-window .cl-tab", "flex"), decl(".cl-window .cl-tab", "max-width")]).toEqual(["0 1 auto", "220px"]);
+    expect([decl(".cl-window .cl-tab", "flex"), decl(".cl-window .cl-tab", "max-width")]).toEqual(["0 1 auto", "225px"]);
     expect(decl(".cl-tab", "min-width")).toBe("120px");
     expect(decl(".cl-tab", "max-width")).toBe("180px");
     expect(decl(".cl-tabs__scroll", "overflow-x")).toBe("auto");
@@ -360,10 +365,34 @@ describe("the line and the handle (docs/brand.md)", () => {
     expect(menus.map((r) => [r.prelude.trim(), r.declarations[0]!.value])).toEqual([[".cl-window:has(iframe[data-moss-sealed])", "none"]]);
   });
 
-  test("the corners are his: the box 16, a menu and a card 14, a marked answer 11, a button 7, a row and a tab 8", () => {
+  test("the first row has one middle line: the bar's content, the panel's row, the sidebar's half, the bell and the buttons of a hidden sidebar", () => {
+    const sidebar = parseCss(readFileSync(join(import.meta.dir, "../../sidebar/client/styles.css"), "utf8"));
+    const tabs = parseCss(readFileSync(join(import.meta.dir, "../client/panel-tabs.css"), "utf8"));
+    const px = (v: string | undefined) => Number.parseFloat(v ?? "NaN");
+    // 45 with the line: the middle of what is over it is 22 from the window's top.
+    expect(decl(rules, ".cl-window__bar", "padding")).toBe("0 var(--moss-space-s) 0 14px");
+    expect(decl(tabs, ".cl-window .cl-panel-tabs", "padding-bottom")).toBe("0");
+    expect([decl(sidebar, ".cl-sidebar__top", "box-sizing"), decl(sidebar, ".cl-sidebar__top", "padding-bottom")]).toEqual(["border-box", "1px"]);
+    expect(px(decl(rules, ".cl-bell__button", "top")) + px(decl(rules, ".cl-bell__button", "height")) / 2).toBe(22);
+    for (const s of [".cl-window__places", ".cl-window__reveal"]) expect(decl(rules, s, "top")).toBe("calc((var(--moss-plugin-moss-bar-height) - 1px - 28px) / 2)");
+    expect(rules.flatMap((r) => (r.prelude.trim() === ".cl-window" ? r.declarations : [])).find((d) => d.property === "--moss-control-tab-height")?.value).toBe("32px");
+    // The sidebar's button and the two after it are 28 apart, and stand where they stood when the sidebar goes.
+    expect(decl(sidebar, ".cl-sidebar__places", "margin-left")).toBeUndefined();
+    expect(decl(rules, ".cl-window__reveal", "left")).toBe("max(var(--moss-space-s), var(--cl-safe-left, 0px) + 4px)");
+    expect(decl(rules, ".cl-window__places", "left")).toBe("calc(max(var(--moss-space-s), var(--cl-safe-left, 0px) + 4px) + 28px)");
+  });
+
+  test("the signs at the end of the first row are as strong as the words, in this window alone", () => {
+    const signs = rules.find((r) => r.prelude.includes(".cl-window .cl-panel-toggle,"));
+    expect(signs?.prelude.split(",").map((s) => s.trim())).toEqual([".cl-window .cl-panel-toggle", ".cl-window .cl-panel-tabs__new", ".cl-window .cl-panel-tabs__expand:not(:disabled)"]);
+    expect(signs?.declarations.map((d) => [d.property, d.value])).toEqual([["color", "var(--moss-color-text)"]]);
+    expect(decl(rules, ".cl-panel-toggle", "color")).toBe("var(--moss-color-text-secondary)"); // MOSS's own panel keeps its own
+  });
+
+  test("the corners are his: the box, a menu and a card 14, a marked answer 11, a button 8, a small one 6, a row and a tab 8", () => {
     const of = (name: string) => rules.flatMap((r) => (r.prelude.trim() === ".cl-window" ? r.declarations : [])).find((d) => d.property === name)?.value;
-    expect([of("--moss-composer-radius"), of("--cl-menu-radius"), of("--cl-option-radius"), of("--cl-button-radius"), of("--moss-control-tab-radius")]).toEqual([
-      "calc(var(--moss-radius-large) + 4px)", "calc(var(--moss-radius-large) + 2px)", "calc(var(--moss-radius-large) - 1px)", "calc(var(--moss-radius-medium) - 1px)", "var(--moss-radius-medium)"]);
+    expect([of("--moss-composer-radius"), of("--cl-menu-radius"), of("--cl-option-radius"), of("--cl-button-radius"), of("--cl-small-button-radius"), of("--moss-control-tab-radius")]).toEqual([
+      "calc(var(--moss-radius-large) + 2px)", "calc(var(--moss-radius-large) + 2px)", "calc(var(--moss-radius-large) - 1px)", "var(--moss-radius-medium)", "var(--moss-radius-small)", "var(--moss-radius-medium)"]);
   });
 
   test("the ring of a tab goes round the whole tab, its name and its cross", () => {
@@ -438,8 +467,28 @@ describe("the sidebar hidden", () => {
     expect(decl('.cl-window[data-sidebar="hidden"][data-panel-full] .cl-window__panel', "grid-column")).toBe("1 / -1");
   });
 
+  test("a button's own class says its size: the window's rule for buttons has no weight", () => {
+    expect(rules.filter((r) => /\.cl-window(\)|) button$/.test(r.prelude)).map((r) => r.prelude)).toEqual([":where(.cl-window) button"]);
+  });
+
+  test("a project's box stands 26 from the edges, its words 14 inside it, its day small between two waves", () => {
+    const tab = '.cl-window__content .cl-agent-tab[data-place="main"] > .cl-bot-tab:has(.cl-project)';
+    expect([decl(tab, "--cl-composer-edge"), decl(tab, "--cl-prose-edge")]).toEqual(["26px", "10px"]);
+    expect([decl(".cl-opening .cl-opening__day", "font-size"), decl(".cl-opening__day > svg", "color")]).toEqual(["var(--moss-font-size-label)", "var(--moss-color-hairline)"]);
+    // The waves take what room is left and ask for none: in a small window the welcome stays beside the panel.
+    expect([decl(".cl-opening", "grid-template-columns"), decl(".cl-opening__day > svg", "width")]).toEqual(["minmax(0, 1fr)", "0"]);
+  });
+
+  test("a small sign keeps a line of 1.2 points whatever its size", () => {
+    for (const [size, pen] of [["12", "2.4"], ["13", "2.2"], ["14", "2"]] as const) expect(decl(`.cl-window svg[data-moss-icon][width="${size}"] path`, "stroke-width")).toBe(pen);
+  });
+
+  test("a tab's cross, drawn 16, has a line of 1.2", () => {
+    expect([decl(".cl-window .cl-tab__close > svg.cl-tab__icon", "width"), decl(".cl-window .cl-tab__close > svg.cl-tab__icon[width] path", "stroke-width")]).toEqual(["16px", "1.5"]);
+  });
+
   test("the show button starts after the window's own controls, and the bar's content after it", () => {
-    expect(decl(".cl-window__reveal", "left")).toBe("calc(var(--cl-safe-left, 0px) + var(--moss-space-s))");
+    expect(decl(".cl-window__reveal", "left")).toBe("max(var(--moss-space-s), var(--cl-safe-left, 0px) + 4px)");
     expect(decl(".cl-window__reveal", "-webkit-app-region")).toBe("no-drag");
     expect(decl('.cl-window[data-sidebar="hidden"][data-reveal] .cl-window__bar', "padding-left")).toContain("var(--cl-safe-left, 0px)");
   });

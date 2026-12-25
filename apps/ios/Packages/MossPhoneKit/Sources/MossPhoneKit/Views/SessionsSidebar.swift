@@ -27,6 +27,8 @@ struct SessionsSidebar: View {
     @State private var selected: String?
     @Environment(\.searchOpensAtLaunch) private var searchOpens
     @State private var archived = false
+    /// The sessions whose own ones are folded away.
+    @State private var folded: Set<String> = []
     @State private var restoreFailed = false
     @State private var query = ""
     @State private var searching = false
@@ -45,8 +47,36 @@ struct SessionsSidebar: View {
 
     private var matching: [SessionRow] {
         let old = model.rows.filter { $0.archived == true && $0.isListed }
-        return Self.filter(archived ? [SessionGroup(project: "", sessions: old)] : model.groups, query).flatMap(\.sessions)
+        // A search finds the ones another session started too, each on its own.
+        let below = query.isEmpty || archived ? [] : Dictionary(grouping: model.started.values.flatMap { $0 }, by: \.project).map { SessionGroup(project: $0.key, sessions: $0.value) }
+        return Self.filter(archived ? [SessionGroup(project: "", sessions: old)] : model.groups + below, query).flatMap(\.sessions)
             .filter { selected == nil || $0.computer == selected }
+    }
+
+    private struct Nested: Identifiable {
+        let row: SessionRow
+        let depth: Int
+        let parent: Bool
+        /// Folded away under it, one needs the person: the row says so in its place.
+        var needsYouBelow = false
+        var id: String { row.id }
+    }
+    /// The rows with what stands under each of them, a step in for each step down: the sessions it started, and the ones the person put there.
+    private func nested(_ rows: [SessionRow], _ nest: SessionNest) -> [Nested] {
+        guard !archived else { return rows.map { Nested(row: $0, depth: 0, parent: false) } }
+        var out: [Nested] = []
+        func place(_ row: SessionRow, _ depth: Int) {
+            // A project's members stand in their project, outside the nest, with what each of them started.
+            let own = row.codingProject == nil ? nest.under(row) : query.isEmpty ? model.started[row.id]?.filter { $0.placed != true } ?? [] : [], at = out.count
+            out.append(Nested(row: row, depth: depth, parent: !own.isEmpty))
+            for child in own { place(child, depth + 1) }
+            if folded.contains(row.id) {
+                out[at].needsYouBelow = out[(at + 1)...].contains { waiting.contains($0.id) || $0.row.badge == .needsYou || $0.needsYouBelow }
+                out.removeSubrange((at + 1)...)
+            }
+        }
+        for row in rows { place(row, 0) }
+        return out
     }
 
     private func groups(_ rows: [SessionRow]) -> [Project] {
@@ -87,27 +117,27 @@ struct SessionsSidebar: View {
                 .alert("Couldn’t restore the session", isPresented: $restoreFailed) { Button("OK") {} }.navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Back", moss: .chevronLeft) {
+                        Button {
                             if archived { archived = false; query = "" } else { onClose() }
-                        }
+                        } label: { Label("Back", moss: .chevronLeft, mark: .back) }
                             .accessibilityIdentifier("sessions-back")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Section {
-                                Button("New session", moss: .edit, action: onNew)
-                                Button("New project", moss: .peopleAdd, action: onNewProject)
+                                Button("New session", menu: .edit, action: onNew)
+                                Button("New project", menu: .peopleAdd, action: onNewProject)
                                     .accessibilityIdentifier("new-project")
                             }
-                            Button("Search", moss: .search) { searching = true }
+                            Button("Search", menu: .search) { searching = true }
                             CodeSessionOrderMenu(order: $order, newestFirst: $newestFirst)
                             if cards.waitingCount > 0 {
-                                Button("Needs you (\(cards.waitingCount))", moss: .bell, action: onBell)
+                                Button("Needs you (\(cards.waitingCount))", menu: .bell, action: onBell)
                             }
                             if let onSwitchHost, hosts.count > 1 {
                                 Section("Environments") {
                                     ForEach(hosts) { host in
-                                        Button(host.name, moss: host.isActive ? .check : .monitor) {
+                                        Button(host.name, menu: host.isActive ? .check : .monitor) {
                                             onSwitchHost(host)
                                         }
                                         .disabled(host.isActive)
@@ -116,16 +146,16 @@ struct SessionsSidebar: View {
                                 }
                             }
                             Section("Manage") {
-                                Button(archived ? "Sessions" : "Archived", moss: .archive) {
+                                Button(archived ? "Sessions" : "Archived", menu: .archive) {
                                     archived.toggle()
                                     selected = nil
                                     query = ""
                                 }
-                                Button("Add an environment", moss: .linkAdd, action: onAddEnvironment)
-                                Button("Settings", moss: .gear, action: onSettings)
+                                Button("Add environment", menu: .linkAdd, action: onAddEnvironment)
+                                Button("Settings", menu: .gear, action: onSettings)
                                     .accessibilityIdentifier("rail-settings")
                             }
-                        } label: { Label("Session list actions", moss: .more) }
+                        } label: { Label("Session list actions", moss: .more, mark: .more) }
                         .menuOrder(.fixed)
                         .accessibilityIdentifier("sessions-more")
                     }
@@ -149,37 +179,24 @@ struct SessionsSidebar: View {
     }
 
     private func chip(_ name: String?) -> some View {
-        let online = model.connection == .connected && environments.contains { $0.name == name && $0.state == "online" }
-        return Button { selected = name } label: {
-            HStack(spacing: 6) {
-                if name != nil {
-                    if online { Circle().fill(.green).frame(width: 6, height: 6) }
-                    MossGlyph(.laptop, size: 20)
-                }
-                Text(name ?? "All").font(.body.weight(.medium))
-            }
-            .foregroundStyle(selected == name ? Color.primary : Theme.subtle)
-            .padding(.horizontal, 16).frame(minHeight: 44)
-            .background(selected == name ? Theme.quietButtonFill : Color.clear, in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name ?? "All")
-        .accessibilityValue(online ? "Online" : "")
-        .accessibilityAddTraits(selected == name ? .isSelected : [])
+        let state = model.connection == .connected ? environments.first { $0.name == name }?.state : nil
+        return EnvironmentChip(name: name, state: state, selected: selected == name) { selected = name }
     }
 
     private var list: some View {
         let waiting = waiting
         let rows = order.ordered(matching, waiting: waiting, newestFirst: newestFirst)
         let projects = archived ? [] : CodingProject.groups(rows)
-        let nest = SessionNest(rows.filter { $0.codingProject == nil })
-        let ordinary = nest.tops
+        // What a session started is no row of its own: it is seen under that one, or found by a search.
+        let whole = archived || !query.isEmpty, listed = rows.filter { $0.codingProject == nil }
+        let nest = SessionNest(listed + (whole ? [] : model.started.values.flatMap { $0 }.filter { $0.placed != true }))
+        let ordinary = whole ? nest.tops : nest.tops.filter(\.isListed)
         let chats = order == .project ? ordinary.filter { $0.chat && $0.pinned != true } : []
         let visible = order == .project ? groups(ordinary.filter { $0.pinned != true && !$0.chat }) : []
         let counts = Dictionary(grouping: visible, by: \.project)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                filters.padding(.vertical, 26)
+                filters.padding(.vertical, CodeListRhythm.chips)
                 if let notices, !notices.notices.isEmpty, query.isEmpty {
                     NoticesRow(model: notices, onOpen: onNotices)
                 }
@@ -191,8 +208,8 @@ struct SessionsSidebar: View {
                     if !query.isEmpty { ContentUnavailableView.search(text: query) }
                     else { ContentUnavailableView { Label("No sessions", moss: .terminal, size: 48) } }
                 } else if order != .project {
-                    ForEach(archived ? rows : rows.filter { $0.codingProject != nil || nest.depth($0) == 0 }.flatMap { $0.codingProject != nil ? [$0] : nest.opened([$0]) }) { row in
-                        sessionButton(row, waiting: waiting.contains(row.id), depth: archived ? 0 : nest.depth(row))
+                    ForEach(nested(archived ? rows : rows.filter { $0.codingProject != nil || nest.depth($0) == 0 }, nest)) { n in
+                        sessionButton(n, waiting: waiting.contains(n.id))
                     }
                 } else {
                     if query.isEmpty {
@@ -208,8 +225,8 @@ struct SessionsSidebar: View {
                     }
                     if ordinary.first?.pinned == true {
                         Text("Pinned").font(.headline).accessibilityAddTraits(.isHeader).padding(.leading, 24)
-                        ForEach(nest.opened(ordinary.filter { $0.pinned == true })) { row in
-                            sessionButton(row, waiting: waiting.contains(row.id), depth: nest.depth(row))
+                        ForEach(nested(ordinary.filter { $0.pinned == true }, nest)) { n in
+                            sessionButton(n, waiting: waiting.contains(n.id))
                         }
                     }
                     if !projects.isEmpty {
@@ -226,7 +243,7 @@ struct SessionsSidebar: View {
                             } else {
                                 Text(group.project.name).font(.headline).padding(.horizontal, 24)
                             }
-                            ForEach(group.rows) { row in sessionButton(row, waiting: waiting.contains(row.id)) }
+                            ForEach(nested(group.rows, nest)) { n in sessionButton(n, waiting: waiting.contains(n.id)) }
                         }
                     }
                     if !chats.isEmpty {
@@ -237,18 +254,20 @@ struct SessionsSidebar: View {
                                 MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle).frame(width: 44, height: 44).contentShape(.rect)
                             }.buttonStyle(.plain).accessibilityLabel("New chat")
                         }.padding(.leading, 24).padding(.trailing, 17)
-                        ForEach(chats) { row in sessionButton(row, waiting: waiting.contains(row.id)) }
+                        ForEach(nested(chats, nest)) { n in sessionButton(n, waiting: waiting.contains(n.id)) }
                     }
                     if !visible.isEmpty {
                         Text("Folders").font(.headline).accessibilityAddTraits(.isHeader)
-                            .padding(.leading, 24).padding(.bottom, 14).padding(.top, chats.isEmpty ? 0 : 14)
+                            .padding(.leading, 24).padding(.bottom, 16).padding(.top, chats.isEmpty ? 0 : 14)
                     }
                     ForEach(visible) { group in
-                        project(group, duplicate: (counts[group.project]?.count ?? 0) > 1)
-                        ForEach(nest.opened(group.sessions)) { row in
-                            sessionButton(row, waiting: waiting.contains(row.id), depth: nest.depth(row))
+                        project(group, duplicate: (counts[group.project]?.count ?? 0) > 1, first: group.id == visible.first?.id)
+                        ForEach(nested(group.sessions, nest)) { n in
+                            sessionButton(n, waiting: waiting.contains(n.id))
                         }
                     }
+                    // The last row stands clear of the message field, as a conversation's end does.
+                    Color.clear.frame(height: ChatRhythm.endGap)
                 }
             }
         }
@@ -264,8 +283,9 @@ struct SessionsSidebar: View {
         .launchScroll()
     }
 
-    private func sessionButton(_ row: SessionRow, waiting: Bool, depth: Int = 0) -> some View {
-        Button {
+    private func sessionButton(_ nested: Nested, waiting: Bool) -> some View {
+        let row = nested.row, open = !folded.contains(row.id)
+        return Button {
             if archived {
                 Task {
                     do {
@@ -276,37 +296,21 @@ struct SessionsSidebar: View {
             } else { onPick(row) }
         } label: {
             HStack {
-                SessionListRow(session: row, waiting: waiting, grouped: order == .project && row.pinned != true && !row.chat)
+                SessionListRow(session: row, waiting: waiting || nested.needsYouBelow, grouped: order == .project && row.pinned != true && !row.chat, depth: nested.depth,
+                               folds: nested.parent ? open : nil) { withAnimation(.snappy(duration: 0.22)) { if open { folded.insert(row.id) } else { folded.remove(row.id) } } }
                 if archived { Label("Restore", moss: .restore).font(.callout) }
                 else if row.pinned == true { MossGlyph(.pin, size: 16).foregroundStyle(Theme.subtle).accessibilityLabel("Pinned") }
             }
         }
-        .buttonStyle(.plain).padding(.leading, CGFloat(min(depth, 4)) * 20).padding(.horizontal, 24)
+        .buttonStyle(.plain).padding(.horizontal, 24)
         .accessibilityAddTraits(row.id == current ? .isSelected : [])
         .accessibilityIdentifier("list-row")
         .id(row.id)
     }
 
-    private func project(_ group: Project, duplicate: Bool) -> some View {
-        // A 24 pt folder and 12 pt gap align the name with its children.
-        HStack(spacing: 12) {
-            MossGlyph(.folder, size: 23, relativeTo: .title3).frame(width: 24).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(group.project).font(.body.weight(.medium)).fadesWhenLong(alwaysFade: true)
-                if duplicate {
-                    Text([group.id.computer, group.id.root].compactMap { $0 }.joined(separator: " • "))
-                        .font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
-                }
-            }
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            if let row = group.sessions.first, let root = row.root, !root.isEmpty {
-                Button { onProject(row) } label: {
-                    MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle)
-                        .frame(width: 44, height: 44).contentShape(.rect)
-                }.buttonStyle(.plain).accessibilityLabel("New session in " + group.project)
-            }
-        }
-        .frame(minHeight: 48).padding(.leading, 24).padding(.trailing, 17)
+    private func project(_ group: Project, duplicate: Bool, first: Bool) -> some View {
+        let begins = group.sessions.first.flatMap { $0.root?.isEmpty == false ? $0 : nil }
+        return FolderHeading(name: group.project, detail: duplicate ? [group.id.computer, group.id.root].compactMap { $0 }.joined(separator: " • ") : nil,
+                             first: first, label: "New session in " + group.project, action: begins.map { row in { onProject(row) } })
     }
 }

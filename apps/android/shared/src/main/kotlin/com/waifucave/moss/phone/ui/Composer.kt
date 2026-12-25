@@ -31,8 +31,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -55,9 +57,9 @@ import com.waifucave.moss.phone.model.ConversationKind
 import com.waifucave.moss.phone.model.ModelGroup
 import com.waifucave.moss.phone.model.PermissionLevel
 import com.waifucave.moss.phone.model.QuestionDraft
+import com.waifucave.moss.phone.vm.BoxPicture
 import com.waifucave.moss.phone.vm.ConversationModel
 import kotlinx.coroutines.launch
-import java.io.ByteArrayOutputStream
 
 /** The rules the composer follows, kept out of the drawing so tests can hold them (the iPhone's `ComposerView`). */
 object ComposerRules {
@@ -88,7 +90,9 @@ private fun hasCamera(context: android.content.Context): Boolean =
 
 /** One input slot keeps focus while the coding controls move below it. */
 @Composable
-fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, closeRequest: Int = 0, onControls: (String) -> Unit = {}) {
+fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, closeRequest: Int = 0, /** The bot's colour, which Send wears; a coding session has none. */ accent: String? = null, onControls: (String) -> Unit = {},
+    /** The text with its cursor, held by the screen where something may stand in the box's place. */
+    box: BoxText = rememberBoxText(model, { model.draft }, { model.draft = it }), /** Counts the times the keyboard is to come back. */ again: Int = 0) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -107,14 +111,14 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             keyboard?.hide()
         }
     }
-    LaunchedEffect(model.quote, model.anew) {
-        if (model.quote != null || model.anew != null) { focus.requestFocus(); keyboard?.show() }
+    LaunchedEffect(again) { if (again > 0) { withFrameNanos { }; focus.requestFocus(); keyboard?.show() } }
+    LaunchedEffect(model.quote, model.anew, model.answering) {
+        if (model.quote != null || model.anew != null || model.answering != null) { focus.requestFocus(); keyboard?.show() }
     }
     val offers = model.offers ?: ComposerOffers()
     // None for a message written anew: files are put into the chat it is sent to, which isn't there yet.
     val hasRows = if (model.anew != null) false else if (twoRow) offers.pictures || offers.files || offers.modes.isNotEmpty() || offers.commands.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft, takes = model.box != null)
-    val box = rememberBoxText(model, { model.draft }, { model.draft = it })
     val dictation = rememberDictation(model, covered = pickerOpen)
     // Spoken words in the box: the microphone stays beside Send until it is empty again.
     var spoken by remember(model) { mutableStateOf(false) }
@@ -141,10 +145,10 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     }
     val field: @Composable (Modifier) -> Unit = { m ->
         Box(m, contentAlignment = Alignment.CenterStart) {
-            if (model.draft.isEmpty()) FadingText(hint, style = MossType.body, color = c.secondary, maxLines = 2, modifier = Modifier.fillMaxWidth().testTag("composer-hint"),
+            if (model.draft.isEmpty()) FadingText(hint, style = if (twoRow) MossType.body else MossType.chat, color = if (twoRow) c.secondary else c.quiet, maxLines = 2, modifier = Modifier.fillMaxWidth().testTag("composer-hint"),
                 textAlign = if (expanded) androidx.compose.ui.text.style.TextAlign.Start else androidx.compose.ui.text.style.TextAlign.Center)
             BasicTextField(
-                box.value, { if (it.text != box.value.text) dictation.off(); box.value = it }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(if (twoRow) codeAccent() else c.text),
+                box.value, { if (it.text != box.value.text) dictation.off(); box.value = it }, textStyle = (if (twoRow) MossType.body else MossType.chat).copy(color = c.text), cursorBrush = SolidColor(if (twoRow) codeAccent() else c.text),
                 maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 modifier = Modifier.fillMaxWidth().testTag("composer-input").focusRequester(focus).onFocusChanged {
                     focused = it.isFocused
@@ -153,6 +157,12 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             )
         }
     }
+
+    // In MOSS Code Send wears the person's own colour, in MOSS the bot's as the bubbles beside it; as on the iPhone.
+    val seam = codeAccent()
+    val sendFill = if (twoRow) seam else accent?.let { CardPalette.bubble(it, c.dark) } ?: c.inverse
+    val sendInk = if (twoRow) arrowOn(seam) else accent?.let { CardPalette.bubbleInk(it, c.dark) } ?: c.onInverse
+    val sendSize = if (twoRow) 32.dp else 36.dp
     val trailing: @Composable () -> Unit = {
         Row(Modifier.testTag("composer-trailing"), verticalAlignment = Alignment.CenterVertically) {
             val mic = ComposerRules.showsMic(model.isRunning, model.draft, dictation.here, focused || spoken, dictation.isOn)
@@ -164,9 +174,9 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 }
                 ComposerRules.Primary.both -> {
                     QuietStop(model.isInterrupting) { scope.launch { model.stop() } }
-                    SendWhileWorking(joins = model.box?.joins == true, enabled = model.canSend, send)
+                    SendWhileWorking(joins = model.box?.joins == true, enabled = model.canSend, sendFill, sendInk, sendSize, send)
                 }
-                ComposerRules.Primary.send -> InverseCircle(36.dp, "Send", enabled = model.canSend, onClick = { send(false) }) { Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp)) }
+                ComposerRules.Primary.send -> InverseCircle(sendSize, "Send", enabled = model.canSend, fill = sendFill, onClick = { send(false) }) { Icon(MossIcon.ArrowUp.vector, null, tint = sendInk, modifier = Modifier.size(20.dp)) }
                 // Nothing to press on a phone without it: the slot stays, so the hint keeps its place.
                 ComposerRules.Primary.microphone -> if (!mic) Spacer(Modifier.size(44.dp))
             }
@@ -184,9 +194,11 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         model.box?.let { b ->
             if (b.waiting.isNotEmpty()) WaitingMessages(b.waiting, b.joins, sendNow = { m -> scope.launch { model.sendNow(m) } }, takeBack = { m -> scope.launch { model.takeBack(m) } })
         }
-        if (model.staged.isNotEmpty() || model.stagedFiles.isNotEmpty()) StagedStrip(model)
+        LocalLanding.current?.let { landing -> if (landing.standsIn(model)) HandedStrip { dictation.end(); landing.choosing = true } }
+        val attached = model.staged.isNotEmpty() || model.stagedFiles.isNotEmpty()
+        if (attached && twoRow) StagedStrip(model)
         if (model.commandRows.isNotEmpty()) CommandList(model.commandRows) { model.draft = "/${it.name} " }
-        ComposerFrame(tall, field, { if (hasRows || twoRow) plus() else Spacer(Modifier.width(44.dp)) }, trailing) {
+        ComposerFrame(tall, field, { if (hasRows || twoRow) plus() else Spacer(Modifier.width(44.dp)) }, trailing, above = if (attached && !twoRow) ({ AttachedSquares(model) }) else null, ground = if (twoRow) c.softButton else c.messageBox) {
             val group = ModelGroup.groupOf(offers.model, ModelGroup.groups(offers.models))
             ModelEffortChip(group?.base?.shortName ?: group?.title ?: "Model and effort", offers.effort,
                 onClick = { dictation.end(); onControls(if (offers.efforts.size > 1) Controls.SLIDER else Controls.MODEL) }, modifier = Modifier.weight(1f))
@@ -198,18 +210,19 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
 
 @Composable
 internal fun ComposerFrame(tall: Boolean, field: @Composable (Modifier) -> Unit, plus: @Composable () -> Unit,
-                           trailing: @Composable () -> Unit, controls: @Composable RowScope.() -> Unit) {
+                           trailing: @Composable () -> Unit, /** What is attached, over the field. */ above: (@Composable () -> Unit)? = null, ground: androidx.compose.ui.graphics.Color = MossTheme.colors.softButton, controls: @Composable RowScope.() -> Unit) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(24.dp)
     Column(
         Modifier.padding(horizontal = if (tall) 12.dp else 22.dp).padding(bottom = if (LocalTabSpace.current > 0.dp) 10.dp else 12.dp)
             .fillMaxWidth()
             .shadow(6.dp, shape, ambientColor = c.text.copy(alpha = 0.25f), spotColor = c.text.copy(alpha = 0.25f))
-            .background(c.softButton, shape)
+            .background(ground, shape)
             .border(0.5.dp, c.stroke, shape)
             .animateContentSize()
             .testTag("composer-row"),
     ) {
+        above?.invoke()
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = if (tall) 12.dp else 2.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (!tall) { plus() }
@@ -225,14 +238,45 @@ internal fun ComposerFrame(tall: Boolean, field: @Composable (Modifier) -> Unit,
     }
 }
 
+/** White while it stands 3 to 1 against the disc, as a drawing must; else black. */
+internal fun arrowOn(fill: Color): Color = if (1.05f / (fill.luminance() + 0.05f) >= 3f) Color.White else Color.Black
+
 @Composable
-internal fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
-    val c = MossTheme.colors
+internal fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, onClick: (() -> Unit)? = null, fill: androidx.compose.ui.graphics.Color = MossTheme.colors.inverse, content: @Composable () -> Unit) {
     val base = Modifier.size(44.dp)
     val m = if (onClick != null && label != null) base.clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label }
             else base.clearAndSetSemantics {}
     Box(m, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(size).background(c.inverse, CircleShape).alpha(if (enabled) 1f else 0.5f), contentAlignment = Alignment.Center) { content() }
+        Box(Modifier.size(size).background(fill, CircleShape).alpha(if (enabled) 1f else 0.5f), contentAlignment = Alignment.Center) { content() }
+    }
+}
+
+/** What goes with a bot's next message, in the box: a square each, a picture or a file's sign, with the cross that takes it out. */
+@Composable
+private fun AttachedSquares(model: ConversationModel) {
+    val c = MossTheme.colors
+    val shape = RoundedCornerShape(15.dp)
+    val square: @Composable (String, () -> Unit, @Composable () -> Unit) -> Unit = { name, remove, content ->
+        Box(Modifier.size(56.dp)) {
+            Box(Modifier.fillMaxSize().clip(shape).background(c.cardGround).bubbleRim(shape), contentAlignment = Alignment.Center) { content() }
+            Box(Modifier.align(Alignment.TopEnd).size(28.dp).clip(CircleShape).clickable(role = Role.Button, onClick = remove).semantics { contentDescription = "Remove $name" }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(20.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.85f), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(MossIcon.Close.vector, null, tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(14.dp))
+                }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 8.dp).testTag("attachments"), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (image in model.staged) square("picture", { model.unstage(image) }) {
+            val picture = remember(image.path) { BitmapFactory.decodeByteArray(image.thumbnail, 0, image.thumbnail.size)?.asImageBitmap() }
+            if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        for (file in model.stagedFiles) square(file.name, { model.unstageFile(file) }) {
+            // Beside the cross, not under it.
+            Box(Modifier.fillMaxSize().background(c.fileGround).padding(end = 11.dp, top = 9.dp), contentAlignment = Alignment.Center) {
+                Icon(FileKind.sign(file.name).vector, null, tint = c.fileInk, modifier = Modifier.size(26.dp))
+            }
+        }
     }
 }
 
@@ -296,11 +340,8 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
     val camera = remember { hasCamera(context) } || LocalStill.current
 
     fun stage(bmp: Bitmap) {
-        val full = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
-        val side = 168
-        val thumb = Bitmap.createScaledBitmap(bmp, side, (side * bmp.height / bmp.width.coerceAtLeast(1)).coerceAtLeast(1), true)
-        val small = ByteArrayOutputStream().also { thumb.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-        scope.launch { model.stage(full, small) }
+        val picture = BoxPicture.of(bmp)
+        scope.launch { model.stage(picture.full, picture.small) }
     }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }?.let(::stage)

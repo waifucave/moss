@@ -105,15 +105,15 @@ internal fun QuietStop(interrupting: Boolean, onClick: () -> Unit) {
 /** Where the agent takes a message inside its turn a press sends it in at once, and holding lets it wait; elsewhere it waits by itself. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun SendWhileWorking(joins: Boolean, enabled: Boolean, send: (queue: Boolean) -> Unit) {
+internal fun SendWhileWorking(joins: Boolean, enabled: Boolean, fill: androidx.compose.ui.graphics.Color, ink: androidx.compose.ui.graphics.Color, size: androidx.compose.ui.unit.Dp, send: (queue: Boolean) -> Unit) {
     val c = MossTheme.colors
     var menu by remember { mutableStateOf(false) }
     Box {
         Box(Modifier.size(44.dp).clip(CircleShape).combinedClickable(enabled = enabled, role = Role.Button, onLongClickLabel = if (joins) "Queue" else null,
             onLongClick = if (joins) ({ menu = true }) else null, onClick = { send(false) })
             .semantics { contentDescription = if (joins) "Send" else "Queue" }.testTag("send-while-working"), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(36.dp).background(c.inverse, CircleShape).alpha(if (enabled) 1f else 0.5f), contentAlignment = Alignment.Center) {
-                Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp))
+            Box(Modifier.size(size).background(fill, CircleShape).alpha(if (enabled) 1f else 0.5f), contentAlignment = Alignment.Center) {
+                Icon(MossIcon.ArrowUp.vector, null, tint = ink, modifier = Modifier.size(20.dp))
             }
         }
         DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card, properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {

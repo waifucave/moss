@@ -6,18 +6,20 @@
 //
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
 import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
-import { addedLine, renewedNote, renewsLine } from "../../shared/key-origin-text";
+import { addedLine, renewedNote, renewsLine, todayLine } from "../../shared/key-origin-text";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { MenuSettings } from "../MenuPanel";
 import type { MenuPreferences } from "../../shared/view";
 import { PairDevice } from "./PairDevice";
 import { bridge } from "../bridge";
 import { ScreenCard } from "./ScreenCard";
+import { sizeOf } from "../../../../../plugins/moss/plugins/panel/client/library/strings";
 import { filesOf, watchCopying, type LibrarySpace } from "../../../../../plugins/moss/plugins/settings/client/copying";
 import { KeyField, SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
 import { type ListedEnvironment, pluginRow, settingsDoor, type SettingsCall } from "../../../../../plugins/moss/plugins/settings/client/door";
 import { OwnRow, ownEntry, ownEnvironment } from "../../../../../plugins/moss/plugins/settings/client/list";
 import { WhoListens, whyNot, type Listener } from "../../../../../plugins/moss/plugins/voice/client/section";
+import { S } from "../../../../../plugins/moss/plugins/settings/client/strings";
 import { isOn } from "../../../../../plugins/moss/plugins/settings/client/places";
 import { Row, Toggle } from "../../../../../plugins/moss/plugins/settings/client/rows";
 import type { ExtraSection, KeyRow, OneAtATimeView, RelayChoice, SettingsValues, ToolsView } from "../../../../../plugins/moss/plugins/settings/client/types";
@@ -48,11 +50,12 @@ export function settingsPlace(where: string | undefined): { section: string; ite
   const cut = where.indexOf("/");
   const id = cut < 0 ? where : where.slice(0, cut);
   const item = cut < 0 ? undefined : where.slice(cut + 1);
-  const section = ({ "menu-bar": "menu-bar", general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", appearance: "appearance", theme: "appearance", notifications: "notifications", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived", models: "models", model: "models", plugins: "plugins", tools: "tools", opensky: "opensky", privacy: "privacy", voice: "voice" } as Record<string, string>)[id] ?? "account";
+  const section = ({ "menu-bar": "menu-bar", general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", appearance: "appearance", theme: "appearance", notifications: "notifications", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived", library: "library", models: "models", model: "models", plugins: "plugins", tools: "tools", opensky: "opensky", privacy: "privacy", voice: "voice" } as Record<string, string>)[id] ?? "account";
   return { section, ...(item !== undefined && item !== "" ? { item } : {}) };
 }
 
 const ArchiveIcon = iconComponent("archive", 16, "cl-settings-icon");
+const LibraryIcon = iconComponent("library", 16, "cl-settings-icon");
 
 export interface SettingsPageProps {
   bots: BotRow[];
@@ -141,12 +144,22 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   useEffect(() => { if (section === "devices") readRelay(); }, [props.settingsRev, section === "devices"]);
   const account = useAccount(s?.account, load, props.accountWaitMs);
   const signIns = s === undefined || s.signIns === "waiting" ? undefined : s.signIns;
+  // What is left today of a provider reached with the person's account. Asked for apart: the engine may ask their own apps for their plans with it.
+  const [plans, setPlans] = useState<readonly { source: string; window: string; usedPercent: number; resetsAt?: number; note?: string }[]>([]);
+  const byAccount = section === "keys" && signIns?.some((r) => r.method === "core" && r.state === "signed-in") === true;
+  useEffect(() => {
+    if (!byAccount || call === undefined) return;
+    let live = true;
+    void call("usage.plans", {}).then((r) => { if (live) setPlans((r as { readings: typeof plans }).readings); }, () => undefined);
+    return () => { live = false; };
+  }, [byAccount, call]);
   const keys: KeyRow[] | undefined = signIns?.map((r) => {
     const connected = r.state === "signed-in";
     return {
       id: `${r.pluginId}#${r.index}`, name: r.name, method: r.method, connected,
       status: r.account ?? (r.method === "api-key" ? "Key saved" : "Signed in"),
-      lines: <KeyLines row={r} onChanged={load} />,
+      ...(r.method === "core" && !connected ? { byAccount: { signedIn: r.account !== undefined, waiting: r.state === "refreshing", ...(r.reason !== undefined ? { why: r.reason } : {}) } } : {}),
+      lines: r.method === "core" ? <TodayLine text={connected ? todayLine(plans.find((p) => r.pluginId.endsWith(`/model-${p.source}`) && p.window === "other@1440"), Date.now()) : undefined} /> : <KeyLines row={r} onChanged={load} />,
     };
   });
   const byId = (id: string) => signIns?.find((r) => `${r.pluginId}#${r.index}` === id);
@@ -213,6 +226,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const extraSections: ExtraSection[] = [
     ...(menu ? [{ id: "menu-bar", title: "Menu bar", index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
     { id: "voice", title: "Voice", render: () => <Voice listed={listed} signIns={signIns} onSigned={load} onSwitch={(on) => switchPlugin(VOICE_PATH, VOICE, on)} /> },
+    { id: "library", title: "Library", help: "Files your bots and sessions sent, and yours. Delete one in the Library, under the right button.", icon: <LibraryIcon />, index: ["Files", "Space"], render: () => <LibrarySpacePage call={call} /> },
     { id: "archived", title: "Archived bots", help: "Bringing one back brings its conversation, memory and routines with it.", icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
     ...(notices === undefined ? [{ id: "notifications", title: "Notifications", render: () => <Pending /> }] : []),
   ];
@@ -341,6 +355,8 @@ export function useAccount(a: SettingsView["account"] | undefined, onChanged: ()
 
 type SignIn = Exclude<SettingsView["signIns"], "waiting">[number];
 
+const TodayLine = (props: { text: string | undefined }) => (props.text === undefined ? null : <span className="cl-settings__detail" data-key-today>{props.text}</span>);
+
 /** A key's own lines under its row: which computer added it, and which renews it (with "Renew here instead" and "sign in here"). */
 function KeyLines(props: { row: SignIn; onChanged: () => void }) {
   const r = props.row;
@@ -463,7 +479,7 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
     const b = bridge();
     return b.settingsCall === undefined ? undefined : async (method, params) => {
       const r = await b.settingsCall!(method, params);
-      if (!r.ok) throw new Error("not taken");
+      if (!r.ok) throw new Error(r.why ?? "");
       return r.value;
     };
   }, []);
@@ -488,15 +504,72 @@ function useListed(settingsRev: number, devicesRev: number, section: string, bot
   }, [call, readTools]);
   useEffect(() => { void reload(); }, [reload, settingsRev, devicesRev]);
   useEffect(() => { void readTools().catch(() => undefined); }, [readTools, section]);
-  const door = useMemo(() => (call === undefined ? undefined : settingsDoor(call, { environments, changed: reload, secrets: true })), [call, environments, reload]);
+  const door = useMemo(() => (call === undefined ? undefined : settingsDoor(call, {
+    environments, changed: reload, secrets: true, openLink: (url) => void bridge().openLink(url),
+    // MOSS opens a sign-in's page itself, right after the press.
+    signIn: async (id, index) => { const r = await bridge().signIn(id, index); if ("ok" in r) throw new Error(r.why); return r.state === "signed-in" ? undefined : S.setUpFinish; },
+    signOut: async (id, index) => { if (!(await bridge().signOut(id, index))) throw new Error(""); return S.cardNote; },
+  })), [call, environments, reload]);
   const nameOf = (id: string): string => bots.find((b) => b.id === id)?.name ?? id;
   const tools = raw && { plugins: raw.plugins.map((p) => ({ ...p, tools: p.tools.map((t) => ({ ...t, cardRules: t.cardRules.map((r) => ({ ...r, botName: nameOf(r.bot) })) })) })) };
   return { call, door, plugins, tools, oneAtATime: points, reload };
 }
 
-/** One of a plugin's sign-ins. A key goes from MOSS's own field to the engine once: the field is emptied the moment it is
+/** A provider reached with the person's MOSS account: they turn it on, or sign in to the account first and it goes on by itself. */
+function AccountUseRow(props: { row: SignIn; underName?: true; onChanged: () => void }) {
+  const r = props.row;
+  const on = r.state === "signed-in";
+  const [note, setNote] = useState<string | undefined>(undefined);
+  const [started, setStarted] = useState(false);
+  const waiting = r.state === "refreshing" || started;
+  useEffect(() => { if (r.state !== "refreshing" && r.state !== "signed-out") setStarted(false); }, [r.state]);
+  // It goes on (or is refused) once the browser came back: read again meanwhile.
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(props.onChanged, 2_000);
+    return () => clearInterval(t);
+  }, [waiting]);
+  const turnOn = async (account?: "discord" | "google"): Promise<void> => {
+    setNote(undefined);
+    const res = await bridge().signIn(r.pluginId, r.index);
+    if ("ok" in res) { setNote(res.why); return props.onChanged(); }
+    if (account !== undefined) {
+      const opened = await bridge().accountSignIn(account);
+      if (!opened.ok) setNote(opened.why);
+      else setStarted(true);
+    }
+    props.onChanged();
+  };
+  const turnOff = async (): Promise<void> => { setNote((await bridge().signOut(r.pluginId, r.index)) ? "Look for the card to confirm turning it off." : "The engine didn't take it."); };
+  return (
+    <li className="ma2-key" data-sign-in={`${r.pluginId}#${r.index}`} data-method="core">
+      {/* Under the provider's own name (the setup guide) the name isn't said again, and off needs no word: the button says it. */}
+      {on || props.underName !== true ? <span className="ma2-key__who">
+        {props.underName === true ? null : <span>{r.name}</span>}
+        <span className={`chip${on ? " chip--on" : " chip--paused"}`}>{on ? (r.account ?? "On") : "Off"}</span>
+      </span> : null}
+      <span className="ma2-key__do">
+        {on ? <button type="button" className="text-button" onClick={() => void turnOff()} data-account-use="off">Turn off</button>
+          : r.account !== undefined ? <button type="button" className="text-button text-button--solid" onClick={() => void turnOn()} data-account-use="on">Use {r.name}</button>
+            : <>
+              <button type="button" className="text-button text-button--solid" onClick={() => void turnOn("discord")} data-account-use="discord">Sign in with Discord</button>
+              <button type="button" className="text-button text-button--solid" onClick={() => void turnOn("google")} data-account-use="google">Sign in with Google</button>
+            </>}
+      </span>
+      {waiting && note === undefined && !on ? <p className="add__note ma2-key__note" role="status">Finish signing in in your browser.</p> : null}
+      {note ?? r.reason ? <p className="add__note ma2-key__note" role="status">{note ?? r.reason}</p> : null}
+    </li>
+  );
+}
+
+/** One of a plugin's sign-ins, by its kind; `underName` where the provider's name stands right above it. */
+export function SignInRow(props: { row: SignIn; underName?: true; onChanged: () => void }) {
+  return props.row.method === "core" ? <AccountUseRow {...props} /> : <KeyOrSignInRow {...props} />;
+}
+
+/** A key or a sign-in in the browser. A key goes from MOSS's own field to the engine once: the field is emptied the moment it is
  *  sent, and nothing the person typed is ever drawn back (no echo, no "last four"). */
-export function SignInRow(props: { row: SignIn; onChanged: () => void }) {
+function KeyOrSignInRow(props: { row: SignIn; onChanged: () => void }) {
   const r = props.row;
   const signedIn = r.state === "signed-in";
   const [editing, setEditing] = useState(false);
@@ -569,6 +642,19 @@ export function SignInRow(props: { row: SignIn; onChanged: () => void }) {
       {note !== undefined ? <p className="add__note ma2-key__note" role="status">{note}</p> : null}
     </li>
   );
+}
+
+/** What the kept files take, and what is still being copied to the environment that keeps them (`library.space`), as the phones say it. */
+function LibrarySpacePage({ call }: { call: SettingsCall | undefined }) {
+  const [space, setSpace] = useState<LibrarySpace & { bytes: number } | undefined>(undefined);
+  useEffect(() => (call === undefined ? undefined : watchCopying(call, (s) => setSpace(s as LibrarySpace & { bytes: number }))), [call]);
+  if (space === undefined) return <Pending />;
+  const waiting = space.waiting.reduce((n, w) => n + w.files, 0);
+  return <>
+    <Row label={`${sizeOf(space.bytes)} kept on ${space.on}`}>{null}</Row>
+    {space.away === true ? <p className="cl-settings__note">{space.on} can't be reached now. Only what lies here is counted.</p> : null}
+    {waiting > 0 ? <p className="cl-settings__note">{waiting === 1 ? "1 file is" : `${waiting} files are`} still being copied there.</p> : null}
+  </>;
 }
 
 /** The archived bots, each with Bring back (`bot.restore`: its conversation, memory and routines whole). */

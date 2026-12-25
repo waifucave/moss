@@ -1,7 +1,8 @@
 // An in-memory `usage.read`, for the gallery and the tests: the rows and readings lane D's core will serve, summed the
-// way `usage.summary` sums them (`day` is the UTC date; no bot or session groups under `-`). Replaced by the plugin
+// way `usage.summary` sums them (`day` is the date in the question's `timeZone`; no bot or session groups under `-`). Replaced by the plugin
 // API's `usage` once lane E's runtime hands it to components.
 
+import { ownDay } from "@waifucave/moss-plugin-sdk/own-day";
 import type { GroupBy, PlanReading, UsageApi, UsageGroup, UsageRow } from "./model/usage";
 
 export interface MemoryUsage extends UsageApi {
@@ -10,7 +11,7 @@ export interface MemoryUsage extends UsageApi {
   setPlans(readings: readonly PlanReading[]): void;
 }
 
-function keyOf(row: UsageRow, by: GroupBy): string {
+function keyOf(row: UsageRow, by: GroupBy, timeZone?: string): string {
   switch (by) {
     case "source": return row.source;
     case "model": return row.model ?? "-";
@@ -18,7 +19,7 @@ function keyOf(row: UsageRow, by: GroupBy): string {
     case "computer": return row.computer;
     case "session": return row.session ?? "-";
     case "kind": return row.kind ?? "-";
-    case "day": return new Date(row.at).toISOString().slice(0, 10);
+    case "day": return ownDay(row.at, timeZone);
   }
 }
 
@@ -40,7 +41,7 @@ export function memoryUsage(rows: readonly UsageRow[] = [], plans: readonly Plan
       const groups = new Map<string, UsageGroup>();
       for (const r of all) {
         if (r.at < q.from || r.at >= q.to || (q.bot && r.bot !== q.bot) || (q.session && r.session !== q.session)) continue;
-        const key = keyOf(r, q.groupBy);
+        const key = keyOf(r, q.groupBy, q.timeZone);
         const g = groups.get(key) ?? { key, inputTokens: 0, outputTokens: 0 };
         g.inputTokens += r.inputTokens;
         g.outputTokens += r.outputTokens;

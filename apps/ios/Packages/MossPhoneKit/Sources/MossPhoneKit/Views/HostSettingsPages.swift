@@ -30,7 +30,7 @@ private struct HelpHeader: View {
     let title: String
     let help: String
     var body: some View {
-        HStack(spacing: 0) { FormHeader(title); HelpMark(title: title, text: help) }
+        HStack(spacing: 0) { FormHeader(title); HelpMark(title: title, text: help) }.modifier(HeadingGround())
     }
 }
 
@@ -92,7 +92,7 @@ private struct PageList<Content: View>: View {
     let title: String
     @ViewBuilder let content: () -> Content
     var body: some View {
-        PhoneList(content: content)
+        CardList(content: content)
             .contentMargins(.top, 8, for: .scrollContent)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
@@ -200,7 +200,7 @@ struct ToolsTab: View {
                 }
             } else { ProgressView().frame(maxWidth: .infinity, minHeight: 44) }
         } header: { HelpHeader(title: "What each tool may do", help: toolsHelp) }
-        footer: { Text("Always allow runs a tool without asking, for every bot here.").foregroundStyle(Theme.subtle) }
+        footer: { Text("Always allow runs a tool without asking, for every bot here.").foregroundStyle(Theme.subtle).cardNote() }
         .task { await model.host.loadTools() }
     }
 }
@@ -388,7 +388,9 @@ struct ProviderKeyPage: View {
     private var host: HostSettingsModel { model.host }
     var body: some View {
         PageList(title: provider?.name ?? "Provider") {
-            if let provider {
+            if let provider, provider.onComputer {
+                Section { HostNote(text: "Turn it on on a computer.") }
+            } else if let provider {
                 Section {
                     TypedOnce(label: "Paste a key", input: input)
                     PressRow(title: "Save", disabled: host.busy.contains("key"), id: "settings-key-save") {

@@ -132,6 +132,9 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(Delivery.queued.label, "Queued")
         XCTAssertNil(Delivery.queued.word)
         XCTAssertEqual(DeliveryWords.agentNotStarted(backend: "Codex", reason: "nope"), "Codex wasn't started: nope")
+        XCTAssertTrue(AgentReport.notStarted(id: "m1", backend: "codex", reason: "nope", at: 1).forBot, "the bot is told; its chat doesn't show it")
+        guard case .session(let all)? = BasicPart.parse(AgentReport.opened(id: "m2", session: "c_1", backend: "codex", title: nil, at: 2).text.replacingOccurrences(of: "```moss-bot", with: "").replacingOccurrences(of: "```", with: "")) else { return XCTFail("a session's block") }
+        XCTAssertEqual(all, [.init(title: "Codex", id: "c_1")])
         XCTAssertEqual(DeliveryWords.interrupted, "Interrupted")
     }
 
@@ -146,7 +149,8 @@ final class DeliveryTests: XCTestCase {
         m.apply(.corrected(subject: "s_alpha", id: words.id, text: "It leaves at 9:40."))
         XCTAssertEqual(m.messages.first { $0.id == words.id }?.text, "It leaves at 9:40.")
         m.apply(.delivered(subject: "s_alpha", id: words.id, mark: .takenBack))
-        XCTAssertNil(m.messages.first { $0.id == words.id })
+        // Its place stays, with none of its words.
+        XCTAssertEqual(m.messages.first { $0.id == words.id }.map { [$0.takenBack, $0.text.isEmpty] }, [true, true])
         XCTAssertEqual(m.messages.first { $0.id == "d4" }?.delivery?.label, "Not delivered: its turn failed")
         XCTAssertEqual(m.messages.first { $0.id == "d5" }?.delivery?.label, "Not run: you pressed Stop before it ran")
     }
@@ -173,7 +177,7 @@ final class DeliveryTests: XCTestCase {
         m.apply(.reacted(subject: s, id: "a", mine: true, piece: "1", emoji: nil))
         XCTAssertEqual(now("a")?.reactions, [:])
         for id in ["a", "f"] { m.apply(.delivered(subject: s, id: id, mark: .takenBack)) }
-        XCTAssertNil(now("a")); XCTAssertNil(now("f"))
+        XCTAssertEqual(now("a")?.takenBack, true); XCTAssertNil(now("f"))
     }
 
     /// Bubbles that come as an answer say which message they answer, from the first one on.
@@ -211,6 +215,50 @@ final class DeliveryTests: XCTestCase {
         await m.react(nil, to: "named", piece: "0", words: "")
         XCTAssertEqual(m.messages.first { $0.id == "named" }?.reactions, ["0": "👍"])
         XCTAssertEqual(m.errorText, "Your reaction wasn't sent.")
+    }
+
+    /// A thread is every message with the same first one, also where what is between isn't loaded; the line over a reply says how the one it answers begins,
+    /// and what of it isn't here is read from the environment.
+    @MainActor func testAThreadHoldsWhatIsntLoaded() async throws {
+        let c = FakeEngineClient(), s = "s_alpha"
+        let first = ChatMessage(id: "t1", role: .user, text: "Is one of the two by the window?", at: 1)
+        var second = ChatMessage(id: "t2", role: .bot, text: "Both are now.", at: 2), third = ChatMessage(id: "t3", role: .user, text: "And the way back?", at: 3)
+        second.answers(ReplyLink(id: "t1", thread: "t1", said: .init(mine: true, text: first.text)))
+        third.answers(ReplyLink(id: "t2", thread: "t1", said: .init(mine: false, text: second.text)))
+        await c.setConversation(s, [first, second, third])
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        third.message = "t3"
+        m.apply(.message(subject: s, third))
+        XCTAssertEqual(RowBlocks().of(m.messages, whole: false).last?.quotes, ["t3": "Both are now."])
+        m.open(threadOf: "t3")
+        XCTAssertEqual(m.openThread, "t1")
+        for _ in 0..<200 where m.thread.messages.count < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(m.thread.messages.map(\.id), ["t1", "t2", "t3"])
+        // The next message answers the last of them.
+        m.draft = "Good."
+        let went = await m.send()
+        XCTAssertTrue(went)
+        let told = try await c.thread(session: s, message: "t1").messages.last
+        XCTAssertEqual([told?.text, told?.replyTo, told?.thread], ["Good.", "t3", "t1"])
+    }
+
+    /// A thread about an older message has a newer one of the bot's beside it from the start; what the bot says beside it later is another one.
+    @MainActor func testWhatTheBotSaysBesideAThreadIsSeenAsNew() async throws {
+        let c = FakeEngineClient(), s = "s_alpha"
+        let first = ChatMessage(id: "u1", role: .bot, text: "Booked.", at: 1), beside = ChatMessage(id: "u2", role: .bot, text: "It rains on Friday.", at: 2)
+        await c.setConversation(s, [first, beside])
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        for x in [first, beside] { m.apply(.message(subject: s, x)) }
+        XCTAssertNil(m.saidBeside, "no thread is open")
+        m.open(threadOf: "u1")
+        let atFirst = m.saidBeside
+        XCTAssertEqual(atFirst, "u2")
+        var reply = ChatMessage(id: "u3", role: .bot, text: "Seats 31 and 32.", at: 3)
+        reply.answers(ReplyLink(id: "u1", thread: "u1", said: .init(mine: false, text: first.text)))
+        m.apply(.message(subject: s, reply))
+        XCTAssertNil(m.saidBeside, "the bot answers in the thread")
+        m.apply(.message(subject: s, ChatMessage(id: "u4", role: .bot, text: "Your parcel is here.", at: 4)))
+        XCTAssertEqual(m.saidBeside, "u4")
     }
 
     /// The phone's Stop-why equals the protocol's `STOPPED_BEFORE_RUN_WHY` (lead L10's M18 adds it; until it is there, the row skips).

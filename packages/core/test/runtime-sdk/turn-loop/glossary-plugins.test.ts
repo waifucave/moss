@@ -160,3 +160,31 @@ describe("Glossary: a plugin is the way into what it offers", () => {
     expect((await none.run({ query: "broken tool" })).text).not.toContain("- broken (plugin)");
   });
 });
+
+describe("Glossary: a search loads what plainly fits", () => {
+  const held = (name: string, description: string) => ({ name, description, held: true });
+  const make = (list: { name: string; description: string; held?: boolean }[]) => glossaryTool({ tools: () => list });
+  const loads = (r: { meta?: Record<string, unknown> }) => r.meta?.["clover/load"];
+
+  test("a held tool with every word in its name or description is loaded by the search; one that fits by its schema alone, or is there already, is only listed", async () => {
+    const tool = make([held("mcp__cal__find_event", "Find an event in the calendar"), held("mcp__cal__other", "Something else"), { name: "Read", description: "Read a calendar file" }]);
+    const r = await tool.run({ query: "calendar event" });
+    expect(loads(r)).toEqual(["mcp__cal__find_event"]);
+    expect(r.text).toStartWith('Matches for "calendar event":\n- mcp__cal__find_event (tool): Find an event in the calendar');
+  });
+
+  test("more than five that fit are listed and none is loaded; more matches than are shown are counted", async () => {
+    const many = Array.from({ length: 14 }, (_, i) => held(`mcp__hub__issue_${i}`, "Works with an issue"));
+    const r = await make(many).run({ query: "issue" });
+    expect(loads(r)).toBeUndefined();
+    expect(r.text).toEndWith("(12 of 14 matches; more words narrow them)");
+    expect(loads(await make(many.slice(0, 5)).run({ query: "issue" }))).toHaveLength(5);
+  });
+
+  test("a search that finds nothing names Suggest and loads it, where the session has it", async () => {
+    const r = await make([held("Suggest", "Find a connector or plugin")]).run({ query: "notion" });
+    expect(r.text).toBe('No matches for "notion". Suggest finds a connector or plugin that isn\'t here yet.');
+    expect(loads(r)).toEqual(["Suggest"]);
+    expect((await make([]).run({ query: "notion" })).text).toBe('No matches for "notion".');
+  });
+});

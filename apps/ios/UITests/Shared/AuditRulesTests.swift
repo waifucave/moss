@@ -116,7 +116,7 @@ final class AuditRulesTests: XCTestCase {
         ])
         let found = try XCTUnwrap(AuditRunner.find(row, in: root)), box = try XCTUnwrap(AuditRunner.boxCutting(found.element, within: found.within))
         let open = AuditRunner.openPart(of: box.frame, under: AuditRunner.bars(root))
-        XCTAssertEqual(open, CGRect(x: 0, y: 116, width: 402, height: 747 - 38 - 116))
+        XCTAssertEqual(open, CGRect(x: 0, y: 146, width: 402, height: 747 - 38 - 146))
         let way = try XCTUnwrap(AuditRunner.pull(row.frame, into: .init(frame: open, inner: box.inner)))
         XCTAssertTrue(open.contains(way.from))
         XCTAssertLessThanOrEqual(row.frame.maxY + way.by.dy, open.maxY)
@@ -137,6 +137,26 @@ final class AuditRulesTests: XCTestCase {
         XCTAssertLessThan(way.from.y, tabs.frame.minY)
         XCTAssertNil(try hidden(name))
         XCTAssertNil(try hidden(own))
+    }
+
+    /// The same under the top bar: a row there is scrolled down, clear of it.
+    func testATextUnderTheTopBarIsToBeScrolled() throws {
+        let row = Node(.staticText, "Alpha", CGRect(x: 22, y: 90, width: 100, height: 30)), title = Node(.staticText, "Routines", CGRect(x: 150, y: 70, width: 100, height: 30))
+        let bar = Node(.navigationBar, "Routines", CGRect(x: 0, y: 62, width: 402, height: 54), [title])
+        let root = Node(.other, "", CGRect(x: 0, y: 0, width: 402, height: 874), [Node(.scrollView, "", CGRect(x: 0, y: 0, width: 402, height: 874), [row]), bar])
+        let found = try XCTUnwrap(AuditRunner.find(row, in: root)), bars = AuditRunner.bars(root)
+        let box = try XCTUnwrap(AuditRunner.hiding(found.element, within: found.within, under: bars)), open = AuditRunner.openPart(of: box.frame, under: bars)
+        let way = try XCTUnwrap(AuditRunner.pull(row.frame, into: .init(frame: open, inner: box.inner)))
+        XCTAssertGreaterThanOrEqual(row.frame.minY + way.by.dy, bar.frame.maxY + AuditRunner.topBarSoftEdge)
+        // In the bar's soft edge too; a row below that stays.
+        let near = Node(.staticText, "Library", CGRect(x: 24, y: 117, width: 354, height: 44)), clear = Node(.staticText, "Folders", CGRect(x: 24, y: 175, width: 354, height: 20))
+        let list = Node(.other, "", CGRect(x: 0, y: 0, width: 402, height: 874), [Node(.scrollView, "", CGRect(x: 0, y: 0, width: 402, height: 874), [near, clear]), bar])
+        for (node, hidden) in [(near, true), (clear, false)] {
+            let f = try XCTUnwrap(AuditRunner.find(node, in: list))
+            XCTAssertEqual(AuditRunner.hiding(f.element, within: f.within, under: AuditRunner.bars(list)) != nil, hidden, node.label)
+        }
+        let own = try XCTUnwrap(AuditRunner.find(title, in: root))
+        XCTAssertNil(AuditRunner.hiding(own.element, within: own.within, under: bars))
     }
 
     /// The options of a question scroll in the box that stands where the message field does: that bar takes nothing of it.

@@ -18,41 +18,35 @@ afterEach(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, 
 
 async function cardOf(source: object, wish?: Wish) {
   const broker = new FakeApprovalBroker({ clock: new FakeClock() });
-  const opened = await openPluginRegistry({ mossHome: temp("moss-words-"), os: "macos", broker, secrets: new MemorySecretStore(), settleMs: 50 });
+  const opened = await openPluginRegistry({ mossHome: temp("moss-words-"), os: "macos", broker, secrets: new MemorySecretStore(), settleMs: 50, computer: () => "Studio" });
   try {
     const m = pluginRegistryMethods({ opened, host: { restart: async () => {} }, home: temps.at(-1)! });
     const r = (await underWish(wish, () => m["plugin.install"]!({ source }, APP))) as { id: string; card: string };
     const card = broker.cards().find((c) => c.id === r.card)!;
     const got = (await m["plugin.get"]!({ id: r.id }, APP)) as { plugin: { provenance: object } };
-    return { named: card.pluginId, fields: card.fields, provenance: got.plugin.provenance, all: JSON.stringify(card.fields) };
+    return { named: card.pluginId, home: card.computer, fields: card.fields, provenance: got.plugin.provenance, all: JSON.stringify(card.fields) };
   } finally { opened.close(); }
 }
 const items = (f: unknown) => (f as { items: string[] }).items;
 const url = (value: string) => ({ from: "wrap", kind: "mcp-url", value });
 
-test("a connector an agent proposed: the question, who wants it and why, whose it is, what a yes means and its address; never that the person added it", async () => {
-  const { named, fields, provenance, all } = await cardOf(url("https://mcp.linear.app/mcp"), { by: "The session Fix the login", why: "To read the issue\nyou named" });
-  expect(fields.title).toEqual({ type: "text", text: "Connect Linear?" });
-  expect(fields.reason).toEqual({ type: "rows", rows: [{ label: "Wanted by", value: "The session Fix the login", name: true }, { label: "What for", value: "To read the issue you named", name: true }] });
-  expect(items(fields.what)).toEqual([
-    "Linear's own service. Finds, writes and updates your Linear issues, projects and comments.",
-    "If you say yes, all your bots and sessions can use its tools. You sign in at Linear next.",
-    "Its tools talk to mcp.linear.app and to no other address. Nothing of it runs on your environments.",
-  ]);
-  // The technical lines are all there still, one press away.
-  expect(items(fields.detail)).toEqual([
-    "mcp-linear is data only: files, no code.", "It adds: mcpServers.", "Its components reach only mcp.linear.app.",
-    "MOSS made this plugin around an MCP server's address; you can open and edit it in the plugins folder.",
-  ]);
+test("a connector of MOSS's own list an agent proposed: the small card, who wants it and why, what it does and what comes next", async () => {
+  const { named, home, fields, provenance } = await cardOf(url("https://mcp.linear.app/mcp"), { by: "The session Fix the login", why: "To read the issue\nyou named" });
+  expect(fields).toEqual({
+    title: { type: "text", text: "Connect Linear?" },
+    reason: { type: "text", text: "You sign in at Linear next." },
+    detail: { type: "text", text: "Finds, writes and updates your Linear issues, projects and comments." },
+  });
+  // A screen asks this environment for the service's picture.
+  expect(home).toBe("Studio");
   // It is an address, no plugin with files: the card names none, so the apps show no inner name and offer no Review.
   expect(named).toBeUndefined();
-  expect(all).not.toContain("You added it");
   expect(provenance).toMatchObject({ by: "user-app", wanted: { by: "The session Fix the login", why: "To read the issue you named" } });
 });
 
-test("the same connector the person adds: the same words, and that they added it", async () => {
+test("the same connector the person adds: the same words, wanted by nobody else", async () => {
   const { fields, provenance } = await cardOf(url("https://mcp.linear.app/mcp"));
-  expect([fields.title, fields.reason, fields.source, items(fields.what).length]).toEqual([{ type: "text", text: "Connect Linear?" }, undefined, { type: "text", text: "You added it in the app." }, 3]);
+  expect(fields.reason).toEqual({ type: "text", text: "You sign in at Linear next." });
   expect(provenance).not.toHaveProperty("wanted");
 });
 
