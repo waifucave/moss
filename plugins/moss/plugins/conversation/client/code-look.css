@@ -1242,7 +1242,7 @@ button.cl-conv-working__beside:hover {
   gap: 12px;
   min-height: 44px;
   margin: 0;
-  padding: 6px 18px 6px 10px;
+  padding: 6px 16px 6px 10px;
   border-radius: 12px;
   background: var(--cl-answer-ground);
   color: var(--moss-color-text);
