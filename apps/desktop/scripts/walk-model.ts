@@ -15,10 +15,13 @@ const wordsOf = (m: Msg): string => typeof m.content === "string" ? m.content : 
 /** What the engine adds beside a person's words is not the person's. */
 const plain = (s: string): string => s.replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/g, "").replace(/<task-notification[\s\S]*?(?:<\/task-notification>|$)/g, "");
 
-export interface WalkModel { url: string; asked(): { at: number; kind: string; said: string }[]; /** The provider can't be reached (`true`): every connection is dropped. */ gone(v: boolean): void; stop(): void }
+/** What the walk has an agent remember. No person's message holds these words, so a request that has them got them from the project's memory. */
+export const NOTE = "Closed on the first Monday of the month";
+
+export interface WalkModel { url: string; asked(): { at: number; kind: string; said: string; /** The request holds the note a session before it kept (`NOTE`). */ note: boolean }[]; /** The provider can't be reached (`true`): every connection is dropped. */ gone(v: boolean): void; stop(): void }
 
 export function startWalkModel(port: number, turns: () => Turn[], say: (line: string) => void): WalkModel {
-  const asked: { at: number; kind: string; said: string }[] = [];
+  const asked: ReturnType<WalkModel["asked"]> = [];
   const unknown = new Set<string>();
   const open = () => Bun.serve({
     hostname: "127.0.0.1", port, idleTimeout: 0,
@@ -51,7 +54,7 @@ export function startWalkModel(port: number, turns: () => Turn[], say: (line: st
         const n = messages.slice(at + 1).filter((m) => m.role === "assistant").length;
         round = (typeof turn.rounds === "function" ? turn.rounds(n) : turn.rounds[n]) ?? { text: "That’s done." };
       }
-      asked.push({ at: Date.now(), kind, said: (turn?.phrase ?? "").slice(0, 60) });
+      asked.push({ at: Date.now(), kind, said: (turn?.phrase ?? "").slice(0, 60), note: raw.includes(NOTE) });
       const id = `msg_walk_${randomUUID().slice(0, 12)}`;
       if (round.refuse !== undefined) return Response.json({ type: "error", error: { type: round.refuse.type, message: round.refuse.message } }, { status: round.refuse.status });
       const calls = (round.calls ?? []).flatMap((c) => {

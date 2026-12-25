@@ -78,6 +78,13 @@ const repository = (name: string): string => {
 };
 
 describe("reading a repository", () => {
+  test("no git of the engine's asks Windows for a console of its own: each start says `windowsHide`", () => {
+    for (const file of ["../work/git.ts", "../../agent/worktree.ts", "../../migration/project-files.ts"]) {
+      const starts = readFileSync(join(import.meta.dir, file), "utf8").split("\n").filter((l) => /(Bun\.spawn(Sync)?|execFileSync)\(/.test(l) && !l.trimStart().startsWith("//"));
+      expect(starts.length, file).toBeGreaterThan(0);
+      for (const l of starts) expect(l, file).toContain("windowsHide: true");
+    }
+  });
   test("twelve that ask at once share two readings of three programs each; one asked after a commit has that commit", async () => {
     const dir = repository("asked");
     const before = gitRuns.gitReads;

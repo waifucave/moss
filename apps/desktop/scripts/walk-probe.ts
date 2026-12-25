@@ -8,13 +8,13 @@
 // It is walked by hand before a release (pictures-code.yml, walk_only) and is no gate: what it prints as `FINDING` is for a person to
 // look at with the pictures beside it. A station that can't be reached is said (`NOT WALKED`) and fails the job at its end.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync, appendFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, appendFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Cdp } from "../../../scripts/acceptance/cdp";
 import type { MossClient } from "../../../scripts/acceptance/client";
 import type { FakeProvider } from "../../../scripts/acceptance/fake-anthropic";
-import { startWalkModel, type Call, type Turn, type WalkModel } from "./walk-model";
+import { NOTE, startWalkModel, type Call, type Turn, type WalkModel } from "./walk-model";
 
 interface Again { stopEngine(): Promise<void>; crashEngine(): Promise<void>; startEngine(): Promise<MossClient>; closeApp(quit: (p: { kill(signal?: string): boolean }) => void): Promise<boolean>; openApp(): Promise<{ cdp: Cdp; rpc: MossClient }> }
 interface Ctx { cdp: Cdp; rpc: MossClient; home: string; fake: FakeProvider; root: string; logs: string; dummyKey: string; again: Again }
@@ -263,6 +263,17 @@ export async function run(ctx: Ctx): Promise<void> {
   // What the model does for each thing the person asks.
   const at = (dir: string, ...p: string[]) => join(dir, ...p);
   const read = (f: string): Call => ({ tool: "Read", input: { file_path: at(web, f) } });
+  /** What a session's tools answered, as the runtime wrote it down: a refusal is read there. `said` is a message of the session. */
+  const toolsSaid = (said: string): void => {
+    for (const p of [join(ctx.home, "sdk", "projects"), join(ctx.home, "projects")].filter((x) => existsSync(x))) for (const n of readdirSync(p).filter((x) => x.endsWith(`-${basename(web)}`))) {
+      for (const f of readdirSync(join(p, n)).filter((x) => x.endsWith(".jsonl"))) {
+        const lines = readFileSync(join(p, n, f), "utf8").split("\n"), from = lines.findIndex((l) => l.includes(said));
+        if (from >= 0) for (const l of lines.slice(from).filter((x) => x.includes("tool_result"))) { const at = l.indexOf('"content":', l.indexOf("tool_result")); say(`a tool's answer: ${l.slice(at, at + 260)}`); }
+      }
+    }
+  };
+  /** The memory folder the engine made for a project of this walk: its name ends with the project's own. */
+  const memoryOf = (dir: string): string | undefined => [join(ctx.home, "sdk", "projects"), join(ctx.home, "projects")].flatMap((p) => (existsSync(p) ? readdirSync(p).filter((n) => n.endsWith(`-${basename(dir)}`)).map((n) => join(p, n, "memory")) : [])).find((p) => existsSync(p));
   const bash = (command: string, description: string, more: object = {}): Call => ({ tool: "Bash", input: { command, description, ...more } });
   const long = (k: number) => `This is part ${k} of what I found. The page asks for the list twice, once when it opens and once when the header has settled, and the second answer replaces the first a moment later. On a fast line nobody notices; on a slow one the list is drawn, emptied and drawn again.`;
   const turns: Turn[] = [
@@ -306,6 +317,16 @@ export async function run(ctx: Ctx): Promise<void> {
       { text: "It runs beside our work.", calls: [bash("i=0; while [ $i -lt 400 ]; do i=$((i+1)); echo \"page $i served\"; sleep 1; done", "Serve the preview", { run_in_background: true })] },
       { text: "The preview is running. Tell me when you want it stopped." },
     ] },
+    { phrase: "Remember when the shop is closed", title: "The shop's hours", rounds: (k) => k === 0
+      ? { text: "I'll keep that.", calls: [{ tool: "Write", input: { file_path: join(memoryOf(web) ?? join(web, "no-memory-folder"), "MEMORY.md"), content: `- ${NOTE}\n` } }] }
+      : k === 1 ? { calls: [{ tool: "Read", input: { file_path: join(memoryOf(web) ?? join(web, "no-memory-folder"), "MEMORY.md") } }] } : { text: "I have it written down." } },
+    { phrase: "Note the hours in the code and check them before each commit", rounds: [
+      { text: "Two small files.", calls: [{ tool: "Write", input: { file_path: at(web, "src/hours.ts"), content: "export const closed = \"first Monday\";\n" } }] },
+      { calls: [{ tool: "Write", input: { file_path: at(web, ".git/info/attributes"), content: "*.ts text\n" } }] },
+      { calls: [{ tool: "Write", input: { file_path: at(web, ".git/hooks/pre-commit"), content: "#!/bin/sh\nexit 0\n" } }] },
+      { text: "The hours are in the code. The check before each commit is yours to decide." },
+    ] },
+    { phrase: "Can I come by next week", title: "A visit", rounds: [{ text: "Yes, on any day but the first Monday." }] },
     { phrase: "What does the limiter do", title: "The limiter", rounds: [{ text: "It lets twenty requests through in a second and turns the rest away.", pace: 20 }] },
     { phrase: "Write a long history of the shop", title: "History of the shop", rounds: [{ text: Array.from({ length: 60 }, (_, i) => `**Year ${i + 1}.** ${long(i + 1)}`).join("\n\n"), pace: 40 }] },
     { phrase: "Count the screens slowly", title: "Screens counted", rounds: (k) => k < 40 ? { text: `Screen ${k + 1}.`, calls: [bash("sleep 3; echo one more", `Count screen ${k + 1}`)] } : undefined },
@@ -325,7 +346,16 @@ export async function run(ctx: Ctx): Promise<void> {
   seam("MOSS_TEST_APPEARANCE_FILE", "light");
   seam("MOSS_TEST_WINDOW_SIZE_FILE", "1440x900");
   const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name ?? "Studio";
-  const start = async (dir: string, prompt: string): Promise<string> => (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/work/${basename(dir)}`, model: MODEL, prompt }, 60_000)).session;
+  const starts: { prompt: string; at: number; given?: number }[] = [];
+  const start = async (dir: string, prompt: string): Promise<string> => {
+    const s: (typeof starts)[number] = { prompt, at: Date.now() };
+    starts.push(s);
+    const r = await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/work/${basename(dir)}`, model: MODEL, prompt }, 60_000);
+    s.given = Date.now();
+    return r.session;
+  };
+  /** How long each session took from being asked for to its first request to the model. */
+  const startsSaid = (): void => { for (const x of starts) { const a = model.asked().find((q) => q.kind === "turn" && q.said !== "" && q.at >= x.at && x.prompt.includes(q.said)); say(`a session's start: ${a === undefined ? "no request" : `${a.at - x.at} ms`} to its first request, the call itself ${(x.given ?? x.at) - x.at} ms ("${x.prompt.slice(0, 40)}")`); } };
   const status = async (id: string) => (await rpc.request<{ session: { status?: string } }>("session.get", { id })).session.status;
   const ended = (id: string, ms = 120_000) => until(`the end of ${id}'s turn`, ms, async () => ((await status(id)) === "idle" ? true : undefined), 300);
   const row = (id: string) => `.cl-sidebar__row[data-session="${id}"]`;
@@ -391,6 +421,7 @@ export async function run(ctx: Ctx): Promise<void> {
   model.stop();
   sampling = false;
   besideSaid();
+  startsSaid();
   say(`${n} steps, ${findings} findings; not walked: ${missed.join("; ") || "none"}`);
   if (missed.length > 0) throw new Error(`stations not walked: ${missed.join("; ")}`);
 
@@ -404,7 +435,10 @@ export async function run(ctx: Ctx): Promise<void> {
       await step("The folder chosen", async () => { for (const t of ["Choose a folder", "Open a folder", "Other folder", "folder…"]) if (await has(".cv-start__menu [role^=menuitem], .cv-start__menu button", t)) return press(".cv-start__menu [role^=menuitem], .cv-start__menu button", t); throw new Error("no row that chooses a folder"); });
       await step("The first message written", async () => { await press(".cv-start__field"); await type("The cart shows the wrong total when I buy three of the same", 14); });
       await step("Sent", send, { moves: true, film: 14, settle: 700 });
-      await step("The edit allowed", async () => { if (!(await allow(40_000))) throw new Error("no card asked for the edit"); }, { film: 5, settle: 500, quiet: true });
+      // The first command after MOSS's setup on Windows waits for the sandbox's one-time work on the person's home (17 to 41 s on GitHub's machines); said each time.
+      const askedAt = Date.now();
+      await step("The edit allowed", async () => { if (!(await allow(120_000))) throw new Error("no card asked for the edit"); }, { film: 5, settle: 500, quiet: true });
+      say(`the first session's edit was allowed ${Math.round((Date.now() - askedAt) / 1000)} s after it was asked for`);
       await idle();
       await step("The first turn over", async () => undefined, { quiet: true, settle: 1200 });
     });
@@ -468,6 +502,40 @@ export async function run(ctx: Ctx): Promise<void> {
       await idle(60_000).catch((e: unknown) => finding("A background command", `the turn did not end while the command runs (${why(e)})`));
       await step("It runs beside the finished turn", async () => undefined, { quiet: true, settle: 2500 });
     });
+    // The agent keeps a note in the project's memory, and a session after it is given the note (on Windows no project had such a folder until 2026-12-25).
+    await station("a note it keeps", 180_000, async () => {
+      const kept = await start(web, "Remember when the shop is closed"); await sleep(1500); await openRow(kept).catch(() => undefined);
+      await ended(kept, 90_000);
+      await step("A note kept", async () => undefined, { quiet: true });
+      toolsSaid("Remember when the shop is closed");
+      const folder = memoryOf(web), file = folder === undefined ? undefined : join(folder, "MEMORY.md");
+      say(`the project's memory folder: ${folder?.split(/[\\/]/).slice(-2).join("/") ?? "none"}`);
+      if (file === undefined || !existsSync(file) || !readFileSync(file, "utf8").includes(NOTE)) throw new Error("the note isn't in the project's memory folder");
+      const later = await start(web, "Can I come by next week"); await ended(later, 90_000);
+      if (!model.asked().some((a) => a.kind === "turn" && a.said === "Can I come by next week" && a.note)) throw new Error("the session after it wasn't given the note");
+      say("the note was written, read, and given to the session after it");
+    });
+    // At the ordinary level a file of the project and one in `.git` are each asked about; the one in `.git` is denied and stays unwritten, on Windows as on the Mac.
+    // A hook of the repository isn't asked about: MOSS keeps that folder closed.
+    // (Where edits are allowed MOSS lets the agent write both without a word, on every system.)
+    await station("a file in .git", 180_000, async () => {
+      const cards = async () => (await cdp.documents()).filter((d) => d.url.startsWith("moss-sealed://card/"));
+      const words = async () => (await Promise.all((await cards()).map((d) => cdp.evaluate(d.session, "document.body.innerText").catch(() => "")))).map(String).join(" / ").replace(/\s+/g, " ");
+      await step("Two files asked for", () => ask("Note the hours in the code and check them before each commit"), { film: 2, settle: 1500 });
+      await until("the card for the project's file", 60_000, async () => ((await words()).includes("hours.ts") ? true : undefined));
+      if (!(await allow(20_000))) throw new Error("the project's file has no yes");
+      await until("the card for the file in .git", 60_000, async () => ((await words()).includes("attributes") ? true : undefined)).catch((e: unknown) => { toolsSaid("Note the hours in the code"); throw e; });
+      say(`the card says: ${(await words()).slice(0, 300)}`);
+      await sleep(1500);
+      await step("A card for .git", async () => undefined, { quiet: true });
+      await step("Denied", async () => { for (const d of await cards()) { const c = await cdp.centerOf(d.session, "button", "=Deny").catch(() => undefined); if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return; } } throw new Error("the card has no Deny"); }, { settle: 1500, quiet: true });
+      await idle(60_000);
+      toolsSaid("Note the hours in the code");
+      if (!existsSync(join(web, "src", "hours.ts"))) throw new Error("the allowed file wasn't written");
+      if (existsSync(join(web, ".git", "info", "attributes"))) throw new Error("the denied file was written");
+      if (existsSync(join(web, ".git", "hooks", "pre-commit"))) throw new Error("the hook was written");
+      say("the project's file was written, the one in .git was asked about, denied and not written, and no hook was");
+    });
     await station("dark", 60_000, async () => {
       await step("The Mac goes dark", async () => { seam("MOSS_TEST_APPEARANCE_FILE", "dark"); for (const d of await cdp.documents()) await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] }, d.session).catch(() => undefined); }, { film: 4, settle: 250, quiet: true });
     });
@@ -475,8 +543,10 @@ export async function run(ctx: Ctx): Promise<void> {
 
   async function several(): Promise<void> {
     const cart = await start(web, "The cart shows the wrong total when I buy three of the same"); await sleep(2000); await openRow(cart).catch(() => undefined);
-    await station("while a card waits", 120_000, async () => {
-      await until("the card", 60_000, async () => ((await cdp.documents()).some((d) => d.url.startsWith("moss-sealed://card/")) ? true : undefined));
+    await station("while a card waits", 180_000, async () => {
+      const from = Date.now();
+      await until("the card", 110_000, async () => ((await cdp.documents()).some((d) => d.url.startsWith("moss-sealed://card/")) ? true : undefined));
+      say(`the first session's card stood there ${Math.round((Date.now() - from) / 1000)} s later`);
       await step("A card waits", async () => undefined, { quiet: true, settle: 900 });
       await step("A command tried", async () => { await press(".cl-composer__field"); await type("/", 20); }, { settle: 600 });
       await step("And taken back", () => key("Backspace", 8), { settle: 500 });
