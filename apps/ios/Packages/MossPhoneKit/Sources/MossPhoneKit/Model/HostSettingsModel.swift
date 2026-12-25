@@ -17,6 +17,8 @@ public final class HostSettingsModel {
     /// The connectors that list no tools until they are connected.
     public private(set) var waitingTools: [HostToolGroup] = []
     public private(set) var secrets: [SavedSecret]?
+    /// The sign-ins of the connectors that have some, by plugin; read while its page is open.
+    public private(set) var signIns: [String: [ServiceSignIn]] = [:]
     public private(set) var providers: [KeylessProvider]?
     public private(set) var bots: [String: String] = [:]
     public private(set) var busy: Set<String> = []
@@ -41,7 +43,7 @@ public final class HostSettingsModel {
         turn += 1
         checked = false; offered = false
         plugins = []; devices = []; rules = []; bots = [:]
-        muted = nil; tools = nil; waitingTools = []; secrets = nil; providers = nil
+        muted = nil; tools = nil; waitingTools = []; secrets = nil; providers = nil; signIns = [:]
         busy = []; notes = [:]; raisedCard = nil
     }
 
@@ -84,6 +86,7 @@ public final class HostSettingsModel {
         // A kept rule names its bot by its id; MOSS shows the bot's name.
         if app == .moss, let list = try? await client.bots() { bots = Dictionary(list.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
     }
+    public func loadSignIns(_ plugin: String) async { await read(.serviceSignIns(plugin)) { signIns[plugin] = $0 } }
     public func loadSecrets() async { if app == .moss { await read(.secrets) { secrets = $0 } } }
 
     /// Every provider that takes a key and has none: each plugin that is on says its own sign-ins, a few at a time.

@@ -167,6 +167,45 @@ final class HostSettingsTests: XCTestCase {
         XCTAssertNil(code.host.secrets, "the bots' secrets are MOSS's")
     }
 
+    func testAConnectorSetUpByHandIsFilledInAndSwitchedOnFromThePhone() async throws {
+        let client = FakeEngineClient(scenario: .connectToken)
+        let model = SettingsModel(client: client, version: "1.0 (1)")
+        let host = model.host
+        await model.load()
+        await host.refresh()
+        func github() throws -> HostPlugin { try XCTUnwrap(host.plugins.first { $0.id == "moss/github" }) }
+        let up = try XCTUnwrap(github().setUp)
+        XCTAssertEqual([up.steps.count, up.steps.filter { $0.page != nil }.count], [4, 1])
+        XCTAssertEqual(up.steps[0].page?.host, "github.com"); XCTAssertEqual(up.connector, "github"); XCTAssertFalse(up.signIn)
+        await host.setPlugin(try github(), enabled: true)
+        XCTAssertEqual(host.notes["plugin:moss/github"], "Fill in Token first: the steps on GitHub's page say where it comes from.")
+        XCTAssertEqual(model.fields(ofPlugin: "moss/github").map(\.title), ["Token"])
+        let value = UUID().uuidString
+        let kept = await model.setSecret(model.fields(ofPlugin: "moss/github")[0], value: value)
+        XCTAssertTrue(kept)
+        XCTAssertEqual(model.fields(ofPlugin: "moss/github")[0].set, true)
+        XCTAssertNil(model.fields(ofPlugin: "moss/github")[0].value)
+        await host.setPlugin(try github(), enabled: true)
+        XCTAssertTrue(try github().enabled)
+        let calls = await client.hostCalls, plain = await client.settingsSetCalls
+        XCTAssertFalse(calls.contains { $0.params.contains(value) }); XCTAssertTrue(plain.isEmpty)
+        // Meta's one field is a plain one: it takes what is typed, and shows it.
+        let id = try XCTUnwrap(model.fields(ofPlugin: "moss/meta").first)
+        XCTAssertEqual(id.value, .text(""))
+        await model.setText(id, text: "made-up-id")
+        XCTAssertEqual(model.fields(ofPlugin: "moss/meta").map(\.value), [.text("made-up-id")])
+        // A connector whose sign-in ends on the environment says how that stands.
+        await host.loadSignIns("moss/slack")
+        XCTAssertEqual(host.signIns["moss/slack"], [ServiceSignIn(id: 0, name: "Slack", signedIn: false, words: "Signed out")])
+        XCTAssertTrue(try XCTUnwrap(host.plugins.first { $0.id == "moss/mac-calendar" }).macAsks)
+    }
+
+    func testAStepsPageIsAWebAddressOrNothing() throws {
+        let row = #"{"id":"a","name":"A","state":"off","enabled":false,"source":"index","setUp":{"connector":"a","steps":[{"text":"One","url":"file:///tmp/x"},{"text":"Two","url":"https://example.com/new"},{"text":3}]}}"#
+        let read = try HostRequest.plugins.answer(#"{"plugins":[\#(row)]}"#, visible: { $0 })
+        XCTAssertEqual(read[0].setUp?.steps, [.init(text: "One"), .init(text: "Two", page: URL(string: "https://example.com/new"))])
+    }
+
     func testADeviceIsRenamedMadeMainAndRemoved() async throws {
         let (client, model) = await make(.code)
         let host = model.host

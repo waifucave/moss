@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const ID: &str = "dc17303e-9097-4657-b9b5-e428853bf249";
 
+const FIELD: &str = "plugin:moss/github.token";
+
 fn row() -> Value {
     json!({"request":ID,"bot":"alpha","name":"Example key","purpose":"Read a forecast","replacing":false})
 }
@@ -69,6 +71,15 @@ impl Caller for OneShot {
                     _ => Ok(json!({"state":"failed","reason":"no"})),
                 }
             }
+            "settings.set" => {
+                assert!(params["computer"] == "Studio" && params["id"] == FIELD && params["secretOnly"] == true && params.as_object().unwrap().len() == 4);
+                assert!(engine::is_private(method, &params));
+                if params["value"] == "echo-test" {
+                    return Err(CoreError::refused("echo-test"));
+                }
+                Ok(json!({"applied":true,"entry":{"id":FIELD,"section":"plugin:moss/github","title":"Token","apps":["moss"],"kind":"secret",
+                    "set":!params["value"].is_null(),"belongs":"person","change":"yes","asOf":1}}))
+            }
             _ => panic!("unexpected method"),
         }
     }
@@ -121,4 +132,20 @@ async fn a_saved_secret_and_a_provider_key_are_one_call_each_and_a_failure_repea
     ];
     assert!(errors.iter().all(|e| !e.contains("echo-test")));
     assert_eq!(link.0.load(Ordering::SeqCst), 6);
+}
+
+#[tokio::test]
+async fn a_key_that_is_a_setting_is_one_private_call_and_a_failure_repeats_nothing() {
+    let link = OneShot(AtomicUsize::new(0));
+    let fill = |value: Option<&str>| engine::settings_secret(&link, "Studio", FIELD, value.map(str::to_string));
+    assert!(fill(Some(" ")).await.is_err());
+    assert!(engine::settings_secret(&link, "Studio", FIELD, Some("x".repeat(8193))).await.is_err());
+    assert_eq!(link.0.load(Ordering::SeqCst), 0);
+    let kept = fill(Some("sample")).await.unwrap();
+    assert!(kept.set == Some(true) && !format!("{kept:?}").contains("sample"));
+    assert_eq!(fill(None).await.unwrap().set, Some(false));
+    assert!(!format!("{:?}", fill(Some("echo-test")).await.unwrap_err()).contains("echo-test"));
+    assert_eq!(link.0.load(Ordering::SeqCst), 3);
+    // A plain setting stays a plain call.
+    assert!(!engine::is_private("settings.set", &json!({"computer":"Studio","id":"ui.appearance","value":"dark"})));
 }

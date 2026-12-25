@@ -208,6 +208,9 @@ interface EngineClient {
     suspend fun settingsSet(computer: String, id: String, value: SettingValue, confirmed: Boolean = false): SettingsEntry { throw SettingsNotOffered() }
     /** What Settings does on the paired environment beside the list ([HostCalls]). Throws [HostSettingsNotOffered] on an older MOSS. */
     suspend fun <T> host(request: HostRequest<T>): T { throw HostSettingsNotOffered() }
+    /** `settings.set` for a setting that is a key: the value goes once over the live link to the environment's secret store, or null removes it. Throws
+     *  [KeyNeedsUpdate], having sent nothing, for an environment whose MOSS is older, and [NotSaved] for anything else. */
+    suspend fun saveSettingKey(computer: String, id: String, value: String?): SettingsEntry { throw NotSaved() }
     /** `secret.save`: the value goes once over the live link to the environment's secret store. Throws [NotSaved] for anything else. */
     suspend fun saveSecret(name: String, purpose: String, value: String) { throw NotSaved() }
     /** `plugin.auth.signIn` with a provider's key, once over the live link: whether the key was taken. */

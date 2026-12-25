@@ -21,7 +21,9 @@ sealed class HostOutcome {
 
 /** One plugin of the environment, as its row draws it (`plugin.list`). `provider`: it brings a provider's models and nothing else. */
 data class HostPlugin(val id: String, val name: String, val state: State = State.running, val enabled: Boolean = true, val reason: String? = null,
-                      val source: String = "bundled", val provider: Boolean = false) {
+                      val source: String = "bundled", val provider: Boolean = false,
+                      /** What the person does once, by hand, before it works. */ val setUp: PluginSetUp? = null,
+                      /** One of the person's own apps: macOS asks on the environment before it works. */ val macAsks: Boolean = false) {
     enum class State(val words: String) {
         found("Waits for your OK"), refused("Refused"), invalid("Invalid"), off("Off"), waiting("Waiting"), running("On"), stopped("Stopped after an error")
     }
@@ -33,6 +35,15 @@ data class HostPlugin(val id: String, val name: String, val state: State = State
     /** What came with MOSS is switched off, never removed; a development folder is removed at the environment. */
     val removable get() = !part && source != "bundled" && source != "dev"
 }
+
+/** How a connector is set up by hand (`plugin.list`'s `setUp`): its steps, the id its card names it by, and whether a sign-in follows, which ends on
+ *  the environment and so is made there. */
+data class PluginSetUp(val steps: List<Step>, val connector: String, val signIn: Boolean = false) {
+    /** `page`: the maker's, for the phone's browser. */
+    data class Step(val text: String, val page: String? = null)
+}
+/** One of the sign-ins that follow, as the environment has it now. */
+data class ServiceSignIn(val index: Int, val name: String?, val signedIn: Boolean, val words: String)
 
 enum class ToolPermission(val title: String) { allow("Always allow"), ask("Ask"), deny("Always block") }
 enum class ToolAvailability(val wire: String, val title: String) { Off("off", "Off"), OnDemand("on-demand", "On demand"), Always("always", "Always on") }
@@ -108,6 +119,8 @@ data class ReadRule(val rule: String, val place: String = placeOf(rule)) {
 class HostSettingsNotOffered : Exception("Update MOSS on this environment to change this here.")
 /** A typed value wasn't confirmed as kept. It carries nothing of what was sent, nor of what the environment said. */
 class NotSaved : Exception("not saved")
+/** The environment's MOSS is too old to take a key for a setting. Nothing was sent. */
+class KeyNeedsUpdate : Exception("update MOSS on this environment first")
 
 object HostCalls {
     private fun of(vararg pairs: Pair<String, Any?>) = JSONObject().apply { pairs.forEach { (k, v) -> if (v != null) put(k, v) } }
@@ -137,7 +150,23 @@ object HostCalls {
             val id = r.text("id")?.takeIf { visible(it) == it } ?: return@mapNotNull null
             val state = HostPlugin.State.entries.firstOrNull { it.name == r.text("state") } ?: return@mapNotNull null
             HostPlugin(id, r.text("name")?.let(visible)?.ifEmpty { null } ?: id, state, r.optBoolean("enabled"), r.text("reason")?.let(visible),
-                r.text("source") ?: return@mapNotNull null, r.optJSONArray("labels").words() == listOf("Model"))
+                r.text("source") ?: return@mapNotNull null, r.optJSONArray("labels").words() == listOf("Model"),
+                setUp = r.optJSONObject("setUp")?.let { up ->
+                    PluginSetUp(up.rows("steps").mapNotNull { s -> s.text("text")?.let { PluginSetUp.Step(visible(it), (s.opt("url") as? String)?.takeIf(::webPage)) } },
+                        up.text("connector").orEmpty(), up.optBoolean("signIn"))
+                }, macAsks = r.optBoolean("macAsks"))
+        }
+    }
+    /** A step's page opens in the browser: a web address, nothing else. */
+    private fun webPage(url: String) = runCatching { java.net.URI(url).let { it.scheme == "https" && it.host != null } }.getOrDefault(false)
+    fun serviceSignIns(plugin: String) = HostRequest("plugin.auth.list", of("id" to plugin)) { o, visible ->
+        o.rows("auth").filter { it.text("method") != "api-key" && it.text("method") != "core" }.map { r ->
+            val state = r.text("state")
+            ServiceSignIn(r.getInt("index"), r.text("name")?.let(visible), state == "signed-in", when (state) {
+                "signed-in" -> r.text("account")?.let(visible) ?: "Signed in"
+                "expired" -> "The sign-in ended"
+                else -> r.text("reason")?.let(visible) ?: "Signed out"
+            })
         }
     }
     fun setPlugin(id: String, enabled: Boolean) = change("plugin.setEnabled", of("id" to id, "enabled" to enabled))

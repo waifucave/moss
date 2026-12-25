@@ -48,10 +48,11 @@ export interface PartConnectDeps {
 /** How it ended: the person said no on the card, or yes and macOS allows it, or yes and macOS doesn't. */
 export type PartEnd = "refused" | "connected" | "not-allowed";
 
+/** macOS asks on that computer alone: read on a phone, the card has to say which. */
 export function partCard(plugin: string, computer: string, wish: Wish | undefined): MossApprovalRequest {
   const p = macPart(plugin), name = p === undefined ? undefined : trustedTitleName({ kind: "engine" }, p.name);
   if (p === undefined || name === undefined) throw new ContractError("not_found", `${plugin} isn't one of the apps MOSS can connect`);
-  return connectCard({ row: `${CONNECTOR_ROW}${p.id}`, name, does: `let your bots ${p.does}`, before: p.asks, more: `${p.about} ${p.more ?? "macOS names MOSS Connect when it asks: a part of MOSS, for this alone."}` }, wish, computer === "" ? undefined : computer);
+  return connectCard({ row: `${CONNECTOR_ROW}${p.id}`, name, does: `let your bots ${p.does}`, before: computer === "" ? p.asks : p.asks.replace("macOS asks next.", `macOS asks next, on ${computer}.`), more: `${p.about} ${p.more ?? "macOS names MOSS Connect when it asks: a part of MOSS, for this alone."}` }, wish, computer === "" ? undefined : computer);
 }
 
 export class PartConnects {

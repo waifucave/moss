@@ -303,6 +303,10 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     }
     func secretSave(name: String, purpose: String, value: String) async throws { privateWrites += 1 }
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool { privateWrites += 1; return accept }
+    func settingsSecret(computer: String, id: String, value: String?) async throws -> SettingsEntry {
+        privateWrites += 1
+        return SettingsEntry(id: id, section: "keys", title: "Token", kind: "secret", set: value != nil)
+    }
     func secretPending() async throws -> [PrivatePrompt] { privateRequests }
     func secretSubmit(request: String, value: String) async throws -> Bool {
         privateWrites += 1
@@ -1063,6 +1067,26 @@ final class ClientTests: XCTestCase {
         XCTAssertFalse(conn.calls.contains { $0.1.contains(value) })
         conn.hostRefusal = .rpc(code: -32010, words: "", dataJSON: nil)
         do { _ = try await c.host(.reads); XCTFail("an older MOSS keeps these to its window") } catch is HostSettingsNotOffered {}
+    }
+
+    func testAKeyForASettingGoesOnceOverTheLiveLinkAndNotAtAllToAnOlderMoss() async throws {
+        let conn = FakeConnection()
+        conn.helloFeatures = ["settings.list"]
+        let (c, _) = client(conn)
+        _ = await c.pairedComputer
+        let value = UUID().uuidString, id = "plugin:moss/github.token"
+        do { _ = try await c.saveSettingKey(computer: "Studio", id: id, value: value); XCTFail("an older MOSS is sent no key") } catch is KeyNeedsUpdate {}
+        XCTAssertEqual(conn.privateWrites, 0)
+        conn.helloFeatures = ["settings.list", "settings.secret"]
+        let saved = try await c.saveSettingKey(computer: "Studio", id: id, value: value)
+        XCTAssertEqual(saved.set, true); XCTAssertNil(saved.value)
+        let removed = try await c.saveSettingKey(computer: "Studio", id: id, value: nil)
+        XCTAssertEqual(removed.set, false)
+        conn.linkState = .down
+        do { _ = try await c.saveSettingKey(computer: "Studio", id: id, value: value); XCTFail("never held for a dial") } catch is NotSaved {}
+        XCTAssertEqual(conn.privateWrites, 2)
+        XCTAssertTrue(conn.settingsSetCalls.isEmpty)
+        XCTAssertFalse(conn.calls.contains { $0.1.contains(value) })
     }
 
     func testPrivateEntryRequiresTheShownRequestOnTheLiveLink() async throws {

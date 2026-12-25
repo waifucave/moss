@@ -260,6 +260,7 @@ final class CardFieldsTests: XCTestCase {
         model.surface("s", inFront: true)
         model.layout("s", top, userScrolling: false); frame(model, "s")
         XCTAssertTrue(model.isPresented("s"))
+        XCTAssertEqual(model.presentations["s"], 1)
         model.sighted(card, on: "s")
         let ticket = model.frameRequest["s"]
         model.layout("s", bottom, userScrolling: false)          // moved, same size
@@ -268,6 +269,7 @@ final class CardFieldsTests: XCTestCase {
         frame(model, "s")
         XCTAssertFalse(model.mayAnswer(card), "the report from before the move is dropped, the stale frame ignored")
         XCTAssertTrue(model.isPresented("s"), "settled again at its new place")
+        XCTAssertEqual(model.presentations["s"], 2, "which tells the cards to report again, however quickly it came back")
         // The person's own scroll moves it too, and they are looking: a report then counts.
         model.layout("s", top, userScrolling: true)
         XCTAssertTrue(model.isPresented("s"), "the person's drag does not unsettle it")

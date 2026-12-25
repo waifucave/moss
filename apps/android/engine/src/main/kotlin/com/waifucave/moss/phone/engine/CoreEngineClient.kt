@@ -1240,6 +1240,11 @@ class CoreEngineClient(
         val link = lock.withLock { conn?.takeIf { app == PhoneApp.moss && it.state() == LinkState.UP } } ?: throw NotSaved()
         try { link.secretSave(name, purpose, value) } catch (e: CancellationException) { throw e } catch (_: Exception) { throw NotSaved() }
     }
+    override suspend fun saveSettingKey(computer: String, id: String, value: String?): SettingsEntry = io {
+        val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: throw NotSaved()
+        if ("settings.secret" !in link.features()) throw KeyNeedsUpdate()
+        try { Typed.settingsEntry(link.settingsSecret(computer, id, value)) } catch (e: CancellationException) { throw e } catch (_: Exception) { throw NotSaved() }
+    }
     override suspend fun saveProviderKey(plugin: String, index: Int, key: String): Boolean = io {
         val link = lock.withLock { conn?.takeIf { it.state() == LinkState.UP } } ?: throw NotSaved()
         try { link.providerKey(plugin, index.toUInt(), key) } catch (e: CancellationException) { throw e } catch (_: Exception) { throw NotSaved() }

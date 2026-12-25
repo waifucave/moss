@@ -36,6 +36,9 @@ public final class SettingsModel {
     public var selectedEnvironment: String = ""
     public private(set) var olderMoss = false
     public private(set) var loadedSettings = false
+    /// The last read of the list came to nothing.
+    private var listFailed = false
+    private var savingKeys: Set<String> = []
     public private(set) var pendingConfirmation: PendingSettingConfirmation?
     public private(set) var rowErrors: [String: String] = [:]
     /// Editable drafts for `number` and `text` fields only; secrets are never stored in this model.
@@ -184,6 +187,7 @@ public final class SettingsModel {
     }
 
     private func resetHostSettings() {
+        listFailed = false
         host.reset()
         environments = []
         selectedEnvironment = ""
@@ -256,6 +260,7 @@ public final class SettingsModel {
         do {
             let list = try await client.settingsList(computer: nil)
             olderMoss = false
+            listFailed = false
             environments = list
             if selectedEnvironment.isEmpty || !list.contains(where: { $0.computer == selectedEnvironment }) {
                 selectedEnvironment = list.first(where: \.isSelf)?.computer ?? list.first?.computer ?? ""
@@ -264,6 +269,7 @@ public final class SettingsModel {
             olderMoss = true
             environments = []
         } catch {
+            listFailed = true
             // Keep the last list shown if a refresh fails while offline or reconnecting.
         }
         loadedSettings = true
@@ -428,18 +434,48 @@ public final class SettingsModel {
         await sendSet(entry, value: .text(text), confirmed: false)
     }
 
-    /// Sends a secret directly to the environment (or `nil` to remove it). Never keeps the secret string in this model.
-    public func setSecret(_ entry: SettingsEntry, value: String?) async {
-        guard canEdit(entry), entry.knownKind == .secret else { return }
-        let payload: SettingValue
-        if let value {
-            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return }
-            payload = .text(trimmed)
-        } else {
-            payload = .null
+    /// Sends a key once to the environment's secret store (or `nil` to remove it), the way of an entry card's answer. Neither this model nor a line it
+    /// leaves ever holds it.
+    @discardableResult
+    public func setSecret(_ entry: SettingsEntry, value: String?) async -> Bool {
+        guard canEdit(entry), entry.knownKind == .secret, let env = selectedList?.computer else { return false }
+        let key = rowKey(computer: env, id: entry.id)
+        guard !savingKeys.contains(key) else { return false }
+        let typed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if typed?.isEmpty == true { return false }
+        savingKeys.insert(key)
+        rowErrors[key] = nil
+        defer { savingKeys.remove(key) }
+        do {
+            replace(try await client.saveSettingKey(computer: env, id: entry.id, value: typed), in: env)
+            return true
+        } catch is KeyNeedsUpdate {
+            rowErrors[key] = "Update MOSS on \(env) first: it is too old to take a key from this phone."
+        } catch {
+            rowErrors[key] = typed == nil ? "It wasn't removed. Try again." : "It wasn't saved. Try again."
         }
-        await sendSet(entry, value: payload, confirmed: false)
+        return false
+    }
+    /// Whether a key of this row is on its way.
+    func saving(_ entry: SettingsEntry) -> Bool { selectedList.map { savingKeys.contains(rowKey(computer: $0.computer, id: entry.id)) } == true }
+
+    // MARK: Before the environment has answered
+
+    /// Why Settings has nothing of the environment yet; nil once its tabs are there, or when there is nothing to wait for.
+    public enum Waiting: Equatable, Sendable { case loading, away, failed }
+    public var waiting: Waiting? {
+        if olderMoss || (loadedSettings && computer == nil) || (!environments.isEmpty && tabsReady) { return nil }
+        if case .unreachable = connection, computer != nil { return .away }
+        return environments.isEmpty && loadedSettings && listFailed ? .failed : .loading
+    }
+    public var waitingText: String? {
+        let name = computer?.name
+        switch waiting {
+        case nil: return nil
+        case .loading: return "Loading \(name.map { $0 + "'s" } ?? "your environment's") settings"
+        case .away: return "\(name ?? "Your environment") is off or can't be reached. Its settings show here once it's back."
+        case .failed: return "\(name ?? "Your environment")'s settings didn't load."
+        }
     }
 
     private func sendSet(_ entry: SettingsEntry, computer givenComputer: String? = nil, value: SettingValue, confirmed: Bool) async {
@@ -457,9 +493,7 @@ public final class SettingsModel {
         do {
             let updated = try await client.settingsSet(computer: env, id: entry.id, value: value, confirmed: confirmed)
             replace(updated, in: env)
-            if entry.knownKind != .secret {
-                drafts[key] = nil
-            }
+            drafts[key] = nil
         } catch let refused as SettingsRefused {
             rowErrors[key] = refused.words
         } catch {

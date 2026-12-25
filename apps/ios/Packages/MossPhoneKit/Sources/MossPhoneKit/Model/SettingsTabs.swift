@@ -131,7 +131,7 @@ extension SettingsModel {
     /// A setting's current value as plain words (never a secret).
     public func valueText(_ entry: SettingsEntry) -> String {
         switch entry.knownKind {
-        case .secret: return entry.set == true ? "Set" : "Not set"
+        case .secret: return entry.set == true ? "Saved" : "Not set"
         case .choice: return displayTitle(forChoice: entry)
         default: return entry.value?.displayText ?? "—"
         }

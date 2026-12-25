@@ -176,6 +176,69 @@
                     "maxLength": 40
                   }
                 },
+                "setUp": {
+                  "type": "object",
+                  "properties": {
+                    "steps": {
+                      "minItems": 1,
+                      "maxItems": 16,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "text": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "en": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "en"
+                                ],
+                                "additionalProperties": {
+                                  "type": "string"
+                                }
+                              }
+                            ]
+                          },
+                          "url": {
+                            "type": "string",
+                            "maxLength": 4096,
+                            "format": "uri"
+                          }
+                        },
+                        "required": [
+                          "text"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "connector": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "signIn": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "steps",
+                    "connector"
+                  ],
+                  "additionalProperties": false
+                },
+                "macAsks": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "dev": {
                   "type": "boolean"
                 },
@@ -424,6 +487,69 @@
                   "type": "string",
                   "maxLength": 40
                 }
+              },
+              "setUp": {
+                "type": "object",
+                "properties": {
+                  "steps": {
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "en": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "en"
+                              ],
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            }
+                          ]
+                        },
+                        "url": {
+                          "type": "string",
+                          "maxLength": 4096,
+                          "format": "uri"
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "connector": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "signIn": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "steps",
+                  "connector"
+                ],
+                "additionalProperties": false
+              },
+              "macAsks": {
+                "type": "boolean",
+                "const": true
               },
               "dev": {
                 "type": "boolean"

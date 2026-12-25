@@ -23,6 +23,22 @@ final class AccessCardTests: XCTestCase {
         XCTAssertFalse(card.drawnNames.contains("access"), "its marks are no fields")
     }
 
+    /// "Set up GitHub?": a yes leads to its page in Settings, a no nowhere, nor a yes to a card that sets nothing up by hand.
+    func testAYesToSetUpLeadsToTheConnectorsPage() async throws {
+        func answered(_ scenario: FakeEngineClient.Scenario, _ option: String) async throws -> String? {
+            let model = CardsModel(client: FakeEngineClient(scenario: scenario), app: .moss, now: { SampleData.now }, settleWait: .zero)
+            await model.load()
+            try await Task.sleep(for: .milliseconds(50))
+            let card = try XCTUnwrap(model.cards.first)
+            model.seenOnScreen(card)
+            await model.answer(card, with: try XCTUnwrap(card.options.first { $0.id == option }))
+            XCTAssertTrue(model.cards.isEmpty)
+            return model.setUpAsked
+        }
+        let yes = try await answered(.connectToken, "approve"), no = try await answered(.connectToken, "deny"), calendar = try await answered(.connect, "approve")
+        XCTAssertEqual(yes, "moss/github"); XCTAssertNil(no); XCTAssertNil(calendar)
+    }
+
     /// In the engine's two short lines what it wants read before the answer stays in view, and all else stands behind the control.
     func testWhatTheEngineWantsReadStaysInView() throws {
         var card = try read()

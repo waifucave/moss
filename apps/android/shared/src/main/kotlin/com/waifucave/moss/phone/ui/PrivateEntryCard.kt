@@ -9,12 +9,14 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
@@ -36,6 +38,9 @@ private tailrec fun Context.activity(): Activity? = when (this) {
     else -> null
 }
 
+/** The private fields on screen, by window: the last to go takes the protection with it. */
+private val secureHolds = java.util.WeakHashMap<android.view.Window, Int>()
+
 /** Do not create the native input until the activity window has screenshot protection. */
 @Composable
 internal fun secureEntryWindow(needed: Boolean): Boolean {
@@ -44,16 +49,20 @@ internal fun secureEntryWindow(needed: Boolean): Boolean {
     var ready by remember(window) { mutableStateOf(false) }
     DisposableEffect(window) {
         val flag = WindowManager.LayoutParams.FLAG_SECURE
-        val alreadySecure = window.attributes.flags and flag != 0
-        if (!alreadySecure) window.addFlags(flag)
+        val held = secureHolds[window] ?: 0
+        // Somebody else keeps it secure: it stays theirs.
+        val others = held == 0 && window.attributes.flags and flag != 0
+        if (!others) { secureHolds[window] = held + 1; if (held == 0) window.addFlags(flag) }
         ready = window.attributes.flags and flag != 0
-        onDispose { if (!alreadySecure) window.clearFlags(flag) }
+        onDispose {
+            if (!others) { val left = (secureHolds[window] ?: 1) - 1; secureHolds[window] = left; if (left == 0) window.clearFlags(flag) }
+        }
     }
     return ready
 }
 
-/** No Compose text state, view hierarchy state, autofill, clipboard export or learning. */
-private class PrivateField(context: Context) : EditText(context) {
+/** No Compose text state, view hierarchy state, autofill, clipboard export or learning. A key made on a maker's page can be pasted in, as on the iPhone. */
+internal class PrivateField(context: Context, label: String = "Private value") : EditText(context) {
     init {
         isSaveEnabled = false
         isSaveFromParentEnabled = false
@@ -62,11 +71,10 @@ private class PrivateField(context: Context) : EditText(context) {
         setSingleLine(true)
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-        isLongClickable = false
         filterTouchesWhenObscured = true
-        hint = "Private value"
+        hint = label
     }
-    override fun onTextContextMenuItem(id: Int) = false
+    override fun onTextContextMenuItem(id: Int) = (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) && super.onTextContextMenuItem(android.R.id.pasteAsPlainText)
     override fun onDragEvent(event: android.view.DragEvent) = false
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         if (!hasWindowFocus) wipe()
@@ -82,7 +90,21 @@ private class PrivateField(context: Context) : EditText(context) {
 
 internal fun View.hasPrivateFocus() = rootView.findFocus() is PrivateField
 
-private class FieldSlot { var field: PrivateField? = null }
+internal class FieldSlot { var field: PrivateField? = null }
+
+/** The entry card's field where Settings asks for a key: nothing else on the page holds what is typed. `take` it from the slot, once. */
+@Composable
+internal fun PrivateKeyField(slot: FieldSlot, label: String, hint: String, modifier: Modifier = Modifier) {
+    val c = MossTheme.colors
+    val active = secureEntryWindow(true) && inFront()
+    DisposableEffect(slot) { onDispose { slot.field?.wipe(); slot.field = null } }
+    Box(modifier.heightIn(min = 44.dp).background(c.softButton, RoundedCornerShape(10.dp)), contentAlignment = Alignment.CenterStart) {
+        if (active) AndroidView(factory = { context ->
+            PrivateField(context, hint).also { it.background = null; it.textSize = 16f; it.typeface = android.graphics.Typeface.DEFAULT; it.contentDescription = label; slot.field = it }
+        }, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp).testTag("private-field"), onReset = null, onRelease = { it.wipe(); if (slot.field === it) slot.field = null },
+            update = { it.setTextColor(c.text.toArgb()); it.setHintTextColor(c.secondary.toArgb()) })
+    }
+}
 
 @Composable
 internal fun PrivateEntryCard(prompt: SecretPrompt, bot: String, client: EngineClient, requests: PrivateRequests, secure: Boolean) {
