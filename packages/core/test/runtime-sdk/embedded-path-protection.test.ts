@@ -62,7 +62,7 @@ test("complete-contract live acknowledgments retain the Worker and do not kill a
   expect(updates[0]!.denyReadPaths).toContain(join(home, "cowork/workspaces/*/data.ext4"));
   expect(prepared[0]!.hostCodeProtection?.revision).toBeLessThan(updates[0]!.revision);
   // Nothing of the policy is in what the runtime is started with: its variables hold the engine's temp folder alone.
-  expect(prepared[0]!.spawn.env).toEqual({ MOSS_TMPDIR: process.env.MOSS_TMPDIR }); expect(prepared[0]!.spawn.args).toEqual([]);
+  expect(prepared[0]!.spawn.env).toEqual({ MOSS_TMPDIR: process.env.MOSS_TMPDIR! }); expect(prepared[0]!.spawn.args).toEqual([]);
   fake.close(); await host.shutdown();
 });
 test("mismatched live acknowledgment rejects instead of claiming installation", async () => {
