@@ -55,6 +55,7 @@ import { fileToolRefusal } from "../file-tool-fence";
 import { chatDeleteTool, chatEnv, chatFileRefusal, chatHasCommands, chatRoots, chatSandbox, type ChatPlaces } from "../chat";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { inProcessSandboxReady, notAvailableHere } from "../sandbox/in-process";
+import { NOT_FOR_A_HELPER, SESSIONS, beginsSession } from "../bridge/sessions";
 import { GLOSSARY } from "../bridge/tools";
 import { failureWords } from "../../projector/failure-words";
 import { mayHave } from "../held-tools";
@@ -712,7 +713,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "manyAgents" | "coordinating" | "planAsked" | "held" | "helpers" | "bridgeFull" | "bridge">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "manyAgents" | "personQuestions" | "coordinating" | "planAsked" | "held" | "helpers" | "bridgeFull" | "bridge">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
@@ -788,10 +789,11 @@ export class MossCodeBackend implements AgentBackend {
         return {};
       }],
     }];
-    // Agents of its own only in the person's sessions: a bot sends off its agents itself, with its own limit on how many.
+    // Agents of its own, in a session a bot started as in the person's: held to the session's level, folders and sandbox, and to the runtime's own
+    // limits (how many at once and how deep), never counted as the bot's. A lead sends its work to its members, and the small model has none.
     // Sending an agent off does nothing yet, so it is never asked about: each step of that agent is judged as the session's own are. It works in
     // the background unless the call says otherwise, so the person writes on meanwhile. A chat has no repository, so its agents work in its folder.
-    const sendsAgents = spec.bot === undefined && spec.served !== true && spec.coordinating !== true && !small && mayHave(spec.held, "Agent", true);
+    const sendsAgents = spec.served !== true && spec.coordinating !== true && !small && mayHave(spec.held, "Agent", true);
     const agentHook: HookCallbackMatcher[] = !sendsAgents ? [] : [{
       matcher: "Agent",
       failClosed: true,
@@ -800,6 +802,12 @@ export class MossCodeBackend implements AgentBackend {
         return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(chat === undefined || isolation === undefined ? {} : { updatedInput: rest }) } };
       }],
     }];
+    // An agent it sent off starts no session and proposes none: that is the session's own to do. (Its other uses of the tool are its own.)
+    if (bridge !== undefined) agentHook.push({ failClosed: true, hooks: [async (input) => {
+      const call = input as { tool_name?: unknown; tool_input?: unknown; agent_id?: unknown };
+      return typeof call.agent_id === "string" && call.agent_id !== "" && call.tool_name === `mcp__${bridge.name}__${SESSIONS.name}` && beginsSession(call.tool_input)
+        ? { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: NOT_FOR_A_HELPER } } : {};
+    }] });
     // Many agents at once (many-agents.ts): the runtime's workflow, asked about before each of them starts. The person turned it on, so beginning one
     // isn't asked about; what its agents do is judged as the session's own acts are.
     const many = sendsAgents ? this.#manyOf(spec, named) : undefined;
@@ -883,6 +891,8 @@ export class MossCodeBackend implements AgentBackend {
       mayHave(spec.held, t.name, true) && (!spec.coordinating || ["Bash", "PowerShell", "exec_command", "write_stdin"].includes(t.name)));
     const nativeTools = (spec.coordinating ? MOSS_CODE_TOOLS.filter((t) => ["Bash", "PowerShell", "TaskOutput", "TaskStop"].includes(t)) : [...(chat !== undefined ? chatTools(denyOs) : MOSS_CODE_TOOLS), ...(sendsAgents ? ["Agent"] : []), ...(workflows ? ["Workflow"] : [])]).filter((t) => mayHave(spec.held, t, true));
     const shellServer = servedTools.length === 0 ? undefined : coreToolsServer(() => servedTools);
+    // A session a bot started asks its bot; the person only once they have written into it (`personQuestions`).
+    const asksPerson = questions !== undefined && spec.personQuestions !== "none" && mayHave(spec.held, ASK_USER_QUESTION_TOOL, true);
     // The runtime's capability switch and its explicit built-in list must both offer exec.
     const script = !small && chat === undefined && spec.held === undefined && spec.served !== true && deps.execTool?.(spec.bot) === true;
     const helpers = !sendsAgents || !spec.helpers?.length ? undefined : helpersOf(spec.helpers, {
@@ -896,7 +906,7 @@ export class MossCodeBackend implements AgentBackend {
       ...(spec.folders?.length ? { additionalDirectories: [...spec.folders] } : {}),
       ...(spec.compactAt === undefined ? {} : { compactionThreshold: spec.compactAt }),
       ...(gateOfMany === undefined ? {} : { workflowAgents: { atOnce: many!.atOnce, onStart: (agent: ManyAgentStart, { signal }: { signal: AbortSignal }) => gateOfMany.may(agent, signal) } }),
-      tools: small ? SMALL_TOOLS.filter((t) => nativeTools.includes(t)) : [...(shellTools === undefined ? nativeTools : nativeTools.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(questions === undefined || !mayHave(spec.held, ASK_USER_QUESTION_TOOL, true) ? [] : [ASK_USER_QUESTION_TOOL]), ...(script ? ["exec"] : [])],
+      tools: small ? SMALL_TOOLS.filter((t) => nativeTools.includes(t)) : [...(shellTools === undefined ? nativeTools : nativeTools.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(asksPerson ? [ASK_USER_QUESTION_TOOL] : []), ...(script ? ["exec"] : [])],
       // Every MCP tool the bridge doesn't flag starts deferred (a plugin tool set "on demand"), and the bridge's `Glossary` loads
       // it in the turn (the runtime's load key in its result), as a bot's does; the flagged ones (always on, `anthropic/alwaysLoad`) are up front.
       ...(small ? {
@@ -904,7 +914,7 @@ export class MossCodeBackend implements AgentBackend {
         systemPrompt: smallPrompt({ name: "MOSS", userHome: homedir(), cwd: spec.root, os: denyOs, coding: true, ...(earlier === undefined ? {} : { earlier }) }),
       } : script
         ? { execTool: true, toolSearchEnabled: false }
-        : { toolSearchEnabled: true, hostToolSearch: GLOSSARY.name }),
+        : { toolSearchEnabled: true, hostToolSearch: GLOSSARY.name, ...(asksPerson && spec.personQuestions === "on-demand" ? { deferTools: [ASK_USER_QUESTION_TOOL] } : {}) }),
       // With no folder it can reach, the runtime isn't told to keep a memory. A bot's agent is as it was.
       ...(small || deps.home === undefined || spec.bot !== undefined ? {} : { autoMemory: memory === undefined ? { enabled: false } : { enabled: true, directory: memory } }),
       abortController: abort,

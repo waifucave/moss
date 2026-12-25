@@ -8,7 +8,7 @@ import type { McpSdkServerConfigWithInstance, WinterMcpServerInstance } from "@w
 import type { BridgeHandlers } from "./handlers";
 import { RUNTIME_LOAD_KEY } from "../../runtime-sdk/turn-loop/glossary";
 import { CROSS_SESSION_TOOLS } from "@waifucave/moss-protocol";
-import { GLOSSARY, glossaryResultText, listedBridgeTool, reachableSessionsText, type BridgeToolDef } from "./tools";
+import { ASK_PERSON, GLOSSARY, glossaryResultText, listedBridgeTool, reachableSessionsText, type BridgeToolDef } from "./tools";
 
 export interface InProcessBridgeOptions {
   /** The server's name: the session's bridge server name (`moss_<id>`), as the stdio bridge's. */
@@ -47,7 +47,8 @@ export async function inProcessBridgeServer(h: BridgeHandlers, o: InProcessBridg
           });
           // MOSS's own agent's runtime holds every tool the bridge doesn't flag until it is loaded: the tools this load names go
           // to it under the runtime's names (`mcp__<bridge server>__<bridge name>`), which it loads in this turn.
-          const load = (r.load ?? []).map((n) => `mcp__${o.name}__${n}`);
+          // (Its own question to the person is no tool of the bridge: it goes by its plain name.)
+          const load = (r.load ?? []).map((n) => (n === ASK_PERSON.name ? n : `mcp__${o.name}__${n}`));
           return { ...result(glossaryResultText(r), false), ...(load.length > 0 ? { _meta: { [RUNTIME_LOAD_KEY]: load } } : {}) };
         }
         const r = await h.call(o.sessionId, { callId: randomUUID(), tool: name, input: args });

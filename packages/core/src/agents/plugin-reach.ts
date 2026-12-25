@@ -701,7 +701,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     // Only the tools this session's bridge can name: a plugin's `loads` and its tool lines never name one it can't call.
     const onBridge = servers.map((sv) => ({ ...sv, tools: sv.tools.filter((t) => names.toBridge(`mcp__${sv.server}__${t.name}`) !== undefined) }));
     // The bridge's own on-demand tools stand on the same list under names of their own.
-    const own = new Map([...(session.onDemand ?? []), ...(offersResources(d, session) ? [RESOURCES] : [])].filter((t) => !listing.has(t.name)).map((t) => [t.name, t]));
+    const own = new Map([...(session.onDemand ?? []), ...(session.runtimeTools ?? []), ...(offersResources(d, session) ? [RESOURCES] : [])].filter((t) => !listing.has(t.name)).map((t) => [t.name, t]));
     // Held back until it is loaded: by MOSS's own agent's runtime, or by an agent's list that can change.
     const held = (t: Pick<BridgeToolDef, "name" | "preload">) => (session.exposure === "host-search" ? t.preload !== true : waitsToLoad(t, session));
     // A search loads by itself only where a definition is added at the conversation's end. An agent with a list that changes has it before the whole

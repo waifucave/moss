@@ -111,7 +111,7 @@ describe("MOSS's coding agent's background tasks", () => {
     }
   }, 30_000);
 
-  test("the person's session has agents of its own, a bot's coding agent has none", async () => {
+  test("the person's session has agents of its own, and so has one a bot started", async () => {
     const seen: unknown[] = [];
     const quiet = (args: { prompt: AsyncIterable<string>; options: Options }) => {
       seen.push(args.options.tools);
@@ -129,7 +129,7 @@ describe("MOSS's coding agent's background tasks", () => {
     const sessions = [await start("s_person", {})];
     try {
       sessions.push(await start("s_bot", { bot: "alpha" }));
-      expect(seen.map((t) => (t as string[]).includes("Agent"))).toEqual([true, false]);
+      expect(seen.map((t) => (t as string[]).includes("Agent"))).toEqual([true, true]);
     } finally { for (const s of sessions) await s.stop(); }
   }, 30_000);
 

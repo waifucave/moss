@@ -184,6 +184,9 @@ export interface AgentStartSpec {
   compactAt?: number;
   /** It splits a big task among many agents at once, for a backend with `manyAgents`. */
   manyAgents?: true;
+  /** The tool that asks the person, in a session a bot started: `none` until they have written into it themselves (`SessionHost.personWrote`), then
+   *  `on-demand`, held back until `Glossary` loads it. Absent (a session of the person's): there from the start. */
+  personQuestions?: "none" | "on-demand";
   model?: string;
   effort?: string;
   /** The bridge's essentials, for `systemPromptChannel` or the first prompt (S5 edit 3). */

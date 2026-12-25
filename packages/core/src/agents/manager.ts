@@ -89,7 +89,7 @@ import { exposureOf, listChangeModeOf } from "./exposure";
 import { withCodeAnswers } from "./code-answers";
 import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, projectTools } from "./projects";
 import type { Told } from "../notify/core-updates";
-import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, bridgeInstructions, isBridgeOwnTool, waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
+import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, ASK_PERSON, bridgeInstructions, isBridgeOwnTool, waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, lateResultsOf, LATE_RESULT_NOTE, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { AgentToolDisplays } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
@@ -439,6 +439,8 @@ interface Entry extends ReadState {
   title?: string;
   bot?: string;
   parent?: string;
+  /** How its agent was given the question to the person at its last start (`AgentStartSpec.personQuestions`). */
+  personQuestions?: AcpStartSpec["personQuestions"];
   computer: string;
   root: string;
   rootPath: string;
@@ -667,6 +669,7 @@ export class AgentManager {
       ...(off.length === 0 ? {} : { off }), ...(e.daemon.held === undefined ? {} : { held: e.daemon.held }),
       id: e.id, kind: e.bot === undefined ? "coding" : "agent", backend: e.backend.id, ...(e.bot === undefined ? {} : { bot: e.bot }), computer: e.computer, root: e.rootPath,
       exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(), told: (e.told ??= new Set<string>()), onDemand: this.#onDemand(e),
+      ...(e.personQuestions === "on-demand" ? { runtimeTools: [ASK_PERSON] } : {}),
     };
   }
 
@@ -2529,6 +2532,7 @@ export class AgentManager {
     if (parts.hooks.length > 0) this.#o.log?.(`[agents] ${e.id}: ${parts.hooks.length} plugin command hook(s) not placed (${parts.hooks.map((h) => `${h.pluginId}/${h.id}`).join(", ")}): a hook runs only under its plugin's fence, which an agent backend can't give it yet`);
     e.parts = this.#partsFor(e, parts);
     // The same list `bridge.tools` answers, so a session started now holds what a running one is told of (`refreshBridgeTools`).
+    e.personQuestions = this.#personQuestionsOf(e);
     const view = await this.#bridgeView(e);
     t.mark("bridge-view");
     e.bridgeTools = view.tools.map((t) => t.name);
@@ -2545,7 +2549,8 @@ export class AgentManager {
       ...(e.background && view.tools.some((t) => !this.#ownTool(e, t.name) && !projectTools.includes(t)) ? { background: e.background } : {}),
       ...(coordinating ? { coordinating: true } : {}),
       ...(e.daemon.held === undefined ? {} : { held: e.daemon.held }),
-      ...(e.backend.id !== MOSS_CODE_ID || e.bot !== undefined ? {} : { helpers: e.parts.agents, bridgeFull: Object.fromEntries(view.tools.flatMap((x) => (x.full === undefined ? [] : [[x.name, x.full]]))) }),
+      ...(e.personQuestions === undefined ? {} : { personQuestions: e.personQuestions }),
+      ...(e.backend.id !== MOSS_CODE_ID ? {} : { helpers: e.parts.agents, bridgeFull: Object.fromEntries(view.tools.flatMap((x) => (x.full === undefined ? [] : [[x.name, x.full]]))) }),
       ...(e.memory === undefined ? {} : { memory: e.memory }),
       ...(e.chat === true ? { chat: await this.#chatPlaces(e) } : {}),
       sessionId: e.id,
@@ -2561,7 +2566,7 @@ export class AgentManager {
       // same text on every start, so the agent's cached prefix holds (a system-prompt append, or the first message's preamble).
       // The essentials, with (for a harness whose door is the system prompt) what an attached session does; Codex's goes in its own
       // session config (`attachedInstruction`), and a harness with no door has it in the group's description (`#bridgeView`).
-      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(this.#withStyle(e, door)(withCodeAnswers(coordinating ? view.instructions : e.chat === true ? chatInstructions({ serverName: e.serverName, folder: e.rootPath, os: hostOsOf(), added: this.#foldersOf(e) }) : bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName, window: this.#windowTools(e).length > 0 }), e.bot === undefined && e.daemon.visual === true))),
+      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(this.#withStyle(e, door)(withCodeAnswers(coordinating ? view.instructions : e.chat === true ? chatInstructions({ serverName: e.serverName, folder: e.rootPath, os: hostOsOf(), added: this.#foldersOf(e) }) : bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName, window: this.#windowTools(e).length > 0, own: this.#personQuestionsOf(e) !== undefined }), e.bot === undefined && e.daemon.visual === true))),
       ...(attachedText !== undefined && door === "codex-config" ? { attachedInstruction: attachedText } : {}),
       bridge: {
         name: e.serverName,
@@ -3538,7 +3543,7 @@ export class AgentManager {
           const judged = async (call: { served: string; input: Record<string, unknown>; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[]; makesRoutine?: MakesRoutine }) => {
             const level = this.#routineLevelOf(e);
             return source.judge?.(this.#facts(e), {
-              computer: e.computer, origin: e.driver.currentOrigin() ?? "agent", ...(level === undefined ? {} : { level }), ...(signal ? { signal } : {}), session: this.#facts(e),
+              computer: e.computer, origin: e.driver.currentOrigin() ?? "agent", ...(e.bot === undefined ? {} : { bot: e.bot }), ...(level === undefined ? {} : { level }), ...(signal ? { signal } : {}), session: this.#facts(e),
             }, { ...call, callId: c.callId, as: c.tool });
           };
           // As the session's own Read of that place: the same check, the same rules.
@@ -3549,6 +3554,7 @@ export class AgentManager {
             ? await sessionsCall(c.input, {
               environments: this.#o.environments ?? PLAIN_ENVIRONMENTS,
               self: e.id, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ask: (call, params) => this.#o.sessionCalls!(call, params),
+              ...(e.bot !== undefined && !this.#o.host.personWrote(e.id) ? { looksOnly: true } : {}),
               proposed: () => this.#o.proposals?.()?.of(e.id) ?? [],
               ...((w) => (w === undefined ? {} : { watch: (session: string, off?: true) => (off === true ? w.unwatch(e.id, session) : w.watch(e.id, session)) }))(this.#o.sessionWatches?.()),
               propose: async (p, task) => {
@@ -3568,8 +3574,8 @@ export class AgentManager {
                     ?? { allowed: false as const, message: "The start was refused: this environment has no approvals to judge it." };
                   if (!v.allowed) return { refused: v.message };
                   const { session } = await this.#o.sessionStart!(start, { session: e.id, atMost: this.#levelOf(e) });
-                  // The task is this session's own message, never the person's.
-                  const said = await this.#send(e.id, `${task}\n\n${REPORTS}`, session).then(() => undefined, (err: unknown) => (err instanceof Error ? err.message : String(err)));
+                  // The task is this session's own message, never the person's. (The start's yes was for this very task.)
+                  const said = await this.#send(e.id, `${task}\n\n${REPORTS}`, session, true).then(() => undefined, (err: unknown) => (err instanceof Error ? err.message : String(err)));
                   // (A MOSS there from before this starts it as the person's, and tells nobody.)
                   const silent = this.#o.host.get(session)?.startedBy?.kind !== "session";
                   return { session, ...(silent ? { silent: true as const } : {}), ...(said === undefined ? {} : { unsaid: said }) };
@@ -3685,12 +3691,13 @@ export class AgentManager {
   }
 
   /** The tools for the window beside the conversation and for the person's list of sessions, each loaded when it is needed: for one of the person's coding sessions, here, with its
-   *  folder. (A bot has no such window.) */
+   *  folder. (A bot has no such window: a session it started has `Sessions` alone, to look into the others, and to start one once the person has written there.) */
   #turnOf(e: Entry): SessionTurn { return { origin: () => e.driver.currentOrigin() ?? "agent", ...(e.began === undefined ? {} : { started: e.began }) }; }
 
   #windowTools(e: Entry): readonly BridgeToolDef[] {
     // (A held agent has none of these: each does what one of the tools it may not have would.)
-    if (e.bot !== undefined || e.peer !== undefined || e.chat === true || e.daemon.held !== undefined || projectLead(this.#o.host.get(e.id))) return [];
+    if (e.peer !== undefined || e.chat === true || e.daemon.held !== undefined || projectLead(this.#o.host.get(e.id))) return [];
+    if (e.bot !== undefined) return this.#o.sessionCalls === undefined ? [] : [SESSIONS];
     return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE]), ...(this.#o.settings === undefined ? [] : [SETTINGS]), ...(this.#o.sessionCalls === undefined ? [] : [ROUTINES])];
   }
 
@@ -3721,7 +3728,7 @@ export class AgentManager {
     const plugin = await source.tools(id, facts).catch(() => []);
     e?.shows.listed(plugin);
     const own = await source.instructions?.(id, facts).catch(() => "");
-    const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX, window: e !== undefined && this.#windowTools(e).length > 0 });
+    const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX, window: e !== undefined && this.#windowTools(e).length > 0, own: e !== undefined && this.#personQuestionsOf(e) !== undefined });
     // A harness session recorded as attached is fed the one group beside the bridge's own tools (`bridge/group.ts`).
     const group = e === undefined ? undefined : this.#groupFor(e);
     let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(facts?.onDemand ?? []).filter((t) => !waitsToLoad(t, facts)), ...(group?.defs() ?? []), ...plugin].filter((t) => mayHave(e?.daemon.held, t.full ?? t.name, true));
@@ -3851,6 +3858,12 @@ export class AgentManager {
     for (const e of [...this.#entries.values()]) await this.#syncTools(e);
   }
 
+  /** The question to the person in a session of MOSS's own agent that a bot started: none until the person has written into it, then held back for
+   *  `Glossary` (its agent is opened again before the turn, as for a changed tool list). */
+  #personQuestionsOf(e: Entry): AcpStartSpec["personQuestions"] {
+    return e.bot === undefined || e.backend.id !== MOSS_CODE_ID ? undefined : this.#o.host.personWrote(e.id) ? "on-demand" : "none";
+  }
+
   /** One session's tool list made again and compared with what its agent holds; what a difference does is above. */
   async #syncTools(e: Entry): Promise<void> {
     if (e.peer || e.session === undefined || e.gone.signal.aborted) return;
@@ -3872,7 +3885,7 @@ export class AgentManager {
   /** At a turn's start: an agent opened again for a changed tool list (`next-turn`), by the way a token near its expiry is
    *  renewed: stopped, and started on a `session/resume` of its own history, which builds its list now. */
   async #reopenForTools(e: Entry, session: AgentSession): Promise<AgentSession | undefined> {
-    if (e.toolsRestart !== true) return undefined;
+    if (e.toolsRestart !== true && e.personQuestions === this.#personQuestionsOf(e)) return undefined;
     const agentSessionId = e.daemon.agentSessionId ?? session.agentSessionId;
     e.toolsRestart = false;
     e.unwatch?.();
@@ -4056,8 +4069,8 @@ export class AgentManager {
     return this.#send(sessionId, text, to);
   }
 
-  async #send(sessionId: string, text: string, to?: string): Promise<{ said: string }> {
-    const r = await this.#messenger.send(sessionId, { message: text, ...(to === undefined ? {} : { to }) }, this.#messageApproval(sessionId, text));
+  async #send(sessionId: string, text: string, to?: string, approved?: true): Promise<{ said: string }> {
+    const r = await this.#messenger.send(sessionId, { message: text, ...(to === undefined ? {} : { to }) }, approved === true ? undefined : this.#messageApproval(sessionId, text));
     if ("refused" in r) throw new ContractError("refused", r.refused);
     return { said: `Sent to ${r.delivered}: ${deliveryOutcome(r.disposition, r.waitingFor, r.waitingForBackend)}.` };
   }

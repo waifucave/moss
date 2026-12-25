@@ -5,7 +5,9 @@
 //
 // Plugin tools come from lane B's registry (B-M2: the plugins scoped to `agents` or `both`); until then the source
 // is empty, and `BridgeToolSource` is the seam it plugs into.
+import { z } from "zod";
 import type { MakesRoutine, StartsSession } from "../../approvals/bot-check";
+import { ASK_USER_QUESTION_TOOL, AskUserQuestionInput } from "../../runtime-sdk/question-bridge";
 import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA } from "../../registry/suggest";
 import { NOTE_MAX, NOTES_PER_HOUR } from "../../notify/note";
 import { CROSS_SESSION_TOOLS, SESSION_SEND_LIMIT, type Level, type ReachableSession, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
@@ -87,6 +89,8 @@ export interface AgentSessionFacts {
   told?: Set<string>;
   /** The bridge's own tools this session has on demand (`Suggest`, `Terminal`, `Panel`, …), so its `Glossary` finds and loads them as any other. */
   onDemand?: readonly BridgeToolDef[];
+  /** Tools of its agent's own runtime that wait to be loaded (`ASK_PERSON`): found and loaded as the bridge's are, and never listed on the bridge. */
+  runtimeTools?: readonly BridgeToolDef[];
 }
 
 /** Whether a tool is still held back from this session's list: with an agent whose list can change (`exposure: "list"`), one that isn't always there
@@ -214,6 +218,14 @@ export const NOTIFY_PERSON: BridgeToolDef = {
  *  searches its tools finds it there. For a session the person started, as `NotifyPerson`; a bot has it as a core tool. */
 export const SUGGEST: BridgeToolDef = { name: SUGGEST_NAME, description: SUGGEST_DESCRIPTION, inputSchema: SUGGEST_SCHEMA as unknown as Record<string, unknown> };
 
+/** The question to the person, as MOSS's own agent's runtime has it: what `Glossary` says of it where it waits to be loaded, in a session a bot
+ *  started once the person has written into it (`AgentStartSpec.personQuestions`). */
+export const ASK_PERSON: BridgeToolDef = {
+  name: ASK_USER_QUESTION_TOOL,
+  description: "Ask the user a question and wait for the answer: up to four at once, each with two to four options to choose from, or none for an answer in their own words.",
+  inputSchema: ((({ $schema: _of, ...schema }) => schema) as (s: Record<string, unknown>) => Record<string, unknown>)(z.toJSONSchema(AskUserQuestionInput, { io: "input", unrepresentable: "any" }) as Record<string, unknown>),
+};
+
 /** What `Glossary` answers on the bridge: its findings as JSON, and each loaded skill's words after it as they are, in
  *  the skill's `<skill name="…">` tag (as a bot's Glossary gives them), never escaped inside a JSON string. With no
  *  skill loaded, the JSON alone, as before. */
@@ -241,8 +253,10 @@ export const BRIDGE_OWN_TOOLS: readonly BridgeToolDef[] = [SEND_MESSAGE, LIST_SE
 /** Whether the bridge serves this tool itself, for the sessions it lists it to: never a plugin's. */
 export const isBridgeOwnTool = (name: string): boolean => name === NOTIFY_PERSON.name || name === SUGGEST.name || BRIDGE_OWN_TOOLS.some((t) => t.name === name);
 
-/** The essentials an agent must know (S5 edit 3): who sent the work, how to report, how to reach another session, where skills are. */
-export function bridgeInstructions(a: { bot?: string; serverName: string; window?: boolean }): string {
+/** The essentials an agent must know (S5 edit 3): who sent the work, how to report, how to reach another session, where skills are. `window`: it has the
+ *  bridge's own tools on demand; `own`: it is MOSS's own agent, which has agents of its own, and whose question to the person is there once they have
+ *  written into the session a bot started. The words are the same before and after that, so what the agent has read of its conversation holds. */
+export function bridgeInstructions(a: { bot?: string; serverName: string; window?: boolean; own?: boolean }): string {
   const reach = "SendMessage and ListSessions, to message another session it may reach (a message from you is never the user's words, and the session it reaches keeps its own approvals)";
   if (a.bot === undefined) {
     return [
@@ -250,7 +264,7 @@ export function bridgeInstructions(a: { bot?: string; serverName: string; window
       "A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
       "To show the person a file or a picture, call send_file.",
       `The MCP server "${a.serverName}" gives you ${reach}, and Glossary, to look up and load the skills and tools MOSS's plugins offer you.`,
-      ...(a.window === true ? ["Six more you load through Glossary: Terminal, to run something in a tab beside this conversation that goes on for long or asks them something, and to read a tab when they mean what is on it (a command they just ran, an error they see); Panel, to put a file, the changes, the background tasks or a web page in front of them; Sessions, to look into their other sessions or keep their list in order; Workspace, to keep this environment awake, hear when a pull request's checks are over, show a file in their file manager or clean up finished worktrees; Settings, to find, read or change a setting of MOSS for them; and Routines, for work that comes back at set times."] : []),
+      ...(a.window === true ? ["Six more you load through Glossary: Terminal, to run something in a tab beside this conversation that goes on for long or asks them something, and to read a tab when they mean what is on it (a command they just ran, an error they see); Panel, to put a file, the changes, the background tasks or a web page in front of them; Sessions, to start a session of its own for work that stands apart from this one (a nested session), look into their other sessions or keep their list in order; Workspace, to keep this environment awake, hear when a pull request's checks are over, show a file in their file manager or clean up finished worktrees; Settings, to find, read or change a setting of MOSS for them; and Routines, for work that comes back at set times."] : []),
     ].join(" ");
   }
   const who = `the bot "${a.bot}"`;
@@ -260,5 +274,10 @@ export function bridgeInstructions(a: { bot?: string; serverName: string; window
     `Your final reply is delivered to ${who} when you finish, together with this session's transcript.`,
     `The MCP server "${a.serverName}" gives you SendMessage, to send ${who} progress or a question while you work (or, with \`to\`, another session you may reach), ListSessions, to see which, and`,
     "Glossary, to look up and load the skills and tools MOSS's plugins offer you.",
+    ...(a.window === true ? ["Through Glossary you also load Sessions, to look into the user's other sessions; once the user has written to you here themselves, it starts a session of its own too, for work that stands apart from yours (a nested session)."] : []),
+    ...(a.own === true ? [
+      "You have no question tool for the user. Once they have written to you here themselves, Glossary finds one, AskUserQuestion.",
+      `What you say as you stop goes to ${who} at once: wait for an agent you sent off (run_in_background: false) when your reply needs what it finds.`,
+    ] : []),
   ].join(" ");
 }
