@@ -515,6 +515,19 @@ describe("the main environment", () => {
     expect(w.id(w.holder()!)).toBe(to!);
   }, 20_000);
 
+  test("a hand-over by the main environment to one that hasn't read yet that it had the bots: that one takes them at once", async () => {
+    let unread = true;
+    const w = await computers(["Studio", "Laptop"], (name, scope) => name !== "Laptop" ? scope : {
+      ...scope, read: async () => (unread ? { holder: null, holderRaw: null, epoch: 0, expiresAt: null } : scope.read()),
+    }, undefined, undefined, { ttlMs: 9_000, ttlSec: 9, nudgeWaitMs: 3_000, takeoverDelayMs: 3_000 });
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct() && w.n("Laptop").mc.choice.current() === w.id("Studio"));
+    expect(w.n("Laptop").mc.lease.lastHolder()).not.toBe(w.id("Studio"));
+    unread = false;
+    expect(await w.n("Studio").mc.coordinator.handOver()).toEqual({ to: w.id("Laptop") });
+    await waitFor(() => w.holder() === "Laptop", 2_000);
+  }, 20_000);
+
   test("with no other environment on, a hand-over keeps the bots here", async () => {
     const w = await computers(["Studio", "Laptop"]);
     await w.n("Studio").mc.coordinator.chooseSelf();
