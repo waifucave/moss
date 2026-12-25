@@ -39,7 +39,7 @@ Coding agents you install, such as Claude Code or Codex, talk to their own compa
 
 ## MOSS Cloud, if you turn it on
 
-MOSS Cloud is a model you can use with no key and no subscription, free up to an amount that is new each day. It is off until you turn it on, in the setup guide or in Settings, and it needs a WaifuCave account. Being signed in to that account alone turns nothing on.
+MOSS Cloud is a model you can use with no key and no subscription, up to an amount that is new each day. It is off until you turn it on, in the setup guide or in Settings, and it needs a WaifuCave account. Being signed in to that account alone turns nothing on.
 
 While it is on, whatever runs on its model goes to a WaifuCave server, `cloud.waifucave.com`, and from there to Anthropic, the company that runs the model: the same things a bot sends to a provider of your own, listed above, and the background jobs with them.
 

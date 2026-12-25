@@ -5,7 +5,7 @@ description: MOSS has a small model of its own, and works best with yours. This 
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
-MOSS has a small model of its own, which it downloads once, by itself, some minutes after it first starts. From then on, where your environment can run it, it answers with no account and no internet. For everything else a bot talks through a model provider you add: an account or API key of your own, a model server running on your own environment, or [MOSS Cloud](#moss-cloud), which is free up to an amount each day. What you write, and what a bot reads to answer you, goes to that provider, with your key or sign-in. [What leaves your environment](/docs/privacy/) has the rest.
+MOSS has a small model of its own, which it downloads once, by itself, some minutes after it first starts. From then on, where your environment can run it, it answers with no account and no internet. For everything else a bot talks through a model provider you add: an account or API key of your own, a model server running on your own environment, or [MOSS Cloud](#moss-cloud), which needs no key and gives you an amount to use each day. What you write, and what a bot reads to answer you, goes to that provider, with your key or sign-in. [What leaves your environment](/docs/privacy/) has the rest.
 
 ## The setup guide
 
@@ -46,7 +46,7 @@ Claude Opus 5.6 needs 30-day data retention. If your Anthropic organisation does
 
 ## MOSS Cloud
 
-MOSS Cloud is one model, Claude Haiku 5.5, that you use with your WaifuCave account instead of a key. It is free. How much you can use is new each day, at midnight UTC, and counts for your account over all your environments; when many people use it, each one's share of a day is smaller. If it is all you have added, it becomes your default model.
+MOSS Cloud is one model, Claude Haiku 5.5, that you use with your WaifuCave account, with no key and no subscription. How much you can use is new each day, at midnight UTC, and counts for your account over all your environments; when many people use it, each one's share of a day is smaller. If it is all you have added, it becomes your default model.
 
 - **Turn it on** in the setup guide, or in Settings under **Keys and sign-ins**; each of your environments signs in to your account itself. Your messages then go through a WaifuCave server to Anthropic, which runs the model; [What leaves your environment](/docs/privacy/#moss-cloud-if-you-turn-it-on) says what is kept.
 - **How much of today is left** stands beside it under **Keys and sign-ins**, and in MOSS Code with your other plans under **Usage**.
