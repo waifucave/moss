@@ -214,6 +214,32 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("branch-refused", when: app.descendants(matching: .any)["branch-refused"].firstMatch)
     }
 
+    /// A side chat is begun: the first one from the menu, one beside earlier ones, and one about an answer that is held.
+    func testSideAsk() throws {
+        try launch("session", session: "c2", scenario: "branches")
+        app.buttons["session-more"].tap()
+        try capture("side-ask-menu", when: item("Side chats"))
+        item("Side chats").tap()
+        try capture("side-ask-first", when: identified("side-ask-field"))
+        app.buttons["Done"].firstMatch.tap()
+        let answer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Starting with profile'")).firstMatch
+        try ready(answer)
+        answer.press(forDuration: 1)
+        try capture("side-ask-held", when: app.buttons["Ask about this in a side chat"].firstMatch)
+        app.buttons["Ask about this in a side chat"].firstMatch.tap()
+        try ready(identified("side-ask-about"))
+        identified("side-ask-field").tap()
+        identified("side-ask-field").typeText("Why that one first?")
+        try capture("side-ask-about", when: app.buttons["side-ask-send"])
+        app.buttons["side-ask-send"].tap()
+        try capture("side-ask-begun", when: identified("side-chats-back"))
+        try launch("session", session: "c1", scenario: "sideChats")
+        app.buttons["session-more"].tap()
+        try ready(item("Side chats"))
+        item("Side chats").tap()
+        try capture("side-ask-list", when: identified("side-ask-field"))
+    }
+
     /// A session is put under another one from its menu, and stands there in the list.
     func testNest() throws {
         try launch("session", session: "c3", scenario: "nested")

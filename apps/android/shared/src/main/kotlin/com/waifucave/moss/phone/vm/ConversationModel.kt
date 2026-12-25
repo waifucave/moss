@@ -773,6 +773,8 @@ class ConversationModel(
     }
     /** What this session's agent offers; null: nothing. */
     val branches: BranchesFrom? get() = if (!opensSessions || sideChat || gone || box == null || (source as? Source.OfSession)?.session?.kind != "coding") null else agent?.branches
+    /** A side chat can be begun beside this session, and shown from here. */
+    val asksBeside: Boolean get() = opensSessions && !sideChat && !gone && box?.sideChats == true && (source as? Source.OfSession)?.session?.kind == "coding"
     fun canBranch(m: ChatMessage): Boolean = branches?.let { from -> Branches.can(m, messages, isRunning, from) { seqOf(it.id) } } ?: false
     fun branch(m: ChatMessage) { if (canBranch(m)) branching = Branching(seqOf(m.id)) }
 
@@ -857,11 +859,9 @@ class ConversationModel(
                     client.organizeSession(sessionID, SessionEdit.Title(rest))
                 }
                 SlashCommand.Does.SideChat -> {
-                    val chat = client.act(sessionID, BoxAct.SideChat) ?: throw MessageBoxNotOffered()
+                    val begun = SideAskModel.begin(client, sessionID, rest)
                     done()
-                    // The chat is there: words that didn't go wait in its own box.
-                    val unsent = if (rest.isEmpty()) null else try { client.send(chat, rest, makeID()); null } catch (e: CancellationException) { throw e } catch (_: Exception) { rest }
-                    opens = BoxPanel.SideChat(chat, unsent)
+                    opens = BoxPanel.SideChat(begun.chat, begun.unsent)
                     return true
                 }
                 is SlashCommand.Does.Agent -> return false

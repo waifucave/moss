@@ -1228,7 +1228,7 @@ public actor FakeEngineClient: EngineClient {
 
     public func messageBox(session: String) async throws -> MessageBox {
         guard var box = boxSays, let row = sessionList.first(where: { $0.id == session }) else { throw MessageBoxNotOffered() }
-        box.sideChats = box.sideChats && row.sideOf == nil
+        box.sideChats = box.sideChats && row.sideOf == nil && (scenario != .branches || SampleData.backends.first { $0.id == row.backend }?.sideChats == true)
         box.waiting = waiting[session] ?? []
         if row.kind == "coding", row.sideOf == nil { box.folders = addedFolders[session] ?? [] }
         return box
@@ -1267,6 +1267,7 @@ public actor FakeEngineClient: EngineClient {
             if on { addedFolders[session, default: []].append(path) }
             return nil
         case .sideChat:
+            if let refusal { throw EnvironmentRefused(words: refusal) }
             nextSeq += 1
             let id = "side\(nextSeq)", row = sessionList.first { $0.id == session }
             let chat = SessionRow(id: id, computer: row?.computer ?? SampleData.computerName, status: .idle, startedAt: clock(), updatedAt: clock(),
@@ -1722,7 +1723,7 @@ public actor FakeEngineClient: EngineClient {
     public func backends(on computer: String?) async throws -> [AgentBackend] {
         try await maybeFail()
         asked.append(computer)
-        return SampleData.backends.map { AgentBackend(id: $0.id, name: $0.name, canOrchestrate: true, branches: $0.branches) }
+        return SampleData.backends.map { AgentBackend(id: $0.id, name: $0.name, canOrchestrate: true, branches: $0.branches, sideChats: $0.sideChats) }
     }
     public func startOptions(backend: String, on computer: String?) async throws -> BackendOptions {
         try await maybeFail()

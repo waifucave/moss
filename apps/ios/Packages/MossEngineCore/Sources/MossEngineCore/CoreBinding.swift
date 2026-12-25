@@ -643,7 +643,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { try await c.skipQuestion(session: session, callId: callId) }
     }
     func backends(computer: String?) async throws -> [MossPhoneKit.AgentBackend] {
-        try await mapped { try await c.backends(computer: computer).filter(\.userStartable).map { MossPhoneKit.AgentBackend(id: $0.id, name: $0.name, canOrchestrate: $0.canOrchestrate && $0.computers.contains { $0.installed }, branches: $0.branches.flatMap(BranchesFrom.init)) } }
+        try await mapped { try await c.backends(computer: computer).filter(\.userStartable).map { MossPhoneKit.AgentBackend(id: $0.id, name: $0.name, canOrchestrate: $0.canOrchestrate && $0.computers.contains { $0.installed }, branches: $0.branches.flatMap(BranchesFrom.init), sideChats: $0.sideChats) } }
     }
     func startOptions(backend: String, computer: String?) async throws -> MossPhoneKit.BackendOptions {
         try await mapped {

@@ -728,7 +728,7 @@ public final class ConversationModel {
     @ObservationIgnored private var hintsSeen: [BoxHint] = []
     /// What a command opens: the composer's sheets, or a panel of the session's.
     /// `version`: another version of this chat, at the message with this place, and words that didn't go there.
-    enum BoxPanel: Equatable { case model, permissions, changes, sideChat(String, unsent: String?), version(String, at: Int64?, unsent: String?) }
+    enum BoxPanel: Equatable { case model, permissions, changes, sideChat(String, unsent: String?), ask(about: String?), version(String, at: Int64?, unsent: String?) }
     var opens: BoxPanel?
     /// The read on its way, if any (tests wait for it).
     @ObservationIgnored private(set) var boxTask: Task<Void, Never>?
@@ -782,6 +782,11 @@ public final class ConversationModel {
     func canBranch(_ m: ChatMessage) -> Bool {
         guard let from = branches else { return false }
         return Branches.can(m, in: messages, running: isRunning, from: from) { seq(of: $0.id) }
+    }
+    /// A side chat can be begun beside this session, and shown from here.
+    var asksBeside: Bool {
+        guard opensSessions, !isSideChat, !gone, case .session(let s) = source, s.kind == "coding" else { return false }
+        return box?.sideChats == true
     }
     func branch(from m: ChatMessage) { if canBranch(m), let at = seq(of: m.id) { branching = Branching(seq: at) } }
 
@@ -847,14 +852,9 @@ public final class ConversationModel {
                 guard !rest.isEmpty, rest.utf16.count <= 200 else { errorText = rest.isEmpty ? "Write the new name after /rename." : "That name is too long."; return false }
                 try await client.organize(session: sessionID, edit: .title(rest))
             case .sideChat:
-                guard let chat = try await client.act(session: sessionID, .sideChat) else { throw MessageBoxNotOffered() }
+                let begun = try await SideAsk.begin(beside: sessionID, rest, client: client)
                 done()
-                // The chat is there: words that didn't go wait in its own box.
-                var unsent: String?
-                if !rest.isEmpty {
-                    do { try await client.send(session: chat, text: rest, clientMessageId: makeID(), images: [], files: []) } catch { unsent = rest }
-                }
-                opens = .sideChat(chat, unsent: unsent)
+                opens = .sideChat(begun.chat, unsent: begun.unsent)
                 return true
             case .agent: return false
             }

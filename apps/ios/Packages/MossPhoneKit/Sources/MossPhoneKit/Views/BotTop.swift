@@ -53,6 +53,8 @@ struct BotTopBar: View {
     let siteIcon: String?
     /// Goes on from the last answer in a new session, where the session's agent can.
     var branchOff: (() -> Void)?
+    /// A side chat can be begun beside the session.
+    var asksBeside = false
     @Environment(\.drawerCoversPage) private var panelOpen
     @Environment(\.drawerDocked) private var docked
     @Environment(\.windowControls) private var windowControls
@@ -67,7 +69,7 @@ struct BotTopBar: View {
 
     var body: some View {
         if let session {
-            CodeSessionHeader(session: session, messageBox: messageBox, onBrowser: onBrowser, siteIcon: siteIcon, branchOff: branchOff)
+            CodeSessionHeader(session: session, messageBox: messageBox, onBrowser: onBrowser, siteIcon: siteIcon, branchOff: branchOff, asksBeside: asksBeside)
         } else {
             botHeader
         }

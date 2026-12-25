@@ -1527,7 +1527,7 @@ public actor CoreEngineClient: EngineClient {
         catch LinkError.rpc(let code, let words, let data) {
             // Why not, in that environment's own words.
             switch act {
-            case .folder where !words.isEmpty, .branch where !words.isEmpty: throw EnvironmentRefused(words: words)
+            case .folder where !words.isEmpty, .branch where !words.isEmpty, .sideChat where !words.isEmpty: throw EnvironmentRefused(words: words)
             default: break
             }
             throw LinkError.rpc(code: code, words: words, dataJSON: data)
