@@ -149,6 +149,13 @@ describe("tool phrases", () => {
     expect(toolSentence([call("EnterPlanMode"), call("Read"), call("ExitPlanMode", { status: "running" })])).toBe("Started to plan, read a file, writing a plan");
   });
 
+  test("a task of many agents is one row that says how many there are, are back and what they used; other calls stand beside it", () => {
+    const many = call("Workflow"), at = (running: number, finished: number, tokens?: number) => ({ call: many.callId, running, finished, ...(tokens === undefined ? {} : { tokens }) });
+    const says = (m?: ReturnType<typeof at>, ...more: ToolCall[]) => toolSentence([...more, many], false, new Set(m === undefined ? [] : [m.call]), m);
+    expect([says(at(1, 0)), says(at(12, 0, 900)), says(at(8, 4, 412_000)), says()]).toEqual(["Running an agent", "Running 12 agents · 900 tokens", "Running 12 agents (4 finished) · 412k tokens", "Sent off many agents"]);
+    expect(says(at(3, 0), call("Read"))).toBe("Read a file, running 3 agents");
+  });
+
   test("a run's status: still going outranks failed outranks interrupted", () => {
     expect(runStatus([call("Bash"), call("Bash", { status: "failed" }), call("Bash", { status: "running" })])).toBe("running");
     expect(runStatus([call("Bash", { status: "running" }), call("Bash", { status: "waiting" })])).toBe("waiting");

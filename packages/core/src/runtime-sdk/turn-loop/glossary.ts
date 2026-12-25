@@ -26,14 +26,17 @@ import type { BotMcpServer, CoreToolDef } from "./servers";
 import { pluginText, textsWithLoad } from "./plugin-texts";
 import { RUN_TOOL_NAME } from "../../tree/run-tool-call";
 import { SUGGEST_NAME } from "../../registry/suggest";
+import { heldIn, heldWords, type HeldTools } from "../../agents/held-tools";
+import { connectorList, partList } from "../../registry/connector-list";
 
 export const GLOSSARY_TOOL_NAME = "Glossary";
 
 /** One thing the index knows. */
 export interface GlossaryItem {
   /** `environment tool`: a tool only another of the person's environments has (`tree/run-tool.ts`): found, never loaded; its
-   *  `body` is its name, environment, description and input schema, to run with `run_tool`. */
-  kind: "tool" | "skill" | "agent" | "plugin" | "point" | "environment tool";
+   *  `body` is its name, environment, description and input schema, to run with `run_tool`.
+   *  `connector`: a service or an app of the person's that isn't connected, from MOSS's own list: shown, never loaded; `Suggest` proposes it. */
+  kind: "tool" | "skill" | "agent" | "plugin" | "point" | "environment tool" | "connector";
   name: string;
   description: string;
   /** What `load` answers for a skill (its instructions), an agent definition, a plugin or a point. */
@@ -143,6 +146,8 @@ export interface AgentDefinition {
   backend?: string;
   model?: string;
   effort?: string;
+  /** The tools its file holds it to (agents/held-tools.ts). */
+  held?: HeldTools;
 }
 
 /** A definition's display name: plain text on one line, no control or direction marks, at most 80 characters. */
@@ -157,6 +162,10 @@ const entryScopeOf = (v: unknown): unknown => (typeof v === "object" && v !== nu
 /** An effort level: a word, as the backends name theirs (low, medium, high, xhigh, max). */
 const EFFORT = /^[a-z][a-z0-9_-]{0,31}$/;
 
+const heldOf = (raw: string | undefined): { held?: HeldTools } => { const held = raw === undefined ? undefined : heldIn(raw); return held === undefined ? {} : { held }; };
+/** What a listing says of a definition's list. */
+const heldSaid = (raw: string | undefined): string => { const { held } = heldOf(raw); return held === undefined ? "" : ` Its tools: ${heldWords(held)} (start it with moss-code, on this environment).`; };
+
 /** The agent definition `name` names (`<plugin>:<id>`, as Glossary lists it), from a plugin whose entries reach this
  *  session; undefined for any other name. */
 export function agentDefinitionOf(reg: Pick<PluginRegistry, "entries" | "get">, name: string, serves: (pluginId: string, entryScope?: unknown) => boolean = () => true): AgentDefinition | undefined {
@@ -169,7 +178,7 @@ export function agentDefinitionOf(reg: Pick<PluginRegistry, "entries" | "get">, 
       if (raw === undefined) continue;
       const fm = parseFrontmatter(raw);
       const id = fm.name ?? c.value.split("/").pop()!.replace(/\.md$/i, "");
-      if (`${c.pluginId}:${id}` === name) return { pluginId: c.pluginId, id, name: plainName(id) || id, prompt: fm.body.trim().slice(0, 20_000) };
+      if (`${c.pluginId}:${id}` === name) return { pluginId: c.pluginId, id, name: plainName(id) || id, prompt: fm.body.trim().slice(0, 20_000), ...heldOf(raw) };
     } else if (c.value !== null && typeof c.value === "object") {
       const v = c.value as { id?: string; name?: unknown; backend?: unknown; model?: unknown; effort?: unknown; instructions?: string };
       const id = v.id ?? "agent";
@@ -177,7 +186,7 @@ export function agentDefinitionOf(reg: Pick<PluginRegistry, "entries" | "get">, 
       const text = v.instructions === undefined ? undefined : readInside(record.folder, v.instructions);
       const body = text === undefined ? "" : parseFrontmatter(text).body.trim();
       return {
-        pluginId: c.pluginId, id, name: plainName(textOf(v.name)) || id, prompt: body.slice(0, 20_000),
+        pluginId: c.pluginId, id, name: plainName(textOf(v.name)) || id, prompt: body.slice(0, 20_000), ...heldOf(text),
         ...(typeof v.backend === "string" && ID_TOKEN.test(v.backend) ? { backend: v.backend } : {}),
         ...(typeof v.model === "string" && ID_TOKEN.test(v.model) ? { model: v.model } : {}),
         ...(typeof v.effort === "string" && EFFORT.test(v.effort) ? { effort: v.effort } : {}),
@@ -213,6 +222,11 @@ export function glossaryIndex(deps: GlossaryDeps): GlossaryItem[] {
   for (const o of deps.others?.() ?? []) items.push({ kind: "environment tool", name: o.name, description: o.description, body: o.body, searchText: o.searchText });
   const reg = deps.registry;
   if (reg === undefined) return items;
+  // Only where the session can propose one; in memory, and no field but these: a picture of one is up to 64 KiB.
+  if (items.some((i) => i.kind === "tool" && i.name === SUGGEST_NAME)) {
+    const plugins = reg.list(), open = [...partList(plugins).filter((p) => !p.on), ...connectorList(plugins).filter((c) => c.plugin === undefined).map((c) => ({ id: c.id, name: c.name, about: c.about, finds: "" }))];
+    for (const { id, name, about, finds } of open) items.push({ kind: "connector", name: id, description: `${name}, not connected. ${about}`.slice(0, 300), body: `${name} isn't connected. ${about} ${CONNECT_HINT}`, searchText: `${finds} connect` });
+  }
   for (const c of reg.entries("skills")) {
     const item = skillItem(c.value);
     if (c.state !== "active" || item === undefined || !serves(c.pluginId, item.scope)) continue;
@@ -236,14 +250,14 @@ export function glossaryIndex(deps: GlossaryDeps): GlossaryItem[] {
       if (raw === undefined) continue;
       const fm = parseFrontmatter(raw);
       const base = c.value.split("/").pop()!.replace(/\.md$/i, "");
-      items.push({ kind: "agent", name: `${c.pluginId}:${fm.name ?? base}`, description: (fm.description ?? "").slice(0, 300), body: `An agent definition for Agent (pass it as the agent).\n\n${fm.body.trim()}`, searchText: fm.body });
+      items.push({ kind: "agent", name: `${c.pluginId}:${fm.name ?? base}`, description: (fm.description ?? "").slice(0, 300), body: `An agent definition for Agent (pass it as the agent).${heldSaid(raw)}\n\n${fm.body.trim()}`, searchText: fm.body });
     } else if (c.value !== null && typeof c.value === "object") {
       const v = c.value as { id?: string; name?: unknown; backend?: string; model?: string; effort?: string; instructions?: string };
       const instructions = v.instructions === undefined ? undefined : readInside(record.folder, v.instructions);
       const facts = [v.backend && `backend ${v.backend}`, v.model && `model ${v.model}`, v.effort && `effort ${v.effort}`].filter(Boolean).join(", ");
       items.push({
         kind: "agent", name: `${c.pluginId}:${v.id ?? "agent"}`, description: `${textOf(v.name)}${facts ? ` (${facts})` : ""}`.slice(0, 300),
-        body: `An agent definition for Agent (pass it as the agent): ${textOf(v.name)}${facts ? `, ${facts}` : ""}.${instructions === undefined ? "" : `\n\n${instructions.trim()}`}`,
+        body: `An agent definition for Agent (pass it as the agent): ${textOf(v.name)}${facts ? `, ${facts}` : ""}.${heldSaid(instructions)}${instructions === undefined ? "" : `\n\n${instructions.trim()}`}`,
         ...(instructions === undefined ? {} : { searchText: instructions }),
       });
     }
@@ -418,19 +432,26 @@ export function resolveGlossary(items: readonly GlossaryItem[], input: { query?:
   const queries = asList(input.query).slice(0, 20);
   const loadNames = [...new Set(asList(input.load))].slice(0, 50);
   const searches = queries.map((query) => {
-    const all = searchGlossary(items, query, items.length);
+    // What is here comes first, then what could be.
+    const fits = searchGlossary(items, query, items.length), all = [...fits.filter((i) => i.kind !== "connector"), ...fits.filter((i) => i.kind === "connector")];
     return { query, items: all.slice(0, MAX_MATCHES), more: Math.max(0, all.length - MAX_MATCHES) };
   });
   const toolNames: string[] = [];
   // More than a few that fit are a whole service's: the model picks among them by name.
   const plain = searches.map((s) => s.items.filter((i) => i.kind === "tool" && i.held === true && fitsPlainly(i, s.query))).filter((f) => f.length <= SEARCH_LOADS_MAX).flat();
-  // Nothing here: the tool that looks for what isn't here yet comes with the answer.
-  const suggest = searches.some((s) => s.items.length === 0) ? items.filter((i) => i.kind === "tool" && i.name === SUGGEST_NAME && i.held === true) : [];
+  // Nothing here: the tool that looks for what isn't here yet, and proposes it, comes with the answer.
+  const suggest = searches.some((s) => s.items.every((i) => i.kind === "connector")) ? items.filter((i) => i.kind === "tool" && i.name === SUGGEST_NAME && i.held === true) : [];
   const found = searchLoads ? [...new Set([...suggest, ...plain])].slice(0, SEARCH_LOADS_MAX) : [];
-  const waits = found.length === 0 && (suggest.length > 0 || searches.some((s) => s.items.some((i) => i.kind === "tool" && i.held === true)));
+  const waits = found.length === 0 && ((suggest.length > 0 && searches.some((s) => s.items.length === 0)) || searches.some((s) => s.items.some((i) => i.kind === "tool" && i.held === true)));
   // `run_tool` waits to be loaded with a bot alone; a coding agent has it from its start.
   const waitsToRun = !searchLoads && searches.some((s) => s.items.some((i) => i.kind === "environment tool")) && items.some((i) => i.kind === "tool" && i.name === RUN_TOOL_NAME && i.held === true);
-  const hint = waits ? `${LOAD_HINT}${waitsToRun ? ` For a tool on another environment, that one is ${RUN_TOOL_NAME}.` : ""}` : waitsToRun ? RUN_HINT : undefined;
+  const toConnect = searches.some((s) => s.items.some((i) => i.kind === "connector"));
+  const suggestWaits = !found.some((i) => i.name === SUGGEST_NAME) && items.some((i) => i.kind === "tool" && i.name === SUGGEST_NAME && i.held === true);
+  const hints = [
+    ...(waits ? [`${LOAD_HINT}${waitsToRun ? ` For a tool on another environment, that one is ${RUN_TOOL_NAME}.` : ""}`] : waitsToRun ? [RUN_HINT] : []),
+    ...(toConnect ? [`${CONNECT_HINT}${suggestWaits ? ` Load ${SUGGEST_NAME} first.` : ""}`] : []),
+  ];
+  const hint = hints.length === 0 ? undefined : hints.join("\n");
   toolNames.push(...found.map((i) => i.name));
   // A tool of another environment runs with `run_tool`, which comes with loading one, and with finding one where a search loads.
   const elsewhere = (item: GlossaryItem) => { if (item.kind === "environment tool") toolNames.push(RUN_TOOL_NAME); };
@@ -471,6 +492,8 @@ export const moreLine = (s: { items: readonly GlossaryItem[]; more: number }): s
 
 /** What a search that loaded nothing says to do next. */
 export const LOAD_HINT = "This search loaded nothing: load the one you want by its name, then call it.";
+/** What is said once of the services found that aren't connected. */
+export const CONNECT_HINT = `${SUGGEST_NAME} proposes a connector to the user, by its id.`;
 /** The same, when all it found that waits is on another environment. */
 export const RUN_HINT = `This search loaded nothing: load ${RUN_TOOL_NAME}, then call it with the tool, its environment and its arguments.`;
 
@@ -482,7 +505,7 @@ export function glossaryTool(deps: GlossaryDeps): CoreToolDef {
   return {
     name: GLOSSARY_TOOL_NAME,
     description: [
-      "Find and load anything you might want: tools (some aren't loaded until you load them), skills, agent definitions, plugins and extension points.",
+      "Find and load anything you might want: tools (some aren't loaded until you load them), skills, agent definitions, plugins, extension points, and connectors the user could connect.",
       "query: free text, one or several (\"deploy to hetzner\", \"pdf\"); answers the matching items with their name, what they are and a short description, and says whether it loaded the tools that plainly fit.",
       "load: names to load, one or several: a tool becomes callable, a skill's instructions are returned (follow them), an agent definition becomes available to Agent, a plugin answers its instructions and what it offers and makes its tools callable, a point is described.",
       "Several searches and loads can go in one call. Load a tool before you call it.",

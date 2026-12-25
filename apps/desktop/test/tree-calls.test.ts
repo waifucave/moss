@@ -498,7 +498,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.turnChanges", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput", "session.servers", "session.points", "session.pointLook"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.changeFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.closePrivate", "session.pin", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.changeFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setManyAgents", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.closePrivate", "session.pin", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "talk.list": { needs: ["sessions.read"], gesture: false },
   "talk.end": { needs: ["sessions.work"], gesture: true },
@@ -657,6 +657,7 @@ const WORST: Record<string, Worst> = {
   "session.points": "read", // the first lines of the person's own messages in that session, and when they were
   "session.pointLook": "read", // the names of files in the session's folder, and how many of their lines differ
   "session.goBack": "harmless change", // files of the session's folder as they were before a message; how they are now is kept first, so it can be taken back
+  "session.setManyAgents": "harmless change", // its agents work at the session's own level
   "session.setCompactAt": "harmless change", // when a session's agent summarizes its own conversation
   "session.setStyle": "harmless change", // which of the answer styles there are a session's agent follows
   "session.takeBack": "harmless change", // a message of the person's that never ran: its words come back to them

@@ -433,6 +433,8 @@ export interface DaemonAgentsInput {
   /** The user's default model, when a delegation or a client names none, and the effort written with it. */
   defaultModel(): string;
   defaultEffort?(): string | undefined;
+  /** "Many agents" of a coding session (`agents/many-agents.ts`). */
+  many?: { atOnce(): number; planPercent(model: string): Promise<number | undefined> };
   /** The model MOSS runs itself, for its coding agent (`MossCodeDeps.local`; the session's own messages come from the host). */
   local?: Omit<NonNullable<MossCodeDeps["local"]>, "earlier">;
   /** The default model refused for want of data retention (`MossCodeDeps.retention`). */
@@ -969,6 +971,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               readRules: () => readRules(),
               // Its AskUserQuestion is the blocking question, asked through the bots' question bridge (`session.answer` answers it).
               questions: (id, inner) => side?.questions.canUseTool(id, inner),
+              ...(a.many ? { many: a.many } : {}),
               defaultModel: a.defaultModel, ...(a.defaultEffort ? { defaultEffort: a.defaultEffort } : {}), ...(a.fillProvider ? { fillProvider: a.fillProvider } : {}),
               ...(a.retention ? { retention: a.retention } : {}),
               ...(a.allowance ? { allowance: a.allowance } : {}),
@@ -976,7 +979,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               ...(a.local ? { local: { ...a.local, earlier: (id: string) => earlierBlock(earlierMessages(d.host.history(id))), kept: (id: string) => keptConversation(d.host.history(id)) } } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
               ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
-              tasks: { started: (s, t, info) => d.host.taskStarted(s, t, info), ended: (s, t, failed) => d.host.taskEnded(s, t, failed), output: (s, t, file) => d.host.tasks.outputAt(s, t, file), compacted: (s) => agents?.manager.compacted(s), retrying: (s, retry) => d.host.retrying(s, retry), gone: (s) => d.host.tasksGone(s) },
+              tasks: { started: (s, t, info) => d.host.taskStarted(s, t, info), ended: (s, t, failed) => d.host.taskEnded(s, t, failed), output: (s, t, file) => d.host.tasks.outputAt(s, t, file), used: (s, t, n) => d.host.tasks.used(s, t, n), compacted: (s) => agents?.manager.compacted(s), retrying: (s, retry) => d.host.retrying(s, retry), gone: (s) => d.host.tasksGone(s) },
               // Windows: the daemon's one fenced shell for the in-process agents (`windowsAgent`, above).
               ...(windowsAgent ?? {}),
             },
@@ -1553,7 +1556,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const moving = moves = new SessionMoves({
         host: side!.host, ask: (computer, call, params) => p.ask(computer, call, params), unusedFor: (computer) => { const d = deviceOfComputer(links.registry, computer); return d === undefined ? Infinity : links.transport.unusedFor(d); }, out: (computer) => outOfDevices(links.registry, computer), log: (line) => log(line), switchTo: (id, to) => manager.moveSession(id, to),
         self, record: manager, fork: async (sid) => (await mossSessions(input.mossHome).forkSession(sid)).sessionId,
-        agent: (id) => { const a = manager.movable(id); const others = a !== undefined && a.backend !== MOSS_CODE_ID && savedOf(a.backend) !== undefined; return a === undefined ? undefined : { movable: others || a.backend === MOSS_CODE_ID, ...(others ? { saved: a.backend } : {}), name: a.name, ...(a.folders === undefined ? {} : { folders: a.folders }), ...(a.agentSession === undefined ? {} : { agentSession: a.agentSession }) }; },
+        agent: (id) => { const a = manager.movable(id); const others = a !== undefined && a.backend !== MOSS_CODE_ID && savedOf(a.backend) !== undefined; return a === undefined ? undefined : { movable: others || a.backend === MOSS_CODE_ID, ...(others ? { saved: a.backend } : {}), ...(a.held === true ? { held: true as const } : {}), name: a.name, ...(a.folders === undefined ? {} : { folders: a.folders }), ...(a.agentSession === undefined ? {} : { agentSession: a.agentSession }) }; },
       });
       // What waited for another environment's word, or to tell its agent, when the engine stopped; and whenever one is back.
       const named = (device: string) => links.registry.get(device)?.computer;

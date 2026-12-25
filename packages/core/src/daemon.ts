@@ -293,6 +293,7 @@ import { compactionPolicyFor } from "./sessions/compaction";
 import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-retention";
 import { endedName, movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
+import { fullestWindow, planSourceOf } from "./agents/many-agents";
 import { clearProviderModel, agentsPerBotFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, localModelFilesFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
@@ -4422,7 +4423,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // The person's lists beside the settings list (Settings reads them again on the same event): no values in it.
   /** What MOSS's window keeps itself, one of them set first; undefined while it is closed. */
   const windowSettings: NonNullable<SettingsTools["window"]> = async (set) => {
-    const app = mossServer?.connections().find((c) => c.role === "app" && c.program === "moss");
+    const app = placeWindow(mossServer?.connections() ?? [], "moss");
     if (!app) return undefined;
     const r = SETTINGS_LIST_METHODS.appWindowSettings.result.safeParse(await mossServer!.ask(app, "app.windowSettings", set ? { set } : {}, 10_000).catch(() => undefined));
     return r.success ? r.data.settings : undefined;
@@ -6252,7 +6253,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         });
         // The bots' Agent tool (the controller's ruling): lane K's manager, its starts judged by `agentStartPolicy`
         // (MOSS's own sandboxed agents with no card, any other by the level: no card at fully automatic, a card with
-        // "Always allow" below it, refused at read-only; a side thread's only the former), at most "Agents per bot" of them. A plugin's definition brings its words only.
+        // "Always allow" below it, refused at read-only; a side thread's only the former), at most "Agents at once" of them. A plugin's definition brings its words only.
         // One budget per root conversation, reset only by a turn the user's message starts (as `seenUrls`).
         const agentStarts = new AgentStarts({ rootOf: (id) => { const h = sessionsOf?.(); return h === undefined ? undefined : budgetRootOf(id, (s) => h.get(s)); }, perBot: () => agentsPerBotFrom(settings) });
         const agentModels = async (backend: string, computer?: string) => agents()?.manager.startOptions(backend, computer);
@@ -6432,7 +6433,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
             dispatch: (method, params) => mossServer!.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" }),
             step: async params => {
-              const app = mossServer?.connections().find(c => c.role === "app" && c.program === "moss");
+              const app = placeWindow(mossServer?.connections() ?? [], "moss");
               if (!app) return { ok: false };
               return mossServer!.ask(app, "app.setupStep", params, 45_000);
             },
@@ -7393,6 +7394,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             withoutInternet: async (model, o) => (await offline.none(endpointOfModel(model)) ? offline.decide({ ...o, endpoint: () => endpointOfModel(model) }) : undefined),
           },
           ...(p.agents?.defaultModel === undefined ? { defaultEffort: () => setup.state().default?.effort } : {}),
+          many: {
+            atOnce: () => agentsPerBotFrom(settings),
+            planPercent: async (model) => ((source) => (source === undefined ? undefined : usage?.service.sourcePlan(source, 60_000).then((r) => fullestWindow(r.windows))))(planSourceOf(model)),
+          },
           // The same provider fill as the bots': an agent's turn gets its provider and credential as a bot's does.
           fillProvider: p.agents?.fillProvider ?? ((model, options) => partsProviderFill(model, options)),
           ...(p.agents?.backends ? { backends: p.agents.backends } : {}),

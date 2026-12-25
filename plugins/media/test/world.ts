@@ -207,18 +207,14 @@ export async function world(files: Record<string, Uint8Array>, o: { holdReady?: 
   const film = new FakeFilm(editor.canvas);
   const api = fakeApi({
     pluginId: "media",
-    downloads: {
-      status: async () => ({ state: "ready", size: app.size, base: "http://localhost/_x/media/filmcraft/" }),
-      list: async () => [], fetch: async () => ({ base: "x" }),
-      read: (async () => { throw new Error("no read"); }) as never,
-      program: (async () => { throw new Error("no program"); }) as never,
-      import: (async () => ({ default: async () => undefined, start: () => void gate.then(() => setTimeout(() => editor.canvas.dispatchEvent(new Event("filmcraft:ready")), 2)) })) as never,
-    },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
     files: fakeSdkFiles({ pickSave: async () => picks.save ?? { cancelled: true }, pickOpen: async () => ({ cancelled: true }) as never, url: (t) => `https://files.test/${t}` }),
   });
-  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5 });
+  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, bundle: async () => ({
+    base: "http://localhost/_p/media/editors/filmcraft-web/", version: app.version, files: { glue: app.glue, wasm: app.wasm },
+    load: (async () => ({ default: async () => undefined, start: () => void gate.then(() => setTimeout(() => editor.canvas.dispatchEvent(new Event("filmcraft:ready")), 2)) })) as never,
+  }) });
   live.push(ctl);
   await ctl.init();
   const untilReady = async () => {

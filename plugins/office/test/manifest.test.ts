@@ -56,20 +56,19 @@ describe("the Office manifest", () => {
     }
   });
 
-  test("the downloads are MOSS's own web builds of the editors that don't come with MOSS (Sheets' does), each a zip with no folder around its files, and each app's command-line program for each platform", () => {
-    expect(Object.keys(m.downloads).filter((n) => !n.includes("-cli-")).sort()).toEqual(APPS.filter((a) => a.bundled === undefined).map((a) => a.id).sort());
-    expect(APPS.filter((a) => a.bundled !== undefined).map((a) => [a.id, a.bundled])).toEqual([["gridcraft", "editors/gridcraft-web"]]);
-    for (const app of APPS.filter((a) => a.bundled === undefined)) {
-      const d = m.downloads[app.id]!;
-      expect(d.size).toBe(app.size);
-      expect(d.unpack).toBe("zip");
-      expect(d.url).toBe(`https://github.com/waifucave/moss-craft/releases/download/v1.6.0/${app.id}-${app.version}-web.zip`);
-      expect(d.root).toBeUndefined();
-      expect(d.sha256).toMatch(/^[0-9a-f]{64}$/);
+  test("the three editors come with MOSS, each a pinned file of a moss-craft release in a folder MOSS uses in place; the manifest downloads only command-line programs", () => {
+    expect(Object.keys(m.downloads).filter((n) => !n.includes("-cli-"))).toEqual([]);
+    expect(APPS.map((a) => [a.id, a.bundled])).toEqual([["wordcraft", "editors/wordcraft-web"], ["gridcraft", "editors/gridcraft-web"], ["deckcraft", "editors/deckcraft-web"]]);
+    const build = JSON.parse(readFileSync(join(ROOT, "moss.build.json"), "utf8")) as { fetch: { all: { url: string; sha256: string; into: string }[] } };
+    const placed = (JSON.parse(readFileSync(join(ROOT, "moss.placed.json"), "utf8")) as { placed: string[] }).placed;
+    expect(build.fetch.all.map((e) => e.into).sort()).toEqual(APPS.map((a) => a.bundled!).sort());
+    expect([...placed].sort()).toEqual(APPS.map((a) => a.bundled!).sort());
+    for (const app of APPS) {
+      const e = build.fetch.all.find((x) => x.into === app.bundled)!;
+      expect(e.url).toMatch(/^https:\/\/github\.com\/waifucave\/moss-craft\/releases\/download\/v\d+\.\d+\.\d+\//);
+      expect(e.url).toEndWith(`/${app.id}-${app.version}-web.zip`);
+      expect(e.sha256).toMatch(/^[0-9a-f]{64}$/);
     }
-    expect(m.downloads.gridcraft).toBeUndefined();
-    expect(m.downloads.deckcraft!.sha256).toBe("cc02d08cb593d9fb507a64cda68166f7ea5fcf7169f468ceaf09662e057fe351");
-    expect(m.downloads.wordcraft!.sha256).toBe("abb81b57ca4c93ec15991cfea1344580c121ea7b654959fa3f15e21943611418");
   });
 
   test("the command-line programs: one per app and platform, the release's own asset pinned by its size and sha256, a root folder, the platform named", () => {
@@ -116,7 +115,7 @@ describe("the Office manifest", () => {
     expect(shown).not.toMatch(/artcraft/i);
     for (const app of APPS) for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]) expect(readFileSync(join(ROOT, "LICENSES", app.id, f), "utf8").length).toBeGreaterThan(500);
     const readme = readFileSync(join(ROOT, "README.md"), "utf8");
-    expect(readme).toContain("Documents and Slides run MOSS's own builds of WordCraft and DeckCraft by the ArtCraft team (MIT or Apache-2.0), from their pinned source with MOSS's changes, downloaded from the moss-craft releases.");
+    expect(readme).toContain("Documents and Slides run MOSS's own builds of WordCraft and DeckCraft by the ArtCraft team (MIT or Apache-2.0), from their pinned source with MOSS's changes.");
     expect(readme).toContain("Sheets runs MOSS's own build of GridCraft by the ArtCraft team (MIT or Apache-2.0)");
   });
 });

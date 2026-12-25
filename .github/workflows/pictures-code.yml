@@ -294,7 +294,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/seams" "$RUNNER_TEMP/walk-logs" "$RUNNER_TEMP/walk-out" "$RUNNER_TEMP/walk-bin"
           printf 'light' > "$RUNNER_TEMP/seams/appearance"; printf 'front' > "$RUNNER_TEMP/seams/front"; : > "$RUNNER_TEMP/seams/size"; : > "$RUNNER_TEMP/seams/quit"
           s="$RUNNER_TEMP/seams"
-          export PROBE_APP_ENV="{\"MOSS_TEST_HANG_STACK_FILE\":\"$RUNNER_TEMP/walk-logs/main-stacks.txt\",\"MOSS_TEST_APPEARANCE_FILE\":\"$s/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$s/front\",\"MOSS_TEST_WINDOW_SIZE_FILE\":\"$s/size\",\"MOSS_TEST_QUIT_FILE\":\"$s/quit\",\"MOSS_TEST_PICK\":\"@ROOT@/folder.pick\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
+          export PROBE_APP_ENV="{\"MOSS_TEST_HANG_STACK_FILE\":\"$RUNNER_TEMP/walk-logs/main-stacks.txt\",\"MOSS_TEST_APPEARANCE_FILE\":\"$s/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$s/front\",\"MOSS_TEST_WINDOW_SIZE_FILE\":\"$s/size\",\"MOSS_TEST_QUIT_FILE\":\"$s/quit\",\"MOSS_TEST_PICK\":\"@ROOT@/folder.pick\",\"MOSS_TEST_PICK_FILES\":\"@ROOT@/files.pick\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
           export PROBE_LOGS="$RUNNER_TEMP/walk-logs" PICTURES_OUT="$RUNNER_TEMP/walk-out" PROBE_PATH_FIRST="$RUNNER_TEMP/walk-bin" PROBE_HOME_IN_USER=1
           printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$(command -v bun)" "$GITHUB_WORKSPACE/apps/desktop/scripts/walk-gh.mjs" > "$PROBE_PATH_FIRST/gh"; chmod +x "$PROBE_PATH_FIRST/gh"
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
@@ -304,7 +304,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           # (The tail below is short: what the engine said of sessions that ended by themselves, from the whole of its log.)
-          grep -E "embedded session|thread hasn't loaded|unexpected process death|didn't start|no memory folder" "$RUNNER_TEMP/walk-logs/daemon.log" 2>/dev/null | tail -n 60 | cut -c1-400 || true
+          grep -E "\[git\]|embedded session|thread hasn't loaded|unexpected process death|didn't start|no memory folder" "$RUNNER_TEMP/walk-logs/daemon.log" 2>/dev/null | tail -n 150 | cut -c1-400 || true
           for f in "$RUNNER_TEMP/walk-logs/main-stacks.txt" "$RUNNER_TEMP/walk-logs/daemon.log" "$RUNNER_TEMP/walk-logs/app.log"; do echo "=== $f"; [ -f "$f" ] && tail -n 200 "$f" | cut -c1-400 || echo "(none)"; done
       - name: The pictures, printed
         if: ${{ !cancelled() }}
@@ -388,7 +388,7 @@ jobs:
           mkdir -p "$t/seams" "$t/walk-logs" "$t/walk-out" "$t/walk-bin" "$t/probe-tmp"
           printf 'light' > "$t/seams/appearance"; printf 'front' > "$t/seams/front"; : > "$t/seams/size"; : > "$t/seams/quit"
           s="$t/seams"
-          export PROBE_APP_ENV="{\"MOSS_TEST_HANG_STACK_FILE\":\"$t/walk-logs/main-stacks.txt\",\"MOSS_TEST_APPEARANCE_FILE\":\"$s/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$s/front\",\"MOSS_TEST_WINDOW_SIZE_FILE\":\"$s/size\",\"MOSS_TEST_QUIT_FILE\":\"$s/quit\",\"MOSS_TEST_PICK\":\"@ROOT@/folder.pick\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
+          export PROBE_APP_ENV="{\"MOSS_TEST_HANG_STACK_FILE\":\"$t/walk-logs/main-stacks.txt\",\"MOSS_TEST_APPEARANCE_FILE\":\"$s/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$s/front\",\"MOSS_TEST_WINDOW_SIZE_FILE\":\"$s/size\",\"MOSS_TEST_QUIT_FILE\":\"$s/quit\",\"MOSS_TEST_PICK\":\"@ROOT@/folder.pick\",\"MOSS_TEST_PICK_FILES\":\"@ROOT@/files.pick\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
           export PROBE_LOGS="$t/walk-logs" PICTURES_OUT="$t/walk-out" PROBE_PATH_FIRST="$t/walk-bin" PROBE_HOME_IN_USER=1
           if [ "$SYSTEM" = windows ]; then
             export TEMP="$(cygpath -w "$t/probe-tmp")" TMP="$(cygpath -w "$t/probe-tmp")"
@@ -403,7 +403,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           # (The tail below is short: what the engine said of sessions that ended by themselves, from the whole of its log.)
-          grep -E "embedded session|thread hasn't loaded|unexpected process death|didn't start|no memory folder" "$RUNNER_TEMP/walk-logs/daemon.log" 2>/dev/null | tail -n 60 | cut -c1-400 || true
+          grep -E "\[git\]|embedded session|thread hasn't loaded|unexpected process death|didn't start|no memory folder" "$RUNNER_TEMP/walk-logs/daemon.log" 2>/dev/null | tail -n 150 | cut -c1-400 || true
           for f in "$RUNNER_TEMP/walk-logs/main-stacks.txt" "$RUNNER_TEMP/walk-logs/daemon.log" "$RUNNER_TEMP/walk-logs/app.log"; do echo "=== $f"; [ -f "$f" ] && tail -n 200 "$f" | cut -c1-400 || echo "(none)"; done
       - name: The pictures, printed
         if: ${{ !cancelled() }}

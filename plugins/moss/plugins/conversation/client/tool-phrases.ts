@@ -1,6 +1,8 @@
 // What a run of tool calls says in one line: "Ran 3 commands (1 stopped), read 2 files", "Running a command".
 // Pure, so the sentence a run reads as is tested apart from any view.
 import { editVerb, editedFiles } from "./edits";
+import { formatTokens } from "./format";
+import { S } from "./strings";
 import type { ToolCall, ToolStatus } from "./types";
 
 /** A tool's phrase: its verb in three forms and its object, one or many (`#` is the count). */
@@ -70,6 +72,7 @@ const PHRASES: Record<string, Phrase> = {
   Grep: p("searched", "searching", "search", "files", "files # times"),
   SendMessage: p("messaged", "messaging", "message", "an agent", "an agent # times"),
   Agent: p("started", "running", "start", "an agent", "# agents"),
+  Workflow: p("sent off", "sending off", "send off", "many agents", "many agents # times"),
   TaskStop: p("stopped", "stopping", "stop", "an agent", "# agents"),
   ListAgents: p("checked", "checking", "check", "running sessions", "running sessions # times"),
   ListSessions: p("checked", "checking", "check", "running sessions", "running sessions # times"),
@@ -262,9 +265,15 @@ export function scriptAction({ name, status, callId, edits, does }: ToolCall): T
 /** A call that sends off an agent: the steps under it are that agent's, not a script's. */
 export const sendsAgent = (call: Pick<ToolCall, "name" | "tool">): boolean => ["Agent", "Task"].includes(call.tool ?? call.name);
 
+/** A task of many agents that runs (`SessionView.manyAgents`): the call that began it, and how it stands. */
+export interface ManyAtWork { call: string; running: number; finished: number; tokens?: number }
+const manyFragment = (m: ManyAtWork): string => `${S.runningAgents(m.running + m.finished, m.finished)}${m.tokens === undefined || m.tokens === 0 ? "" : ` · ${formatTokens(m.tokens)}`}`;
+
 /** The whole run as one summary line, first letter capitalized: "Ran 2 commands (1 stopped), edited 2 files,
  *  read a file"; past three kinds, the rest count as calls ("…, and 3 more"). */
-export function toolSentence(calls: readonly ToolCall[], full = false, /** The calls whose agent works on in the background. */ atWork?: ReadonlySet<string>): string {
+export function toolSentence(calls: readonly ToolCall[], full = false, /** The calls whose agent works on in the background. */ atWork?: ReadonlySet<string>, many?: ManyAtWork): string {
+  const manyOf = (list: readonly ToolCall[]) => (many !== undefined && list.some((c) => c.callId === many.call) ? many : undefined);
+  if (calls.length === 1 && manyOf(calls) !== undefined) return manyFragment(many!);
   const children = calls.length === 1 && !sendsAgent(calls[0]!) ? calls[0]?.children : undefined;
   if (children?.length) {
     // Both the host's lower-case names and the coding bridge's runtime
@@ -275,7 +284,7 @@ export function toolSentence(calls: readonly ToolCall[], full = false, /** The c
   if (alone) return alone.file === undefined ? alone.words : `${alone.words} ${alone.file}`;
   const all = stretches(calls, atWork);
   const named = all.length > SUMMARY_FRAGMENTS ? all.slice(0, SUMMARY_FRAGMENTS - 1) : all;
-  const parts = named.map((s) => (s.name === EDITED ? editsFragment(s.calls) : toolFragment(s.name, s.calls.length, s.form, full)) + (s.stopped > 0 ? ` (${s.stopped} stopped)` : "") + (s.over === undefined ? "" : ` (${s.over} finished)`));
+  const parts = named.map((s) => (manyOf(s.calls) !== undefined ? `r${manyFragment(many!).slice(1)}` : s.name === EDITED ? editsFragment(s.calls) : toolFragment(s.name, s.calls.length, s.form, full)) + (s.stopped > 0 ? ` (${s.stopped} stopped)` : "") + (s.over === undefined ? "" : ` (${s.over} finished)`));
   const rest = all.slice(named.length).reduce((n, s) => n + s.calls.length, 0);
   if (rest > 0) parts.push(`and ${rest} more`);
   const sentence = parts.join(", ");

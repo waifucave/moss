@@ -59,6 +59,7 @@ export const S = {
   /** What goes on beside a turn: its agents and commands in the background. */
   needsInput: "Needs your input",
   tokens: (count: string) => `${count} tokens`,
+  runningAgents: (all: number, finished: number) => `Running ${all === 1 ? "an agent" : `${all} agents`}${finished > 0 ? ` (${finished} finished)` : ""}`,
   tasksRunning: (count: number) => n(count, "1 task running", "# tasks running"),
   /** An agent its call only sent off: what it does then stands under the call. */
   agentAway: "In the background",
@@ -137,6 +138,7 @@ export const S = {
   resultEdited: "Edited",
   toolOpenDiff: (path: string) => `Open the diff for ${path}`,
   toolShowDetails: "Show details",
+  showTasks: "Show background tasks",
   toolHideDetails: "Hide details",
 
   // Approvals.

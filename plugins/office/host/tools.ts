@@ -91,6 +91,8 @@ async function readyFrame(d: ToolDeps, app: OfficeApp): Promise<Frame> {
   if (frame === undefined) return refuse(`the ${app.title} panel isn't open. Ask the person to open it (${button(app)}).`);
   const s = frame.state;
   if (s === undefined || s.fetched !== "ready") {
+    // An editor that comes with MOSS is only missing once the panel has looked for it ("failed").
+    if (app.bundled !== undefined && s?.fetched !== "failed") return refuse(`${app.title}'s editor is still starting; try again in a moment.`);
     return refuse(s?.fetched === "fetching" ? `${app.title}'s editor is still downloading; try again in a moment.` : `${notThere(app)}.`);
   }
   if (!s.ready) return refuse(`${app.title}'s editor is still starting; try again in a moment.`);
@@ -283,7 +285,8 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   if ("failed" in r) return refuse(`${baseName(path)} wasn't opened: ${r.failed}. The panel's file name and where it saves are unchanged.`);
   if (r.frame?.state?.ready === true && r.frame.state.hidden === true) return `${baseName(path)} will open in ${app.title} when its panel is showing. Ask the person to bring it into view (${button(app)}).${notes}`;
   if (r.frame === undefined) return `${baseName(path)} will open in ${app.title} when its panel opens. Ask the person to open the ${app.title} panel (${button(app)}).${notes}`;
-  if (r.frame.state?.fetched !== "ready") return app.bundled !== undefined ? `${baseName(path)} can't open: ${notThere(app)}.${notes}` : `${baseName(path)} will open once ${app.title}'s editor is downloaded. Ask the person to press "Get the editor" in the ${app.title} panel.${notes}`;
+  if (app.bundled !== undefined && r.frame.state?.fetched === "failed") return `${baseName(path)} can't open: ${notThere(app)}.${notes}`;
+  if (app.bundled === undefined && r.frame.state?.fetched !== "ready") return `${baseName(path)} will open once ${app.title}'s editor is downloaded. Ask the person to press "Get the editor" in the ${app.title} panel.${notes}`;
   return `${baseName(path)} will open in ${app.title} as soon as its editor has started.${notes}`;
 }
 

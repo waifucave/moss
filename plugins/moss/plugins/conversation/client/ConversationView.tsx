@@ -17,6 +17,7 @@ import { useCardHold } from "./card-hold";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
 import { CodeColours } from "@waifucave/moss-plugin-sdk/code-colours";
 import { formatTokens } from "./format";
+import type { ManyAtWork } from "./tool-phrases";
 import { Elapsed, RunningDots } from "./Running";
 import { TurnNavigator } from "./TurnNavigator";
 import { AgentReport } from "./messages/AgentReport";
@@ -45,6 +46,9 @@ import { S } from "./strings";
 import { buildTimeline, keepUnchanged, sameData, shortened, streamingText, withEdits, type MessageItem, type Unit, countOn, type TokenCount, writtenSince } from "./timeline";
 import { goSmoothly, NewLine, useFresh, type Fresh } from "./fresh";
 import { JumpButton } from "./JumpButton";
+
+/** How long a view stands still before it counts as resting where it is. */
+const REST_MS = 400;
 import type {
   AgentReportItem,
   ApprovalItem,
@@ -97,7 +101,7 @@ export interface ConversationViewProps extends ConversationActions {
   /** Agent sessions started from this one, by session id, from the sessions area (live status for the agent cards). */
   agentStatus?: Readonly<Record<string, AgentStatus>>;
   /** What goes on in the background, as counts: agents at work and commands still running. */
-  background?: { /** The calls that sent off those of its own agents that work now. */ atWork?: ReadonlySet<string>; agents: number; commands: number; /** The app the person is using, which it waits for. */ app?: string };
+  background?: { /** The calls that sent off those of its own agents that work now. */ atWork?: ReadonlySet<string>; /** Its task of many agents. */ many?: ManyAtWork; agents: number; commands: number; /** The app the person is using, which it waits for. */ app?: string };
   /** Where a new session can go on from: any finished reply, or the last one only. */
   branchFrom?: "answer" | "end";
   /** Opens the panel that lists them; none: the count is words alone. */
@@ -468,6 +472,9 @@ export function ConversationView(props: ConversationViewProps) {
     return keptAgents.current;
   }, [items, agentStatus]);
   const atWork = props.background?.atWork;
+  const many = props.background?.many;
+  const tasksOpen = props.onOpenTasks !== undefined;
+  const openTasks = useCallback(() => latest.current.onOpenTasks?.(), []);
   const keyCard = keyCardOf(units);
   const running = turn?.running === true;
   const branchKey = onBranch === undefined ? undefined : JSON.stringify(branchableOf(items, running, props.branchFrom));
@@ -477,8 +484,8 @@ export function ConversationView(props: ConversationViewProps) {
   // A message the search found shows its words, folded away or not.
   const found = props.goTo === undefined || props.goTo.top !== undefined || props.goTo.later ? undefined : props.goTo;
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(found === undefined ? {} : { found }), ...(agents.length > 0 ? { agents } : {}), ...(atWork === undefined ? {} : { atWork }), ...(props.members === undefined ? {} : { members: props.members }), ...(props.planThen === undefined ? {} : { planThen: props.planThen }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.terminals === undefined ? {} : { terminals: props.terminals }), ...(props.ran === undefined ? {} : { ran: props.ran }), ...(props.windowsThere === true ? { windowsThere: true } : {}), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.terminals, props.ran, props.windowsThere, props.connectors, props.pinned, actions, agents, atWork, messageActions, mic, keyCard, branchable, props.members, props.planThen, asked, found?.seq, found?.ask],
+    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(found === undefined ? {} : { found }), ...(agents.length > 0 ? { agents } : {}), ...(atWork === undefined ? {} : { atWork }), ...(many === undefined ? {} : { many, ...(tasksOpen ? { onOpenTasks: openTasks } : {}) }), ...(props.members === undefined ? {} : { members: props.members }), ...(props.planThen === undefined ? {} : { planThen: props.planThen }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.terminals === undefined ? {} : { terminals: props.terminals }), ...(props.ran === undefined ? {} : { ran: props.ran }), ...(props.windowsThere === true ? { windowsThere: true } : {}), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.terminals, props.ran, props.windowsThere, props.connectors, props.pinned, actions, agents, atWork, many, tasksOpen, openTasks, messageActions, mic, keyCard, branchable, props.members, props.planThen, asked, found?.seq, found?.ask],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a
@@ -522,8 +529,7 @@ export function ConversationView(props: ConversationViewProps) {
     settled.current = setTimeout(() => {
       if (goneTo.current === undefined) return;
       goneTo.current = undefined;
-      following.current = isAtBottom(el);
-      if (following.current) setShowJump(false);
+      endIfThere();
     }, 1_000);
   };
   const toBottom = (el: HTMLElement) => {
@@ -554,6 +560,25 @@ export function ConversationView(props: ConversationViewProps) {
     hold.drop();
     if (following.current) toBottom(el);
   };
+  // A view that rests at its end follows it, however it came there: opened at a message found by a search, or put back where the reader was, it can stand at the end with
+  // no scroll of the reader's to say so. Looked at only once it rests: rows drawn for the first time still change their height, and would take it away from that message.
+  const resting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const more = useRef(false);
+  more.current = hasLater === true;
+  const endIfThere = () => {
+    const el = viewport.current;
+    // (A message gone to is held where it is for a moment first: `standAt`.)
+    if (!el || el.clientHeight === 0 || goneTo.current !== undefined || more.current || hold.holds() || !isAtBottom(el)) return;
+    following.current = true;
+    pinnedTop.current = el.scrollTop;
+    setShowJump(false);
+    freshLook.current?.();
+  };
+  const rests = () => {
+    clearTimeout(resting.current);
+    if (!following.current) resting.current = setTimeout(endIfThere, REST_MS);
+  };
+  useEffect(() => () => clearTimeout(resting.current), []);
   // At the end only while nothing is held back below: what came meanwhile is counted, not taken as read.
   const atEnd = useRef({ get current() { return following.current && !hold.holds(); } }).current;
   // Another view changes the height of everything: the reader keeps the row they were at (measured while the old rows still stand), or,
@@ -634,14 +659,26 @@ export function ConversationView(props: ConversationViewProps) {
     const el = viewport.current;
     const inner = column.current;
     if (!el || !inner || typeof ResizeObserver === "undefined") return;
+    // How far it can be scrolled: more, when the column grows or the view gets shorter (the message box takes its room in one layout, and lies over it in another).
+    const farOf = () => el.scrollHeight - el.clientHeight;
+    let far = farOf(), changed = performance.now();
     const observer = new ResizeObserver(() => {
+      // Exactly what it grew by lies between it and the end now: it stood at the end, at rest, and goes on there. (More than that, and it grew above: an earlier page came in.)
+      const now = performance.now(), grew = farOf() - far, quiet = now - changed >= REST_MS;
+      far += grew;
+      changed = now;
       if (goneTo.current !== undefined) standAt(el, { key: goneTo.current.key, ...(goneTo.current.top === undefined ? {} : { top: goneTo.current.top }) });
-      else if (!held(el) && following.current) toBottom(el);
+      else {
+        if (!following.current && quiet && grew > 0 && !more.current && !hold.holds() && Math.abs(distanceFromBottom(el) - grew) <= 1) following.current = true;
+        if (!held(el) && following.current) toBottom(el);
+        else rests();
+      }
       // A tab that had no size when its first page came has one now.
       readBackNow.current();
     });
     // Its edge with its padding: the message box's height is in that, and a box that grows (pictures put in it) covered the end without a word of it.
     observer.observe(inner, { box: "border-box" });
+    observer.observe(el);
     return () => observer.disconnect();
   }, []);
   // A card that starts waiting comes into view at the view's lower edge, even when the reader had scrolled away.
@@ -762,7 +799,10 @@ export function ConversationView(props: ConversationViewProps) {
   const tokens = props.turnTokens === undefined ? undefined : counted.current?.shown;
   // An answer being written shows by itself that work goes on; with a count to tell, the line stays under it, so the count is seen to go on.
   const counts = plain && tokens !== undefined && lastUnit?.type === "message" && lastUnit.item.kind === "bot";
-  const agentsOn = props.background?.agents ?? 0;
+  // The row of a task of many agents says how they stand: where nothing newer was said, the line under it would only say it again.
+  const lastAsked = units.findLastIndex((u) => u.type === "message" && u.item.kind === "user");
+  const manyInSight = many !== undefined && units.some((u, i) => i > lastAsked && u.type === "tools" && u.calls.some((c) => c.callId === many.call));
+  const agentsOn = Math.max(0, (props.background?.agents ?? 0) - (manyInSight ? many!.running : 0));
   const commandsOn = props.background?.commands ?? 0;
   const beside = turn?.running === true
     ? (agentsOn + commandsOn > 0 ? S.tasksRunning(agentsOn + commandsOn) : undefined)

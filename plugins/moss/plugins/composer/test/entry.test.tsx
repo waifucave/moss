@@ -982,6 +982,31 @@ describe("the composer entry", () => {
     });
 
     const PLACES = [1_000_000, 700_000, 500_000, 400_000, 300_000].map((limit) => ({ limit, room: 33_000 }));
+    test("many agents: a switch at the foot of the model's menu, said beside the effort while it is on; not while it plans, and none where its agent can't", async () => {
+      const did: unknown[] = [];
+      let many: object | undefined = { on: false, atOnce: 6 };
+      const all = { ...calls({}, { "session.setManyAgents": (p: { on: boolean }) => { did.push(p); many = { on: p.on, atOnce: 6 }; return { ok: true }; } }),
+        "session.offers": () => ({ joins: true, compacts: true, commands: [], waiting: [], ...(many === undefined ? {} : { manyAgents: many }) }) } as Parameters<typeof fakeCore>[0];
+      const shown = (row: SessionView) => mount(row, { commands: [], calls: all, models: [{ id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI", signedIn: true, efforts: ["low", "high"], defaultEffort: "high" }] });
+      const pill = () => screen.getByRole("button", { name: /^Model:/ });
+      const row = () => [...document.querySelectorAll(".cl-menu [role='menuitemcheckbox']")].find((e) => /Many agents/.test(e.textContent ?? ""));
+      await shown({ ...CODING, model: "openai/gpt-6" });
+      await tick(() => { fireEvent.click(pill()); });
+      expect(row()!.textContent).toBe("Many agentsSplits a big task among many agents, 6 at once. Uses your plan up fast.");
+      expect(row()!.getAttribute("aria-checked")).toBe("false");
+      await tick(() => { fireEvent.click(row()!); });
+      expect([did, row()!.getAttribute("aria-checked"), pill().querySelector(".cl-composer__pill-detail")!.textContent]).toEqual([[{ id: "code-1", on: true }], "true", "High · Many agents"]);
+      cleanup();
+      await shown({ ...CODING, planning: { then: "ask-risky" } } as SessionView);
+      await tick(() => { fireEvent.click(pill()); });
+      expect([row(), pill().textContent!.includes("Many")]).toEqual([undefined, false]);
+      cleanup();
+      many = undefined;
+      await shown({ ...CODING, model: "openai/gpt-6" });
+      await tick(() => { fireEvent.click(pill()); });
+      expect(row()).toBeUndefined();
+    });
+
     const AUTO = { limit: 1_000_000, room: 80_000 };
     const FILL = {
       parts: { messages: 569_900, systemPrompt: 3_100, systemTools: 18_600, mcpTools: 22_500, memoryFiles: 16_400, skills: 10_000, mcpInstructions: 0, agents: 10_000 },

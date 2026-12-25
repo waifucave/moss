@@ -28,4 +28,6 @@ export interface PluginPartsSource {
   /** Tells `fn` when the parts may have changed (a plugin turned on, off, removed or updated), so the sessions running
    *  place theirs again. */
   watch?(fn: () => void): () => void;
+  /** The tools an agent definition holds its agent to (held-tools.ts); undefined for none, or a definition that isn't here. */
+  heldOf?(definition: { pluginId: string; id: string }): import("./held-tools").HeldTools | undefined;
 }

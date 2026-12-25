@@ -206,6 +206,17 @@ export const stories: Story[] = [
     render: () => <Demo initial="Remind me to call the bank tomorrow." asleep={{ reason: "Studio can't be reached" }} />,
   },
   {
+    id: "composer/many-agents",
+    height: 620,
+    title: "Many agents",
+    notes: "The switch at the foot of the model's menu, on: the row under the box says so beside the effort.",
+    render: () => (
+      <Bottom>
+        <Demo initialMenu="model" many={{ on: true, atOnce: 6, onSwitch: noop }} model={{ model: "anthropic/claude-opus-5-6", effort: "high", models: CURRENT_MODELS, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium", onChange: noop }} />
+      </Bottom>
+    ),
+  },
+  {
     id: "composer/model-menu",
     title: "Picking the model and effort",
     notes: "The menu opens inside the composer, above the box: it never lies over the conversation, where a card's buttons may sit. The next turn uses the choice.",

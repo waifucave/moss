@@ -2,7 +2,8 @@
 // Video" / "Open in Motion" for a file the plugin takes (a project, or a media file the Files panel shows no preview of), which opens it
 // in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useHoldAwake, useRestartFrame, useTabTitle, useTokens, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { useEntry, useHoldAwake, useRestartFrame, useTabTitle, useTokens, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { findBundled, type Bundled } from "../../../vendor/craft/bundle";
 import { appearanceOf, editorTheme, type Appearance } from "../../../vendor/craft/host-theme";
 import { aboutSize, appById, appForFile, baseName, creditOf, kindOf, type AppId, type MediaApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
@@ -14,12 +15,13 @@ type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: bool
 
 const mb = (n: number) => (n / 1_000_000).toFixed(1);
 
-/** One panel: the download card until its editor is there, then the canvas with a strip over it. */
-export function MediaPanel({ app, documentId, usedLast, session, editor }: { app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike }) {
+/** One panel: a card until its editor is there, then the canvas with a strip over it. The editor comes with MOSS (`app.bundled`). */
+export function MediaPanel({ app, documentId, usedLast, session, editor, bundle }: { app: MediaApp; documentId?: string; usedLast?: boolean; session?: string; editor?: EditorLike; /** Tests: where the bundled build is found. */ bundle?: () => Promise<Bundled | undefined> }) {
   const api = usePluginApi();
+  const pluginId = useEntry()?.pluginId ?? "media";
   const restart = useRestartFrame();
   const ed = useMemo(() => editor ?? editorFor(app, restart), [editor, app, restart]);
-  const ctl = useMemo(() => new PanelController({ api, app, documentId, ...(session !== undefined ? { session } : {}), editor: ed }), [api, app, ed]);
+  const ctl = useMemo(() => new PanelController({ api, app, documentId, ...(session !== undefined ? { session } : {}), editor: ed, bundle: bundle ?? (() => findBundled(app, pluginId)) }), [api, app, ed]);
   const tokens = useTokens();
   const appearance = appearanceOf(tokens);
   // The Quiet style: nothing over the canvas but its name and three buttons, and those rest on it; it is told MOSS's whole look.
@@ -48,7 +50,7 @@ export function MediaPanel({ app, documentId, usedLast, session, editor }: { app
   const started = view.fetched === "ready" && view.editor !== "idle";
   return (
     <div className="media" data-media-panel={app.id} data-media-state={started ? view.editor : `download-${view.fetched}`} onPointerDown={() => ctl.touched()}>
-      {started ? null : <DownloadCard app={app} view={view} ctl={ctl} />}
+      {started ? null : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
       {view.held !== undefined ? (
         <div className="media__held" role="status" data-media-held={view.held.name}>
           <span>{app.title} made {view.held.name}.</span>
@@ -105,11 +107,22 @@ function QuietStrip({ app, view, ctl, editor, appearance }: { app: MediaApp; vie
   );
 }
 
+/** An editor MOSS builds that this MOSS doesn't ship (a development tree before the release staged it). */
+function Unbundled({ app }: { app: MediaApp }) {
+  return (
+    <section className="media__card" aria-label={app.title} data-media-unbundled="">
+      <h2 className="media__title">{app.title}</h2>
+      <p>{app.title} runs {app.kind} that comes with MOSS, and this copy of MOSS doesn't have it.</p>
+      <p className="media__credit">{creditOf(app)}</p>
+    </section>
+  );
+}
+
 function DownloadCard({ app, view, ctl }: { app: MediaApp; view: PanelView; ctl: PanelController }) {
   return (
     <section className="media__card" aria-label={`${app.title}: get the editor`}>
       <h2 className="media__title">{app.title}</h2>
-      <p>{app.title} runs {app.kind} in this panel. It downloads once, {aboutSize(view.size)}, from {app.source}.</p>
+      <p>{app.title} runs {app.kind} in this panel.{app.bundled === undefined ? ` It downloads once, ${aboutSize(view.size)}, from ${app.source}.` : ""}</p>
       <p className="media__credit">{creditOf(app)}</p>
       {view.fetched === "fetching" ? (
         <div className="media__progress" data-media-progress="">

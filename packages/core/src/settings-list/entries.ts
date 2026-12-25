@@ -80,7 +80,7 @@ export interface SettingsSources {
   ownBrowser?(): Promise<{ name: string; extension: string; on: boolean; connected: boolean; review?: boolean } | undefined>;
   setOwnBrowser?(on: boolean): Promise<void>;
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
-  /** "Agents per bot" here (settings.ts's one reader), and its writer. */
+  /** "Agents at once" here (settings.ts's one reader), and its writer. */
   agentsPerBot?(): number;
   /** MOSS's coding agent: the person's instructions (undefined: longer than a setting holds), its memory, and what its branches start with. */
   coding?: {
@@ -593,7 +593,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
 
   if (state.agentsPerBot !== undefined && s.setAgentsPerBot !== undefined) {
     put({
-      id: "bots.agentsPerBot", section: "levels", title: AGENTS_PER_BOT_TITLE, help: "How many agents one of your bots may have working at once, and start in one turn or one routine.", apps: MOSS, kind: "number",
+      id: "bots.agentsPerBot", section: "levels", title: AGENTS_PER_BOT_TITLE, help: "How many agents one bot, or one coding session with Many agents on, may have working at once.", apps: BOTH, kind: "number",
       min: AGENTS_PER_BOT_MIN, max: AGENTS_PER_BOT_MAX, value: state.agentsPerBot, belongs: "computer", rule: "open",
     }, async (value) => {
       if (!Number.isInteger(value)) throw new ContractError("invalid", `${AGENTS_PER_BOT_TITLE} takes a whole number from ${AGENTS_PER_BOT_MIN} to ${AGENTS_PER_BOT_MAX}`);

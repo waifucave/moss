@@ -242,6 +242,9 @@ export interface ComposerProps {
    *  §6.4: sending needs a live connection). */
   asleep?: { reason: string };
   model?: ComposerModelChoice;
+  /** Whether the session may split a big task among many agents at once: a switch at the foot of the model's menu; absent: it can't. `atOnce`: how many work at the
+   *  same time. `helpers`: its environment has only the agent's ordinary helpers for it. `asks`: each of them asks before every action. */
+  many?: { on: boolean; atOnce: number; helpers?: boolean; asks?: boolean; onSwitch: (on: boolean) => void };
   /** The agent's other selectable options, one pill each (after the model's). */
   options?: ComposerOption[];
   /** The approval-level pill. */

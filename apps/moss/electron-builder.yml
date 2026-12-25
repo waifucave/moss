@@ -74,6 +74,8 @@ extraResources:
 # The background host's helper, MOSS Code's own (apps/moss/scripts/host-helper.mjs): put in before MOSS is signed, so it is
 # sealed with MOSS; the engine starts the host from it when MOSS is the newest app that carries one (or the only one).
 afterPack: scripts/host-helper.mjs
+# Linux: the files MOSS and the host both have are kept once, before the packages are made (the same file, `linkHostFiles`).
+artifactBuildStarted: scripts/host-helper.mjs
 npmRebuild: false
 nodeGypRebuild: false
 buildDependenciesFromSource: false

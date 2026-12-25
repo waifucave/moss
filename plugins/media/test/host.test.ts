@@ -62,28 +62,28 @@ describe("the media tools", () => {
     for (const t of TOOLS) expect(t.name).toStartWith("Media");
   });
 
-  test("MediaStatus: what is downloaded, which panels are open, their file and unsaved state, the offered exports", async () => {
+  test("MediaStatus: where the editors are from, which panels are open, their file and unsaved state, the offered exports", async () => {
     const frames = new Frames();
     await panel(frames, { session: "s1", state: { name: "A.fcproj", target: "home/S/A.fcproj", dirty: true, media: ["home/S/clip.mov"] } });
     const s = JSON.parse(textOf(await runTool(deps(frames), "MediaStatus", {})));
-    expect(s.video.downloaded).toBe("ready");
+    expect(s.video.downloaded).toBe("comes with MOSS");
     expect(s.video.panels).toEqual([{ session: "s1", editor: "ready", showing: true, file: "A.fcproj", savesTo: "home/S/A.fcproj", unsaved: true, mediaLoaded: ["home/S/clip.mov"] }]);
     expect(s.exports.video.offered.map((e: { format: string }) => e.format)).toEqual(["gif", "prores", "dnxhr", "apv", "mjpeg", "mxf-op1a", "mxf-opatom", "wav", "aiff", "aac", "mp3", "flac", "edl", "otio", "fcp7xml", "aaf"]);
     expect(s.exports.video.note).toContain("MP4 export isn't available in the panel yet; ProRes, DNxHR and the others are");
     expect(s.exports.motion.offered.map((e: { format: string }) => e.format)).toEqual(["gif", "webm"]);
-    expect(s.motion.downloaded).toBe("absent");
+    expect(s.motion.downloaded).toBe("comes with MOSS");
     expect(s.motion.panels).toEqual([]);
   });
 
-  test("no panel open, editor not downloaded, still starting, not showing: each said plainly", async () => {
+  test("no panel open, no editor in this copy of MOSS, still starting, not showing: each said plainly", async () => {
     const none = await runTool(deps(new Frames()), "MediaCommands", {});
     expect(none.isError).toBe(true);
     expect(textOf(none)).toContain("no Media panel is open");
     // Named, the panel that isn't open is said so.
     expect(textOf(await runTool(deps(new Frames()), "MediaCommands", { app: "motion" }))).toContain("the Motion panel isn't open");
     const f1 = new Frames();
-    await panel(f1, { state: { fetched: "absent", ready: false } });
-    expect(textOf(await runTool(deps(f1), "MediaInspect", {}))).toContain("isn't downloaded yet");
+    await panel(f1, { state: { fetched: "failed", ready: false } });
+    expect(textOf(await runTool(deps(f1), "MediaInspect", {}))).toBe("Video's editor comes with MOSS, and this copy of MOSS doesn't have it.");
     const f2 = new Frames();
     await panel(f2, { state: { ready: false } });
     expect(textOf(await runTool(deps(f2), "MediaInspect", {}))).toContain("still starting");
@@ -377,13 +377,13 @@ describe("two panels: which editor a call goes to, and what each answer says", (
     expect(m.asked.some((x) => x.op === "import")).toBe(true);
   });
 
-  test("a Motion editor that is still being checked is said so; one not downloaded says which button", async () => {
+  test("a Motion editor the panel is still looking for is said so; one this copy of MOSS doesn't have too", async () => {
     const f1 = new Frames();
     await panel(f1, { app: "effectcraft", state: { fetched: "checking", ready: false } });
-    expect(textOf(await runTool(deps(f1), "MediaInspect", { app: "motion" }))).toBe("Motion is still checking whether its editor is downloaded; try again in a moment.");
+    expect(textOf(await runTool(deps(f1), "MediaInspect", { app: "motion" }))).toBe("Motion is still looking for its editor; try again in a moment.");
     const f2 = new Frames();
-    await panel(f2, { app: "effectcraft", state: { fetched: "absent", ready: false } });
-    expect(textOf(await runTool(deps(f2), "MediaInspect", { app: "motion" }))).toContain('press "Get the editor" in the Motion panel');
+    await panel(f2, { app: "effectcraft", state: { fetched: "failed", ready: false } });
+    expect(textOf(await runTool(deps(f2), "MediaInspect", { app: "motion" }))).toContain("this copy of MOSS doesn't have it");
   });
 
   test("MP4 asked with no editor named: the open panel's own sentence, or each editor's when none or both are open; webm is Motion's alone", async () => {

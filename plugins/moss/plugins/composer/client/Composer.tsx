@@ -112,6 +112,7 @@ export function Composer(props: ComposerProps) {
     task,
     asleep,
     model,
+    many,
     options = [],
     level,
     attached,
@@ -320,6 +321,7 @@ export function Composer(props: ComposerProps) {
   const shortModel = (name: string) => name.replace(/^Claude (?=\S)/, "");
   const modelLabel = model ? (model.models.find((m) => m.id === model.model)?.label ?? modelName(model.model)) || S.defaultModel : "";
   const effortShown = model?.effort ?? model?.defaultEffort;
+  const beside = [effortShown === undefined ? "" : effortName(effortShown), many?.on === true ? S.many : ""].filter((x) => x !== "").join(" · ");
   const modelButton = model
     ? action(
         "model",
@@ -330,13 +332,13 @@ export function Composer(props: ComposerProps) {
           className="cl-composer__pill"
           aria-haspopup="menu"
           aria-expanded={menu === "model"}
-          aria-label={S.model(effortShown ? `${modelLabel}, ${effortShown}` : modelLabel)}
+          aria-label={S.model([modelLabel, effortShown, many?.on === true ? S.many : undefined].filter((x) => x !== undefined && x !== "").join(", "))}
           disabled={cardPending}
           onClick={() => setMenu((m) => (m === "model" ? null : "model"))}
         >
           <span className="cl-composer__pill-icon"><IconModel /></span>
-          <span className="cl-composer__pill-label" data-model="" title={effortShown ? `${modelLabel}, ${effortName(effortShown)}` : modelLabel}>{shortModel(modelLabel)}</span>
-          {effortShown && <span className="cl-composer__pill-detail" data-drop-order="1">{effortName(effortShown)}</span>}
+          <span className="cl-composer__pill-label" data-model="" title={beside !== "" ? `${modelLabel}, ${beside}` : modelLabel}>{shortModel(modelLabel)}</span>
+          {beside !== "" && <span className="cl-composer__pill-detail" data-drop-order="1">{beside}</span>}
         </button>,
       )
     : null;
@@ -571,7 +573,9 @@ export function Composer(props: ComposerProps) {
         keys
         opener={modelPill}
         onClose={closeMenu}
-        sections={modelSections({ ...model, find, onFind: setFind, all: allModels, onAll: () => setAllModels(true) })}
+        sections={[...modelSections({ ...model, find, onFind: setFind, all: allModels, onAll: () => setAllModels(true) }), ...(many === undefined ? [] : [{ items: [
+          { id: "many", label: S.many, detail: S.manyLine(many), on: many.on, stays: true, onPick: () => many.onSwitch(!many.on) },
+        ] }])]}
       />
     ) : openOption ? (
       <ChoiceMenu
