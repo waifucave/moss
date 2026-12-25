@@ -121,8 +121,10 @@ public struct HostDevice: Identifiable, Hashable, Sendable {
     public var isCaller: Bool
     /// When it was paired.
     public var added: Int64?
-    public init(id: String, name: String, kind: Kind = .environment, apps: [PhoneApp] = [], isSelf: Bool = false, isMain: Bool = false, online: Bool = false, lastSeen: Int64? = nil, isCaller: Bool = false, added: Int64? = nil) {
-        self.added = added
+    /// Named in the environment's list, but never confirmed by its MOSS: not let in.
+    public var isUnconfirmed: Bool
+    public init(id: String, name: String, kind: Kind = .environment, apps: [PhoneApp] = [], isSelf: Bool = false, isMain: Bool = false, online: Bool = false, lastSeen: Int64? = nil, isCaller: Bool = false, added: Int64? = nil, isUnconfirmed: Bool = false) {
+        self.added = added; self.isUnconfirmed = isUnconfirmed
         self.id = id; self.name = name; self.kind = kind; self.apps = apps; self.isSelf = isSelf; self.isMain = isMain; self.online = online; self.lastSeen = lastSeen; self.isCaller = isCaller
     }
 
@@ -134,6 +136,7 @@ public struct HostDevice: Identifiable, Hashable, Sendable {
     /// In one group: this phone leaves, the main environment hands that on, any other device is removed; the environment that is asked can't remove
     /// itself. An environment from before the group makes another one the main one from that one's page.
     public func offers(in devices: [HostDevice]) -> [Offer] {
+        if isUnconfirmed { return [.remove] }
         guard devices.contains(where: \.isCaller) else {
             return (kind == .environment && !isMain ? [.makeMain] : []) + (isSelf ? [] : [.remove])
         }
@@ -238,7 +241,7 @@ private enum Wire {
     struct SecretRow: Decodable { let name: String; let purpose: String; let lastUsedHere: Double? }
     struct SecretList: Decodable { let secrets: Lossy<SecretRow> }
     struct DeviceRow: Decodable { let id: String; let name: String; let kind: String; let app: String?; let apps: [String]?; let runsCore: Bool?; let isThis: Bool; let isMain: Bool; let online: Bool; let lastSeenAt: Double?; let addedAt: Double?; let isCaller: Bool? }
-    struct DeviceList: Decodable { let devices: Lossy<DeviceRow> }
+    struct DeviceList: Decodable { let devices: Lossy<DeviceRow>; let unconfirmed: Lossy<DeviceRow>? }
     struct Instructions: Decodable { let text: String }
 }
 
@@ -384,10 +387,11 @@ public extension HostRequest where Answer == [SavedSecret] {
 public extension HostRequest where Answer == [HostDevice] {
     static var devices: Self {
         make("device.list") { data, visible in
-            return try JSONDecoder().decode(Wire.DeviceList.self, from: data).devices.rows.map { r in
+            let list = try JSONDecoder().decode(Wire.DeviceList.self, from: data)
+            return (list.devices.rows.map { ($0, false) } + (list.unconfirmed?.rows ?? []).map { ($0, true) }).map { r, unconfirmed in
                 HostDevice(id: r.id, name: visible(r.name), kind: r.kind == "phone" ? .phone : r.kind == "browser" ? .browser : .environment,
                            apps: (r.apps ?? r.app.map { [$0] } ?? []).compactMap { $0 == "moss" ? .moss : $0 == "code" ? .code : nil },
-                           isSelf: r.isThis, isMain: r.isMain, online: r.online || r.isThis, lastSeen: r.lastSeenAt.map { Int64($0) }, isCaller: r.isCaller == true, added: r.addedAt.map { Int64($0) })
+                           isSelf: r.isThis, isMain: r.isMain, online: r.online || r.isThis, lastSeen: r.lastSeenAt.map { Int64($0) }, isCaller: r.isCaller == true, added: r.addedAt.map { Int64($0) }, isUnconfirmed: unconfirmed)
             }
         }
     }

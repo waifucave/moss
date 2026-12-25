@@ -5,7 +5,7 @@
 // what a paired phone reads to link with each environment.
 import { fsWriteIo } from "../../file-writes";
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Caller, DEVICES_METHODS } from "@waifucave/moss-protocol";
@@ -23,6 +23,7 @@ import { slowDrive } from "../../links/testing";
 import { type DeviceLinks, startDeviceLinks } from "../../links/node";
 import { rewritingHello } from "../../links/tests/rewriting-hello";
 import { deviceIdOf, replacesPhoneBytes, samePhoneBytes } from "../belong";
+import { LIST_SEALED_REF } from "../entry-seal";
 import { answerKeyStatement } from "../registry";
 import { brokerCardOpener, devicesEvents, devicesMethods, mountMainChoiceRequests, withHeldBy } from "../rpc";
 import { TerminalChanges } from "../terminal-changes";
@@ -368,6 +369,73 @@ describe("the methods of the devices' one group", () => {
     await until("Server on Laptop's list", async () => JSON.stringify(await names(b)) === '["Laptop","Server","Studio"]');
     expect((await listed(b)).removedHere).toBeUndefined();
   }, 90_000);
+
+  test("a device written into an environment's list from outside is said apart and gets no link, while the paired one links as before; Remove takes it out", async () => {
+    const hs = startFakeHandshake({ registrationsPerMinute: 1000 });
+    stops.push(() => hs.stop());
+    const net = new MemoryNetwork();
+    const [a, first, c] = [await daemon(net, hs, "Studio"), await daemon(net, hs, "Laptop"), await daemon(net, hs, "Server")];
+    await pair(a.links, first.links);
+    await first.links.close();
+    const file = join(first.kept.home, "devices", "registry.json");
+    // (The closed one's last steps may still write it down, in this process.)
+    for (let was = ""; was !== readFileSync(file, "utf8");) { was = readFileSync(file, "utf8"); await Bun.sleep(400); await first.links.registry.kept(); }
+    const kept = JSON.parse(readFileSync(file, "utf8")) as { devices: unknown[] };
+    kept.devices.push(c.links.registry.self());
+    writeFileSync(file, JSON.stringify(kept));
+    // Server knows Laptop, so it dials it.
+    await c.links.registry.add((({ addedAt: _a, addedBy: _b, ...d }) => d)(first.links.registry.self()), { via: "terminal" });
+    const b = await daemon(net, hs, "Laptop", { kept: first.kept });
+    const up = (d: D, peer: string) => d.links.transport.links().some((l) => l.peer === peer && l.up);
+    await until("Studio's link with Laptop", async () => up(b, idOf(a)));
+    void c.links.transport.connect?.(idOf(b)).catch(() => undefined);
+    await Bun.sleep(1_500);
+    expect([up(b, idOf(c)), up(c, idOf(b))]).toEqual([false, false]);
+    const parsed = DEVICES_METHODS.deviceList.result.parse(await b.call("device.list", {}, app));
+    expect(parsed.unconfirmed?.map((d) => [d.id, d.name, d.kind, d.online])).toEqual([[idOf(c), "Server", "desktop", false]]);
+    expect(await names(b)).toEqual(["Laptop", "Studio"]);
+    expect((await a.call("device.list", {}, app) as { unconfirmed?: unknown }).unconfirmed).toBeUndefined();
+    // Asked on a card like any other removal.
+    const r = (await b.call("device.revoke", { id: idOf(c) }, app)) as { applied: boolean; card?: string };
+    expect(r.applied).toBe(false);
+    expect((await b.call("device.list", {}, app) as { unconfirmed?: unknown[] }).unconfirmed?.length).toBe(1);
+    await press(b, r.card!);
+    await until("it to be out of the list", async () => (await b.call("device.list", {}, app) as { unconfirmed?: unknown }).unconfirmed === undefined);
+    await b.links.registry.kept();
+    expect(readFileSync(file, "utf8")).not.toContain(idOf(c));
+    await expect(b.call("device.revoke", { id: idOf(c) }, app)).rejects.toThrow("no device");
+  }, 60_000);
+
+  test("while the key store says nothing, a list without seals goes on and nothing is signed for it; once it answers, only what the group's word brings is let in", async () => {
+    const hs = startFakeHandshake({ registrationsPerMinute: 1000 });
+    stops.push(() => hs.stop());
+    const net = new MemoryNetwork();
+    const [a, first, c] = [await daemon(net, hs, "Studio"), await daemon(net, hs, "Laptop"), await daemon(net, hs, "Server")];
+    await pair(a.links, first.links);
+    await until("Laptop to have signed for Studio", async () => first.links.registry.belong().ins.some((i) => i.device.id === idOf(a)));
+    await first.links.close();
+    const file = join(first.kept.home, "devices", "registry.json");
+    for (let was = ""; was !== readFileSync(file, "utf8");) { was = readFileSync(file, "utf8"); await Bun.sleep(400); await first.links.registry.kept(); }
+    const kept = JSON.parse(readFileSync(file, "utf8")) as { devices: unknown[]; seals?: unknown };
+    kept.devices.push({ ...c.links.registry.self(), addedBy: "terminal" });
+    delete kept.seals;
+    writeFileSync(file, JSON.stringify(kept));
+    const store = first.kept.store, get = store.get.bind(store);
+    store.get = (ref) => (ref.name === LIST_SEALED_REF.name ? Promise.reject(new Error("no answer")) : get(ref));
+    const b = await daemon(net, hs, "Laptop", { kept: first.kept });
+    await until("Studio's link with Laptop", async () => b.links.transport.links().some((l) => l.peer === idOf(a) && l.up));
+    await Bun.sleep(1_000);
+    expect(await names(b)).toEqual(["Laptop", "Server", "Studio"]);
+    expect([b.links, a.links].map((l) => l.registry.belong().ins.some((i) => i.device.id === idOf(c)))).toEqual([false, false]);
+    expect(await names(a)).toEqual(["Laptop", "Studio"]);
+    await b.links.close();
+    await Bun.sleep(400);
+    await b.links.registry.kept();
+    store.get = get;
+    const later = await daemon(net, hs, "Laptop", { kept: first.kept });
+    await until("Studio, by the group's word", async () => JSON.stringify(await names(later)) === '["Laptop","Studio"]');
+    expect(later.links.registry.unconfirmed().map((d) => d.name)).toEqual(["Server"]);
+  }, 60_000);
 
   const answers = new WeakMap<MemorySecretStore, ReturnType<typeof generateEd25519>>();
   /** The person pairs a phone with `d`. */

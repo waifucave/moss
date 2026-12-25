@@ -461,7 +461,7 @@ export class OneGroup {
 
   /** An account's devices are the account's, not the group's: their statements count here, and this computer signs for none of them. */
   #ofAccount(): Set<string> {
-    return new Set(this.#o.registry.list().filter((d) => d.addedBy === "account").map((d) => d.id));
+    return new Set(this.#o.registry.list().filter((d) => d.addedBy === "account" && !this.#o.registry.unsure(d.id)).map((d) => d.id));
   }
 
   #read(s?: BelongState): GroupReading {
@@ -541,7 +541,7 @@ export class OneGroup {
     const me = this.#o.key.id;
     let changed = this.#noteWhere(s);
     for (const d of reg.list()) {
-      if (d.id === me || d.kind === "browser" || d.addedBy === "group" || d.addedBy === "account" || d.addedBy === "self") continue;
+      if (d.id === me || d.kind === "browser" || d.addedBy === "group" || d.addedBy === "account" || d.addedBy === "self" || reg.unsure(d.id)) continue;
       if (d.runsCore && !s.aware.includes(d.id)) continue;
       const { gen, after } = s.opened[d.id] ?? { gen: 0, after: [] };
       if (s.ins.some((i) => i.key === this.#o.key.publicKeyBase64 && i.device.id === d.id && i.gen === gen && after.every((x) => i.after.includes(x)))) continue;

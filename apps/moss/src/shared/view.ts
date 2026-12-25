@@ -434,6 +434,8 @@ export interface SettingsView {
   devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; here?: boolean; main?: boolean; online?: boolean; lastSeen?: number; since?: number }[] | "waiting";
   /** Devices this environment alone had removed: the person's others have them, and one can be added back. */
   removedHere?: { id: string; name: string; kind: string }[];
+  /** Devices the list names that this environment's MOSS never confirmed: none is let in. */
+  unconfirmed?: { id: string; name: string; kind: string }[];
 }
 
 /** A choice as the one settings list describes it: its title, choices and help, and the one in force. */

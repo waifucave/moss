@@ -90,7 +90,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "computer.setLevel": () => ({ applied: false, card: "card-1" }),
     "device.revoke": () => ({ applied: false, card: "card-2" }),
     "main.set": () => ({ applied: false, card: "card-3" }),
-    "device.list": () => ({ devices: [], removedHere: [{ id: "d9", name: "Old laptop", kind: "desktop", runsCore: true, online: false, isThis: false, isMain: false, addedAt: 1 }] }),
+    "device.list": () => ({ devices: [], removedHere: [{ id: "d9", name: "Old laptop", kind: "desktop", runsCore: true, online: false, isThis: false, isMain: false, addedAt: 1 }], unconfirmed: [{ id: "d10", name: "Odd laptop", kind: "desktop", runsCore: false, online: false, isThis: false, isMain: false, addedAt: 1 }] }),
     "device.addBack": () => ({ applied: false, card: "card-7" }),
     "device.pair.begin": () => ({ pairingId: "p1", code: "KQ7-M2P", qr: "clover-pair:1:abcdefghij", expiresAt: Date.now() + 9 * 60_000 }),
     // The joining Settings page gets the comparison in its own result, never from an event.
@@ -383,6 +383,8 @@ describe("settings on the runtime", () => {
 
   test("Devices: Leave and Add back ask the engine, which comes back its own card", async () => {
     const { core } = await mount({ section: "devices" });
+    expect(screen.getByRole("button", { name: "Pair Odd laptop again" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove Odd laptop" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add Old laptop back" }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "device.addBack").map((c) => c.params)).toEqual([{ id: "d9" }]);
