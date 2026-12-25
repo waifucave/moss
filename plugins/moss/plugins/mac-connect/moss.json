@@ -1,0 +1,35 @@
+{
+  "manifest": 1,
+  "name": "MOSS Connect",
+  "description": "The one small app that reaches your own apps on this Mac (Calendar, Reminders, Contacts, Notes, Mail, Messages) for the parts of those names. macOS asks you for each of them by its name. It shows no window and runs only while one of those parts is used.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "platforms": [
+    "darwin-arm64"
+  ],
+  "helper": {
+    "bin": {
+      "darwin-arm64": "helper/MOSS Connect.app"
+    },
+    "identifier": {
+      "darwin-arm64": "com.waifucave.moss.connect"
+    },
+    "permissions": [
+      "calendars",
+      "reminders",
+      "contacts",
+      "automation",
+      "full-disk-access"
+    ],
+    "clients": [
+      "moss/mac-calendar",
+      "moss/mac-reminders",
+      "moss/mac-contacts",
+      "moss/mac-notes",
+      "moss/mac-mail",
+      "moss/mac-messages",
+      "moss/mac-message-history"
+    ]
+  }
+}

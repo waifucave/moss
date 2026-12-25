@@ -306,6 +306,9 @@ export interface AppAccessOptions {
   tell?: (session: string, text: string) => void;
   /** The list changed: Settings reads it again. */
   changed?: () => void;
+  /** An act was let through; and the conversation's turn, or itself, ended (at-work.ts). */
+  acted?: (q: AccessQuestion, who: AccessAsker) => void;
+  ended?: (session: string) => void;
   log?: (line: string) => void;
   /** Tests: a shorter wait. */
   agentWaitMs?: number;
@@ -373,6 +376,12 @@ export class AppAccess {
 
   /** One question. Never rejects: anything unclear is "no answer yet". */
   async ask(q: AccessQuestion, who: AccessAsker): Promise<AccessAnswer> {
+    const answer = await this.#answer(q, who);
+    if (answer === "accept") this.#o.acted?.(q, who);
+    return answer;
+  }
+
+  async #answer(q: AccessQuestion, who: AccessAsker): Promise<AccessAnswer> {
     if (this.#readOnly.has(who.session) && !ACCESS_READ_ACTIONS.includes(q.action)) return "decline";
     if (q.kind === "foreground" && q.app) {
       // An app the person refused stays refused; one they allowed needs no question of its own for the mouse and keyboard.
@@ -531,6 +540,7 @@ export class AppAccess {
   /** A conversation's turn ended: what was allowed once and used is over. An answer that came after its call went on waits for the
    *  turn it starts: true while one does. */
   turnEnded(session: string): boolean {
+    this.#o.ended?.(session);
     const once = this.#once.get(session);
     if (once === undefined) return false;
     for (const [id, used] of [...once]) if (used) once.delete(id);
@@ -540,6 +550,7 @@ export class AppAccess {
 
   /** A conversation is over (stopped, deleted): its own answers go, and its open cards with them. */
   sessionEnded(session: string): void {
+    this.#o.ended?.(session);
     this.#session.delete(holderOf({ session }));
     this.#once.delete(session);
     this.#readOnly.delete(session);

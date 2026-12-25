@@ -493,8 +493,13 @@ export const TurnCompletedEvent = ThreadBase.extend({
  *  have no provider code and simply omit it. Lets a consumer (routines/runner.ts's quota
  *  detection) check `code === "rate_limit"` instead of string-matching the message's `"HTTP 429"`
  *  prefix — see runner.ts's own doc comment for why that prefix match remains as a fallback for
- *  older logs / synthetic errors that never carried a code. */
-export const AgentErrorEvent = ThreadBase.extend({ type: z.literal("agent_error"), message: z.string(), code: z.string().optional() });
+ *  older logs / synthetic errors that never carried a code.
+ *  `message` is the person's sentence (2026-12-25): what happened and what they can do. `detail`, when there is more, is the failure as the
+ *  engine classed it, with the provider's own text: for a model that hears of the failure, for a program, and for the log; a client doesn't
+ *  draw it. Absent on an older log, whose `message` holds that text. */
+export const AgentErrorEvent = ThreadBase.extend({ type: z.literal("agent_error"), message: z.string(), detail: z.string().optional(), code: z.string().optional() });
+/** A failed turn's text for a model or a program: never the sentence the person reads, where the event has both. */
+export const agentErrorText = (e: { message: string; detail?: string | undefined }): string => e.detail ?? e.message;
 export const DirectoryAddedEvent = ThreadBase.extend({
   type: z.literal("directory_added"),
   path: z.string().min(1),

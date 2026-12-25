@@ -709,10 +709,11 @@ daemon-log-file.ts | statSync | 1 | NOT YET JUDGED (LS)
 daemon-log-file.ts | writeSync | 1 | NOT YET JUDGED (LS)
 daemon-parts.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 daemon.ts | existsSync | 4 | NOT YET JUDGED (LS)
-daemon.ts | mkdirSync | 3 | NOT YET JUDGED (LS)
-daemon.ts | readFileSync | 1 | NOT YET JUDGED (LS)
+daemon.ts | mkdirSync | 4 | NOT YET JUDGED (LS)
+daemon.ts | readFileSync | 2 | NOT YET JUDGED (LS)
 daemon.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 daemon.ts | realpathSync | 3 | NOT YET JUDGED (LS)
+daemon.ts | writeFileSync | 1 | a few bytes, at most once a day (a proposal nobody asked for)
 deletion/erase-home.ts | closeSync | 1 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | existsSync | 3 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | lstatSync | 5 | NOT YET JUDGED (LS)
@@ -1403,6 +1404,10 @@ plugin-host/daemon-host.ts | realpathSync | 1 | TO FIX (LS): may run in a listen
 plugin-host/daemon-host.ts | renameSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/daemon-host.ts | statSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/link.ts | writeSync | 1 | NOT YET JUDGED (LS)
+plugin-host/part-pictures.ts | existsSync | 1 | one small picture, once per app, at the press that shows its card
+plugin-host/part-pictures.ts | mkdtempSync | 1 | one small picture, once per app, at the press that shows its card
+plugin-host/part-pictures.ts | readFileSync | 1 | one small picture, once per app, at the press that shows its card
+plugin-host/part-pictures.ts | rmSync | 1 | one small picture, once per app, at the press that shows its card
 plugin-host/paths.ts | existsSync | 1 | NOT YET JUDGED (LS)
 plugin-host/paths.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 plugin-host/paths.ts | readFileSync | 1 | NOT YET JUDGED (LS)

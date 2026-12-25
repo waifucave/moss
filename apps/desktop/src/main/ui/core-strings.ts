@@ -2,6 +2,7 @@
 // plugin's keys, except the `moss.card.` and `moss.ok.` keys, which only trusted tables may (strings.ts). The core
 // root, the welcome guide and safe mode's plugin manager read these; so do the main process's menus and dialogs.
 import type { LocaleValue } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { WORK_WORDS } from "../../../../../packages/app-release/src/menu-work";
 
 export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   // The core root
@@ -64,7 +65,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
 
   // The welcome setup guide (§3.3)
   "moss.core.welcome.title": "Welcome to MOSS Code",
-  "moss.core.welcome.intro": "Use your provider. Eligible keys and supported sign-ins sync to paired environments.",
+  "moss.core.welcome.intro": "Use your provider. Keys and sign-ins you add here also work on your other environments.",
   "moss.core.welcome.loading": "Looking for model providers…",
   "moss.core.welcome.search": "Search providers",
   "moss.core.welcome.no-match": "No provider matches that.",
@@ -72,6 +73,10 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.welcome.how-sign-in": "Sign in",
   "moss.core.welcome.how-api-key": "API key",
   "moss.core.welcome.how-none": "No key needed",
+  "moss.core.welcome.how-account": "Free with a MOSS account",
+  "moss.core.welcome.use-provider": "Use {provider}",
+  "moss.core.welcome.account-discord": "Sign in with Discord",
+  "moss.core.welcome.account-google": "Sign in with Google",
   "moss.core.welcome.signed-in": "Signed in",
   "moss.core.welcome.sign-in": "Sign in",
   "moss.core.welcome.added-on": "Added on {environment} · {when}",
@@ -99,7 +104,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.welcome.without-one": "Or start without one: {model} on this environment answers, also with no connection. It is small: good for questions, notes and files.",
   "moss.core.welcome.done": "Start",
   "moss.core.welcome.ready": { one: "{count} provider is ready.", other: "{count} providers are ready." },
-  "moss.core.welcome.no-claude": "Claude subscriptions can't be used here; an Anthropic Console sign-in (billed to your API account) can.",
+  "moss.core.welcome.no-claude": "Claude subscriptions can't be used here; an Anthropic API key can.",
   "moss.core.welcome.menu": "Setup Guide…",
   "moss.core.welcome.step": "Step {n} of {total}",
   "moss.core.welcome.next": "Next",
@@ -165,6 +170,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
 
   // The main process
   "moss.core.tray.open": "Open MOSS Code",
+  ...Object.fromEntries(Object.entries(WORK_WORDS).map(([key, words]) => [`moss.core.work.${key}`, words])),
   "moss.core.tray.hide-item": "Hide {title}",
   "moss.core.tray.show-item": "Show {title}",
   "moss.core.tray.four-finger-tap": "Four-Finger Tap Hides and Shows {titles}",

@@ -3934,6 +3934,7 @@ export class DurableSessionHost implements SessionHost {
         stopReason: stopReason === "end_turn" && end.reason === "interrupted" ? "cancelled" : stopReason,
         // Capped: an agent's report is data its bot reads, never a way to fill its context; the whole is in its transcript.
         text: agentReportText(end.text ?? ""),
+        ...(end.said === undefined ? {} : { said: end.said }),
         transcript: ((path) => (away ? thereIn(this.#computer!, path) : path))(s.meta.kind === "coding" ? `agents/${s.meta.id}/acp.ndjson` : `bots/${pluginIdToSegment(bot ?? "bot")}/agents/${s.meta.id}/acp.ndjson`),
         ...(end.usage === undefined ? {} : { usage: { inputTokens: end.usage.inputTokens, outputTokens: end.usage.outputTokens } }),
         ...(began === undefined ? {} : { tookMs: Math.max(0, Math.round(this.#clock.now() - began)) }),

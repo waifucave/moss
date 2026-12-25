@@ -37,6 +37,7 @@ import { AGENT_CANCEL_WAIT_MS, AGENT_COMMANDS_MAX } from "../../contracts/agent-
 import type { AgentPermissionOption } from "../../contracts/approval-broker";
 import type { Clock } from "../../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
+import { agentFailureWords, providerOfModel } from "../../projector/failure-words";
 import { RPC_METHOD_NOT_FOUND, RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
 import { listOutside, type OutsideSession, type OutsideHistory } from "./outside";
 import { UserSelections } from "./selections";
@@ -198,6 +199,8 @@ export interface InProcessAgent {
   steer(text: string): Promise<SteerOutcome>;
   compact(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }>;
   contextUsage(): Promise<SessionContextFill | null>;
+  /** The model it was started on, by its key. */
+  model?: string;
 }
 
 /** The request agents take a message mid-turn by; one that has it says so at `initialize`. */
@@ -223,6 +226,8 @@ const PLAN_MODE = { option: "mode", values: ["plan"] } as const;
 export class AcpAgentSession implements AgentSession {
   #saysSteering = false;
   #inProcess: InProcessAgent | undefined;
+  /** The model set since (`setConfig`). */
+  #model: string | undefined;
   #commands: readonly AgentCommand[] = [];
   readonly #quirks: AgentQuirks;
   readonly #clock: Clock;
@@ -554,7 +559,7 @@ export class AcpAgentSession implements AgentSession {
       }
       if (stopReason === "end_turn" && this.#quirks.turns.refusal === "ends-turn" && turn.endedOnRefusal) stopReason = "refusal";
       if (stopReason === "cancelled") this.#closeOpenCalls(turn);
-      return { stopReason, text: turn.text || (errorText ?? ""), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.contextTokens === undefined ? {} : { contextTokens: turn.contextTokens }) };
+      return { stopReason, text: turn.text || (errorText ?? ""), ...(errorText ? { said: agentFailureWords(errorText, this.#asks()) } : {}), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.contextTokens === undefined ? {} : { contextTokens: turn.contextTokens }) };
     })();
     this.#turnDone = run.catch(() => undefined);
     try {
@@ -586,6 +591,11 @@ export class AcpAgentSession implements AgentSession {
 
   /** MOSS's own agent: what the person says mid-turn and a compaction go to its runtime itself, not over ACP. */
   serveInProcess(o: InProcessAgent): void { this.#inProcess = o; }
+  /** The provider MOSS's own agent asks now; another maker's agent doesn't say. */
+  #asks(): string | undefined {
+    const model = this.#inProcess === undefined ? undefined : this.#model ?? this.#inProcess.model;
+    return model === undefined ? undefined : providerOfModel(model);
+  }
 
   /** The agent the call `id` sent off works in the background from now on, or has ended. */
   agentAway(id: string, on: boolean): void { if (on) this.#away.add(id); else this.#away.delete(id); }
@@ -667,6 +677,7 @@ export class AcpAgentSession implements AgentSession {
     const category = option === "model" ? "model" : "thought_level";
     const reported = this.#config.find((c) => c.id === named) ?? this.#config.find((c) => c.category === category);
     await this.#setOption(reported?.id ?? named, value);
+    if (option === "model") this.#model = value;
   }
 
   /** The person's pick of one of the agent's other options (never the model, the effort or the approval level's mode:

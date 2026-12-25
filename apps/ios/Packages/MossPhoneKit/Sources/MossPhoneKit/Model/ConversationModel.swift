@@ -135,7 +135,7 @@ public final class ConversationModel {
     public var canPress: Bool { !gone && !isRunning && question == nil && !pressInFlight }
     /// What a press that didn't go says under the conversation.
     public static let pressNotSent = "Your choice wasn't sent."
-    public var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    public var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && coming.isEmpty }
     public var placeholder: String {
         switch source {
         case .bot(let b): return "Message \(b.name)"
@@ -190,7 +190,9 @@ public final class ConversationModel {
             case .session(let s): page = try await client.history(session: s.id, before: first.at, limit: 60)
             }
             arriving()
-            held = AgentReport.named(page.messages + held)
+            // (The page may begin again above a page an intent read meanwhile: nothing is shown twice.)
+            let shown = Set(held.map(\.id))
+            held = AgentReport.named(page.messages.filter { !shown.contains($0.id) } + held)
             hasEarlier = page.hasMore
         } catch { errorText = Self.unreachable }
     }
@@ -878,6 +880,87 @@ public final class ConversationModel {
         catch let e as TooManyFiles { errorText = "A message can carry \(e.limit) files." }
         catch { errorText = "That file couldn't be added." }
     }
+    /// A file on this phone. Its size is asked first: over the limit it is refused before a byte is read.
+    func stageFile(at url: URL) async {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let limit = offers?.fileLimit ?? StagingLimits.maxFileBytes
+        if let known = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
+            await stageFile(name: url.lastPathComponent, size: Int64(known), data: Self.read(url, upTo: limit))
+        } else {
+            // The size isn't known: read with a running count and stop one byte past the limit, never the whole file.
+            let data = Self.read(url, upTo: limit)
+            await stageFile(name: url.lastPathComponent, size: data.map { Int64($0.count) } ?? 0, data: data)
+        }
+    }
+
+    /// At most `limit + 1` bytes of the file, in chunks (one more than the limit says it is over it).
+    static func read(_ url: URL, upTo limit: Int64) -> Data? {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        var out = Data()
+        while Int64(out.count) <= limit {
+            guard let chunk = try? h.read(upToCount: 512 * 1024), !chunk.isEmpty else { break }
+            out.append(chunk)
+        }
+        return out
+    }
+
+    // MARK: Files from other apps
+
+    /// What the doors know this conversation by.
+    var subject: String {
+        switch source {
+        case .bot(let b): b.id
+        case .session(let s): s.id
+        }
+    }
+    private var handedOver: [(file: IncomingFile, path: String)] = []
+    /// Files from other apps on their way into the box: shown with a cross, and nothing is sent without them.
+    private(set) var coming: [IncomingFile] = []
+    /// The files other apps handed over that are for this box: they are not sent yet, and may still go to another one.
+    var handed: [IncomingFile] {
+        let there = Set(stagedFiles.map(\.path) + staged.map(\.path))
+        return handedOver.filter { there.contains($0.path) }.map(\.file) + coming
+    }
+    /// Puts files another app handed over into the box as they come: a picture as a picture where the box takes them, anything else as a file.
+    /// They are not sent. One that doesn't come, or that the box doesn't take, says so in one line.
+    func land(_ files: [IncomingFile], from doors: PhoneDoors = .shared) async {
+        coming += files
+        for file in files {
+            let came = await doors.came(file)
+            // Stopped, or sent on to another box meanwhile.
+            guard coming.contains(file) else { continue }
+            guard came else { coming.removeAll { $0 == file }; errorText = "\(file.name) didn't come. Try to open it again."; continue }
+            if offers == nil { offers = try? await client.composerOffers(session: sessionID, kind: kind) }
+            let before = Set(stagedFiles.map(\.path) + staged.map(\.path))
+            if file.isPicture, offers?.pictures == true, let data = Self.read(file.url, upTo: StagingLimits.maxFileBytes),
+               Int64(data.count) <= StagingLimits.maxFileBytes, let ready = try? PicturePrep.prepare(data) {
+                await stage(ready.data, thumbnail: ready.thumbnail)
+            } else {
+                await stageFile(at: file.url)
+            }
+            let wanted = coming.contains(file)
+            coming.removeAll { $0 == file }
+            guard let path = (stagedFiles.map(\.path) + staged.map(\.path)).first(where: { !before.contains($0) }) else { continue }
+            handedOver.append((file, path))
+            if !wanted { letGo([file]) }
+        }
+    }
+    /// The cross on one that is still coming.
+    func stopComing(_ file: IncomingFile, doors: PhoneDoors = .shared) {
+        coming.removeAll { $0 == file }
+        doors.stop(file)
+    }
+    /// They go to another box.
+    func letGo(_ files: [IncomingFile]) {
+        coming.removeAll { files.contains($0) }
+        let paths = Set(handedOver.filter { files.contains($0.file) }.map(\.path))
+        handedOver.removeAll { paths.contains($0.path) }
+        stagedFiles.removeAll { paths.contains($0.path) }
+        staged.removeAll { paths.contains($0.path) }
+    }
+
     public func unstageFile(_ file: StagedFile) { stagedFiles.removeAll { $0 == file } }
     public func unstage(_ image: StagedImage) { staged.removeAll { $0 == image } }
     /// Answers `asked`, the question the person saw. Refused when another question has taken its place (a press during the

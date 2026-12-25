@@ -3,21 +3,23 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { modelEnds } from "../../session-words";
 import { orderProviders, providerIdOf, type Orderable } from "@waifucave/moss-protocol/provider-order";
 
-// Only installed entries are offered. The catalog order fills gaps in this short list.
-const preferred = ["codex-oauth", "anthropic", "opencode-go"];
+// Only installed entries are offered. The catalog order fills gaps in this short list. MOSS's own is there for somebody who has none of the others.
+const preferred = ["moss-cloud", "codex-oauth", "anthropic", "opencode-go"];
 export function recommendations<T extends Orderable>(rows: readonly T[]): T[] {
   const ordered = orderProviders(rows, "");
   const first = preferred.flatMap(id => ordered.filter(row => providerIdOf(row.id) === id));
-  return [...new Set([...first, ...ordered])].slice(0, 3);
+  return [...new Set([...first, ...ordered])].slice(0, first.some(row => providerIdOf(row.id) === "moss-cloud") ? 4 : 3);
 }
 
-export function ProviderChoices<T extends Orderable>({ rows, added, renderRow, repair }: {
+/** Only what a person can use is listed: a provider with a way in, a server on their computer, or one they have already. */
+export function ProviderChoices<T extends Orderable>({ rows: all, added, renderRow, repair }: {
   rows: T[]; added(row: T): boolean; renderRow(row: T, alone: boolean): ReactNode; repair?: string;
 }) {
   const [more, expand] = useState(false);
   const [query, search] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const rows = all.filter(r => r.auth.length > 0 || r.local !== undefined || added(r));
   const featured = recommendations(rows);
   const extra = rows.filter(r => added(r) && !featured.includes(r));
   const visible = more ? orderProviders(rows, query) : featured;

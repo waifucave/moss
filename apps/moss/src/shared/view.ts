@@ -1,7 +1,7 @@
 // What MOSS's main process hands its window (spec §3.6 "What the engine gives MOSS as plain data", §6.10): plain data,
 // states and names, never a sealed card's text and never markup. The window draws it with React text nodes only. Types
 // alone, shared by the main process and the window (no Node, no DOM).
-import type { ActivityState, BotFace, ChatReach, ToolAvailability } from "@waifucave/moss-protocol";
+import type { ActivityState, AtWork, BotFace, ChatReach, ToolAvailability } from "@waifucave/moss-protocol";
 import type { AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import { modelEnds } from "@waifucave/moss-plugin-sdk/session-words";
 import type { RemoteScreenPort } from "@waifucave/moss-plugin-sdk/screen-viewer";
@@ -85,6 +85,8 @@ export interface MossView {
   talk?: { ready: true; speaking?: boolean; /** What became of the last hold, for its bot's conversation; `words`: said and not sent, for its message box (once for each `n`); `settings`: where he can change it, the system's own page of the microphone or Settings' Voice page. */ said?: { bot: string; why: string; words?: string; settings?: "microphone" | "voice"; n: number } } | { ready: false; why: string };
   /** The engine's release, when connected. */
   engine?: string;
+  /** Who uses an app or the screen of this computer now (the engine's `computers.atWork`), for the menu bar. Absent while nobody does. */
+  atWork?: AtWork[];
   /** One plain notice for the person (the background host the engine gave up starting), or none. */
   notice?: string;
   /** What the home's setup needs (the engine's `setup.state`): the setup guide opens by itself while it isn't ready and
@@ -211,7 +213,7 @@ export interface ProviderRow {
   /** A local server's plugin: whether it answers now, and how many models it lists that can chat. */
   local?: { running: boolean; models: number };
   terms?: { link: true } | { text: string };
-  auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; help?: string }[];
+  auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; help?: string; reason?: string }[];
 }
 
 export type BotHomeView = { entries: { name: string; folder: boolean }[] } | { text: string } | { why: string };
@@ -297,6 +299,8 @@ export interface Message {
   answers?: string;
   /** A note that a turn ended in an error: the conversation offers Try again while it is the last thing there. */
   failed?: true;
+  /** A note that says why the turn that ends right after it failed: the two are drawn as one line. */
+  why?: true;
   /** A routine's run that failed: its note says why, marked as a failure. */
   routineFailed?: true;
   /** The coding session this message says the bot started: its block stands here, and not again where the bot names it. */
@@ -413,7 +417,7 @@ export interface PluginRow {
 export interface SettingsView {
   account: { signedIn: boolean; name?: string; email?: string } | "waiting";
   /** The keys and sign-ins of the plugins that have any (models, voices): their state, never a key. */
-  signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; /** The secret it fills, when the plugin has several sign-ins. */ secret?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
+  signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; /** Why it isn't on, in the engine's words. */ reason?: string; /** The secret it fills, when the plugin has several sign-ins. */ secret?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
   /** The approval level of each computer (this one first). */
   computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true; screenUnavailable?: "Offline" | "No display" }[] | "waiting";
   devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; here?: boolean; main?: boolean; online?: boolean; lastSeen?: number; since?: number }[] | "waiting";
@@ -494,8 +498,8 @@ export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | 
  *  (a picture over 10 MB goes as a file). */
 export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string; /** A small picture of it (a data URL), where there is one. */ preview?: string }
 
-/** What the main process asks the window to show: a bot's conversation, or the settings page (the app menu's Settings item). */
-export type ShowWhat = { bot: string } | { page: "settings"; section?: "menu-bar" };
+/** What the main process asks the window to show: a bot's conversation, the settings page (the app menu's Settings item), or the panel a new bot is made in. */
+export type ShowWhat = { bot: string } | { page: "settings"; section?: string; item?: string } | { page: "new-bot" };
 
 /** The notifier's switches, by its own field names. */
 export const NOTIFICATION_KEYS = ["needsYou", "agentDone", "routineFailed", "sounds"] as const;
@@ -630,7 +634,7 @@ export interface MossBridge {
   setLevel(computer: string, level: string): Promise<boolean>;
   /** One of Settings' own engine calls (main/settings-calls.ts names them all): a change only right after the person's press.
    *  Absent on an older main process. */
-  settingsCall?(method: string, params: unknown): Promise<{ ok: true; value: unknown } | { ok: false }>;
+  settingsCall?(method: string, params: unknown): Promise<{ ok: true; value: unknown } | { ok: false; why?: string }>;
   /** How agents reach other environments (`computers.mode`, through the one settings list): the person's own pick in
    *  Settings. Absent on an older main process. */
   setAttachMode?(mode: string): Promise<boolean>;
@@ -888,4 +892,4 @@ export const MOOD_WORDS: Readonly<Record<ActivityState, string>> = {
 };
 
 export interface MenuPreferences { enabled: boolean; shortcut: string; tip: boolean; selected?: string; unavailable?: boolean }
-export type MenuAction = { bot: string; draft: string } | { select: string } | { height: number; reduced: boolean } | { open: "settings" | "conversation" } | { dismiss: true };
+export type MenuAction = { bot: string; draft: string } | { select: string } | { height: number; reduced: boolean } | { open: "settings" | "conversation" } | { dismiss: true } | { stopWork: string };

@@ -31,12 +31,12 @@
   cursor: pointer;
 }
 
-/* What stands over the greeting. The page begins under the bar (45), so 51% of the window is 51% of the page less 22; the box at rest is 106 high
+/* What stands over the greeting. The page begins under the bar (45), so 51% of the window is 51% of the page less 22; the box at rest is 103 high
    and the greeting with its room 62. From there on the box grows down, and nothing above it moves. */
 .cv-start::before {
   content: "";
   flex: none;
-  height: max(24px, calc(51% - 137px));
+  height: max(24px, calc(51% - 134px));
 }
 
 .cv-start__page {
@@ -95,7 +95,8 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 12px;
+  /* Its buttons stand 8 in from its edge, the words 16. */
+  padding: 7px;
   border: 1px solid var(--moss-composer-rim);
   border-radius: var(--moss-composer-radius);
   background: var(--moss-composer-background);
@@ -109,8 +110,8 @@
 .cv-start__field {
   box-sizing: border-box;
   width: 100%;
-  min-height: 46px;
-  padding: 0 4px;
+  min-height: 53px;
+  padding: 3px 8px 0;
   border: none;
   outline: none;
   resize: none;
@@ -155,13 +156,23 @@
   color: var(--moss-composer-text);
 }
 
+/* As in a session's box. */
+.cv-start__row [data-moss-icon="microphone"] {
+  width: 19.5px;
+  height: 19.5px;
+}
+
 /* The pen of a session's box: as strong as the letters. */
 .cv-start__row [data-moss-icon] path {
   stroke-width: 1.7;
 }
 
+.cv-start__row [data-moss-icon="microphone"] path {
+  stroke-width: 1.55;
+}
+
 .cv-start__under [data-moss-icon] path {
-  stroke-width: 1.9;
+  stroke-width: 1.8;
 }
 
 .cv-start__row .cl-voice-talk:is([data-voice-talk="listening"], [data-voice-talk="hearing"]) .cl-voice-talk__button {
@@ -185,7 +196,8 @@
 
 .cv-start__under {
   gap: 2px;
-  margin-top: 6px;
+  margin-top: 8px;
+  padding: 0 8px 0 4px;
 }
 
 .cv-start__push {
@@ -229,7 +241,7 @@
 .cv-start__pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
   height: 28px;
   padding: 0 8px;
@@ -249,7 +261,30 @@
 
 .cv-start__pill > svg {
   flex: none;
-  color: var(--moss-color-text-secondary);
+}
+
+/* In a small window the choices stand closer, so their words stay whole. */
+@media (max-width: 860px) {
+  .cv-start__under .cv-start__pill {
+    gap: 4px;
+    padding: 0 6px;
+  }
+
+  .cv-start__under .cv-start__pill > svg[data-moss-icon^="chevron"][width] {
+    margin-left: 0;
+  }
+}
+
+/* Its arrow: 9 by 5, quiet, 18 after the words. */
+.cv-start__pill > svg[data-moss-icon^="chevron"] {
+  width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  color: var(--moss-color-text-muted);
+}
+
+.cv-start .cv-start__pill > svg[data-moss-icon^="chevron"][width] path {
+  stroke-width: 1.8;
 }
 
 .cv-start__pill:not([data-still]):hover,
@@ -466,18 +501,18 @@
   min-height: 172px;
   padding: 11px 6px 6px 11px;
   border-color: transparent;
-  border-radius: calc(var(--moss-radius-large) - 3px);
+  border-radius: 13px;
   background: color-mix(in srgb, var(--moss-color-text) 5%, transparent);
   box-shadow: none;
 }
 
 .cv-start[data-compose] .cv-start__field {
   flex: 1 1 auto;
-  padding: 0 6px;
+  padding: 0 5px;
 }
 
 .cv-start[data-compose] .cv-start__icon {
-  margin-left: -4px;
+  margin-left: -7px;
 }
 
 .cv-start__in {

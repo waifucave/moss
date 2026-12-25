@@ -320,6 +320,8 @@ export interface MossServer {
   /** Sends the client a request from the daemon and waits for its answer: its result, or its error thrown as a
    *  `MossRpcError`; refused with RETRY when nothing comes within `timeoutMs` or the connection closes first. */
   ask(conn: MossConn, method: string, params: unknown, timeoutMs: number): Promise<unknown>;
+  /** Opens a place in MOSS's or MOSS Code's window after the person's yes on a card of the engine's, starting the program first when it isn't running. */
+  openPlace(program: WindowProgram, what: AppShowWhat): Promise<void>;
   /** `app.quit{reason}` to these app connections (the pair's `tellAppQuit`). */
   tellAppQuit(reason: PairStopReason, connIds: readonly string[]): void;
   connections(): readonly MossConn[];
@@ -971,6 +973,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       }
     },
 
+    openPlace: (program, what) => openers.open(program, what),
     ask(conn, method, params, timeoutMs) {
       return new Promise<unknown>((resolve, reject) => {
         if (!conns.has(conn.connId)) { reject(new MossRpcError(ERR.RETRY, "that connection has closed")); return; }

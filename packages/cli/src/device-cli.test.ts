@@ -156,7 +156,7 @@ describe("moss device main (lane XC 5c: the person's way back after a main envir
     phone.conn.request = (async (method: string, params?: unknown) => method === "device.list"
       ? { devices: [{ id: "d1", name: "Server", isThis: true, runsCore: true }, { id: "d3", name: "iPhone", runsCore: false }, { id: "d4", name: "Twin", runsCore: true }, { id: "d5", name: "Twin", runsCore: true }] }
       : list(method, params)) as typeof phone.conn.request;
-    expect((await runDevice(["main", "set", "iPhone"], phone.conn, io(["y"]))).output).toContain("doesn't run the engine");
+    expect((await runDevice(["main", "set", "iPhone"], phone.conn, io(["y"]))).output).toContain("can't run bots");
     expect((await runDevice(["main", "set", "Twin"], phone.conn, io(["y"]))).output).toContain("2 devices are named Twin");
     expect((await runDevice(["main", "set", "Nope"], phone.conn, io(["y"]))).code).toBe(1);
     expect(phone.calls.map((c) => c.method)).not.toContain("main.set");

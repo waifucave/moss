@@ -21,7 +21,7 @@ final class KeyboardOverlayTests: XCTestCase {
             .environment(\.cardPresses, presses).coordinateSpace(.named(CardPresses.space))
         let host = UIHostingController(rootView: card)
         host.safeAreaRegions = []
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 250, height: 400))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: CodeAttachmentCard.width, height: 400))
         window.rootViewController = host
         window.isHidden = false
         window.layoutIfNeeded()
@@ -29,6 +29,8 @@ final class KeyboardOverlayTests: XCTestCase {
         while presses.rows.count < 2, Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
         let rows = presses.rows.values.map(\.frame).sorted { $0.minY < $1.minY }
         XCTAssertEqual(rows.count, 2, "Back and the one plugin")
+        XCTAssertEqual(rows.map(\.height), [68, 68])
+        XCTAssertEqual(rows.map(\.width), [320, 320])
         let plugin = try XCTUnwrap(rows.last)
         presses.press(at: CGPoint(x: plugin.midX, y: plugin.midY))
         XCTAssertEqual(chosen, ["Daily summary"])

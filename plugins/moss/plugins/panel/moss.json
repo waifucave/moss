@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Panel",
-  "description": "The column beside the conversation: a coding session's (its agents, where it runs, context, connectors, outputs and changes) with its background tasks in a panel of their own and, in a project, the project's sessions and context, and a bot's slim one (its agents and tasks, context and outputs). And the library: a page with what all the coding sessions made.",
+  "description": "The column beside a conversation: agents, background tasks, connectors, outputs and changes, and a project's sessions. And the Library page, with what all your coding sessions made.",
   "engines": {
     "moss": "^1.0.0"
   },

@@ -19,16 +19,8 @@ export class EngineProgramOpener implements ProgramOpener {
     if (caller === program) return { opened: false, refused: "That place is in this program's own window: show it there." };
     if (!Object.hasOwn(OPEN_IN_PLACES, program)) return { opened: false, refused: "That isn't a program with a window." };
     if (!OPEN_IN_PLACES[program].includes(what.kind)) return { opened: false, refused: `${NAME[program]} doesn't open a ${what.kind}.` };
-    let started = false;
-    if (!this.world.connected(program)) {
-      let start = this.#starting.get(program);
-      if (start === undefined) {
-        start = this.world.start(program, this.startMs).catch(() => false).finally(() => this.#starting.delete(program));
-        this.#starting.set(program, start);
-      }
-      if (!(await start)) return { opened: false, refused: `${NAME[program]} didn't start.` };
-      started = true;
-    }
+    const started = !this.world.connected(program);
+    if (!(await this.#up(program))) return { opened: false, refused: `${NAME[program]} didn't start.` };
     try {
       await this.world.show(program, what);
     } catch (err) {
@@ -36,5 +28,22 @@ export class EngineProgramOpener implements ProgramOpener {
       return { opened: false, refused: (err instanceof Error ? err.message : `${NAME[program]} didn't take it.`).slice(0, 300) };
     }
     return { opened: true, started };
+  }
+
+  /** A place the engine itself leads the person to, after their yes on its own card. */
+  async open(program: WindowProgram, what: AppShowWhat): Promise<void> {
+    if (!(await this.#up(program))) throw new Error(`${NAME[program]} didn't start.`);
+    await this.world.show(program, what);
+  }
+
+  /** The program's window is connected, started first where it wasn't. */
+  async #up(program: WindowProgram): Promise<boolean> {
+    if (this.world.connected(program)) return true;
+    let start = this.#starting.get(program);
+    if (start === undefined) {
+      start = this.world.start(program, this.startMs).catch(() => false).finally(() => this.#starting.delete(program));
+      this.#starting.set(program, start);
+    }
+    return start;
   }
 }

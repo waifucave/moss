@@ -29,6 +29,7 @@ import { effortVocabularyFor, implicitEffortFor, internalEffortNoEscalationFor, 
 // are static imports rather than a lazy hop.
 import { credentialInventory } from "./runtime-sdk/keychain";
 import { internalDrivableAdapterIds } from "./providers/internal-adapters";
+import { accountProviders } from "./runtime-sdk/account-use";
 import { liveSdkGlobalConfig, liveSdkSettings } from "./sdk-files";
 import { sdkSettingsPath } from "./agent/paths";
 import { McpOAuthSetting, McpVersionNegotiationSetting, mcpOAuthIssue } from "./agent/mcp/project-file";
@@ -2461,8 +2462,11 @@ export function internalEligibleProviderIds(): ReadonlySet<string> {
   const withSlots = new Set(credentialSlotProviderIds());
   const drivable = internalDrivableAdapterIds();
   const out = new Set<string>();
+  const byAccount = accountProviders();
   for (const p of permittedProviders()) {
     if (excluded.has(p.providerId)) continue;
+    // Reached with the person's MOSS account: no slot, and its own plugin's adapter.
+    if (byAccount.has(p.providerId)) { out.add(p.providerId); continue; }
     if (!withSlots.has(p.providerId)) continue;
     const adapterId = activeCatalog().providers.find((c) => c.id === p.providerId)?.adapterId;
     if (adapterId === undefined || !drivable.has(adapterId)) continue;

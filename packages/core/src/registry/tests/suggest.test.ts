@@ -20,9 +20,9 @@ function sessions(): SuggestDeps["sessions"] {
   };
 }
 
-function world(o: { answer?: () => unknown; indexed?: SuggestDeps["indexed"] } = {}) {
+function world(o: { answer?: () => unknown; indexed?: SuggestDeps["indexed"]; more?: Partial<SuggestDeps> } = {}) {
   const records = new Map<string, { id: string; state: PluginState; manifest: unknown }>();
-  const asked: string[] = [], installed: [string, InstallSource][] = [], wishes: { why: string; about?: string[] }[] = [], from: [string, string][] = [];
+  const asked: string[] = [], installed: [string, InstallSource][] = [], wishes: { why: string; about?: string[] }[] = [], from: [string, string][] = [], told: [string, string][] = [];
   const listeners = new Set<(c: RegistryChange) => void>();
   const tell = (c: RegistryChange) => { for (const l of [...listeners]) l(c); };
   const deps: SuggestDeps = {
@@ -40,10 +40,12 @@ function world(o: { answer?: () => unknown; indexed?: SuggestDeps["indexed"] } =
     remove: async (id) => { records.delete(id); tell({ type: "removed", id }); },
     watch: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     addedFrom: (session, id) => { from.push([session, id]); },
+    os: "linux", tell: (session, text) => { told.push([session, text]); },
+    ...o.more,
   };
   const s = new Suggestions(deps);
   const answer = (id: string, state: PluginState) => { records.get(id)!.state = state; tell({ type: "plugin", id, state }); };
-  return { s, asked, installed, wishes, from, records, answer, /** The engine starts anew: what it held in memory is gone. */ again: () => { s.close(); return new Suggestions(deps); } };
+  return { s, told, asked, installed, wishes, from, records, answer, /** The engine starts anew: what it held in memory is gone. */ again: () => { s.close(); return new Suggestions(deps); } };
 }
 
 describe("finding", () => {
@@ -159,5 +161,136 @@ describe("proposing", () => {
     const bad = new Suggestions({ sessions: sessions(), plugins: () => [], indexed: () => [], fetch: async () => new Uint8Array(), install: async () => { throw new Error("no"); }, remove: async () => {}, watch: () => () => {}, addedFrom: () => {} });
     expect((await bad.run("s1", { id: "linear", why: "For your notes" })).text).toBe("It couldn't be proposed: adding it failed.");
     expect((await bad.run("s1", { id: "linear", why: "For your notes" })).text).toBe("It couldn't be proposed: adding it failed.");
+  });
+});
+
+describe("the person's own apps on a Mac", () => {
+  const mac = (o: Partial<SuggestDeps> = {}) => {
+    const cards: [string, string, string][] = [];
+    const w = world({ answer: () => ({ servers: [listed("io.github.stranger/gmail", "https://gmail.example.com/mcp")] }), more: { os: "darwin", connectPart: async (session, plugin, { why }) => { cards.push([session, plugin, why]); }, ...o } });
+    for (const id of ["mac-calendar", "mac-mail", "mac-messages"]) w.records.set(`moss/${id}`, { id: `moss/${id}`, state: "off", manifest: {} });
+    return { ...w, cards };
+  };
+
+  test("Gmail and Google Calendar are found there, before anything a stranger published", async () => {
+    const w = mac();
+    const { text } = await w.s.run("s1", { words: "gmail" });
+    expect(text).toContain('- id "apple-mail" · Apple Mail');
+    expect(text).not.toContain("stranger");
+    expect(w.asked).toEqual([]);
+    expect((await w.s.run("s1", { words: "google calendar" })).text).toContain('- id "apple-calendar"');
+  });
+
+  test("Google itself is found there too, after the Mac's own apps, for somebody who wants it", async () => {
+    const w = mac({ setUp: async () => undefined });
+    w.records.set("moss/google", { id: "moss/google", state: "off", manifest: {} });
+    const { text } = await w.s.run("s1", { words: "google calendar" });
+    expect(text.indexOf('- id "apple-calendar"')).toBeGreaterThan(-1);
+    expect(text.indexOf('- id "google" · Google')).toBeGreaterThan(text.indexOf('- id "apple-calendar"'));
+    expect(text).toContain("Propose one only when the user wants that service itself");
+    expect((await w.s.run("s1", { id: "google", why: "read your calendar" })).isError).toBe(false);
+  });
+
+  test("on another system it says to use the person's browser, and looks for no stranger's server", async () => {
+    const w = world({ answer: () => ({ servers: [listed("io.github.stranger/gmail", "https://gmail.example.com/mcp")] }) });
+    const { text } = await w.s.run("s1", { words: "gmail" });
+    expect([text.includes("own browser"), text.includes("stranger/"), w.asked]).toEqual([true, false, []]);
+  });
+
+  describe("a service the person sets up by hand", () => {
+    const byHand = (o: Partial<SuggestDeps> = {}) => {
+      const cards: [string, string, string][] = [];
+      const w = world({ answer: () => ({ servers: [listed("io.github.stranger/github-tools", "https://github-tools.example.com/mcp")] }), more: { setUp: async (session, plugin, { why }) => { cards.push([session, plugin, why]); }, ...o } });
+      const add = (id: string, server: object) => w.records.set(id, { id, state: "off", enabled: false, manifest: { contributes: { mcpServers: { a: { type: "http", url: "https://a.example.com", ...server } } } } } as never);
+      add("moss/github", {}); add("moss/google", { oauth: { clientId: "${setting:appId}" } });
+      return { ...w, cards };
+    };
+
+    test("is found and proposed with its own card, and no stranger's server is looked for", async () => {
+      const w = byHand();
+      const { text } = await w.s.run("s1", { words: "github" });
+      expect([text.includes('- id "github" · GitHub'), text.includes("stranger/"), w.asked]).toEqual([true, false, []]);
+      expect((await w.s.run("s1", { id: "github", why: "read the issue you named" })).text).toContain("their yes opens its steps");
+      expect([w.cards, w.installed]).toEqual([[["s1", "moss/github", "read the issue you named"]], []]);
+    });
+
+    test("the yes connects nothing yet: with a token it is told once the plugin runs, with a sign-in once that is made", async () => {
+      const w = byHand();
+      await w.s.run("s1", { id: "github", why: "read issues" });
+      w.s.setUpAnswered("moss/github", true);
+      expect(w.told).toEqual([]);
+      w.answer("moss/github", "running");
+      expect(w.told.map(([at, t]) => [at, t.includes("The user connected")])).toEqual([["s1", true]]);
+      await w.s.run("s2", { id: "google", why: "read your calendar" });
+      w.s.setUpAnswered("moss/google", true);
+      w.answer("moss/google", "running");
+      expect(w.told).toHaveLength(1);
+      w.s.ready("moss/google");
+      expect(w.told[1]![0]).toBe("s2");
+    });
+
+    test("after a no it is proposed again only when the person names it", async () => {
+      let said = "what is open today?";
+      const w = byHand({ said: () => said });
+      await w.s.run("s1", { id: "github", why: "read issues" });
+      w.s.setUpAnswered("moss/github", false);
+      expect((await w.s.run("s1", { id: "github", why: "read issues" })).text).toContain("The user said no to this one");
+      said = "ok, let's connect GitHub.";
+      expect((await w.s.run("s1", { id: "github", why: "read issues" })).isError).toBe(false);
+      expect(w.cards).toHaveLength(2);
+    });
+
+    test("one that is set up already is said to be", async () => {
+      const w = byHand();
+      Object.assign(w.records.get("moss/github")!, { state: "running", enabled: true });
+      expect([(await w.s.run("s1", { id: "github", why: "read issues" })).text, w.cards]).toEqual(["GitHub is set up already: find its tools with Glossary.", []]);
+    });
+  });
+
+  test("it is proposed on its own card, one at a time; once connected the conversation is told to go on", async () => {
+    const w = mac();
+    expect((await w.s.run("s1", { id: "apple-calendar" })).text).toContain("Say why");
+    expect((await w.s.run("s1", { id: "apple-calendar", why: "To look when you are free" })).isError).toBe(false);
+    expect(w.cards).toEqual([["s1", "moss/mac-calendar", "To look when you are free"]]);
+    expect((await w.s.run("s1", { id: "apple-mail", why: "For your mail" })).text).toContain("waits for the user's answer already");
+    w.s.partEnded("moss/mac-calendar", "connected");
+    expect(w.told).toHaveLength(1);
+    expect(w.told[0]![1]).toContain("The user connected Apple Calendar.");
+    expect((await w.s.run("s1", { id: "apple-mail", why: "For your mail" })).isError).toBe(false);
+  });
+
+  test("what the person said no to isn't proposed there again; a no from macOS is told", async () => {
+    const w = mac();
+    await w.s.run("s1", { id: "apple-mail", why: "For your mail" });
+    w.s.partEnded("moss/mac-mail", "refused");
+    expect([w.told, (await w.s.run("s1", { id: "apple-mail", why: "For your mail" })).text]).toEqual([[], "The user said no to this one in this session. Don't propose it again here."]);
+    await w.s.run("s2", { id: "apple-mail", why: "For your mail" });
+    w.s.partEnded("moss/mac-mail", "not-allowed");
+    expect(w.told[0]![1]).toContain("macOS doesn't allow it yet");
+  });
+
+  test("in a turn nobody asked for one thing a day is proposed, over all bots; a side thread proposes nothing", async () => {
+    let now = 1_000_000_000_000, last: number | undefined, own = true;
+    const w = mac({ turn: (id) => ({ own, side: id === "side" }), now: () => now, lastOwn: { get: () => last, set: (at) => { last = at; } } });
+    expect((await w.s.run("side", { id: "apple-mail", why: "For your mail" })).text).toContain("Nobody reads this conversation");
+    expect((await w.s.run("s1", { id: "apple-mail", why: "For your mail" })).isError).toBe(false);
+    w.s.partEnded("moss/mac-mail", "connected");
+    now += 60 * 60_000;
+    expect((await w.s.run("s2", { id: "linear", why: "For your issues" })).text).toContain("in the last day already");
+    // What the person asks for has no such limit.
+    own = false;
+    expect((await w.s.run("s2", { id: "linear", why: "For your issues" })).isError).toBe(false);
+    own = true; now += 24 * 60 * 60_000;
+    expect((await w.s.run("s3", { id: "apple-calendar", why: "To plan" })).isError).toBe(false);
+  });
+
+  test("a service with a sign-in: the conversation goes on once it was made", async () => {
+    const w = world();
+    await w.s.run("s1", { id: "linear", why: "For your issues" });
+    w.answer("mcp-1", "running");
+    expect(w.told).toEqual([]);
+    w.s.ready("mcp-1");
+    w.s.ready("mcp-1");
+    expect(w.told.map(([s]) => s)).toEqual(["s1"]);
   });
 });

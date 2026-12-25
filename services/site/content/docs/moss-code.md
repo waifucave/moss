@@ -78,6 +78,7 @@ Ask something beside a session while its agent works on. It is for a quick quest
 
 Type `/` in the message box for the commands of MOSS, the session's agent and your plugins, and for the agent's skills. Type on to narrow the list. Some that help often:
 
+- `/plan` has the agent look around and write a plan first, and change nothing until you press **Start** on it.
 - `/model` changes the model, and `/permissions` what the agent may do without asking.
 - `/compact` sums up the conversation to make room, and `/context` says how full it is.
 - `/rewind` takes the files back to how they were before one of your messages, in a folder under git.

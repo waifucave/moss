@@ -45,6 +45,8 @@ export const PlanReading = z.object({
   usedPercent: z.number().min(0).max(1000),
   resetsAt: Timestamp.optional(),
   readAt: Timestamp,
+  /** The source's one plain sentence about it, where there is something to say (its share is smaller today). */
+  note: utf16(200).optional(),
 });
 export type PlanReading = z.infer<typeof PlanReading>;
 

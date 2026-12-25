@@ -69,7 +69,7 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
           <p>A tool that only reads may run without a card at Ask.</p>
           <p>An always-allowed tool also runs in routines, and after its plugin is updated or edited.</p>
         </section>
-        {plugins === "waiting" ? <p className="muted">Waiting for the engine's plugins.</p> : null}
+        {plugins === "waiting" ? <p className="muted">Loading your plugins…</p> : null}
         {Array.isArray(plugins) && plugins.length === 0 ? <p className="muted">No plugins yet.</p> : null}
         {Array.isArray(plugins) ? plugins.map((p) => (
           <section key={p.id} className="plugin ma2-plugin" data-plugin={p.id}>

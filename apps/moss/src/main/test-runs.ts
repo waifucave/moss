@@ -606,6 +606,27 @@ const MENU_LIST_CHECK = `(async () => {
   check(true);
 })()`;
 
+/** The guide's row for MOSS Cloud, opened. */
+const CLOUD_GUIDE = `(async () => {
+  for (let i = 0; i < 40; i++) {
+    const row = document.querySelector('[data-setup-provider="moss/model-moss-cloud"]');
+    if (row && !row.classList.contains("is-open")) row.querySelector(".setup__provider-head").click();
+    if (row && row.classList.contains("is-open")) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  if (!document.querySelector('[data-setup-provider="moss/model-moss-cloud"].is-open')) throw new Error("no MOSS Cloud in the guide");
+  await new Promise((r) => setTimeout(r, 500));
+})()`;
+/** MOSS Cloud on Keys and sign-ins: under "Add a provider" while it is off, in the list once it is on. */
+const CLOUD_ROW = (add: boolean): string => `(async () => {
+  await new Promise((r) => setTimeout(r, 900));
+  const b = document.querySelector("[data-keys-add-open]");
+  if (${add} && b) b.click();
+  await new Promise((r) => setTimeout(r, 500));
+  const row = document.querySelector('[data-key-row^="moss/model-moss-cloud"]');
+  if (!row) throw new Error("no MOSS Cloud on Keys and sign-ins");
+  row.scrollIntoView({ block: "center" });
+})()`;
 /** Presses one control on the open Settings page once it is there, and brings what it opened into view. */
 const SETTINGS_PRESS = (selector: string): string => `(async () => {
   for (let i = 0; i < 80; i++) {
@@ -621,6 +642,9 @@ export const SCENES: readonly Scene[] = [
   { name: "menu-bar-code", go: { menu: "code" }, run: MENU_LIST_CHECK },
   { name: "menu-bar-flight", go: { menu: "flight" } },
   { name: "menu-bar-marks", go: { menu: "marks" } },
+  { name: "menu-bar-work", go: { menu: "work" } },
+  { name: "menu-bar-work-code", go: { menu: "code-work" } },
+  { name: "menu-bar-work-marks", go: { menu: "work-marks" } },
   { name: "menu-bar-card", go: { menu: "juniper" } },
   // The conversation with its file and its own card whole (the strip has a scene of its own).
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
@@ -744,6 +768,16 @@ export const SCENES: readonly Scene[] = [
   { name: "lease-running", lease: "running", go: { bot: "juniper", panel: false, strip: false } },
   { name: "lease-paused", lease: "paused", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); document.querySelector("[data-person]").click(); await new Promise((r) => setTimeout(r, 200)); const m = document.querySelector("[data-bots-run] [data-help-mark] button"); if (!m) throw new Error("no question mark on the paused line"); m.focus(); })()` },
   // Whether a bot may use an app: the small card, its other answers open, one that can run commands, the mouse and keyboard, and the list in Settings.
+  // Connecting the person's own apps on a Mac, and a service with a sign-in: the engine's own cards, where a bot proposed them.
+  { name: "connect-calendar", cards: "connect", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "connect-messages", cards: "connect", go: { bot: "kite", panel: false, strip: false } },
+  { name: "connect-linear", cards: "connect", go: { bot: "cobalt", panel: false, strip: false } },
+  // A service the person sets up by hand: the card with a letter and with its maker's logo, its place in Settings, its page before and after it is on.
+  { name: "connect-set-up-google", cards: "connect", go: { bot: "maple", panel: false, strip: false } },
+  { name: "connect-set-up-github", cards: "connect", go: { bot: "onyx", panel: false, strip: false } },
+  { name: "connect-settings-list", cards: "connect", go: { page: "settings", section: "plugins", strip: false } },
+  { name: "connect-settings-steps", cards: "connect", go: { page: "settings", section: "plugins", item: "plugin:moss/google.", strip: false } },
+  { name: "connect-settings-signed", cards: "connected", go: { page: "settings", section: "plugins", item: "plugin:moss/google.", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 800)); [...document.querySelectorAll("[data-set-up-sign-in]")].at(-1)?.scrollIntoView({ block: "end" }); })()` },
   { name: "app-access", cards: "app", go: { bot: "juniper", panel: false, strip: false } },
   { name: "app-access-more", cards: "app", go: { bot: "juniper", panel: false, strip: false }, card: `document.querySelector(".access-more").open = true` },
   { name: "app-access-commands", cards: "app", go: { bot: "kite", panel: false, strip: false } },
@@ -762,6 +796,14 @@ export const SCENES: readonly Scene[] = [
   // The website's pictures of the setup guide (MOSS_RENDER_SCENES=site-setup-, a fake engine that serves the guide).
   { name: "site-setup-provider", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Anthropic/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide lists no provider"); })()` },
   { name: "site-setup-model", go: { bot: "juniper", panel: false, strip: false, guide: "model" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Claude Opus 5\\.6/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide shows no default model"); })()` },
+  // MOSS Cloud (MOSS_RENDER_SCENES=cloud-): its choice in the guide with nobody signed in to an account and with one signed in, its row in
+  // Settings off and on with what is left today, and the line under a message once the day is used up.
+  { name: "cloud-guide-out", cards: "cloud-out", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
+  { name: "cloud-settings-out", cards: "cloud-out", go: { page: "settings", section: "keys", strip: false, guide: false }, run: CLOUD_ROW(true) },
+  { name: "cloud-guide-off", cards: "cloud-off", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
+  { name: "cloud-settings-on", cards: "cloud-on", go: { page: "settings", section: "keys", strip: false, guide: false }, run: CLOUD_ROW(false) },
+  { name: "cloud-guide-on", cards: "cloud-on", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: CLOUD_GUIDE },
+  { name: "cloud-used-up", cards: "cloud-on", go: { bot: "juniper", panel: false, strip: false, guide: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
   { name: "readme-bot-settings", go: { page: "settings", bot: "juniper", botTab: "model", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); if (!document.querySelector("[data-settings=effort]")) throw new Error("no Effort on Juniper's page"); })()` },
   { name: "readme-plugins", go: { page: "plugins", strip: false } },
@@ -964,7 +1006,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       if (!document.querySelector("[data-bot-panel] [data-eyes=capsule][aria-checked=true]")) throw new Error("Capsule eyes were not selected");
     })()`,
   }];
-  return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-") && !x.name.startsWith("pair-") && !x.name.startsWith("site-")) : SCENES.filter((x) => x.name.startsWith(only));
+  return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-") && !x.name.startsWith("pair-") && !x.name.startsWith("site-") && !x.name.startsWith("cloud-")) : SCENES.filter((x) => x.name.startsWith(only));
 }
 
 /** Words that must never be in a README picture: the test world's phrases, temp and home paths, a runner's or a machine's name,
@@ -1108,7 +1150,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             cardSetNow = wantCards;
             await sleep(1_500);
           }
-          if (only?.startsWith("sidebar") || only === "design") {
+          if (only?.startsWith("sidebar") || only?.startsWith("connect") || only === "design") {
             // A runner may ask for less transparency; the strip's pictures are of a computer that asks for nothing the scene doesn't say.
             const page = win.webContents.debugger;
             if (!page.isAttached()) page.attach("1.3");

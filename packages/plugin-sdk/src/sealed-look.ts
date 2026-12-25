@@ -196,7 +196,7 @@ body {
 .ask .note, .always { color: var(--moss-card-muted, var(--seal-muted)); font-weight: 500 }
 .diff, .codeblock, .plainblock, .rowsblock { margin: 0; font-family: var(--seal-mono); font-size: 0.93em; line-height: 1.45; border-radius: 8px; padding: 6px 8px; background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent); }
 /* A command or a file's start stands in a box of its own, with a rim: on the card's ground, or on the one a part gives it (a card that is lifted off the page). */
-.codeblock { padding: 5px 12px; background: var(--moss-card-code-background, transparent); border: 1px solid color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent) }
+.codeblock { padding: 7px 12px 5px; background: var(--moss-card-code-background, transparent); border: 1px solid light-dark(color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent), color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 5.5%, transparent)) }
 .plainblock { font-family: inherit }
 [data-code="keyword"] { color: var(--seal-code-keyword) }
 [data-code="string"] { color: var(--seal-code-string) }
@@ -230,8 +230,8 @@ body {
   white-space: nowrap;
 }
 /* A button 28 high, as the window's own are, and the first half of a split one: its other half, the arrow, is the view's and stands against it. */
-.seal-button.compact { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px; border-width: 0; border-radius: 7px; font-weight: 400; white-space: nowrap }
-.seal-button.split { border-radius: 7px 0 0 7px }
+.seal-button.compact { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px; border-width: 0; border-radius: 8px; font-weight: 400; white-space: nowrap }
+.seal-button.split { border-radius: 8px 0 0 8px }
 .seal-button .caps { display: flex; gap: 2px }
 .seal-button kbd { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 3px; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: 4px; font: inherit; font-size: 11px; line-height: 1 }
 /* A row of the menu: what it is, and under it one line of what it does. */
@@ -258,7 +258,7 @@ body:has(.seal-button.glyph) { overflow: hidden }
    sticky buttons with no bar taking room, so its buttons never move or get cut by one. */
 .seal-own { scrollbar-width: none; overflow-x: hidden }
 /* The same measures as every other question's row of answers (ui/answers/answers.css). */
-.own .seal-button { box-sizing: border-box; max-width: 100%; min-height: 28px; padding: 3px 9px; border-radius: 7px; font-weight: 400; white-space: normal }
+.own .seal-button { box-sizing: border-box; max-width: 100%; min-height: 28px; padding: 3px 9px; border-radius: 8px; font-weight: 400; white-space: normal }
 body:has(.seal-button.glyph) .state { display: none }
 .seal-button:disabled { opacity: 0.5; cursor: wait }
 .seal-button.quiet { background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 14%, transparent); color: var(--moss-card-text, var(--seal-text)) }

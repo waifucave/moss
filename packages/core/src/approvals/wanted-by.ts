@@ -5,7 +5,8 @@ import type { ApprovalRequest } from "../contracts/approval-broker";
 
 /** Who wanted it, by the name the person knows it by; why, in its own words; what is known of the thing wanted (a plugin's record keeps them:
  *  `PluginProvenance.wanted`). `asked`: the person told them to. */
-export interface Wish { by: string; why?: string; about?: string[]; asked?: true }
+export interface Wish { by: string; why?: string; about?: string[]; asked?: true;
+  /** The conversation it comes from, for a card that belongs there. */ session?: string; bot?: string }
 const wanted = new AsyncLocalStorage<Wish>();
 export const underWish = <T>(who: string | Wish | undefined, run: () => T): T => (who === undefined ? run() : wanted.run(typeof who === "string" ? { by: who } : who, run));
 /** A wish as a plugin's record keeps it. */
@@ -35,8 +36,8 @@ export function wantedBy<R extends Pick<ApprovalRequest, "fields" | "words">>(as
 }
 
 /** The same for a request raised under a wish: a change's or a plugin's card; any other, and a card another environment already sealed, as
- *  it is. */
+ *  it is. (A small card says it in its own sentence.) */
 export function withWish(req: ApprovalRequest): ApprovalRequest {
   const who = wanted.getStore()?.by;
-  return who === undefined || (req.kind !== "change" && req.kind !== "plugin-ok") || req.boundCard !== undefined || req.binds !== undefined ? req : wantedBy(req, who);
+  return who === undefined || (req.kind !== "change" && req.kind !== "plugin-ok") || req.boundCard !== undefined || req.binds !== undefined || (req as { access?: unknown }).access !== undefined ? req : wantedBy(req, who);
 }

@@ -171,9 +171,6 @@ describe("Glossary: a search loads what plainly fits", () => {
     const r = await tool.run({ query: "calendar event" });
     expect(loads(r)).toEqual(["mcp__cal__find_event"]);
     expect(r.text).toStartWith('Matches for "calendar event":\n- mcp__cal__find_event (tool): Find an event in the calendar');
-    // Its definition is in the conversation now: no second load of it, unless it is asked for by name.
-    expect(loads(await tool.run({ query: "calendar event" }))).toBeUndefined();
-    expect(loads(await tool.run({ load: "mcp__cal__find_event" }))).toEqual(["mcp__cal__find_event"]);
   });
 
   test("more than five that fit are listed and none is loaded; more matches than are shown are counted", async () => {

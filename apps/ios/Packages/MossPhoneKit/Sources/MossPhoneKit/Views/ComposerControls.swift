@@ -28,7 +28,7 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
         case .ask: "Asks before it does anything"
         case .askRisky: "Asks only before actions that could do harm"
         case .acceptEdits: "Edits files freely, asks for the rest"
-        case .automatic: "Never asks; the fences still hold"
+        case .automatic: "Works without asking. MOSS's own agent can't open your secrets."
         }
     }
     /// The same levels in a chat, whose commands and changes stay in its own folder: they decide over its tools outside it
@@ -47,7 +47,8 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
         case .readOnly: return "Reads what you send, never changes anything"
         case .ask: return "Connectors, plugins and other apps ask each time"
         case .askRisky, .acceptEdits: return "Connectors, plugins and other apps ask before anything risky"
-        case .plan, .automatic: return detail
+        case .plan: return detail
+        case .automatic: return "Works without asking. Your secrets stay closed."
         }
     }
     /// The levels to choose from. "Edits allowed" is nothing of its own in a chat: it stands there only where it is the level.
@@ -94,13 +95,13 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
 enum ComposerControls {
     /// What the sheet says when the session carries no level it knows.
     static func followsLine(_ computer: String?) -> String {
-        guard let computer, !computer.isEmpty else { return "Follows your environment's level" }
-        return "Follows \(computer)'s level"
+        guard let computer, !computer.isEmpty else { return "Same as your environment" }
+        return "Same as \(computer)"
     }
     /// The approval sheet's question, and what its "Learn more" opens in place.
     static func permissionQuestion(chat: Bool = false) -> String { "What may this \(chat ? "chat" : "session") do without asking?" }
     static func permissionMore(chat: Bool = false) -> String {
-        "The level is this \(chat ? "chat" : "session")'s own: your other \(chat ? "chats and " : "")sessions keep theirs. Cards still come for what a level asks about."
+        "This is for this \(chat ? "chat" : "session") alone: your other \(chat ? "chats and " : "")sessions keep theirs. You still get a card for whatever it asks about."
     }
     /// The model and effort sheet's title (the desktop's own words for that menu).
     static let modelSheetTitle = "Advanced"
@@ -138,7 +139,7 @@ struct ModelEffortLabel: View {
                 .fadesWhenLong(wrapLines: 1, alwaysFade: true)
                 .lineLimit(1)
                 .dynamicTypeSize(...ComposerMetrics.fieldCap)
-                .padding(.horizontal, 6).frame(minHeight: 44)
+                .padding(.leading, 2).padding(.trailing, 6).frame(minHeight: 44)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -151,6 +152,25 @@ struct ModelEffortLabel: View {
         let name = Text(model).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
         guard let effort else { return name }
         return name + Text(" " + EffortWord.label(effort)).font(.subheadline).foregroundStyle(Theme.subtle)
+    }
+}
+
+/// MOSS Code's Send, in a session and where one begins: the person's own colour, its arrow black or white, whichever reads on it.
+struct CodeSendGlyph: View {
+    @Environment(\.personalShard) private var design
+    static let size: CGFloat = 32
+    var body: some View {
+        let fill = ShardLibrary.shared.accent(for: design)
+        Circle().fill(fill).frame(width: Self.size, height: Self.size)
+            .overlay { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize, weight: 1.2).foregroundStyle(Self.arrow(on: UIColor(fill))) }
+            .dynamicTypeSize(...ComposerMetrics.iconCap)
+            .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
+    }
+    /// White while it stands 3 to 1 against the disc, as a drawing must; else black.
+    nonisolated static func arrow(on fill: UIColor) -> Color {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        fill.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return 1.05 / (PersonColour.luminance([r, g, b]) + 0.05) >= 3 ? .white : .black
     }
 }
 
@@ -172,47 +192,86 @@ struct PermissionButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(level?.title(chat: chat) ?? ComposerControls.followsLine(computerName))
-        .accessibilityHint("Approval level")
+        .accessibilityHint("Permission mode")
         .accessibilityIdentifier("composer-permission")
     }
 }
 
 // MARK: The effort slider
 
-/// A stepped system slider supplies the ticks, thumb, tracking and VoiceOver
-/// adjustments. A drag previews each stop and sends only the final choice.
+/// One stop per level on a thick bar in the person's colour, a round knob at its end. The knob follows the finger and comes to rest on a
+/// stop; a press beside it goes there. A drag previews each stop and sends only the final choice. VoiceOver has the system's own slider.
 struct EffortSlider: View {
     let levels: [String]
     let selected: String?
+    let colour: Color
     let onChange: (String) -> Void
     let onCommit: (String) -> Void
-    @State private var tracking = false
-    @State private var pending: String?
+    static let bar: CGFloat = 48, knob: CGFloat = 40, stop: CGFloat = 12
+    @State private var finger: CGFloat?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func level(at value: Double, in levels: [String]) -> String? {
         guard !levels.isEmpty else { return nil }
         let bounded = min(max(value.rounded(), 0), Double(levels.count - 1))
         return levels[Int(bounded)]
     }
+    /// Where a stop stands on a bar this wide: the first and the last half the bar's height from its ends.
+    static func place(_ index: Int, of count: Int, in width: CGFloat) -> CGFloat {
+        bar / 2 + (width - bar) * CGFloat(index) / CGFloat(max(count - 1, 1))
+    }
+    /// The stop, and the way to the next one, a finger is at.
+    static func value(at x: CGFloat, of count: Int, in width: CGFloat) -> Double {
+        Double((x - bar / 2) / max(width - bar, 1)) * Double(count - 1)
+    }
 
     var body: some View {
         let index = levels.firstIndex(of: selected ?? "") ?? 0
-        Slider(value: Binding(get: { Double(index) }, set: { value in
-            guard let next = Self.level(at: value, in: levels) else { return }
-            pending = next
-            onChange(next)
-            if !tracking { onCommit(next) }
-        }), in: 0...Double(max(1, levels.count - 1)), step: 1, onEditingChanged: { active in
-            tracking = active
-            if !active, let pending, levels.contains(pending) { onCommit(pending) }
-            pending = nil
-        })
-        .accessibilityLabel("Effort")
-        .controlSize(.extraLarge)
-        .frame(minHeight: 48)
-        .tint(ShardLibrary.shared.accent(for: nil))
-        .accessibilityValue(selected.map(EffortWord.label) ?? "")
-        .accessibilityIdentifier("composer-effort-slider")
+        GeometryReader { geo in
+            let width = geo.size.width
+            let at = min(max(finger ?? Self.place(index, of: levels.count, in: width), Self.bar / 2), max(width - Self.bar / 2, Self.bar / 2))
+            ZStack(alignment: .leading) {
+                stops(in: width, colour: Color.primary.opacity(0.27))
+                Capsule().fill(colour).frame(width: at + Self.bar / 2, height: Self.bar)
+                stops(in: width, colour: Color.white.opacity(0.35)).mask(alignment: .leading) { Rectangle().frame(width: at) }
+                Circle().fill(.white).frame(width: Self.knob, height: Self.knob)
+                    .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+                    .position(x: at, y: Self.bar / 2)
+            }
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                finger = drag.location.x
+                guard let next = Self.level(at: Self.value(at: drag.location.x, of: levels.count, in: width), in: levels), next != selected else { return }
+                onChange(next)
+            }.onEnded { drag in
+                let next = Self.level(at: Self.value(at: drag.location.x, of: levels.count, in: width), in: levels)
+                withAnimation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.2)) { finger = nil }
+                guard let next else { return }
+                onChange(next)
+                onCommit(next)
+            })
+        }
+        .frame(height: Self.bar)
+        .environment(\.layoutDirection, .leftToRight)
+        .sensoryFeedback(.selection, trigger: index)
+        .accessibilityRepresentation {
+            Slider(value: Binding(get: { Double(index) }, set: { value in
+                guard let next = Self.level(at: value, in: levels), next != selected else { return }
+                onChange(next)
+                onCommit(next)
+            }), in: 0...Double(max(1, levels.count - 1)), step: 1)
+                .accessibilityLabel("Effort")
+                .accessibilityValue(selected.map(EffortWord.label) ?? "")
+                .accessibilityIdentifier("composer-effort-slider")
+        }
+    }
+
+    private func stops(in width: CGFloat, colour: Color) -> some View {
+        ZStack {
+            ForEach(levels.indices, id: \.self) { i in
+                Circle().fill(colour).frame(width: Self.stop, height: Self.stop).position(x: Self.place(i, of: levels.count, in: width), y: Self.bar / 2)
+            }
+        }
     }
 }
 
@@ -226,6 +285,8 @@ struct EffortOverlay: View {
     let effort: String?
     /// What a change during a turn says (when it takes effect).
     let note: String?
+    /// The person's colour (this window has none of the app's surroundings).
+    let colour: Color
     /// The composer's card and its label, in window points.
     let composer: CGRect
     let label: CGRect
@@ -252,7 +313,7 @@ struct EffortOverlay: View {
                     .scaleEffect(appeared || reduceMotion ? 1 : 0.75)
                     .position(appeared || reduceMotion || label.isEmpty ? CGPoint(x: card.midX, y: titleY) : CGPoint(x: label.midX, y: label.midY))
                 VStack(spacing: 8) {
-                    EffortSlider(levels: levels, selected: shown ?? effort, onChange: { shown = $0 }, onCommit: commit)
+                    EffortSlider(levels: levels, selected: shown ?? effort, colour: colour, onChange: { shown = $0 }, onCommit: commit)
                         .padding(12)
                         .glassEffect(.regular, in: .capsule)
                     if let line = noteLine {
@@ -288,7 +349,7 @@ struct EffortOverlay: View {
                  + Text((shown ?? effort).map { " " + EffortWord.label($0) } ?? "").foregroundStyle(Theme.subtle))
                     .font(.title2.weight(.medium))
                     .fadesWhenLong(alwaysFade: true)
-                MossGlyph(.chevronRight, size: 15).foregroundStyle(Theme.subtle)
+                MossGlyph(.chevronRight, size: 20, weight: 1.4).foregroundStyle(Theme.subtle)
             }
             .padding(.horizontal, 12).frame(minHeight: 44).contentShape(.rect)
         }
@@ -357,11 +418,11 @@ struct ModelEffortSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 Text(ComposerControls.modelSheetTitle)
-                MossGlyph(.chevronRight, size: 15).accessibilityHidden(true)
+                MossGlyph(.chevronRight, size: 22, weight: 1.5).accessibilityHidden(true)
             }
-                .font(.headline)
+                .font(.body.weight(.medium))
                 .padding(.top, 30).padding(.bottom, 4)
                 .accessibilityAddTraits(.isHeader)
             List {
@@ -378,12 +439,15 @@ struct ModelEffortSheet: View {
                             }
                         } label: {
                             HStack {
-                                Text("Model").foregroundStyle(Color.primary)
+                                Text("Model")
                                 Spacer()
-                                Text(group?.title ?? "").fadesWhenLong().foregroundStyle(.secondary)
-                                MossGlyph(.chevronsVertical, size: 14).foregroundStyle(.secondary)
+                                Text(group?.title ?? "").fadesWhenLong()
+                                // In line with the system's own on the rows under this one.
+                                ChoiceArrows().padding(.trailing, 1.6)
                             }
+                            .foregroundStyle(Color.primary)
                         }
+                        .modifier(SheetRow())
                         .accessibilityLabel("Model")
                         .accessibilityValue(group?.title ?? "")
                         .accessibilityIdentifier("composer-sheet-model")
@@ -394,6 +458,7 @@ struct ModelEffortSheet: View {
                         })) {
                             ForEach(offers.efforts, id: \.self) { Text(EffortWord.label($0)).tag($0) }
                         }
+                        .modifier(SheetRow())
                         .accessibilityIdentifier("composer-sheet-effort")
                     }
                 }
@@ -405,6 +470,7 @@ struct ModelEffortSheet: View {
                         })) {
                             ForEach(g.speeds) { Text($0.label).tag($0.choice.id) }
                         }
+                        .modifier(SheetRow())
                         .accessibilityIdentifier("composer-sheet-speed")
                     }
                     .listRowBackground(Color.primary.opacity(0.06))
@@ -414,9 +480,8 @@ struct ModelEffortSheet: View {
                         .listRowBackground(Color.clear)
                 }
             }
-            // The grouped rows span 150 px at 3×. Let larger type grow them.
             .listStyle(.insetGrouped)
-            .environment(\.defaultMinListRowHeight, 50)
+            .contentMargins(.top, 18, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .pickerStyle(.menu)
             .tint(Theme.accent)
@@ -430,6 +495,28 @@ struct ModelEffortSheet: View {
     private var noteLine: String? {
         let lines = [EffortWord.costsMore(offers.effort) ? EffortWord.costsMoreLine : nil, model.changeNote].compactMap { $0 }
         return lines.isEmpty ? nil : lines.joined(separator: " ")
+    }
+}
+
+/// The two arrows of a choice, as the system draws them on the rows under this one.
+private struct ChoiceArrows: View {
+    @ScaledMetric(relativeTo: .body) private var unit: CGFloat = 1
+    var body: some View {
+        Path { p in
+            p.addLines([CGPoint(x: 0.85, y: 3.85), CGPoint(x: 4.15, y: 0.85), CGPoint(x: 7.45, y: 3.85)])
+            p.addLines([CGPoint(x: 0.85, y: 8.15), CGPoint(x: 4.15, y: 11.15), CGPoint(x: 7.45, y: 8.15)])
+        }
+        .applying(CGAffineTransform(scaleX: unit, y: unit))
+        .stroke(style: StrokeStyle(lineWidth: 1.7 * unit, lineCap: .round, lineJoin: .round))
+        .frame(width: 8.3 * unit, height: 12 * unit)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A row 50 points high, and higher for a larger text.
+private struct SheetRow: ViewModifier {
+    func body(content: Content) -> some View {
+        content.frame(minHeight: 50).listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
     }
 }
 
@@ -543,8 +630,8 @@ struct AutomaticConfirmation: View {
         VStack(spacing: 16) {
             MossGlyph(.shieldAlert, size: 40, relativeTo: .title).foregroundStyle(Theme.waitingText).padding(.top, 24)
             Text("Switch to fully automatic?").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
-            Text(chat ? "This chat will use your connectors, plugins and other apps without asking; the fences around your folders and secrets still hold."
-                 : "This session will run commands and change files without asking; the fences around your folders and secrets still hold.")
+            Text(chat ? "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it."
+                 : "This session will run commands and change files without asking. MOSS's own agent can't open your secrets or private files; another maker's agent may.")
                 .font(.subheadline).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding(.horizontal, 8)
             VStack(spacing: 10) {
                 Button(action: onConfirm) {

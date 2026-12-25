@@ -1,0 +1,41 @@
+name: connector sign-ins
+
+# Begins a sign-in at the named services of MOSS's connector list, as far as the maker's own page and with nobody's account, before a new one is offered
+# (packages/core/scripts/connector-sign-ins.ts). One `[sign-in]` line per service in the job log.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: "The services' ids in the list, separated by spaces"
+        type: string
+        required: true
+
+concurrency:
+  group: connector-sign-ins-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  begin:
+    name: connector sign-ins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        timeout-minutes: 6
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+      - env:
+          IDS: ${{ inputs.ids }}
+        run: |
+          read -ra ids <<< "$IDS"
+          bun packages/core/scripts/connector-sign-ins.ts "${ids[@]}"

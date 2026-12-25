@@ -52,6 +52,7 @@ if (isRoot && location.pathname === "/menu.html") {
     read: () => ipcRenderer.invoke("moss:code-menu", { action: "read" }),
     resize: (height, reduced) => { void ipcRenderer.invoke("moss:code-menu", { action: "resize", height, reduced }); },
     open: id => ipcRenderer.invoke("moss:code-menu", { action: "open", active: active(), id }),
+    stop: id => ipcRenderer.invoke("moss:code-menu", { action: "stop", active: active(), id }),
   };
   contextBridge.exposeInMainWorld("codeMenu", menu);
 } else if (isRoot && location.pathname === "/float.html") {

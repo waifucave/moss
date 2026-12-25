@@ -343,3 +343,43 @@ test("a permission card that asks no question has no strip over its words", () =
   const rule = parseCss(readFileSync(join(import.meta.dir, "../client/code-look.css"), "utf8")).find((r) => r.prelude.endsWith(".cl-conv-approval__head:not(:has(iframe))"));
   expect(rule?.declarations).toEqual([{ property: "display", value: "none" }] as never);
 });
+
+/** What MOSS Code's own sheet says under this selector alone, the last word for each property. */
+const said = (prelude: string) => Object.fromEntries(parseCss(look).filter((r) => r.prelude.trim() === prelude).flatMap((r) => r.declarations).map((d) => [d.property, d.value.trim()]));
+
+test("the transcript has the look reference's measures: 11 between passages, an arrow of 4 by 7 as strong as its words, signs 24 apart from the words' edge", () => {
+  expect(said(".cl-conv__column .cl-conv-md > :is(p, blockquote):not(:last-child)")).toEqual({ "margin-bottom": "11px" });
+  expect(said(".cl-conv__column .cl-conv-chevron > svg")).toEqual({ width: "12px", height: "12px" });
+  expect(said(".cl-conv__column .cl-conv-chevron > svg[data-moss-icon][width] path")).toEqual({ "stroke-width": "2.4" });
+  const signs = said(".cl-conv__column .cl-conv-bot__actions");
+  expect([signs.gap, signs.margin]).toEqual(["0", "8px 0 0 -2px"]);
+});
+
+test("another agent's message, opened: over the whole width in lines of 22.5, its marks 34 and 4 before their words, Show more in the text's colour", () => {
+  expect(said(".cl-conv__column .cl-conv-folded__body .cl-conv-md")["line-height"]).toBe("1.5");
+  expect(said(".cl-conv__column .cl-conv-folded__body .cl-conv-md > :is(p, ul, ol, blockquote, h1, h2, h3, h4)")["max-width"]).toBe("none");
+  expect([said(".cl-conv__column .cl-conv-folded__body .cl-conv-md :is(ul, ol)")["padding-left"], said(".cl-conv__column .cl-conv-folded__body .cl-conv-md li")["padding-left"]]).toEqual(["34px", "4px"]);
+  expect(said(".cl-conv__column .cl-conv-folded__body .cl-conv-cut__foot .cl-conv-link-button")).toEqual({ color: "var(--moss-color-text)", "font-size": "var(--moss-font-size-caption)" });
+});
+
+test("the line that waits for the person: a ringed dot, small medium words in a tag of 22, the count well apart", () => {
+  const tag = said(".cl-conv-needs");
+  expect([tag.padding, tag["font-size"], tag["font-weight"], tag["line-height"], tag.margin]).toEqual(["3px 8px", "var(--moss-font-size-caption)", "var(--moss-font-weight-medium)", "16px", "0 6px 0 -3px"]);
+  expect(said(".cl-conv-needs__dot").margin).toBe("0 4px 0 2.5px");
+});
+
+test("a question's rows are 51 high and 2 apart, their letters in boxes of 28 with a button's corner, its quiet words let the card through", () => {
+  const row = said(".cl-conv__column .cl-conv-ask__option"), own = said(".cl-conv__column .cl-conv-ask__own"), letter = said(".cl-conv-ask__letter"), tag = said(".cl-conv-ask__tag");
+  expect([row.padding, own.padding, said(".cl-conv-ask__choices").gap]).toEqual(["6px 10px", "11.5px 11.5px 11.5px 10px", "2px"]);
+  // The arrow stands in the words' own line while there is room for it.
+  expect([said(".cl-conv-ask__write")["flex-wrap"], said(".cl-conv-ask__input").flex, said(".cl-conv-ask__tools")["margin-left"]]).toEqual(["wrap", "1 1 auto", "auto"]);
+  expect([letter.width, letter.height, letter["border-radius"]]).toEqual(["28px", "28px", "var(--moss-radius-medium)"]);
+  expect([tag.padding, tag["line-height"], tag["font-size"]]).toEqual(["0 7px", "18px", "var(--moss-plugin-moss-size-meta)"]);
+  expect(said(".cl-conv__column .cl-conv-ask")["--moss-color-text-muted"]).toStartWith("var(--cl-quiet-lifted,");
+});
+
+test("a permission card's rim lies around its 480, with 16 under its answers", () => {
+  const whole = '.cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access])';
+  expect(said(`${whole} .cl-conv-approval__card`)).toEqual({ "margin-inline": "-1px", "padding-bottom": "16px" });
+  expect(said(`${whole} .cl-conv-approval__body`)).toEqual({ gap: "11px", "margin-top": "1px" });
+});

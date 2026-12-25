@@ -25,6 +25,8 @@ const PICTURE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const SLOW_START_MS = 700;
 /** A picture's type by its name; undefined for any other file. */
 const pictureOf = (name: string): string | undefined => { const end = /\.(png|jpe?g|webp)$/i.exec(name)?.[1]?.toLowerCase(); return end === undefined ? undefined : `image/${end === "jpg" ? "jpeg" : end}`; };
+/** The type a picture's name says; a file that comes by its bytes alone has no other. */
+const typeOf = (name: string): string => pictureOf(name) ?? "";
 const MAX_FIELD_HEIGHT = 240;
 /** The most rows a searched list shows at once. */
 const FOUND = 60;
@@ -39,6 +41,10 @@ export interface NewSessionPageProps {
   files?: StartFiles;
   /** The session is about a file of the person's library: it starts in the folder that file lies in. */
   library?: boolean;
+  /** A folder given to the app from outside (dropped on its icon), by the app's name for it: it starts there, on this environment. */
+  handed?: string | undefined;
+  /** Counts the times the app said it has files for this box (`source.handedFiles`); absent, it isn't asked. */
+  filesTold?: number | undefined;
   /** The microphone (a voice plugin's button), given what puts its words where the cursor is; it takes no room while there is none. */
   mic?: (insert: (words: string) => void) => ReactNode;
   /** The model and effort just picked in setup, for the first session. */
@@ -188,7 +194,8 @@ export function NewSessionPage(p: NewSessionPageProps) {
     setFolder(f);
     setGit(undefined);
     setWorktree(undefined);
-    setRefusal(undefined);
+    // What was said of the message (a file that wasn't added) is not the folder's to take away: the last folder is chosen while the page loads.
+    setRefusal((was) => (was?.about === "message" ? was : undefined));
     if (!source.wide() || on === undefined) return;
     void source.folders(on, f.token).then((l) => {
       if (mine !== turn.current) return;
@@ -234,6 +241,15 @@ export function NewSessionPage(p: NewSessionPageProps) {
     }, (e: unknown) => { if (mine === turn.current) refuse(e); });
   };
 
+  // A folder given from outside: taken with the first lists, or at once on a page that has them.
+  const given = useRef(p.handed);
+  const heard = useRef(p.handed);
+  useEffect(() => {
+    if (p.handed === undefined || p.handed === heard.current) return;
+    heard.current = p.handed;
+    if (here === undefined || environment !== here || !source.wide()) { given.current = p.handed; if (here !== undefined) setEnvironment(here); return; }
+    void source.handed(here, p.handed).then((f) => { if (f !== undefined) choose(f, here); }, refuse);
+  }, [p.handed]); // eslint-disable-line react-hooks/exhaustive-deps
   // Where the person was last: the environment, then its folders and agents.
   useEffect(() => {
     let live = true;
@@ -242,7 +258,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
       setEnvironments(list);
       setRecent(p.firstChoice?.model ? { backend: MOSS_CODE, ...p.firstChoice } : last);
       const self = list.find((e) => e.here)?.name;
-      setEnvironment((p.library === true ? self : undefined) ?? list.find((e) => e.online && e.name === wanted.current?.computer)?.name ?? list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
+      setEnvironment((p.library === true || given.current !== undefined ? self : undefined) ?? list.find((e) => e.online && e.name === wanted.current?.computer)?.name ?? list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
       if (list.length === 0) setEnvironment("");
     });
     return () => { live = false; };
@@ -263,6 +279,14 @@ export function NewSessionPage(p: NewSessionPageProps) {
       // Without the calls that reach further, a session starts on this computer only.
       if (!source.wide() && here !== undefined && on !== undefined && on !== here) return setEnvironment(here);
       if (p.library === true && on !== undefined && on === here && source.wide()) return source.library(on).then((f) => { if (live && f !== undefined) choose(f, on); }, (e: unknown) => { if (live) refuse(e); });
+      const name = given.current;
+      if (name !== undefined && on !== undefined && on === here && source.wide()) {
+        given.current = undefined;
+        came.current = undefined;
+        wanted.current = undefined;
+        const last = l.recent?.[0];
+        return source.handed(on, name).then((f) => { if (!live) return; if (f !== undefined) choose(f, on); else if (last !== undefined) choose(last, on); }, (e: unknown) => { if (live) refuse(e); });
+      }
       // The folder asked for, once: its name among the last ones there, then in the home folder. Not there, the person chooses.
       const asked = wanted.current?.computer === on ? wanted.current?.folder : undefined;
       wanted.current = undefined;
@@ -418,6 +442,17 @@ export function NewSessionPage(p: NewSessionPageProps) {
       }).catch(() => no(S.unread(f.name))); // a dropped folder looks like a file until it is read
     }
   };
+  const add = useRef(addFiles);
+  add.current = addFiles;
+  useEffect(() => {
+    if (p.filesTold === undefined) return;
+    void source.handedFiles().then((got) => {
+      if (got.length === 0) return;
+      add.current(got.flatMap((f) => (f.data === undefined ? [] : [new File([f.data as Uint8Array<ArrayBuffer>], f.name, { type: typeOf(f.name) })])));
+      const not = got.find((f) => f.data === undefined);
+      if (not !== undefined) setRefusal({ about: "message", why: not.size === undefined ? S.unread(not.name) : PICTURE_TYPES.has(typeOf(not.name)) ? S.pictureTooBig : S.fileTooBig });
+    });
+  }, [source, p.filesTold]);
   // Taken from the page's first moment on, before its first folders are read: what was pasted then used to be lost.
   const onPaste = (e: ClipboardEvent) => {
     const list = [...(e.clipboardData?.files ?? [])];

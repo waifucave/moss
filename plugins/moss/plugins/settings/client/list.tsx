@@ -7,6 +7,7 @@ import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, Se
 import { IconCheck, IconSearch } from "./icons";
 import { placeOf, type SettingsAppName } from "./places";
 import { Choice, marks, Row, Saves, Subhead, TextBox, Toggle } from "./rows";
+import { SetUp, useSetUp } from "./SetUp";
 import { S } from "./strings";
 import type { SettingsPlugin } from "./types";
 import { unsaved, usePressBeside } from "./unsaved";
@@ -257,9 +258,11 @@ export function PluginPage({ plugin, door, app, item, onBack }: { plugin: Settin
     void door.mutes().then((m) => { if (live) setMutes(m); }, () => undefined);
     return () => { live = false; };
   }, [door, mutable]);
+  const setUp = useSetUp(door.setUp, plugin.id, plugin.enabled);
+  const fields = pluginEntries(door, app, plugin.id).map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />);
   return (
     <SubPage title={plugin.name} onBack={onBack}>
-      {pluginEntries(door, app, plugin.id).map((e) => <EntryRow key={e.id} entry={e} computer={here.computer} door={door} item={item} />)}
+      {door.setUp !== undefined && setUp.of ? <SetUp plugin={plugin} door={door.setUp} of={setUp.of} read={setUp.read}>{fields}</SetUp> : fields}
       {mutable && mutes !== undefined ? (
         <Saves.Provider value={mute.saves}>
           <Row label={S.pluginMuted} mark={marks(item, "muted")}>

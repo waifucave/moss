@@ -94,6 +94,8 @@ export interface StartRequest {
   projectName?: string;
 }
 
+export interface HandedFile { name: string; size?: number; data?: Uint8Array }
+
 export interface StartSource {
   /** Whether folders of any environment, worktrees, repositories and pictures can be asked for; known once `folders` has answered. */
   wide(): boolean;
@@ -106,6 +108,10 @@ export interface StartSource {
   folders(computer: string | undefined, at?: string): Promise<FolderList>;
   /** The folder of the person's own library files, on this computer. */
   library(computer: string): Promise<StartFolder | undefined>;
+  /** A folder given to the app from outside (dropped on its icon), by the name the app gave the page for it; none when it isn't held any more. */
+  handed(computer: string, name: string): Promise<StartFolder | undefined>;
+  /** Files given to the app from outside while there is no session to put them into. Without `data`: over the bound (its `size` says so) or not readable. */
+  handedFiles(): Promise<readonly HandedFile[]>;
   /** The app's own folder dialog, for this computer. Inside the press that asks for it. */
   dialog(): Promise<FolderToken | undefined>;
   repositories(computer: string, refresh?: boolean): Promise<{ signedIn: boolean; repositories: readonly Repository[] }>;
@@ -164,6 +170,8 @@ export function startSource(call: Call): StartSource {
       }
     },
     library: async (computer) => (await asked<FolderList>("agent.folders", { computer, library: true })).folder,
+    handed: async (computer, name) => (await asked<FolderList>("agent.folders", { computer, handed: name })).folder,
+    handedFiles: () => call("files.handed", { start: true }).then((r) => (r as { files?: HandedFile[] } | undefined)?.files ?? [], () => []),
     dialog: () => call("ui.pick", { kind: "folder", use: "agent.start" }).then(picked),
     repositories: (computer, refresh) => asked("agent.repositories", { computer, ...(refresh ? { refresh: true } : {}) }),
     clone: async (computer, repo) => (await asked<{ clone: string }>("agent.clone", { computer, repo })).clone,

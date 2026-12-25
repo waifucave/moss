@@ -76,6 +76,16 @@ describe("plans", () => {
     expect(rows[4]).toMatchObject({ stale: true, detail: "Read 9 h ago", fraction: 1 });
   });
 
+  test("MOSS Cloud's day and, for whoever runs it, everybody's month; its own sentence is shown while the reading is fresh", () => {
+    const cloud = { source: "moss-cloud", computer: "Studio", plan: "Free", usedPercent: 62, readAt: NOW, resetsAt: NOW + 3 * 3_600_000, note: "Today’s share is smaller because many people use MOSS Cloud." };
+    const rows = planRows([{ ...cloud, window: "other@1440" }, { ...cloud, window: "other:everyone, this month", usedPercent: 12 }], NOW);
+    expect(rows.map((r) => [r.title, r.side, r.status, r.detail, r.note])).toEqual([
+      ["MOSS Cloud · Free", "Daily", "62% used", "Resets in 3 h", cloud.note],
+      ["MOSS Cloud · Free", "Everyone, this month", "12% used", "Resets in 3 h", cloud.note],
+    ]);
+    expect(planRows([{ ...cloud, window: "other@1440", readAt: NOW - 7 * 3_600_000 }], NOW)[0]!.note).toBeUndefined();
+  });
+
   test("readings from two environments name the environment", () => {
     const rows = planRows([SAMPLE_PLANS[0]!, { ...SAMPLE_PLANS[0]!, computer: "Pocket laptop", usedPercent: 12 }], NOW);
     expect(rows.map((r) => r.side)).toEqual(["5-hour · Studio", "5-hour · Pocket laptop"]);

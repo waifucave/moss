@@ -84,7 +84,7 @@ describe("a MOSS newer than the engine (ahead)", () => {
     m.connection.onNotification((method, params) => { if (method === "core.event") m.bringWatch.event(params as never); });
     e.releaseChanged({ state: "waiting", incoming: "0.125.0", waitingFor: { turns: 1, agents: 2 } });
     await until(() => m.notices.at(-1)?.kind === "waiting" && (m.notices.at(-1) as { turns: number }).turns === 1);
-    expect(releaseBanner(m.notices.at(-1)!).reason).toContain("waiting for work to finish (1 turn and 2 agents running)");
+    expect(releaseBanner(m.notices.at(-1)!).reason).toContain("It starts once running work is done (1 reply and 2 agents running)");
     expect(releaseChoice(m.notices.at(-1))?.buttons).toEqual(["Switch now", "Keep waiting"]);
     await m.bringWatch.switchNow();
     expect(e.calls().filter((c) => c.method === "release.bring").at(-1)?.params).toEqual({ release: "0.125.0", bundlePath: "/Applications/MOSS.app", now: true });
@@ -124,7 +124,7 @@ describe("a MOSS newer than the engine (ahead)", () => {
     for (const t of timers.splice(0).sort((a, b) => a.ms - b.ms)) t.fn();
     expect(starts).toBe(1);
     expect(m.notices.at(-1)).toEqual({ kind: "engine-down", incoming: "0.125.0" });
-    expect(releaseBanner(m.notices.at(-1)!)).toEqual({ kind: "unavailable", reason: "The engine hasn't answered since it switched to release 0.125.0." });
+    expect(releaseBanner(m.notices.at(-1)!)).toEqual({ kind: "unavailable", reason: "MOSS switched to release 0.125.0 and hasn't started again yet." });
     expect(releaseChoice(m.notices.at(-1))?.buttons).toEqual(["Try again", "Not now"]);
     await m.bringWatch.retry();
     expect(m.notices.at(-1)).toEqual({ kind: "switching", incoming: "0.125.0" });
@@ -163,8 +163,8 @@ describe("a MOSS older than the engine (behind)", () => {
 
 describe("the words and the choices", () => {
   test("each notice has MOSS's words and the kind its banner shows", () => {
-    expect(releaseBanner({ kind: "cannot", needs: "1.2.0", command: '"/x/moss-core" engine reset' }).reason).toBe('MOSS needs release 1.2.0 to talk to the engine and couldn\'t update itself. To start over with this copy\'s engine, quit MOSS and MOSS Code, then run: "/x/moss-core" engine reset');
-    expect(releaseBanner({ kind: "waiting", incoming: "1.2.0", turns: 0, agents: 0 }).reason).toBe("This MOSS (release 1.2.0) is newer than the engine: it is waiting for work to finish before the engine switches to it.");
+    expect(releaseBanner({ kind: "cannot", needs: "1.2.0", command: '"/x/moss-core" engine reset' }).reason).toBe('MOSS needs an update (release 1.2.0), and it couldn\'t be installed. To go on with this copy, quit MOSS and MOSS Code, then run this in a terminal: "/x/moss-core" engine reset');
+    expect(releaseBanner({ kind: "waiting", incoming: "1.2.0", turns: 0, agents: 0 }).reason).toBe("A newer MOSS (release 1.2.0) is ready. It starts once running work is done.");
     expect(releaseBanner({ kind: "switching", incoming: "1.2.0" }).kind).toBe("starting-engine");
     expect(releaseChoice({ kind: "switching", incoming: "1.2.0" })).toBeUndefined();
     expect(releaseChoice(undefined)).toBeUndefined();

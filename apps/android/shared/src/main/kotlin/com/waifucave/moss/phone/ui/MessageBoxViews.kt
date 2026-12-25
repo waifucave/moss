@@ -112,8 +112,8 @@ internal fun SendWhileWorking(joins: Boolean, enabled: Boolean, send: (queue: Bo
         Box(Modifier.size(44.dp).clip(CircleShape).combinedClickable(enabled = enabled, role = Role.Button, onLongClickLabel = if (joins) "Queue" else null,
             onLongClick = if (joins) ({ menu = true }) else null, onClick = { send(false) })
             .semantics { contentDescription = if (joins) "Send" else "Queue" }.testTag("send-while-working"), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(36.dp).background(c.inverse, CircleShape).alpha(if (enabled) 1f else 0.5f), contentAlignment = Alignment.Center) {
-                Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp))
+            Box(Modifier.size(32.dp).background(codeAccent(), CircleShape).alpha(if (enabled) 1f else 0.5f), contentAlignment = Alignment.Center) {
+                Icon(MossIcon.ArrowUp.vector, null, tint = arrowOn(codeAccent()), modifier = Modifier.size(20.dp))
             }
         }
         DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(24.dp), containerColor = c.card, properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {

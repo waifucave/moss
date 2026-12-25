@@ -9,7 +9,7 @@ import { b64u } from "../../shared/encoding";
 import { fetchableUrl } from "../../shared/web";
 import type { Env } from "./env";
 import { signerFor } from "./keys";
-import type { DeletionStep } from "./wire";
+import { DELETION_STEPS, type DeletionStep } from "./wire";
 
 const TIMEOUT_MS = 10_000;
 /** An erase token lives as long as an ordinary one; it is used at once. */
@@ -18,21 +18,29 @@ const ERASE_TOKEN_SECONDS = 300;
 export const ERASE_DEVICE = "account-erase";
 
 interface ServiceStep {
-  /** Its place in `AUDIENCES` (hooks, push, handshake: the order the deploy renders them in): its token audience and,
+  /** Its place in `AUDIENCES` (hooks, push, handshake, cloud: the order the deploy renders them in): its token audience and,
    *  without a URL or a binding, its host. */
   index: number;
   path: string;
-  url: keyof Pick<Env, "HOOKS_URL" | "PUSH_URL" | "HANDSHAKE_URL">;
-  binding: keyof Pick<Env, "HOOKS_SERVICE" | "PUSH_SERVICE" | "HANDSHAKE_SERVICE">;
+  url: keyof Pick<Env, "HOOKS_URL" | "PUSH_URL" | "HANDSHAKE_URL" | "CLOUD_URL">;
+  binding: keyof Pick<Env, "HOOKS_SERVICE" | "PUSH_SERVICE" | "HANDSHAKE_SERVICE" | "CLOUD_SERVICE">;
 }
 
 const SERVICES: Record<Exclude<DeletionStep, "sign-in">, ServiceStep> = {
   hooks: { index: 0, path: "/v1/account", url: "HOOKS_URL", binding: "HOOKS_SERVICE" },
   push: { index: 1, path: "/v1/account", url: "PUSH_URL", binding: "PUSH_SERVICE" },
   handshake: { index: 2, path: "/v1/accounts/self", url: "HANDSHAKE_URL", binding: "HANDSHAKE_SERVICE" },
+  cloud: { index: 3, path: "/v1/account", url: "CLOUD_URL", binding: "CLOUD_SERVICE" },
 };
 
 const AUD_RE = /^[a-z0-9.-]{1,253}$/;
+
+/** The steps this Worker's deletions take: MOSS Cloud's only where its address is the fourth audience, since a service that isn't there would never
+ *  confirm and the sign-in would never go. */
+export function stepsOf(env: Pick<Env, "AUDIENCES">): DeletionStep[] {
+  const cloud = AUD_RE.test((env.AUDIENCES ?? "").split(",")[3]?.trim() ?? "");
+  return DELETION_STEPS.filter((s) => s !== "cloud" || cloud);
+}
 
 /**
  * Why this Worker can't finish an account's deletion, or undefined when it can: the sign-in's deletion needs the

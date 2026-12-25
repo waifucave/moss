@@ -97,7 +97,7 @@ export const S = {
     ask: { label: "Ask before every action", detail: "" },
     "ask-risky": { label: "Ask before risky actions", detail: "" },
     "accept-edits": { label: "Ask before risky actions, edits allowed", detail: "Edits files freely, asks for the rest" },
-    automatic: { label: "Fully automatic", detail: "Never asks; the fences still hold" },
+    automatic: { label: "Fully automatic", detail: "Works without asking. MOSS's own agent can't open your secrets." },
   } as const,
   levelPlan: { label: "Plan", detail: "Looks around and writes a plan; nothing changes until you start it" },
   /** The same levels in a chat (`CHAT_LEVEL_WORDS` has their names). */
@@ -106,7 +106,7 @@ export const S = {
     ask: "Connectors, plugins and other apps ask each time",
     "ask-risky": "Connectors, plugins and other apps ask before anything risky",
     "accept-edits": "Connectors, plugins and other apps ask before anything risky",
-    automatic: "Never asks; the fences still hold",
+    automatic: "Works without asking. Your secrets stay closed.",
   } as const,
   placeholderChat: "Reply",
   placeholderAgent: "Message this agent",

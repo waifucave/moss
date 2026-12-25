@@ -102,7 +102,7 @@ describe("the Routine tool and the engine on the bot side", () => {
     const read = await call({ do: "read", id });
     expect(read.text).toContain(` · next ${second} · last ${first}, `);
     expect(read.text).toContain("What each run is told:\nLook at the issues.");
-    expect(read.text).toContain(`Its runs, the latest first:\n- ${first} · done · session `);
+    expect(read.text).toContain(`Its runs, the latest first:\n- ${first} · completed · session `);
     expect((await call({ do: "change", id, name: "Morning", instructions: "Look at the mail." })).text).toContain(`Changed.\n- ${id} · "Morning"`);
     expect((await call({ do: "read", id })).text).toContain("Look at the mail.");
     expect((await call({ do: "pause", id })).text).toContain(" · paused · ");
@@ -111,6 +111,20 @@ describe("the Routine tool and the engine on the bot side", () => {
     expect((await call({ do: "read", id: "r_none" })).isError).toBe(true);
     expect((await call({ do: "remove", id })).text).toBe(`Removed the routine ${id} ("Morning") and its list of runs.`);
     expect((await call({ do: "list" })).text).toStartWith("You have no routine on this environment.");
+    await b.shutdown();
+  });
+
+  test("a bot reaches its own routines alone: another bot's is not found, to read, change, pause or remove, and stays as it was", async () => {
+    const { b, routine } = await side();
+    const file = routineFilePath(b.home, "beta", "theirs"), text = "---\nid: r_7k2m9q4x1c8v\nname: Theirs\ntriggers:\n  - schedule: \"0 9 * * *\"\n---\nLook.\n";
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+    await b.side.routines!.rescan();
+    for (const input of [{ do: "read" }, { do: "change", name: "Mine" }, { do: "pause" }, { do: "remove" }]) {
+      expect(await routine().run({ ...input, id: "r_7k2m9q4x1c8v" })).toEqual({ text: "no routine r_7k2m9q4x1c8v of this bot on this environment", isError: true });
+    }
+    expect((await routine().run({ do: "list" })).text).not.toContain("Theirs");
+    expect(readFileSync(file, "utf8")).toBe(text);
     await b.shutdown();
   });
 

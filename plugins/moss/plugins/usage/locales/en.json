@@ -10,6 +10,7 @@
     "moss.usage.noneToday": "Nothing used today",
     "moss.usage.source.moss": "MOSS",
     "moss.usage.source.private-chats": "Private chats",
+    "moss.usage.source.moss-cloud": "MOSS Cloud",
     "moss.usage.source.codex": "Codex",
     "moss.usage.source.claude-code": "Claude Code",
     "moss.usage.source.opencode": "OpenCode",
