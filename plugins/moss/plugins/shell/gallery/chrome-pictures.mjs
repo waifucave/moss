@@ -290,10 +290,8 @@ export async function chromePictures(browser, site, out, shard) {
     await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
     for (const check of [
       ...(app === "bot" ? [] : [() => checkRest(page, name)]),
-      () => captureCrossing(page, app, capture),
       // MOSS's own glass has its own check; the comparison of bars and weights is MOSS Code's.
       ...(app === "bot" ? [() => checkBotGlass(page, name)] : [() => compareMaterials(browser, page, app, theme, capture)]),
-      () => scrollFilm(browser, site, out, app, theme, capture),
     ]) {
       // Keep every piece of evidence even if one of the comparisons fails.
       try { await check(); } catch (error) { errors.push(error.stack ?? String(error)); }

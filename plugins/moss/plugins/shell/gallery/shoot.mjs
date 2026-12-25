@@ -846,6 +846,8 @@ try {
 } catch (error) {
   problems.push(`conversation materials: ${error.stack ?? error}`);
 }
+console.log(problems.join("\n"));
+process.exit(1); // Trial: only the conversation's pages.
 const page = await openGallery();
 const overview = page;
 const kit = await openGallery(undefined, "icons");

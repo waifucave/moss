@@ -50,6 +50,7 @@ export async function checkBotGlass(page, name) {
     });
     await paint("repeating-linear-gradient(90deg, black 0 3px, white 3px 6px)");
     await page.evaluate(settled);
+    await trial(page, name, paint, at);
     const ramp = ({ top, bottom }, down) => Array.from({ length: 12 }, (_, i) => ({ x: at.side, y: down ? top + 2 + (i * (bottom - top - 4)) / 11 : bottom - 2 - (i * (bottom - top - 4)) / 11 })).reverse();
     const heads = ramp(at.edges[0], true), feet = ramp(at.edges[1], false);
     const read = (await rows(page, [{ x: at.side, y: at.middle }, ...heads, ...feet, ...at.glass])).map(range);
@@ -82,4 +83,29 @@ export async function checkBotGlass(page, name) {
     }, { end, y });
     if (!gone) throw new Error(`The ${end}'s soft edge stays at the ${end === "top" ? "start" : "end"} of the conversation`);
   }
+}
+
+/** Trial only: the stripes' strength in each row of the last and first 40, with one thing at a time changed. */
+async function trial(page, name, paint, at) {
+  const box = await page.evaluate(() => Object.fromEntries([".messages", ".soft-edge--foot", ".soft-edge--top", ".composer", ".composer__box", ".jump", ".middle", ".conversation"].map((s) => { const e = document.querySelector(s), r = e?.getBoundingClientRect(); return [s, r && [r.left, r.top, r.right, r.bottom, getComputedStyle(e).borderRadius]]; })));
+  console.log(`FOOT ${name} ${JSON.stringify(box)} view ${JSON.stringify(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio]))}`);
+  const bottom = at.edges[1].bottom, top = at.edges[0].top, stripes = "repeating-linear-gradient(90deg, black 0 3px, white 3px 6px)";
+  const ways = {
+    now: "", narrow: ".soft-edge > i:nth-child(2) { display: none }", wide: ".soft-edge > i:nth-child(1), .soft-edge::after { display: none }", nopale: ".soft-edge::after { display: none }",
+    nobox: ".composer { display: none !important }", nojump: ".jump { display: none !important }", square: ".conversation, .soft-edge, .soft-edge > i, .soft-edge::after { border-radius: 0 !important }",
+    nomask: ".soft-edge > i { mask-image: none !important }", full: ".soft-edge > i { opacity: 1 !important }", tall118: ".soft-edge--foot { height: 118px !important }",
+    beyond: ".soft-edge--foot { bottom: -64px !important } .soft-edge--foot > i, .soft-edge--foot::after { }", page: ".messages, .middle, .conversation { bottom: auto } .window { height: calc(100% - 60px) !important }",
+  };
+  for (const [way, css] of Object.entries(ways)) {
+    await paint(stripes + " !important; } " + css + " .none {");
+    await page.evaluate(settled);
+    const foot = way === "page" ? await page.evaluate(() => document.querySelector(".messages").getBoundingClientRect().bottom) : bottom;
+    const lows = Array.from({ length: 80 }, (_, i) => ({ x: at.side, y: foot - 40 + i / 2 + 0.01 })), highs = Array.from({ length: 80 }, (_, i) => ({ x: at.side, y: top + i / 2 + 0.01 }));
+    const got = await rows(page, [...lows, ...highs]);
+    const say = (list) => list.map((r) => range(r)).join(","), mean = (list) => list.filter((_, i) => i % 8 === 7).map((r) => Math.round(r.reduce((n, [v]) => n + v, 0) / r.length)).join(",");
+    console.log(`FOOT ${name} ${way} last40 ${say(got.slice(0, 80))} mean ${mean(got.slice(0, 80))}`);
+    console.log(`FOOT ${name} ${way} first40 ${say(got.slice(80))}`);
+  }
+  await paint(stripes);
+  await page.evaluate(settled);
 }
