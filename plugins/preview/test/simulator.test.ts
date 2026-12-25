@@ -218,6 +218,13 @@ describe("which simulator", () => {
     expect(t.stopped).toEqual(["agent-1", "agent-2"]);
   });
 
+  test("calls for three simulators at the same moment all get their answer, each from a process of its own", async () => {
+    const t = make({ list: JSON.stringify(JSON.parse(SIMCTL_LIST, (k, v) => (k === "state" ? "Booted" : v))) });
+    const all = await Promise.all(["6A8E3D1B", "7B1C2D3E", "11111111"].map((simulator, i) => t.use({ do: "read", simulator }, `s${i}`)));
+    expect(all.map((r) => [r.failed, /\((\w+)\)/.exec(r.text)?.[1]])).toEqual([[false, "6A8E3D1B"], [false, "7B1C2D3E"], [false, "11111111"]]);
+    expect(new Set(t.spawned.slice(0, 2).map((s) => s.name)).size).toBe(2);
+  });
+
   test("a process nobody uses ends after a while", async () => {
     const t = make({ pace: { idle: 20 } });
     await t.use({ do: "read", ...one });

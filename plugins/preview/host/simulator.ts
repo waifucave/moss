@@ -168,15 +168,18 @@ export class Simulators {
     let lane = this.#lanes.get(d.udid);
     if (lane !== undefined && lane.input.live) return lane;
     if (lane !== undefined) await this.#drop(d.udid);
-    const name = await this.#freeName();
+    // Taken in the same step as it is found free: two calls may come for two simulators at once.
+    let name = this.#freeName();
+    for (const until = Date.now() + this.#pace.answer; name === undefined; name = this.#freeName()) await this.#makeRoom(until);
     const input = new Input(this.api.outside, d.udid, name, false);
-    lane = { input, used: Date.now(), busy: 0, shadowed: false };
+    lane = { input, used: Date.now(), busy: 1, shadowed: false };
     this.#lanes.set(d.udid, lane);
     if (!await input.start()) {
       this.#lanes.delete(d.udid);
       refuse(`The simulator's helper didn't start: ${oneLine(input.problem ?? "no reason given")}.`);
     }
     lane.shadowed = await this.#shadowed(d.udid);
+    lane.busy--;
     if (this.#sweep === undefined) {
       this.#sweep = setInterval(() => {
         for (const [udid, l] of this.#lanes) if (l.busy === 0 && Date.now() - l.used >= this.#pace.idle) void this.#drop(udid);
@@ -186,18 +189,18 @@ export class Simulators {
     return lane;
   }
 
-  /** A process no simulator has, else that of the one longest unused; when agents are busy on every one, the first that is done. */
-  async #freeName(): Promise<string> {
-    const until = Date.now() + this.#pace.answer;
-    for (;;) {
-      const taken = new Set([...this.#lanes.values()].map((l) => l.input.name));
-      const free = AGENT_SPAWNS.find((n) => !taken.has(n));
-      if (free !== undefined) return free;
-      const idle = [...this.#lanes].filter(([, l]) => l.busy === 0).sort(([, x], [, y]) => x.used - y.used)[0];
-      if (idle !== undefined) await this.#drop(idle[0]);
-      else if (Date.now() >= until) refuse(`Agents are using ${AGENT_SPAWNS.length} other simulators, the most at one time. Try again in a moment.`);
-      else await sleep(this.#pace.poll);
-    }
+  /** A process no simulator has. */
+  #freeName(): string | undefined {
+    const taken = new Set([...this.#lanes.values()].map((l) => l.input.name));
+    return AGENT_SPAWNS.find((n) => !taken.has(n));
+  }
+
+  /** Ends the process that is longest unused; when agents are busy on every one, waits a moment. */
+  async #makeRoom(until: number): Promise<void> {
+    const idle = [...this.#lanes].filter(([, l]) => l.busy === 0).sort(([, x], [, y]) => x.used - y.used)[0];
+    if (idle !== undefined) await this.#drop(idle[0]);
+    else if (Date.now() >= until) refuse(`Agents are using ${AGENT_SPAWNS.length} other simulators, the most at one time. Try again in a moment.`);
+    else await sleep(this.#pace.poll);
   }
 
   async #drop(udid: string): Promise<void> {
