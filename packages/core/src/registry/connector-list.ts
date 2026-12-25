@@ -3,14 +3,22 @@
 // (`{ from: "wrap", kind: "mcp-url", value: address }`) at the person's press, runs after their OK, and reaches the maker's account once they signed in there.
 //
 // An address is never written from memory: `docs` is the maker's own page it was read on, `read` the day. Who changes one reads the page again.
-import type { KnownConnector } from "@waifucave/moss-protocol";
-import type { PluginRecord } from "../contracts/plugin-registry";
+import type { KnownConnector, KnownPart } from "@waifucave/moss-protocol";
+import { CONNECTOR_PICTURES } from "./connector-pictures";
+import { RUNNING_STATES, type PluginRecord } from "../contracts/plugin-registry";
 
 /** One entry, and why it isn't offered yet, if it isn't. */
+const pictured = (id: string): { picture?: string } => (Object.hasOwn(CONNECTOR_PICTURES, id) ? { picture: CONNECTOR_PICTURES[id]! } : {});
+
 interface Entry extends Omit<KnownConnector, "plugin"> { heldBack?: string }
 
 const signIn = (id: string, name: string, address: string, about: string, docs: string, more: Pick<Entry, "limit" | "heldBack"> = {}): Entry => ({ id, name, address, about, access: "sign-in", docs, read: "2026-12-23", ...more });
 const open = (id: string, name: string, address: string, about: string, docs: string): Entry => ({ id, name, address, about, access: "none", docs, read: "2026-12-23" });
+
+/** The everyday ones (the owner, 2026-12-24). Each maker's page says any app may sign in, and each sign-in was begun once from MOSS as far as the maker's own page,
+ *  with nobody's account (`scripts/connector-sign-ins.ts`). Nobody has gone further yet. */
+const everyday = (id: string, name: string, address: string, about: string, docs: string, limit?: string): Entry =>
+  ({ ...signIn(id, name, address, about, docs, limit === undefined ? {} : { limit }), read: "2026-12-24" });
 
 export const CONNECTORS: readonly Entry[] = [
   signIn("notion", "Notion", "https://mcp.notion.com/mcp", "Reads and changes the pages of your Notion workspace.", "https://developers.notion.com/docs/get-started-with-mcp"),
@@ -35,11 +43,77 @@ export const CONNECTORS: readonly Entry[] = [
     { limit: "An owner of your group on GitLab has to allow it first." }),
   signIn("neon", "Neon", "https://mcp.neon.tech/mcp", "Manages your Neon databases and runs queries in them.", "https://neon.com/docs/ai/neon-mcp-server"),
   signIn("clickup", "ClickUp", "https://mcp.clickup.com/mcp", "Finds, adds and updates tasks and documents in ClickUp.", "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server"),
+  everyday("fastmail", "Fastmail", "https://api.fastmail.com/mcp", "Finds, reads and writes your mail in Fastmail, with its calendars and contacts.", "https://www.fastmail.com/help/articles/15869557281295"),
+  signIn("calendly", "Calendly", "https://mcp.calendly.com", "Looks up and books the meetings in your Calendly.", "https://developer.calendly.com/calendly-mcp-server",
+    { heldBack: "Calendly takes only apps whose way back from its sign-in is a website; an app on one's own computer is refused." }),
+  everyday("cal-com", "Cal.com", "https://mcp.cal.com/mcp", "Looks up, books and moves the meetings in your Cal.com account.", "https://cal.com/docs/mcp-server"),
+  everyday("ticktick", "TickTick", "https://mcp.ticktick.com", "Reads, adds and finishes your TickTick tasks.", "https://help.ticktick.com/articles/7438129581631995904"),
+  everyday("any-do", "Any.do", "https://mcp.any.do/mcp", "Reads, adds and finishes your tasks and lists in Any.do.", "https://www.any.do/developers"),
+  everyday("evernote", "Evernote", "https://mcp.evernote.com/mcp", "Searches, reads and writes your notes in Evernote.", "https://evernote.com/mcp", "It needs a paid Evernote plan or its trial."),
+  everyday("granola", "Granola", "https://mcp.granola.ai/mcp", "Looks up the notes of your meetings in Granola.", "https://docs.granola.ai/help-center/sharing/integrations/mcp"),
+  everyday("readwise", "Readwise", "https://mcp2.readwise.io/mcp", "Searches your highlights in Readwise and what you saved in Reader.", "https://docs.readwise.io/tools/mcp"),
+  everyday("raindrop", "Raindrop", "https://api.raindrop.io/rest/v2/ai/mcp", "Finds and keeps your bookmarks in Raindrop.", "https://developer.raindrop.io/mcp/mcp", "It needs Raindrop's Pro plan."),
+  signIn("zapier", "Zapier", "https://mcp.zapier.com/api/v1/connect", "Reaches Gmail, Slack and many other apps through your Zapier account.", "https://docs.zapier.com/mcp/overview/how-connections-work",
+    { heldBack: "Zapier lets only the apps it names sign in; any other needs a token made on its page. What is asked and answered passes through Zapier." }),
   signIn("dropbox", "Dropbox", "https://mcp.dropbox.com/mcp", "Finds and reads the files in your Dropbox.", "https://help.dropbox.com/integrations/connect-dropbox-mcp-server",
     { heldBack: "Dropbox lets only the apps it names sign in by themselves; any other needs an app registered with Dropbox." }),
   open("microsoft-learn", "Microsoft Learn", "https://learn.microsoft.com/api/mcp", "Searches Microsoft's documentation and its code samples.", "https://learn.microsoft.com/en-us/training/support/mcp"),
   open("context7", "Context7", "https://mcp.context7.com/mcp", "Looks up the current documentation of code libraries.", "https://context7.com/docs/resources/all-clients"),
 ];
+
+/** One of the person's own apps on a Mac (the owner, 2026-12-24): a part of MOSS's own tree that is off until the person connects it. macOS keeps the
+ *  door to each, and asks at that press alone. An account the person has in macOS (Google's, Outlook's, iCloud's) is in these apps already. */
+interface MacPart extends Omit<KnownPart, "on"> {
+  /** Words somebody would look for it by, beside its name. */
+  finds: string;
+  /** What its yes lets the bots do, after "This will let your bots ". */
+  does: string;
+  /** Said in the card's details, beside `about`. */
+  more?: string;
+  /** The person's own switch, where macOS has no question of its own. */
+  switch?: true;
+}
+const asks = (yes = "Allow") => `macOS asks next. Choose ${yes}.`;
+export const MAC_PARTS: readonly MacPart[] = [
+  { id: "apple-calendar", plugin: "moss/mac-calendar", name: "Apple Calendar", does: "look up, add and change your appointments", about: "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud.", asks: asks("Allow Full Access"), finds: "google calendar outlook exchange icloud appointments events schedule meeting" },
+  { id: "apple-mail", plugin: "moss/mac-mail", name: "Apple Mail", does: "find, read and write your mail", about: "Finds, reads and writes your mail, in every account Mail has: Gmail, Outlook, iCloud.", asks: asks(), finds: "gmail google email e-mail mail outlook hotmail icloud inbox" },
+  { id: "imessage", plugin: "moss/mac-messages", name: "iMessage", does: "send messages in your name", about: "Sends messages to people in your name, through Messages.", asks: asks(), finds: "messages sms text apple message send" },
+  { id: "imessage-history", plugin: "moss/mac-message-history", name: "iMessage history", does: "read the messages kept on your Mac", about: "Reads the messages kept on your Mac.", switch: true,
+    asks: "This switch lets MOSS Connect read your whole disk.",
+    more: "System Settings opens next, at Full Disk Access: switch on MOSS Connect there. The switch is for all your files; MOSS Connect reads only your messages.",
+    finds: "messages sms text apple read chats conversation" },
+  { id: "apple-reminders", plugin: "moss/mac-reminders", name: "Apple Reminders", does: "look up, add and finish your reminders", about: "Looks up, adds and finishes your reminders.", asks: asks("Allow Full Access"), finds: "tasks todo to-do list icloud" },
+  { id: "apple-contacts", plugin: "moss/mac-contacts", name: "Apple Contacts", does: "look up and add people's numbers and addresses", about: "Looks up people's numbers and addresses, and adds new ones.", asks: asks(), finds: "address book people phone numbers google icloud" },
+  { id: "apple-notes", plugin: "moss/mac-notes", name: "Apple Notes", does: "find, read and write your notes", about: "Finds, reads and writes your notes.", asks: asks(), finds: "notes icloud" },
+];
+export const macPart = (plugin: string): MacPart | undefined => MAC_PARTS.find((p) => p.plugin === plugin);
+/** What the person sets up themselves, once, on its own page: a service that takes only registered apps with an app of their own, or one with a token they make
+ *  there. Suggest raises no card for one, since that would lead to a refusal; it tells the bot that it is there. */
+const SET_UP: readonly Omit<KnownPart, "on">[] = [
+  { id: "google", plugin: "moss/google", name: "Google", about: "Gmail, Google Calendar and Google Drive, through a Google app of your own.", asks: "Google lets only registered apps in. Making one for yourself takes a few minutes and costs nothing.", setUp: true },
+  { id: "slack", plugin: "moss/slack", name: "Slack", about: "Your channels, direct messages and searches in Slack, through a Slack app of your own workspace.", asks: "You make an app on Slack's page, which is filled in already, and paste its two codes here.", setUp: true },
+  { id: "github", plugin: "moss/github", name: "GitHub", about: "Your repositories, issues and pull requests on GitHub, with a token of your own.", asks: "You make a token on GitHub's page, which is filled in already, and paste it here.", setUp: true },
+];
+/** Those, whatever the system. */
+export const setUpList = (plugins: readonly Pick<PluginRecord, "id" | "state" | "enabled">[]): KnownPart[] =>
+  SET_UP.flatMap((p) => { const r = plugins.find((x) => x.id === p.plugin); return r === undefined ? [] : [{ ...p, on: r.enabled, ...pictured(p.id) }]; });
+
+/** The parts this computer has: none where its system isn't macOS. */
+export function partList(plugins: readonly Pick<PluginRecord, "id" | "state" | "enabled">[], os: string = process.platform): (KnownPart & Pick<MacPart, "finds">)[] {
+  if (os !== "darwin") return [];
+  return MAC_PARTS.flatMap(({ switch: _, does: _does, more: _more, ...p }) => {
+    const r = plugins.find((x) => x.id === p.plugin);
+    return r === undefined || (r.state !== "off" && !RUNNING_STATES.has(r.state)) ? [] : [{ ...p, on: r.enabled }];
+  });
+}
+
+/** Services with no way in that MOSS could use: none of the maker's own for a person's account, or one only for the apps the maker names. What was read
+ *  of each stands in docs/connectors.md. They are used in the person's own browser instead. */
+const BY_BROWSER: readonly { name: string; words: readonly string[] }[] = [
+  { name: "WhatsApp", words: ["whatsapp"] }, { name: "Telegram", words: ["telegram"] }, { name: "Discord", words: ["discord"] }, { name: "Spotify", words: ["spotify"] },
+  { name: "Outlook", words: ["outlook", "hotmail"] }, { name: "Gmail", words: ["gmail"] }, { name: "Google", words: ["google"] }, { name: "Slack", words: ["slack"] }, { name: "iMessage", words: ["imessage"] },
+];
+export const byBrowser = (words: readonly string[]): string[] => BY_BROWSER.filter((b) => b.words.some((w) => words.includes(w))).map((b) => b.name);
 
 const same = (url: string): string | undefined => { try { return new URL(url).href.replace(/\/$/, ""); } catch { return undefined; } };
 
@@ -64,6 +138,6 @@ export function connectorList(plugins: readonly Pick<PluginRecord, "id" | "manif
   const added = addedBy(plugins);
   return CONNECTORS.flatMap(({ heldBack, ...c }) => {
     const plugin = added.get(same(c.address)!);
-    return heldBack !== undefined ? [] : [{ ...c, ...(plugin !== undefined ? { plugin } : {}) }];
+    return heldBack !== undefined ? [] : [{ ...c, ...pictured(c.id), ...(plugin !== undefined ? { plugin } : {}) }];
   });
 }

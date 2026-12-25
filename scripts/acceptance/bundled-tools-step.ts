@@ -216,13 +216,14 @@ export interface BundledServer { key: string; notOffered?: string; startsHelper?
 
 /** Every bundled manifest's MCP servers, each with why its plugin runs no server in this run, or undefined when it does: it
  *  carries lane B's mark (`availability.status: "not-yet"`: listed on the Plugins page, never started), its `platforms`
- *  leave out this computer (the registry's `platformsOff`, over its own manifest, else its top plugin's), or it names a
+ *  leave out this computer (the registry's `platformsOff`, over its own manifest, else its top plugin's), it is a part that
+ *  is off until the person connects it (`enabledByDefault: false`), or it names a
  *  helper app its folder doesn't hold (invalid, as the registry's tree validation finds it). The folders read are the
  *  engine's: `roots.bundle` (a packaged run's copy of the bundle's plugins) for each top plugin it holds, else
  *  `roots.source` (the repository's `plugins/`). */
 export function bundledServers(platform: string = thisPlatform(), roots: { source?: string; bundle?: string } = {}): BundledServer[] {
   type Entry = { when?: { os?: string[] }; type?: unknown; command?: unknown; args?: unknown; env?: unknown };
-  type M = { availability?: { status?: string }; platforms?: unknown; helper?: { bin?: Record<string, unknown>; part?: unknown; clients?: unknown; of?: unknown }; contributes?: { mcpServers?: Record<string, Entry> } };
+  type M = { enabledByDefault?: unknown; availability?: { status?: string }; platforms?: unknown; helper?: { bin?: Record<string, unknown>; part?: unknown; clients?: unknown; of?: unknown }; contributes?: { mcpServers?: Record<string, Entry> } };
   const source = roots.source ?? PLUGINS;
   const names = (v: unknown): boolean => /\$\{helper(Socket|Data)\}/.test(JSON.stringify(v ?? null));
   // Every plugin first, by its id (`moss/opensky`), so a client finds its owner's manifest.
@@ -257,6 +258,8 @@ export function bundledServers(platform: string = thisPlatform(), roots: { sourc
     const missingApp = Object.values(m.helper?.bin ?? {}).find((bin) => typeof bin === "string" && !existsSync(join(folder, bin)));
     const why = m.availability?.status === "not-yet" ? "not available yet"
       : platformsOff({ manifest: m as never }, top === undefined ? undefined : { manifest: top as never }, platform) !== undefined ? `not for this computer (${platform})`
+      // A part of MOSS's own the person connects or sets up first: nothing of it runs before.
+      : top !== undefined && m.enabledByDefault === false ? "off until the person connects it"
       // A part of MOSS's own app: what serves its tools is the runtime the release fetches, which a run from source may not have.
       : typeof m.helper?.part === "string" && !existsSync(join(folder, "runtime")) ? "its runtime isn't fetched in this run"
       : missingApp !== undefined ? `its helper app ${String(missingApp)} isn't built in this run`

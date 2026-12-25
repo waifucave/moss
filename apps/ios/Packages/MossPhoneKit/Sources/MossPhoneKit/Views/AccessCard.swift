@@ -27,7 +27,7 @@ public extension Card {
         if case .text(let t)? = fields["reason"], !t.isEmpty { lines.append(t) }
         if let reach = say?.always, !reach.isEmpty { lines.append(reach) }
         // No letter where the question asks something else about the person's browser ("Use MOSS's browser instead?"): the tile has its mark.
-        let name = title.range(of: " to use ", options: .backwards).map { String(title[$0.upperBound...]) }
+        let name = title.hasPrefix("Connect ") ? String(title.dropFirst(8)) : title.range(of: " to use ", options: .backwards).map { String(title[$0.upperBound...]) }
         return AccessAbout(question: title, lines: lines, mark: AccessAbout.mark(row: accessRow, kind: access), letter: name.map { AccessAbout.letter(of: $0) } ?? "")
     }
 }

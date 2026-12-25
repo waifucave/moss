@@ -2390,7 +2390,7 @@
       }
     },
     "plugin.connector.list": {
-      "doc": "The connectors MOSS knows by itself, the makers' own MCP servers on the web, in the order they are shown. Reading it connects nothing: one is added with `plugin.install`, `{ from: \"wrap\", kind: \"mcp-url\", value: address }`.",
+      "doc": "The connectors MOSS knows by itself, the makers' own MCP servers on the web, in the order they are shown. Reading it connects nothing: one is added with `plugin.install`, `{ from: \"wrap\", kind: \"mcp-url\", value: address }`. `parts`: MOSS's own parts that are off until connected: the person's own apps on this Mac, with `{ from: \"part\", id: plugin }`, and what is set up on its own page (`setUp`).",
       "owner": "B",
       "direction": "to-daemon",
       "roles": [
@@ -2458,6 +2458,12 @@
                   "type": "string",
                   "maxLength": 81,
                   "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                },
+                "picture": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536,
+                  "pattern": "^[A-Za-z0-9+/]+={0,2}$"
                 }
               },
               "required": [
@@ -2468,6 +2474,62 @@
                 "access",
                 "docs",
                 "read"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "parts": {
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "about": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "asks": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "plugin": {
+                  "type": "string",
+                  "maxLength": 81,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                },
+                "on": {
+                  "type": "boolean"
+                },
+                "setUp": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "picture": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 65536,
+                  "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "about",
+                "asks",
+                "plugin",
+                "on"
               ],
               "additionalProperties": false
             }
@@ -2592,6 +2654,24 @@
                   "kind",
                   "value"
                 ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "const": "part"
+                  },
+                  "id": {
+                    "type": "string",
+                    "maxLength": 81,
+                    "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                  }
+                },
+                "required": [
+                  "from",
+                  "id"
+                ]
               }
             ]
           },
@@ -2675,9 +2755,8 @@
         "properties": {
           "id": {
             "type": "string",
-            "maxLength": 40,
-            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
-            "minLength": 2
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
           },
           "state": {
             "type": "string",

@@ -2,6 +2,10 @@
 // cards (one for the bot on screen, one for another, which the router puts in the strip), routines, a live picture,
 // plugins with tools, and Settings' data. Made-up data for the tests and the renders only; nothing here is a real
 // person's, and the real engine never sees it.
+import type { MossApprovalRequest } from "../../../../packages/core/src/approvals/broker";
+import { cardSay } from "../../../../packages/core/src/approvals/card-words";
+import { partCard } from "../../../../packages/core/src/plugin-host/part-connect";
+import { connectCard } from "../../../../packages/core/src/registry/ok-cards";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -131,6 +135,21 @@ export function appCardsAt(now: number): Card[] {
     ask("juniper", "opensky:com.example.notebook", "Allow Juniper to use Notebook?"),
     ask("kite", "opensky:com.example.shell", "Allow Kite to use Shell?", {}, "This app can run commands."),
     ask("cobalt", "opensky:foreground", "Allow Cobalt to use your mouse and keyboard?", { access: "foreground" }),
+  ];
+}
+
+/** What a bot proposes to connect: two of the person's own apps on a Mac and a service with a sign-in, as the engine words and seals them. */
+export function connectCardsAt(now: number): Card[] {
+  const by = (bot: string, name: string, why: string) => ({ by: `The bot ${name}`, why, session: `bot:${bot}`, bot });
+  const card = (bot: string, r: MossApprovalRequest): Card => sealedCard({
+    id: `card_${bot}_connect`, kind: "plugin-ok", access: r.access!.kind, accessRow: r.access!.row, computer: r.computers[0] ?? null, session: `bot:${bot}`, bot, origin: "user", issuedAt: now - 30_000, expiresAt: null,
+    fields: r.fields, options: r.options!,
+    say: cardSay({ card: { kind: "plugin-ok", fields: r.fields, options: r.options! }, effect: r.effect, bot, name: `${bot[0]!.toUpperCase()}${bot.slice(1)}`, computers: r.computers, words: { ...r.words, ask: r.access!.title! } }),
+  } as Omit<Card, "hash">);
+  return [
+    card("juniper", partCard("moss/mac-calendar", "Studio", by("juniper", "Juniper", "To find an evening when you are free."))),
+    card("kite", partCard("moss/mac-message-history", "Studio", by("kite", "Kite", "To see what Lin wrote about Friday."))),
+    card("cobalt", connectCard({ row: "connector:linear", name: "Linear", does: "connect Linear, so all your bots and sessions can use it", before: "You sign in at Linear next.", more: "Finds, writes and updates your Linear issues, projects and comments." }, by("cobalt", "Cobalt", "To read the issue you named."), undefined, "Studio")),
   ];
 }
 

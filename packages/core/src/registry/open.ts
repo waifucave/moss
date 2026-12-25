@@ -61,6 +61,8 @@ export interface OpenRegistryOptions {
   /** True once the engine is stopping: the open gives up at its next piece (`RegistryOpenStopped`), writing nothing more and
    *  closing what it opened; what it wrote before stays whole. */
   stopping?: () => boolean;
+  /** This environment's name, for a card whose picture a screen asks it for. */
+  computer?: () => string | undefined;
 }
 
 
@@ -142,7 +144,7 @@ export async function openPluginRegistry(o: OpenRegistryOptions): Promise<Opened
     catalog: catalogPointDecl,
     store,
     ...(o.now ? { now: o.now } : {}),
-    ...(o.broker ? { cards: brokerOkCards(o.broker, (id) => folders!.okText(id, o.os, hostNetworkHeld, sandboxed), o.onOkApproved, o.log) } : {}),
+    ...(o.broker ? { cards: brokerOkCards(o.broker, (id) => folders!.okText(id, o.os, hostNetworkHeld, sandboxed), o.onOkApproved, o.log, o.computer) } : {}),
     onOk: (id, hash) => folders?.okGiven(id, hash),
     // A plugin whose `platforms` leave this computer out is off here, saying why.
     platform: o.platform ?? thisPlatform(),

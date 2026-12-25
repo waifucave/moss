@@ -50,8 +50,9 @@ fun appLetterOf(name: String): String = name.firstOrNull { it.isLetterOrDigit() 
 fun Card.about(): AccessAbout? {
     if ((access != "app" && access != "foreground") || broken != null) return null
     val question = (fields["title"] as? SealedValue.Text)?.text ?: return null
-    val lines = listOfNotNull((fields["reason"] as? SealedValue.Text)?.text, say?.always).filter { it.isNotBlank() }
-    return AccessAbout(question, lines, appMarkOf(accessRow, access), if (" to use " in question) appLetterOf(question.substringAfterLast(" to use ")) else "")
+    // Whether something is connected says what for first: its question names no asker.
+    val lines = listOfNotNull(say?.line?.takeIf { question.startsWith("Connect ") }, (fields["reason"] as? SealedValue.Text)?.text, say?.always).filter { it.isNotBlank() }
+    return AccessAbout(question, lines, appMarkOf(accessRow, access), if (question.startsWith("Connect ")) appLetterOf(question.removePrefix("Connect ")) else if (" to use " in question) appLetterOf(question.substringAfterLast(" to use ")) else "")
 }
 
 /** The app's own icon, or its letter; the mouse and keyboard and the person's own browser have their marks. */

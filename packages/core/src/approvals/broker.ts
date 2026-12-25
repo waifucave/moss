@@ -247,14 +247,14 @@ export class MossApprovalBroker implements ApprovalBroker {
 
   #closed = false;
 
-  async request(asked: ApprovalRequest, opts: { signal?: AbortSignal; onCard?: (cardId: string) => void } = {}): Promise<ApprovalDecision> {
+  async request(asked: ApprovalRequest, opts: { signal?: AbortSignal; onCard?: (cardId: string) => void; held?: boolean } = {}): Promise<ApprovalDecision> {
     const req = withWish(asked);
     if (opts.signal?.aborted || this.#closed) return { allowed: false, by: "cancelled" };
     const auto = await this.#decide(req);
     if (auto) return auto;
     // Stopped while the reviewer judged it: no card is raised, so none is left open (#267's review item 3).
     if (opts.signal?.aborted) return { allowed: false, by: "cancelled" };
-    return this.#showCard(req, opts.signal, opts.onCard);
+    return this.#showCard(req, opts.signal, opts.onCard, opts.held === true);
   }
 
   cards(): Card[] {
