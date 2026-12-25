@@ -139,6 +139,29 @@ final class AuditRulesTests: XCTestCase {
         XCTAssertNil(try hidden(own))
     }
 
+    /// Settings, with the system's search field over the list's end: a row behind it, and one below it, is scrolled clear and measured there. One above
+    /// it stays, and so do the field's own words; a search field that stands in the list is no bar.
+    func testARowBehindTheSearchAtTheFootIsToBeScrolled() throws {
+        let behind = Node(.staticText, "Private files", CGRect(x: 79, y: 793, width: 88, height: 20)), below = Node(.staticText, "Approval level", CGRect(x: 79, y: 847, width: 106, height: 20))
+        let clear = Node(.staticText, "OpenSky", CGRect(x: 79, y: 700, width: 88, height: 20)), own = Node(.staticText, "Find a setting", CGRect(x: 60, y: 810, width: 120, height: 20))
+        let field = Node(.searchField, "Find a setting", CGRect(x: 28, y: 808, width: 326, height: 28), [own])
+        let root = Node(.other, "", CGRect(x: 0, y: 0, width: 402, height: 874), [Node(.scrollView, "", CGRect(x: 0, y: 0, width: 402, height: 874), [clear, behind, below]), Node(.toolbar, "", CGRect(x: 0, y: 790, width: 402, height: 84), [field])])
+        let bars = AuditRunner.bars(root)
+        XCTAssertEqual(bars.count, 1)
+        for row in [behind, below] {
+            let f = try XCTUnwrap(AuditRunner.find(row, in: root)), box = try XCTUnwrap(AuditRunner.hiding(f.element, within: f.within, under: bars)), open = AuditRunner.openPart(of: box.frame, under: bars)
+            let way = try XCTUnwrap(AuditRunner.pull(row.frame, into: .init(frame: open, inner: box.inner)))
+            XCTAssertLessThanOrEqual(row.frame.maxY + way.by.dy, field.frame.minY - 12 - AuditRunner.composerFadeHeight)
+            XCTAssertLessThan(way.from.y, field.frame.minY)
+        }
+        for node in [clear, own] {
+            let f = try XCTUnwrap(AuditRunner.find(node, in: root))
+            XCTAssertNil(AuditRunner.hiding(f.element, within: f.within, under: bars), node.label)
+        }
+        let list = Node(.other, "", CGRect(x: 0, y: 0, width: 402, height: 874), [Node(.scrollView, "", CGRect(x: 0, y: 0, width: 402, height: 874), [field, below])])
+        XCTAssertTrue(AuditRunner.bars(list).isEmpty)
+    }
+
     /// The same under the top bar: a row there is scrolled down, clear of it.
     func testATextUnderTheTopBarIsToBeScrolled() throws {
         let row = Node(.staticText, "Alpha", CGRect(x: 22, y: 90, width: 100, height: 30)), title = Node(.staticText, "Routines", CGRect(x: 150, y: 70, width: 100, height: 30))
