@@ -3,7 +3,7 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { DragsOut, fileNameOf, type FileName } from "../src/main/shown-files";
+import { canShow, DragsOut, fileNameOf, lookAt, type FileName } from "../src/main/shown-files";
 
 const dir = mkdtempSync(join(tmpdir(), "moss-shown-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -45,4 +45,13 @@ test("one that isn't here, or another than the one pressed, isn't handed to the 
   expect(d.start(sent)).toBeUndefined();
   await d.ready(list);
   expect(d.start(sent)).toBeUndefined();
+});
+
+test("a file's page shows a text as it is, of a document what the system draws of it, and of anything else nothing: it isn't even got", async () => {
+  const drawn: string[] = [], draw = async (p: string) => { drawn.push(basename(p)); return "data:image/png;base64,AA"; };
+  writeFileSync(join(dir, "Trip plan.pdf"), "%PDF"); writeFileSync(join(dir, "Photos.zip"), "PK");
+  expect(await lookAt(join(dir, "Packing list.md"), draw)).toEqual({ text: "Tickets" });
+  expect(await lookAt(join(dir, "Trip plan.pdf"), draw)).toEqual({ picture: "data:image/png;base64,AA" });
+  expect(await lookAt(join(dir, "Photos.zip"), draw)).toEqual({});
+  expect([drawn, ["a.md", "a.pdf", "a.zip", "a.mp4", "a"].map(canShow)]).toEqual([["Trip plan.pdf"], [true, true, false, false, false]]);
 });

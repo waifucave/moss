@@ -58,7 +58,7 @@ export const LIBRARY_METHODS = {
   libraryList: defineMethod({
     name: "library.list", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,
     params: z.object({
-      /** Words of the name, in any order. */
+      /** Words of the name, or of the name of the bot whose conversation it is of, in any order. */
       query: utf16(200).optional(), kinds: z.array(LibraryKind).max(LIBRARY_KINDS.length).optional(),
       /** Only what sessions made, or only the person's own. */
       from: z.enum(["sessions", "own"]).optional(),

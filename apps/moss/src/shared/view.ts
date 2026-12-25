@@ -236,6 +236,8 @@ export interface LibraryRow {
   of?: string; attached?: true; own?: true;
   /** It lies only on this environment, which is off. */
   away?: string;
+  /** The library keeps it, on that environment, under these ids: it can be deleted (`library.remove`). */
+  kept?: { on: string; files: string[] };
 }
 /** A page of it, newest first. `asking`: it is still being brought up to date, so asked again in a moment it may have more. */
 export type LibraryPage = { items: LibraryRow[]; next?: string; asking: boolean } | { why: string };
@@ -571,6 +573,8 @@ export interface MossBridge {
   fileInFront?(close: (() => void) | undefined): void;
   /** Opens a shown file in its own app, or shows it in its folder. */
   openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }>;
+  /** What a file's own page shows of it: a text as it is, a document's first page or a picture (a data URL). Neither: its sign. */
+  fileLook?(file: ShownFile): Promise<{ picture?: string; text?: string }>;
   /** The library's list; `query`: words of a name. And a small preview of one of its files: a picture (a data URL) or a text's beginning. */
   library?(query: string, cursor?: string): Promise<LibraryPage>;
   libraryPreview?(id: string): Promise<{ picture?: string; text?: string }>;
@@ -765,6 +769,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   dragOut: "none",
   fileInFront: "none",
   openShown: "none",
+  fileLook: "none",
   library: "none",
   libraryPreview: "none",
   createBot: "call",

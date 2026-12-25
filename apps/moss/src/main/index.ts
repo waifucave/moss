@@ -7,7 +7,7 @@ import { MenuPanel } from "./menu-panel";
 // one window is its own page (`moss-app://app/`), and the only other documents in it are the sealed card frames MOSS's
 // own store mints (`moss-sealed://card/…`), whose presses MOSS's main process judges itself (press.ts) and answers with
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
 import { hostname, release as osRelease } from "node:os";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
@@ -40,7 +40,7 @@ import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
 import { PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
-import { DragsOut, fileNameOf } from "./shown-files";
+import { canShow, DragsOut, fileNameOf, lookAt } from "./shown-files";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import type { BotEdit, ShowWhat } from "../shared/view";
@@ -1055,6 +1055,17 @@ function wireBridge(): void {
   });
   handle("moss:library", (_w, a) => engine.library(typeof a.query === "string" ? a.query.trim().slice(0, 200) : "", str(a.cursor, 800)));
   handle("moss:library-preview", (_w, a) => { const id = str(a.id, 700); return id === undefined ? {} : engine.libraryPreview(id); });
+  handle("moss:file-look", async (_w, a) => {
+    const f = fileNameOf(a.file);
+    if (f === undefined || !canShow(f.name)) return {};
+    const { path } = await engine.placeOf(f.bot, f.file);
+    if (path === undefined) return {};
+    // (Linux draws no document: there a picture alone.)
+    return lookAt(path, async (p) => {
+      const image = process.platform === "linux" ? nativeImage.createFromPath(p) : await nativeImage.createThumbnailFromPath(p, { width: 1520, height: 2200 });
+      return image.isEmpty() ? undefined : image.toDataURL();
+    }).catch(() => ({}));
+  });
   handle("moss:drag-out", (w, a) => {
     if (headless) return false;
     if (a.start !== true) return dragsOut.ready(a.file);

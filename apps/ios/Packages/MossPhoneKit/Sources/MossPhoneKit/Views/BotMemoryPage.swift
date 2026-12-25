@@ -49,16 +49,20 @@ struct BotMemoryPage: View {
     }
 }
 
-/// What a bot is looking at now, or the line that says when something will be here.
+/// What a bot is looking at now: the tab it works in, live, as a phone may watch it (`browser.watchable`, `browser.stream`), or the line that says
+/// when something will be here.
 struct BotScreenPage: View {
     let bot: Bot
     let client: any EngineClient
     var strip = false
     @State private var now: BotScreenNow?
     @State private var read = false
+    @State private var watched: TabWatchModel?
     var body: some View {
         Group {
-            if let now, let image = Data(base64Encoded: now.picture).flatMap(UIImage.init(data:)) {
+            if let watched {
+                ScrollView { TabWatchScreen(model: watched, within: true).id(ObjectIdentifier(watched)).frame(maxWidth: strip ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity).padding(.top, 2) }
+            } else if let now, let image = Data(base64Encoded: now.picture).flatMap(UIImage.init(data:)) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         Image(uiImage: image).resizable().scaledToFit()
@@ -79,6 +83,16 @@ struct BotScreenPage: View {
             } else { Color.clear }
         }
         .background(strip ? Color.clear : Color.cardsPage)
-        .task(id: bot.id) { now = (try? await client.screenNow(bot: bot.id)) ?? nil; read = true }
+        .task(id: bot.id) {
+            now = (try? await client.screenNow(bot: bot.id)) ?? nil
+            // Looked at again while the page is open: the bot may begin or end with a tab.
+            while !Task.isCancelled {
+                let found = await ConversationModel.browserTab(of: .bot(bot), client: client)
+                guard !Task.isCancelled else { return }
+                if found?.tab.id != watched?.tab.id { watched = found.map { TabWatchModel(tab: $0.tab, client: client, on: $0.on) } }
+                read = true
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
     }
 }

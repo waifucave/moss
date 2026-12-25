@@ -831,7 +831,12 @@ public final class ConversationModel {
     /// The tab this conversation drives on the computer, if the computer offers watching and there is one (a held tab
     /// is still watchable). Nothing to show, and no button, when it doesn't.
     public func refreshBrowser() async {
-        guard !gone else { browserTab = nil; return }
+        guard !gone, let found = await Self.browserTab(of: source, client: client) else { browserTab = nil; return }
+        browserOn = found.on
+        if found.tab != browserTab { browserTab = found.tab }
+    }
+    /// The tab a conversation drives, and the environment it is asked through when that is another one.
+    static func browserTab(of source: Source, client: any EngineClient) async -> (tab: ViewableTab, on: String?)? {
         // What another environment runs has its pages there: they come through the one this phone is connected to.
         let place = switch source { case .bot(let b): b.computer; case .session(let s): s.computer }
         var on: String?
@@ -839,16 +844,14 @@ public final class ConversationModel {
         var listed = try? await client.watchableTabs(on: on)
         // (That one's MOSS, or this one's, is older: the session's page is shown if it is here after all.)
         if listed == nil, on != nil { on = nil; listed = try? await client.watchableTabs(on: nil) }
-        guard let tabs = listed else { browserTab = nil; return }
-        browserOn = on
-        let mine = tabs.first { t in
+        let mine = listed?.first { t in
             switch (source, t.owner) {
             case (.bot(let b), .bot(let id)): return id == b.id
             case (.session(let s), .session(let id)): return id == s.id
             default: return false
             }
         }
-        if mine != browserTab { browserTab = mine }
+        return mine.map { ($0, on) }
     }
 
     /// The watching of the conversation's tab, for the Browser screen.
