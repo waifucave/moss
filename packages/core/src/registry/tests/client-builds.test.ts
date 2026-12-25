@@ -201,6 +201,17 @@ describe.skipIf(process.platform === "win32")("a build that has ended while some
   }, 30_000);
 });
 
+test.skipIf(process.platform === "win32")("a build that ends before its job is written breaks the pipe, and the engine goes on", async () => {
+  const bun = join(temp("moss-cb-gone-"), "bun"), root = temp("moss-cb-");
+  writeFileSync(bun, "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+  write(root, { "client/index.tsx": TSX });
+  // The runner listens to the signal between the start and the write: held there until the build is gone, as a busy engine is.
+  const { signal } = new AbortController(), listen = signal.addEventListener.bind(signal);
+  signal.addEventListener = ((...a: Parameters<typeof listen>) => { Bun.sleepSync(300); listen(...a); }) as typeof signal.addEventListener;
+  const r = await childRunner({ mossHome: temp("moss-cb-home-"), bun, fence: false, timeoutMs: 20_000 })(job(root), signal);
+  expect(r).toEqual({ ok: false, message: "the build stopped (exit 3)", givenUp: true });
+}, 30_000);
+
 describe("when the registry builds (ClientBuilds over a real registry)", () => {
   const open = async (o: { /** The first so many builds are given up. */ givenUp?: number; againMs?: number } = {}) => {
     const home = temp("moss-cb-reg-");
