@@ -242,7 +242,7 @@
 .cl-plugin-index__segment[aria-checked="true"] {
   margin: 0 -1px;
   padding: 0 13px;
-  background: light-dark(var(--moss-color-selected), color-mix(in srgb, var(--moss-color-text) 21.5%, transparent));
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 15%, transparent), color-mix(in srgb, var(--moss-color-text) 21.5%, transparent));
 }
 
 .cl-plugin-index__with-menu {

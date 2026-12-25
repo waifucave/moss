@@ -1163,7 +1163,7 @@ li:first-child > .cl-settings__group {
 [data-code-settings] .cl-settings__segment[aria-checked="true"] {
   margin: 0 -1px;
   padding: 0 13px;
-  background: light-dark(var(--moss-color-selected), color-mix(in srgb, var(--moss-color-text) 21.5%, transparent));
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 15%, transparent), color-mix(in srgb, var(--moss-color-text) 21.5%, transparent));
 }
 
 [data-code-settings] .cl-settings__logs-head {
@@ -1260,6 +1260,7 @@ li:first-child > .cl-settings__group {
 
 [data-code-settings] .cl-settings__three-option[aria-checked="true"],
 [data-code-settings] .cl-settings__three-option[data-value="deny"][aria-checked="true"] {
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 15%, transparent), color-mix(in srgb, var(--moss-color-text) 21.5%, transparent));
   color: var(--moss-color-text);
   font-weight: var(--moss-font-weight-regular);
 }

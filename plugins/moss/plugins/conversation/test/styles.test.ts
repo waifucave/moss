@@ -346,9 +346,9 @@ test("the transcript has the look reference's measures: 11 between passages, an 
   expect([signs.gap, signs.margin]).toEqual(["0", "8px 0 0 -2px"]);
 });
 
-test("the line that waits for the person: a ringed dot, small medium words in a tag of 18, the count well apart", () => {
+test("the line that waits for the person: a ringed dot, small medium words in a tag of 22, the count well apart", () => {
   const tag = said(".cl-conv-needs");
-  expect([tag.padding, tag["font-size"], tag["font-weight"], tag["line-height"], tag["margin-right"]]).toEqual(["1px 5px", "var(--moss-font-size-caption)", "var(--moss-font-weight-medium)", "16px", "10px"]);
+  expect([tag.padding, tag["font-size"], tag["font-weight"], tag["line-height"], tag.margin]).toEqual(["3px 8px", "var(--moss-font-size-caption)", "var(--moss-font-weight-medium)", "16px", "0 6px 0 -3px"]);
   expect(said(".cl-conv-needs__dot").margin).toBe("0 4px 0 2.5px");
 });
 

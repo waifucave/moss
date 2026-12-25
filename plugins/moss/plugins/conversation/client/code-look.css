@@ -502,8 +502,9 @@ button.cl-conv-working__beside:hover {
 }
 
 .cl-conv-needs {
-  margin-right: 10px;
-  padding: 1px 5px;
+  /* 115 by 22, 6 after the dot. */
+  margin: 0 6px 0 -3px;
+  padding: 3px 8px;
   border-radius: 999px;
   background: light-dark(color-mix(in srgb, var(--cl-needs) 14%, transparent), color-mix(in srgb, var(--cl-needs) 8%, transparent));
   color: var(--cl-needs);
@@ -698,9 +699,11 @@ button.cl-conv-working__beside:hover {
   color: var(--moss-color-danger);
 }
 
-.cl-conv-shell .cl-conv-copy {
+.cl-conv__column .cl-conv-shell .cl-conv-copy {
   flex: none;
   padding: 2px;
+  /* As strong as the words it copies. */
+  color: var(--moss-color-text);
 }
 
 .cl-conv-shell .cl-conv-copy__label {

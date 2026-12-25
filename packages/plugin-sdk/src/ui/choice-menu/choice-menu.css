@@ -151,6 +151,11 @@
   display: none;
 }
 
+/* But values stand in one column where one of their rows has the tick after its value. */
+.cl-menu__section:has(.cl-menu__value + .cl-menu__end > [data-moss-icon="check"]) .cl-menu__value + .cl-menu__end:empty {
+  display: inline-flex;
+}
+
 /* An own sign is drawn 20 round the middle of its 16, an arrow 16 and a tick 20, each reaching a little past the values over it. */
 .cl-menu__icon {
   margin-left: -1px;

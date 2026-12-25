@@ -355,7 +355,7 @@
 }
 
 .cl-page__looks button.cl-page__icon-button[aria-pressed="true"] {
-  background: light-dark(var(--moss-color-selected), color-mix(in srgb, var(--moss-color-text) 21.5%, transparent));
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 15%, transparent), color-mix(in srgb, var(--moss-color-text) 21.5%, transparent));
 }
 
 /* A narrow window: the controls go under the title. */
