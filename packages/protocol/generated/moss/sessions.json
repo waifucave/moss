@@ -10055,6 +10055,11 @@
                 ],
                 "additionalProperties": false
               },
+              "localNotHere": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
               "dismissed": {
                 "type": "boolean"
               }
@@ -10212,6 +10217,11 @@
               "name"
             ],
             "additionalProperties": false
+          },
+          "localNotHere": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           },
           "dismissed": {
             "type": "boolean"
@@ -10372,6 +10382,11 @@
               "name"
             ],
             "additionalProperties": false
+          },
+          "localNotHere": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           },
           "dismissed": {
             "type": "boolean"
@@ -12255,6 +12270,11 @@
                   "model",
                   "name"
                 ]
+              },
+              "localNotHere": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
               },
               "dismissed": {
                 "type": "boolean"

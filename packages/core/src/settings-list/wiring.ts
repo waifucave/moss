@@ -51,6 +51,7 @@ export function fileRecordStore(home: string): SettingsRecordStore {
 const HEARD = new Set([
   "ui_settings_changed", "plugin_settings_changed", "tool_settings_changed", "plugin_ui_changed", "plugin_auth_changed",
   "bot_record_changed", "bot_record_removed", "setup_changed", "plugin_changed", "plugin_removed", "plugin_found",
+  "local_model_changed",
 ]);
 
 // Only self and the main environment enter the local record. Link metrics, lease renewals and the
@@ -76,7 +77,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions extends Pick<SettingsSources, "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "localModel" | "setLocalModel" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "talks" | "setTalks" | "pluginChoices"> {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "ownBrowser" | "setOwnBrowser" | "localModel" | "setLocalModel" | "localFiles" | "setLocalFiles" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "talks" | "setTalks" | "pluginChoices"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -182,6 +183,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     ...(o.defaultModel ? { defaultModel: o.defaultModel } : {}),
     ...(o.offline && o.setOffline ? { offline: o.offline, setOffline: o.setOffline } : {}),
     ...(o.localModel && o.setLocalModel ? { localModel: o.localModel, setLocalModel: o.setLocalModel } : {}),
+    ...(o.localFiles && o.setLocalFiles ? { localFiles: o.localFiles, setLocalFiles: o.setLocalFiles } : {}),
     self() {
       const s = node().registry.self();
       return { name: s.name, device: s.device, os: s.os, level: s.level };

@@ -79,6 +79,8 @@ export interface SetupDeps {
   clearModel(): void;
   /** The model MOSS runs itself, where this computer has it: what answers with nothing set up. */
   localModel?(): { model: string; name: string } | undefined;
+  /** While it would be there but its files aren't yet: where they stand, in a sentence. */
+  localNotHere?(): string | undefined;
   /** Exception (iv): what the named default moves to, and whether this home was looked at for it (once, for good). */
   movedDefault?(): { looked: boolean; to?: Recommendation };
   writeLooked?(): void;
@@ -162,6 +164,7 @@ export class SetupService {
       ...(Object.keys(recommended).length > 0 ? { recommended } : {}),
       ...(this.#read.local !== undefined && Object.keys(this.#read.local).length > 0 ? { local: Object.fromEntries(Object.entries(this.#read.local).filter(([p]) => this.#present.has(p))) } : {}),
       ...((own) => (own === undefined ? {} : { localModel: { model: own.model, name: own.name } }))(this.deps.localModel?.()),
+      ...((why) => (why === undefined ? {} : { localNotHere: why }))(this.deps.localNotHere?.()),
       dismissed: this.deps.dismissed(),
     };
   }

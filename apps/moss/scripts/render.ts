@@ -17,7 +17,7 @@ import { WAITING_TEXT } from "../../../packages/core/src/local-model/offline";
 import { startFakeEngine } from "../test/fake-engine/engine";
 import { README_QUESTION } from "../test/fake-engine/fixtures";
 import { pagePng } from "../test/picture";
-import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, CARD_SETS, type CardSet, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "../src/main/render-marker";
+import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, CARD_SETS, type CardSet, LEASE_FILE, LOCAL_FILES, LOCAL_FILES_FILE, LONG_MODELS_FILE, TURN_FILE } from "../src/main/render-marker";
 
 // The long conversation's words (the long-scrolled scene): a person and a bot planning a week's meals.
 const ASKS = ["What's in the fridge that should go first?", "Can you make Tuesday vegetarian?", "Add a quick lunch for Wednesday.", "How much is that for the week?", "Swap the fish for something cheaper.", "Put it all in a shopping list."];
@@ -107,6 +107,7 @@ let cardSet: CardSet = "default";
 let offlineSaid = false;
 let turnMarker = "";
 let leaseMarker = "";
+let localFilesMarker = "";
 const cardSetWatch = setInterval(() => {
   if (process.env.MOSS_RENDER_SCENES === "pair-one") {
     const file = join(resolve(out), PAIR_SCAN_FILE);
@@ -121,6 +122,10 @@ const cardSetWatch = setInterval(() => {
   let leaseNow = "";
   try { leaseNow = readFileSync(join(resolve(out), LEASE_FILE), "utf8"); } catch { /* held here */ }
   if (leaseNow !== leaseMarker) { leaseMarker = leaseNow; engine.leaseFileChanged(); }
+  let localFilesNow = "";
+  try { localFilesNow = readFileSync(join(resolve(out), LOCAL_FILES_FILE), "utf8"); } catch { /* as they stood */ }
+  const localFiles = LOCAL_FILES.find((x) => x === localFilesNow);
+  if (localFiles !== undefined && localFilesNow !== localFilesMarker) { localFilesMarker = localFilesNow; engine.localFiles(localFiles); }
   let marker = "";
   try { marker = readFileSync(join(resolve(out), TURN_FILE), "utf8"); } catch { /* no turn scene yet */ }
   if (marker && marker !== turnMarker) {

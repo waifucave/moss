@@ -380,6 +380,38 @@ describe("settings.set on this environment", () => {
     expect(await entry()).toBeUndefined();
   });
 
+  test("the local model's download is one line in Models: where it stands, and what can be done about it; off and with nothing here, no line", async () => {
+    const w = world();
+    const total = 1_252_647_520, bytes = total * 0.42;
+    let files: ReturnType<NonNullable<typeof w.sources.localFiles>> = { at: "coming", bytes, total }, state: "coming" | "ready" | "off" = "coming";
+    const did: string[] = [];
+    w.sources.localModel = () => ({ state, name: "Small" });
+    w.sources.setLocalModel = async () => {};
+    w.sources.localFiles = () => files;
+    w.sources.setLocalFiles = async (what) => { did.push(what); };
+    const line = async () => { await w.list.refresh(); const e = (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "model.localFiles"); return e && { now: e.choices!.find((c) => c.value === e.value)?.title, can: e.choices!.filter((c) => c.value !== e.value).map((c) => c.title) }; };
+    expect(await line()).toEqual({ now: "Downloading, 42% of 1.2 GB", can: ["Pause", "Remove"] });
+    await w.list.set(phone, { computer: "Studio", id: "model.localFiles", value: "coming" });
+    await w.list.set(phone, { computer: "Studio", id: "model.localFiles", value: "paused" });
+    expect(did).toEqual(["paused"]);
+    for (const [now, says, can] of [
+      [{ at: "waiting", bytes: 0, total }, "Starts by itself in a few minutes", ["Download now", "Pause", "Remove"]],
+      [{ at: "waiting", bytes, total }, "Goes on by itself, 42% of 1.2 GB", ["Download now", "Pause", "Remove"]],
+      [{ at: "waiting", bytes, total, why: "The battery is low. It waits for the charger." }, "The battery is low. It waits for the charger.", ["Download now", "Pause", "Remove"]],
+      [{ at: "paused", bytes, total }, "Paused, 42% of 1.2 GB", ["Go on", "Remove"]],
+      [{ at: "stopped", bytes: 0, total, why: "It needs 3 GB of free space, and there is 1.2 GB." }, "It needs 3 GB of free space, and there is 1.2 GB.", ["Try again", "Remove"]],
+      [{ at: "removed", total }, "Not on this environment", ["Download, 1.2 GB"]],
+      [{ at: "here", total }, "On this environment, 1.2 GB", ["Download again", "Remove"]],
+    ] as const) {
+      files = now;
+      expect(await line()).toEqual({ now: says, can: [...can] });
+    }
+    state = "off";
+    expect((await line())!.now).toBe("On this environment, 1.2 GB");
+    files = { at: "waiting", bytes: 0, total };
+    expect(await line()).toBeUndefined();
+  });
+
   test("no internet: two choices in Models, changed like any other; without the local model only the routines' one, without it", async () => {
     const w = world();
     const chosen = { when: "ask", routines: "wait" } as ReturnType<NonNullable<typeof w.sources.offline>>;

@@ -159,6 +159,7 @@ export const S = {
   modelsFind: "Find a model",
   modelsNone: "Add a provider first.",
   removeForGood: "Remove for good",
+  removeIt: "Remove it",
   // Private files.
   privacyHelp: "Bots and coding sessions can't read these on this environment. A folder covers everything in it.",
   privacyNone: "No private files yet.",

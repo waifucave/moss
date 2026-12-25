@@ -14,6 +14,11 @@ export const CARD_SET_FILE = ".card-set";
 export const CARD_SETS = ["default", "three", "long", "offline", "retention", "start", "start-old", "invented", "app", "wanted", "wanted-plugin", "start-model", "edit-bot"] as const;
 export type CardSet = (typeof CARD_SETS)[number];
 
+/** The marker a scene of the local model's download writes in the render folder: where the files stand; the fake engine's settings follow it. */
+export const LOCAL_FILES_FILE = ".local-files";
+export const LOCAL_FILES = ["waiting", "battery", "coming", "paused", "no-room", "here", "removed"] as const;
+export type LocalFiles = (typeof LOCAL_FILES)[number];
+
 /** The marker the long-model scene writes in the render folder while it is drawn: the fake engine's `models.list` then names Juniper's
  *  model with a title of about 140 characters (scripts/render.ts passes its path). */
 export const LONG_MODELS_FILE = ".long-models";

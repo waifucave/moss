@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { advanceAuthorityRevision } from "./authority-revision";
 import { legacyImportOn } from "./migration/legacy-imports";
 import { z } from "zod";
+import { MODEL_FILES_CHOICES, type ModelFilesChoice } from "./local-model/files-choice";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "./local-model/offline";
 import { activeCatalog, activeCatalogGeneration } from "./runtime-sdk/model-plugins/catalog-source";
 import { modelEnded } from "@waifucave/clover-provider-catalog";
@@ -662,6 +663,8 @@ export const Settings = z.object({
   /** The model MOSS runs itself (`local-model/service.ts`): on unless the person turned it off, on this computer. Live. */
   localModel: z.object({
     enabled: z.boolean().optional(),
+    /** Its files, which are fetched by themselves unless the person paused that or removed them (`local-model/files.ts`). */
+    files: z.enum(MODEL_FILES_CHOICES).optional(),
     /** With no internet: ask on a card (the default), always answer on the local model, or never (`local-model/offline.ts`). */
     whenOffline: z.enum(WHEN_OFFLINE).optional(),
     /** What a routine does then, unless its own file says (`offline:`): wait for the connection (the default), run on the local model, skip the run. */
@@ -1554,6 +1557,7 @@ export function agentsPerBotFrom(s: Settings | null | undefined): number {
   return n === undefined || !Number.isFinite(n) ? AGENTS_PER_BOT_DEFAULT : Math.min(AGENTS_PER_BOT_MAX, Math.max(AGENTS_PER_BOT_MIN, Math.trunc(n)));
 }
 /** Whether MOSS may run its own local model on this computer. The ONE reader; default on. */
+export const localModelFilesFrom = (s: Settings | null | undefined): ModelFilesChoice | undefined => s?.localModel?.files;
 export const localModelEnabledFrom = (s: Settings | null | undefined): boolean => s?.localModel?.enabled !== false;
 /** What a turn does with no internet, and a routine with no choice of its own. The ONE reader of each. */
 export const whenOfflineFrom = (s: Settings | null | undefined): WhenOffline => s?.localModel?.whenOffline ?? "ask";

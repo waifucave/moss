@@ -27,7 +27,7 @@ import { providerFor } from "../../src/runtime-sdk/provider-selection";
 import { canonicalizeModelTag, runtimeModelId, type ModelTag } from "../../src/runtime-sdk/model-tag";
 import { pickerModels } from "../../src/ipc/picker-models";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
-import { cleanUp, cleanUpWith, fakeLocalModel, stagedFolder, temp } from "./helpers";
+import { cleanUp, cleanUpWith, fakeLocalModel, madeUpModel, stagedFolder, temp } from "./helpers";
 
 afterEach(async () => { await cleanUp(); setLocalModel(undefined); });
 
@@ -361,7 +361,7 @@ describe("the local model on this computer", () => {
   });
 
   test("asked before the files are looked at: an answer at once, and the files are looked at beside it", async () => {
-    const service = new LocalModelService({ dir: stagedFolder(), home: temp(), enabled: () => true, engine: { memory: () => ({ totalBytes: 16 * 1024 ** 3, freeBytes: 8 * 1024 ** 3 }) } });
+    const service = new LocalModelService({ dir: stagedFolder(), model: madeUpModel(), home: temp(), enabled: () => true, engine: { memory: () => ({ totalBytes: 16 * 1024 ** 3, freeBytes: 8 * 1024 ** 3 }) } });
     cleanUpWith(() => service.close());
     expect(service.state()).toEqual({ state: "unavailable", reason: "MOSS is still starting." });
     await service.apply();
@@ -370,7 +370,7 @@ describe("the local model on this computer", () => {
 
   test("files that come after the engine started are found, with no restart", async () => {
     const dir = temp();
-    const service = new LocalModelService({ dir, home: temp(), enabled: () => true, engine: { memory: () => ({ totalBytes: 16 * 1024 ** 3, freeBytes: 8 * 1024 ** 3 }) } });
+    const service = new LocalModelService({ dir, model: madeUpModel(), home: temp(), enabled: () => true, engine: { memory: () => ({ totalBytes: 16 * 1024 ** 3, freeBytes: 8 * 1024 ** 3 }) } });
     cleanUpWith(() => service.close());
     await service.apply();
     expect(service.state()).toEqual({ state: "unavailable", reason: "This build of MOSS has no local model." });
