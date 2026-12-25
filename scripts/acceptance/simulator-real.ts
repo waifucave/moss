@@ -66,14 +66,17 @@ const running = new Map<string, ReturnType<typeof Bun.spawn>>();
 const events: AgentEvent[] = [];
 /** What the panel's stream carried since it was last opened. */
 let frames: Uint8Array[] = [];
+/** What the log says when a row is red: each program's time, and what went to the simulator with its time. */
+const ran: string[] = [];
+const sent: { at: number; line: string }[] = [];
 const api: PreviewHostApi = {
   outside: {
-    run: async (p, args = [], o) => { const r = await sh([real(p), ...args], o?.timeoutMs); return { code: r.code, stdout: r.out, stderr: r.err }; },
+    run: async (p, args = [], o) => { const from = Date.now(); const r = await sh([real(p), ...args], o?.timeoutMs); ran.push(`${args.slice(0, 2).join(" ")} ${Date.now() - from} ms`); return { code: r.code, stdout: r.out, stderr: r.err }; },
     stop: async (name: string) => { const c = running.get(name); running.delete(name); c?.kill(); await c?.exited; },
     spawn: (async (p: string, args: readonly string[], o: { name: string }) => {
       const child = Bun.spawn([real(p), ...args], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
       running.set(o.name, child);
-      const stdin = new WritableStream<Uint8Array>({ write(b) { child.stdin.write(b); child.stdin.flush(); }, close() { child.stdin.end(); } });
+      const stdin = new WritableStream<Uint8Array>({ write(b) { for (const line of new TextDecoder().decode(b).trim().split("\n")) sent.push({ at: Date.now(), line }); child.stdin.write(b); child.stdin.flush(); }, close() { child.stdin.end(); } });
       return { name: o.name, stdout: child.stdout, stdin, exited: child.exited.then((code) => ({ code, signal: null })) };
     }) as never,
   },
@@ -147,11 +150,13 @@ try {
   check("the list shows it as this session's", / · running · this session/.test((await use({ do: "list" })).text));
 
   const udid = (await host.devices()).devices.find((d) => d.state === "Booted")!.udid;
+  ran.length = 0;
   const opened = await use({ do: "open", value: app, then: "read" });
+  row(`the first start took ${ran.join(", ")}`);
   check("it installs and opens the app and reads it as text", !opened.failed && opened.text.includes('button "Greet"') && opened.text.includes('text "Nobody yet"'), opened.text);
   if (opened.failed) throw new Error("the app didn't open, and all that follows needs it");
-  // From here the panel's picture runs beside the agent, as when a person watches. Not before: the runner draws the video without a GPU, and an app's
-  // first start then took it up to two minutes.
+  // From here the panel's picture runs beside the agent, as when a person watches. The app's first start goes without it: that alone takes the runner one
+  // to three minutes, with the video or without.
   check("the panel's picture opens beside it", (await host.open({ udid, owner: "watching" })).kind === "streaming");
   check("the status bar is left out", !/battery|Wi-Fi/.test(opened.text), opened.text);
   check("what is below the screen is left out", opened.text.includes('"Row 1"') && !opened.text.includes('"Row 40"'), opened.text);
@@ -187,8 +192,17 @@ try {
   check("a second page", second.text.includes('"Size as it was"'), second.text);
   const pinched = await use({ do: "path", paths: [[[180, 500], [60, 500, 400]], [[220, 500], [340, 500, 400]]], then: "read" });
   check("two fingers pinch", pinched.text.includes('"Size larger"'), pinched.text);
+  sent.length = 0;
   const edge = await use({ do: "swipe", x: 0, y: 500, toX: 330, toY: 500, then: "read" });
   check("a swipe from the edge goes back", edge.text.includes('button "Greet"'), edge.text);
+  if (!edge.text.includes('button "Greet"')) {
+    // Its row stays red. What was sent and what the app got of it go to the log, and the rows after it go on from the first page.
+    const touches = sent.filter((s) => s.line.includes('"touch'));
+    row(`edge sent ${touches.map((s) => { const t = JSON.parse(s.line) as { type: string; x: number }; return `${t.type.slice(7)} ${Math.round(t.x)}@${s.at - touches[0]!.at}`; }).join(", ")}`);
+    const got = await sh(["/usr/bin/xcrun", "simctl", "spawn", udid, "log", "show", "--last", "1m", "--style", "compact", "--predicate", 'process == "Sample" AND eventMessage BEGINSWITH "TOUCH"']);
+    for (const l of got.out.split("\n").filter((l) => l.includes("TOUCH"))) row(`edge app ${l.slice(11, 23)} ${l.slice(l.indexOf("TOUCH"))}`);
+    await use({ do: "tap", name: "Sample", kind: "button", then: "read" });
+  }
 
   const picture = await use({ do: "picture" });
   const size = /picture (\d+)x(\d+)/.exec(picture.text);

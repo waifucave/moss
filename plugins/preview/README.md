@@ -20,8 +20,6 @@ marked where it is.
 - The panel requests native resolution (`--scale 1`, an integer divisor). It decodes H.264 with WebCodecs and draws nothing until a key frame has arrived.
 - The tests use a fake tool of ours (`test/fake-tool.ts`); nothing starts a Simulator or baguette. The real check is
   `scripts/acceptance/simulator-real.ts`, on CI's Mac only.
-- Seen once there, without a cause found (25 December 2026, iPhone 17e, iOS 26.5): a press of Home was taken and did nothing. The next 25 all worked. The tool
-  says so when nothing on the screen changed.
 
 ## Latency budget (a tap to a visible change)
 
