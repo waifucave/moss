@@ -630,7 +630,13 @@ export function ConversationView(props: ConversationViewProps) {
     const el = viewport.current;
     const inner = column.current;
     if (!el || !inner || typeof ResizeObserver === "undefined") return;
+    let height = inner.offsetHeight, changed = performance.now();
     const observer = new ResizeObserver(() => {
+      // Exactly what it grew by lies between it and the end now: it stood at the end, at rest, and goes on there. (More than that, and it grew above: an earlier page came in.)
+      const now = performance.now(), grew = inner.offsetHeight - height, quiet = now - changed >= REST_MS;
+      height = inner.offsetHeight;
+      changed = now;
+      if (!following.current && quiet && grew > 0 && !more.current && !hold.holds() && Math.abs(distanceFromBottom(el) - grew) <= 1) following.current = true;
       if (!held(el) && following.current) toBottom(el);
       else rests();
       // A tab that had no size when its first page came has one now.

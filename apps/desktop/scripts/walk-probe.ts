@@ -511,6 +511,8 @@ export async function run(ctx: Ctx): Promise<void> {
       const { readdirSync } = await import("node:fs");
       const shots = readdirSync(OUT).filter((f) => f.endsWith("-2.jpg")).slice(0, 2).map((f, i) => ({ name: `page-${i + 1}.jpg`, type: "image/jpeg", data: readFileSync(join(OUT, f)) }));
       await step("Two pictures and a file pasted", () => paste([...shots, { name: "orders.csv", type: "text/csv", data: Buffer.from("order,total\n1,29.97\n2,12.00\n") }]), { settle: 1500, quiet: true });
+      const covered = await page<number>("(() => { const v = document.querySelector('.cl-conv__viewport'); return Math.round(v.scrollHeight - v.clientHeight - v.scrollTop); })()");
+      if (covered > 48) finding("B pictures in the box", `the box that grew covers the end of the conversation: ${covered} points`);
       await step("Words with them", () => type("What is on these pictures", 15));
       await step("Sent with pictures", send, { film: 4, settle: 700 });
       await idle();

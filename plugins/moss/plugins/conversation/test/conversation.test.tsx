@@ -1571,6 +1571,50 @@ describe("following the bottom around a waiting card", () => {
     }
   });
 
+  const intoView = HTMLElement.prototype.scrollIntoView;
+  test("a view at rest at its end stays there when the message box grows, however it came to rest there; while rows still find their height it doesn't", async () => {
+    const original = globalThis.ResizeObserver;
+    const told: (() => void)[] = [];
+    globalThis.ResizeObserver = class {
+      constructor(private readonly cb: () => void) {}
+      observe(el: Element) { if (el.classList.contains("cl-conv__column")) told.push(this.cb); }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    HTMLElement.prototype.scrollIntoView = function () {};
+    try {
+      for (const quiet of [true, false]) {
+        told.length = 0;
+        const items = [{ ...user(at(0, 1, 0), "one"), seq: 1 }, bot(at(0, 1, 1), "two")] as ConversationItem[];
+        const { container, rerenderWith, unmount } = renderView({ items });
+        const { viewport, m } = scrolled(container);
+        rerenderWith({ items, goTo: { seq: 1, ask: 1 } });
+        // Not at the end yet as it was looked at; it comes to stand there without a word (the box beside it got smaller).
+        m.top = 1000;
+        await act(() => new Promise((r) => setTimeout(r, 450)));
+        const column = container.querySelector(".cl-conv__column") as HTMLElement;
+        let height = 2000;
+        Object.defineProperty(column, "offsetHeight", { configurable: true, get: () => height });
+        for (const tell of told) tell();
+        m.top = 1600;
+        if (quiet) await new Promise((r) => setTimeout(r, 450));
+        height = 2130;
+        Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => 2130 });
+        Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => m.top, set: (v: number) => { m.top = Math.min(v, 1730); } });
+        for (const tell of told) tell();
+        expect(m.top).toBe(quiet ? 1730 : 1600);
+        // One who reads further up isn't taken to the end by what comes in above them.
+        m.top = 900;
+        fireEvent.scroll(viewport);
+        await new Promise((r) => setTimeout(r, 450));
+        height = 6130;
+        for (const tell of told) tell();
+        expect(m.top).toBe(900);
+        unmount();
+      }
+    } finally { globalThis.ResizeObserver = original; HTMLElement.prototype.scrollIntoView = intoView; }
+  });
+
   test("opened at a message a search found, a view that comes to rest at its end follows it again; one that rests further up doesn't", async () => {
     HTMLElement.prototype.scrollIntoView = function () {};
     try {
