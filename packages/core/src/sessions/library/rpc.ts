@@ -1,6 +1,6 @@
 // `library.*`: the list, a small preview, one file to show beside it, and opening it as the conversation's files are (`named-files.ts`).
 import { stat } from "node:fs/promises";
-import { LIBRARY_METHODS, LIBRARY_PIECE, LIBRARY_READ_MAX, LIBRARY_VIEW_MAX, type KeptFileState } from "@waifucave/moss-protocol";
+import { LIBRARY_METHODS, LIBRARY_PIECE, LIBRARY_READ_MAX, LIBRARY_VIEW_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH, type KeptFileState } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { handler, requireUser, type MethodHandler } from "../../rpc/handler";
 import type { KeptFiles } from "../kept-files";
@@ -64,6 +64,13 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
         return "gone" in w ? { id, state: "deleted" } : { id, state: "away", on: w.away };
       }));
       return { files };
+    }),
+    [M.librarySmall.name]: handler(M.librarySmall, async ({ id }, ctx) => {
+      requireUser(ctx, "look at a conversation's files");
+      const w = await deps.kept?.where(id);
+      if (w === undefined || !("file" in w)) return {};
+      const picture = await deps.kept!.preview(w).catch(() => undefined);
+      return picture === undefined || picture.length > PICTURE_PREVIEW_B64_MAX_LENGTH ? {} : { picture };
     }),
     [M.librarySpace.name]: handler(M.librarySpace, async (_, ctx) => {
       requireUser(ctx, "look at the library");

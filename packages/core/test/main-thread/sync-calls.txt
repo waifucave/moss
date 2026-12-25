@@ -1888,6 +1888,9 @@ sessions/open-with.ts | Bun.which | 1 | an editor's or terminal's file (a PATH l
 sessions/outdir.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 sessions/panel-reads.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 sessions/panel-reads.ts | statSync | 1 | NOT YET JUDGED (LS)
+sessions/picture-previews.ts | closeSync | 1 | kept sync: the head of a picture its send has just opened the same way to check it (agent/stage-image.ts), once at a press
+sessions/picture-previews.ts | openSync | 1 | kept sync: the head of a picture its send has just opened the same way to check it (agent/stage-image.ts), once at a press
+sessions/picture-previews.ts | readSync | 1 | kept sync: the head of a picture its send has just opened the same way to check it (agent/stage-image.ts), once at a press
 sessions/session-icons.ts | existsSync | 1 | the session icons file under MOSS's home, read once and kept; never a live folder
 sessions/session-icons.ts | readFileSync | 1 | the session icons file under MOSS's home, read once and kept; never a live folder
 sessions/store.ts | appendFileSync | 2 | NOT YET JUDGED (LS)

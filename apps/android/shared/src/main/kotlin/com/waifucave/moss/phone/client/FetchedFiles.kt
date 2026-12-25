@@ -11,6 +11,12 @@ class FetchedFiles(private val folder: File, private val now: () -> Long = Syste
     private fun part(id: String) = File(place(id), PART)
     private fun whole(id: String) = File(place(id), "whole")
     fun at(id: String): File? = whole(id).listFiles()?.firstOrNull { it.isFile }
+    /** The small picture of one the person sent, beside the file itself: it goes with it. */
+    fun small(id: String): ByteArray? = try { File(place(id), SMALL).takeIf { it.isFile }?.readBytes() } catch (_: IOException) { null }
+    fun keepSmall(bytes: ByteArray, id: String) {
+        val own = place(id); val coming = File(own, "$SMALL.part")
+        try { if (own.isDirectory || own.mkdirs()) { coming.writeBytes(bytes); coming.renameTo(File(own, SMALL)) } } catch (_: IOException) { coming.delete() }
+    }
     /** It was opened now. */
     fun touch(file: File) { file.setLastModified(now()) }
 
@@ -56,6 +62,7 @@ class FetchedFiles(private val folder: File, private val now: () -> Long = Syste
         const val FRESH_MS = 24 * 3_600_000L
         const val LEAVES = 200L * 1024 * 1024
         private const val PART = "part"
+        private const val SMALL = "small"
         /** A file's name as one of a folder's: an engine's words never make a path. */
         fun safe(name: String): String = name.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').takeLast(180).ifBlank { "file" }
     }

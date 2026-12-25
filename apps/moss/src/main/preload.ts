@@ -3,7 +3,7 @@
 // (`moss-sealed://card/…`) its own channel, and nothing to any other document. There is no generic call: the page can ask
 // only for what the bridge lists, and nothing it can reach answers a card or signs.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import type { MossBridge, MossView, Message, PictureFrameView, ShowWhat } from "../shared/view";
+import type { Attached, MossBridge, MossView, Message, PictureFrameView, ShowWhat, ShownFile } from "../shared/view";
 
 const where = location.protocol;
 
@@ -43,7 +43,13 @@ if (where === "moss-app:" && location.host === "app" && window.top === window &&
   });
 }
 
+/** Which file the window means, without its preview picture. */
+const named = ({ bot, name, seq, n, path, library }: ShownFile): Record<string, unknown> => ({ bot, name, seq, n, path, library });
+/** Closes the file's tab in front of the chat. */
+let closeFile: (() => void) | undefined;
+
 if (where === "moss-app:" && location.host === "app" && window.top === window) {
+  ipcRenderer.on("moss:close-file", () => closeFile?.());
   // What is behind the window's page (window-plan.ts): the system's material or nothing. The page goes see-through (its
   // list and bars take the glass) only while `data-translucent` is on the root, so it is set before the first paint and
   // follows main's word after.
@@ -84,7 +90,14 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     conversation: (bot, before) => ipcRenderer.invoke("moss:conversation", { bot, ...(before !== undefined ? { before } : {}) }),
     onMessage: (fn) => listen<[string, Message]>("moss:message", fn),
     onConversationReset: (fn) => listen<[string]>("moss:conversation-reset", fn),
-    send: (bot, text, images, files) => ipcRenderer.invoke("moss:send", { bot, text, ...(images !== undefined ? { images } : {}), ...(files !== undefined ? { files } : {}) }),
+    send: (bot, text, images, files, about) => ipcRenderer.invoke("moss:send", { bot, text, ...(about !== undefined ? { about: named(about) } : {}), ...(images !== undefined ? { images } : {}), ...(files !== undefined ? { files } : {}) }),
+    handFile: (bot, file) => ipcRenderer.invoke("moss:hand-file", { bot, file: named(file) }),
+    onHanded: (fn) => listen<[string, Attached[], string | undefined]>("moss:handed", fn),
+    openShown: (file, action) => ipcRenderer.invoke("moss:open-shown", { file: named(file), action }),
+    library: (query, cursor) => ipcRenderer.invoke("moss:library", { query, ...(cursor !== undefined ? { cursor } : {}) }),
+    libraryPreview: (id) => ipcRenderer.invoke("moss:library-preview", { id }),
+    dragOut: (file, start) => ipcRenderer.invoke("moss:drag-out", { file: named(file), start }),
+    fileInFront: (close) => { closeFile = close; ipcRenderer.send("moss:file-in-front", { front: close !== undefined }); },
     pickAttachments: () => ipcRenderer.invoke("moss:pick-attachments"),
     releaseAttachments: (ids) => ipcRenderer.send("moss:release-attachments", { ids }),
     dropAttachments: (dropped) => ipcRenderer.invoke("moss:drop-attachments", { paths: dropped.map((f) => { try { return webUtils.getPathForFile(f); } catch { return ""; } }).filter((p) => p !== "") }),
@@ -103,9 +116,9 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     openPicture: (id) => ipcRenderer.invoke("moss:picture-open", { id }),
     closePicture: (id) => ipcRenderer.send("moss:picture-close", { id }),
     onPictureFrame: (fn) => listen<[PictureFrameView]>("moss:picture-frame", fn),
-    cardFrame: (cardId) => ipcRenderer.invoke("moss:card-frame", { cardId }),
+    cardFrame: (cardId, place) => ipcRenderer.invoke("moss:card-frame", { cardId, place }),
     onCardPaint: (fn) => listen<[string]>("moss:card-painted", fn),
-    onCardHeight: (fn) => listen<[string, number]>("moss:card-height", fn),
+    onCardHeight: (fn) => listen<[string, number, ("box" | "bell")?]>("moss:card-height", fn),
     onCardSaid: (fn) => listen<[string, string]>("moss:card-said", fn),
     talk: (phase, bot) => ipcRenderer.send("moss:talk", { phase, bot }),
     openMicrophoneSettings: () => ipcRenderer.invoke("moss:open-microphone-settings"),
@@ -152,6 +165,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     skipQuestion: (bot, callId) => ipcRenderer.invoke("moss:skip-question", { bot, callId }),
     stop: (bot) => ipcRenderer.invoke("moss:stop", { bot }),
     codingSessions: ids => ipcRenderer.invoke("moss:coding-sessions", { ids }),
+    botAgents: bot => ipcRenderer.invoke("moss:bot-agents", { bot }),
     openCodingSession: id => ipcRenderer.invoke("moss:open-coding-session", { id }),
     showPlaces: places => ipcRenderer.invoke("moss:show-places", { places }),
     streetTiles: (z, x, y) => ipcRenderer.invoke("moss:street-tiles", { z, x, y }),

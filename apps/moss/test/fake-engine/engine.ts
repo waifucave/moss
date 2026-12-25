@@ -26,6 +26,9 @@ export const FAKE_DEVICE = "devstudio0000000001";
 
 const SCREEN = { id: 1, x: 0, y: 0, width: 1710, height: 1028, pixelWidth: 3420, pixelHeight: 2056, scale: 2, main: true };
 /** What a session's downlink begins with: its config, a picture, and the pointer in points of the display (the frames of `screen.ts`). */
+/** The library's picture, small: a drawn sun over water. */
+export const HARBOUR = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wAARCAAYABgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD0moL25+x2jz7N+zHy5xnJxWd/wleiBipveVGT+6fj9Kjm8TeH7mHypbsskn8PlSZPPsM9a8t0KttIv7jujXo3V5K3qXtN1L+0PM/c+X5eP4s5zn29qKzrbX/DdmJDBdBAcbjskIPp1H1ooVCtbWL+4c69By9ySt6nnvG0AKSpPyr3c+p9v/1eppe7EsM9HcdB/sj/AD+lFFfTHy4d1AUZ6oh6D/aP+f0ooooA/9k=";
+
 function screenFrames(picture: Buffer): Buffer {
   const frame = (kind: number, flags: number, payload: Buffer): Buffer => {
     const head = Buffer.alloc(16);
@@ -531,6 +534,12 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         if (text === undefined) throw new RpcError(-32004, `no memory file ${String(params.path)}`);
         return { text };
       }
+      case "notices.seen": case "notices.dismiss": {
+        if (o.notices === undefined) throw notServed(method);
+        const which = o.notices.filter((n) => params.id === undefined || n.id === params.id);
+        event("app", { type: "notice_changed", notices: which.map((n) => ({ ...n, seen: true })), ...(method === "notices.dismiss" ? { gone: true } : {}) });
+        return {};
+      }
       case "picture.list":
         piece("pictures", method);
         return { pictures: pictures.list("bots", { kind: "user" }, typeof params.bot === "string" ? { bot: params.bot } : {}) };
@@ -636,12 +645,28 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         const events = bot === undefined ? [] : talk.get(bot) ?? [];
         const asked = events.find((x) => x.type === "question_asked" && x.callId === params.callId);
         if (bot === undefined || asked === undefined || events.some((x) => x.type === "question_resolved" && x.callId === params.callId)) throw new RpcError(-32004, `no question ${String(params.callId)} is waiting`, { code: "not_found" });
-        say(bot, { type: "question_resolved", callId: params.callId, answers: params.skipped === true ? {} : params.answers, ...(params.notes !== undefined ? { notes: params.notes } : {}), ...(params.skipped === true ? { skipped: true } : {}), by: "user" });
+        say(bot, { type: "question_resolved", callId: params.callId, answers: params.skipped === true ? {} : params.answers, ...(params.notes !== undefined ? { notes: params.notes } : {}), ...(params.skipped === true ? { skipped: true } : {}), by: "user", toBot: true });
         // The answer (or the skip) reaches the bot as a message from the person, as the real engine does.
         const q = (asked.questions as { question?: string }[] | undefined)?.[0]?.question ?? "";
         const pick = Object.values((params.answers ?? {}) as Record<string, string>)[0] ?? "";
-        say(bot, { type: "user_message", text: params.skipped === true ? `I skipped your question "${q}". Carry on without an answer.` : `My answer to your question "${q}": ${pick}` });
+        say(bot, { type: "user_message", answersQuestion: params.callId, text: params.skipped === true ? `I skipped your question "${q}". Carry on without an answer.` : `My answer to your question "${q}": ${pick}` });
         return { ok: true };
+      }
+      // Two pages of three files.
+      case "library.list": {
+        const all = [
+          { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: 3_000, size: 1_240_000, computer: "Studio", kept: { files: ["file_1"], bot: "Juniper" } },
+          { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: 2_000, computer: "Studio", kept: { files: ["file_2"], bot: "Juniper", attached: true } },
+          { id: "o.c1.Budget.xlsx", name: "Budget.xlsx", kind: "sheet", at: 1_000, computer: "Laptop", off: true, session: "c1", title: "Plan the year" },
+        ].filter((i) => i.name.toLowerCase().includes(String(params.query ?? "").toLowerCase()));
+        return params.cursor === "2" ? { items: all.slice(2), more: false, asking: false } : { items: all.slice(0, 2), more: all.length > 2, ...(all.length > 2 ? { cursor: "2" } : {}), asking: false };
+      }
+      case "library.preview":
+        return params.id === "k.file_2" ? { picture: HARBOUR } : {};
+      case "bot.file": {
+        const file = (params.file ?? {}) as { n?: number; path?: string; library?: string };
+        if (file.library === "o.c1.Budget.xlsx") return { why: "Laptop can't be reached." };
+        return { ...(params.action === "place" || params.action === "near" ? { path: `/shown/${file.path ?? `file-${file.n}`}` } : {}), ...(file.n === undefined ? {} : files.get(file.n)) };
       }
       case "session.replyFileOpen":
         return { name: "file", exists: true, ...files.get(Number(params.n)) };

@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { NOT_A_SETTING } from "./chat-reach";
 import { ComputerName, KeptFileId, Ok, SessionId, Timestamp } from "./common";
+import { PICTURE_PREVIEW_B64_MAX_LENGTH } from "./events";
 import { defineMethod } from "./rpc";
 import { utf16 } from "./strings";
 
@@ -71,7 +72,7 @@ export const LIBRARY_METHODS = {
     doc: "What the person's coding sessions made, newest first unless `sort` says otherwise: the files in a session's outputs folder those shown in its conversation, and those the person made in the library itself, never their content. Answered from memory; `asking` while the list is still being brought up to date.",
   }),
   libraryPreview: defineMethod({
-    name: "library.preview", ...only, chat: NOT_A_SETTING.session,
+    name: "library.preview", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,
     params: z.object({ id: LibraryId }),
     result: z.object({ picture: z.string().max(400_000).optional(), text: utf16(2_000).optional() }),
     doc: "A small preview of one file of the library: a small picture (base64 JPEG), or a text's first lines. Neither when there is none.",
@@ -120,6 +121,12 @@ export const LIBRARY_METHODS = {
     params: z.object({ ids: z.array(KeptFileId).min(1).max(40) }),
     result: z.object({ files: z.array(KeptFileState).max(40) }),
     doc: "Whether files of a conversation can be opened now, by the id their entries carry: asked when their cards are shown. The bytes are read with `session.replyFile`.",
+  }),
+  librarySmall: defineMethod({
+    name: "library.small", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,
+    params: z.object({ id: KeptFileId }),
+    result: z.object({ picture: z.string().max(PICTURE_PREVIEW_B64_MAX_LENGTH).optional() }),
+    doc: "The small picture (longest side 480, base64 JPEG) of a kept picture, by the id its message carries: for a phone that shows the pictures the person sent, asked for each when it is on screen. None when none can be made, or when the file can't be had now.",
   }),
   librarySpace: defineMethod({
     name: "library.space", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,
