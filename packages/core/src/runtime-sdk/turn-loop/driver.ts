@@ -517,7 +517,7 @@ function keptTasks(v: unknown): KeptTask[] | undefined {
  *  ended or restarted): they no longer run, and nothing restarts them. */
 export function cutTasksNote(cut: readonly KeptTask[]): string {
   const lines = cut.map((t) => `- ${t.id}: ${t.what.replace(/[\r\n]+/g, " ")}`);
-  return `${cut.length === 1 ? "This background task of yours was" : "These background tasks of yours were"} cut off when your runtime stopped (MOSS stopped or restarted, or the runtime ended), and no longer ${cut.length === 1 ? "runs" : "run"}. Nothing restarts ${cut.length === 1 ? "it" : "them"}: start ${cut.length === 1 ? "it" : "them"} again if you still need ${cut.length === 1 ? "it" : "them"}.\n${lines.join("\n")}`;
+  return `${cut.length === 1 ? "This background task of yours was" : "These background tasks of yours were"} cut off when your runtime stopped (MOSS stopped or restarted, or the runtime ended), and no longer ${cut.length === 1 ? "runs" : "run"}. MOSS also starts your runtime anew when what your commands may use changes: a folder or a plugin added or removed, or a setting. Nothing restarts ${cut.length === 1 ? "it" : "them"}: start ${cut.length === 1 ? "it" : "them"} again if you still need ${cut.length === 1 ? "it" : "them"}.\n${lines.join("\n")}`;
 }
 
 /** What the driver pushes to its runtime: the text, and which of the host turn's inputs it is (`TurnControl.inputsTaken`:
