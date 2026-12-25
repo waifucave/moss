@@ -53,6 +53,18 @@ describe("an allowed command's run", () => {
     expect(r.sandbox).toBeUndefined();
   });
 
+  test.skipIf(process.platform === "win32")("for a bot with no sandbox at its level it runs as the bot's own command would: the person's environment, any folder; the fenced process isn't asked", async () => {
+    const home = tempDir(), user = tempDir(), elsewhere = tempDir(), s = spawnerOf(() => exited("fenced"));
+    const runner = approvedRunner({
+      spawner: () => s.spawner, open: (j) => j.sessionId === "b_alpha", mossHome: home, userHome: user, os: process.platform === "darwin" ? "macos" : "linux",
+      caller: (j) => ({ kind: "session", sessionId: j.sessionId, sessionKind: "bot", bot: j.bot! }) as never,
+    });
+    const job = (sessionId: string): ApprovedRunJob => ({ sessionId, bot: "alpha", taskId: `apr_${sessionId}`, callId: "call_1", tool: "Bash", command: `echo made > '${elsewhere}/made'; echo "$HOME|$PATH"; exit 3`, cwd: tempDir(), timeoutMs: 60_000, signal: new AbortController().signal });
+    expect(await runner.run(job("b_alpha"))).toEqual({ kind: "exited", code: 3, output: `${user}|${process.env.PATH}\n` });
+    expect([readFileSync(join(elsewhere, "made"), "utf8"), s.runs.length]).toEqual(["made\n", 0]);
+    expect(await runner.run(job("b_other"))).toMatchObject({ output: "fenced" });
+  });
+
   test("on Windows the PowerShell tool runs in PowerShell with the bot's own sandbox settings", async () => {
     const w = setup(() => exited(""), "windows");
     await w.runner.run(w.job({ tool: "PowerShell" }));

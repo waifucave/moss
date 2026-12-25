@@ -25,8 +25,8 @@
 //   (read-only, or any level stricter than the one it was asked at, runs nothing), the working folder still there. While
 //   the bots are paused it waits, and starts when they resume (in memory: a restart in between doesn't start it). Before
 //   the spawn, `command_approval_started` is recorded with its task id; a second device's yes, a repeat answer or a
-//   restart can never start it again. It runs through the runner the daemon gives (`bots/approved-run.ts`: the fenced
-//   process, as the bot's own session, never unsandboxed), for at most `runs.limitMs`. It ends when it exits, at the
+//   restart can never start it again. It runs through the runner the daemon gives (`bots/approved-run.ts`: as the
+//   bot's own Bash would, so with no sandbox where its level has none, else the fenced process), for at most `runs.limitMs`. It ends when it exits, at the
 //   bot's `TaskStop` with its task id (`stopTask`), when the bots are paused or this computer stops running them, or at
 //   the engine's stop (`stopAll`). Its end is recorded (`command_approval_finished`) and ONE message reaches the bot,
 //   as a background task's notification (`from: "task"`, delivery id `approval-result:<callId>`): it starts a turn when

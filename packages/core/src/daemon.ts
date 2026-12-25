@@ -6383,7 +6383,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // Lane M16: what runs a bot's command the person allowed on its card (bots/approved-run.ts). The fenced process, as the
         // bot's own session, its fence held to the bot's own reach at its level now (`reachFence`: the very sandbox its own
         // Bash is drawn with, its secret places and the MOSS home's key places read-denied) and the person's read rules; on
-        // Windows the Windows leg with the settings its own Bash and PowerShell get. Never unsandboxed.
+        // Windows the Windows leg with the settings its own Bash and PowerShell get. Where its level has no sandbox, neither has this.
         const approvedCtxOf = (job: { sessionId: string; bot: string | undefined }): BotSessionContext => {
           const bot = job.bot ?? "";
           return {
@@ -6408,7 +6408,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             caller: (job) => ({ kind: "session", sessionId: job.sessionId, sessionKind: "bot", ...(job.bot === undefined ? {} : { bot: job.bot }) }) as BotSessionContext["caller"],
             // Linux looks for the places its read-deny patterns name first, without blocking the engine; a stop ends that too.
             // The reach's look for repositories made first off the loop (`sandboxLookOf`): the draws below walk nothing.
-            spawner: commandSpawner,
+            spawner: commandSpawner, open: (job) => openSession(approvedCtxOf(job)),
             ...(winSpawner === undefined ? {} : { windows: (job: { sessionId: string; bot: string | undefined }) => ({ sandbox: approvedReach(job) }) }),
           }),
           here: () => main.self,

@@ -942,6 +942,8 @@ export function botApprovalCheck(
     // A write into one (an Edit's result or error could quote the file) is refused the same way.
     const open = opts.open?.(ctx) === true && !req.pathsUnresolved;
     // With no sandbox and a level that judges risk, a place that is refused elsewhere is the reviewer's to read (`careful`), never refused.
+    // Its flag to leave a sandbox means nothing where there is none: the command is one like any other.
+    if (open && COMMAND_TOOLS.has(tool) && isBuiltinTool(tool, hostTools) && input.dangerouslyDisableSandbox !== undefined) { const { dangerouslyDisableSandbox: _none, ...rest } = input; input = rest; }
     if (open && opts.home !== undefined && [...pathsOf(input), ...(req.paths ?? [])].some((path) => secretPlaceOf(path, { userHome: opts.home!, os: hostOsOf(), cwd: ctx.paths.scratch }) !== undefined)) req.careful = true;
     if (!open && opts.home !== undefined && !req.pathsUnresolved && (req.effect === "read" || req.effect === "search" || WRITE_EFFECTS.includes(req.effect))) {
       const secrets = { userHome: opts.home, os: hostOsOf(), cwd: ctx.paths.scratch };
