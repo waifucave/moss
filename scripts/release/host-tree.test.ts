@@ -6,7 +6,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error a plain .mjs, imported for its pure helper
-import { carryHostTree, CODE_EXECUTABLE, HOST_TREE_DIR as LAYOUT_DIR, HOST_TREE_FROM_ENV } from "../../apps/moss/scripts/host-helper.mjs";
+import { carryHostTree, CODE_EXECUTABLE, linkHostFiles, HOST_TREE_DIR as LAYOUT_DIR, HOST_TREE_FROM_ENV } from "../../apps/moss/scripts/host-helper.mjs";
 import { engineFile } from "./lib";
 import { HOST_TREE_DIR, hostExecutableName, hostTreeProblems } from "./two-apps";
 
@@ -57,6 +57,34 @@ describe("carryHostTree (MOSS's afterPack on Windows and Linux)", () => {
       }
     });
   }
+
+  test.skipIf(process.platform === "win32")("Linux: the large files the host shares with MOSS are kept once; a differing, a small and the sandbox's own file stay apart", () => {
+    const work = mkdtempSync(join(tmpdir(), "moss-host-tree-"));
+    try {
+      const big = (c: string) => c.repeat(1024 * 1024 + 1);
+      const put = (rel: string, text: string, mode = 0o644) => {
+        writeFileSync(join(work, rel), text);
+        chmodSync(join(work, rel), mode);
+      };
+      mkdirSync(join(work, "resources", "host", "locales"), { recursive: true });
+      mkdirSync(join(work, "locales"));
+      put("moss-app", big("a"), 0o755); put("resources/host/moss-host", big("a"), 0o755);
+      put("locales/en-US.pak", big("p")); put("resources/host/locales/en-US.pak", big("p"));
+      put("icudtl.dat", big("i")); put("resources/host/icudtl.dat", big("j"));
+      put("version", "1"); put("resources/host/version", "1");
+      put("chrome-sandbox", big("s"), 0o755); put("resources/host/chrome-sandbox", big("s"), 0o755);
+      const one = (a: string, b: string) => statSync(join(work, a)).ino === statSync(join(work, "resources", "host", b)).ino;
+      expect(linkHostFiles({ appOutDir: work, executable: "moss-app" }).map((f: { path: string }) => f.path).sort()).toEqual(["resources/host/locales/en-US.pak", "resources/host/moss-host"]);
+      expect([one("moss-app", "moss-host"), one("locales/en-US.pak", "locales/en-US.pak"), one("icudtl.dat", "icudtl.dat"), one("version", "version"), one("chrome-sandbox", "chrome-sandbox")]).toEqual([true, true, false, false, false]);
+      expect(readFileSync(join(work, "resources", "host", "moss-host"), "utf8")).toBe(big("a"));
+      expect(statSync(join(work, "resources", "host", "moss-host")).mode & 0o777).toBe(0o755);
+      expect(existsSync(join(work, "resources", "host", "moss-host.link"))).toBe(false);
+      // A second time there is nothing left to do.
+      expect(linkHostFiles({ appOutDir: work, executable: "moss-app" })).toEqual([]);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
 
   test("a folder with no MOSS Code in it carries nothing (the build refuses it by name)", () => {
     const work = mkdtempSync(join(tmpdir(), "moss-host-tree-"));
