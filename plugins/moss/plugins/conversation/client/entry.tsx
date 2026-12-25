@@ -658,7 +658,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onLoadEarlier={() => void loadEarlier()}
         onBackAtEnd={backAtEnd}
         onPlace={setPlace}
-        {...(goTo !== undefined ? { goTo } : {})}
+        // (Once its own events are there: another version of a chat has a message of the same number, and going to that one would be the end of it.)
+        {...(goTo !== undefined && ready ? { goTo } : {})}
         {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer, notHere: kindOf.listed === true } : {})}
         {...(connectors?.session === props.session ? { connectors: connectors.pictures } : {})}
         loaded={loadedFor === props.session}
