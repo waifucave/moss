@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreGraphics
+import SwiftUI
 import UIKit
 import XCTest
 @testable import MossPhoneKit
@@ -165,6 +166,45 @@ final class ScreenWatchTests: XCTestCase {
         m.stop()
         XCTAssertEqual(Array(w.inputs.suffix(2)), [.up(.left, x: 720, y: 450, clicks: 1), .keyUp(code: 56, flags: [.shift])])
         XCTAssertTrue(w.stopped)
+    }
+
+    // MARK: The phone kept awake
+
+    @Observable final class Page { var phase = ScenePhase.active; var watched: ScreenWatchModel? }
+    private struct PageView: View {
+        let page: Page
+        var body: some View {
+            NavigationStack {
+                if let m = page.watched {
+                    ScreenWatchScreen(model: m, computerName: "Studio", displays: [], watch: { _ in m }).id(ObjectIdentifier(m)).environment(\.scenePhase, page.phase)
+                } else { Text("The displays") }
+            }
+        }
+    }
+
+    func testThePhoneStaysAwakeOnlyWhileTheScreenIsInFrontAndItsPicturesCome() async {
+        let c = fake(), page = Page()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        window.rootViewController = UIHostingController(rootView: PageView(page: page))
+        window.isHidden = false
+        defer { window.isHidden = true; PhoneAwake.keep(false) }
+        XCTAssertFalse(PhoneAwake.kept)
+
+        page.watched = ScreenWatchModel(display: main, client: c)
+        await until("awake while it is watched") { PhoneAwake.kept }
+        page.phase = .background
+        await until("not with the app put away") { !PhoneAwake.kept }
+        page.phase = .active
+        await until("awake again") { PhoneAwake.kept }
+        page.watched = nil
+        await until("not once the view is left") { !PhoneAwake.kept }
+
+        let second = ScreenWatchModel(display: main, client: c)
+        page.watched = second
+        await until("awake in the next one") { PhoneAwake.kept }
+        await c.screenWatches.last?.end(.linkLost)
+        await until("not once the environment has gone") { !PhoneAwake.kept }
+        if case .ended = second.state {} else { XCTFail("the watch has ended: \(second.state)") }
     }
 
     // MARK: The sound

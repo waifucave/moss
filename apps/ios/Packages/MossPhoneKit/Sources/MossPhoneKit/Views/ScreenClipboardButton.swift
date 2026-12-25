@@ -100,7 +100,10 @@ struct ScreenMoreMenu<Face: View>: View {
 
 /// The phone doesn't lock itself while a screen is watched: only while that view is in front and its pictures come, never once the watch has ended.
 @MainActor enum PhoneAwake {
+    private(set) static var kept = false
+
     static func keep(_ on: Bool) {
+        kept = on
         if UIApplication.shared.isIdleTimerDisabled != on { UIApplication.shared.isIdleTimerDisabled = on }
     }
 }
