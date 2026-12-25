@@ -585,7 +585,21 @@ export async function run(ctx: Ctx): Promise<void> {
       await step("Read up, turn by turn of the wheel", async () => { for (let i = 0; i < 40; i++) { await wheel(-500); await sleep(30); } }, { film: 4, settle: 300, quiet: true });
       // At the speed of a hand, over more than one page's edge: here a jump would be seen.
       // One row in view is followed frame by frame: read upwards it only ever goes down.
-      await page("(() => { const v = document.querySelector('.cl-conv__viewport'), r = { on: true, back: [], frames: 0 }; let el, top; window.__readUp = r; const f = () => { if (!r.on) return; const b = v.getBoundingClientRect(); if (el && el.isConnected) { const t = el.getBoundingClientRect().top; if (t < top - 4) r.back.push(Math.round(top - t)); top = t; } if (!el || !el.isConnected || top > b.top + b.height * 0.7) { el = [...v.querySelectorAll('.cl-conv__unit')].find((u) => { const q = u.getBoundingClientRect(); return q.top > b.top + 40 && q.top < b.top + b.height * 0.5; }); top = el ? el.getBoundingClientRect().top : 0; } r.frames++; requestAnimationFrame(f); }; f(); return true; })()");
+      // Its place is taken as each frame is painted (an observer's first word on a row is that): asked for in between, it can be one the browser hasn't put right yet, which nobody sees.
+      await page(`(() => {
+        const v = document.querySelector('.cl-conv__viewport'), r = { on: true, back: [], frames: 0 }; window.__readUp = r;
+        let el, top;
+        const choose = () => { const b = v.getBoundingClientRect(); el = [...v.querySelectorAll('.cl-conv__unit')].find((u) => { const q = u.getBoundingClientRect(); return q.top > b.top + 40 && q.top < b.top + b.height * 0.5; }); top = undefined; };
+        const io = new IntersectionObserver((all) => { for (const e of all) {
+          if (e.target !== el || !el.isConnected) continue;
+          const t = e.boundingClientRect.top; r.frames++;
+          if (top !== undefined && t < top - 2) r.back.push(Math.round(top - t));
+          top = t;
+          if (t > e.rootBounds.top + e.rootBounds.height * 0.7) choose();
+        } }, { root: v });
+        const f = () => { if (!r.on) return io.disconnect(); if (!el || !el.isConnected) choose(); io.disconnect(); if (el) io.observe(el); requestAnimationFrame(f); };
+        f(); return true;
+      })()`);
       await step("Read up at the speed of a hand", async () => { for (let i = 0; i < 110; i++) { await wheel(-120); await sleep(50); } }, { settle: 300, quiet: true });
       const read = await page<{ back: number[]; frames: number }>("(() => { const r = window.__readUp; r.on = false; return { back: r.back, frames: r.frames }; })()");
       say(`read up by hand: ${read.frames} frames, the text went back ${read.back.length} times (${read.back.slice(0, 20).join(", ")})`);
