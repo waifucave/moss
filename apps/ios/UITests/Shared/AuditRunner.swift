@@ -472,6 +472,7 @@ enum AuditRunner {
                         print("IW AUDIT FAILED \(name) \(size ?? "default"): \(issue.compactDescription) :: \(firstLine(e?.label)) type \(e?.elementType.rawValue ?? 0) id '\(e?.identifier ?? "")' frame \(e?.frame ?? .zero)")
                     }
                 }
+                for e in descendants(try app.snapshot()) where !e.label.isEmpty { print("IW EL \(e.elementType.rawValue) \(e.frame.width)x\(e.frame.height) at \(e.frame.minX),\(e.frame.minY) to \(e.frame.maxY) \(e.identifier) :: \(firstLine(e.label).prefix(40))") }
                 let began = Date()
                 func took() { print("IW audit time \(name) \(size ?? "default"): \(String(format: "%.1f", Date().timeIntervalSince(began))) s, \(elements.count) elements") }
                 do { try app.performAccessibilityAudit(for: checks) { issue in

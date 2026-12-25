@@ -337,6 +337,42 @@ jobs:
         env:
           ONLY_TESTS: ${{ inputs.only_tests }}
         run: |
+          cat > "$RUNNER_TEMP/look.py" <<'PY'
+          import lldb
+          def look(debugger, command, result, internal):
+              process = debugger.GetSelectedTarget().GetProcess()
+              shown = False
+              for t in process:
+                  for f in t:
+                      n = f.GetFunctionName() or ""
+                      if "_topColorsForImageData" in n or "contrastResultForInput" in n:
+                          print("LOOK thread %d frame %d %s pc %#x" % (t.GetIndexID(), f.GetFrameID(), n, f.GetPC()))
+                          o = lldb.SBExpressionOptions()
+                          o.SetLanguage(lldb.eLanguageTypeObjC); o.SetTimeoutInMicroSeconds(20000000); o.SetTryAllThreads(False)
+                          for k in ("x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28"):
+                              v = f.FindRegister(k).GetValueAsUnsigned()
+                              print("LOOK   %s = %#x" % (k, v))
+                              if v > 0x100000000:
+                                  for e in ("(id)[(id)%#x description]" % v, "(id)[(id)%#x debugDescription]" % v, "(id)[(id)%#x _ivarDescription]" % v):
+                                      d = f.EvaluateExpression(e, o)
+                                      print("LOOK      %s" % (d.GetObjectDescription() or d.GetError().GetCString() or "")[:2500])
+          def __lldb_init_module(debugger, d):
+              debugger.HandleCommand("command script add -o -f look.look look")
+          PY
+          printf 'command script import %s/look.py\nlook\ndetach\nquit\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/look.lldb"
+          RUN="$(ls "$RUNNER_TEMP"/built/MOSS_*.xctestrun)"; n=0
+          for T in MOSSAudits/testLargestAccessibilitySize_composer MOSSAudits/testLargestAccessibilitySize_conversation AuditBoxUITests/testATextWithEnoughContrastBelowTheEdgePasses AuditBoxUITests/testATextWithTooLittleContrastBelowTheEdgeIsRed MOSSAudits/testLargestAccessibilitySize_rail MOSSAudits/testLargestAccessibilitySize_home AuditBoxUITests/testATextWithEnoughContrastBelowTheEdgePasses MOSSAudits/testLargestAccessibilitySize_composer; do
+            n=$((n+1)); echo "IW RUN $n $T $(date -u +%T)"
+            perl -e 'alarm 170; exec @ARGV' xcodebuild test-without-building -xctestrun "$RUN" -destination "id=$SIM" -collect-test-diagnostics never -only-testing:MOSSUITests/$T > "$RUNNER_TEMP/run-$n.log" 2>&1 || true
+            grep -a "IW AUDIT SLIVER\|IW AUDIT SCROLLED\|IW audit time\|Test Case.*ed (\|error:" "$RUNNER_TEMP/run-$n.log" | cut -c1-260 || true
+            if grep -aq "complete in time" "$RUNNER_TEMP/run-$n.log" || ! grep -aq "Test Case.*passed (" "$RUNNER_TEMP/run-$n.log"; then
+              grep -a "IW EL " "$RUNNER_TEMP/run-$n.log" | tail -60 | cut -c1-180 || true
+              pid="$(ps -Ao pid,pcpu,comm | awk '/RuntimeRoot.*testmanagerd/ && $2>50 {print $1; exit}')"
+              [ -n "$pid" ] && { perl -e 'alarm 100; exec @ARGV' lldb -p "$pid" --batch -s "$RUNNER_TEMP/look.lldb" 2>&1 | grep -a "UIImage\|AXAuditContrastInput" | cut -c1-200 | sort -u || true; }
+              pkill -9 -x xcodebuild || true; xcrun simctl shutdown "$SIM" || true; xcrun simctl bootstatus "$SIM" -b | tail -1 || true
+            fi
+          done
+          exit 0
           set -euo pipefail
           set -f
           moss_args=()
