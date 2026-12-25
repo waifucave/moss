@@ -300,7 +300,7 @@ describe("a real deploy", () => {
     const [first, second] = deploys(f.runs) as unknown as typeof f.runs;
     expect(first!.cmd).toContain("--secrets-file");
     expect(first!.cmd[first!.cmd.indexOf("--secrets-file") + 1]).toBe("/dev/stdin");
-    expect(Object.keys(JSON.parse(first!.input!))).toEqual(["SIGNING_JWKS", "AUTH_SERVICE_ROLE_KEY"]);
+    expect(Object.keys(JSON.parse(first!.input!))).toEqual(["SIGNING_JWKS"]);
     expect(JSON.parse(first!.input!).SIGNING_JWKS).toContain(SENTINEL);
     expect(Object.keys(JSON.parse(second!.input!))).toEqual(["TICKET_SECRET"]);
     for (const r of f.runs) {
@@ -397,12 +397,19 @@ describe("a real deploy", () => {
     }
   });
 
+  test("the key that switches on the deletion of accounts is put only where it is given: a deploy without it goes through", async () => {
+    const f = fakeIo(REPO_ROOT, liveHandler({}), [CONFIRM]);
+    expect(await main(["--deploy", "--no-build", "--only", "accounts"], fixtureEnv({ ...LIVE, MOSS_SUPABASE_SERVICE_ROLE_KEY: "given" }), f.io)).toBe(0);
+    expect(Object.keys(JSON.parse(deploys(f.runs)[0]!.input!))).toEqual(["SIGNING_JWKS", "AUTH_SERVICE_ROLE_KEY"]);
+    expect(nameStates({}, ["accounts"]).find((n) => n.name === "MOSS_SUPABASE_SERVICE_ROLE_KEY")?.required).toBe(false);
+  });
+
   test("after each deploy the Worker's secret names are read again, and a secret that is missing stops the run", async () => {
     const f = fakeIo(REPO_ROOT, liveHandler({}, undefined, false), [CONFIRM]);
     expect(await main(["--deploy", "--no-build", "--only", "accounts,handshake"], fixtureEnv(LIVE), f.io)).toBe(1);
     const text = f.err.join("\n");
     expect(text).toContain("STOPPED at accounts");
-    expect(text).toContain("SIGNING_JWKS, AUTH_SERVICE_ROLE_KEY are not on the Worker afterwards");
+    expect(text).toContain("SIGNING_JWKS is not on the Worker afterwards");
     // Its code went live, so the stop names it as deployed (it said "nothing" before).
     expect(text).toContain("already deployed: accounts.");
     expect(deploys(f.runs)).toHaveLength(1);
