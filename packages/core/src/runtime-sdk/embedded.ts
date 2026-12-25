@@ -330,6 +330,13 @@ type ProtectedWorkerOptions = SpawnEmbeddedWorkerOptions & { hostCodeProtection?
 export type EmbeddedPerCommand = Pick<SpawnEmbeddedWorkerOptions, "sandboxFor" | "sandboxForEnded" | "sandboxForTimeoutMs">;
 
 
+/** With the engine's own `MOSS_TMPDIR`, where it is set: the runtime keeps the session's temp folder under it. The engine names that folder as well
+ *  (`runtimeSessionTemp`: a root of the session's sandbox, and what goes when the session is deleted), so both have to read the same. */
+function withEngineTemp(options: SpawnRuntimeOptions): SpawnRuntimeOptions {
+  const temp = process.env.MOSS_TMPDIR;
+  return temp === undefined || temp === "" ? options : { ...options, env: { ...options.env, MOSS_TMPDIR: temp } };
+}
+
 export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): EmbeddedSessionHost {
   const log = deps.log ?? ((): void => {});
   const capability = deps.hostPathProtectionCapability === null ? undefined : (deps.hostPathProtectionCapability ?? installedEmbeddedProtectionCapability());
@@ -475,7 +482,7 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
     const startAfter = bootstrap ? Promise.all([bootstrap, predecessorExited ?? Promise.resolve()]) : predecessorExited;
     const prepared: ProtectedWorkerOptions = {
       workerEntry: deps.workerEntry ?? embeddedWorkerEntry(),
-      spawn: options,
+      spawn: withEngineTemp(options),
       workflowWorkerCommand,
       killGraceMs: deps.killGraceMs ?? EMBEDDED_KILL_GRACE_MS,
       // (Another entry says nothing when it has loaded.)
