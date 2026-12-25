@@ -134,6 +134,43 @@ async function photosMade(ctx: ExampleCtx, plugin: string): Promise<void> {
     async () => `${asked ?? "nothing exported"}; the question: ${(await inLayer<string>(ctx, plugin, `(document.querySelector('${MADE}') || {}).textContent || ''`)) ?? "none"}`);
 }
 
+/** The cover "Opening your library…", on show for a moment between the editor's start and the library: it stays while the page counts as hidden
+ *  (the panel waits for a page that shows before it reads the library), so the page is told so until the pictures are taken. A cover that wasn't
+ *  met is said, and nothing fails for it. */
+async function photosCover(ctx: ExampleCtx, o: CraftOptions, e: EditorSpec): Promise<string> {
+  await closeEditor(ctx, e);
+  await sleep(1_000);
+  await openOwnPanel(ctx.cdp, e.title);
+  const held = await until("the panel's new page", 30_000, async () => (await inLayer<string>(ctx, e.plugin, `(() => {
+    if (document.querySelector('[data-creative-panel=lightcraft]') === null) return '';
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    return 'held';
+  })()`)) || undefined).catch(() => undefined);
+  try {
+    const words = held === undefined ? undefined : await until("the cover", 60_000, async () => (await inLayer<string>(ctx, e.plugin, "(document.querySelector('[data-library-restoring]') || {}).textContent || ''")) || undefined).catch(() => undefined);
+    if (words === undefined) return "the cover while the library opens wasn't met";
+    for (const scheme of SCHEMES) {
+      await setScheme(ctx, scheme, e.plugin);
+      const png = await capture(ctx), name = pictureName("photos-opening", "column", scheme);
+      writeFileSync(join(o.out, name), png);
+      printPicture(name, png);
+    }
+    return `the cover said "${words}"`;
+  } finally {
+    await inLayer(ctx, e.plugin, "delete document.hidden");
+    await waitReady(ctx, e, 5 * 60_000);
+  }
+}
+
+/** The picture's own pixels in the job's log, on GitHub's runners. */
+function printPicture(name: string, png: Uint8Array): void {
+  if (process.env.GITHUB_ACTIONS !== "true") return;
+  const data = Buffer.from(png).toString("base64");
+  console.log(`@@BEGIN craft ${name} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
+  for (let i = 0; i < data.length; i += 3000) console.log(`@@D ${data.slice(i, i + 3000)}`);
+  console.log(`@@END craft ${name}`);
+}
+
 /** The contrast of the words on each of the question's buttons with what is behind them (WCAG's ratio): a main button whose
  *  words can't be read in one of the two looks is a problem, as it was in dark with a colour name MOSS doesn't give. */
 async function photosMadeReadable(ctx: ExampleCtx, plugin: string): Promise<{ line: string; low: string[] }> {
@@ -958,12 +995,7 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
       writeFileSync(join(o.out, name), png);
       // The named fixtures only, as in the other desktop picture jobs. Keep both appearances with
       // their original pixels even if a different panel fails after this one has been photographed.
-      if (process.env.GITHUB_ACTIONS === "true" && (width === "column" || name0 === PHOTOS_MADE) && /^[a-z0-9-]+-(460|column|full)-(light|dark)\.png$/.test(name)) {
-        const data = Buffer.from(png).toString("base64");
-        console.log(`@@BEGIN craft ${name} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
-        for (let i = 0; i < data.length; i += 3000) console.log(`@@D ${data.slice(i, i + 3000)}`);
-        console.log(`@@END craft ${name}`);
-      }
+      if ((width === "column" || name0 === PHOTOS_MADE) && /^[a-z0-9-]+-(460|column|full)-(light|dark)\.png$/.test(name)) printPicture(name, png);
       const size = pngSize(png);
       const blank = size === undefined ? { blank: true, reason: "not a PNG" } : blankPicture(png);
       shas.push(sha(png));
@@ -1259,6 +1291,10 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       } finally {
         await fillWindow(ctx, false);
         await setFiles(ctx, true);
+      }
+      if (e.key === "photos") {
+        m.facts.push(await photosCover(ctx, o, e));
+        say(`photos fact: ${m.facts.at(-1)}`);
       }
     } catch (err) {
       const why = `${e.key}: ${(err as Error).message.slice(0, 500)}`;

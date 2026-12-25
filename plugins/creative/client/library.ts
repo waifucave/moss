@@ -12,7 +12,7 @@ import { pickRefused } from "../../../vendor/craft/save-key";
 import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, extOf } from "../shared/apps";
-import { BACKUP_DEBOUNCE_MS, BACKUP_PIECE, backupFailed, exportExists, exportFormat, HELD_NOTE, isAddable, LIBRARY, LIBRARY_EXPORTS, LIBRARY_OPENS, LIBRARY_RAW, looksLikeExport, madeText, magicOf, restoredSince, restoreFailed, type BackupInfo, type LibraryState } from "../shared/library";
+import { BACKUP_DEBOUNCE_MS, BACKUP_PIECE, backupFailed, exportExists, exportFormat, HELD_NOTE, isAddable, LIBRARY, LIBRARY_EXPORTS, LIBRARY_OPENS, LIBRARY_RAW, looksLikeExport, lostText, madeText, magicOf, restoredSince, restoreFailed, type BackupInfo, type LibraryState } from "../shared/library";
 import { CHANNEL, WHO_EVENT, type PanelState, type ToPanel } from "../shared/wire";
 import { glueLoaderOf } from "./editor";
 import { RestoreNotStarted, type LightLike } from "./light";
@@ -35,6 +35,8 @@ export interface LibraryView {
   /** Files the editor's own window made that wait for a place: the panel asks ("12 photos are ready."), and they are kept until they are saved or
    *  the person says no. */
   made?: { text: string; many: boolean };
+  /** MOSS ended while such files waited and nobody could be asked: said until the person has read it. */
+  lost?: string;
 }
 
 type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?: PluginApi["files"] };
@@ -211,7 +213,9 @@ export class LibraryController {
   async #start(base: string, bundledLoad?: Bundled["load"], files?: Bundled["files"]): Promise<void> {
     const load = bundledLoad ?? glueLoaderOf(this.#o.api, { id: LIBRARY.id } as never);
     await (load === undefined ? this.#o.editor.start(base) : this.#o.editor.start(base, load, files));
-    if (this.#o.editor.status === "ready") await this.restoreAtOpen();
+    if (this.#o.editor.status !== "ready") return;
+    await this.restoreAtOpen();
+    await this.#askLost();
   }
 
   async #connect(): Promise<void> {
@@ -230,6 +234,8 @@ export class LibraryController {
           if (!this.#disposed) setTimeout(() => void this.#connect(), this.#o.reconnectMs ?? 2000);
         });
         this.#push();
+        // (A new connection of the same panel: what waits in it isn't lost.)
+        if (this.#made.length > 0) this.#tellWaiting();
         void this.#showNotice();
         return;
       } catch {
@@ -577,6 +583,30 @@ export class LibraryController {
   #ask(): void {
     const n = this.#made.length;
     this.#update({ made: n === 0 ? undefined : { text: madeText(this.#made.map((f) => f.name)), many: n > 1 } });
+    this.#tellWaiting();
+  }
+
+  /** This panel, for the names that wait in it: a later one tells them from its own. */
+  readonly #id = crypto.randomUUID();
+
+  /** The names are kept by the host half: MOSS can end with no question asked (a logout on Linux, a crash), and the files end with it. */
+  #tellWaiting(): void {
+    void this.#channel?.request({ op: "made-waiting", id: this.#id, names: this.#made.map((f) => f.name) }).catch(() => undefined);
+  }
+
+  async #askLost(): Promise<void> {
+    try {
+      const names = ((await (await this.#waitChannel()).request({ op: "made-lost", id: this.#id })).msg as { names?: unknown } | null)?.names;
+      if (Array.isArray(names) && names.length > 0 && !this.#disposed) this.#update({ lost: lostText(names.map(String)) });
+    } catch {
+      // It is still kept, and asked for again the next time the library opens.
+    }
+  }
+
+  /** The person has read what wasn't saved. */
+  lostRead(): void {
+    this.#update({ lost: undefined });
+    void this.#channel?.request({ op: "made-lost", id: this.#id, told: true }).catch(() => undefined);
   }
 
   /** The person's press on Save…: one file goes where they say, several into a folder they pick. What isn't written yet goes on waiting. */

@@ -6,7 +6,7 @@ import { appendFile, mkdir, readFile, rename, rm, stat, writeFile, open } from "
 import { join } from "node:path";
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { baseName, extOf } from "../shared/apps";
-import { BACKUP_FILE, BACKUP_META, exportExists, HELD_FILE, exportFormat, isAddable, LIBRARY, looksLikeExport, magicOf, NOTICE_FILE, RAW_NOTE, type BackupInfo } from "../shared/library";
+import { BACKUP_FILE, BACKUP_META, exportExists, HELD_FILE, exportFormat, isAddable, LIBRARY, looksLikeExport, magicOf, NOTICE_FILE, RAW_NOTE, WAITING_FILE, type BackupInfo } from "../shared/library";
 import type { PanelState, ToPanel } from "../shared/wire";
 import { readWhole, writeDocument, type FileCalls } from "./files";
 import type { Frame, Frames } from "./frames";
@@ -121,6 +121,57 @@ export class BackupStore {
     }
   }
 
+  /** The exported files that wait for a place, by panel, as the file holds them; and the panels that are here, each with the channel it speaks on. */
+  #waiting?: Promise<Map<string, string[]>>;
+  #kept: Promise<unknown> = Promise.resolve();
+  readonly #here = new Map<string, unknown>();
+
+  /** The panel `id` speaks on `channel`: what waits in it isn't lost while that is open. Whether that is new. */
+  here(id: string, channel: unknown): boolean {
+    if (this.#here.get(id) === channel) return false;
+    this.#here.set(id, channel);
+    return true;
+  }
+  left(id: string, channel: unknown): void { if (this.#here.get(id) === channel) this.#here.delete(id); }
+
+  async waiting(id: string, names: readonly string[]): Promise<void> {
+    const all = await this.#allWaiting();
+    if (names.length === 0 && !all.has(id)) return;
+    if (names.length === 0) all.delete(id); else all.set(id, [...names]);
+    await this.#keepWaiting(all);
+  }
+
+  /** The names that waited in panels that are gone (`told`: read by the person, so forgotten here). */
+  async lost(told = false): Promise<string[]> {
+    const all = await this.#allWaiting(), gone = [...all].filter(([id]) => !this.#here.has(id));
+    if (told && gone.length > 0) {
+      for (const [id] of gone) all.delete(id);
+      await this.#keepWaiting(all);
+    }
+    return gone.flatMap(([, names]) => names);
+  }
+
+  #allWaiting(): Promise<Map<string, string[]>> {
+    return (this.#waiting ??= (async () => {
+      const raw = this.dir === undefined ? "{}" : await readFile(join(this.dir, WAITING_FILE), "utf8").catch(() => "{}");
+      let kept: unknown;
+      try { kept = JSON.parse(raw); } catch { kept = {}; }
+      return new Map(Object.entries(kept ?? {}).filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((n) => typeof n === "string")));
+    })());
+  }
+
+  #keepWaiting(all: Map<string, string[]>): Promise<void> {
+    const dir = this.#need(), file = join(dir, WAITING_FILE);
+    const run = this.#kept.catch(() => undefined).then(async () => {
+      if (all.size === 0) return rm(file, { force: true });
+      await mkdir(dir, { recursive: true });
+      await writeFile(`${file}.part`, JSON.stringify(Object.fromEntries(all)));
+      await rename(`${file}.part`, file);
+    });
+    this.#kept = run;
+    return run;
+  }
+
   async noticeSeen(): Promise<boolean> {
     if (this.dir === undefined) return false;
     return (await stat(join(this.dir, NOTICE_FILE)).catch(() => null)) !== null;
@@ -158,6 +209,11 @@ export async function serveLibrary(store: BackupStore, m: { op?: unknown } & Rec
         return { msg: { ok: true } };
       }
       return { msg: { seen: await store.noticeSeen() } };
+    case "made-waiting":
+      await store.waiting(String(m.id), Array.isArray(m.names) ? m.names.map(String) : []);
+      return { msg: { ok: true } };
+    case "made-lost":
+      return { msg: { names: await store.lost(m.told === true) } };
     default:
       return undefined;
   }

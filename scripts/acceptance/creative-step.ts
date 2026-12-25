@@ -52,6 +52,7 @@ export const CREATIVE_LIBRARY_CLOSE_STEP = "creative: the library survives a clo
 export const CREATIVE_LIBRARY_EXPORT_STEP = "creative: each export the Photo library offers (.jpg, .png, .tif, .webp) is written to a new path and sniffed by its magic bytes; an export over the source photo's own path is refused with a plain sentence and the photo is byte-identical; an .avif is refused";
 export const CREATIVE_LIBRARY_OPEN_STEP = "creative: the Files panel offers \"Open in Photo library\" for an image while the stock image preview is still shown (no preview of the plugin's for an image); pressing it adds the photo to the library";
 export const CREATIVE_LIBRARY_BACKUP_STEP = "creative: a bot's LibraryBackup writes the library to a new .zip through MOSS's files (its magic bytes), the library's own backup is kept in the plugin's data folder and LibraryStatus says so; the sentence about where the photos live was shown once and is not shown again after a reopen";
+export const CREATIVE_LIBRARY_WAITING_STEP = "creative: exported photos that wait for a place are unsaved work: Quit asks first, and after Keep open the panel still has them and its Save them… writes them into the folder picked; when MOSS is ended with no question, the library says which photo wasn't saved when it opens again, until OK is pressed";
 export const CREATIVE_LIBRARY_RESTART_STEP = "creative: the library survives an app restart: the backup is kept in the plugin's data folder, the app is quit and started again, the backup file is still there, and the Photo library panel opened holds the photos added by name and the edit again";
 export const CREATIVE_LIBRARY_BROKEN_STEP = "creative: a kept backup that is not a zip: after an app restart the Photo library panel says plainly that the library could not be brought back, LibraryStatus says the restore failed, and the backup file's bytes are unchanged";
 export const CREATIVE_VIEW_STEP = "creative: the library shows a .pdf and an .eps a session made beside its list, each in its editor and unchanged on disk";
@@ -68,6 +69,8 @@ export const SKIPPED_NO_APP = "creative: this run does not own its app (no resta
 export const SKIPPED_OFF_GITHUB = "creative: runs on GitHub's runners only (the bundled editors are staged there)";
 /** The file the unit's app reads its file pickers' answers from, in the run's folder (run.ts sets MOSS_TEST_PICK_FILES). */
 export const UNIT_FILE_PICKS = "unit-files.pick";
+/** The file the unit's app reads one Quit's answer from (`cancel` or `quit`), in the run's folder (run.ts sets MOSS_TEST_QUIT_FILE). */
+const UNIT_QUIT_FILE = "unit-quit-answer";
 
 export function onRunner(env: Record<string, string | undefined> = process.env): boolean {
   return env.GITHUB_ACTIONS === "true";
@@ -1940,7 +1943,64 @@ export async function creativeLibraryBackupStep(ctx: ExampleCtx): Promise<string
   })();
 }
 
-/** Row 6: an app restart, the library comes back from its kept backup. */
+/** What the panel's own card over the library says (`made`: exported files that wait; `lost`: ones that went with MOSS). */
+const libCard = async (ctx: ExampleCtx, card: "made" | "lost"): Promise<string> => (await inLayer<string>(ctx, `(document.querySelector('[data-library-${card}] p') || {}).textContent || ''`))?.value ?? "";
+
+/** The editor's own export of a photo to a file, as its export window makes it: the panel then asks where it goes. */
+async function exportInEditor(ctx: ExampleCtx, id: number, name: string): Promise<void> {
+  const did = await inLayer<string>(ctx, `window.lightcraft === undefined ? '' : window.lightcraft.command('app.export', JSON.stringify({ path: ${JSON.stringify(name)}, ids: [${id}] })).then(() => 'exported')`);
+  if (did === undefined) fail(`the editor didn't export ${name}`);
+}
+
+/** Row 6: exported photos that wait, and MOSS quits. */
+export async function creativeLibraryWaitingStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (ctx.restartApp === undefined) { console.error(SKIPPED_NO_APP); return SKIPPED_NO_APP; }
+  return guard("library-waiting", async () => {
+    need();
+    const session = run.session ?? fail("no coding session"), restart = ctx.restartApp ?? fail("this run's app can't be restarted");
+    await editorUp(ctx, PHOTOS);
+    const cat = await libId(ctx, LIB_JPG), dog = await libId(ctx, LIB_PNG);
+    await exportInEditor(ctx, cat, "Quit-cat.jpg");
+    await exportInEditor(ctx, dog, "Quit-dog.jpg");
+    const waits = async (what: string, card: "made" | "lost", text: string) => await until(what, 60_000, async () => ((await libCard(ctx, card)) === text ? true : undefined), async () => `the card: ${JSON.stringify(await libCard(ctx, card))}`);
+    await waits("the panel's question for the two photos", "made", "2 photos are ready.");
+    const logged = ctx.appLog().length;
+    writeFileSync(join(ctx.root, UNIT_QUIT_FILE), "cancel");
+    await until("the quit question, answered Keep open", 30_000, async () => (/unsaved work in 1 panel\(s\), kept open/.test(ctx.appLog().slice(logged)) ? true : undefined));
+    await sleep(2_000);
+    if ((await libCard(ctx, "made")) !== "2 photos are ready.") fail(`after Keep open the panel says ${JSON.stringify(await libCard(ctx, "made"))}`);
+    const folder = join(ctx.userHome, "photos-kept-open"), picks = join(ctx.root, UNIT_FILE_PICKS);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(picks, `folder=${folder}\n`);
+    try {
+      await pressInLayer(ctx, "Save them…", "[data-library-made] button", "Save them…");
+      await waits("the question answered", "made", "");
+    } finally { writeFileSync(picks, ""); }
+    const saved = ["Quit-cat.jpg", "Quit-dog.jpg"].map((n) => { const f = join(folder, n); return existsSync(f) ? magic(bytesOf(f)) : "missing"; });
+    out(`library quit_asked_and_kept_open=true saved_after=${saved.join(",")}`);
+    if (saved.some((m) => m !== "jpg")) fail(`after Keep open, Save them… wrote ${saved.join(" and ")}`);
+    // MOSS ended as a logout on Linux or a crash ends it: nobody is asked.
+    await until("the kept backup to settle", 120_000, async () => {
+      const t = await libStatus(ctx);
+      return /backed up: yes, \d+ bytes/.test(t) && !/backup: being written/.test(t) ? t : undefined;
+    });
+    await exportInEditor(ctx, dog, "Quit-dog.jpg");
+    await waits("the panel's question for the one photo", "made", "Quit-dog.jpg is ready.");
+    await sleep(1_000);
+    await restart();
+    await toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+    await editorUp(ctx, PHOTOS);
+    const lost = "Quit-dog.jpg wasn't saved last time. Export it again if you want it.";
+    await waits("the library's word on the photo that wasn't saved", "lost", lost);
+    await pressInLayer(ctx, "OK", "[data-library-lost] button", "OK");
+    await waits("the word gone", "lost", "");
+    await libId(ctx, LIB_PNG);
+    return `creative ${osName()}: with two exported photos waiting, Quit asked first and Keep open left both there: Save them… wrote them as .jpg files into the folder picked; MOSS ended with no question while one more waited, and the library said "${lost}" when it opened again, until OK; the photo itself was still in the library`;
+  })();
+}
+
+/** Row 7: an app restart, the library comes back from its kept backup. */
 export async function creativeLibraryRestartStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   if (ctx.restartApp === undefined) { console.error(SKIPPED_NO_APP); return SKIPPED_NO_APP; }
@@ -1983,7 +2043,7 @@ export async function creativeLibraryRestartStep(ctx: ExampleCtx): Promise<strin
   })();
 }
 
-/** Row 7: a kept backup that is not a zip: said plainly, the file untouched. */
+/** Row 8: a kept backup that is not a zip: said plainly, the file untouched. */
 export async function creativeLibraryBrokenStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   if (ctx.restartApp === undefined) { console.error(SKIPPED_NO_APP); return SKIPPED_NO_APP; }
