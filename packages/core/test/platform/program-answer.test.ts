@@ -1,11 +1,14 @@
 // A program's answer comes back (`platform/program-answer.ts`), blocking or not: what it printed and its exit code, though something it left behind holds its
 // output, with none at its limit; and the waiting form leaves the thread free. The programs are Bun's own, so the rows are the same on every system (the
-// Windows unit job runs them too: windows-fence.yml).
+// Windows unit job runs them too: windows-fence.yml). So does the answer of a program read as it runs, git's among them.
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { programAnswer, programAnswerLater } from "../../src/platform/program-answer";
+import { spawn } from "node:child_process";
+import { afterLastWords, answerOf, outputOf, programAnswer, programAnswerLater } from "../../src/platform/program-answer";
+import { readGit, run } from "../../src/sessions/work/git";
+import { gitProgram } from "../../src/platform/git-program";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-program-answer-")));
 afterAll(() => { try { rmSync(root, { recursive: true, force: true, maxRetries: 10 }); } catch { /* a program still ending holds it (Windows) */ } });
@@ -42,3 +45,83 @@ test("waiting leaves the thread free", async () => {
   clearInterval(t);
   expect(turns).toBeGreaterThan(15);
 }, 30_000);
+
+/** Says one thing on each of its outputs and ends, while a program it started lives on with both open. */
+const leavesBoth = (): string => {
+  const lives = script("lives-on.ts", "await Bun.sleep(14_000);");
+  return script("leaves-both.ts", `Bun.spawn([process.execPath, ${JSON.stringify(lives)}], { stdio: ["ignore", "inherit", "inherit"] }).unref(); await Bun.write(Bun.stderr, "last words"); await Bun.write(Bun.stdout, "answer"); process.exit(Number(process.argv[2] ?? 0));`);
+};
+const soon = async <T>(ask: () => Promise<T>): Promise<T> => { const at = Date.now(), r = await ask(); expect(Date.now() - at).toBeLessThan(9_000); return r; };
+
+test("read as it runs, a program's answer comes at its end though what it started holds its outputs: whole, with its code and its last words", async () => {
+  const f = leavesBoth();
+  expect(await soon(() => answerOf(Bun.spawn([bun, f, "3"], { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true }), "row"))).toEqual({ code: 3, stdout: "answer", stderr: "last words" });
+  expect(await soon(() => new Promise((resolve) => {
+    const child = spawn(bun, [f, "4"], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+    let out = "";
+    child.stdout.on("data", (d: Buffer) => { out += d.toString(); });
+    afterLastWords(child, "row", (code) => resolve([code, out]));
+  }))).toEqual([4, "answer"]);
+  let said = "";
+  expect(await soon(() => run([bun, f], { cwd: root, timeoutMs: 12_000, said: (t) => { said += t; } }))).toEqual({ ok: true, out: "answer", err: "last words" });
+  expect(said).toBe("last words");
+}, 60_000);
+
+test("its time limit and a stop end the wait too, though its outputs are held", async () => {
+  const lives = script("lives-on.ts", "await Bun.sleep(14_000);");
+  const f = script("stays.ts", `Bun.spawn([process.execPath, ${JSON.stringify(lives)}], { stdio: ["ignore", "inherit", "inherit"] }).unref(); await Bun.write(Bun.stdout, "so far"); await Bun.sleep(30_000);`);
+  expect((await soon(() => run([bun, f], { cwd: root, timeoutMs: 3_000 }))).ok).toBe(false);
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 3_000);
+  expect((await soon(() => run([bun, f], { cwd: root, timeoutMs: 25_000, signal: stop.signal }))).ok).toBe(false);
+}, 60_000);
+
+test("the engine's reads of a repository come back the same way, and each gives its turn to the next", async () => {
+  const dir = join(root, "repo");
+  const git = (...args: string[]) => Bun.spawnSync([gitProgram(), ...args], { windowsHide: true });
+  git("init", "-q", dir);
+  const at = (p: string) => `"${p.replaceAll("\\", "/")}"`;
+  git("-C", dir, "config", "alias.held", `!${at(bun)} ${at(leavesBoth())}`);
+  // More at once than may run together on any system.
+  const all = await soon(() => Promise.all(Array.from({ length: 18 }, () => readGit(dir, ["held"]))));
+  expect(all).toEqual(Array.from({ length: 18 }, () => ({ out: "answer", cut: false })));
+}, 60_000);
+
+test("nothing of a large answer is lost, though this thread stands still as the program ends", async () => {
+  const size = 32 * 1024 * 1024;
+  const lives = script("lives-on.ts", "await Bun.sleep(14_000);");
+  const f = script("large.ts", `const b = new Uint8Array(${size}); for (let i = 0; i < b.length; i++) b[i] = 33 + (i * 7 + (i >> 9)) % 90; Bun.spawn([process.execPath, ${JSON.stringify(lives)}], { stdio: ["ignore", "inherit", "ignore"] }).unref(); await Bun.write(Bun.stdout, b); process.exit(0);`);
+  const want = new Uint8Array(size);
+  for (let i = 0; i < size; i++) want[i] = 33 + (i * 7 + (i >> 9)) % 90;
+  // It stands still for a third of a second, again and again, while the answer comes and as it ends.
+  const still = setInterval(() => { const until = performance.now() + 300; while (performance.now() < until) { /* busy */ } }, 350);
+  try {
+    const r = await run([bun, f], { cwd: root, timeoutMs: 60_000, maxBytes: 2 * size });
+    expect([r.ok, r.out.length, Bun.hash(r.out) === Bun.hash(new TextDecoder().decode(want))]).toEqual([true, size, true]);
+  } finally { clearInterval(still); }
+}, 90_000);
+
+test("one who takes the answer slowly, longer than what is left behind may go on writing, still gets all of it", async () => {
+  const parts = ["one ", "two ", "three"].map((t) => new TextEncoder().encode(t));
+  // An ended program's output with three pieces in it, which never closes.
+  const held = new ReadableStream<Uint8Array>({ pull: (c) => { const next = parts.shift(); if (next !== undefined) c.enqueue(next); else return new Promise(() => {}); } }, { highWaterMark: 0 });
+  let got = "";
+  for await (const piece of outputOf({ exited: Promise.resolve() }, held, "row")) {
+    got += new TextDecoder().decode(piece);
+    if (got === "one ") await Bun.sleep(11_500);
+  }
+  expect(got).toBe("one two three");
+}, 30_000);
+
+test("what is left behind and goes on writing doesn't keep the answer for good", async () => {
+  const more = script("more.ts", 'for (const until = Date.now() + 25_000; Date.now() < until; await Bun.sleep(50)) await Bun.write(Bun.stdout, "more ");');
+  const f = script("leaves-more.ts", `Bun.spawn([process.execPath, ${JSON.stringify(more)}], { stdio: ["ignore", "inherit", "ignore"] }).unref(); await Bun.write(Bun.stdout, "answer "); process.exit(0);`);
+  const at = Date.now();
+  const r = await run([bun, f], { cwd: root, timeoutMs: 40_000 });
+  expect([r.ok, r.out.startsWith("answer "), Date.now() - at < 20_000]).toEqual([true, true, true]);
+}, 45_000);
+
+test("a program that pauses while it runs is read to its end", async () => {
+  const f = script("slowly.ts", 'for (const w of ["a", "b", "c"]) { await Bun.write(Bun.stdout, w); await Bun.sleep(1_200); }');
+  expect(await run([bun, f], { cwd: root, timeoutMs: 30_000 })).toMatchObject({ ok: true, out: "abc" });
+}, 40_000);

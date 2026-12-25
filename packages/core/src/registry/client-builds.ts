@@ -33,6 +33,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, renameSync, rmSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
+import { afterLastWords } from "../platform/program-answer";
 import { fileURLToPath } from "node:url";
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import type { Unsubscribe } from "../contracts/common";
@@ -136,7 +137,7 @@ export function childRunner(o: { mossHome: string; userHome?: string; bun?: stri
         if (err.length < 8 * 1024) err += b.toString("utf8");
       });
       child.on("error", (e) => done({ ok: false, message: `the build couldn't start: ${e.message}` }));
-      child.on("close", (code) => {
+      afterLastWords(child, "a plugin's build", (code) => {
         const line = out.split("\n").find((l) => l.startsWith("{"));
         try {
           const r = line === undefined ? undefined : (JSON.parse(line) as ClientBuildResult);

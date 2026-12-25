@@ -908,7 +908,7 @@ describe("what a runtime tells of its background tasks", () => {
   });
 });
 
-// (A turn begins with such a question. On Windows any program that another thread starts in the same moment holds the output; here the asked one leaves such a one.)
+// (A session's start asks it. The person's git and the engine's reads of a repository: test/platform/program-answer.test.ts, on every system.)
 describe.skipIf(process.platform === "win32")("a program that has ended while something else holds its output", () => {
   const quickly = async <T>(ask: () => Promise<T>): Promise<T> => {
     const at = Date.now(), answer = await ask();
@@ -921,25 +921,11 @@ describe.skipIf(process.platform === "win32")("a program that has ended while so
     return f;
   };
 
-  test("its answer is taken all the same: the person's git, and what the engine reads of a repository", async () => {
-    const dir = temp("held");
-    expect(await quickly(() => gitRuns.run([holding("kept")], { cwd: dir, timeoutMs: 20_000 }))).toMatchObject({ ok: true, out: "kept" });
-    // The engine finds its git once and keeps it, so the stand-in is asked for by the repository: git runs it as an alias of its own.
-    Bun.spawnSync(["git", "init", "-q", dir]);
-    Bun.spawnSync(["git", "-C", dir, "config", "alias.held", `!${holding("read")}`]);
-    expect(await quickly(() => gitRuns.readGit(dir, ["held"]))).toEqual({ out: "read", cut: false });
-  }, 60_000);
-
-  test("so is whether a settings file belongs to the repository", async () => {
+  test("whether a settings file belongs to the repository is answered all the same", async () => {
     const root = temp("shipped"), file = join(root, ".moss", "settings.local.json");
     mkdirSync(join(root, ".moss"));
     writeFileSync(file, "{}");
     expect(await quickly(() => localTierShippedByRepository(root, ".moss", holding("100644 abc 0\\t.moss/settings.local.json\\000")))).toBe(true);
     expect(await quickly(() => localTierShippedByRepository(root, ".moss", holding("")))).toBe(false);
   }, 60_000);
-
-  test("a long output that comes slowly after a pause is read to its end while the program runs", async () => {
-    const r = await gitRuns.run(["/bin/sh", "-c", "printf a; sleep 2; printf b; sleep 2; printf c"], { timeoutMs: 20_000 });
-    expect(r).toMatchObject({ ok: true, out: "abc" });
-  }, 30_000);
 });
