@@ -91,6 +91,7 @@
   "darwinGateAllowed": {
     "src/agents/tests/agent-tool.test.ts": "names the host's system for the fence; its one gate skips Windows, whose levels keep the sandbox",
     "src/bots/tests/approved-run.test.ts": "names the host's system; its one gate skips Windows, whose levels keep the sandbox",
+    "test/computers/peer-open.test.ts": "names the host's system; its gates skip Windows, whose levels keep the sandbox",
     "src/agents/tests/bot-agent-start.test.ts": "names the host's system for the fence; its one gate skips Windows",
     "src/agents/tests/units.test.ts": "\"darwin\" is spawnPlan's platform argument, not a gate; its one gate skips on win32 only",
     "src/registry/tests/remove-busy.test.ts": "\"darwin\" is the platform argument of the retry and removal functions (which errno codes count as busy per OS), not a gate; its gates skip on win32 only",
