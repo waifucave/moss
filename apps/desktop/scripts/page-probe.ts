@@ -135,7 +135,8 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
       await mouse(`${selector} in the page`, window.x + place.x + b.x + b.w / 2, window.y + place.y + b.y + b.h / 2);
     };
     const size = async (width: number, height: number): Promise<void> => {
-      await cdp.evaluate((await conversation()).session, `(() => { window.top.resizeTo(${width}, ${height}); return true; })()`).catch((e: unknown) => say(`the window wasn't resized: ${e instanceof Error ? e.message : String(e)}`));
+      const root = await until("the window's root page", 20_000, async () => (await cdp.documents()).find((d) => d.url === "moss-core://app/"));
+      await cdp.evaluate(root.session, `(() => { window.resizeTo(${width}, ${height}); return true; })()`).catch((e: unknown) => say(`the window wasn't resized: ${e instanceof Error ? e.message : String(e)}`));
       await sleep(2_000);
       say(`window now ${JSON.stringify(await at(await conversation()))}`);
     };
@@ -153,6 +154,8 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     await pressInPage("#more");
     if (await box(".cl-conv-page") === null) { check(false, "a press of the mouse on the page's own button showed it larger"); await press("Show it larger", ".cl-conv-app__bar button"); await sleep(1_500); } else check(true, "a press of the mouse on the page's own button showed it larger");
     await inPlace("larger", ".cl-conv-page__place");
+    // The window's own bar stays over it: its tab can be pressed.
+    check((await cdp.evaluate((await conversation()).session, `(() => { const b = document.querySelector('.cl-window__bar'); if (!b) return false; const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e !== null && b.contains(e); })()`)) === true, "the window's own bar stays over the larger page");
     check(reports().some((r) => r.includes('"mode":"fullscreen"')), "the page knows it is in its larger place");
     await both("larger");
     await pressInPage("#go");

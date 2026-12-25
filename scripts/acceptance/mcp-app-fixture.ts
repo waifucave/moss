@@ -74,7 +74,7 @@ function issueHtml(): string {
 :root{color-scheme:light;--ink:light-dark(#1f1f1f,#ededed);--soft:light-dark(#6b6b6b,#a3a3a3);--line:light-dark(#dcdcdc,#3d3d3d);--field:light-dark(#fff,#262626)}
 *{box-sizing:border-box}body{margin:0;padding:16px;font:14px/20px system-ui;color:var(--ink);background:light-dark(#f7f7f7,#1e1e1e);border:1px solid var(--line);border-radius:12px;min-height:100vh}
 label{display:block;margin:0 0 4px;color:var(--soft)}input,textarea{display:block;width:100%;margin:0 0 12px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:inherit;font:inherit}
-textarea{height:96px;resize:none}body[data-mode=fullscreen] textarea{height:320px}.row{display:flex;gap:8px;justify-content:flex-end}
+textarea{height:96px;resize:none}body[data-mode=fullscreen] textarea{height:320px}body[data-mode=fullscreen] #more{display:none}.row{display:flex;gap:8px;justify-content:flex-end}
 button{height:32px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:inherit;font:inherit}#go{background:var(--ink);color:light-dark(#fff,#1e1e1e);border-color:transparent}</style>
 <body><label for="title">Title</label><input id="title" value="The list is empty after a search"><label for="words">Description</label><textarea id="words">Search for a word with no match, clear the field: the list stays empty until the page is loaded again.</textarea>
 <div class="row"><button id="more">Edit larger</button><button id="go">Create issue</button></div><script>

@@ -2013,9 +2013,10 @@ button.cl-conv-diff:hover {
   color: var(--moss-color-text);
 }
 
-/* The page in its larger place: over what is read, and the message field below stays. */
+/* The page in its larger place: over what is read, never over the window's bar; the message field below stays. */
 .cl-conv:has(> .cl-conv-page) {
   position: relative;
+  isolation: isolate;
 }
 
 .cl-conv-page {
@@ -2025,7 +2026,7 @@ button.cl-conv-diff:hover {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  padding: var(--cl-inset-top, 0px) 0 8px;
+  padding: var(--cl-inset-top, 0px) 16px 12px;
   background: var(--moss-color-surface);
 }
 
@@ -2034,7 +2035,7 @@ button.cl-conv-diff:hover {
   flex: none;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px 6px 16px;
+  padding: 6px 0;
 }
 
 .cl-conv-page__name {
