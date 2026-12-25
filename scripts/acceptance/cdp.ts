@@ -95,9 +95,9 @@ export class Cdp {
   nudged = 0;
 
   /** The small extra captures under way, by document. A capture that starts while a size is set (`Emulation.setDeviceMetricsOverride`)
-   *  gives the window its own size and, when it ends, sets that size again, also after it was taken away (Chromium's page_handler.cc). One
-   *  left over kept MOSS Code's window at 2360x1520 while it waited (run 51845387858) and brought 1180x760 at 2 back when it ended (run
-   *  51851008390), so no size is set or taken away before the extra captures have ended. */
+   *  gives the window its own size and, when it ends, sets that size again, also after it was taken away (Chromium's page_handler.cc). MOSS
+   *  Code's window was at the pictures' 1180x760 at 2 again after it had its own size (run 51851008390), so no size is set or taken away
+   *  before the extra captures have ended. */
   private readonly extra = new Map<string | undefined, Set<Promise<unknown>>>();
 
   send<T = any>(method: string, params: object = {}, session?: string): Promise<T> {

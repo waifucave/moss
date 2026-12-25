@@ -126,14 +126,14 @@ export class Doc {
     await sleep(150);
   }
 
-  /** The pictures' size taken away again, and the page at the size it had before them. (An extra capture still under way would bring the pictures'
-   *  size back: cdp.ts waits for it. Only DevTools sets such a size: no person's window has one.) */
+  /** The pictures' size taken away again, and the page at the size it had before them. First it is set to the page's own: a window that is never shown
+   *  on Windows keeps the last one set, in full pixels, when it is taken away (1024x720 at 1, pictures at 1180x760 at 2: left at 2360x1520 at 1, runs
+   *  51845387858 and, with no capture under way, 51852707300). An extra capture that ends later would bring the pictures' size back: cdp.ts waits for
+   *  it. Only DevTools sets such a size: no person's window has one. */
   private async ownSizeAgain(s: string, own: string): Promise<void> {
+    const [width, height, deviceScaleFactor] = own.split("x").map(Number) as [number, number, number];
     const seen: string[] = [];
-    await this.cdp.send("Emulation.clearDeviceMetricsOverride", {}, s).catch(() => undefined);
-    // (Drawn first: a look right at that moment could still find the size from before a jump.)
-    await this.eval(DRAWN).catch(() => undefined);
-    await this.x.until(`${this.name}'s window at its own size after the pictures`, 10_000, async () => {
+    const itsOwn = (when: string) => this.x.until(`${this.name}'s window at its own size ${when}`, 10_000, async () => {
       const now = await this.eval<string>(PAGE_SIZE).catch(() => "no answer");
       if (now !== seen.at(-1)) seen.push(now);
       return now === own ? true : undefined;
@@ -141,6 +141,12 @@ export class Doc {
       if (err instanceof Error) err.message += ` (${own} before them, then ${seen.join(", ")})`;
       throw err;
     });
+    await this.cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor, mobile: false }, s).catch(() => undefined);
+    await itsOwn("set after the pictures");
+    await this.cdp.send("Emulation.clearDeviceMetricsOverride", {}, s).catch(() => undefined);
+    // (Drawn first: a look right at that moment could still find the size from before a jump.)
+    await this.eval(DRAWN).catch(() => undefined);
+    await itsOwn("after the pictures");
   }
 
   /** A picture of the window, for the owner (a render, never a check): one per scheme asked. */
