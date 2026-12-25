@@ -28,7 +28,7 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
         case .ask: "Asks before it does anything"
         case .askRisky: "Asks only before actions that could do harm"
         case .acceptEdits: "Edits files freely, asks for the rest"
-        case .automatic: "Works without asking. MOSS's own agent can't open your secrets."
+        case .automatic: "Works without asking, as you would yourself."
         }
     }
     /// The same levels in a chat, whose commands and changes stay in its own folder: they decide over its tools outside it
@@ -642,7 +642,7 @@ struct AutomaticConfirmation: View {
             MossGlyph(.shieldAlert, size: 40, relativeTo: .title).foregroundStyle(Theme.waitingText).padding(.top, 24)
             Text("Switch to fully automatic?").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
             Text(chat ? "This chat will use your connectors, plugins and other apps without asking. Your secrets and private files stay closed to it."
-                 : "This session will run commands and change files without asking. MOSS's own agent can't open your secrets or private files; another maker's agent may.")
+                 : "This session will run commands and change files without asking, in any folder, on the network and with the tools you are signed in to.")
                 .font(.subheadline).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding(.horizontal, 8)
             VStack(spacing: 10) {
                 Button(action: onConfirm) {

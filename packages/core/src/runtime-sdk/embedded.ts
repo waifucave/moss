@@ -303,6 +303,14 @@ function writeRootsOf(args: readonly string[]): string[] {
   }
 }
 
+/** Whether the engine gave the session no sandbox (`fence/open-level.ts`): its own word (`sandboxFromHost`), never a settings file's. */
+function openOf(args: readonly string[]): boolean {
+  try {
+    const config = JSON.parse(args[args.indexOf("--config-json") + 1] ?? "") as { sandbox?: { enabled?: unknown }; sandboxFromHost?: unknown };
+    return config.sandboxFromHost === true && config.sandbox?.enabled === false;
+  } catch { return false; }
+}
+
 function sessionIdOf(args: readonly string[]): string {
   const idx = args.indexOf("--config-json");
   try {
@@ -347,11 +355,12 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
   let policyRevision = 0;
   let stopsDropped = false;
   const policyKeys = new Map<string, { key: string; revision: number }>();
-  const currentPolicy = (sessionId = "", roots: readonly string[] = []): EmbeddedHostPathProtection | undefined => {
+  const currentPolicy = (sessionId = "", roots: readonly string[] = [], open = false): EmbeddedHostPathProtection | undefined => {
     if (!deps.home || !fileProtection) return undefined;
     let workshop: readonly string[] = [];
     try { workshop = deps.workshopFolders?.() ?? []; } catch { workshop = []; } // the records can't be read: none opened
-    const base = withWorkshopOpen(embeddedHostPathProtection(deps.home, 0), deps.home, roots, workshop);
+    // A session with no sandbox: its file tools reach what its commands reach.
+    const base: EmbeddedHostPathProtection = open ? { revision: 0, denyReadPaths: [], denyWritePaths: [] } : withWorkshopOpen(embeddedHostPathProtection(deps.home, 0), deps.home, roots, workshop);
     let stops: string[] = [];
     // The runtime refuses the WHOLE policy (every deny with it, and a session's start) over one stop it can't take: each is checked, and one it
     // can't take is left out (fewer stops is the safe direction: the runtime then holds its write roots as usual). The stops are the engine's
@@ -375,6 +384,7 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
   };
   /** Each live Worker's own write roots (its session's sandbox, from the config the SDK hands it). */
   const rootsOf = new Map<EmbeddedWorkerProcess, readonly string[]>();
+  const opens = new WeakSet<EmbeddedWorkerProcess>();
   const live = new Map<EmbeddedWorkerProcess, string>();
   // A-M1 review S2: first, what a dead daemon's sessions left running is killed (verified leaders only), and
   // from here on the live Workers' groups are written down under `<home>/run/` for the next boot to do the same.
@@ -416,7 +426,7 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
       for (let attempt = 0; ; attempt++) {
         if (!live.has(proc)) return; // it ended meanwhile
         try {
-          const policy = currentPolicy(live.get(proc), rootsOf.get(proc))!;
+          const policy = currentPolicy(live.get(proc), rootsOf.get(proc), opens.has(proc))!;
           const applied = await update.call(proc, policy);
           if (applied !== policy.revision) throw new EmbeddedRuntimeUnavailable("embedded host path-policy acknowledgment mismatched");
           return;
@@ -475,7 +485,8 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
     const workflowWorkerCommand = (deps.workflowWorkerCommand ?? runtimeWorkflowWorkerCommand)();
     assertUnprotectedSpawn(options); // recheck after host preparation, at the actual SDK use point
     const roots = writeRootsOf(options.args);
-    const policy = currentPolicy(sessionId, roots);
+    const open = openOf(options.args);
+    const policy = currentPolicy(sessionId, roots, open);
     const needsBootstrapAck = !!policy && contextProtection && !!deps.home && Object.values(hostStorageFloorDescriptor(deps.home)).some(paths => paths.length);
     let releaseBootstrap!: () => void;
     const bootstrap = needsBootstrapAck ? new Promise<void>(resolve => { releaseBootstrap = resolve; }) : undefined;
@@ -501,6 +512,7 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
     const proc = (deps.spawnWorker ?? spawnEmbeddedWorker)(prepared);
     live.set(proc, sessionId);
     rootsOf.set(proc, roots);
+    if (open) opens.add(proc);
     followLedger(); // S2: starts following this Worker's groups
     newest.set(sessionId, proc);
     const onLifecycle = deps.onLifecycle;

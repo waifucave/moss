@@ -318,18 +318,20 @@ const SEARCH_ERROR = /^Error: [^\n]*$/;
  *  note at the end when there are more; Grep's is JSON with `files`, `counts` or `content` rows' `file`. A result in
  *  neither form, but the runtime's one-line error, is replaced (`UNCHECKED_SEARCH`), never passed. When the search's
  *  folder holds any of the user's secret places, the result says some were skipped (`SKIPPED_NOTE`), naming none. */
-export function fenceSearchOutput(name: string, output: unknown, fence: FileFence, cwd: string, input?: unknown, hidden?: (path: string) => boolean): string | undefined {
+export function fenceSearchOutput(name: string, output: unknown, fence: FileFence, cwd: string, input?: unknown, hidden?: (path: string) => boolean, open = false): string | undefined {
   if (name !== "Glob" && name !== "Grep") return undefined;
+  // A session with no sandbox (`fence/open-level.ts`): only the person's read rules drop a hit.
+  if (open && hidden === undefined) return undefined;
   if (typeof output !== "string") return UNCHECKED_SEARCH;
   if (SEARCH_ERROR.test(output)) return undefined;
   const args = (input ?? {}) as Record<string, unknown>;
   const base = typeof args["path"] === "string" && args["path"].trim() !== "" ? opened(args["path"], cwd) : cwd;
   const pattern = name === "Glob" && typeof args["pattern"] === "string" ? args["pattern"] : undefined;
   const root = pattern !== undefined && isAbsolute(pattern) ? globRoot(pattern, base) : base;
-  const secrets = secretsOf(fence, cwd);
+  const secrets = open ? undefined : secretsOf(fence, cwd);
   const places = secrets === undefined ? undefined : placesOf(secrets.userHome, secrets.os);
   const skipped = secrets !== undefined && secretPlacesUnder(root, secrets, places);
-  const shownHere = (f: string) => hitShown(f, fence, base, cwd, places, hidden);
+  const shownHere = (f: string) => open ? !hidden!(opened(f, base)) : hitShown(f, fence, base, cwd, places, hidden);
   if (name === "Glob") {
     const lines = output.split("\n");
     const note = (l: string) => /^\[Truncated to \d+ of \d+ total matches/.test(l);

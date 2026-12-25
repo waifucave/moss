@@ -11,7 +11,7 @@ enum class PermissionLevel(val id: String, val title: String, val detail: String
     Ask("ask", "Ask before every action", "Asks before it does anything"),
     AskRisky("ask-risky", "Ask before risky actions", "Asks only before actions that could do harm"),
     AcceptEdits("accept-edits", "Ask before risky actions, edits allowed", "Edits files freely, asks for the rest"),
-    Automatic("automatic", "Fully automatic", "Works without asking. MOSS's own agent can't open your secrets.");
+    Automatic("automatic", "Fully automatic", "Works without asking, as you would yourself.");
 
     /** The one level that asks once, plainly, before it applies (and then goes with `confirmed: true`). */
     val needsConfirmation: Boolean get() = this == Automatic
@@ -46,7 +46,7 @@ enum class PermissionLevel(val id: String, val title: String, val detail: String
         fun then(id: String?): PermissionLevel? = if (of(id) == Plan) of(id?.substringAfter(':', ""))?.takeIf { it != Plan } else null
 
         const val CONFIRM_TITLE = "Switch to fully automatic?"
-        const val CONFIRM_BODY = "This session will run commands and change files without asking. MOSS's own agent can't open your secrets or private files; another maker's agent may."
+        const val CONFIRM_BODY = "This session will run commands and change files without asking, in any folder, on the network and with the tools you are signed in to."
         /** The question over the levels, and what its "Learn more" opens in place (the iPhone's words). */
         fun question(chat: Boolean): String = "What may this ${if (chat) "chat" else "session"} do without asking?"
         /** What fully automatic comes to for an agent of another maker. */

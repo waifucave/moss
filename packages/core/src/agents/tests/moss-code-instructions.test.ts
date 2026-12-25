@@ -149,7 +149,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent, its instruction files and its 
   darwinTest("a command reads its notes, and no other project's", async () => {
     const api = anthropic();
     const w = make(spawn, api.url);
-    w.level = "automatic";
+    w.level = "ask-risky"; // (its sandbox; at fully automatic there is none)
     const own = join(memoryDirFor(w.project, { mossHome: w.mossHome }), "MEMORY.md");
     const other = join(w.mossHome, "sdk", "projects", "another-project", "memory", "MEMORY.md");
     put(own, "notes-of-this-project");

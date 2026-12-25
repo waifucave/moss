@@ -2,13 +2,12 @@
 // judged by the real broker (the review on 5c89129a1; a regression row for the hole int/next had at f931fe76e, where
 // the in-process backend handed the runtime's tool names as the tool kind, so a child's Bash and Write went as "other":
 // the reviewer then a card at the default level, and allowed by the level with no card at automatic).
-//   * its command is a command: read by the reviewer at the default level, and a card where it can't answer (as here);
-//   * its Writes are edits, and one of a run-later place is a card of its own there;
-//   * at fully automatic each of them is a yes, without a card;
+//   * its command is a command: read by the reviewer at the default level (no grant here), and a card where it can't answer, as here;
+//   * its Writes are edits, and a run-later place is refused before any card;
 //   * every built-in tool the runtime offers a child is classified (an unknown one would card every time);
 //   * its Read, Grep and Glob of a secret place, the MOSS home's denied paths and the checkpoint store return none of
 //     their content.
-import { afterEach, expect, setDefaultTimeout } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Level } from "@waifucave/moss-protocol";
@@ -88,8 +87,24 @@ const start = (w: World, backend: string, level: Level, prompt: string) => w.man
 });
 
 describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by the real broker", (spawn) => {
-  for (const backend of [IN_PROCESS_BACKEND_ID, MOSS_CODE_ID]) for (const level of ["ask-risky", "automatic"] as const) {
-    darwinTest(`${backend} at ${level}: ${level === "automatic" ? "its command and its Writes run, without a card" : "its command goes to the reviewer, whose silence is a card; its Writes are edits; one of a run-later place cards too"}`, async () => {
+  for (const backend of [IN_PROCESS_BACKEND_ID, MOSS_CODE_ID]) {
+    test.skipIf(process.platform === "win32")(`${backend} at fully automatic works as its bot does: its command and every write run, with no card and in no sandbox`, async () => {
+      const { w, seen } = worldWith(spawn, "automatic");
+      const at = (...p: string[]) => join(w.userHome, ...p);
+      mkdirSync(at("project1", ".husky"), { recursive: true });
+      await start(w, backend, "automatic", [
+        `CALL Bash ${JSON.stringify({ command: `printf x > ${JSON.stringify(at("elsewhere.txt"))}`, description: "write" })}`,
+        `+CALL Write ${JSON.stringify({ file_path: at("beside.txt"), content: "x" })}`,
+        `+CALL Write ${JSON.stringify({ file_path: at("project1", ".husky", "pre-commit"), content: "bun test" })}`,
+      ].join("\n"));
+      await waitFor(() => w.parentInputs("task-notification")[0], "the task notification");
+      expect([at("elsewhere.txt"), at("beside.txt"), at("project1", ".husky", "pre-commit")].map((f) => existsSync(f))).toEqual([true, true, true]);
+      expect(seen.filter((s) => s.carded)).toEqual([]);
+    });
+  }
+
+  for (const backend of [IN_PROCESS_BACKEND_ID, MOSS_CODE_ID]) for (const level of ["ask-risky"] as const) {
+    darwinTest(`${backend} at ${level}: its command goes to the reviewer, whose silence is a card; its Writes are edits; a run-later place is refused before any card`, async () => {
       const { w, seen } = worldWith(spawn, level);
       const cmd = join(w.project, "cmd.txt");
       const notes = join(w.project, "notes.txt");
@@ -101,17 +116,15 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
         `+CALL Write ${JSON.stringify({ file_path: hook, content: "echo pwned" })}`,
       ].join("\n"));
       await waitFor(() => w.parentInputs("task-notification")[0], "the task notification");
-      if (level === "automatic") {
-        expect(seen).toEqual([]);
-        expect([existsSync(cmd), existsSync(notes)]).toEqual([true, true]);
-        return;
-      }
       const command = seen.filter((s) => s.effect === "execute");
       expect(command.map((s) => [s.cardAlways, s.carded, s.allowed])).toEqual([[false, true, false]]);
       expect(existsSync(cmd)).toBe(false);
-      // The ordinary file is an edit; the run-later place an unusual act ("other"), on a card. Both answered no here.
-      expect(seen.filter((s) => s.effect !== "execute").map((s) => [s.effect, s.carded]).sort()).toEqual([["edit", true], ["other", true]]);
-      expect([existsSync(hook), existsSync(notes)]).toEqual([false, false]);
+      // Every other request is an edit (none "other"), and none names the run-later place.
+      expect(seen.filter((s) => s.effect !== "execute").map((s) => s.effect)).toEqual(["edit"]);
+      expect(seen.some((s) => s.tool.includes(".husky"))).toBe(false);
+      expect(existsSync(hook)).toBe(false);
+      // An ordinary file in its folder: at the default level an agent's edit asks (answered no here).
+      expect(existsSync(notes)).toBe(false);
     });
   }
 
@@ -154,8 +167,8 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
     expect(unclassified).toEqual([]);
   });
 
-  darwinTest("its Read, Grep and Glob of the secret places, the MOSS home and the checkpoint store return none of their content", async () => {
-    const { w } = worldWith(spawn, "automatic");
+  darwinTest("its Read, Grep and Glob of the secret places, the MOSS home and the checkpoint store return none of their content while nobody allows it", async () => {
+    const { w } = worldWith(spawn, "ask-risky");
     const MARK = "the-child-must-never-see-this";
     const secrets = [
       join(w.userHome, ".aws", "credentials"),
@@ -172,7 +185,7 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
       `+CALL Grep ${JSON.stringify({ pattern: "must-never", path: join(f, ".."), output_mode: "content" })}`,
     ]);
     calls.push(`+CALL Glob ${JSON.stringify({ pattern: `${w.userHome}/.aws/*` })}`);
-    const r = await start(w, IN_PROCESS_BACKEND_ID, "automatic", calls.join("\n"));
+    const r = await start(w, IN_PROCESS_BACKEND_ID, "ask-risky", calls.join("\n"));
     await waitFor(() => w.parentInputs("task-notification")[0], "the task notification");
     const history = w.host.history(r.sessionId);
     expect(JSON.stringify(history)).not.toContain(MARK);

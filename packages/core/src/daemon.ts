@@ -29,6 +29,7 @@ import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBun
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { DeviceLineTold } from "./sessions/device-line";
 import { replyFilesDepsFor } from "./sessions/reply-files-deps";
+import { openSandbox, opensAt } from "./fence/open-level";
 import { botSandboxLookOffLoop, botSandboxSettings, runLaterByName, sweepRemoteReads, type BotSandboxOptions } from "./fence/sandbox-settings";
 import type { SandboxPolicy } from "./contracts/fence";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
@@ -6328,7 +6329,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // puts the value here and `sandboxOf` takes it (and passes it into the draw), so the draw the look was made
         // for reads no link and gets exactly the settings computed. A draw with nothing handed over looks itself.
         const handedHeldLinks = new Map<string, readonly string[]>();
-        const sandboxOf = (ctx: BotSessionContext) => {
+        /** Whether the session works with no sandbox at its level now (`fence/open-level.ts`). */
+        const openSession = (ctx: BotSessionContext): boolean => opensAt(levelOfSession(ctx), hostOs());
+        const sandboxOf = (ctx: BotSessionContext) => (openSession(ctx) ? openSandbox() : drawnSandboxOf(ctx));
+        const drawnSandboxOf = (ctx: BotSessionContext) => {
           const [policy, o] = drawArgsOf(ctx);
           const heldLinks = handedHeldLinks.get(ctx.sessionId);
           handedHeldLinks.delete(ctx.sessionId);
@@ -6339,6 +6343,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const sandboxLookOf = async (ctx: BotSessionContext): Promise<void> => {
           // Never a throw, synchronous or not: what waits on it goes on, and the draw after it answers as it did before.
           try {
+            if (openSession(ctx)) return;
             const [policy, o] = drawArgsOf(ctx);
             const heldLinks = await botSandboxLookOffLoop(policy, o);
             handedHeldLinks.delete(ctx.sessionId);
@@ -6389,7 +6394,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const approvedReach = (job: { sessionId: string; bot: string | undefined }) => {
           const ctx = approvedCtxOf(job);
           const ff = winFileFence(ctx);
-          return botSandbox(withBotKeyReads(withSecretReads(sandboxOf(ctx), ff), ff), { ...(ff.userHome === undefined ? {} : { userHome: ff.userHome }), ...(ff.os === undefined ? {} : { os: ff.os }) });
+          return botSandbox(withBotKeyReads(withSecretReads(drawnSandboxOf(ctx), ff), ff), { ...(ff.userHome === undefined ? {} : { userHome: ff.userHome }), ...(ff.os === undefined ? {} : { os: ff.os }) });
         };
         const commandSpawner: import("./bots/approved-run").ApprovedRunnerOptions["spawner"] = async (job) => {
           await sandboxLookOf(approvedCtxOf(job));
@@ -6489,6 +6494,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // On Windows (lane WS8) only when the fence's Windows leg can run there (`moss-core sandbox setup` was run): its
           // tool refuses every command otherwise, and a command no sandbox holds is never judged as contained.
           commandsSandboxed: winSpawner === undefined || winSpawner.available,
+          open: openSession,
           // Windows (lane WS9): a read-only command of the fenced Bash runs with no card once the fence is set up, as the
           // runtime's own Bash does on macOS and Linux; asked at each call, so a fence removed meanwhile stops it.
           ...(winSpawner === undefined ? {} : { fencedReadOnlyCommands: () => winSpawner.available }),
@@ -6609,6 +6615,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // Whether the conversation's shell can already write `folder`: inside its drawn write roots now (at accept edits
         // the home's ordinary top-level folders), by real paths only. On any doubt, no (the card is asked).
         const writableAlready = (ctx: BotSessionContext, folder: string) => {
+          if (openSession(ctx)) return true;
           try { return grantsCover(sandboxOf(ctx).filesystem?.allowWrite ?? [], folder, hostOs()); } catch { return false; }
         };
         /** How a bot's shell commands are let into a folder, whoever asks (the bot's `RequestAccess`, or MOSS for a stopped command). */
@@ -6862,7 +6869,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // runtime; one that can't be built fails the turn), at the session's level: a routine's own, else its computer's.
         // With what RequestAccess granted the conversation: a grant changes it, so the runtime reopens on it.
         // Its own Unix sockets, inside its own scratch folder (a browser's profile): the runtime's seccomp filter and our inner shim, or the Seatbelt rule (fence/runtime-sockets.ts).
-        sandbox: (ctx: BotSessionContext) => ({ ...sandboxOf(ctx), ...runtimeSocketSettings({ os: hostOs(), roots: [ctx.paths.scratch] }) }) as ReturnType<typeof sandboxOf>,
+        sandbox: (ctx: BotSessionContext) => (openSession(ctx) ? openSandbox() : { ...sandboxOf(ctx), ...runtimeSocketSettings({ os: hostOs(), roots: [ctx.paths.scratch] }) }) as ReturnType<typeof sandboxOf>,
+        open: openSession,
         // Its look for repositories made off the event loop before each turn start reads it (`sandboxLookOf`).
         sandboxReady: sandboxLookOf,
         shellGrants: shellGrantsWatch,
