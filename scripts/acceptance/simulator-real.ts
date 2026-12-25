@@ -192,6 +192,7 @@ try {
   check("a second page", second.text.includes('"Size as it was"'), second.text);
   const pinched = await use({ do: "path", paths: [[[180, 500], [60, 500, 400]], [[220, 500], [340, 500, 400]]], then: "read" });
   check("two fingers pinch", pinched.text.includes('"Size larger"'), pinched.text);
+  // Not the cause when this one is lost, each measured: too soon after the pinch, an app that stalls, the same steps repeated.
   sent.length = 0;
   const edge = await use({ do: "swipe", x: 0, y: 500, toX: 330, toY: 500, then: "read" });
   check("a swipe from the edge goes back", edge.text.includes('button "Greet"'), edge.text);

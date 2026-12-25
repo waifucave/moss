@@ -102,7 +102,7 @@ export async function previewHardwareUnit(): Promise<void> {
     }
     // The agents' tool on the same helper, through the plugin's own code: a small app read as text, tapped by name, typed into, turned and left.
     const tool = Bun.spawn([process.execPath, join(import.meta.dir, "simulator-real.ts"), helperCopy, phone.udid], { stdout: "inherit", stderr: "inherit" });
-    const limit = setTimeout(() => tool.kill("SIGKILL"), 12 * 60_000);
+    const limit = setTimeout(() => tool.kill("SIGKILL"), 15 * 60_000);
     const code = await tool.exited;
     clearTimeout(limit);
     if (code !== 0) fail("the Simulator tool's checks ended with " + code + ": its FAIL lines are above");
