@@ -606,6 +606,8 @@ interface Hosted {
   /** Notes and posted routine results that arrived while no turn ran: folded into the next turn as it starts. */
   pending: QueueItem[];
   running?: Running;
+  /** What the turn had been asked as each agent still at work was sent off, by the call that did. */
+  sentOff?: Map<string, TurnInput[]>;
   /** `stop` has begun: nothing starts, and the turn it ends is recorded without anything else following. */
   stopping: boolean;
   /** `release` is detaching the driver: nothing starts. */
@@ -3372,10 +3374,11 @@ export class DurableSessionHost implements SessionHost {
     return this.#sessions.get(id)?.running?.start.input;
   }
 
-  /** What the turn it runs now began with and what came into it since, in order; none between turns. */
-  turnInputs(id: string): TurnInput[] {
-    const running = this.#sessions.get(id)?.running;
-    return running === undefined ? [] : [running.start, ...running.folds.handed()].map((i) => i.input);
+  /** What the turn it runs now began with and what came into it since, in order; none between turns. `sentOffBy`: what the turn had been asked when that
+   *  call sent an agent off, which may work on long after it, beside turns about something else. */
+  turnInputs(id: string, sentOffBy?: string): TurnInput[] {
+    const s = this.#sessions.get(id), kept = sentOffBy === undefined ? undefined : s?.sentOff?.get(sentOffBy.slice(0, 128));
+    return kept ?? (s?.running === undefined ? [] : [s.running.start, ...s.running.folds.handed()].map((i) => i.input));
   }
 
   /** How many inputs wait for the session's next turn (held by the pause, the lease, the update gate, or a turn). */
@@ -3776,6 +3779,7 @@ export class DurableSessionHost implements SessionHost {
     if (!this.graph.has(s.meta.id)) return;
     const row = subagentOfEvent(event, at);
     if (row !== undefined) {
+      if (s.sentOff?.has(row.id) !== true) (s.sentOff ??= new Map()).set(row.id, this.turnInputs(s.meta.id));
       try {
         this.graph.subagent(s.meta.id, row);
       } catch (err) {
@@ -3784,7 +3788,10 @@ export class DurableSessionHost implements SessionHost {
       return;
     }
     const end = subagentEndOf(event);
-    if (end !== undefined) this.graph.subagentEnded(s.meta.id, end.id, end.state, at);
+    if (end === undefined) return;
+    this.graph.subagentEnded(s.meta.id, end.id, end.state, at);
+    // (One that has ended may have sent off another that goes on.)
+    if (this.graph.fields(s.meta.id).subagents?.some((a) => a.state === "running") !== true) delete s.sentOff;
   }
 
   /** A session joins the graph: who started it, as its meta says, and whether it has ended. Once per session. */

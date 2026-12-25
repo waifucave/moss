@@ -151,6 +151,8 @@ export interface ApprovalRequest {
   /** The act reaches a place that keeps keys or sign-ins, MOSS's own files, or files that run by themselves later: where a level judges risk
    *  with no sandbox (`fence/open-level.ts`) the reviewer reads it, a read too, whatever `contained` says. */
   careful?: boolean;
+  /** A step of an agent in the background: the session's call that sent it off, whose turn's request it belongs to (`SessionHost.turnInputs`). */
+  sentOffBy?: string;
   /** Set by the broker for its reviewer: the act would run with no sandbox, as the person's own. */
   open?: boolean;
   /** Real paths the action touches, for rule 3. */

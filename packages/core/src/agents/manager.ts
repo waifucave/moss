@@ -2922,6 +2922,7 @@ export class AgentManager {
       // One with no sandbox is contained only where its command is plainly harmless (`approvals/harmless-command.ts`).
       ...(effect === "execute" && (open ? harmless : e.sandboxHeld === true && heldCommand) ? { contained: true } : {}),
       ...(careful ? { careful: true } : {}),
+      ...(ask.sentOffBy === undefined ? {} : { sentOffBy: ask.sentOffBy }),
       ...(open && effect === "execute" && startsIn !== undefined ? { cwd: startsIn } : {}),
       paths: ask.paths,
       // No rule from a bot's agent's card (the adversarial review): its request carries its bot's id, so an "always" saved

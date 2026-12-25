@@ -5,14 +5,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options } from "@waifucave/clover-agent-sdk";
-import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version";
 import type { Level } from "@waifucave/moss-protocol";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
 import { FakeFence } from "../../contracts/fakes/fence";
 import { botQuestions } from "../../bots/questions";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { runtimeModelId } from "../../runtime-sdk/model-tag";
-import { FORK_AGENTS_RUNTIME_MIN, runtimeAtLeast, setRuntimeVersionForTestsOnly } from "../../runtime-sdk/versions";
+import { setRuntimeVersionForTestsOnly } from "../../runtime-sdk/versions";
 import type { DurableSessionHost } from "../../sessions/durable-host";
 import { sessionWork } from "../../sessions/work/rpc";
 import { NOT_FOR_A_HELPER } from "../bridge/sessions";
@@ -85,7 +84,6 @@ const sendCopy = (o: object = {}): Call => ["Agent", { description: "Write it do
 const results = (a: Asked | undefined) => JSON.stringify((a?.items ?? []).filter(isResult));
 
 test("a person's session and a bot's are given it; a lead, which sends its work to its members, a session held to other tools and a chat are not", async () => {
-  setRuntimeVersionForTestsOnly(FORK_AGENTS_RUNTIME_MIN);
   const root = mkdtempSync(join(tmpdir(), "moss-fork-")), model = WIRES[0]![2], seen: unknown[] = [], sessions: { stop(): Promise<unknown> }[] = [];
   const backend = new MossCodeBackend({
     clock: { now: () => Date.now() } as never, defaultModel: () => model, sandboxReady: () => true, pause: { mayAct: () => true }, botChild: { sandbox: () => ({ filesystem: { allowWrite: [root] } }) } as never,
@@ -142,10 +140,8 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
   const over = (id: string) => waitFor(() => row(id)?.state !== "running" && host().get(id)?.status === "idle", "the copy's end");
   const plan = () => join(world!.project, "plan.md");
   const write: Call = ["Write", { file_path: "plan.md", content: "walnut" }];
-  const on = () => setRuntimeVersionForTestsOnly(FORK_AGENTS_RUNTIME_MIN);
 
   for (const [wire, providerId, model] of WIRES) test(`${providerId}: it is sent what the session was sent, works beside it, and its answer comes back`, async () => {
-    on();
     const api = provider(wire, [sendCopy()], [write]);
     const id = await run(api, { provider: providerId, model });
     await over(id);
@@ -164,7 +160,6 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
   }, 60_000);
 
   for (const [wire, providerId, model] of WIRES) test(`${providerId}: a tool it loads itself ${wire === "chat" ? "is not there for it, where a model must be told every tool at the start; it goes on" : "is there for it"}`, async () => {
-    on();
     const api = provider(wire, [sendCopy()], [["Glossary", { load: ["Sessions"] }], [SESSIONS, { do: "list" }], write]);
     await over(await run(api, { provider: providerId, model }));
     expect(results(api.ofCopy().at(-1))).toContain(wire === "chat" ? "No such tool available" : "There is no session.");
@@ -172,7 +167,6 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
   }, 60_000);
 
   test("shows as any other agent: a row of its own, its steps from the first thing it did, nothing of the conversation it knows", async () => {
-    on();
     const id = await run(provider("messages", [sendCopy()], [write, ["Read", { file_path: "plan.md" }]]));
     await over(id);
     expect(host().get(id)?.subagents).toMatchObject([{ name: "Write it down", state: "done" }]);
@@ -188,7 +182,6 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
   }, 60_000);
 
   test("is stopped by itself from the background tasks", async () => {
-    on();
     const gate = Promise.withResolvers<void>();
     const api = provider("messages", [sendCopy()], [write], gate.promise);
     const id = await run(api);
@@ -205,7 +198,6 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
   }, 60_000);
 
   test("sends off no copy itself, starts no session, and asks the person nothing", async () => {
-    on();
     const api = provider("messages", [sendCopy()], [sendCopy({ description: "Again" }), ["Glossary", { load: ["Sessions"] }], [SESSIONS, { do: "start", task: "Run the tests." }],
       ["AskUserQuestion", { questions: [{ question: "Which one?", header: "Which", options: [{ label: "This", description: "" }, { label: "That", description: "" }] }] }]]);
     const id = await run(api);
@@ -215,7 +207,6 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
   }, 60_000);
 
   test("keeps to the session's level: at read only it changes nothing", async () => {
-    on();
     const api = provider("messages", [sendCopy()], [write]);
     const id = await run(api, { level: "read-only" });
     await over(id);
@@ -223,7 +214,6 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
   }, 60_000);
 
   test("a session a bot started has it too", async () => {
-    on();
     const id = await run(provider("messages", [sendCopy()], [write]), { by: "bot" });
     await over(id);
     expect(readFileSync(plan(), "utf8")).toBe("walnut");
@@ -234,7 +224,6 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
   const offered = (api: { asked: Asked[] }) => ({ agent: api.asked[0]!.tools.find((t) => t.name === "Agent"), listed: JSON.stringify(api.asked[0]!.items).includes("- fork: ") });
 
   test("an agent of the person's own with that name stays theirs", async () => {
-    on();
     const api = provider("messages", [], []);
     await run(api, { agents: [{ name: "fork", pluginId: "example", markdown: "---\ndescription: Splits a file.\n---\nSplit it." }] });
     expect([offered(api).agent?.description.includes("Forking:"), JSON.stringify(api.asked[0]!.items).includes("- fork: Splits a file.")]).toEqual([false, true]);
@@ -247,8 +236,7 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
     expect([offered(api).agent?.description.includes("Forking:"), offered(api).listed]).toEqual([false, false]);
   }, 60_000);
 
-  // (What the runtime itself says, from the release that has it.)
-  test.if(runtimeAtLeast(RUNTIME_VERSION, FORK_AGENTS_RUNTIME_MIN))("OpenAI is asked for the session's cache by the copy too, and the copy hears it is one of MOSS", async () => {
+  test("OpenAI is asked for the session's cache by the copy too, and the copy hears it is one of MOSS", async () => {
     const [wire, providerId, model] = WIRES[1]!, api = provider(wire, [sendCopy()], []);
     await over(await run(api, { provider: providerId, model }));
     const [first] = api.asked, [copy] = api.ofCopy();
@@ -257,7 +245,7 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
     expect(JSON.stringify(copy!.items)).toContain("You are a forked MOSS agent");
   }, 60_000);
 
-  test.if(runtimeAtLeast(RUNTIME_VERSION, FORK_AGENTS_RUNTIME_MIN))("the model reads when a copy is worth it and that it costs more, and still chooses whether to wait for an ordinary agent", async () => {
+  test("the model reads when a copy is worth it and that it costs more, and still chooses whether to wait for an ordinary agent", async () => {
     const api = provider("messages", [], []);
     await run(api);
     const { agent, listed } = offered(api);

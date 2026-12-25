@@ -844,7 +844,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         routineRun: (session) => codingRoutineRun(side?.host.get(session)),
         reviewer: requestReviewer(input.reviewer, (line) => log(`[approvals] ${line}`), () => personReads().held.map((r) => r.rule), (req) => {
           const host = side?.host, view = req.session === undefined ? undefined : host?.get(req.session);
-          return view === undefined ? undefined : whatWasAsked(view, host!.turnInputs(view.id), (id) => side?.routines?.file(id)?.body ?? codeRoutineText?.(id));
+          return view === undefined ? undefined : whatWasAsked(view, host!.turnInputs(view.id, req.sentOffBy), (id) => side?.routines?.file(id)?.body ?? codeRoutineText?.(id));
         }),
         log: (line) => log(`[approvals] ${line}`),
       });
