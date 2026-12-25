@@ -68,6 +68,8 @@ export type AgentToolJudge = (session: AgentSessionFacts, ctx: BridgeCallContext
 export interface AgentToolJudged {
   /** A command for a terminal tab in the person's own shell, outside the sandbox (`Terminal`): a coding session of theirs alone. */
   outsideTab?: { cwd: string };
+  /** Where a command starts, when known. */
+  cwd?: string;
   /** The call starts a session of the person's (`Sessions`): what its card says of it. */
   startsSession?: StartsSession;
   removesWorktrees?: readonly string[];
@@ -183,6 +185,7 @@ export function agentToolJudge(check: ((ctx: BotSessionContext, origin: () => Tu
     const decide = check(c.page === undefined ? base : ({ ...base, pageAsking: c.page } as BotSessionContext), () => call.origin);
     const r = await decide(c.served, c.input, {
       signal: c.signal ?? call.signal ?? new AbortController().signal, toolUseID: c.callId,
+      ...(c.cwd === undefined ? {} : { cwd: c.cwd }),
       ...(c.ask === undefined ? {} : { decisionReason: { type: "hook", reason: c.ask } }),
     } as unknown as Parameters<CanUseTool>[2]);
     if (r?.behavior === "allow") return { allowed: true, input: (r.updatedInput ?? c.input) as Record<string, unknown> };

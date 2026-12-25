@@ -20,7 +20,7 @@ declare const __MOSS_TEST_BUILD__: string | false | undefined;
 /** A test-marked build: whether the harness has answered a card as the app's origin yet (logged once per run). */
 let harnessAnswered = false;
 import {
-  type AccessKind, type Card, type CardMeta, type CardOption, type CardOutcome, type Level, type Text,
+  type AccessKind, type Card, type CardMeta, type CardOption, type CardOutcome, type Level, type Os, type Text,
   DEFAULT_LEVEL, UNATTENDED_CARD_TIMEOUT_MS, answerTimeOk, cardHashInput,
 } from "@waifucave/moss-protocol";
 import {
@@ -132,6 +132,8 @@ export interface MossApprovalBrokerOptions {
   rules?: RuleStore;
   /** This computer's name: a request with paths that names another computer has paths this one didn't resolve. */
   localComputer?: string;
+  /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: this one. */
+  opensOn?: () => Os;
   /** The class of a bot's edit's paths on this computer (`ordinary-paths.ts`, the controller's ruling R1): `ordinary`
    *  runs without asking at ask for risky actions; `review` goes to the reviewer, then a card; `card` (a `.git`, a
    *  folder on the user's PATH) is a card at ask for risky actions and at accept edits, with no reviewer. Without it,
@@ -219,6 +221,7 @@ export class MossApprovalBroker implements ApprovalBroker {
   #botNames: ((id: string) => Text | undefined) | undefined;
   #isPrivate: ((id: string) => boolean) | undefined;
   readonly #localComputer: string | undefined;
+  readonly #opensOn: (() => Os) | undefined;
   readonly #pathClass: MossApprovalBrokerOptions["pathClass"];
   readonly #heldFolder: MossApprovalBrokerOptions["heldFolder"];
   readonly #pending = new Map<string, Pending>();
@@ -239,6 +242,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     this.#store = opts.rules;
     this.#log = opts.log ?? (() => {});
     this.#localComputer = opts.localComputer;
+    this.#opensOn = opts.opensOn;
     this.#pathClass = opts.pathClass;
     this.#heldFolder = opts.heldFolder;
     let loaded: StoredRule[] = [];
@@ -506,7 +510,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     if (level === "read-only" && !bound) return { allowed: true, by: "level", level };
     // Where the level opens this environment (`fence/open-level.ts`) a bot's or an agent's act is as the person's own: no place is held back from it.
     // Fully automatic asks nobody; at the two below it the reviewer reads what isn't plainly harmless (`#judged`).
-    if (!bound && (req.kind === "tool" || req.kind === "agent-permission") && opensAt(level) && this.#here(req)) return judgesAt(level) ? this.#judged(req, level) : { allowed: true, by: "level", level };
+    if (!bound && (req.kind === "tool" || req.kind === "agent-permission") && opensAt(level, this.#opensOn?.()) && this.#here(req)) return judgesAt(level, this.#opensOn?.()) ? this.#judged(req, level) : { allowed: true, by: "level", level };
     if (writesRunLater(req, this.#fence)) return { allowed: false, by: "fence" }; // rule 3: no bot or agent writes there
     // A file change in one of the person's PATH folders or tool homes (what their shells run by name): a card at every
     // level, fully automatic included; refused where nobody can answer (only a turn the user started may ask, as for a

@@ -73,7 +73,10 @@ export function requestReviewer(reviewer: SafetyReviewer | undefined, log?: (lin
     try {
       let kept: readonly string[] = [];
       try { kept = rules(); } catch { /* the review goes on without them */ }
+      const from = performance.now();
       const v = await reviewer.review(reviewInputOf(req, kept));
+      // How long an act without a sandbox waited for it, never what it was.
+      if (req.open === true) log?.(`the reviewer read ${req.effect === "execute" ? "a command" : `a request (${req.effect})`} in ${Math.round(performance.now() - from)} ms: ${v.verdict}`);
       return v.verdict === "safe" ? "safe" : "risky";
     } catch (e) {
       log?.(`the safety reviewer couldn't judge a ${req.effect} request, so it asks the user: ${e instanceof Error ? e.message : String(e)}`);
