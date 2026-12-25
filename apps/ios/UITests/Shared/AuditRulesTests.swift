@@ -139,6 +139,19 @@ final class AuditRulesTests: XCTestCase {
         XCTAssertNil(try hidden(own))
     }
 
+    /// The same under the top bar: a row there is scrolled down, clear of it.
+    func testATextUnderTheTopBarIsToBeScrolled() throws {
+        let row = Node(.staticText, "Alpha", CGRect(x: 22, y: 90, width: 100, height: 30)), title = Node(.staticText, "Routines", CGRect(x: 150, y: 70, width: 100, height: 30))
+        let bar = Node(.navigationBar, "Routines", CGRect(x: 0, y: 62, width: 402, height: 54), [title])
+        let root = Node(.other, "", CGRect(x: 0, y: 0, width: 402, height: 874), [Node(.scrollView, "", CGRect(x: 0, y: 0, width: 402, height: 874), [row]), bar])
+        let found = try XCTUnwrap(AuditRunner.find(row, in: root)), bars = AuditRunner.bars(root)
+        let box = try XCTUnwrap(AuditRunner.hiding(found.element, within: found.within, under: bars)), open = AuditRunner.openPart(of: box.frame, under: bars)
+        let way = try XCTUnwrap(AuditRunner.pull(row.frame, into: .init(frame: open, inner: box.inner)))
+        XCTAssertGreaterThanOrEqual(row.frame.minY + way.by.dy, bar.frame.maxY)
+        let own = try XCTUnwrap(AuditRunner.find(title, in: root))
+        XCTAssertNil(AuditRunner.hiding(own.element, within: own.within, under: bars))
+    }
+
     /// The options of a question scroll in the box that stands where the message field does: that bar takes nothing of it.
     func testABoxInsideTheBarIsOpenWhole() {
         let box = CGRect(x: 28, y: 300, width: 346, height: 483)

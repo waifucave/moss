@@ -30,7 +30,7 @@ private struct HelpHeader: View {
     let title: String
     let help: String
     var body: some View {
-        HStack(spacing: 0) { FormHeader(title); HelpMark(title: title, text: help) }
+        HStack(spacing: 0) { FormHeader(title); HelpMark(title: title, text: help) }.modifier(HeadingGround())
     }
 }
 
