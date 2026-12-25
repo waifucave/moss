@@ -117,6 +117,19 @@ describe("a turn on another environment always ends", () => {
     expect(notifications(p)).toHaveLength(1);
     expect(p.peersA.run).toMatch(/^\d+-[0-9a-f]{16}$/);
   });
+
+  test("a failure there comes with the sentence the person reads; from an older MOSS, which sends none, it is made here", async () => {
+    const text = "provider request failed (server): HTTP 529 — {}";
+    for (const [said, reads] of [["Anthropic is busy.", "Anthropic is busy."], [undefined, "The provider is busy or not working right now. Try again in a moment."]] as const) {
+      const p = make({ b: { script: [[{ say: "Working." }, { wait: true }, { say: "Done." }]] } });
+      const r = await delegate(p);
+      await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
+      const link = await p.net.endpoint(LAPTOP).connect(STUDIO);
+      link.notify("agent.turnEnded", { id: r.sessionId, turn: 1, run: p.peersA.run, end: { reason: "failed", failure: "error", text, ...(said === undefined ? {} : { said }) }, fence: p.fenceB.token() });
+      const n = await waitFor(() => notification(p.a), "the turn's end");
+      expect(n).toMatchObject({ stopReason: "error", text, said: reads });
+    }
+  });
 });
 
 describe("a stop or an interrupt to an environment that is off is given up after the window, never kept", () => {
