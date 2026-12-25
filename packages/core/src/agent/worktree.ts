@@ -17,7 +17,7 @@ interface GitResult {
 }
 
 function git(args: string[], cwd: string): GitResult {
-  const p = Bun.spawnSync([gitProgram(), "-C", cwd, ...args]);
+  const p = Bun.spawnSync([gitProgram(), "-C", cwd, ...args], { windowsHide: true });
   return { code: p.exitCode ?? 0, stdout: p.stdout.toString(), stderr: p.stderr.toString() };
 }
 

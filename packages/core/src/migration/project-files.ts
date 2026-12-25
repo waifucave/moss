@@ -59,7 +59,7 @@ export interface ProjectMigrationPlan {
 
 function isGitWorkTree(dir: string): boolean {
   try {
-    const out = execFileSync(gitProgram(), ["rev-parse", "--is-inside-work-tree"], { cwd: dir, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+    const out = execFileSync(gitProgram(), ["rev-parse", "--is-inside-work-tree"], { cwd: dir, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
     return out === "true";
   } catch {
     return false;
@@ -68,7 +68,7 @@ function isGitWorkTree(dir: string): boolean {
 
 function isGitTracked(dir: string, relPath: string): boolean {
   try {
-    execFileSync(gitProgram(), ["ls-files", "--error-unmatch", "--", relPath], { cwd: dir, stdio: ["ignore", "ignore", "ignore"] });
+    execFileSync(gitProgram(), ["ls-files", "--error-unmatch", "--", relPath], { cwd: dir, windowsHide: true, stdio: ["ignore", "ignore", "ignore"] });
     return true;
   } catch {
     return false;
@@ -199,7 +199,7 @@ export function runProjectMigration(plan: ProjectMigrationPlan): { skippedRules:
       continue;
     }
     if (step.kind === "mcp") mkdirSync(join(plan.dir, MOSS_PROJECT_DIR), { recursive: true });
-    if (step.method === "git-mv") execFileSync(gitProgram(), ["mv", step.from, step.to], { cwd: plan.dir });
+    if (step.method === "git-mv") execFileSync(gitProgram(), ["mv", step.from, step.to], { cwd: plan.dir, windowsHide: true });
     else renameSync(step.from, step.to);
   }
   const mossSettingsPath = join(plan.dir, MOSS_PROJECT_DIR, "settings.json");
