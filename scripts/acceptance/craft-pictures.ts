@@ -25,6 +25,7 @@ import { designRestJson, onePagePdf, smallSvg, solidPng } from "./creative-step"
 import { smallPng } from "./media-step";
 import { pluginDownloadsFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { thisPlatform } from "../../packages/core/src/registry/core";
+import { mochiFolders } from "./mochi-folder-step";
 import { MOCHI_STATES, mochiLook, openMochi, showMochi } from "./mochi-pictures";
 import {
   ACCENT_FLAG, ALL_PANELS, appearanceProblem, blankPicture, commonestOpaque, contrastRatio, firstFillHex, inkLines, weightProblems, boxColours, DRAWER_WIDTH, expectedPictures, indexMarkdown, nextWindowWidth, outsideHosts, parseEditors, pictureName, pngSize, regionStats, SCHEMES, selectorsOf, systemOfPlatform, themeFollows, toolBarFit, versionOf, WINDOW, widthReached,
@@ -1018,6 +1019,11 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
           }
           await showMochi(ctx, e.plugin, "model");
         }
+        // The build under test keeps each project to its own folder on disk (the app's own row, here before the build is released).
+        const kept = await mochiFolders(ctx);
+        say(`mochi folders: ${kept}`);
+        m.facts.push(kept);
+        await openMochi(ctx, e.plugin);
       }
       // The third layout: the panel alone, at the window's full height (the Files panel closed), in the full window.
       await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);

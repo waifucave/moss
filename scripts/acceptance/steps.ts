@@ -35,6 +35,7 @@ import { DRAG_STEP } from "./drag-step";
 import { REVIEW_STEP } from "./review-step";
 import { SURFACE_COPY_STEP } from "./surface-copy-step";
 import { MOCHI_MAKER_STEP } from "./mochi-maker-step";
+import { MOCHI_FOLDER_STEP } from "./mochi-folder-step";
 import { OUTSIDE_SERVERS_STEP } from "./outside-servers-step";
 import { OUTSIDE_SPAWNS_STEP } from "./outside-spawns-step";
 import { CODE_VOICE_STEP } from "./code-voice-step";
@@ -136,6 +137,7 @@ export const FULL_STEPS = [
   CONVERSATION_COPY_STEP,
   STAGE_COPY_STEP,
   MOCHI_MAKER_STEP,
+  MOCHI_FOLDER_STEP,
   BROWSER_STEP,
   OPENsky_BROWSER_STEP,
   APP_ACCESS_STEP,

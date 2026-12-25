@@ -13,7 +13,8 @@ export type MochiState = (typeof MOCHI_STATES)[number] | "model";
 
 const EDITOR = "document.querySelector('iframe')?.contentWindow";
 
-async function inEditor<T>(ctx: ExampleCtx, plugin: string, body: string): Promise<T | undefined> {
+/** Runs a function's body in the editor's window (`w`; `e` its handle, `doc` its page) and gives what it returns. */
+export async function inEditor<T>(ctx: ExampleCtx, plugin: string, body: string): Promise<T | undefined> {
   for (const d of await layerDocs(ctx.cdp, plugin)) {
     const v = await ctx.cdp.evaluate(d.session, `(async () => { const w = ${EDITOR}; if (!w?.mochiEditor) return ''; const e = w.mochiEditor, doc = w.document; ${body} })()`).catch((err: unknown) => {
       console.log(`mochi: ${String(err).slice(0, 300)}`);
