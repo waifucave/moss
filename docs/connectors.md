@@ -70,6 +70,7 @@ PayPal, Trello) were seen only as far as that page's address: it could still say
 | Replit | not shown | |
 | Higgsfield | not shown | a paid plan |
 | ElevenLabs | not shown | an account kept in the EU, India or Singapore has another address |
+| Tripo | not shown | personal accounts alone; its site turns scripts away, so its guide was read through a search and its install steps in https://github.com/Tripo-Developer/Tripo-Studio-MCP, which the guide names |
 | Replicate | not shown | its sign-in page asks for a token made at Replicate |
 | Resend | yes (https://github.com/resend/resend-mcp) | |
 | PostHog | yes (https://github.com/PostHog/posthog, `services/mcp`) | |

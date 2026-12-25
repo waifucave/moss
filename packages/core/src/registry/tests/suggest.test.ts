@@ -201,7 +201,8 @@ describe("the person's own apps on a Mac", () => {
     const w = world({ more: { os: "darwin" } });
     for (const id of ["moss/mac-music", "moss/google-cloud", "moss/meta", "moss/canva", "moss/render"]) w.records.set(id, { id, state: "off", enabled: false, manifest: {} } as never);
     const says: Record<string, string> = { runpod: "runpod", "run pod": "runpod", gcp: "google-cloud", "google cloud": "google-cloud", s3: "aws", instagram: "meta", "facebook ads": "meta", payments: "stripe", "app builds": "expo", canva: "canva",
-      "apple music": "apple-music", songs: "apple-music", "voice agents": "elevenlabs", "paypal invoices": "paypal", "trello boards": "trello" };
+      "apple music": "apple-music", songs: "apple-music", "voice agents": "elevenlabs", "paypal invoices": "paypal", "trello boards": "trello",
+      tripo: "tripo", "3d model": "tripo", "text to 3d": "tripo", mesh: "tripo", rig: "tripo" };
     for (const [words, id] of Object.entries(says)) expect([words, (await w.s.run("s1", { words })).text.includes(`- id "${id}" · `)]).toEqual([words, true]);
     w.asked.length = 0;
     for (const words of ["unsplash", "stock photos", "figma", "shopify"]) expect((await w.s.run("s1", { words })).text).toContain("in the user's own browser");

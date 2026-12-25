@@ -18,7 +18,7 @@ describe("the connectors MOSS knows", () => {
   });
 
   test("the makers' own are in it; one whose maker doesn't let MOSS in yet isn't offered", () => {
-    expect(CONNECTORS).toHaveLength(46);
+    expect(CONNECTORS).toHaveLength(47);
     const offered = connectorList([]).map((c) => c.id);
     expect(CONNECTORS.filter((c) => !offered.includes(c.id)).map((c) => c.id)).toEqual(["calendly", "zapier", "dropbox"]);
     expect(JSON.stringify(connectorList([]))).not.toMatch(/heldBack|registers/);
@@ -27,7 +27,7 @@ describe("the connectors MOSS knows", () => {
   test("what works with money, starts something that is paid for, or publishes says so on its card", () => {
     const said = (id: string) => CONNECTORS.find((c) => c.id === id)?.limit ?? setUpList([{ id: `moss/${id}`, state: "off", enabled: false } as never])[0]?.about ?? "";
     for (const id of ["stripe", "paypal", "aws", "google-cloud", "runpod", "railway", "render", "replicate", "expo", "meta"]) expect([id, /money|cost/.test(said(id))]).toEqual([id, true]);
-    for (const id of ["lovable", "higgsfield", "elevenlabs"]) expect([id, said(id).includes("credits")]).toEqual([id, true]);
+    for (const id of ["lovable", "higgsfield", "elevenlabs", "tripo"]) expect([id, said(id).includes("credits")]).toEqual([id, true]);
     for (const id of ["lovable", "replit", "netlify"]) expect([id, said(id).includes("for everyone")]).toEqual([id, true]);
     for (const c of CONNECTORS) expect([c.id, (c.limit ?? "").length <= 200, c.about.length <= 200]).toEqual([c.id, true, true]);
   });

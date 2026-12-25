@@ -89,6 +89,8 @@ export const CONNECTORS: readonly Entry[] = [
     "It needs a paid Higgsfield plan, and everything it makes uses your credits."),
   building("elevenlabs", "ElevenLabs", "https://api.elevenlabs.io/v1/mcp", "Makes speech, music, sound effects and pictures with ElevenLabs, and looks after your voice agents there.", "https://elevenlabs.io/docs/eleven-api/resources/mcp-server",
     "Everything it makes uses your ElevenLabs credits."),
+  building("tripo", "Tripo", "https://msapi.tripo3d.ai/mcp", "Makes 3D models from text or pictures in your Tripo Studio account, and remeshes, textures, rigs and animates them.", "https://www.tripo3d.ai/product-doc/studio/mcp/mcp-guide",
+    "Everything it makes uses your Tripo Studio credits. It works with a personal account, not yet with a team's."),
   building("replicate", "Replicate", "https://mcp.replicate.com", "Runs AI models for pictures, video, sound and text on Replicate.", "https://replicate.com/docs/reference/mcp",
     "Each run costs money. Its sign-in page asks for a token you make at Replicate."),
   building("resend", "Resend", "https://mcp.resend.com/mcp", "Sends email from your own domain with Resend, and looks up what was sent.", "https://resend.com/docs/mcp-server", "It can write to real people in your name."),
