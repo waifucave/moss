@@ -1081,7 +1081,8 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       const timer = setInterval(() => { looks++; const now = listing(); if (JSON.stringify(now) !== JSON.stringify(before)) other.push(now); }, 100);
       try { return { r: await f(), looks, other }; } finally { clearInterval(timer); }
     };
-    const wrote = await watched(() => call(t.Bash!, { command: `f=$(mktemp) && echo kept > "$TMPDIR/kept.txt" && echo made > "$f" && cat "$f" && test -d "$HOME" && echo "home $HOME" && sleep 3` }));
+    // (`pwd -W`: Git Bash calls the temp folder it is given `/tmp`, and this is the folder's name on Windows)
+    const wrote = await watched(() => call(t.Bash!, { command: `f=$(mktemp) && echo kept > "$TMPDIR/kept.txt" && echo made > "$f" && cat "$f" && echo "home $(cd "$HOME" && pwd -W)" && sleep 3` }));
     const found = await watched(() => call(t.Bash!, { command: `cat "$TMPDIR/kept.txt"; pwd -W` }));
     const ps = await watched(() => call(t.PowerShell!, { command: "Set-Content -LiteralPath (Join-Path $env:TEMP 'ps.txt') -Value 'ps-kept'; Get-Content -LiteralPath (Join-Path $env:TEMP 'ps.txt'); (Get-Location).Path; Start-Sleep -Seconds 1" }));
     console.log(`[e2e] temp place: ${wrote.looks + found.looks + ps.looks} looks at the project while commands ran; other listings ${JSON.stringify([...wrote.other, ...found.other, ...ps.other].slice(0, 3))}`);
@@ -1102,7 +1103,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect([bg.r.id === undefined, bg.r.running, bg.other]).toEqual([false, 1, []]);
     expect(listing()).toEqual(before);
     // A bot's: its scratch folder is its temp folder, and its home stands there while it runs, as before.
-    const bot = await call(tools.Bash!, { command: `echo "temp $TMPDIR"; echo "home $HOME"` });
+    const bot = await call(tools.Bash!, { command: `echo "temp $(cd "$TMPDIR" && pwd -W)"; echo "home $(cd "$HOME" && pwd -W)"` });
     const place = basename(scratch).toLowerCase();
     expect(bot.text.toLowerCase().split("\n").filter((l) => l.includes(place)).length).toBe(2);
     rmSync(project, { recursive: true, force: true });
