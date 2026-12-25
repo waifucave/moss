@@ -372,7 +372,7 @@ index 75a183e..79d8f7f 100644
  
  /// The picture's size, how large it is shown, and what was just said.
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
-index 980fd69..5c255c0 100644
+index 980fd69..85ee415 100644
 --- a/crates/ui-egui/src/quiet_tests.rs
 +++ b/crates/ui-egui/src/quiet_tests.rs
 @@ -3,6 +3,7 @@
@@ -383,7 +383,7 @@ index 980fd69..5c255c0 100644
  use serde_json::json;
  
  use crate::moss_quiet as parts;
-@@ -121,6 +122,96 @@ fn the_tools_options_show_over_the_bar_when_asked() {
+@@ -121,6 +122,98 @@ fn the_tools_options_show_over_the_bar_when_asked() {
      });
  }
  
@@ -429,6 +429,8 @@ index 980fd69..5c255c0 100644
 +                    Some(all) => out.extend(all.difference(&names).map(|name| format!("{tool:?} at {width}: {name:?} is gone"))),
 +                }
 +            }
++            // The card's state is this thread's: closed again for the next width.
++            press(&mut h, "options");
 +        }
 +        assert!(out.is_empty(), "{} faults:\n{}", out.len(), out.join("\n"));
 +    });
@@ -480,7 +482,7 @@ index 980fd69..5c255c0 100644
  #[test]
  fn a_bar_at_the_picture_is_over_the_tools_and_goes_where_a_card_covers_it() {
      deep(|| {
-@@ -176,7 +267,7 @@ fn a_card_is_as_tall_as_what_is_in_it() {
+@@ -176,7 +269,7 @@ fn a_card_is_as_tall_as_what_is_in_it() {
  #[test]
  fn only_the_first_letter_of_a_name_is_large() {
      deep(|| {
@@ -489,7 +491,7 @@ index 980fd69..5c255c0 100644
          for (written, shown) in [
              ("Align and Distribute", "Align and distribute"),
              ("Quick Actions", "Quick actions"),
-@@ -189,5 +280,9 @@ fn only_the_first_letter_of_a_name_is_large() {
+@@ -189,5 +282,9 @@ fn only_the_first_letter_of_a_name_is_large() {
          ] {
              assert_eq!(crate::i18n::t(written), shown);
          }
