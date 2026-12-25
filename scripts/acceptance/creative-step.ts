@@ -554,8 +554,9 @@ export async function creativeVectorFitStep(ctx: ExampleCtx): Promise<string> {
     await fillWindow(ctx, false);
     await whole("beside the conversation again", (at) => Math.abs(at.room.w - beside.room.w) < 2);
     if (full.zoom <= beside.zoom) fail(`the drawing is no larger over the whole window (${full.zoom}) than beside the conversation (${beside.zoom})`);
-    await tool(ctx, "CreativeExecute", { app: "vector", command: "view.zoomIn" });
-    const chosen = await until("the chosen zoom", 10_000, async () => { const at = await artboardIn(ctx); return at !== undefined && at.zoom > beside.zoom * 1.02 ? at.zoom : undefined; });
+    // Two stops: the first can be a hair above the fitted size.
+    for (let i = 0; i < 2; i++) await tool(ctx, "CreativeExecute", { app: "vector", command: "view.zoomIn" });
+    const chosen = await until("the chosen zoom", 10_000, async () => { const at = await artboardIn(ctx); return at !== undefined && at.zoom > beside.zoom * 1.1 ? at.zoom : undefined; });
     await fillWindow(ctx, true);
     const kept = await until("the wider canvas", 20_000, async () => { const at = await artboardIn(ctx); return at !== undefined && at.room.w > beside.room.w + 50 ? at : undefined; });
     await fillWindow(ctx, false);
