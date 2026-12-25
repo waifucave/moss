@@ -190,7 +190,7 @@ export class AppBridge {
         return;
       }
       case "ui/request-display-mode": {
-        // Only the inline view exists here: whatever the page asks for, this is the mode it has.
+        // Asked of the window, which decides it and answers it itself; one that has no larger place, or is older, has this mode.
         answer(ok(needId(), { mode: "inline" }));
         return;
       }

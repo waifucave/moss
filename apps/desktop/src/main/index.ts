@@ -1164,7 +1164,8 @@ async function ready(): Promise<void> {
       void webViews.place(windowId, mount, web.plugin, spec, bounds).catch((err) => log(`web: ${why(err)}`));
     },
     // An MCP Apps page's view: the engine reads the page and answers its messages (`mcpApp.*`, the window's own door).
-    appFrame: (windowId, key, call, bounds, note) => webViews.placeApp(windowId, key, call, bounds, note),
+    appFrame: (windowId, key, call, bounds, note, larger) => webViews.placeApp(windowId, key, call, bounds, note, larger),
+    appKnown: (key) => webViews.appKnown(key),
     appGone: (key) => webViews.dropApp(key),
   }, log, ipcStats);
   startCensus(runtime);
@@ -1352,6 +1353,7 @@ async function ready(): Promise<void> {
   }
   syncAppearance();
   nativeTheme.on("updated", syncAppearance);
+  nativeTheme.on("updated", () => webViews.themeChanged());
   // A card page's scheme is the app's word, told to every card page, shown or not (sealed-scheme.ts): a hidden or offscreen frame does
   // not re-read `prefers-color-scheme` when the Theme changes.
   // A frame the page is removing (a panel just closed) is left out (live-frames.ts, lane CE12): reading it threw out of this listener,
@@ -4588,6 +4590,8 @@ const webViews = new WebViews((windowId) => {
       request: async (session, callId, message, pressed) => (madePageOf(callId) === undefined ? client.request("mcpApp.request", { session, callId, message, pressed }, 90_000) : { messages: [] }),
     };
   },
+  dark: () => nativeTheme.shouldUseDarkColors,
+  locale: () => app.getLocale(),
   // A page's link goes the way every other address the app is asked to open goes (`show`'s url kind: the headless
   // "would open" line, http and https only). The engine accepted it only inside the person's press in that view.
   openLink: (url) => {

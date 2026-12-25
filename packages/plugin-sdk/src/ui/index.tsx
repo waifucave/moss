@@ -2518,17 +2518,33 @@ export function useCardAnswer(cardId: string): { press?: () => Promise<boolean>;
 
 export const Cards = { Root: Card, Field: CardField, Approve: CardApprove, Deny: CardDeny };
 
+/** What of a scrolled list is really in sight: what lies over its edges (a title bar, the message field) is in its scroll padding. */
+function sightOf(p: HTMLElement, o = getComputedStyle(p)): { top: number; bottom: number; left: number; right: number } {
+  const r = p.getBoundingClientRect(), px = (v: string | undefined) => { const n = parseFloat(v ?? ""); return Number.isFinite(n) && !String(v).endsWith("%") ? n : 0; };
+  return { top: r.top + px(o.scrollPaddingTop), bottom: r.bottom - px(o.scrollPaddingBottom), left: r.left, right: r.right };
+}
+
 /** Whether any scrolling or clipping ancestor (or the window) cuts `b` off: the core's view is a native one over the window and
  *  cannot be clipped to a scrolled list, so a page shows only while all of its place is in sight. */
 function clippedAway(el: HTMLElement, b: DOMRect): boolean {
   for (let p = el.parentElement; p !== null; p = p.parentElement) {
     const o = getComputedStyle(p);
     if (/(auto|scroll|hidden|clip)/.test(`${o.overflowX} ${o.overflowY}`)) {
-      const r = p.getBoundingClientRect();
+      const r = sightOf(p, o);
       if (b.top < r.top - 1 || b.bottom > r.bottom + 1 || b.left < r.left - 1 || b.right > r.right + 1) return true;
     }
   }
   return b.top < -1 || b.left < -1 || b.bottom > document.documentElement.clientHeight + 1 || b.right > document.documentElement.clientWidth + 1;
+}
+
+/** The height of what of the list around `el` is in sight, less a little air; without such a list there is no bound. */
+function roomOf(el: HTMLElement): number {
+  for (let p = el.parentElement; p !== null; p = p.parentElement) {
+    if (!/(auto|scroll)/.test(getComputedStyle(p).overflowY) || p.clientHeight <= 0) continue;
+    const s = sightOf(p);
+    return Math.max(120, Math.floor(s.bottom - s.top) - 24);
+  }
+  return Infinity;
 }
 
 /** Whether something of the window (a dialog, a menu) lies over the middle of `b`: the core's view would draw over it. */
@@ -2538,38 +2554,50 @@ function coveredAt(el: HTMLElement, b: DOMRect): boolean {
   return top !== null && top !== el && !el.contains(top);
 }
 
-/** MCP Apps views (§5.5): the page of a tool call, drawn by the core in an isolated view of its own over this element. The
- *  element takes the height the page says it needs (capped by the core); while the core reads the page it holds a short
+/** MCP Apps views (§5.5): the page of a tool call, drawn by the core in an isolated view of its own over this element, or over the larger
+ *  place the component gives it. The element takes the height the page says it needs (capped by the core and by what is in sight); while the core reads the page it holds a short
  *  placeholder, and when no page can be shown (another computer's tool, a refusal, a host with no views) it draws nothing,
  *  so the tool's text result is what shows. */
-export function AppView({ call, className, fill, fallback }: AppViewProps) {
+export function AppView({ call, className, fill, fallback, larger }: AppViewProps) {
   const part = usePart();
   const [el, setEl] = useState<HTMLElement | null>(null);
   const [view, setView] = useState<{ gone: boolean; height: number }>({ gone: false, height: 160 });
+  // The most height it takes: what of the list it lies in is in sight. A higher one scrolls inside itself (it would never be in sight whole).
+  const [room, setRoom] = useState(Infinity);
+  const tell = useRef(larger);
+  tell.current = larger;
+  const offers = larger !== undefined, big = (larger?.place ?? null) as HTMLElement | null;
   useEffect(() => {
     const bridge = rt().bridge;
     if (el === null) return;
+    const at = big ?? el, mode = offers ? big !== null : undefined;
+    const heard = (m: { height?: number; can?: boolean }): void => {
+      if (typeof m.height === "number") { const h = Math.max(24, Math.ceil(m.height)); setView((v) => (v.height === h && !v.gone ? v : { gone: false, height: h })); }
+      if (m.can !== undefined) tell.current?.onCan?.(m.can);
+    };
     if (bridge.appView === undefined) { setView((v) => (v.gone ? v : { ...v, gone: true })); return; }
     let last = "";
     const measure = () => {
-      const b = el.getBoundingClientRect();
-      const shown = b.width > 0 && b.height > 0 && document.visibilityState !== "hidden" && el.isConnected && !clippedAway(el, b) && !(fill === true && coveredAt(el, b));
+      if (fill !== true) setRoom(roomOf(el));
+      const b = at.getBoundingClientRect();
+      const shown = b.width > 0 && b.height > 0 && document.visibilityState !== "hidden" && at.isConnected && !clippedAway(at, b) && !coveredAt(at, b);
       const rect = shown ? { x: b.x, y: b.y, width: b.width, height: b.height } : null;
       const key = JSON.stringify(rect);
       if (key === last) return;
       last = key;
-      void bridge.appView!(part.mount, call, rect).then((r) => { if (r === undefined) setView((v) => (v.gone ? v : { ...v, gone: true })); }).catch(() => undefined);
+      void bridge.appView!(part.mount, call, rect, undefined, mode).then((r) => { if (r === undefined) setView((v) => (v.gone ? v : { ...v, gone: true })); else heard(r); }).catch(() => undefined);
     };
     const off = onLayerMessage((m) => {
       if (m.type !== "app-view" || m.session !== call.session || m.callId !== call.callId) return;
       if (m.unavailable === true) setView((v) => ({ ...v, gone: true }));
-      else if (typeof m.height === "number") { const h = Math.max(24, Math.ceil(m.height)); setView((v) => (v.height === h && !v.gone ? v : { gone: false, height: h })); }
+      else heard(m);
+      if (m.asks !== undefined) tell.current?.onAsk?.(m.asks === "larger");
     });
-    const stop = trackRect(el, measure, () => { void bridge.appView!(part.mount, call, null, true).catch(() => undefined); });
+    const stop = trackRect(at, measure, () => { void bridge.appView!(part.mount, call, null, true, mode).catch(() => undefined); });
     return () => { off(); stop(); };
-  }, [el, part.mount, call.session, call.callId, fill]);
+  }, [el, part.mount, call.session, call.callId, fill, offers, big]);
   if (view.gone) return <>{fallback}</>;
-  return <div ref={setEl} className={className} data-moss-app-view={call.callId} style={{ display: "block", width: "100%", height: fill === true ? "100%" : view.height }} />;
+  return <div ref={setEl} className={className} data-moss-app-view={call.callId} style={{ display: "block", width: "100%", height: fill === true ? "100%" : Math.min(view.height, room) }} />;
 }
 
 /** The UI API as lane B declared it. */
