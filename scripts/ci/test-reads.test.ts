@@ -33,6 +33,10 @@ describe("the scan of what a test reads", () => {
     expect([...readsOf(`readFileSync(join(ROOT, "VERSION"), "utf8")`, t)]).toEqual(["VERSION"]);
   });
 
+  test("an import without its ending is a read of that file, not of its folder", () => {
+    expect([...readsOf(`import { a } from "../../../scripts/a";`, t)]).toEqual(["scripts/a.ts"]);
+  });
+
   test("a name that is not in the repo is no read", () => {
     expect([...readsOf(`join(ROOT, "plugins", "nothing", "here.ts")`, t)]).toEqual([]);
     expect([...readsOf(`"docs/not-a-file-anywhere.md"`, t)]).toEqual([]);

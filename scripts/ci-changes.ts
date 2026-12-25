@@ -97,6 +97,8 @@ const READ_BY_SCRIPTSMAC: readonly Pattern[] = [
   "VERSIONS.json", "apple/ComputerUse/VERSION", "apple/Cowork/", "apple/Winter/project.yml", "packages/cli/src/", "packages/core/src/", "packages/core/test/cowork/",
 ];
 const READ_BY_WORKSPACES: readonly Pattern[] = [
+  // the apps' tests of what a build may hold read the test build's markers
+  "scripts/test-build.ts",
   // apps/desktop's file-log test imports the acceptance's evidence list (the one file; the steps' needle scan is a scripts test)
   "scripts/acceptance/evidence-lines.ts",
   // the opensky plugin's tests and its fetch script use the release's build-file reader and the plugins tree's signing plan
