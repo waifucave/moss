@@ -8,6 +8,9 @@
 //   refused or invalid, never at scan time. Built when it turns so; a development folder, whose tree changes with each
 //   edit, rebuilds each time its tree hash changes. A tree that moves on while a build runs: that build is killed and
 //   its result dropped.
+// * Again: a build that failed on the plugin's own files stays failed for that tree. One that was given up (its time was over,
+//   it couldn't start, it stopped without an answer) says nothing about the plugin: it is made again at once, the plugin going
+//   on meanwhile, and given up again, by itself after `againMs` and then at growing gaps. The engine's start tries every one.
 // * The child: the plugin Bun (`pluginBun`) running MOSS's builder bundle, with MOSS's bunfig, `--no-env-file`,
 //   `--no-macros`, an empty staging folder as its working folder, an environment of its own (no variable of the
 //   daemon's), and on macOS the plugin fence: reads the plugin's real folder, the bundle, its Bun and the bunfig;
@@ -117,14 +120,14 @@ export function childRunner(o: { mossHome: string; userHome?: string; bun?: stri
         resolve(r);
       };
       const timeoutMs = o.timeoutMs ?? CLIENT_BUILD_LIMITS.timeoutMs;
-      const timer = setTimeout(() => done({ ok: false, message: `the build took longer than ${Math.round(timeoutMs / 1000)} s and was stopped` }), timeoutMs);
+      const timer = setTimeout(() => done({ ok: false, message: `the build took longer than ${Math.round(timeoutMs / 1000)} s and was stopped`, givenUp: true }), timeoutMs);
       const maxRss = o.maxRssBytes ?? CLIENT_BUILD_LIMITS.maxRssBytes;
       let unreadable = 0;
       const watch = setInterval(() => {
         if (child.pid === undefined) return;
         const kb = residentKb(child.pid);
         // A figure that can't be read is not "no limit": a build whose memory can't be seen for three looks in a row is stopped.
-        if (!Number.isFinite(kb)) { if (child.exitCode === null && ++unreadable >= 3) done({ ok: false, message: "the build's memory use couldn't be read, so its memory limit couldn't be held, and it was stopped" }); return; }
+        if (!Number.isFinite(kb)) { if (child.exitCode === null && ++unreadable >= 3) done({ ok: false, message: "the build's memory use couldn't be read, so its memory limit couldn't be held, and it was stopped", givenUp: true }); return; }
         unreadable = 0;
         if (kb * 1024 > maxRss) done({ ok: false, message: `the build used more than ${Math.round(maxRss / 1024 / 1024)} MiB of memory and was stopped` });
       }, o.watchEveryMs ?? 500);
@@ -136,7 +139,7 @@ export function childRunner(o: { mossHome: string; userHome?: string; bun?: stri
       child.stderr.on("data", (b: Buffer) => {
         if (err.length < 8 * 1024) err += b.toString("utf8");
       });
-      child.on("error", (e) => done({ ok: false, message: `the build couldn't start: ${e.message}` }));
+      child.on("error", (e) => done({ ok: false, message: `the build couldn't start: ${e.message}`, givenUp: true }));
       afterLastWords(child, "a plugin's build", (code) => {
         const line = out.split("\n").find((l) => l.startsWith("{"));
         try {
@@ -144,7 +147,7 @@ export function childRunner(o: { mossHome: string; userHome?: string; bun?: stri
           if (r !== undefined && typeof r.ok === "boolean") return done(r);
         } catch { /* below */ }
         if (err.trim() !== "") o.log?.(`plugins: the client builder said: ${plainNote(err).slice(0, 300)}`);
-        done({ ok: false, message: `the build stopped (exit ${code ?? "by a signal"})` });
+        done({ ok: false, message: `the build stopped (exit ${code ?? "by a signal"})`, givenUp: true });
       });
       child.stdin.end(JSON.stringify(job));
     });
@@ -176,6 +179,8 @@ export interface ClientBuildsOptions {
   quietMs?: number;
   /** At most one build start per plugin in this long, so one plugin's churn can't hold the slots. */
   minGapMs?: number;
+  /** How long after a build was given up twice it is tried again; then twice as long each time, an hour at most. */
+  againMs?: number;
   log?: (line: string) => void;
   userHome?: string;
 }
@@ -196,6 +201,8 @@ export class ClientBuilds {
   readonly #jobs = new Map<string, Job>();
   readonly #queue: { id: string; treeHash: string; wantedAt: number }[] = [];
   readonly #lastStart = new Map<string, number>();
+  /** The builds given up, by plugin: how often in a row for this tree, and the next try once it has been said. */
+  readonly #givenUp = new Map<string, { treeHash: string; times: number; again?: ReturnType<typeof setTimeout> }>();
   #wake: ReturnType<typeof setTimeout> | undefined;
   readonly #listeners = new Set<(id: string) => void>();
   #running = 0;
@@ -238,6 +245,7 @@ export class ClientBuilds {
     if (this.#wake !== undefined) clearTimeout(this.#wake);
     this.#stop();
     for (const j of this.#jobs.values()) j.abort.abort();
+    for (const g of this.#givenUp.values()) clearTimeout(g.again);
     this.#queue.length = 0;
   }
 
@@ -302,7 +310,7 @@ export class ClientBuilds {
       this.#lastStart.set(id, Date.now());
       result = await running;
     } catch (e) {
-      result = { ok: false, message: `the build couldn't run: ${e instanceof Error ? e.message : String(e)}` };
+      result = { ok: false, message: `the build couldn't run: ${e instanceof Error ? e.message : String(e)}`, givenUp: true };
     } finally {
       this.#running--;
       this.#jobs.delete(id);
@@ -316,9 +324,20 @@ export class ClientBuilds {
         // Nothing of this plugin's is kept: its builds' folder goes with the staging one.
         this.#built.delete(id);
         rmSync(dir, { recursive: true, force: true });
+        const last = this.#givenUp.get(id);
+        clearTimeout(last?.again);
+        this.#givenUp.delete(id);
+        if (result.givenUp === true) {
+          const g: { treeHash: string; times: number; again?: ReturnType<typeof setTimeout> } = { treeHash, times: last?.treeHash === treeHash ? last.times + 1 : 1 };
+          this.#givenUp.set(id, g);
+          if (g.times === 1) return void this.#queue.push({ id, treeHash, wantedAt: Date.now() });
+          g.again = setTimeout(() => this.#o.registry.setBuildFailure(id, treeHash, null), Math.min((this.#o.againMs ?? 5 * 60_000) * 2 ** (g.times - 2), 60 * 60_000));
+          (g.again as { unref?: () => void }).unref?.();
+        }
         this.#o.registry.setBuildFailure(id, treeHash, `its client didn't build: ${plainNote(result.message)}`);
         return;
       }
+      this.#givenUp.delete(id);
       const final = join(dir, hashDir(treeHash));
       rmSync(final, { recursive: true, force: true });
       renameSync(staging, final);
