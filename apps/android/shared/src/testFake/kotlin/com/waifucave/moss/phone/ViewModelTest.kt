@@ -419,6 +419,37 @@ class ViewModelTest {
         assertNull(m.question)
     }
 
+    /** What is picked and written on a question that waits stands when the person opens another session and comes back: the conversation is made anew
+     *  then. Answered, nothing of it is left. */
+    @Test fun aWaitingQuestionsAnswerStandsWhenAnotherSessionWasOpened() = runTest {
+        val c = fake(); val drafts = HostDraftStore()
+        suspend fun open(id: String, host: String = "default") =
+            ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == id }), c, hostID = host, draftStore = drafts).also { it.loadComposer() }
+        val first = open("c4"); first.codeRunOf(first.question!!).write("Teal, like the sea")
+        open("c2")
+        val elsewhere = open("c4", "other-host")
+        assertEquals("another environment's question has its own", "", elsewhere.codeRunOf(elsewhere.question!!).own)
+        val again = open("c4"); val q = again.question!!
+        assertEquals("Teal, like the sea", again.codeRunOf(q).own)
+        assertTrue(again.answerQuestion("ask_1", mapOf("Which colour should the new tag have?" to "Teal")))
+        assertNull("answered: nothing is left", drafts.answer("default", "c4"))
+        assertEquals("the card keeps its answer until it has gone", "Teal, like the sea", again.codeRunOf(q).own)
+        assertNull(drafts.answer("default", "c4"))
+        drafts.clear("other-host")
+        assertNull(drafts.answer("other-host", "c4"))
+    }
+
+    /** A bot's question of several: the picks, and which of them have their answer, stand while the person is with another bot; skipped, they go. */
+    @Test fun aBotsPicksStandWhenAnotherBotWasOpened() = runTest {
+        val c = fake(Scenario.severalQuestions); val drafts = HostDraftStore(); val luna = SampleData.bots.first { it.id == "luna" }
+        suspend fun open() = ConversationModel(ConversationModel.Source.OfBot(luna), c, draftStore = drafts).also { it.loadComposer() }
+        val first = open(); assertNull(first.runOf(first.question!!).press(1, 0))
+        val again = open(); val run = again.runOf(again.question!!)
+        assertTrue(run.draft.isPicked(1, 0)); assertEquals(setOf(0), run.ended)
+        assertTrue(again.skipQuestion("ask_two"))
+        assertNull(drafts.answer("default", luna.mainSession))
+    }
+
     /** An answer or a skip carries the call the composer drew: for another call it is refused, and nothing is sent. */
     @Test fun anAnswerForAnotherCallIsRefused() = runTest {
         val c = fake()

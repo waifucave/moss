@@ -473,7 +473,7 @@ public struct MossRoot: View {
     private func sideStrip(_ host: PairedComputer) -> DockedSide? {
         guard let bot = bots.rows.first(where: { $0.id == selectedID })?.bot else { return nil }
         return DockedSide(open: sideOpen, width: BotSideStrip.width(sideEntry), full: sideFull && sideEntry != nil,
-                          view: AnyView(BotSideStrip(bot: bot, client: client, cards: cards, hostID: host.id, entry: $sideEntry, file: $sideFile, full: $sideFull, settings: settings, onPlugin: { settingsAt = "plugins|" + $0; showSettings = true }, onSettings: { settingsBot = bot })))
+                          view: AnyView(BotSideStrip(bot: bot, client: client, cards: cards, hostID: host.id, drafts: drafts, entry: $sideEntry, file: $sideFile, full: $sideFull, settings: settings, onPlugin: { settingsAt = "plugins|" + $0; showSettings = true }, onSettings: { settingsBot = bot })))
     }
 
     private func botPage(_ host: PairedComputer) -> some View {

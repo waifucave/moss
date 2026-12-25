@@ -1308,6 +1308,15 @@ describe("a coding agent's finished plan", () => {
     expect((screen.getByRole("button", { name: /^Keep planning/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  test("the words stand while the person looks at another session, and go once they are sent", async () => {
+    const show = (session: string, more: object = {}) => { cleanup(); renderView({ items: [PLAN], session, onAnswerPlan: async () => undefined, ...more }); return screen.getByRole("textbox") as HTMLTextAreaElement; };
+    fireEvent.change(show("s-plan"), { target: { value: "Smaller steps." } });
+    expect(show("s-other").value).toBe("");
+    expect(show("s-plan").value).toBe("Smaller steps.");
+    await press(/^Keep planning/);
+    expect(show("s-plan").value).toBe("");
+  });
+
   test("once it is over it says what came of it, with no buttons", () => {
     for (const [answers, words] of [["Start", "Started"], ["Keep planning", "Kept planning"], ["Smaller steps.", "Smaller steps."], [undefined, "Not started"]] as const) {
       cleanup();
@@ -1403,6 +1412,34 @@ describe("a coding agent's question", () => {
     skip();
     skip();
     expect([onAnswerQuestion.mock.calls.length, onSkipQuestion.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  test("another session opened and back: the picks, the own words, the skipped one and the question on show stay while it waits", async () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => Promise.resolve());
+    const asks = question(at(0, 1, 0), { questions: [deploy, parts, { ...deploy, question: "And the copy?" }] });
+    const show = (session: string, more: object = {}) => { cleanup(); renderView({ items: [asks], session, onAnswerQuestion, onSkipQuestion: () => undefined, ...more }); };
+    show("s-kept");
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Search" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "the footer" } });
+    // The same call in another session is another question.
+    show("s-other");
+    expect(screen.getByText("1 of 3")).toBeTruthy();
+    show("s-kept");
+    expect(screen.getByText("2 of 3")).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Search" }).getAttribute("aria-checked")).toBe("true");
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("the footer");
+    fireEvent.click(screen.getByRole("button", { name: /^Next$/ }));
+    await act(async () => void fireEvent.click(opt(/In the cloud/)));
+    expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Which parts first?": "Search, the footer", "And the copy?": "In the cloud" } });
+    // Answered: nothing of it is left.
+    show("s-kept");
+    expect(screen.getByText("1 of 3")).toBeTruthy();
+    // Withdrawn while it is on show: nothing is left either.
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "in the attic" } });
+    show("s-kept", { items: [{ ...asks, state: "withdrawn" }] });
+    show("s-kept");
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
   });
 
   test("answered in part, the card in the transcript says which question was skipped", () => {

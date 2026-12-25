@@ -125,7 +125,7 @@ public struct ConversationScreen: View {
     /// A bot's open question, answered in the conversation: it doesn't hold the bot, nor the message box.
     private var chatQuestion: AskQuestion? { model.kind == .bot && !model.gone ? model.question : nil }
     private func answering(_ q: AskQuestion) -> some View {
-        BotQuestionView(question: q, asker: speaker, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
+        BotQuestionView(question: q, asker: speaker, kept: model.work(on: q), onKeep: { [model] in model.keep($0) }, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
                              onSkip: { drawn in await model.skipQuestion(drawn) })
             // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
             .id(q.callId)
@@ -450,10 +450,12 @@ public struct ConversationScreen: View {
                                 // An agent's question can be skipped where its environment takes a skip.
                                 Group {
                                     if let plan = q.questions.first?.plan {
-                                        PlanComposerView(question: q, plan: plan, then: PermissionLevel.then(level: model.level), onThen: { await model.setPlanThen($0, confirmed: $1) },
+                                        PlanComposerView(question: q, plan: plan, then: PermissionLevel.then(level: model.level),
+                                                         words: model.work(on: q)?.draft.other[0] ?? "", onWords: { [model] in model.keep(words: $0, on: q) },
+                                                         onThen: { await model.setPlanThen($0, confirmed: $1) },
                                                          onAnswer: { drawn, answers in await model.answerQuestion(answers, to: drawn) })
                                     } else {
-                                        CodeQuestionView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
+                                        CodeQuestionView(question: q, kept: model.work(on: q), onKeep: { [model] in model.keep($0) }, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
                                                          onSkip: model.canSkipQuestion ? { drawn in await model.skipQuestion(drawn) } : nil)
                                     }
                                 }

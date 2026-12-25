@@ -67,12 +67,12 @@ fun CodeQuestion(
     onSubmit: suspend (callId: String, answers: Map<String, String>) -> Boolean,
     /** Skips it; `null` where its environment takes no skip. */
     onSkip: (suspend (callId: String) -> Boolean)? = null,
+    // A new call is a new run: nothing picked for one is ever shown, or sent, for another. The conversation gives the one it keeps while the question waits.
+    run: CodeQuestionRun = remember(question.callId) { CodeQuestionRun(question) },
 ) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
-    // A new call is a new run: nothing picked for one is ever shown, or sent, for another.
-    val run = remember(question.callId) { CodeQuestionRun(question) }
-    fun send(act: suspend () -> Boolean) { if (!run.sending) { run.sending = true; scope.launch { act(); run.sending = false } } }
+    fun send(act: suspend () -> Boolean) { if (!run.sending) { run.sending = true; scope.launch { try { act() } finally { run.sending = false } } } }
     fun answer(all: Map<String, String>?) { if (all != null) send { onSubmit(question.callId, all) } }
     val shape = RoundedCornerShape(28.dp)
     Column(

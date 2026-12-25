@@ -642,9 +642,9 @@ fun ConversationScreen(
                     } else if (q != null) key(q.callId) {
                         // Answers and a skip carry the call the composer drew: the model refuses them for another one.
                         val plan = q.questions.firstOrNull()?.plan
-                        if (plan != null) PlanComposer(q, plan, PermissionLevel.then(model.level), onThen = { model.setPlanThen(it, confirmed = it.needsConfirmation) }, onAnswer = { callId, answers -> model.answerQuestion(callId, answers) })
+                        if (plan != null) PlanComposer(q, plan, PermissionLevel.then(model.level), onThen = { model.setPlanThen(it, confirmed = it.needsConfirmation) }, onAnswer = { callId, answers -> model.answerQuestion(callId, answers) }, run = model.codeRunOf(q))
                         else CodeQuestion(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
-                            onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null)
+                            onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null, run = model.codeRunOf(q))
                     } else if (bot != null && (boxCard != null || boxed)) {
                         PermissionBox(boxCard, boxHold, cards, replyAccent) { boxed = false; if (backToKeys) { backToKeys = false; keysAgain++ } }
                     } else {

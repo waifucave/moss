@@ -30,6 +30,7 @@ struct BotSideStrip: View {
     let client: any EngineClient
     let cards: CardsModel
     let hostID: String
+    let drafts: HostDraftStore
     @Binding var entry: Entry?
     @Binding var file: File?
     @Binding var full: Bool
@@ -106,7 +107,7 @@ struct BotSideStrip: View {
         case .files:
             if let file { SideFile(file: file, bot: bot, client: client, onEscape: { if full { full = false } else { self.file = nil } }).id(file.id) } else { LibraryView(client: client, strip: true, onFile: { file = .library($0) }) }
         case .agents:
-            SideAgents(client: client, cards: cards, hostID: hostID, strip: true).padding(.leading, -8)
+            SideAgents(client: client, cards: cards, hostID: hostID, drafts: drafts, strip: true).padding(.leading, -8)
         case .routines:
             BotRoutines(bot: bot, client: client, plain: true, onChat: { full = false }).id(bot.id).padding(.leading, -20)
         case .environment:
@@ -302,6 +303,8 @@ struct SideAgents: View {
     let client: any EngineClient
     let cards: CardsModel
     let hostID: String
+    /// What is written in an agent's session, or picked on its question, stands when it is opened again.
+    let drafts: HostDraftStore?
     /// On the strip's own ground a card is lighter than on a page.
     var strip = false
     private struct Opened: Identifiable { let id: String; let model: ConversationModel }
@@ -361,7 +364,7 @@ struct SideAgents: View {
             .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 6)
             .accessibilityElement(children: .ignore).accessibilityLabel(group.bot.name).accessibilityAddTraits(.isHeader)
             ForEach(shown) { row in
-                Button { opened = Opened(id: row.id, model: ConversationModel(source: .session(row), client: client, hostID: hostID)) } label: { agent(row, places: places) }
+                Button { opened = Opened(id: row.id, model: ConversationModel(source: .session(row), client: client, hostID: hostID, draftStore: drafts)) } label: { agent(row, places: places) }
                     .buttonStyle(.plain).accessibilityIdentifier("side-agent")
                 if row.id != shown.last?.id || !all { BubbleRim.colour.frame(height: 0.5).padding(.leading, 58) }
             }
