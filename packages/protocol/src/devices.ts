@@ -297,6 +297,9 @@ export const DEVICES_METHODS = {
       /** Devices of the person's that this computer alone removed, before their devices were one group: the others have them, and
        *  `device.addBack` brings one back here. Beside the list, so a client that doesn't know them shows none. */
       removedHere: z.array(DeviceView).max(64).optional(),
+      /** Devices this environment's list names that its MOSS never confirmed (the list was changed from outside, or an old copy of it put back): none of
+       *  them is let in. Paired again, one is back; `device.revoke` takes it out of the list. Beside the list, as those above. */
+      unconfirmed: z.array(DeviceView).max(64).optional(),
     }),
     doc: "Every device of the person's, phones and browsers included, with its link: the same list on each of their environments (§8.1).",
   }),

@@ -392,7 +392,9 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       const main = deps.main === undefined ? null : mainForList(deps.main);
       const self = registry.self().id;
       const removedHere = (deps.oneGroup?.removedHere() ?? []).filter((d) => d.phoneParent === undefined);
+      const unconfirmed = registry.unconfirmed().slice(0, 64);
       return {
+        ...(unconfirmed.length > 0 ? { unconfirmed: unconfirmed.map((d) => ({ id: d.id, name: d.name, kind: d.kind, runsCore: false, online: false, isThis: false, isMain: false, addedAt: d.addedAt })) } : {}),
         ...(removedHere.length > 0 ? { removedHere: removedHere.map((d) => deviceView({ ...d, addedAt: registry.get(d.id)?.addedAt ?? 0, addedBy: "group" }, self, undefined)) } : {}),
         devices: registry.list().filter((d) => !d.phoneParent && registry.phoneFamily(d.id)[0] === d.id).map((d) => ({
           ...listedDevice(registry, deps.transport, d, self, d.id === main, deps.programKeys?.registrations(self), (id) => deps.oneGroup?.seen?.(id) ?? {}),
@@ -510,6 +512,11 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
 
     [M.deviceRevoke.name]: handler(M.deviceRevoke, async (p, ctx): Promise<ChangeResult> => {
       requireUser(ctx, "revoke a device");
+      // One that is only named in the list (`unconfirmed`) has no link and no rights to lose: taken out of it at once.
+      if (registry.get(p.id) === undefined && registry.forgetUnconfirmed(p.id)) {
+        await registry.kept();
+        return { applied: true };
+      }
       const d = registry.get(p.id);
       if (!d || d.revokedAt !== undefined) throw new MethodError(ERR.NOT_FOUND, `no device ${p.id}`);
       if (p.id === registry.self().id) throw new MethodError(ERR.INVALID_REQUEST, "this device can't revoke itself");

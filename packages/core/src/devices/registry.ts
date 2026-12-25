@@ -31,7 +31,8 @@ import { type AnswerKeyAlg, answerKeyBytes, publicKeyFromBase64, verifyEd25519, 
 import { queuedText, queueFileWrite } from "../file-writes";
 import { readJson } from "../sessions/atomic-file";
 import { jsonFileKept, readJsonFile, writeJsonFile } from "./json-file";
-import type { BelongRecord, GroupSet, OutStatement } from "./belong";
+import { readIn, readOut, readSame, type BelongRecord, type GroupSet, type OutStatement } from "./belong";
+import type { DeviceListSeal } from "./entry-seal";
 
 /** What this device keeps of the person's devices as one group (links/one-group.ts). An older engine leaves it as it is. */
 export interface BelongState extends GroupSet {
@@ -166,6 +167,8 @@ interface FileShape {
   belong?: BelongState;
   /** The phones that hold more than one key here, by their own word (devices/belong.ts `phones`): each row is shown and removed as one. */
   phoneRows?: string[][];
+  /** Each paired device's seal by its id (devices/entry-seal.ts). An older engine keeps them as they are. */
+  seals?: Record<string, string>;
 }
 
 /** The held key's hand-over to the next one: its signature over `programAnswerKeyRotateStatement` (base64). */
@@ -331,6 +334,9 @@ export interface FileDeviceRegistryOptions {
      *  existing registry keeps the app it has, whatever is passed here. Only a phone has one. */
     app?: PhoneApp };
   clock: Pick<Clock, "now">;
+  /** What an entry needs to count (devices/entry-seal.ts). Without it (a test's list) every entry does. */
+  seal?: DeviceListSeal;
+  log?: (line: string) => void;
   /** For tests: the setup date this computer says for itself (otherwise its own record's `addedAt`). */
   setupDate?: number;
   /** For a revocation's rotation list: the synced items this computer holds, by owner and name only, never values
@@ -339,6 +345,10 @@ export interface FileDeviceRegistryOptions {
   /** The older form, when `rotationItems` isn't given: the synced items of a contract secret store. */
   syncedSecrets?: () => Promise<SecretMeta[]>;
 }
+
+const ENTRY_ID = /^[a-z0-9]{16,64}$/;
+/** How long after a start the key store is asked again whether the list was sealed before, when it gave no answer. */
+export const SEAL_AGAIN_MS = 60_000;
 
 const lastSeenPath = (registry: string): string => join(dirname(registry), "last-seen.json");
 
@@ -353,12 +363,21 @@ export class FileDeviceRegistry implements DeviceRegistry {
   #state: FileShape;
   /** When the record a new one replaces was made, by device. */
   readonly #removedAt = new Map<string, number>();
+  readonly #seal: DeviceListSeal | undefined;
+  readonly #log: (line: string) => void;
+  /** The entries of the file without a good seal: kept there, let in nowhere (`unconfirmed`). */
+  #apart: DeviceRecord[] = [];
+  /** The devices of a list with no seal at all that the key store said nothing about: they go on in this run, unsealed. `asked`: it said since that the list was
+   *  sealed before, so the next start sets them apart (nobody hears of them as removed: that would take their files with them). */
+  #unsure: { ids: Set<string>; asked: boolean } | undefined;
 
   private constructor(path: string, state: FileShape, opts: FileDeviceRegistryOptions) {
     this.#path = path;
     this.#state = state;
     this.#clock = opts.clock;
     this.#setupDate = opts.setupDate;
+    this.#seal = opts.seal;
+    this.#log = opts.log ?? (() => {});
     const synced = opts.syncedSecrets;
     this.#rotationItems = opts.rotationItems ?? (synced === undefined ? undefined : async () => (await synced()).filter((m) => m.synced)
       .map((m) => ({ owner: m.ref.owner.kind === "plugin" ? `plugin:${m.ref.owner.pluginId}` : m.ref.owner.kind, name: m.ref.name })));
@@ -373,6 +392,8 @@ export class FileDeviceRegistry implements DeviceRegistry {
     const runsCore = kind === "desktop" || kind === "server" || kind === "cloud";
     if (existing) {
       if (existing.v !== 1 || existing.self !== opts.key.id) throw new ContractError("conflict", "the device registry belongs to another device key");
+      // What isn't a device's entry at all is nobody's.
+      if (Array.isArray(existing.devices)) existing.devices = existing.devices.filter((d) => typeof d === "object" && d !== null && ENTRY_ID.test(String(d.id)));
       // This device's own name, from before the one rule for names (`names.ts`) or from the operating system, is made safe now: every
       // other device turns away a name that fails it, and a person could not have chosen it.
       const own = existing.devices.find((d) => d.id === existing.self);
@@ -382,7 +403,8 @@ export class FileDeviceRegistry implements DeviceRegistry {
         ...existing, pairs: existing.pairs ?? [], rotations: existing.rotations ?? [], updates: existing.updates ?? {}, boxKeys: existing.boxKeys ?? {},
         answerKeyGone: existing.answerKeyGone ?? {}, pendingRevokes: existing.pendingRevokes ?? [], groupsLeft: existing.groupsLeft ?? {},
       }, opts);
-      if (cleaned) await reg.#save().catch(() => undefined);
+      const sealed = await reg.#judge();
+      if (cleaned && !sealed) await reg.#save().catch(() => undefined);
       const seen = readJson(lastSeenPath(path)) as Record<string, unknown> | undefined;
       for (const d of reg.#state.devices) {
         const at = seen?.[d.id];
@@ -402,7 +424,105 @@ export class FileDeviceRegistry implements DeviceRegistry {
     };
     const state: FileShape = { v: 1, self: self.id, devices: [self], pairs: [], rotations: [], updates: {}, boxKeys: {}, answerKeyGone: {}, pendingRevokes: [], groupsLeft: {} };
     await writeJsonFile(path, state);
-    return new FileDeviceRegistry(path, state, opts);
+    const reg = new FileDeviceRegistry(path, state, opts);
+    await reg.#seal?.begin().catch((e: unknown) => reg.#log(`[devices] the key store didn't take that the list is sealed; asked again at the next start: ${e instanceof Error ? e.message : String(e)}`));
+    return reg;
+  }
+
+  /** Which entries count (devices/entry-seal.ts); true when it wrote the file. The group's statements are read again too, each by its signature. */
+  async #judge(): Promise<boolean> {
+    const seal = this.#seal, st = this.#state;
+    if (seal === undefined) return false;
+    if (st.belong !== undefined) {
+      const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+      const read = <T>(v: unknown, one: (x: unknown) => T | undefined): T[] => list(v).flatMap((x) => { const s = one(x); return s === undefined ? [] : [s]; });
+      const { ins, outs, same } = st.belong;
+      st.belong = { ...st.belong, ins: read(ins, readIn), outs: read(outs, readOut), ...(same === undefined ? {} : { same: read(same, readSame) }) };
+      const lost = list(ins).length + list(outs).length + list(same).length - st.belong.ins.length - st.belong.outs.length - (st.belong.same?.length ?? 0);
+      if (lost > 0) this.#log(`[devices] ${lost} statement(s) about the devices aren't signed as they should be and don't count`);
+    }
+    const seals = st.seals !== null && typeof st.seals === "object" ? st.seals : {};
+    const live = st.devices.filter((d) => d.id !== st.self && d.revokedAt === undefined);
+    const good = new Set(live.filter((d) => seal.holds(d, seals[d.id])));
+    // The first of two entries of one device is the device.
+    const seen = new Set<string>();
+    for (const d of good) if (seen.has(d.id)) good.delete(d); else seen.add(d.id);
+    let begun: boolean | undefined;
+    try { begun = await seal.begun(); } catch (e) { this.#log(`[devices] the key store didn't say whether the device list was sealed before: ${e instanceof Error ? e.message : String(e)}`); }
+    if (begun === true || good.size > 0) {
+      this.#setApart(live.filter((d) => !good.has(d)));
+      if (begun === false) await seal.begin().catch(() => undefined);
+      return false;
+    }
+    if (begun === undefined && live.length > 0) {
+      this.#unsure = { ids: new Set(live.map((d) => d.id)), asked: false };
+      this.#askAgain();
+      return false;
+    }
+    return this.#sealFirst(live.length);
+  }
+
+  /** The list as it is, sealed for the first time: the file first, then the store's word, so a stop in between only does it again. */
+  async #sealFirst(n: number): Promise<boolean> {
+    try { await this.#save(); await this.#seal!.begin(); } catch (e) { this.#log(`[devices] the device list is sealed at the next start: ${e instanceof Error ? e.message : String(e)}`); return true; }
+    if (n > 0) this.#log(`[devices] the device list is sealed from now on (${n} paired)`);
+    return true;
+  }
+
+  #setApart(gone: readonly DeviceRecord[]): void {
+    if (gone.length === 0) return;
+    const out = new Set(gone);
+    this.#state.devices = this.#state.devices.filter((d) => !out.has(d));
+    this.#apart.push(...gone);
+    this.#log(`[devices] ${gone.length} device(s) in the list weren't confirmed by this MOSS and aren't let in; Devices shows them`);
+  }
+
+  #askAgain(): void {
+    const t = setTimeout(() => void (async () => {
+      const waiting = this.#unsure;
+      if (waiting === undefined) return;
+      let begun: boolean;
+      try { begun = await this.#seal!.begun(); } catch { this.#askAgain(); return; }
+      if (begun) {
+        waiting.asked = true;
+        this.#log(`[devices] ${waiting.ids.size} device(s) in the list weren't confirmed by this MOSS; they aren't let in from the next start on`);
+        void this.#save();
+        return;
+      }
+      this.#unsure = undefined;
+      await this.#sealFirst(waiting.ids.size);
+    })().catch(() => undefined), SEAL_AGAIN_MS);
+    (t as { unref?: () => void }).unref?.();
+  }
+
+  /** The devices the file names that this engine never confirmed. They are in no other answer of the registry. */
+  unconfirmed(): { id: string; name: string; kind: DeviceKind; addedAt: number }[] {
+    const seen = new Set<string>();
+    return this.#apart.flatMap((d) => {
+      if (seen.has(d.id)) return [];
+      seen.add(d.id);
+      return [{ id: d.id, name: typeof d.name === "string" && nameProblem(d.name) === null ? d.name : "Unnamed device", kind: KINDS.includes(d.kind) ? d.kind : "desktop", addedAt: Number.isSafeInteger(d.addedAt) && d.addedAt > 0 ? d.addedAt : 0 }];
+    });
+  }
+
+  /** Takes one of them out of the file. */
+  forgetUnconfirmed(id: string): boolean {
+    const had = this.#apart.length;
+    this.#apart = this.#apart.filter((d) => d.id !== id);
+    if (this.#apart.length === had) return false;
+    for (const p of this.#state.pairs) if (p.peer === id && p.endedAt === undefined) p.endedAt = this.#clock.now();
+    if (this.#state.group) delete this.#state.group.members[id];
+    void this.#save();
+    this.#listeners.emit({ type: "revoked", id, reason: "taken out of the list by the user" });
+    return true;
+  }
+
+  /** The device comes in now, by a way that counts: what stood in the file under its id is no more. */
+  #comesIn(id: string): void {
+    if (!this.#apart.some((d) => d.id === id)) return;
+    this.#apart = this.#apart.filter((d) => d.id !== id);
+    delete this.#state.answerKeyGone[id];
+    delete this.#state.updates[id];
   }
 
   self(): DeviceRecord {
@@ -508,6 +628,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
       record.phoneParent = first.id;
       record.name = first.name;
     }
+    this.#comesIn(record.id);
     this.#state.devices.push(record);
     this.#coming.add(record);
     const bound = member !== undefined && this.#state.group !== undefined && this.#state.group.members[record.id] === undefined && this.addGroupMember(record.id, member);
@@ -552,6 +673,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
       ...(parent?.kind === "phone" && parent.revokedAt === undefined && !parent.phoneParent && !this.phoneHasApp(parent.id, device.app) ? { phoneParent: parent.id } : {}),
       addedAt: this.#addedNow(device.id), addedBy: "group",
     };
+    this.#comesIn(record.id);
     this.#state.devices.push(record);
     void this.#save();
     this.#listeners.emit({ type: "added", device: { ...record } });
@@ -1265,7 +1387,10 @@ export class FileDeviceRegistry implements DeviceRegistry {
 
   /** Resolves once the drive holds what the registry says now. */
   #save(): Promise<void> {
-    return writeJsonFile(this.#path, this.#state);
+    const seal = this.#seal, st = this.#state;
+    const unsure = this.#unsure;
+    if (seal !== undefined && unsure?.asked !== false) st.seals = Object.fromEntries(st.devices.filter((d) => d.id !== st.self && d.revokedAt === undefined && unsure?.ids.has(d.id) !== true).map((d) => [d.id, seal.of(d)]));
+    return writeJsonFile(this.#path, this.#apart.length === 0 ? st : { ...st, devices: [...st.devices, ...this.#apart] });
   }
 
   /** Resolves once the drive holds every change made so far; rejects with the sentence for the person when it refused. Whoever tells anyone that a key, a

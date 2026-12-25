@@ -197,12 +197,12 @@ export class PeerFilesKeeper {
     this.#o = o;
   }
 
-  start(devices: { list(): readonly { id: string }[]; self?(): { id: string }; watch(fn: (change: { type: string; id?: string }) => void): () => void }, everyMs = PEER_FILES_SWEEP_MS): void {
+  start(devices: { list(): readonly { id: string }[]; /** Listed, but not let in: their files stay until the person takes them out. */ unconfirmed?(): readonly { id: string }[]; self?(): { id: string }; watch(fn: (change: { type: string; id?: string }) => void): () => void }, everyMs = PEER_FILES_SWEEP_MS): void {
     this.stop();
     const sweep = () => {
       try {
         const self = devices.self?.().id;
-        sweepPeerFiles({ ...this.#o, paired: devices.list().map((d) => d.id).filter((id) => id !== self) });
+        sweepPeerFiles({ ...this.#o, paired: [...devices.list(), ...(devices.unconfirmed?.() ?? [])].map((d) => d.id).filter((id) => id !== self) });
       } catch (e) { this.#o.log?.(`[peer-files] the sweep failed: ${e instanceof Error ? e.message : String(e)}`); }
     };
     sweep();
