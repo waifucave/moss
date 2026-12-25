@@ -183,6 +183,21 @@ describe("the handle", () => {
     expect(win().getAttribute("data-panel-mode")).toBe("column");
   });
 
+  test("where the sidebar leaves no room for both, the panel lies over the conversation at a width it can be used at; with the sidebar away they stand side by side", () => {
+    box = { win: 800, side: 264, panel: 460 };
+    render(frame({ panelWidth: 320 }));
+    expect(win().getAttribute("data-panel-mode")).toBe("drawer");
+    expect(win().style.getPropertyValue("--cl-panel-w")).toBe("320px");
+    cleanup();
+    box = { win: 944, side: 264, panel: 320 };
+    render(frame());
+    expect(win().getAttribute("data-panel-mode")).toBe("column");
+    cleanup();
+    box = { win: 800, side: 0, panel: 400 };
+    render(frame());
+    expect(win().getAttribute("data-panel-mode")).toBe("column");
+  });
+
   test("a window too narrow to move the drawer in has no handle", () => {
     box = { win: 340, side: 0, panel: 300 };
     render(frame());

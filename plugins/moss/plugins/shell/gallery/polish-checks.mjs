@@ -92,7 +92,7 @@ export async function readStill(page, id) {
       const own = [
         [".cl-conv-edits__top", "var(--cl-edits-line)"],
         [".cl-search__kinds, .cl-search__keys", text(11)],
-        [".cl-recent-files__picture", text(12)],
+        [".cl-recent-files__picture, .cl-recent-files__picture > *", text(12)],
         [".cv-project__suggested, .cv-project__folders > li", text(10)],
         ["[data-code-settings] .cl-settings__row", text(5.5)],
       ];
