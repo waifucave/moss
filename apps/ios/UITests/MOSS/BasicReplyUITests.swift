@@ -51,7 +51,11 @@ final class BasicReplyUITests: XCTestCase {
         XCTAssertTrue(first.waitForExistence(timeout: 20))
         XCTAssertTrue(first.isHittable)
         let before = first.frame, page = app.windows.firstMatch.frame
-        first.swipeLeft(); first.swipeLeft()
+        // Swiped at the place the first stood: the first itself is out of sight after one.
+        let row = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+        for _ in 0..<2 {
+            row.withOffset(CGVector(dx: page.maxX - 60, dy: before.midY)).press(forDuration: 0.05, thenDragTo: row.withOffset(CGVector(dx: 60, dy: before.midY)))
+        }
         XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 6))
         XCTAssertLessThan(first.frame.minX, before.minX)
         XCTAssertLessThanOrEqual(last.frame.maxX, page.maxX + 1)
