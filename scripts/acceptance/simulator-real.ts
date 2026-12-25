@@ -2,13 +2,16 @@
 // helper the engine fetched; alone, `bun scripts/acceptance/simulator-real.ts` there, it fetches the pinned one). It builds the small app beside it and uses it
 // through the plugin's own `Simulator` tool: starts a simulator, opens the app, reads it as text, taps by name, types, swipes, goes home, rotates and takes a
 // picture. The tool's calls run the pinned helper and simctl for real; only the engine's way of starting a program is stood in for (`outside`).
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { downloadPinned } from "../release/plugin-staging";
 import { PreviewHost, type PreviewHostApi } from "../../plugins/preview/host/index";
 import { runSimulator } from "../../plugins/preview/host/tools";
-import { AGENT_EVENT, BAGUETTE, type AgentEvent } from "../../plugins/preview/shared/protocol";
+import { AVCC_TAG, AvccReader } from "../../plugins/preview/shared/avcc";
+import { AGENT_EVENT, BAGUETTE, type AgentEvent, type Device } from "../../plugins/preview/shared/protocol";
 import { onRunner, readManifest } from "./preview-device-step";
 
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -61,6 +64,8 @@ const [program, app] = await Promise.all([helper(), sampleApp()]);
 const real = (p: string) => (p === BAGUETTE ? program : p);
 const running = new Map<string, ReturnType<typeof Bun.spawn>>();
 const events: AgentEvent[] = [];
+/** What the panel's stream carried since it was last opened. */
+let frames: Uint8Array[] = [];
 const api: PreviewHostApi = {
   outside: {
     run: async (p, args = [], o) => { const r = await sh([real(p), ...args], o?.timeoutMs); return { code: r.code, stdout: r.out, stderr: r.err }; },
@@ -73,9 +78,40 @@ const api: PreviewHostApi = {
     }) as never,
   },
   ui: { send: (event, data) => { if (event === AGENT_EVENT) events.push(data as AgentEvent); } },
-  streams: { open: async () => new WritableStream<Uint8Array>() },
+  streams: { open: async () => { frames = []; return new WritableStream<Uint8Array>({ write(b) { frames.push(b.slice()); } }); } },
   downloads: { status: async () => ({ state: "ready", size: 1 }), fetch: async () => ({ base: "" }) },
 };
+/** The panel itself with the simulator's own video in it and an agent's touch where it was, light and dark: printed into the log. */
+async function panelPictures(device: Device, touch: AgentEvent): Promise<void> {
+  // A stream begins with its configuration and a whole picture; the screen stands still, so a moment of it is enough.
+  await host.close({ owner: "watching" });
+  await host.open({ udid: device.udid, owner: "watching" });
+  const keyed = () => { const r = new AvccReader(); return frames.flatMap((f) => r.push(f)).some((c) => c.tag === AVCC_TAG.key && c.payload.length > 0); };
+  for (let i = 0; i < 120 && !keyed(); i++) await Bun.sleep(500);
+  await Bun.sleep(2000);
+  const out = join(dir, "panel");
+  const plugin = join(REPO, "plugins/preview");
+  const built = await Bun.build({
+    entrypoints: [join(plugin, "test/panel-page.tsx")], outdir: out, target: "browser", format: "iife", naming: "page.[ext]", define: { "process.env.NODE_ENV": '"production"' },
+    // One React for the panel and the kit.
+    plugins: [{ name: "one-react", setup(b) { b.onResolve({ filter: /^(react|react-dom)(\/.*)?$/ }, (a) => ({ path: Bun.resolveSync(a.path, plugin) })); } }],
+  });
+  if (!built.success) throw new AggregateError(built.logs, "the panel's page did not build");
+  writeFileSync(join(out, "data.js"), `window.PANEL = ${JSON.stringify({ device, stream: frames.map((f) => Buffer.from(f).toString("base64")), agent: touch })};`);
+  writeFileSync(join(out, "page.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><style>html,body,#root{height:100%;margin:0}</style><div id="root"></div><script src="data.js"></script><script src="page.js"></script>');
+  const electron = createRequire(join(REPO, "apps/desktop/package.json"))("electron") as string;
+  const shot = await sh([electron, join(REPO, "scripts/acceptance/simulator-panel-shot.cjs"), join(out, "page.html"), out], 120_000);
+  if (shot.code !== 0) row(`the panel's page said: ${shot.err.slice(-1500)}`);
+  for (const theme of ["light", "dark"]) {
+    const file = join(out, `${theme}.jpg`);
+    if (!existsSync(file)) continue;
+    const bytes = readFileSync(file);
+    const name = `simulator-panel-touch-${theme}.jpg`;
+    console.error([`@@BEGIN simulator ${name} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`, ...bytes.toString("base64").match(/.{1,3000}/g)!.map((l) => `@@D ${l}`), `@@END simulator ${name}`].join("\n"));
+  }
+  check("the panel shows its picture and the mark of the tap, light and dark", shot.code === 0, shot.err);
+}
+
 const host = new PreviewHost(api);
 const caller = { currentCaller: async () => ({ sessionId: "simulator-real", sessionKind: "coding" as const }) };
 
@@ -117,6 +153,8 @@ try {
   const greeted = await use({ do: "tap", name: "Greet", then: "read" });
   check("a tap by name changes the app", greeted.text.includes('text "Hello, Luna"'), greeted.text);
   check("the panel was told where the tap was", events.some((e) => e.touch?.up === false && e.touch.points.length === 1) && events.some((e) => e.touch?.up === true), JSON.stringify(events));
+  const touch = events.find((e) => e.touch?.up === false);
+  if (touch !== undefined) await panelPictures((await host.devices()).devices.find((d) => d.udid === udid)!, touch);
   const other = await use({ do: "type", name: "name-field", value: "Zoë 日", clear: true, then: "read" });
   check("other alphabets, in place of what was there", /field .*= "Zoë 日"/.test(other.text), other.text);
   await use({ do: "key", value: "Enter" });

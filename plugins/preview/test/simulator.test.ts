@@ -206,6 +206,15 @@ describe("which simulator", () => {
     expect(t.run.calls.at(-1)?.args).toEqual(["simctl", "shutdown", "11111111-2222-3333-4444-555555555555"]);
   });
 
+  test("start takes an ordinary iPhone of the newest system before a folding one", async () => {
+    const at = (n: number) => `${n}`.repeat(8) + "-2222-3333-4444-555555555555";
+    const list = JSON.stringify({ devices: {
+      "com.apple.CoreSimulator.SimRuntime.iOS-26-5": [{ udid: at(1), name: "iPhone 17", state: "Shutdown" }],
+      "com.apple.CoreSimulator.SimRuntime.iOS-27-2": [{ udid: at(2), name: "iPhone Duo", state: "Shutdown" }, { udid: at(3), name: "iPad (A16)", state: "Shutdown" }, { udid: at(4), name: "iPhone 17 Pro", state: "Shutdown" }],
+    } });
+    expect((await make({ list }).use({ do: "start" })).text).toStartWith("Started iPhone 17 Pro (44444444), iOS 27.2");
+  });
+
   test("Apple's Device Hub over the input: repaired right after a start of our own, only said on one that ran before", async () => {
     const t = make({ answer: (c) => (c.args.includes("notifyutil") ? { stdout: "com.apple.coredevice.dtuhidd.active 1\n" } : undefined) });
     await t.use({ do: "start" });

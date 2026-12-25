@@ -22,6 +22,9 @@ const system = (d: Device) => Number(/(\d+)(?:\.(\d+))?/.exec(d.runtime)?.slice(
 /** A program that was ended because its time was over: the Mac was busy, and nothing is known of what it did. */
 export const cutShort = (r: { code: number | null }) => r.code === null;
 
+/** An iPhone by its number: what an app is tried on first, before a folding or a thin one. */
+const usual = (d: Device) => /^iPhone \d/.test(d.name);
+
 /** What this half needs of the plugin's host. */
 export interface SimulatorHost {
   devices(): Promise<{ devices: Device[]; problem?: string }>;
@@ -554,7 +557,7 @@ export class Simulators {
       const mine = this.#mine(session);
       const stopped = all.filter((x) => x.state === "Shutdown" && this.#userOf(x.udid, session) !== "another");
       const phones = stopped.filter((x) => x.name.startsWith("iPhone"));
-      d = all.find((x) => x.udid === mine) ?? (phones.length > 0 ? phones : stopped).sort((x, y) => system(y) - system(x))[0] ?? refuse('Every simulator is in use. do: "list" shows them.');
+      d = all.find((x) => x.udid === mine) ?? (phones.length > 0 ? phones : stopped).sort((x, y) => system(y) - system(x) || Number(usual(y)) - Number(usual(x)))[0] ?? refuse('Every simulator is in use. do: "list" shows them.');
     }
     this.#claim(d, a, session);
     if (d.state === "Booted") return `${nameOf(d)} was already running.`;
