@@ -388,8 +388,10 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
     setRenaming(undefined);
     void door?.renameDevice(d.id, name).then((note) => setNotes((n) => ({ ...n, [d.id]: note ?? "" })), () => setNotes((n) => ({ ...n, [d.id]: S.choiceFailed(S.rename) })));
   };
+  // Listed here, but not one of the person's devices as this environment has them now.
+  const apart = (d: SettingsDevice): boolean => d.removedHere === true || d.unconfirmed === true;
   // What a row offers: the main environment hands that role on, from any of them; this one leaves; any other device is removed.
-  const others = values.devices.filter((x) => x.kind === "computer" && !x.main && !x.removedHere);
+  const others = values.devices.filter((x) => x.kind === "computer" && !x.main && !apart(x));
   const main = values.devices.find((x) => x.main);
   const act = (d: SettingsDevice): void => { if (d.here) props.onLeave?.(); else props.onRemoveDevice?.(d.id); };
   const filesOutOfReach = (d: SettingsDevice): string | undefined => {
@@ -400,13 +402,21 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
   // Asked first only when files are at stake; the card comes after it as ever.
   const press = (d: SettingsDevice): void => { const files = filesOutOfReach(d); if (files === undefined) act(d); else setAsking({ id: d.id, files }); };
   // Two phones of one name are told apart by when each was paired.
-  const twin = (d: SettingsDevice): boolean => d.kind === "phone" && values.devices.some((x) => x !== d && x.kind === "phone" && !x.removedHere && x.name === d.name);
-  const devices = [...values.devices].sort((a, b) => Number(a.removedHere === true) - Number(b.removedHere === true));
+  const twin = (d: SettingsDevice): boolean => d.kind === "phone" && values.devices.some((x) => x !== d && x.kind === "phone" && !apart(x) && x.name === d.name);
+  const devices = [...values.devices].sort((a, b) => Number(apart(a)) - Number(apart(b)));
   return (
     <>
       <Subhead title={S.devices} help={S.devicesDetail} />
       {values.botsRun && <p className="cl-settings__note" role="status">{values.botsRun}</p>}
       {devices.map((d) => {
+        if (d.unconfirmed) {
+          return (
+            <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], S.unconfirmed].join(" · ")}>
+              {props.onPairBegin && <button type="button" className="cl-settings__button" aria-label={S.pairAgainFor(d.name)} onClick={props.onPairBegin}>{S.pairAgain}</button>}
+              {props.onRemoveDevice && <button type="button" className="cl-settings__button" aria-label={S.remove(d.name)} onClick={() => props.onRemoveDevice?.(d.id)}>{S.removeLabel}</button>}
+            </Row>
+          );
+        }
         if (d.removedHere) {
           return (
             <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], S.removedHere].join(" · ")}>
@@ -448,7 +458,7 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
                     {S.transferMain}
                   </button>
                 )}
-                {d.here && !(d.main && others.length > 0) && values.devices.some((x) => !x.here && !x.removedHere) && props.onLeave && (
+                {d.here && !(d.main && others.length > 0) && values.devices.some((x) => !x.here && !apart(x)) && props.onLeave && (
                   <button type="button" className="cl-settings__button" aria-label={S.leaveLabel} onClick={() => press(d)}>
                     {S.leave}
                   </button>

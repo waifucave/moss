@@ -54,7 +54,9 @@ data class HostToolGroup(val plugin: String, val name: String, val server: Strin
 data class HostDevice(val id: String, val name: String, val kind: Kind = Kind.Environment, val apps: List<PhoneApp> = emptyList(), val isSelf: Boolean = false,
                       val isMain: Boolean = false, val online: Boolean = false, val lastSeen: Long? = null, val isCaller: Boolean = false,
                       /** When it was paired. */
-                      val added: Long? = null) {
+                      val added: Long? = null,
+                      /** Named in the environment's list, but never confirmed by its MOSS: not let in. */
+                      val isUnconfirmed: Boolean = false) {
     enum class Kind { Environment, Phone, Browser }
     /** Another device of the same kind has the same name. */
     fun isTwin(devices: List<HostDevice>) = devices.any { it.id != id && it.kind == kind && it.name == name }
@@ -64,6 +66,7 @@ data class HostDevice(val id: String, val name: String, val kind: Kind = Kind.En
     /** In one group: this phone leaves, the main environment hands that on, any other device is removed; the environment that is asked can't remove itself.
      *  An environment from before the group makes another one the main one from that one's page. */
     fun offers(devices: List<HostDevice>): List<Offer> = when {
+        isUnconfirmed -> listOf(Offer.Remove)
         devices.none { it.isCaller } -> listOfNotNull(Offer.MakeMain.takeIf { kind == Kind.Environment && !isMain }, Offer.Remove.takeIf { !isSelf })
         isCaller -> listOf(Offer.Leave)
         isMain -> listOf(Offer.TransferMain)
@@ -189,12 +192,12 @@ object HostCalls {
     fun removeSecret(name: String) = saved("secret.remove", of("name" to name))
 
     val devices get() = HostRequest("device.list") { o, visible ->
-        o.rows("devices").mapNotNull { r ->
+        (o.rows("devices").map { it to false } + o.rows("unconfirmed").map { it to true }).mapNotNull { (r, unconfirmed) ->
             val apps = r.optJSONArray("apps")?.words() ?: listOfNotNull(r.text("app"))
             HostDevice(r.text("id") ?: return@mapNotNull null, visible(r.text("name") ?: return@mapNotNull null),
                 when (r.text("kind")) { "phone" -> HostDevice.Kind.Phone; "browser" -> HostDevice.Kind.Browser; else -> HostDevice.Kind.Environment },
                 apps.mapNotNull { a -> PhoneApp.entries.firstOrNull { it.name == a } }, r.optBoolean("isThis"), r.optBoolean("isMain"),
-                r.optBoolean("online") || r.optBoolean("isThis"), r.time("lastSeenAt"), r.optBoolean("isCaller"), r.time("addedAt"))
+                r.optBoolean("online") || r.optBoolean("isThis"), r.time("lastSeenAt"), r.optBoolean("isCaller"), r.time("addedAt"), unconfirmed)
         }
     }
     fun renameDevice(id: String, name: String) = change("device.rename", of("id" to id, "name" to name))

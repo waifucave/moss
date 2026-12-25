@@ -224,6 +224,16 @@ class HostSettingsTest {
         assertEquals(listOf(listOf(HostDevice.Offer.Remove), listOf(HostDevice.Offer.MakeMain), listOf(HostDevice.Offer.MakeMain, HostDevice.Offer.Remove), listOf(HostDevice.Offer.Remove)), before.map { it.offers(before) })
     }
 
+    @Test fun aDeviceTheEnvironmentNeverConfirmedIsSaidApartAndCanOnlyBeRemoved() {
+        val row = """{"id":"laptop0000000002","name":"Laptop","kind":"desktop","runsCore":true,"isThis":true,"isMain":true,"online":true}"""
+        val odd = """{"id":"other00000000009","name":"Unknown","kind":"desktop","runsCore":false,"isThis":false,"isMain":false,"online":false}"""
+        val devices = HostCalls.devices.answer("""{"devices":[$row],"unconfirmed":[$odd]}""") { it }
+        assertEquals(listOf(false, true), devices.map { it.isUnconfirmed })
+        assertEquals(listOf(HostDevice.Offer.Remove), devices[1].offers(devices))
+        assertEquals("Environment · Not confirmed, so it isn't let in", com.waifucave.moss.phone.ui.deviceLine(devices[1], 0))
+        assertEquals(1, HostCalls.devices.answer("""{"devices":[$row]}""") { it }.size)
+    }
+
     @Test fun thisPhoneLeavesOnItsOwnRowOnceTheCardIsAnswered() = runTest {
         val (client, model) = made(PhoneApp.code)
         val host = model.host

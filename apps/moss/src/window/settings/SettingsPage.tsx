@@ -214,7 +214,8 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     devices: s === undefined || s.devices === "waiting" ? [] : [...s.devices.map((d) => ({
       ...filesOf(space, d.name), id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : d.kind === "browser" ? "web" as const : "computer" as const, ...(d.apps ? { apps: d.apps } : {}), ...(d.here ? { here: true } : {}), ...(d.main ? { main: true } : {}),
       ...(d.online ? { online: true } : {}), ...(d.lastSeen !== undefined ? { lastSeen: d.lastSeen } : {}), ...(d.since !== undefined ? { since: d.since } : {}),
-    })), ...(s.removedHere ?? []).map((d) => ({ id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : "computer" as const, removedHere: true }))],
+    })), ...(s.removedHere ?? []).map((d) => ({ id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : "computer" as const, removedHere: true })),
+    ...(s.unconfirmed ?? []).map((d) => ({ id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : d.kind === "browser" ? "web" as const : "computer" as const, unconfirmed: true }))],
     plugins: listed.plugins,
     ...(props.botsRun ? { botsRun: props.botsRun.state === "paused" ? `Bots paused. Can't reach ${props.botsRun.name ?? "the other environment"}` : `Bots running on ${props.botsRun.name ?? "another environment"}` } : {}),
     appearance: { ...EMPTY_VALUES.appearance, theme: theme ?? "system", appIcon: appIcon as SettingsValues["appearance"]["appIcon"] },
@@ -253,6 +254,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       onSetRelay={(choice) => { setFailure(undefined); void bridge().setRelay(choice).then((r) => { if (r.ok) setRelay({ mode: r.relay.mode, ...(r.relay.url !== undefined ? { url: r.relay.url } : {}) }); else { setFailure(r.why); readRelay(); } }); }}
       {...(attach !== undefined ? { attach } : {})}
       onSetAttach={(v) => void bridge().setAttachMode?.(v).then((ok) => { void listed.reload(); if (!ok) setFailure("The setting wasn't saved."); }, () => setFailure("The setting wasn't saved."))}
+      onPairBegin={() => { setFailure(undefined); void bridge().pairBegin().then((r) => { if (!r.ok) setFailure(r.why); }, () => setFailure("No code could be shown. Try again.")); }}
       pairSlot={<PairDevice pairing={props.pairing} />}
       devicesSlot={<><ScreenCard />{watchable.map((c) => (
         <Row key={c.name} label={`${c.name}'s screen`}>

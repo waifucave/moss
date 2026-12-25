@@ -78,6 +78,8 @@ export interface SettingsDevice {
   only?: number | "off";
   /** Only this environment had removed it, before the person's devices were one group: the others have it. */
   removedHere?: boolean;
+  /** Named in this environment's list, but never confirmed by its MOSS: not let in. */
+  unconfirmed?: boolean;
   /** Reached over its link now. */
   online?: boolean;
   /** When it was last seen over its link, in ms (shown when it is not online now). */

@@ -483,6 +483,7 @@ struct DevicesTab: View {
     /// What it is and whether it is on; its own page (`apps`) names the apps it has too.
     /// `paired`: when it was paired, where two of one name have to be told apart.
     static func line(_ d: HostDevice, now: Int64, apps: Bool = true, paired: Bool = false) -> String {
+        if d.isUnconfirmed { return d.kind.rawValue + " · Not confirmed, so it isn't let in" }
         let since = paired ? d.added.map { ["Paired " + Date(timeIntervalSince1970: Double($0) / 1000).formatted(date: .abbreviated, time: .shortened)] } ?? [] : []
         let seen = d.online ? "Online now" : d.lastSeen.map { "Last seen " + TimeText.divider(at: $0, now: now) } ?? "Not seen yet"
         return ([d.kind.rawValue] + (apps ? d.apps : []).map { $0 == .moss ? "MOSS" : "MOSS Code" } + since + [seen]).joined(separator: " · ")
@@ -503,7 +504,7 @@ struct DevicePage: View {
                 let typed = (draft ?? device.name).trimmingCharacters(in: .whitespaces)
                 let save = { Task { if await host.rename(device, to: typed) { draft = nil } } }
                 Section {
-                    HStack(spacing: 8) {
+                    if !device.isUnconfirmed { HStack(spacing: 8) {
                         TextField("Name", text: Binding(get: { draft ?? device.name }, set: { draft = String($0.prefix(63)) }))
                             .autocorrectionDisabled().submitLabel(.done).onSubmit { _ = save() }.frame(minHeight: 44)
                             .accessibilityIdentifier("settings-device-name")
@@ -511,9 +512,9 @@ struct DevicePage: View {
                             Button("Save") { _ = save() }.buttonStyle(.plain).foregroundStyle(Color.primary).frame(minWidth: 44, minHeight: 44)
                                 .accessibilityIdentifier("settings-device-save")
                         }
-                    }
-                    Text(DevicesTab.line(device, now: now, paired: device.isTwin(in: model.host.devices)) + (device.isMain ? " · Main" : "")).font(.footnote).foregroundStyle(Theme.subtle)
-                } header: { FormHeader("Name") }
+                    } }
+                    Text(DevicesTab.line(device, now: now, paired: device.isTwin(in: model.host.devices)) + (device.isMain ? " · Main" : "") + (device.isUnconfirmed ? ". If it is yours, pair it again on the environment." : "")).font(.footnote).foregroundStyle(Theme.subtle)
+                } header: { FormHeader(device.isUnconfirmed ? "Device" : "Name") }
                 let offers = device.offers(in: host.devices), busy = host.busy.contains("device:" + id)
                 Section {
                     if offers.contains(.makeMain) { PressRow(title: "Make main", disabled: busy, id: "settings-device-main") { Task { await host.makeMain(device) } } }
@@ -525,7 +526,7 @@ struct DevicePage: View {
                 if passing, offers.contains(.transferMain) {
                     Section {
                         // One that is off can't be asked.
-                        ForEach(host.devices.filter { $0.kind == .environment && !$0.isMain }) { next in
+                        ForEach(host.devices.filter { $0.kind == .environment && !$0.isMain && !$0.isUnconfirmed }) { next in
                             PressRow(title: next.online ? next.name : "\(next.name) · Off", disabled: busy || !next.online, id: "settings-device-to-\(next.id)") {
                                 passing = false
                                 Task { await host.makeMain(next, from: device) }

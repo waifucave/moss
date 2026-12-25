@@ -422,6 +422,15 @@ describe("the settings window", () => {
     expect(screen.getByText("Environment · Removed here")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add Server back" }));
     expect(on.onAddBack).toHaveBeenCalledWith("c");
+    // One the list names that MOSS never confirmed: said so, last, and it makes no group of its own.
+    const begin = mock(() => undefined), remove = mock((_: string) => undefined);
+    h.rerender(<SettingsModal {...h.props} onPairBegin={begin} onRemoveDevice={remove} values={{ ...VALUES, devices: [{ ...server, unconfirmed: true }, { ...laptop, here: true }] }} />);
+    expect(names()).toEqual([["a", []], ["c", ["Pair again", "Remove"]]]);
+    expect(screen.getByText("Environment · Not confirmed, so it isn't let in")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Pair Server again" }));
+    expect(begin).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Remove Server" }));
+    expect(remove).toHaveBeenCalledWith("c");
   });
 
   test("devices: make another environment the main one, and pair a device by a code or by joining one", () => {

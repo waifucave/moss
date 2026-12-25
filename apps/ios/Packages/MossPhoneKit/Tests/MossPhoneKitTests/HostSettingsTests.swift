@@ -172,6 +172,16 @@ final class HostSettingsTests: XCTestCase {
         XCTAssertEqual(before.map { $0.offers(in: before) }, [[.remove], [.makeMain], [.makeMain, .remove], [.remove]])
     }
 
+    func testADeviceTheEnvironmentNeverConfirmedIsSaidApartAndCanOnlyBeRemoved() throws {
+        let row = #"{"id":"laptop0000000002","name":"Laptop","kind":"desktop","runsCore":true,"isThis":true,"isMain":true,"online":true}"#
+        let odd = #"{"id":"other00000000009","name":"Unknown","kind":"desktop","runsCore":false,"isThis":false,"isMain":false,"online":false}"#
+        let devices = try HostRequest.devices.answer("{\"devices\":[\(row)],\"unconfirmed\":[\(odd)]}", visible: { $0 })
+        XCTAssertEqual(devices.map(\.isUnconfirmed), [false, true])
+        XCTAssertEqual(devices[1].offers(in: devices), [.remove])
+        XCTAssertEqual(DevicesTab.line(devices[1], now: 0), "Environment · Not confirmed, so it isn't let in")
+        XCTAssertEqual(try HostRequest.devices.answer("{\"devices\":[\(row)]}", visible: { $0 }).count, 1)
+    }
+
     func testThisPhoneLeavesOnItsOwnRowOnceTheCardIsAnswered() async throws {
         let (client, model) = await make(.code)
         let host = model.host

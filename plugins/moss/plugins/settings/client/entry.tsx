@@ -298,7 +298,8 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   const pairingRef = useRef<{ id: string; finishSetup?: () => void } | undefined>(undefined);
   const [removedHere, setRemovedHere] = useState<Awaited<ReturnType<NonNullable<typeof api.devices>["list"]>>>([]);
   // The ones this environment alone had removed come with the engine's own answer to this page (`devices.manage`), not with every part's list.
-  const readRemoved = (): void => void (core?.call as undefined | ((m: string, p: unknown) => Promise<{ removedHere?: typeof removedHere }>))?.("device.list", {}).then((r) => setRemovedHere(r.removedHere ?? []), () => undefined);
+  const [unconfirmed, setUnconfirmed] = useState<typeof removedHere>([]);
+  const readRemoved = (): void => void (core?.call as undefined | ((m: string, p: unknown) => Promise<{ removedHere?: typeof removedHere; unconfirmed?: typeof removedHere }>))?.("device.list", {}).then((r) => { setRemovedHere(r.removedHere ?? []); setUnconfirmed(r.unconfirmed ?? []); }, () => undefined);
   const refreshDevices = (): void => {
     void api.devices?.list().then((d) => setDevices(d), () => undefined);
     readRemoved();
@@ -514,7 +515,8 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     ],
     ...(botsRun ? { botsRun } : {}),
     devices: [...devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...filesOf(space, d.name), ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}), since: d.addedAt, ...(d.keys !== undefined && d.keys.length > 0 ? { keys: d.keys.map((k) => ({ program: k.program, words: k.words.join(" ") })) } : {}) })),
-      ...removedHere.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), removedHere: true }))],
+      ...removedHere.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), removedHere: true })),
+      ...unconfirmed.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), unconfirmed: true }))],
   };
 
   const onChange = (path: string, value: unknown) => {

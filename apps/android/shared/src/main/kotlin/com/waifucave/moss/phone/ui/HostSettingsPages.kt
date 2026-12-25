@@ -249,9 +249,10 @@ private fun DevicesTab(model: SettingsModel, now: Long, open: (HostPage) -> Unit
 }
 
 /** What it is and whether it is on; its own page (`apps`) names the apps it has too. */
-private fun deviceLine(d: HostDevice, now: Long, apps: Boolean = true,
+internal fun deviceLine(d: HostDevice, now: Long, apps: Boolean = true,
                        /** When it was paired, where two of one name have to be told apart. */
                        paired: Boolean = false): String =
+    if (d.isUnconfirmed) "${d.kind.name} · Not confirmed, so it isn't let in" else
     (listOf(d.kind.name) + (if (apps) d.apps else emptyList()).map { if (it == PhoneApp.moss) "MOSS" else "MOSS Code" } +
         listOfNotNull(d.added?.takeIf { paired }?.let { "Paired " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it)) }) +
         if (d.online) "Online now" else d.lastSeen?.let { "Last seen " + TimeText.divider(it, now) } ?: "Not seen yet").joinToString(" · ")
@@ -442,14 +443,14 @@ private fun DevicePage(id: String, model: SettingsModel, now: Long) {
     val typed = draft ?: device.name
     val dirty = typed.isNotBlank() && typed.trim() != device.name
     fun save() { scope.launch { if (host.rename(device, typed)) draft = null } }
-    SettingsSectionHeader("Name")
+    SettingsSectionHeader(if (device.isUnconfirmed) "Device" else "Name")
     SettingsGroup {
-        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!device.isUnconfirmed) Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CompactSettingField(typed, { draft = it.take(63) }, "Name", KeyboardType.Text, alignEnd = false, onDone = ::save,
                 modifier = Modifier.weight(1f).testTag("settings-device-name").semantics { contentDescription = "Name" })
             if (dirty) TextButton(onClick = ::save, modifier = Modifier.testTag("settings-device-save")) { Text("Save", style = MossType.line, color = c.text) }
         }
-        HostNote(deviceLine(device, now, paired = device.isTwin(model.host.devices)) + if (device.isMain) " · Main" else "")
+        HostNote(deviceLine(device, now, paired = device.isTwin(model.host.devices)) + if (device.isMain) " · Main" else if (device.isUnconfirmed) ". If it is yours, pair it again on the environment." else "")
     }
     val offers = device.offers(host.devices)
     if (offers.isEmpty()) return HostNote(host.notes["device:$id"], Modifier.padding(horizontal = 16.dp))
@@ -468,7 +469,7 @@ private fun DevicePage(id: String, model: SettingsModel, now: Long) {
     SettingsSectionHeader("Which environment becomes the main one?")
     SettingsGroup {
         // One that is off can't be asked.
-        host.devices.filter { it.kind == HostDevice.Kind.Environment && !it.isMain }.forEach { next ->
+        host.devices.filter { it.kind == HostDevice.Kind.Environment && !it.isMain && !it.isUnconfirmed }.forEach { next ->
             PressRow(if (next.online) next.name else "${next.name} · Off", "settings-device-to-${next.id}", enabled = free && next.online) {
                 passing = false
                 scope.launch { host.makeMain(next, device) }
