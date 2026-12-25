@@ -97,6 +97,13 @@ function fieldsFor(computer: string, method: string, params: unknown, open = fal
         : { detail: { type: "rows" as const, rows: [{ label: "Content", value: `binary, ${typeof data.base64 === "string" ? Math.floor((data.base64.length * 3) / 4) : 0} bytes` }] } };
       return { kind: "tool", fields: { title: text("Write a file from another environment"), what: text("Write this file?"), computer: on, paths: pathsField([str(p.path)]), ...body } };
     }
+    case "tree.read": case "tree.list": case "tree.glob": case "tree.grep": {
+      const at = str(p.path) ?? str(p.cwd);
+      return { kind: "tool", fields: {
+        title: text("Read a place that keeps keys or sign-ins"), what: text(method === "tree.read" ? "Let this file be read?" : method === "tree.grep" ? "Let the files in here be searched?" : "Let what is in here be listed?"),
+        computer: on, paths: pathsField([at]),
+      } };
+    }
     case "tree.remove":
       return { kind: "tool", fields: {
         title: text("Delete from another environment"), what: text(p.recursive === true ? "Delete this, and everything in it?" : "Delete this?"),

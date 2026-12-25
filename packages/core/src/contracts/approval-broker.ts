@@ -507,6 +507,11 @@ export const CALL_CARD_METHODS: readonly { method: string; params: unknown }[] =
   { method: "computer.setLevel", params: { level: "automatic" } },
   { method: "tool.run", params: { tool: "mcp__github__create_issue", input: {} } },
   { method: "tree.grant", params: { folders: ["home/Studio/project", "home/Studio/docs"], command: "make build" } },
+  // A session's read of a place that keeps keys, where the level has no sandbox but judges risk (`tree/peer-open.ts`).
+  { method: "tree.read", params: { path: "home/Studio/.ssh/config" } },
+  { method: "tree.list", params: { path: "home/Studio/.ssh" } },
+  { method: "tree.glob", params: { pattern: "*", cwd: "home/Studio/.ssh" } },
+  { method: "tree.grep", params: { pattern: "Host", cwd: "home/Studio/.ssh" } },
 ];
 
 /** Whether a card's binding names this computer for this call: the one that runs it; for `tree.transfer` (R15) either

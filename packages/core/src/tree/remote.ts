@@ -21,6 +21,9 @@ export interface TreeChangedNotice {
   resync?: boolean;
 }
 
+/** Who is asked when the holder needs the person's answer for a read (`RemoteHolder.#call`): a session's own read; nobody for a mount's request, which a kernel waits on. */
+const readAsk = (call: HolderCall): AskContext | undefined => (call.noCard === true || call.as.kind !== "session" ? undefined : askContextOf(call));
+
 /** What travels with every call: whose session it is for, and for a change, the level and the answer. */
 export function viaPeer(call: HolderCall): { session?: string; level?: HolderCall["level"]; answer?: HolderCall["answer"]; grant?: string } {
   const as = call.as;
@@ -299,6 +302,6 @@ export class RemoteHolder implements Holder {
       ...(call.glob === undefined ? {} : { glob: call.glob }),
       ...(call.ignoreCase === undefined ? {} : { ignoreCase: call.ignoreCase }),
       ...(call.limit === undefined ? {} : { limit: call.limit }),
-    });
+    }, "control", readAsk(call));
   }
 }
