@@ -200,6 +200,34 @@ final class HostSettingsTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(host.plugins.first { $0.id == "moss/mac-calendar" }).macAsks)
     }
 
+    /// The page of a connector on another environment: what is entered and switched goes there, and to no other.
+    func testAConnectorOfAnotherEnvironmentIsFilledInAndSwitchedOnThere() async throws {
+        let client = FakeEngineClient(scenario: .connectThere)
+        let model = SettingsModel(client: client, version: "1.0 (1)", there: "Laptop")
+        let host = model.host
+        await model.load()
+        await host.refresh()
+        XCTAssertEqual([model.named, model.place], ["Laptop", "On Laptop"])
+        func github() throws -> HostPlugin { try XCTUnwrap(host.plugins.first { $0.id == "moss/github" }) }
+        let value = UUID().uuidString
+        let kept = await model.setSecret(try XCTUnwrap(model.fields(ofPlugin: "moss/github").first), value: value)
+        XCTAssertTrue(kept)
+        await host.setPlugin(try github(), enabled: true)
+        XCTAssertTrue(try github().enabled)
+        let all = try await client.settingsList(computer: nil)
+        XCTAssertEqual(all.filter { $0.entries.contains { $0.id == "plugin:moss/github.token" && $0.set == true } }.map(\.computer), ["Laptop"])
+        let here = try await client.host(HostRequest.plugins)
+        XCTAssertFalse(here.contains { $0.id == "moss/github" })
+        let calls = await client.hostCalls
+        XCTAssertTrue(calls.allSatisfy { !$0.params.contains(value) })
+        XCTAssertEqual(calls.filter { $0.method == "plugin.setEnabled" }.map { $0.params.contains(#""computer":"Laptop""#) }, [true])
+        // It goes away: nothing of another environment stands in its place.
+        await client.setSettingsEnvironments(all.filter { $0.computer != "Laptop" })
+        await model.reloadSettings()
+        XCTAssertNil(model.selectedList)
+        XCTAssertTrue(model.fields(ofPlugin: "moss/github").isEmpty)
+    }
+
     func testAStepsPageIsAWebAddressOrNothing() throws {
         let row = #"{"id":"a","name":"A","state":"off","enabled":false,"source":"index","setUp":{"connector":"a","steps":[{"text":"One","url":"file:///tmp/x"},{"text":"Two","url":"https://example.com/new"},{"text":3}]}}"#
         let read = try HostRequest.plugins.answer(#"{"plugins":[\#(row)]}"#, visible: { $0 })

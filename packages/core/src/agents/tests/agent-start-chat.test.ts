@@ -25,7 +25,6 @@ import { writerDenials } from "../sandbox/writers";
 import { closePair, make as makePair } from "./pair";
 import { waitFor, World, type WorldOptions } from "./world";
 import { MossSessionEvent } from "@waifucave/moss-protocol";
-import { opensAt } from "../../fence/open-level";
 import { projectRecords } from "../../sessions/wire";
 
 setDefaultTimeout(60_000);
@@ -404,9 +403,8 @@ describe("the bot's own work folder", () => {
     expect(running(w)[0]!.root).toBe("home/Studio/.moss/scratch/alpha");
     await waitFor(() => w.report("blocked").some((r) => r["on"] === "wait"), "its four edits to be answered");
     expect(w.report("session")[0]!["cwd"]).toBe(own);
-    // With no sandbox at this level its own folder is written, and its bot's other places as its bot writes them; the live folders are refused with no card.
-    const open = opensAt("automatic") ? "allow_once" : "reject_once";
-    expect(w.report("answer").map((r) => r["kind"])).toEqual(["allow_once", open, open, "reject_once"]);
+    // At this level its own folder is written, and its bot's other places too; the live folders are refused with no card.
+    expect(w.report("answer").map((r) => r["kind"])).toEqual(["allow_once", "allow_once", "allow_once", "reject_once"]);
     expect(w.approvals.cards()).toEqual([]);
   });
 

@@ -170,7 +170,8 @@ card is open. It takes that entry's id and nothing else, so a phone learns of no
 Every setting is reachable from the phone. What the desktop's Settings does beside the list, a paired phone
 does too, always on the environment it is linked to (none of these names another one):
 
-- Plugins: `plugin.list` (with the steps of a connector set up by hand); `plugin.setEnabled` with the id and on or off only; `plugin.settings.set` for a plain field that asks on a card
+- Plugins: `plugin.list` (with the steps of a connector set up by hand); `plugin.setEnabled` with the id and on or off only (these two and `plugin.auth.list` may name another
+  of the person's environments, `computer`: the one door takes them there, and `plugin.list` says whose list it is); `plugin.settings.set` for a plain field that asks on a card
   (never a key: a key goes through the list's own entry); `plugin.remove`, which from a phone always carries `card: true` and so always asks
   on the engine's card; `notify.mutes` and `notify.setMuted`.
 - What a connector's or a plugin's tools may do: `tool.permissions`, `tool.setPermission` (one tool, several at once, or all),

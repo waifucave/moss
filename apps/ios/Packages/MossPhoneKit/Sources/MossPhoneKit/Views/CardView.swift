@@ -31,7 +31,31 @@ struct AnswerThere: View {
     }
 }
 
+/// Under a coding agent's card, away from its session: what opens that session. The card itself stays as it is.
+struct CardSession: View {
+    let session: String
+    let open: @MainActor (String) async -> Bool
+    @State private var opening = false
+    @State private var failed = false
+    var body: some View {
+        Button {
+            opening = true; failed = false
+            Task { failed = !(await open(session)); opening = false }
+        } label: {
+            HStack(spacing: 6) {
+                Text(failed ? "Couldn’t open it." : "Open its session").font(.subheadline)
+                MossGlyph(.open, size: 14)
+            }
+            .foregroundStyle(Theme.subtle).frame(maxWidth: .infinity, minHeight: 30).contentShape(Rectangle().inset(by: -7))
+        }
+        .buttonStyle(.plain).hoverEffect(.highlight).disabled(opening)
+        .accessibilityIdentifier("card-session")
+    }
+}
+
 extension EnvironmentValues {
+    /// Opens a coding agent's session from its card; nil where the card stands in that session already.
+    @Entry var openCardSession: (@MainActor (String) async -> Bool)? = nil
     /// The environment this phone is linked to.
     @Entry var linkedEnvironment: String? = nil
 }
@@ -75,6 +99,7 @@ public struct CardView: View {
     /// The buttons still wait after the moment every new card has: then it says why (`AccessCard` does the same).
     @State private var sayWhy = false
     @Environment(\.nowMs) private var nowOverride
+    @Environment(\.openCardSession) private var openCardSession
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// `note` says why the card can't be answered (expired, answered elsewhere, failed); `onSettle` then dismisses it (or, after a failure, lets the person try again).
@@ -105,11 +130,12 @@ public struct CardView: View {
     private var unopened: Int { card.cutFields.subtracting(opened).count }
 
     public var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
             if let about = card.about {
                 AccessCard(card: card, about: about, icon: icon, busy: busy, note: note, ready: ready, waitReason: waitReason, onSighted: onSighted, onAnswer: onAnswer, onSettle: onSettle, accent: accent, titled: !under)
                     .task(id: card.id) { await wantIcon() }
             } else { whole }
+            if note == nil, let openCardSession, let session = card.agentSession { CardSession(session: session, open: openCardSession).padding(.top, 12) }
         }
         .modifier(CardGround(bare: !alone))
         // A settled card keeps its full contrast: its note says it is settled (a faded card failed the contrast audit).

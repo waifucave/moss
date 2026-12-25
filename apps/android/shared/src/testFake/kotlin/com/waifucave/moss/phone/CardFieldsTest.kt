@@ -114,6 +114,28 @@ class CardFieldsTest {
         for (label in CARD_FIELD_LABELS.values) assertTrue(label, compose.onAllNodes(hasText(label)).fetchSemanticsNodes().isEmpty())
     }
 
+    @Test fun aCodingAgentsCardOpensItsSessionAndStays() {
+        val c = card(mapOf("title" to SealedValue.Text("Run a command?"))).copy(kind = "agent-permission", session = "coding_one")
+        val asked = mutableListOf<String>()
+        var opens by mutableStateOf(true)
+        val press: suspend (String) -> Boolean = { asked += it; false }
+        compose.setContent { MossTheme(false) {
+            androidx.compose.runtime.CompositionLocalProvider(com.waifucave.moss.phone.ui.LocalOpenCardSession provides (if (opens) press else null)) {
+                CardView(c, busy = false, note = null, onAnswer = {}, onSettle = {})
+            }
+        } }
+        compose.onNodeWithTag("card-session").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("coding_one"), asked)
+        assertTrue("it says so when it doesn't open", compose.onAllNodes(hasText("Couldn’t open it.")).fetchSemanticsNodes().isNotEmpty())
+        assertTrue("the card stays", compose.onAllNodes(hasText("Run a command?")).fetchSemanticsNodes().isNotEmpty())
+        // In the session itself there is nothing to open.
+        opens = false
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodes(hasTestTag("card-session")).fetchSemanticsNodes().isEmpty())
+        assertNull(c.copy(kind = "tool").agentSession)
+    }
+
     @Test fun theProvidersSiteIsShown() {
         val c = card(mapOf("title" to SealedValue.Text("Let this bot use a provider its plugin chose?"), "host" to SealedValue.Code("fireworks")))
         compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = {}, onSettle = {}) } }

@@ -1,5 +1,5 @@
 {
-  "notes": "Cursor's CLI (`cursor-agent acp`, hidden from its help), 2026.10.22. S5 §1, edits 6 and 11; owner's item 78.",
+  "notes": "Cursor's CLI (`cursor-agent acp`, hidden from its help), 2026.10.22. S5 §1, edits 6 and 11; owner's item 78. `levelModes`: only a mode Cursor lists is set; it has none that asks before an edit in its folder.",
   "source": "measured (S5)",
   "readOnlyMode": {
     "option": "mode",
@@ -7,6 +7,30 @@
       "ask",
       "plan"
     ]
+  },
+  "levelModes": {
+    "modes": {
+      "read-only": [
+        "ask",
+        "plan"
+      ],
+      "ask": [
+        "agent"
+      ],
+      "ask-risky": [
+        "agent"
+      ],
+      "accept-edits": [
+        "agent"
+      ],
+      "automatic": [
+        "agent"
+      ]
+    },
+    "notes": {
+      "ask": "Cursor changes files in its folder without asking.",
+      "ask-risky": "Cursor changes files in its folder without asking."
+    }
   },
   "quirks": {
     "launch": {

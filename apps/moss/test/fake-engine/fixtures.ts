@@ -183,6 +183,25 @@ export function editBotCard(now: number): Card {
   return sealedCard({ ...card, id: "card_edit_bot", issuedAt: now - 30_000, session: "bot:juniper", bot: "juniper", ownedBy: undefined, fields: { ...card.fields, source: { type: "code", code: "juniper" } } } as Omit<Card, "hash">);
 }
 
+/** A command a coding agent of Juniper's asks to run, in the shape the engine gives such a card (agents/manager.ts `cardFields`). */
+export function agentCard(now: number): Card {
+  return sealedCard({
+    id: "card_juniper_agent", kind: "agent-permission", computer: "Studio", session: "coding_garden", bot: "juniper", origin: "bot", issuedAt: now - 30_000, expiresAt: null,
+    fields: {
+      title: { type: "text", text: "Run a command?" },
+      what: { type: "text", text: "Bash" },
+      command: { type: "code", code: "pnpm install --frozen-lockfile" },
+      computer: { type: "text", text: "Studio" },
+      source: { type: "rows", rows: [
+        { label: "Agent", value: "codex" }, { label: "Started by", value: "juniper" }, { label: "Folder", value: "home/Studio/projects/garden-planner" },
+        { label: "The agent's title", value: "pnpm install --frozen-lockfile" }, { label: "Its session's title", value: "Fix the garden planner's build", name: true },
+      ] },
+      reason: { type: "text", text: "This agent was started by a bot (named below); the agent is asking, not the bot itself." },
+    },
+    options: [{ id: "approve", kind: "approve", label: "Allow once" }, { id: "deny", kind: "deny", label: "Deny" }],
+  } as unknown as Omit<Card, "hash">);
+}
+
 const START_TASK = "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.";
 /** Juniper's one card in the pictures of cards (`CardSet`): starting a coding agent, in the engine's words (`start`) and as an engine from
  *  before the words sent it (`start-old`), and a card of things no build has heard of (`invented`). */

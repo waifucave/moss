@@ -476,6 +476,8 @@ fun CardView(
                 options.forEach { buttons(it, Modifier.weight(1f)) }
             }
         }
+        val opens = LocalOpenCardSession.current
+        if (note == null && opens != null) card.agentSession?.let { CardSession(it, opens) }
         }
     }
 }

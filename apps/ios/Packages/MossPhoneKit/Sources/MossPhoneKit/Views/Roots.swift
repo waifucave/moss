@@ -58,6 +58,7 @@ public struct AppLaunch {
             case "connectSetUp": l.scenario = .connectSetUp
             case "connectToken": l.scenario = .connectToken
             case "connectTokenKept": l.scenario = .connectTokenKept
+            case "connectThere": l.scenario = .connectThere
             case "settingsWait": l.scenario = .settingsWait
             case "settingsOff": l.scenario = .settingsOff
             case "connectAll": l.scenario = .connectAll
@@ -574,7 +575,7 @@ public struct MossRoot: View {
                     environmentScreen = EnvironmentScreenModel(name: name, client: client) { switchToHost($0) }
                 })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
-                .modifier(OpensSetUp(cards: cards, others: $showCards) { settingsAt = $0; showSettings = true })
+                .modifier(OpensSetUp(cards: cards, client: client, app: .moss, others: $showCards, asked: launch.settingsTab) { settingsAt = $0; showSettings = true })
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(
                         model: settings,
@@ -590,7 +591,8 @@ public struct MossRoot: View {
                     .onDisappear { settingsAt = nil }
                 }
                 .sheet(isPresented: $showCards) {
-                    NotificationsSheet(cards: cards, notices: notices, bot: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id } } }, onDone: { showCards = false })
+                    NotificationsSheet(cards: cards, notices: notices, bot: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id } } },
+                                       session: { await ConversationModel.ofSession($0, client: client, hostID: paired.id, draftStore: drafts) }, onDone: { showCards = false })
                 }
                 .sheet(isPresented: $showNewBot) {
                     NewBotSheet(model: newBot, computer: paired.name, onCreated: { bot in
@@ -925,6 +927,13 @@ public struct MossCodeRoot: View {
         openRow(row)
     }
 
+    /// From a coding agent's card in "Needs you": its session is on show, and the list is away.
+    private func openCardSession(_ id: String) async -> Bool {
+        guard let row = (real ? sessions.sessions : Fake.sessions).first(where: { $0.id == id }) else { return false }
+        showCards = false
+        openRow(row)
+        return true
+    }
     private func openRow(_ row: SessionRow) {
         path = [row]
         tab = .home
@@ -1125,8 +1134,9 @@ public struct MossCodeRoot: View {
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {
                     NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == sessions.beside.session(of: id) ?? id }?.title } ?? "A session" }, onDone: { showCards = false })
+                        .environment(\.openCardSession, openCardSession)
                 }
-                .modifier(OpensSetUp(cards: cards, others: $showCards) { settingsAt = $0; showSettings = true })
+                .modifier(OpensSetUp(cards: cards, client: client, app: .code, others: $showCards, asked: launch.settingsTab) { settingsAt = $0; showSettings = true })
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(
                         model: settings,
@@ -1257,22 +1267,35 @@ public struct MossCodeRoot: View {
     }
 }
 
-/// A yes to "Set up GitHub?" opens that connector's page in Settings, where its steps and fields are; the sheet the card was in goes first.
+/// A yes to "Set up GitHub?" opens that connector's page, where its steps and fields are: in Settings, or by itself for one of another environment. The
+/// sheet the card was in goes first.
 private struct OpensSetUp: ViewModifier {
     let cards: CardsModel
+    let client: EngineClient
+    let app: PhoneApp
     @Binding var others: Bool
+    /// For pictures (Debug): `there|Laptop|moss/github`.
+    var asked: String?
     let open: (String) -> Void
+    @State private var there: SetUpPlace?
     func body(content: Content) -> some View {
-        content.onChange(of: cards.setUpAsked) { _, plugin in
-            guard let plugin else { return }
+        content.onChange(of: cards.setUpAsked) { _, place in
+            guard let place else { return }
             cards.setUpOpened()
             let wait = others
             others = false
             Task {
                 // One sheet leaves before the next comes.
                 if wait { try? await Task.sleep(for: .milliseconds(600)) }
-                open("plugins|" + plugin)
+                if place.there == nil { open("plugins|" + place.plugin) } else { there = place }
             }
         }
+        .sheet(item: $there) { place in SetUpThereSheet(client: client, app: app, place: place, onDone: { there = nil }) }
+        #if DEBUG
+        .onAppear {
+            let part = asked?.split(separator: "|").map(String.init) ?? []
+            if part.count == 3, part[0] == "there" { there = SetUpPlace(plugin: part[2], there: part[1]) }
+        }
+        #endif
     }
 }

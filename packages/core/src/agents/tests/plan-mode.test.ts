@@ -55,7 +55,7 @@ function phoneOf(t: ReturnType<typeof make>) {
     } as unknown as Parameters<typeof sessionsMethods>[0]),
     ...composerOffersMethods({
       view: (id: string) => t.host.get(id), heldHere: () => true, filesOpen: false, phoneMay: () => true, commands: () => [], botModel: () => undefined,
-      models: async () => ({ models: [] }), plans: async (id: string) => (await manager.offers(id)).plans === true,
+      models: async () => ({ models: [] }), levels: async (id: string) => { const { plans, levelNotes } = await manager.offers(id); return { plans, levelNotes }; },
     } as unknown as Parameters<typeof composerOffersMethods>[0]),
   };
   return async <S extends MethodSpec>(spec: S, params: unknown): Promise<z.output<S["result"]>> => spec.result.parse(await methods[spec.name]!(spec.params.parse(params), { caller: phone })) as z.output<S["result"]>;

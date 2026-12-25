@@ -512,14 +512,11 @@ fun ConversationScreen(
         destination != null
     }
     KeepSessions(model.messages, model.linkedSessions)
-    linked?.let { destination ->
-        androidx.compose.ui.window.Dialog(onDismissRequest = { linked = null },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-            ConversationScreen(destination, cards, onBack = { linked = null })
-        }
-    }
+    LinkedSession(linked, cards) { linked = null }
     AsksBeforeLarge(model.keptFiles)
-    CompositionLocalProvider(LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked, LocalLinkedSessions provides model.linkedSessions,
+    CompositionLocalProvider(LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked,
+        // A card in a bot's conversation leads to its agent's session; one in that session is there already.
+        LocalOpenCardSession provides (if (bot != null) openLinked else null), LocalLinkedSessions provides model.linkedSessions,
         LocalHolding provides holding, LocalOpenedSessions provides remember(model.messages) { model.messages.filter { it.opened != null }.asReversed().associate { it.opened!! to it.id } }) {
     // Both headers float over the transcript.
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
@@ -1355,4 +1352,13 @@ internal fun view(context: android.content.Context, file: java.io.File, picture:
     catch (_: android.content.ActivityNotFoundException) { failure("No app can open this file.") }
     catch (_: IllegalArgumentException) { failure("Couldn’t open this file.") }
     catch (_: SecurityException) { failure("Couldn’t open this file.") }
+}
+
+/** A coding session over what points to it: the whole screen, with a way back. */
+@Composable
+internal fun LinkedSession(session: ConversationModel?, cards: CardsModel, onBack: () -> Unit) {
+    if (session != null) androidx.compose.ui.window.Dialog(onDismissRequest = onBack,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+        ConversationScreen(session, cards, onBack = onBack)
+    }
 }

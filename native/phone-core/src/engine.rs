@@ -1547,6 +1547,16 @@ pub struct ComposerOffers {
     /// The session's agent has a plan mode: `PLAN_LEVEL` may be chosen.
     #[uniffi(default = false)]
     pub plans: bool,
+    /// The levels that mean something else for its agent, each with the line shown in place of the level's own.
+    #[uniffi(default = [])]
+    pub level_notes: Vec<LevelNote>,
+}
+
+/// A level's own line for one session (`session.composerOffers`' `levelNotes`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LevelNote {
+    pub level: String,
+    pub note: String,
 }
 
 fn commands_of(r: &Value) -> Vec<PluginCommand> {
@@ -1582,6 +1592,8 @@ pub fn composer_offers(r: &Value) -> Result<ComposerOffers, CoreError> {
         efforts: strings(r, "efforts", 32),
         effort: value(r, "effort", 32),
         plans: boolean(r, "plans").unwrap_or(false),
+        level_notes: get(r, "levelNotes").map(|n| SESSION_LEVELS.iter()
+            .filter_map(|l| Some(LevelNote { level: l.to_string(), note: value(n, l, 200)? })).collect()).unwrap_or_default(),
     })
 }
 

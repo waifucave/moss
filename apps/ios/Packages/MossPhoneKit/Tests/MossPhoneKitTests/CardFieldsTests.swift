@@ -277,6 +277,25 @@ final class CardFieldsTests: XCTestCase {
         XCTAssertTrue(model.mayAnswer(card))
     }
 
+    /// The surface moves again while the frame it asked for is on its way, and the view isn't told of the new request: it settles all the same.
+    @MainActor
+    func testARequestTheViewWasNotToldOfIsAnsweredToo() async throws {
+        let (model, card) = await tallModel()
+        let size = CGSize(width: 400, height: 900)
+        func at(_ height: CGFloat) -> CardsModel.SurfaceLayout { .init(contentSize: size, visible: CGRect(x: 0, y: 0, width: 400, height: height)) }
+        model.surface("s", inFront: true)
+        model.layout("s", at(300), userScrolling: false)
+        var frames = 0
+        await model.present("s", from: try XCTUnwrap(model.frameRequest["s"])) {
+            frames += 1
+            if frames == 1 { model.layout("s", at(670), userScrolling: false) }
+        }
+        XCTAssertEqual(frames, 2)
+        XCTAssertTrue(model.isPresented("s")); XCTAssertNil(model.frameRequest["s"])
+        model.sighted(card, on: "s"); frame(model, "s")
+        XCTAssertTrue(model.sighted.contains(card.id + "#" + card.hash))
+    }
+
     /// (c) A change of the content's size drops what was reported in that pass, for a cut part's last line too.
     @MainActor
     func testAReportInThePassThatChangedTheContentSizeIsDropped() async {
