@@ -20,6 +20,7 @@ import { TASK_LEVELS } from "../../../packages/cli/src/task/core";
 import { parseRoutine } from "../../../packages/core/src/routines/file";
 import { MOSS_PLUGIN_VERBS, runPluginCommand, runPluginDev, runPluginList } from "../../../packages/cli/src/moss-plugin-cli";
 import { loginEnable, loginRemove, loginStatus, type LoginOsDeps } from "../../../packages/core/src/platform/login/manager";
+import { MOSS_MCP_CLIENT_DOCUMENT, MOSS_MCP_CLIENT_METADATA_URL } from "../../../packages/core/src/agent/mcp/client-document";
 import { engineBinaryPath } from "../../../packages/core/src/update/engine-copy";
 import { keychainService } from "../../../packages/core/src/profile";
 import { SPOTS } from "../../../packages/plugin-sdk/src/catalogs/spots";
@@ -436,6 +437,13 @@ describe("pairing links: the files a phone's Camera needs", () => {
       s.stop();
     }
   }, 60_000);
+
+  test("what MOSS says of itself to a service it signs in to is served at the address the engine names, as JSON", async () => {
+    const r = await build("unreleased", { state: "unreleased" });
+    const { hostname, pathname } = new URL(MOSS_MCP_CLIENT_METADATA_URL);
+    expect([hostname, JSON.parse(readFileSync(join(r.out, pathname), "utf8"))]).toEqual(["moss.waifucave.com", MOSS_MCP_CLIENT_DOCUMENT]);
+    expect(MOSS_MCP_CLIENT_DOCUMENT.client_id).toBe(MOSS_MCP_CLIENT_METADATA_URL);
+  });
 
   test("a file that claims the other app's path, a missing file or a script in a pairing page is refused", async () => {
     const r = await build("unreleased", { state: "unreleased" });

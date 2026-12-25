@@ -5,7 +5,7 @@ description: Sign in, choose a model, manage devices and plugins, and check MOSS
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
-`moss` is the engine's own command line. With MOSS Code installed through Homebrew, or either app from a `.deb` or `.rpm`, it is a command in your terminal. Otherwise it is the engine inside the app: on macOS, `/Applications/MOSS.app/Contents/Resources/daemon/moss-core`.
+`moss` is the engine's own command line. To have it as a command in your terminal, turn on **Settings**, **Account**, **Use moss in the terminal**, then open a new terminal window. A `.deb` or a `.rpm` of either app brings the command along, and so does MOSS Code through Homebrew. Without it, use the engine inside the app: on macOS, `/Applications/MOSS.app/Contents/Resources/daemon/moss-core`.
 
 Run `moss --help` for the command list. Start MOSS before changing sign-ins, models or devices, managing installed plugins or deleting a session, bot or account.
 
@@ -47,7 +47,11 @@ Use `moss device list` to see names. Pair with `moss device pair` on one environ
 | Command | What it does |
 | :- | :- |
 | `moss device rename <name> <new-name>` | Renames one device. A remote environment must be online. |
-| `moss device revoke <name>` | Asks before removing a paired device. |
+| `moss device revoke <name>` | Asks, then removes a device from all of yours. |
+| `moss device leave` | Asks, then takes this environment out of your devices. |
+| `moss device add-back <name>` | Adds back a device that only this environment had removed. |
+| `moss device main` | Shows which environment is the main one. |
+| `moss device main set <name>` | Asks, then makes that environment the main one. |
 | `moss device relay get` | Shows this environment's relay choice. |
 | `moss device relay set n0` | Uses the public relays. |
 | `moss device relay set off` | Requires a direct connection. |

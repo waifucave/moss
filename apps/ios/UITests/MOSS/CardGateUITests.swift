@@ -312,6 +312,102 @@ final class CardGateUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The keyboard opened, and a long message written, while a card waits at the conversation's end: the card's answers stay over the field.
+    func testAWaitingCardStaysOverTheMessageFieldWhenTheKeyboardOpens() throws {
+        let app = launch(["-screen", "conversation", "-open", "alpha", "-measureKeyboard"])
+        let deny = app.buttons["Deny"].firstMatch, bar = app.descendants(matching: .any)["chrome-composer"].firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 30))
+        sleep(2)
+        func stands(_ when: String) {
+            print("IW card \(when): Deny \(deny.frame.minY)..\(deny.frame.maxY), the field from \(bar.frame.minY)")
+            XCTAssertLessThanOrEqual(deny.frame.maxY, bar.frame.minY + 1, "\(when): the card's last answer is behind the message field")
+            XCTAssertTrue(deny.isHittable, when)
+        }
+        stands("at rest")
+        let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        sleep(2)
+        stands("with the keyboard")
+        app.typeText("Could you also write up what changed this week, with the numbers from the sheet, and send it to the whole team before Friday")
+        sleep(1)
+        stands("with a long message")
+        // How the card's side went with the field on its way: every picture of it, once the keyboard has gone again.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.3)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.98)),
+                                                                                   withVelocity: .slow, thenHoldForDuration: 0.1)
+        if app.keyboards.firstMatch.waitForNonExistence(timeout: 10) {
+            let rows = app.staticTexts["keyboard-frames"].label.split(separator: "|").map { $0.split(separator: ",").compactMap { Double($0) } }.filter { $0.count == 4 }
+            for i in stride(from: 0, to: min(rows.count, 60), by: 6) {
+                print("IW card frame \(i) " + rows[i..<min(i + 6, rows.count)].map { String(format: "%.3f %.0f %.0f", $0[0] - rows[0][0], $0[1], $0[2]) }.joined(separator: " | "))
+            }
+        }
+    }
+
+    /// Waits until the message field stands over the open keyboard: on a slow runner the keyboard is in the tree well before it is on the screen.
+    private func raised(_ app: XCUIApplication) {
+        let bar = app.descendants(matching: .any)["chrome-composer"].firstMatch, by = Date().addingTimeInterval(30)
+        while Date() < by, bar.frame.minY > app.frame.height * 0.7 { usleep(300_000) }
+        XCTAssertLessThan(bar.frame.minY, app.frame.height * 0.7, "the keyboard has the field up")
+    }
+
+    /// The keyboard opens with the conversation, before the card has counted as seen: it stands with its heading in sight, and can be answered there or,
+    /// where the space is too small for it, one scroll further.
+    func testACardIsSeenWhenTheKeyboardOpensWithTheConversation() throws {
+        let app = launch(["-screen", "conversation", "-open", "alpha", "-focus", "-draft", "Could you also write up what changed this week, with the numbers from the sheet, and send it to the whole team before Friday"])
+        let deny = app.buttons["Deny"].firstMatch, allow = app.buttons["Allow"].firstMatch, bar = app.descendants(matching: .any)["chrome-composer"].firstMatch
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(deny.waitForExistence(timeout: 30))
+        raised(app)
+        sleep(4)
+        let heading = app.staticTexts["Run a command?"].firstMatch.frame, asks = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll up to the top'")).firstMatch.exists
+        print("IW card with the conversation: bar \(topBarFrame(app).maxY), heading \(heading.minY), Deny \(deny.frame.minY)..\(deny.frame.maxY), the field from \(bar.frame.minY), asks for its top \(asks)")
+        XCTAssertGreaterThanOrEqual(heading.minY, topBarFrame(app).maxY - 1.5, "its heading is under the top bar")
+        XCTAssertLessThan(bar.frame.minY, app.frame.height * 0.7, "the keyboard is up while this is measured")
+        XCTAssertFalse(asks, "its heading is in sight")
+        XCTAssertTrue(allow.isEnabled)
+        if deny.frame.maxY > bar.frame.minY {
+            let w = app.windows.firstMatch
+            w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)), withVelocity: .slow, thenHoldForDuration: 0.2)
+            sleep(1)
+        }
+        XCTAssertLessThanOrEqual(deny.frame.maxY, bar.frame.minY + 1, "its last answer is behind the message field")
+        XCTAssertTrue(allow.isEnabled)
+    }
+
+    /// A card higher than the space over the keyboard, opened at its end: its heading comes into sight.
+    func testATallCardStandsWithItsHeadingOverTheKeyboard() throws {
+        let app = launch(["-screen", "conversation", "-scenario", "tallCardChat", "-open", "alpha", "-focus"])
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 30))
+        let title = app.staticTexts["Run this command?"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 30))
+        raised(app)
+        sleep(4)
+        let bar = app.descendants(matching: .any)["chrome-composer"].firstMatch, asks = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll up to the top'")).firstMatch.exists
+        print("IW tall card with the keyboard: bar \(topBarFrame(app).maxY), heading \(title.frame.minY)..\(title.frame.maxY), the field from \(bar.frame.minY), asks for its top \(asks)")
+        XCTAssertGreaterThanOrEqual(title.frame.minY, topBarFrame(app).maxY - 1.5)
+        XCTAssertLessThan(title.frame.maxY, bar.frame.minY)
+        XCTAssertLessThan(bar.frame.minY, app.frame.height * 0.7, "the keyboard is up while this is measured")
+        XCTAssertFalse(asks)
+    }
+
+    /// Reading further up while a card waits: the keyboard takes nobody to the end.
+    func testTheKeyboardLeavesWhoeverReadsFurtherUpWhereTheyAre() throws {
+        let app = launch(["-screen", "conversation", "-open", "alpha"])
+        XCTAssertTrue(app.buttons["Deny"].firstMatch.waitForExistence(timeout: 30))
+        sleep(2)
+        for _ in 0..<8 { nudge(app, towardsTop: true) }
+        let bar = app.descendants(matching: .any)["chrome-composer"].firstMatch, top = topBarFrame(app).maxY
+        let words = app.staticTexts.allElementsBoundByIndex.first { $0.frame.minY > top + 40 && $0.frame.maxY < app.frame.height * 0.45 && $0.isHittable }
+        // By its words from now on: its place among the texts changes with the keyboard.
+        let said = try XCTUnwrap(words, "a line in the upper half").label
+        let read = app.staticTexts.matching(NSPredicate(format: "label == %@", said)).firstMatch, before = read.frame.minY
+        (bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        sleep(2)
+        print("IW read \(said.prefix(30)): \(before) then \(read.frame.minY)")
+        XCTAssertEqual(read.frame.minY, before, accuracy: 2)
+    }
+
     /// One question replaced by another while an option is picked: the new one shows nothing ticked, the app doesn't
     /// crash (the first had four options, the second two), and Submit has nothing to send until the person chooses again.
     func testAQuestionReplacedWhileAnOptionIsPickedStartsClean() throws {

@@ -29,8 +29,8 @@ import { alwaysSentence, summarize as summarizeCard } from "../card-summary";
 import type { NextLevel } from "../card-extras";
 
 /** The one-time yes says so where it stands beside its menu or as the only yes on show: "Allow once". */
-const onceOf = (label: string, look: SealedLook | undefined, option: { kind: string; remember?: string }): string =>
-  label === "Approve" && option.kind === "approve" && option.remember === undefined && (look === "compact" || look === "split" || look === "key") ? "Allow once" : label;
+const onceOf = (label: string, look: SealedLook | undefined, option: { id?: string; kind: string; remember?: string }): string =>
+  (label === "Approve" || (label === "Allow" && option.id === "approve")) && option.kind === "approve" && option.remember === undefined && (look === "compact" || look === "split" || look === "key") ? "Allow once" : label;
 
 /** The cards with a plugin's files to read: a new plugin's OK and an update's. A connector's OK names no plugin: it is an address, with no files. */
 const reviewable = (card: Pick<SealedCard, "kind" | "pluginId" | "change">): boolean =>
@@ -354,7 +354,19 @@ export class UiRuntime {
     const narrow = width < NARROW_BELOW;
     if (narrow === w.narrow) return;
     w.narrow = narrow;
-    for (const m of this.mounts.values()) if (m.windowId === windowId && m.frame !== undefined) this.post(m.id, { type: "window", narrow });
+    this.tellWindow(windowId, narrow);
+  }
+
+  private opaque = false;
+  /** The app draws without graphics now, or with them again (`MountContext.opaque`): told to every frame. */
+  setOpaque(opaque: boolean): void {
+    if (opaque === this.opaque) return;
+    this.opaque = opaque;
+    for (const [id, w] of this.windows) this.tellWindow(id, w.narrow);
+  }
+
+  private tellWindow(windowId: number, narrow: boolean): void {
+    for (const m of this.mounts.values()) if (m.windowId === windowId && m.frame !== undefined) this.post(m.id, { type: "window", narrow, ...(this.opaque ? { opaque: true } : {}) });
   }
 
   setFrameMetrics(windowId: number, frame: FrameMetrics): void {
@@ -836,6 +848,7 @@ export class UiRuntime {
       material: w?.material ?? "none",
       safeMode: this.safeModeValue,
       window: { narrow: w?.narrow ?? false },
+      ...(this.opaque ? { opaque: true } : {}),
       bots,
     };
   }

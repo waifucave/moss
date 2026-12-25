@@ -211,6 +211,9 @@ export interface TurnEnd {
   /** With `interrupted`: the turn never ran, for want of a connection (`local-model/offline.ts`). Everything it was given goes back in line, in any
    *  kind of session, and waits for the start gate; nobody is told it was cut off. */
   held?: true;
+  /** With `failed`: the agent couldn't be started or its saved session not opened, so nobody read what the turn was given. The agent gets it
+   *  before the next message (`agents/heard.ts`). */
+  unread?: true;
 }
 
 export interface TurnControl {

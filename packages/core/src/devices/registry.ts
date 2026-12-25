@@ -28,9 +28,9 @@ import { fromBase64, fromBase64Url, toBase64, utf8 } from "../identity/bytes";
 import { encode } from "../links/codec";
 import type { DeviceKey } from "../identity/device-key";
 import { type AnswerKeyAlg, answerKeyBytes, publicKeyFromBase64, verifyEd25519, verifyKeySignature } from "../identity/keys";
-import { queueFileWrite } from "../file-writes";
+import { queuedText, queueFileWrite } from "../file-writes";
 import { readJson } from "../sessions/atomic-file";
-import { readJsonFile, writeJsonFile } from "./json-file";
+import { jsonFileKept, readJsonFile, writeJsonFile } from "./json-file";
 import type { BelongRecord, GroupSet, OutStatement } from "./belong";
 
 /** What this device keeps of the person's devices as one group (links/one-group.ts). An older engine leaves it as it is. */
@@ -382,7 +382,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
         ...existing, pairs: existing.pairs ?? [], rotations: existing.rotations ?? [], updates: existing.updates ?? {}, boxKeys: existing.boxKeys ?? {},
         answerKeyGone: existing.answerKeyGone ?? {}, pendingRevokes: existing.pendingRevokes ?? [], groupsLeft: existing.groupsLeft ?? {},
       }, opts);
-      if (cleaned) reg.#save();
+      if (cleaned) await reg.#save().catch(() => undefined);
       const seen = readJson(lastSeenPath(path)) as Record<string, unknown> | undefined;
       for (const d of reg.#state.devices) {
         const at = seen?.[d.id];
@@ -401,7 +401,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
       ...(opts.self.app === undefined ? {} : { app: opts.self.app }),
     };
     const state: FileShape = { v: 1, self: self.id, devices: [self], pairs: [], rotations: [], updates: {}, boxKeys: {}, answerKeyGone: {}, pendingRevokes: [], groupsLeft: {} };
-    writeJsonFile(path, state);
+    await writeJsonFile(path, state);
     return new FileDeviceRegistry(path, state, opts);
   }
 
@@ -409,18 +409,23 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return { ...this.#find(this.#state.self)! };
   }
 
+  /** Devices whose pairing the drive still takes. They are in no list, and not known to anyone who asks, until it has them: a device is there for the
+   *  whole engine in the step that says so (`added`), so nobody meets one (a link that comes up) before the others heard of it. */
+  readonly #coming = new Set<DeviceRecord>();
+  #shown(d: DeviceRecord): boolean { return d.revokedAt !== undefined || !this.#coming.has(d); }
+
   list(): DeviceRecord[] {
-    return this.#state.devices.filter((d) => d.revokedAt === undefined).map((d) => ({ ...d }));
+    return this.#state.devices.filter((d) => d.revokedAt === undefined && this.#shown(d)).map((d) => ({ ...d }));
   }
 
   /** Every device, revoked ones too (the sidecar closes their links as revoked). */
   all(): DeviceRecord[] {
-    return this.#state.devices.map((d) => ({ ...d }));
+    return this.#state.devices.filter((d) => this.#shown(d)).map((d) => ({ ...d }));
   }
 
   get(id: string): DeviceRecord | undefined {
     const d = this.#find(id);
-    return d ? { ...d } : undefined;
+    return d && this.#shown(d) ? { ...d } : undefined;
   }
 
   /** One removal unit, with separate link and answer keys for the two apps, and for each key a phone said is its own too. The first
@@ -451,7 +456,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     if (JSON.stringify(was) === JSON.stringify(rows)) return;
     if (rows.length > 0) this.#state.phoneRows = rows.map((r) => [...r]);
     else delete this.#state.phoneRows;
-    this.#save();
+    void this.#save();
     for (const id of new Set([...was, ...rows].flat())) {
       const d = this.#find(id);
       if (d !== undefined && d.revokedAt === undefined) this.#listeners.emit({ type: "changed", device: { ...d } });
@@ -471,7 +476,9 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return child ? [root, child.id] : [root];
   }
 
-  async add(device: Omit<DeviceRecord, "addedAt" | "addedBy" | "revokedAt">, proof: PairingProof): Promise<DeviceRecord> {
+  /** `member`: the key it takes into this device's group, bound in the same step it comes into the list: whoever removes it from then on has it removed from
+   *  the group too, also while its pairing is still being written down. */
+  async add(device: Omit<DeviceRecord, "addedAt" | "addedBy" | "revokedAt">, proof: PairingProof, member?: string): Promise<DeviceRecord> {
     const existing = this.#find(device.id);
     if (existing && existing.revokedAt === undefined) throw new ContractError("conflict", `${device.id} is already paired`);
     if (existing?.revokedAt !== undefined) throw new ContractError("refused", `${device.id} was revoked; pair it again with a new key`);
@@ -502,8 +509,19 @@ export class FileDeviceRegistry implements DeviceRegistry {
       record.name = first.name;
     }
     this.#state.devices.push(record);
-    this.#save();
-    this.#listeners.emit({ type: "added", device: { ...record } });
+    this.#coming.add(record);
+    const bound = member !== undefined && this.#state.group !== undefined && this.#state.group.members[record.id] === undefined && this.addGroupMember(record.id, member);
+    try {
+      await this.#save();
+    } catch (err) {
+      if (bound) this.#unbind(record.id, member!);
+      // The person hears that it isn't paired, so it isn't.
+      this.#state.devices = this.#state.devices.filter((x) => x !== record);
+      void this.#save();
+      throw err;
+    } finally { this.#coming.delete(record); }
+    // (Removed while the drive took it: nobody hears that it came.)
+    if (record.revokedAt === undefined) this.#listeners.emit({ type: "added", device: { ...record } });
     return { ...record };
   }
 
@@ -516,7 +534,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     this.#state.devices = this.#state.devices.filter((x) => x !== d);
     delete this.#state.answerKeyGone[id];
     delete this.#state.updates[id];
-    this.#save();
+    void this.#save();
   }
 
   /** Takes in a device the group says belongs, by the record a member signed (devices/belong.ts read it: the way of
@@ -535,7 +553,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
       addedAt: this.#addedNow(device.id), addedBy: "group",
     };
     this.#state.devices.push(record);
-    this.#save();
+    void this.#save();
     this.#listeners.emit({ type: "added", device: { ...record } });
     return { ...record };
   }
@@ -555,7 +573,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
 
   setBelong(state: BelongState): void {
     this.#state.belong = state;
-    this.#save();
+    void this.#save();
   }
 
   /** Whether a removed device that dials in is told why at the door (it is a computer the group's word took out, or one
@@ -622,25 +640,40 @@ export class FileDeviceRegistry implements DeviceRegistry {
     }
     for (const p of this.#state.pairs) if (p.peer === id && p.endedAt === undefined) p.endedAt = d.revokedAt;
     if (this.#state.group) delete this.#state.group.members[id];
-    const items = this.#rotationItems && !parted ? await this.#rotationItems().catch((): RotationRecord["items"] => []) : [];
-    if (items.length > 0) {
-      this.#state.rotations.push({ device: id, startedAt: d.revokedAt, items: items.map((i) => ({ owner: i.owner, name: i.name })) });
-    }
-    this.#save();
+    const held = this.#rotationItems && !parted ? this.#rotationItems().catch((): RotationRecord["items"] => []) : undefined;
+    const startedAt = d.revokedAt;
+    void this.#save();
+    // Out at once: its links are cut now, whatever the drive or the look at the keys still takes.
     // A card waiting on one of its keys is withdrawn.
     for (const program of hadPending) this.#programListeners.emit({ type: "settled", device: id, program });
     this.#listeners.emit({ type: "revoked", id, ...(reason === undefined ? {} : { reason }), ...(parted ? { parted: true as const } : {}) });
+    const items = held === undefined ? [] : await held;
+    if (items.length > 0) {
+      this.#state.rotations.push({ device: id, startedAt, items: items.map((i) => ({ owner: i.owner, name: i.name })) });
+      void this.#save();
+    }
+    await this.kept();
   }
 
   async rename(id: string, name: string): Promise<void> {
     const d = this.#find(id);
     if (!d || d.revokedAt !== undefined) throw new ContractError("not_found", `no device ${id}`);
     { const why = nameProblem(name); if (why !== null) throw new ContractError("invalid", why); }
+    const { name: wasName, computer: wasComputer } = d;
     d.name = name;
     // A computer's tree name follows its name (§9.1; lane J keeps the old one as an alias). This device's own change
     // reaches every peer's device list over the link (`shareDeviceUpdates`), since a hello no longer renames.
     if (d.runsCore) d.computer = this.#treeName(name, id);
-    this.#save();
+    try {
+      await this.#save();
+    } catch (err) {
+      if (d.name === name) {
+        d.name = wasName;
+        if (wasComputer !== undefined) d.computer = wasComputer;
+        void this.#save();
+      }
+      throw err;
+    }
     this.#listeners.emit({ type: "changed", device: { ...d } });
   }
 
@@ -704,9 +737,20 @@ export class FileDeviceRegistry implements DeviceRegistry {
     } else if (current === undefined && this.#state.answerKeyGone[self.id] !== undefined) {
       throw new ContractError("refused", "this device's answer key was removed: pair it again to answer cards");
     }
-    self.answerKey = { publicKey, held, ...(alg === "ed25519" ? {} : { alg }) } as AnswerKeyRecord;
+    const taken = { publicKey, held, ...(alg === "ed25519" ? {} : { alg }) } as AnswerKeyRecord;
+    const hadProof = this.#state.answerKeyProof;
+    self.answerKey = taken;
     this.#state.answerKeyProof = { registration: toBase64(signature), rotations: rotations.slice(-MAX_ROTATIONS) };
-    this.#save();
+    try {
+      await this.#save();
+    } catch (err) {
+      if (self.answerKey === taken) {
+        if (held0 === undefined) delete self.answerKey; else self.answerKey = held0;
+        if (hadProof === undefined) delete this.#state.answerKeyProof; else this.#state.answerKeyProof = hadProof;
+        void this.#save();
+      }
+      throw err;
+    }
     this.#listeners.emit({ type: "changed", device: { ...self } });
     return { ...self };
   }
@@ -719,7 +763,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     delete self.answerKey;
     delete this.#state.answerKeyProof;
     this.#state.answerKeyGone[self.id] = this.#clock.now();
-    this.#save();
+    void this.#save();
     this.#listeners.emit({ type: "changed", device: { ...self } });
   }
 
@@ -772,7 +816,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
       }
     }
     if (changed) {
-      this.#save();
+      void this.#save();
       this.#listeners.emit({ type: "changed", device: { ...d } });
     }
     return changed;
@@ -812,7 +856,9 @@ export class FileDeviceRegistry implements DeviceRegistry {
       delete d.answerKey;
     } else if (update.answerKey !== undefined) d.answerKey = { ...update.answerKey };
     this.#state.updates[id] = update.at;
-    this.#save();
+    // (One the drive refuses holds here all the same, and is said as any file that waits.)
+    await this.#save().catch(() => undefined);
+    if (d.revokedAt !== undefined) return false;
     this.#listeners.emit({ type: "changed", device: { ...d } });
     return true;
   }
@@ -885,7 +931,8 @@ export class FileDeviceRegistry implements DeviceRegistry {
       events.push({ type: "pending", device: id, program, key: { ...pending } });
     }
     seen[id] = msg.at;
-    this.#save();
+    await this.#save().catch(() => undefined);
+    if (d.revokedAt !== undefined) return false;
     if (changed) this.#listeners.emit({ type: "changed", device: { ...d } });
     for (const e of events) this.#programListeners.emit(e);
     return true;
@@ -928,7 +975,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
       const declined = ((this.#state.programDeclined ??= {})[id] ??= {});
       declined[program] = capped(declined[program] ?? [], publicKey, MAX_DECLINED_PROGRAM_KEYS);
     }
-    this.#save();
+    void this.#save();
     if (yes) this.#listeners.emit({ type: "changed", device: { ...d } });
     this.#programListeners.emit({ type: "settled", device: id, program });
     return true;
@@ -988,7 +1035,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     if (!d || d.revokedAt !== undefined) throw new ContractError("not_found", `no device ${p.peer}`);
     const record: PairRecord = { ...p, createdAt: this.#clock.now() };
     this.#state.pairs.push(record);
-    this.#save();
+    void this.#save();
     return { ...record };
   }
 
@@ -996,14 +1043,14 @@ export class FileDeviceRegistry implements DeviceRegistry {
   endPairs(peer: string): PairRecord[] {
     const live = this.#state.pairs.filter((x) => x.peer === peer && x.endedAt === undefined);
     for (const x of live) x.endedAt = this.#clock.now();
-    if (live.length > 0) this.#save();
+    if (live.length > 0) void this.#save();
     return live.map((x) => ({ ...x }));
   }
 
   /** Forgets a pair that never got its two signatures (its keys here mean nothing to anyone). */
   dropPair(pairId: string): void {
     this.#state.pairs = this.#state.pairs.filter((x) => x.pairId !== pairId);
-    this.#save();
+    void this.#save();
   }
 
   /** A pair registration signed again (its statements' `t` had passed the service's window). */
@@ -1011,14 +1058,14 @@ export class FileDeviceRegistry implements DeviceRegistry {
     const p = this.#state.pairs.find((x) => x.pairId === pairId);
     if (!p) throw new ContractError("not_found", `no pair ${pairId}`);
     p.registration = { t: registration.t, keys: [...registration.keys], sigs: [...registration.sigs] };
-    this.#save();
+    void this.#save();
   }
 
   markPairRegistered(pairId: string): void {
     const p = this.#state.pairs.find((x) => x.pairId === pairId);
     if (!p) throw new ContractError("not_found", `no pair ${pairId}`);
     p.registeredAt = this.#clock.now();
-    this.#save();
+    void this.#save();
   }
 
   group(): GroupRecord | undefined {
@@ -1029,7 +1076,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     this.#state.group = { ...group, members: { ...group.members } };
     // In it again, it isn't one this device left.
     delete this.#state.groupsLeft[group.id];
-    this.#save();
+    void this.#save();
   }
 
   /** Binds a device's member key: from a confirmed pairing, an invited move, or a key the device proved it holds and
@@ -1044,8 +1091,16 @@ export class FileDeviceRegistry implements DeviceRegistry {
     g.members[device] = { key, since: this.#clock.now() };
     const ever = (g.keysEver ??= {});
     ever[device] = [...new Set([...(ever[device] ?? []), key])];
-    this.#save();
+    void this.#save();
     return true;
+  }
+
+  /** A binding made for a device that didn't come in after all. */
+  #unbind(device: string, key: string): void {
+    const g = this.#state.group;
+    if (g?.members[device]?.key === key) delete g.members[device];
+    const ever = g?.keysEver?.[device]?.filter((k) => k !== key);
+    if (ever !== undefined) { if (ever.length > 0) g!.keysEver![device] = ever; else delete g!.keysEver![device]; }
   }
 
   /** Binds a device's new key in place of one the service no longer lists (it was dropped there, and joined again). */
@@ -1072,7 +1127,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     if (read.unknown !== undefined) g.unknownMembers = read.unknown;
     if (read.self !== undefined) g.votesFrom = read.self;
     for (const [device, m] of Object.entries(g.members)) if (device in read.members) m.votesFrom = read.members[device] ?? null;
-    this.#save();
+    void this.#save();
   }
 
   /** Leaves the group record behind (merged into another, or removed from it); the next `setGroup` names the new one. */
@@ -1081,7 +1136,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     if (!g) return;
     this.#state.groupsLeft[g.id] = { at: this.#clock.now(), how };
     delete this.#state.group;
-    this.#save();
+    void this.#save();
   }
 
   /** The groups this device left for another one (not those it was removed from), the latest last. */
@@ -1108,7 +1163,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     if (!this.#find(id)) throw new ContractError("not_found", `no device ${id}`);
     if (this.#state.boxKeys[id] === key) return;
     this.#state.boxKeys[id] = key;
-    this.#save();
+    void this.#save();
   }
 
   // ---- the account's end (the deletion lane) ----
@@ -1131,7 +1186,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
       delete this.#state.boxKeys[id];
       delete this.#state.updates[id];
     }
-    this.#save();
+    void this.#save();
     for (const id of ids) this.#listeners.emit({ type: "revoked", id, reason: only === undefined ? "the account was deleted" : "the account no longer lists it" });
     return [...ids];
   }
@@ -1150,7 +1205,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     }
     if (!changed) return;
     this.#state.pendingRevokes = this.#state.pendingRevokes.filter((r) => r.steps.length > 0);
-    this.#save();
+    void this.#save();
   }
 
   // ---- a revocation's steps at the services (S5) ----
@@ -1162,7 +1217,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
   addPendingRevoke(r: Omit<PendingRevoke, "at">): void {
     if (r.steps.length === 0) return;
     this.#state.pendingRevokes = [...this.#state.pendingRevokes.filter((x) => x.device !== r.device), { ...r, at: this.#clock.now() }];
-    this.#save();
+    void this.#save();
   }
 
   /** A step the service confirmed. */
@@ -1171,7 +1226,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     if (!r) return;
     r.steps = r.steps.filter((s) => s !== step);
     if (r.steps.length === 0) this.#state.pendingRevokes = this.#state.pendingRevokes.filter((x) => x !== r);
-    this.#save();
+    void this.#save();
   }
 
   // ---- rotation (§8.1) ----
@@ -1185,7 +1240,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
       if (r.device !== device) continue;
       for (const i of r.items) if (i.owner === owner && i.name === name && i.rotatedAt === undefined) i.rotatedAt = this.#clock.now();
     }
-    this.#save();
+    void this.#save();
   }
 
   #find(id: string): DeviceRecord | undefined {
@@ -1208,9 +1263,21 @@ export class FileDeviceRegistry implements DeviceRegistry {
     }
   }
 
-  /** On the drive when it returns: a key, a pairing, a removal, anything someone is told is kept. */
-  #save(): void {
-    writeJsonFile(this.#path, this.#state);
+  /** Resolves once the drive holds what the registry says now. */
+  #save(): Promise<void> {
+    return writeJsonFile(this.#path, this.#state);
+  }
+
+  /** Resolves once the drive holds every change made so far; rejects with the sentence for the person when it refused. Whoever tells anyone that a key, a
+   *  pairing or a removal is done (an answer to the person, a word to another device, a request to a service) waits for it. */
+  kept(): Promise<void> {
+    return jsonFileKept(this.#path);
+  }
+
+  /** Runs `tell` once the drive holds every change made so far (at once when it does), or has refused: what the person's screens hear of the devices. */
+  whenKept(tell: () => void): void {
+    if (queuedText(this.#path) === undefined) tell();
+    else void this.kept().then(tell, tell);
   }
 
   /** When each device was last seen, in a file of its own: it changes with every link, nobody is told that it is kept, and written beside the main

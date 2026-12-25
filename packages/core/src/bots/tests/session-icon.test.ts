@@ -63,6 +63,18 @@ test("a phone organizes code sessions, the app sees the changes and can restore 
   s.off();
 });
 
+test("a phone sees where a code session was put: under another one, and at the top level again", async () => {
+  const s = await setup();
+  s.b.host.open({ id: "c_two", kind: "coding", computer: "Studio", title: "Two" }, new FakeSessionDriver());
+  await flush();
+  for (const under of ["c_two", null]) {
+    await s.call(M.sessionOrganize, { id: "c_one", edit: { under } });
+    expect((await s.call(M.sessionList, {}, thePhone)).sessions.find((v) => v.id === "c_one")).toMatchObject({ under });
+    expect(s.events.at(-1)).toMatchObject({ type: "session_changed", session: { id: "c_one", under } });
+  }
+  s.off();
+});
+
 describe("session.setIcon", () => {
   test("a phone sets an icon: session.list and session.get show it, and session_changed carries it; null clears it", async () => {
     const s = await setup();

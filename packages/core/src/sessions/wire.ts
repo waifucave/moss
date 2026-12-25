@@ -8,16 +8,16 @@
 // | the user's input                         | the inherited `user_message`, with `device` and `sentAt`       |
 // | (every input above and below)            | with its `disposition`: what the engine did with it on arrival |
 // | an input put back in line (`requeues`)   | `message_delivery`, `waiting`                                  |
-// | another bot's message                    | `bot_message`                                                  |
-// | an agent's message                       | `agent_message`                                                |
-// | another session's message (no bot's)     | `session_message` (§9.5: the sender session and the words)     |
-// | a task notification                      | `agent_finished`                                               |
+// | another bot's message                    | `bot_message`, except in a bot's conversation: none            |
+// | an agent's message                       | `agent_message`, except in a bot's conversation: none          |
+// | another session's message (no bot's)     | `session_message` (§9.5: the sender session and the words), except in a bot's conversation: none |
+// | a task notification                      | `agent_finished`, except in a bot's conversation: none         |
 // | a routine result given as a notification | `routine_notification` (its report for the bot, §7; clients   |
 // |   in a bot's conversation (`notify`)     |   do not draw it: the bot writes it up)                        |
 // | a posted routine result in a bot's       | `routine_result` (its short result, §7: shown as it is when  |
 // |   conversation (no `notify`)             |   the bot could not write it up, and results written before)|
 // | a routine's input in a side thread       | `note` from the core, labelled with the routine's name (the run's instructions) |
-// | a plugin's message                       | `plugin_message`                                               |
+// | a plugin's message                       | `plugin_message`, in a bot's conversation only a page's own (`app`) |
 // | a note                                   | `note`                                                         |
 // | a turn starting / ending                 | the inherited `turn_started` (with `messages`, those it takes) / `turn_completed` |
 // | inputs dropped from the line             | `message_delivery`, `not_delivered`, with why                  |
@@ -34,7 +34,7 @@
 // and never leave the daemon. For any reader but the user's own app and devices (a plugin's `conversation.read`, a
 // session, the CLI a bot can run), the sealed parts of approval and elicitation events are left out (§5.4: "sealed card
 // fields never reach it"), and of the streaming events only the reply's text is sent.
-import { type MessageReply, MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
+import { AgentOpenedEvent, type MessageReply, MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import { editsOfRecord } from "../agents/edits";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
@@ -185,14 +185,22 @@ export interface ProjectOptions {
   stands?: (m: BotMessage) => BotMessage;
   /** The message a reply answers, as it stands now (`DurableSessionHost.message`). */
   answered?: (message: string) => BotMessage | undefined;
+  /** What a bot alone is told in its conversation is given too (`botAlone`): for the engine's own look at what a log holds, never for a
+   *  reader. */
+  botsOwn?: boolean;
 }
 
 /** What a reply carries of the message it answers (`MessageReply.said`). */
 export function saidOf(m: BotMessage | undefined): Pick<MessageReply, "said"> {
   if (m === undefined) return {};
   if (m.takenBack === true) return { said: { by: m.by, text: "", takenBack: true } };
-  return { said: { by: m.by, text: m.text.slice(0, 300).toWellFormed(), ...(m.files.length === 0 ? {} : { files: m.files.slice(0, 20).map((f) => f.slice(0, 260).toWellFormed()) }) } };
+  return { said: { by: m.by, text: m.text.slice(0, 300).toWellFormed(), ...(m.files.length === 0 ? {} : { files: m.files.slice(0, 20).map((f) => f.slice(0, 260).toWellFormed()) }) } }
 }
+
+/** What is said to a bot and not to the person: an agent's report and its messages, and another bot's, session's or plugin's words. A bot's
+ *  conversation doesn't show them: the bot says what matters of them itself. (A page a plugin shows speaks where the person used it.) */
+const botAlone = (input: Extract<SessionRecord, { type: "input" }>["input"]): boolean =>
+  input.from === "task-notification" || input.from === "agent" || input.from === "bot" || input.from === "session" || (input.from === "plugin" && input.app === undefined);
 
 /** Whether a caller reads sealed card parts: only the user, through the app, a phone or the web, never the CLI. */
 export function readsSealed(caller: Caller): boolean {
@@ -254,6 +262,7 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
     case "input": {
       // An input put back in line repeats its earlier record, which the client was already shown: only that it waits again.
       if (record.requeues !== undefined) return { type: "message_delivery", ...envelope, messages: [record.requeues], state: "waiting" };
+      if (opts.kind === "bot" && opts.botsOwn !== true && botAlone(record.input)) return undefined;
       const event = inputEvent(record, envelope, threadId, opts);
       return event === undefined ? undefined : { ...event, disposition: dispositionOf(record) };
     }
@@ -307,6 +316,9 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
         if ("files" in files) out["files"] = files.files;
         else delete out["files"];
       }
+      // A refused start is the bot's to know (an older engine kept it here for the person).
+      if (event.type === "agent_start_refused") return undefined;
+      if (event.type === "agent_opened" && !AgentOpenedEvent.safeParse(out).success) return undefined;
       if (event.type === "picture_preview") {
         const picture = opts.pictures === true ? PicturePreviewEvent.safeParse(out) : undefined;
         return picture?.success ? (picture.data as unknown as WireEvent) : undefined;

@@ -606,7 +606,7 @@ export class SessionRecordSync {
         const records = this.#o.host.readEarlier(id, e.id);
         // A run with nothing a person would see (status changes only), or only a new bot's own greeting, goes nowhere: no
         // "Earlier on" note over nothing (by the records' kind, `onlyOpening`).
-        if (!onlyOpening(records) && projectRecords(records.filter((r) => r.type !== "status"), { kind: view.kind }).length > 0) {
+        if (!onlyOpening(records) && projectRecords(records.filter((r) => r.type !== "status"), { kind: view.kind, botsOwn: true }).length > 0) {
           if (view.computer === this.#o.computer()) {
             // This computer runs it now: its own set-aside records go at the end of its own log.
             this.#o.host.appendLate(id, records, { from: this.#o.self, computer: this.#o.computer(), earlierId: e.id });

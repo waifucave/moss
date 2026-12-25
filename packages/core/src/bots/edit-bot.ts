@@ -23,6 +23,8 @@ import { checkValue } from "../settings-list/entries";
 import type { SettingsList } from "../settings-list/service";
 import type { BotService } from "./service";
 import type { CoreToolDef } from "./tools";
+import { nameInLine } from "../approvals/title-name";
+import { verbs } from "../approvals/verbs";
 
 /** The longest text a card shows as one code value (the protocol caps a code value at 64,000). */
 export const CARD_TEXT_MAX = 60_000;
@@ -259,13 +261,17 @@ export function editBotTool(deps: RecordToolsDeps, sessionId: string, caller: ()
 }
 
 /** The card (exported for the cards' own tests): another bot's instructions alone, as ever; those with other changes; or, with none that need it, the settings' own. */
-export function editCard(o: { editor: string; target: Pick<BotRecordView, "id" | "name">; byRule: boolean; lines: Change[]; instructions: string | undefined }): Pick<ApprovalRequest, "kind" | "change" | "fields"> & { words: CardWords } {
+export function editCard(o: { editor: string; target: Pick<BotRecordView, "id" | "name">; byRule: boolean; lines: Change[]; instructions: string | undefined }): Pick<ApprovalRequest, "kind" | "change" | "fields" | "options"> & { words: CardWords } {
   const { byRule, lines } = o;
   const which = row("Bot", `${nameOf(o.target.name)} (${o.target.id})`);
   const command = o.instructions === undefined ? {} : { command: { ...code(o.instructions), language: "markdown" } as SealedValue };
   const labels = { ...(o.instructions === undefined ? {} : { command: "The new instructions" }), detail: lines.length > 0 ? "What changes" : "Which bot" };
   const detail: SealedValue = { type: "rows", rows: [which, ...lines.map(cardRow)] };
-  if (!byRule) return { kind: "change", change: "core-setting", fields: { title: { type: "text", text: "Change this bot?" }, detail, ...command }, words: { labels } };
+  const whose = o.editor === o.target.id ? undefined : nameInLine(nameOf(o.target.name));
+  const them = o.editor === o.target.id ? "itself" : whose ?? "another bot";
+  const does = o.instructions === undefined ? `change ${them} as listed` : lines.length === 0 ? `give ${them} these instructions` : `change ${them} as listed, and give ${o.editor === o.target.id ? "itself" : "it"} these instructions`;
+  const said: Pick<CardWords, "title" | "does" | "acts"> = { title: "Change a bot?", does, acts: lines.length > 0 || (whose === undefined && them !== "itself") ? ["detail"] : [] };
+  if (!byRule) return { kind: "change", change: "core-setting", fields: { title: { type: "text", text: "Change this bot?" }, detail, ...command }, words: { labels, ...said }, options: verbs("Change") };
   return {
     kind: "confirm",
     fields: {
@@ -275,6 +281,6 @@ export function editCard(o: { editor: string; target: Pick<BotRecordView, "id" |
         : "A bot of yours wants to replace another bot's instructions with the text below. A yes changes them from that bot's next turn." },
       source: code(o.editor), detail, ...command,
     },
-    words: { labels: { source: "Asked by", ...labels } },
+    words: { labels: { source: "Asked by", ...labels }, ...said }, options: verbs("Change"),
   };
 }

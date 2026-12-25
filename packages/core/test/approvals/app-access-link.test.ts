@@ -73,7 +73,7 @@ describe("a bot that works on another environment", () => {
     const c = w.studio.cards[0]!;
     expect(title(c)).toBe("Allow Alpha to use TextEdit on Laptop?");
     expect(c).toMatchObject({ computer: "Laptop", session: "s_alpha", bot: "alpha", access: "app", accessRow: accessRowId(TEXTEDIT), expiresAt: null });
-    expect(c.options.map((x) => x.label)).toEqual(["Always allow", "Allow until MOSS restarts there", "Allow once", "Refuse"]);
+    expect(c.options.map((x) => x.label)).toEqual(["Always allow", "Allow until MOSS restarts there", "Allow once", "Deny"]);
     expect(c.say).toMatchObject({ ask: title(c), always: "Always allow counts for all bots and agents on Laptop." });
   });
 

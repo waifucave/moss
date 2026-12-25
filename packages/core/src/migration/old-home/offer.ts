@@ -15,6 +15,7 @@ import { copyOldHome, OldEngineRunning } from "./copy";
 import { leftBehindLines, type LeftBehind } from "./left-behind";
 import { disableOldLoginItem, oldLoginItem, type OldLoginItem } from "./login-item";
 import { oldHomePaths } from "./paths";
+import type { CardWords } from "../../approvals/card-words";
 
 export interface OfferDeps {
   home: string;
@@ -71,8 +72,8 @@ export const OFFER_TEXT = {
 const text = (t: string): SealedValue => ({ type: "text", text: t });
 const list = (items: readonly string[]): SealedValue => ({ type: "list", items: [...items] });
 
-function card(fields: ApprovalRequest["fields"], options: CardOption[]): ApprovalRequest {
-  return { kind: "change", change: "home-copy", origin: "user", computers: [], effect: "other", fields, options };
+function card(words: CardWords, fields: ApprovalRequest["fields"], options: CardOption[]): ApprovalRequest {
+  return { kind: "change", change: "home-copy", origin: "user", computers: [], effect: "other", fields, options, words };
 }
 
 /** The folder the swap set the fresh home's entries aside in, when the person had used the fresh home before the press
@@ -136,11 +137,11 @@ export async function runOldHomeOffer(d: OfferDeps): Promise<OfferOutcome> {
   for (;;) {
     const running = await d.alive();
     const req = running.alive
-      ? card({ title: text(OFFER_TEXT.running.title), what: text(OFFER_TEXT.running.what), detail: list(OFFER_TEXT.running.detail) }, [
+      ? card({ title: "Is it closed?", line: `${OLD} is still open, so its data can't be copied. Quit it first.`, acts: ["detail"] }, { title: text(OFFER_TEXT.running.title), what: text(OFFER_TEXT.running.what), detail: list(OFFER_TEXT.running.detail) }, [
         { id: "check", kind: "approve", label: OFFER_TEXT.running.check },
         { id: "fresh", kind: "deny", label: OFFER_TEXT.running.fresh },
       ])
-      : card({ title: text(OFFER_TEXT.offer.title), what: text(OFFER_TEXT.offer.what), detail: list(failed === undefined ? OFFER_TEXT.offer.detail : [OFFER_TEXT.failed(failed), ...OFFER_TEXT.offer.detail]) }, [
+      : card({ title: "Bring your data over?", does: `copy your bots, conversations, memory and settings from ${OLD}`, acts: failed === undefined ? [] : ["detail"] }, { title: text(OFFER_TEXT.offer.title), what: text(OFFER_TEXT.offer.what), detail: list(failed === undefined ? OFFER_TEXT.offer.detail : [OFFER_TEXT.failed(failed), ...OFFER_TEXT.offer.detail]) }, [
         { id: "copy", kind: "approve", label: OFFER_TEXT.offer.copy },
         { id: "fresh", kind: "deny", label: OFFER_TEXT.offer.fresh },
       ]);
@@ -184,7 +185,7 @@ async function notice(d: OfferDeps): Promise<boolean> {
   const options: CardOption[] = item === undefined
     ? [{ id: "ok", kind: "approve", label: OFFER_TEXT.notice.ok }]
     : [{ id: "login-off", kind: "approve", label: OFFER_TEXT.notice.loginOff }, { id: "leave", kind: "deny", label: OFFER_TEXT.notice.leave }];
-  const decision = await d.broker.request(card({ title: text(OFFER_TEXT.notice.title), what: text(OFFER_TEXT.notice.what), detail: list(lines) }, options));
+  const decision = await d.broker.request(card({ title: item === undefined ? "Your data is here" : "Turn off its login start?", line: item === undefined ? `Everything from ${OLD} was copied.` : `Everything from ${OLD} was copied, and it still starts when you log in.`, acts: ["detail"] }, { title: text(OFFER_TEXT.notice.title), what: text(OFFER_TEXT.notice.what), detail: list(lines) }, options));
   if (decision.by !== "card") return false;
   if (item === undefined || decision.optionId !== "login-off") return true;
   const r = await (d.disableLoginItem ?? ((i: OldLoginItem) => disableOldLoginItem(i, d.oldHome)))(item);
@@ -193,6 +194,6 @@ async function notice(d: OfferDeps): Promise<boolean> {
     return true;
   }
   d.log?.(`old home: the old engine's autostart disable didn't turn its login start off (${r.why ?? "no reason given"})`);
-  await d.broker.request(card({ title: text(OFFER_TEXT.notice.title), what: text(OFFER_TEXT.loginFailed(r.why ?? "it gave no reason")) }, [{ id: "ok", kind: "approve", label: OFFER_TEXT.notice.ok }]));
+  await d.broker.request(card({ title: "Login start still on", line: `${OLD} still starts when you log in.`, acts: ["what"] }, { title: text(OFFER_TEXT.notice.title), what: text(OFFER_TEXT.loginFailed(r.why ?? "it gave no reason")) }, [{ id: "ok", kind: "approve", label: OFFER_TEXT.notice.ok }]));
   return true;
 }

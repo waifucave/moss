@@ -7,6 +7,8 @@ import type { OkCardRaiser } from "./core";
 import { ContractError } from "../contracts/common";
 import type { CardWords } from "../approvals/card-words";
 import type { OkWords } from "./ok-words";
+import { nameInLine } from "../approvals/title-name";
+import { verbs } from "../approvals/verbs";
 
 /** The longest line a card's list holds (the protocol's sealed list item) and the most lines. */
 export const CARD_LINE_MAX = 4000;
@@ -78,7 +80,7 @@ export function brokerOkCards(broker: OkCardBroker, describe: (id: string) => Ok
         ...(text.words === undefined || text.words.detail.length === 0 ? {} : { detail: { type: "list" as const, items: cardLines(text.words.detail) } }),
       };
       // (Where it is from is a sentence of `what` whenever that isn't the person.)
-      const words: CardWords | undefined = text.words === undefined ? undefined : { labels: { what: "What it is", detail: "In technical words" }, said: ["source", "detail"] };
+      const words: CardWords = text.words === undefined ? { title: "Turn on a plugin?", does: `turn on ${nameInLine(text.title) ?? "this plugin"}`, acts: ["what"] } : { ...text.words.two, labels: { what: "What it is", detail: "In technical words" }, said: ["source", "detail"] };
       return new Promise<string>((resolve, reject) => {
         let cardId: string | undefined;
         // This request's own card, by `onCard` (never matched by kind or plugin: two at once would share them).
@@ -89,7 +91,9 @@ export function brokerOkCards(broker: OkCardBroker, describe: (id: string) => Ok
         };
         // A connector alone is no plugin to the person: its card names none, so the apps show no inner name and offer no Review of its files.
         broker.request({
-          kind: "plugin-ok", origin: "user", computers: [], effect: "other", ...(text.words?.service === true ? {} : { pluginId: req.id }), fields, ...(words === undefined ? {} : { words }),
+          kind: "plugin-ok", origin: "user", computers: [], effect: "other", ...(text.words?.service === true ? {} : { pluginId: req.id }), fields, words,
+          // Its own ticks are part of the answer: Allow then, for the ticked ones.
+          ...(req.children.length > 0 ? {} : { options: verbs(text.words?.service === true ? "Connect" : "Turn on") }),
           ...(req.children.length > 0 ? { children: req.children } : {}),
         }, { onCard: shown, ...(opts?.signal !== undefined ? { signal: opts.signal } : {}) }).then((d) => {
           if (d.by !== "card") {

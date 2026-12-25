@@ -91,22 +91,23 @@ describe("the core's own updates reach the notifier plugins", () => {
       expect(first).toMatchObject({ kind: "message", bot: "alpha", session: "b_alpha", unseen: 1, sender: { pluginId: "moss", name: "MOSS", bundled: true } });
       expect(JSON.stringify(await seen())).not.toContain("SECRET WORDS");
 
-      // An agent's report and a routine's result: their own kinds, the count going up.
+      // An agent's report is the bot's alone: what the bot says of it is the message. A routine's posted result has its own kind.
       await sessions.deliver("b_alpha", { from: "task-notification", agent: "a1", backend: "claude-code", stopReason: "end_turn", text: "report", transcript: "t" } as never);
+      await Bun.sleep(150);
+      expect((await updates()).map((u) => u.kind)).toEqual(["message"]);
       await endTurn();
-      await until("the agent's update", 10_000, async () => (await updates()).find((u) => u.kind === "agent-finished"));
+      await until("the bot's word on the report", 10_000, async () => ((await updates()).length === 2 ? true : undefined));
       await sessions.deliver("b_alpha", { from: "routine", routine: "daily", name: "Daily", sideThread: "s1", text: "ok", failed: true });
       await until("the routine's update", 10_000, async () => (await updates()).find((u) => u.kind === "routine-result" && u.failed === true));
-      // (The turn the report started is not announced as a message: its own kind said it.)
-      expect((await updates()).map((u) => u.kind)).toEqual(["message", "agent-finished", "routine-result"]);
+      expect((await updates()).map((u) => u.kind)).toEqual(["message", "message", "routine-result"]);
       expect((await updates()).map((u) => u.unseen)).toEqual([1, 2, 3]);
 
       // A routine report given as a notification: no routine-result update for the raw report; the bot's
       // write-up turn ending is the message update.
       await sessions.deliver("b_alpha", { from: "routine", routine: "daily2", name: "Daily2", sideThread: "s2", text: "ok", failed: false, notify: true });
       await endTurn();
-      await until("the write-up's message update", 10_000, async () => ((await updates()).filter((u) => u.kind === "message").length === 2 ? true : undefined));
-      expect((await updates()).map((u) => u.kind)).toEqual(["message", "agent-finished", "routine-result", "message"]);
+      await until("the write-up's message update", 10_000, async () => ((await updates()).filter((u) => u.kind === "message").length === 3 ? true : undefined));
+      expect((await updates()).map((u) => u.kind)).toEqual(["message", "message", "routine-result", "message"]);
 
       // A routine report the bot deliberately leaves quiet (its turn ends saying nothing): no message update.
       await sessions.deliver("b_alpha", { from: "routine", routine: "daily3", name: "Daily3", sideThread: "s3", text: "nothing new", failed: false, notify: true });
@@ -114,7 +115,7 @@ describe("the core's own updates reach the notifier plugins", () => {
       driver.end({});
       await flush();
       await Bun.sleep(200);
-      expect((await updates()).map((u) => u.kind)).toEqual(["message", "agent-finished", "routine-result", "message"]);
+      expect((await updates()).map((u) => u.kind)).toEqual(["message", "message", "routine-result", "message"]);
 
       // The user's next message: every notifier is told to clear, and the count starts again.
       await sessions.sendUser("b_alpha", { text: "back", device: "d1", sentAt: clock.now(), clientMessageId: "c2" } as never);
@@ -122,7 +123,7 @@ describe("the core's own updates reach the notifier plugins", () => {
       await endTurn();
       await sessions.deliver("b_alpha", { from: "plugin", pluginId: "somebody", text: "again" });
       await endTurn();
-      await until("the count starting again", 10_000, async () => ((await updates()).filter((u) => u.kind === "message").at(-1)?.unseen === 1 && (await updates()).filter((u) => u.kind === "message").length === 3 ? true : undefined));
+      await until("the count starting again", 10_000, async () => ((await updates()).filter((u) => u.kind === "message").at(-1)?.unseen === 1 && (await updates()).filter((u) => u.kind === "message").length === 4 ? true : undefined));
     } finally {
       notices.close();
       service.close();

@@ -11,7 +11,7 @@ type ActivityState = ActivityView["state"];
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
 import { type AgentMarkProps, sessionShardState, Spot, useCore, useDrawing, useOpenLink, needsYouWords, runTitle, useCodeRoutines, useProjects, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
 import type { Side } from "./Recents";
@@ -19,7 +19,7 @@ import { CHATS, Sidebar } from "./Sidebar";
 import { S } from "./strings";
 import { CHAT_LEVEL_WORDS, LEVEL_WORDS } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { fullest } from "./AccountMenu";
-import { nested, parentsIn, topOf } from "./nest";
+import { canNest, nested, parentsIn, placesFor, topOf } from "./nest";
 import { needsYouCount, type AgentStatus, type AppGlyph, type LinkState, type SidebarApp, type SidebarProject, type PlanUse, type SidebarProps, type SidebarSession, type OutsideRow, type SidebarRoute } from "./types";
 
 /** `main`'s route, as the shell holds it. */
@@ -45,6 +45,8 @@ export interface SidebarEntryProps {
   onSide?: (side: Side) => void;
   /** Opens the window's search. */
   onSearch?: () => void;
+  /** Told how to look for the sessions agents had outside MOSS, while there is an agent to ask: the search window offers it too. */
+  onFinds?: (find: (() => void) | undefined) => void;
   /** The way to the place before and the one after; none in a window that has no such way. */
   places?: { back?: () => void; forward?: () => void };
   /** The sessions in windows of their own (the shell's, one place at a time): their rows are marked, and a click on one brings its
@@ -196,9 +198,10 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     return () => window.removeEventListener("focus", read);
   }, [core, open, openStatus]);
   const [sources, setSources] = useState<{ id: string; name: string; computer: string }[]>([]);
-  const [outside, setOutside] = useState<OutsideRow[]>([]);
-  const [discovering, setDiscovering] = useState(false);
-  const [note, setNote] = useState<string>();
+  const [outside, setOutside] = useState<{ looking: boolean; rows: readonly OutsideRow[]; failed: readonly string[] } | undefined>(undefined);
+  const lookedFor = useRef(0);
+  /** What an answer held that came once the list was closed (an agent's start can wait on a card, and a press on it closes the list): the next press shows it. */
+  const cameLate = useRef<{ at: number; list: { looking: boolean; rows: readonly OutsideRow[]; failed: readonly string[] } } | undefined>(undefined);
   const [looks, setLooks] = useState(new Map<string, AgentMarkProps["backend"]>());
   const [branching, setBranching] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -341,6 +344,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(s.chat !== undefined && s.project === undefined && s.sideOf === undefined && !s.archived && here !== undefined && s.computer !== here && s.computer !== undefined && !offlineComputers.has(s.computer) ? { moveTo: [here] } : {}),
       ...(s.kind === "coding" && s.bot === undefined && s.parent === undefined && s.project === undefined ? { joins: true as const } : {}),
       ...(s.kind === "coding" && !s.archived && s.backend !== undefined && branching.has(s.backend) ? { branches: true as const } : {}),
+      ...(canNest(s) ? { nests: { ...(parents.has(s.id) ? { under: parents.get(s.id)! } : {}) } } : {}),
       ...(s.kind === "coding" ? { exports: true as const, ...(s.archived ? {} : { awake: s.awake === true }) } : {}),
     };
   };
@@ -410,15 +414,6 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const begun = new Map(sessions.map((s) => [s.id, s.startedAt]));
   for (const p of projects) if (p.routine) p.sessions.sort((a, b) => begun.get(b.id)! - begun.get(a.id)!);
   for (const project of projects) project.sessions = nested(project.sessions, parents);
-  for (const row of outside) {
-    const path = `home/${row.computer}/${row.folder}`;
-    let folder = projects.find(p => p.id === path);
-    if (!folder) {
-      folder = { id: path, path, name: folderName(path), sessions: [] };
-      projects.push(folder);
-    }
-    (folder.outside ??= []).push(row);
-  }
   // What is pinned, a routine whose run waits, the projects, the labels by name, the folders, then the other routines.
   const rank = (p: SidebarProject) => (p.id === "moss:pinned" ? 0 : p.id === "moss:projects" ? 1 : p.id.startsWith("moss:label:") ? 2 : !p.routine ? 3 : p.sessions.some((x) => needsYouCount(x.needsYou) > 0) ? 0.5 : 4);
   projects.sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? a.name.localeCompare(b.name) : 0));
@@ -472,10 +467,40 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
         void (core.call as (m: string, p: unknown) => Promise<{ refused?: { why: string } } | undefined>)("projects.moveSession", { session, project }).then((r) => setRefused(r?.refused?.why), (e: unknown) => setRefused(e instanceof Error ? e.message : S.notMoved));
       },
     } : {}),
+    ...(core ? {
+      onNest: (id: string, under: string | null) => {
+        setRefused(undefined);
+        void (core.call as (m: string, p: unknown) => Promise<unknown>)("session.organize", { id, edit: { under } }).catch((e: unknown) => setRefused(e instanceof Error && e.message !== "" ? e.message : S.notNested));
+      },
+      placesFor: (id: string) => placesFor(id, listed).map((s) => ({ id: s.id, title: s.title?.trim() ? s.title : S.untitled, ...(s.root === undefined ? {} : { folder: folderName(s.root) }) })),
+    } : {}),
     // A coding session has a level of its own, changed under its box: it opens there. An agent's task has its environment's, changed in Settings.
     onLevel: (id: string) => props.navigate(sessions.find((x) => x.id === id)?.kind === "coding" ? { route: "agent", params: { session: id, wish: "level" } } : { route: "settings", params: { section: "levels" } }),
     onBranchOff: (id: string) => props.navigate({ route: "agent", params: { session: id, wish: "branch" } }),
   };
+  // Every agent is asked at once, on one press.
+  const find = () => {
+    if (!core) return;
+    const nth = ++lookedFor.current, late = cameLate.current;
+    cameLate.current = undefined;
+    // (The engine takes what it listed for a quarter of an hour.)
+    if (late !== undefined && Date.now() - late.at < 10 * 60_000) return setOutside(late.list);
+    const show = (list: NonNullable<typeof outside>) => { if (nth === lookedFor.current) setOutside(list); else if (list.rows.length > 0) cameLate.current = { at: Date.now(), list }; };
+    setOutside({ looking: true, rows: [], failed: [] });
+    void core.call("agent.listOutside", {}).then((r: { sessions: { token: string; folder: string; title: string; updatedAt?: number; backend?: string }[]; failed?: string[] }) => {
+      const name = (id: string | undefined) => sources.find((b) => b.id === id)?.name ?? id, many = new Set(r.sessions.map((x) => x.backend)).size > 1;
+      show({
+        looking: false, failed: (r.failed ?? []).map((id) => name(id)!),
+        rows: r.sessions.map(({ backend, ...x }) => ({ ...x, ...(many && backend !== undefined ? { agent: name(backend)! } : {}) })).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
+      });
+    }, () => show({ looking: false, rows: [], failed: sources.map((b) => b.name) }));
+  };
+  const closeFound = useCallback(() => { lookedFor.current++; setOutside(undefined); }, []);
+  // The search window has it too: the shell gets the way to it while an agent here can be asked.
+  const findNow = useRef(find);
+  findNow.current = () => { if (collapsed) setCollapsed(() => false); if (props.side === "chat") props.onSide?.("code"); find(); };
+  const { onFinds } = props, canFind = core !== undefined && sources.length > 0;
+  useEffect(() => { if (!canFind) return; onFinds?.(() => findNow.current()); return () => onFinds?.(undefined); }, [canFind, onFinds]);
   const everyArchived = sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && x.archived === true).map((x) => rowOf(x));
 
   // The page that moves a session lies over the window, so it steps aside while a request waits in what the window shows: it never lies over one.
@@ -487,7 +512,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const side = props.onSide === undefined ? undefined : props.side ?? "code";
   const ofSide = (x: SidebarSession) => side === undefined || (x.chat === true) === (side === "chat");
   const groups = side === undefined ? projects
-    : projects.flatMap((p) => { const mine = p.sessions.filter(ofSide); return p.id === CHATS || (side === "chat" && !p.id.startsWith("moss:")) || (mine.length === 0 && !p.outside?.length) ? [] : [{ ...p, sessions: mine }]; });
+    : projects.flatMap((p) => { const mine = p.sessions.filter(ofSide); return p.id === CHATS || (side === "chat" && !p.id.startsWith("moss:")) || mine.length === 0 ? [] : [{ ...p, sessions: mine }]; });
   const newest = new Map(sessions.map((x) => [x.id, x.updatedAt]));
   const chats = side === "chat" ? projects.filter((p) => p.id === CHATS).flatMap((p) => p.sessions).filter((row) => row.heading !== true).map(({ depth: _depth, ...row }) => row).sort((a, b) => (newest.get(b.id) ?? 0) - (newest.get(a.id) ?? 0)) : undefined;
   const archived = everyArchived.filter(ofSide);
@@ -504,28 +529,11 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       projects={groups}
       {...(side !== undefined ? { side, onSide: props.onSide!, ...(waitsThere ? { sideWaits: side === "chat" ? "code" as const : "chat" as const } : {}) } : {})}
       {...(chats !== undefined ? { chats } : {})}
-      {...(core && sources.length && side !== "chat" ? { discovery: {
-        agents: sources, busy: discovering, ...(note ? { note } : {}),
-        list: (backend: string) => {
-          const source = sources.find(b => b.id === backend);
-          if (!source || discovering) return;
-          setDiscovering(true);
-          setNote("Looking for sessions");
-          void core.call("agent.listOutside", { backend }).then(result => {
-            const rows = result.sessions as Pick<OutsideRow, "token" | "folder" | "title" | "updatedAt">[];
-            setOutside(old => [...old.filter(r => r.backend !== backend), ...rows.map(r => ({ ...r, backend, name: source.name, computer: source.computer }))]);
-            setNote(rows.length ? undefined : "No other sessions found");
-          }, () => setNote("Could not list sessions")).finally(() => setDiscovering(false));
-        },
-        open: (token: string) => {
-          if (discovering) return;
-          setDiscovering(true);
-          setNote("Opening session");
-          void core.call("agent.adoptOutside", { token }).then(result => {
-            setOutside(old => old.filter(r => r.token !== token));
-            setNote(undefined);
-            go({ kind: "agent", agentId: result.session });
-          }, () => setNote("Could not open this session. Refresh the list and try again.")).finally(() => setDiscovering(false));
+      {...(canFind && side !== "chat" ? { discovery: {
+        onFind: find, onClose: closeFound, ...(outside === undefined ? {} : { list: outside }),
+        onOpen: (token: string) => {
+          setRefused(undefined);
+          void core!.call("agent.adoptOutside", { token }).then((result) => go({ kind: "agent", agentId: result.session }), () => setRefused(S.notOpened));
         },
       } } : {})}
       {...(core && talk !== undefined ? { onEndTalk: () => ask("talk.end", { id: talk.id }) } : {})}

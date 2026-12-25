@@ -347,7 +347,7 @@ const SUMMARY_PAGE = 200;
 /** The events that make a bot's last line, and who it is from. */
 const SUMMARY_FROM: Readonly<Record<string, "user" | "bot" | "note">> = {
   user_message: "user", assistant_message: "bot",
-  bot_message: "note", agent_message: "note", agent_finished: "note", routine_result: "note", note: "note", plugin_message: "note",
+  routine_result: "note", note: "note", plugin_message: "note",
 };
 
 /** A message as one line for MOSS's list: line breaks and hiding characters as spaces, at most 200 characters. */

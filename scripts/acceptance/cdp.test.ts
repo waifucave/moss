@@ -270,3 +270,20 @@ test("a command on its way to a document that goes ends at once, and so does one
   expect(await next).toBe("still there");
   cdp.close();
 });
+
+test("a press on a card's sealed button is made when the card goes as the mouse is down; on another page, or before the mouse was down, a page that went is said", async () => {
+  /** A press on a page at `url` that is gone from the mouse event `goneAt` on. */
+  const press = async (url: string, goneAt: string): Promise<string> => {
+    const hear: ((data: string) => void)[] = [];
+    const cdp = Cdp.over({ send: (data) => {
+      const m = JSON.parse(data) as { id: number; method: string; params: { type?: string } };
+      const gone = m.method === "Input.dispatchMouseEvent" && m.params.type === goneAt;
+      queueMicrotask(() => hear[0]!(JSON.stringify(gone ? { id: m.id, error: { message: "Session with given id not found." } } : { id: m.id, result: {} })));
+    }, close: () => undefined, addEventListener: (_type, fn) => { hear.push((data) => fn({ data })); } });
+    hear[0]!(JSON.stringify({ method: "Target.attachedToTarget", params: { sessionId: "C", targetInfo: { targetId: "T-C", type: "iframe", url } } }));
+    return cdp.click("C", 5, 5).then(() => "made", (err: unknown) => String(err));
+  };
+  expect(await press("moss-sealed://card/c1/approve", "mouseReleased")).toBe("made");
+  expect(await press("moss-sealed://card/c1/approve", "mousePressed")).toMatch(FRAME_GONE);
+  expect(await press("moss-plugin://moss/", "mouseReleased")).toMatch(FRAME_GONE);
+});

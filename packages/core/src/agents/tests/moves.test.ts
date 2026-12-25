@@ -38,6 +38,7 @@ import { outdirPath } from "../../sessions/outdir";
 import { sessionPanelMethods } from "../../sessions/panel-reads";
 import { actHere, KeptThere, KeptTold, SessionLists } from "../../sessions/kept-there";
 import { toMethodError } from "../../rpc/handler";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { MOSS_CODE_ID } from "../moss-code/backend";
 import { composerOffersMethods } from "../../sessions/composer-offers";
@@ -677,6 +678,16 @@ describe("a session moved", () => {
       expect(await at(w.p.a, { label: "\u0007" })).toBe("Enter a label");
       await at(w.p.a, { label: null });
       await labels([undefined, undefined]);
+      // Where it stands goes both ways too, and back to the top level; a pin gives way to it.
+      const placed = (what: unknown[]) => waitFor(() => Bun.deepEquals([w.host, w.there.host].map((h) => [h.get(id)!.under, h.get(id)!.pinned]), what), `both placed ${JSON.stringify(what)}`);
+      const over = "s_over";
+      w.host.open({ id: over, kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+      await at(w.p.a, { pinned: true });
+      expect(await at(w.p.a, { under: over })).toEqual({ ok: true });
+      await placed([[over, false], [over, false]]);
+      expect(await w.press("session.organize", { id: over, edit: { under: id } })).toBe("That one stands under it");
+      await at(w.p.b, { under: null });
+      await placed([[null, false], [null, false]]);
     });
 
     test("a session that never moved is used here as before, and another's or a plugin's call never crosses", async () => {
