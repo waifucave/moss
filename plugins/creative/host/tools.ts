@@ -5,7 +5,7 @@ import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { APPS, appForFile, appNamed, baseName, extOf, samePath, type CreativeApp } from "../shared/apps";
 import { copyFormat, inPlaceRefusal, looksLike, SVG_NOTE } from "../shared/save";
 import type { SaveAnswer, ToPanel } from "../shared/wire";
-import { readWhole, writeDocument, type FileCalls } from "./files";
+import { readForPanel, writeDocument, type FileCalls } from "./files";
 import { RELAY_TIMEOUT_MS, type Frame, type Frames } from "./frames";
 import type { Photo } from "./photo";
 import { libraryAdd, libraryBackup, libraryExecute, libraryExport, libraryInspect, libraryList, libraryRestore, libraryStatus, Refusal as LibraryRefusal, type BackupStore } from "./library";
@@ -33,8 +33,8 @@ export interface ToolDeps {
 /** The longest text a tool answers with. */
 export const ANSWER_MAX = 100_000;
 /** How long CreativeSave waits for the panel: above its worst case, every step of which is bounded (the editor's save and
- *  a fallback copy, EDITOR_SAVE_MAX_MS 74 s, then its write, WRITE_MS 40 s), so the panel always answers first. */
-export const SAVE_RELAY_MS = 150_000;
+ *  a fallback copy, EDITOR_SAVE_MAX_MS 74 s, then its write, WRITE_MAX_MS 150 s), so the panel always answers first. */
+export const SAVE_RELAY_MS = 240_000;
 export const RESTART_WAIT_MS = 60_000;
 /** How long CreativeStatus asks an editor for a document's name it hasn't been told. */
 export const STATUS_ASK_MS = 3_000;
@@ -263,9 +263,9 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   const path = typeof args.path === "string" ? args.path : refuse("CreativeOpen needs a path");
   const app = typeof args.app === "string" && args.app !== "" ? appOf(args) : appForFile(path) ?? refuse(`${baseName(path)}: no Creative editor opens .${extOf(path) || "(no extension)"} files`);
   if (!app.opens.includes(extOf(path))) refuse(`${app.title} doesn't open .${extOf(path) || "(no extension)"} files`);
-  const bytes = await readWhole(d.files, path);
+  const bytes = await readForPanel(d.files, path, app);
   const frame = await d.frames.choose(app.id);
-  const r = await d.frames.open(app, { name: baseName(path), path, bytes }, frame, args.discard === true);
+  const r = await d.frames.open(app, { name: baseName(path), path, ...(bytes !== undefined ? { bytes } : {}) }, frame, args.discard === true);
   // Vector never writes the file it opened in place: say what its saves are.
   const says = inPlaceRefusal(app, path);
   const notes = app.inPlace.includes(extOf(path)) ? "" : app.beside?.includes(extOf(path)) === true ? ` ${baseName(path)} stays as it is: a save with no path writes a .${app.copies[0]} beside it.` : says !== undefined ? ` ${says[0]!.toUpperCase()}${says.slice(1)}.` : ` ${app.title} never saves a .${extOf(path)} in place: saving it needs CreativeSave with a path ending .${app.copies[0]}.`;

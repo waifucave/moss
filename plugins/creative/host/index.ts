@@ -11,7 +11,7 @@ import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPlugin
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { APPS, appById, appForFile, appForMediaType, baseName, extOf } from "../shared/apps";
 import { CHANNEL, type ToHost } from "../shared/wire";
-import { readWhole, writeDocument, type FileCalls } from "./files";
+import { readForPanel, readWhole, writeDocument, type FileCalls } from "./files";
 import { renameFile } from "../shared/rename";
 import { Frames } from "./frames";
 import { Photo } from "./photo";
@@ -165,8 +165,8 @@ export const ui = {
     const app = (typeof a.app === "string" ? appById(a.app) : undefined) ?? (typeof a.mediaType === "string" ? appForMediaType(a.mediaType) : undefined) ?? appForFile(a.path);
     if (app === undefined) throw new Error(`${baseName(a.path)}: no Creative editor opens it`);
     if (!app.opens.includes(extOf(a.path))) throw new Error(`${baseName(a.path)}: ${app.title} doesn't open .${extOf(a.path) || "(no extension)"} files`);
-    const bytes = await readWhole(filesOf(api), a.path);
-    const r = await ready().open(app, { name: baseName(a.path), path: a.path, bytes }, undefined, a.discard === true, typeof a.documentId === "string" ? a.documentId : undefined);
+    const bytes = await readForPanel(filesOf(api), a.path, app);
+    const r = await ready().open(app, { name: baseName(a.path), path: a.path, ...(bytes !== undefined ? { bytes } : {}) }, undefined, a.discard === true, typeof a.documentId === "string" ? a.documentId : undefined);
     if ("refused" in r) return { delivered: false, app: app.id, unsaved: r.refused };
     if ("failed" in r) return { delivered: false, app: app.id, failed: r.failed };
     // Where it went: the session whose tab holds the panel that took it, for the preview to say.

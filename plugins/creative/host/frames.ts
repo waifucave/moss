@@ -15,8 +15,8 @@ export interface Frame {
   state?: PanelState;
 }
 
-/** A file to open in an editor once its panel's editor is up: the latest one per editor. */
-export interface PendingOpen { name: string; path?: string; bytes: Uint8Array; at: number }
+/** A file to open in an editor once its panel's editor is up: the latest one per editor. Without bytes the panel reads it at `path` itself. */
+export interface PendingOpen { name: string; path?: string; bytes?: Uint8Array; at: number }
 
 /** What came of an open: handed to a frame and opened (the editor showed it), refused by it (unsaved work), not opened (the
  *  editor didn't show it: nothing in the panel changed), or kept for the panel. */

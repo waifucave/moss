@@ -363,6 +363,8 @@ async function drawnPage(ctx: ExampleCtx, png: Uint8Array, pngWidth: number, inn
   return boxColours(png, { x: left * k, y: (top + below) * k, w: w * k, h: Math.max(0, h - below) * k }, [], 1).top[0]?.[0];
 }
 
+const photoProblems: string[] = [];
+
 /** Photo with the real editor: a changed picture saves as a .psd beside it, the picture's own bytes stay, the .psd opens again and
  *  its copy as a PNG has the change. Throws where one of these is not so. */
 async function keepsThePicture(ctx: ExampleCtx, run: Run): Promise<string> {
@@ -427,7 +429,13 @@ async function largePhoto(ctx: ExampleCtx, run: Run): Promise<string> {
     const got = png.rows[y]!.subarray(x * png.bpp, x * png.bpp + 3), want = colourAt(x, y).map((c) => 255 - c);
     if (want.some((c, i) => Math.abs(c - got[i]!) > 1)) fail(`pixel ${x},${y} of the saved copy is ${[...got].join(",")}, not ${want.join(",")}`);
   }
-  return `a photo of 24 megapixels (${mb(name)} MB): opened in ${openMs} ms, saved as a .psd of ${mb(name.replace(".png", ".psd"))} MB in ${saveMs} ms; the largest window process held ${before} MB before, ${open} MB with it open and ${after} MB after the saves`;
+  // With a second layer the file is about twice as large: saved in its place, and opened again after another picture.
+  const psd = name.replace(".png", ".psd"), one = mb(psd);
+  await timed("CreativeExecute", { command: "layer.duplicate", params: {} });
+  const secondMs = await timed("CreativeSave", {});
+  await timed("CreativeOpen", { path: await treePath(ctx, DOCS.photoB) });
+  const againMs = await timed("CreativeOpen", { path: await treePath(ctx, psd) });
+  return `a photo of 24 megapixels (${mb(name)} MB): opened in ${openMs} ms, saved as a .psd of ${one} MB in ${saveMs} ms; with a second layer ${mb(psd)} MB, saved in ${secondMs} ms and opened again in ${againMs} ms; the largest window process held ${before} MB before, ${open} MB with it open, ${after} MB after two saves and ${largestWindowMB()} MB at the end`;
 }
 
 /** Opens the editor's small document through the coding session's own tool (as a bot does), and says what the panel then shows. */
@@ -439,7 +447,10 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
       break;
     }
     case "creative": {
-      if (e.key === "photo") facts.push(await keepsThePicture(ctx, run), await largePhoto(ctx, run));
+      if (e.key === "photo") for (const proof of [keepsThePicture, largePhoto]) {
+        // A proof that fails is a problem of the run, and the pictures are taken all the same.
+        try { facts.push(await proof(ctx, run)); } catch (err) { photoProblems.push(`photo: ${(err as Error).message.slice(0, 400)}`); }
+      }
       const opened = await tool(ctx, run, "CreativeOpen", { path: await treePath(ctx, FILE_OF[e.key]!), app: e.key, discard: true });
       if (!opened.text.startsWith("Opened")) fail(`CreativeOpen: ${opened.text.slice(0, 200)}`);
       if (e.key === "design") {
@@ -1104,6 +1115,8 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       // The second open, warm.
       try { m.warmMs = await warmOpen(ctx, e); say(`${e.key} warm_ms=${m.warmMs}`); } catch (err) { m.reason = `${m.reason}${m.reason === "" ? "" : "; "}the warm open: ${(err as Error).message.slice(0, 160)}`; await openPanel(ctx, e).catch(() => undefined); }
       const doc = await openDocument(ctx, run, e, m.facts);
+      taken.problems.push(...photoProblems.splice(0));
+      for (const f of m.facts) say(`${e.key} fact: ${f}`);
       row.note = `${row.note}; ${doc}`;
       if (doc.startsWith("NOT SHOWN")) taken.problems.push(`${e.key}: ${doc}`);
       if (e.ready === "vscode") {

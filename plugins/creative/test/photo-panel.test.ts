@@ -2,6 +2,8 @@
 // into a picture format under another name, and only the person writes over the picture they opened. The real editor class,
 // PanelController, Frames and tools over a fake page (world.ts).
 import { afterEach, describe, expect, test } from "bun:test";
+import { readForPanel } from "../host/files";
+import { appById, OPEN_MAX } from "../shared/apps";
 import { live, photoFile, textOf, world, type FakePhoto, type World } from "./world";
 
 afterEach(() => {
@@ -126,6 +128,47 @@ describe("a .psd", () => {
     const o = await w.tool("CreativeOpen", { path: SEA });
     expect(o.error).toBe(true);
     expect(o.text).toContain("has unsaved changes");
+    expect(w.ctl.view.name).toBe("Work.psd");
+  });
+});
+
+describe("a large file", () => {
+  // The panel's own calls are paced, so these files are small and only counted as large.
+  const large = () => world("photocraft", { [SEA]: sea, [PSD]: work }, { largeBytes: 8 });
+
+  test("is written by the panel itself, whole, and never over a file that is there", async () => {
+    const w = await large();
+    await w.tool("CreativeOpen", { path: SEA });
+    await invert(w);
+    expect((await w.tool("CreativeSave", { app: "photo" })).text).toBe("Saved Sea.psd to home/S/Sea.psd. Sea.png stays as it is; the document is Sea.psd from now on.");
+    expect(textOf(w.fs.store.get("home/S/Sea.psd"))).toContain("inverted");
+    expect([...w.fs.store.keys()].sort()).toEqual([SEA, "home/S/Sea.psd", PSD].sort());
+    await invert(w);
+    expect(await w.ctl.save()).toMatchObject({ saved: true, name: "Sea.psd" });
+    expect(textOf(w.fs.store.get("home/S/Sea.psd"))).toContain("inverted inverted");
+  });
+
+  test("a write MOSS refuses leaves the old file and the unsaved work", async () => {
+    const w = await large();
+    await w.tool("CreativeOpen", { path: PSD });
+    await invert(w);
+    w.fs.full = true;
+    const r = await w.tool("CreativeSave", { app: "photo" });
+    expect(r).toEqual({ text: "Not saved: the disk is full", error: true });
+    expect(w.ctl.view.dirty).toBe(true);
+    expect(w.fs.store.get(PSD)).toEqual(work);
+  });
+
+  test("past what the channel carries, the panel reads it by its path; past Photo's own limit it is refused in words", async () => {
+    const photo = appById("photocraft")!, vector = appById("vectorcraft")!;
+    const sized = (size: number) => ({ ...{} as Parameters<typeof readForPanel>[0], stat: async (path: string) => ({ path, type: "file", size, modifiedAt: 0, executable: false }) as never });
+    expect(await readForPanel(sized(OPEN_MAX + 1), PSD, photo)).toBeUndefined();
+    expect(readForPanel(sized(photo.openMax! + 1), PSD, photo)).rejects.toThrow("Photo opens files of up to 512.0 MB");
+    expect(readForPanel(sized(OPEN_MAX + 1), "home/S/A.svg", vector)).rejects.toThrow("Vector opens files of up to 127.9 MB");
+    const w = await large();
+    expect(await w.frames.open(photo, { name: "Work.psd", path: PSD })).toMatchObject({ delivered: true });
+    expect(w.ctl.view).toMatchObject({ name: "Work.psd", dirty: false, target: { kind: "path", path: PSD } });
+    expect(await w.frames.open(photo, { name: "Gone.psd", path: "home/S/Gone.psd" })).toMatchObject({ delivered: false, failed: expect.stringContaining("isn't there any more") });
     expect(w.ctl.view.name).toBe("Work.psd");
   });
 });

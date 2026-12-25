@@ -16,6 +16,7 @@ import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, 
 import { glueLoaderOf, type EditorLike, type PersonSave } from "./editor";
 import { systemReader } from "./reader";
 import type { Reads } from "../host/read";
+import { canWriteLarge, LARGE, readFromPage, writeFromPage } from "./large";
 import { onSaveKey, savesInPage } from "../../../vendor/craft/save-key";
 import { DIFFERENT_DOCUMENT, unsavedReason } from "./identity";
 import { renamedPath } from "../shared/rename";
@@ -59,10 +60,15 @@ export interface ControllerOptions {
   doc?: Pick<Document, "hidden" | "addEventListener" | "removeEventListener">;
   pollMs?: number;
   reconnectMs?: number;
+  /** From how many bytes the page writes a file itself (LARGE). */
+  largeBytes?: number;
   now?: () => number;
 }
 
 export const WRITE_MS = 40_000;
+/** A large file's write: WRITE_MS and a second for each megabyte, at most this. */
+export const WRITE_MAX_MS = 150_000;
+const lateWrite = (ms: number): string => `the write didn't answer in ${Math.round(ms / 1000)} s; it may still complete`;
 /** A little longer than the engine gives a page (host/read.ts), so its own words arrive. */
 const READ_WAIT_MS = 190_000;
 const ABOUT_WAIT_MS = 60_000;
@@ -275,12 +281,23 @@ export class PanelController {
     const e = this.#o.editor;
     switch (m.op) {
       case "open": {
-        if (bytes === undefined) throw new Error("no file came with the open");
-        const file = bytes;
+        const large = bytes === undefined ? m.path : undefined;
+        if (bytes === undefined && large === undefined) throw new Error("no file came with the open");
         const answer = await this.#serial(async (): Promise<OpenAnswer> => {
           // Unsaved work is never replaced unasked, and a waiting open never replaces a document opened after it was asked for.
           if (this.view.dirty && m.discard !== true) return { opened: false, reason: unsavedReason(this.view.name ?? "the open document"), unsaved: true };
           if (m.at !== undefined && this.#openedAt > m.at) return { opened: false, reason: `${this.view.name ?? "another document"} was opened since` };
+          let file = bytes;
+          if (file === undefined) {
+            this.#update({ busy: `Opening ${m.name}…` });
+            try {
+              file = await readFromPage(this.#o.api.files!, large!);
+            } catch (e) {
+              return { opened: false, reason: message(e) };
+            } finally {
+              this.#update({ busy: undefined });
+            }
+          }
           return this.#openBytes(m.name, file, m.path !== undefined ? { kind: "path", path: m.path } : undefined, m.discard === true);
         });
         await reply(answer);
@@ -364,7 +381,8 @@ export class PanelController {
     if ("cancelled" in picked) return;
     const g = picked.grants[0];
     if (g === undefined) return;
-    if (g.size !== undefined && g.size > OPEN_MAX) return this.#update({ note: { text: `${g.name} is ${Math.round(g.size / 1024 / 1024)} MB; the Creative panels open files of up to ${Math.round(OPEN_MAX / 1024 / 1024)} MB.`, error: true } });
+    const max = a.openMax ?? OPEN_MAX;
+    if (g.size !== undefined && g.size > max) return this.#update({ note: { text: `${g.name} is ${Math.round(g.size / 1024 / 1024)} MB; ${a.title} opens files of up to ${Math.round(max / 1024 / 1024)} MB.`, error: true } });
     try {
       this.#update({ busy: `Opening ${g.name}…` });
       const res = await fetch(files.url(g.token));
@@ -440,11 +458,20 @@ export class PanelController {
   async #write(to: Target, bytes: Uint8Array, fresh = false): Promise<void> {
     const ch = this.#channel;
     if (ch === undefined) throw new Error("the Creative plugin isn't connected; try again in a moment");
+    const files = this.#o.api.files;
+    if (bytes.length >= (this.#o.largeBytes ?? LARGE) && canWriteLarge(files)) {
+      const path = to.kind === "path" ? to.path : to.token;
+      if (fresh && (await files.stat(path)) !== null) throw new Error(`${baseName(path)} is already there`);
+      const ms = Math.min(WRITE_MAX_MS, WRITE_MS + Math.ceil(bytes.length / 1_000_000) * 1_000);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error(lateWrite(ms))), ms)));
+      return Promise.race([writeFromPage(files, path, bytes), late]).finally(() => clearTimeout(timer));
+    }
     const wire = to.kind === "path" ? { kind: "path" as const, path: to.path } : { kind: "grant" as const, token: to.token };
     try {
       await ch.request({ op: "write", to: wire, ...(fresh ? { fresh: true as const } : {}) }, bytes, { timeoutMs: WRITE_MS });
     } catch (e) {
-      if ((e as { code?: unknown }).code === "timeout") throw new Error(`the write didn't answer in ${WRITE_MS / 1000} s; it may still complete`);
+      if ((e as { code?: unknown }).code === "timeout") throw new Error(lateWrite(WRITE_MS));
       throw e;
     }
   }

@@ -41,6 +41,8 @@ export interface CreativeApp {
   /** The media types the Files panel's preview sends here. */
   mediaTypes: readonly string[];
   untitled: string;
+  /** The largest file it opens, where that is more than OPEN_MAX. */
+  openMax?: number;
 }
 
 export const MEDIA = {
@@ -86,6 +88,8 @@ export const APPS: readonly CreativeApp[] = [
     exports: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif"], refusals: {},
     beside: ["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif"],
     mediaTypes: [], untitled: "Picture",
+    // A photo of 24 megapixels is 72 MB a layer, before the .psd packs it.
+    openMax: 512 * 1024 * 1024,
   },
 ];
 
@@ -142,6 +146,7 @@ export const aboutSize = (bytes: number): string => `about ${Math.round(bytes / 
 
 export const creditOf = (app: CreativeApp): string => `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), in MOSS's own build of it.`;
 
+/** The largest file an editor opens: what one message of the panel's channel carries. */
 export const OPEN_MAX = 128 * 1024 * 1024 - 64 * 1024;
 export const PENDING_OPEN_MS = 10 * 60_000;
 export const READ_PIECE = 1024 * 1024;

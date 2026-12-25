@@ -434,7 +434,12 @@ export function disk(initial: Record<string, Uint8Array>) {
       return b.slice(from, o?.length === undefined ? undefined : from + o.length);
     },
     writeBegin: pieced.writeBegin,
-    writePiece: pieced.writePiece,
+    /** A write fails part way. */
+    full: false,
+    async writePiece(...a: Parameters<typeof pieced.writePiece>) {
+      if (this.full) throw new Error("the disk is full");
+      return pieced.writePiece(...a);
+    },
     writeEnd: pieced.writeEnd,
     move: async (from: string, to: string) => { store.set(to, store.get(from)!); store.delete(from); },
   };
@@ -454,7 +459,7 @@ export interface World {
 }
 
 /** A panel (real controller and editor) and the host half (real frames and tools), joined by a fake channel. */
-export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number; reload?: () => void; keepReplyMs?: number; eventMs?: number } = {}): Promise<World> {
+export async function world(appId: AppId, files: Record<string, Uint8Array>, o: { needsInput?: boolean; nudgeMs?: number; reload?: () => void; keepReplyMs?: number; eventMs?: number; largeBytes?: number } = {}): Promise<World> {
   const app = appById(appId)!;
   const streams = fakeStreams();
   const fs = disk(files);
@@ -485,9 +490,9 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
     },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
-    files: fakeSdkFiles({ pickSave: async () => picks.save ?? { cancelled: true }, pickOpen: async () => (picks.open === undefined ? { cancelled: true } : ({ grants: [picks.open] } as never)), url: (t) => `https://files.invalid/${t}` }),
+    files: fakeSdkFiles({ stat: fs.stat, readBytes: fs.readBytes, writeBegin: fs.writeBegin, writePiece: (...a) => fs.writePiece(...a), writeEnd: fs.writeEnd, pickSave: async () => picks.save ?? { cancelled: true }, pickOpen: async () => (picks.open === undefined ? { cancelled: true } : ({ grants: [picks.open] } as never)), url: (t) => `https://files.invalid/${t}` }),
   });
-  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5 });
+  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, ...(o.largeBytes !== undefined ? { largeBytes: o.largeBytes } : {}) });
   live.push(ctl);
   await ctl.init();
   for (let i = 0; i < 400 && frames.list(appId)[0]?.state?.ready !== true; i++) await new Promise((r) => setTimeout(r, 5));
