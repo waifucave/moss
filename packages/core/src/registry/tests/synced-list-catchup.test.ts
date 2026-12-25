@@ -19,6 +19,7 @@ import type { IndexFetch } from "../indexes/client";
 import { unpackTarGz } from "../indexes/unpack";
 import { canonicalJson } from "../synced-list";
 import { tgz, type TarEntry } from "../indexes/tests/tar-fixture";
+import { fileWritesSettled } from "../../file-writes";
 
 setDefaultTimeout(30_000);
 const clock = new SystemClock();
@@ -154,7 +155,8 @@ async function bLostItsList(streamToo = false) {
   await waitFor("both on B", () => b0.sync.list.read("luna")?.optedOut !== undefined && b0.sync.list.read("nova")?.scopes !== undefined);
   await b0.sync.list.settled();
   b0.stop();
-  await Bun.sleep(100);
+  // Both files are written behind: one still on its way would put the lost file back (the engine's stop waits for them too).
+  await fileWritesSettled();
   expect(existsSync(join(b0.home, "plugins-state", "synced.json")) && existsSync(join(b0.home, "sync", "plugin-list.json"))).toBe(true);
   loseList(b0.home, streamToo);
   return { w, a, b0 };
