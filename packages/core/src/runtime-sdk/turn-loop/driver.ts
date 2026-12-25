@@ -69,7 +69,7 @@ import { sessionKept } from "../session-kept";
 import { MEMORY_GONE } from "../../agents/heard";
 import type { ResultFrame } from "../../projector/conversation";
 import { classifyResult, earlyReason, RuntimeNeverUp } from "../../projector/errors";
-import { failureWords, providerOfModel } from "../../projector/failure-words";
+import { failureWords } from "../../projector/failure-words";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
