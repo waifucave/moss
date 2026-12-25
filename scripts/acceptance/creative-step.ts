@@ -1561,10 +1561,12 @@ export async function creativePhotoLayersStep(ctx: ExampleCtx): Promise<string> 
     const base = solidPng(40, 30, PHOTO_RGB);
     writeFileSync(at("Layers.png"), base);
     const path = await treePath(ctx, "Layers.png");
-    await tool(ctx, "PhotoExecute", { command: "layer.new.layer", params: { name: "Ink" }, path });
+    const made = await tool(ctx, "PhotoExecute", { command: "layer.new.layer", params: { name: "Ink" }, path });
+    const id = /"layer":\s*(\d+)/.exec(made.text)?.[1] ?? fail(`layer.new.layer answered no layer: ${made.text.slice(0, 200)}`);
     await tool(ctx, "PhotoExecute", { command: "paint.stroke", params: { points: [[4, 15, 1], [30, 15, 1]], size: 6, hardness: 1, color: "#00ff00" } });
     const seen = await tool(ctx, "PhotoInspect", {});
-    if (!seen.text.startsWith("In Layers.png (without the panel):") || !seen.text.includes('"Ink"')) fail(`PhotoInspect after both commands names no layer Ink: ${seen.text.slice(0, 240)}`);
+    // The layer the first call made is there in a later one, and is the one it works on (the answer's first words: the test's model keeps no more).
+    if (!new RegExp(`^In Layers\\.png \\(without the panel\\):\\s*\\{\\s*"activeLayer":\\s*${id},`).test(seen.text)) fail(`PhotoInspect after both commands doesn't have layer ${id} active: ${seen.text.slice(0, 240)}`);
     await tool(ctx, "PhotoSave", { path: await treePath(ctx, "Layers-flat.png") });
     const saved = await tool(ctx, "PhotoSave", {});
     if (!saved.text.startsWith("Saved Layers.psd")) fail(`PhotoSave: ${saved.text.slice(0, 200)}`);
