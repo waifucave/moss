@@ -43,6 +43,29 @@ test("a document says it has drawn once its spots are answered, a plugin's frame
   expect(drawn).toBe(1);
 });
 
+test("between two of a part's reads nothing waits for a moment: the word on its way from before is not said then, only once nothing has waited since", async () => {
+  // (A window that isn't on the screen gets no animation frame: the word comes a moment later by the clock.)
+  const frames = globalThis.requestAnimationFrame;
+  Object.assign(globalThis, { requestAnimationFrame: () => 0 });
+  try {
+    let drawn = 0, waits: (b: boolean) => void = () => undefined;
+    const bridge = new Proxy({ token: "t", onMessage: () => () => undefined, reportDrawn: () => { drawn++; } } as Record<string, unknown>, { get: (t, k: string) => (k in t ? t[k] : () => undefined) }) as unknown as LayerBridge;
+    const Page = () => { const [on, set] = useState(false); waits = set; ui.useDrawing(on); return h("p", null, "page"); };
+    ui.configureLayer({ bridge, modules: { p: { Page } }, sleepAfterMs: 60_000 });
+    render(h(ui.LayerRoot, { info: { mount: "between", pluginId: "p", entryId: "page", component: "Page", spot: "app.root", props: {}, tokens: {}, context: { os: "macos", material: "vibrancy", safeMode: false, window: { narrow: false } }, css: [] } }));
+    const after = async (ms: number, on?: boolean) => act(async () => { await new Promise((r) => setTimeout(r, ms)); if (on !== undefined) waits(on); });
+    // Read once, and again: the pause between them is shorter than the word takes from its end on.
+    await after(100, true);
+    await after(100, false);
+    await after(200, true);
+    await after(300);
+    expect(drawn).toBe(0);
+    await after(0, false);
+    await after(700);
+    expect(drawn).toBe(1);
+  } finally { Object.assign(globalThis, { requestAnimationFrame: frames }); }
+}, 15_000);
+
 test("a layer set up after another in the same process says its own word: what the first one said, or still waits for, is not its", async () => {
   const words: string[] = [];
   const layer = (name: string) => {
