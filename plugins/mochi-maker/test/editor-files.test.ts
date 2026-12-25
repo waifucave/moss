@@ -1,5 +1,6 @@
 // The panel's DesktopApi on the plugin API's files: the person's folder opened and saved in place, only project file names
 // written, exports into a folder inside the project, big files through the channel, and the copies kept in the plugin's data.
+import { exporters } from "../client/run-glue";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -150,7 +151,7 @@ describe("exports", () => {
     const out = await desktop.exportToFolder([["Hana.moc3", bytes("moc")], ["motions/idle.motion3.json", bytes("{}")]]);
     expect(out).toEqual({ dir: "Hana/export" });
     expect(files.writes).toEqual(["grant:g1/export/Hana.moc3", "grant:g1/export/motions/idle.motion3.json"]);
-    expect(desktop.lastExport).toEqual({ dir: "Hana/export", files: 2 });
+    expect(desktop.lastExport).toEqual({ dir: "Hana/export", files: ["Hana.moc3", "motions/idle.motion3.json"] });
     await expect(desktop.exportToFolder([["../out.moc3", bytes("x")]])).rejects.toThrow(/not a relative path/);
     // An export of several MB: a large file goes to the host half through the channel, the small ones directly.
     const moc = new Uint8Array(3 * 1024 * 1024).map((_, i) => i % 241);
@@ -161,6 +162,21 @@ describe("exports", () => {
     expect(text(files.tree.get("grant:g1/export/Hana.model3.json"))).toBe("{}");
     desktop.exportInto = "../elsewhere";
     await expect(desktop.exportToFolder([["a.moc3", bytes("x")]])).rejects.toThrow(/not a relative folder/);
+  });
+
+  test("a model made or imported after a project was opened has no folder: an agent's export is refused, and nothing goes into the project opened before", async () => {
+    await desktop.openProject();
+    const editor = { editor: { name: "Hana" }, desktop: { dir: "Hana" as string | null, dirty: false, exportToFolder: async () => void (await desktop.exportToFolder([["Model.moc3", bytes("moc")]])) } };
+    const tools = exporters(desktop, () => editor);
+    expect(tools.about!()).toEqual({ name: "Hana", folder: "Hana", unsaved: false });
+    expect(await tools.exportViaEditor(undefined, "export")).toEqual({ dir: "Hana/export", files: ["Model.moc3"] });
+    editor.editor.name = "New model";
+    Object.assign(editor.desktop, { dir: null, dirty: true });
+    files.writes.length = 0;
+    expect(tools.about!()).toEqual({ name: "New model", folder: null, unsaved: true });
+    await expect(tools.exportViaEditor(undefined, "export")).rejects.toThrow(/Save the project to a folder first/);
+    await expect(tools.writeInProject("export", [["frame.png", bytes("x")]])).rejects.toThrow(/Save the project to a folder first/);
+    expect(files.writes).toEqual([]);
   });
 
   test("with no project folder an agent's export says to save the project first; the person's own export asks for a folder", async () => {

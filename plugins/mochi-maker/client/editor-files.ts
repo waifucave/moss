@@ -294,7 +294,7 @@ export class MossDesktop implements DesktopApi {
   /** Where the next export goes without asking: a folder inside the open project's folder (an agent's export), or nothing. */
   exportInto: string | undefined;
   /** What the last export wrote, for the tool that asked for it. */
-  lastExport: { dir: string; files: number } | undefined;
+  lastExport: { dir: string; files: string[] } | undefined;
 
   async exportToFolder(files: Files): Promise<{ dir: string } | null> {
     for (const [p] of files) if (!isRelativeInside(p)) throw new Error(`${p} is not a relative path inside the folder.`);
@@ -314,7 +314,7 @@ export class MossDesktop implements DesktopApi {
       dir = picked.label;
     }
     for (const [p, bytes] of files) await this.writeFile(`${token}/${prefix}${p}`, bytes);
-    this.lastExport = { dir, files: files.length };
+    this.lastExport = { dir, files: files.map(([p]) => p) };
     return { dir };
   }
 

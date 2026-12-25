@@ -18,7 +18,7 @@ export interface Frame {
 export interface MediaLog { project: string; read: string[]; refused: { recorded: string; why: string }[]; at: number }
 
 /** A file to open in an editor once its panel's editor is up: the latest one per editor. */
-export interface PendingOpen { name: string; path?: string; bytes: Uint8Array; at: number; /** A media file to import into the open project, not a project to open. */ import?: true }
+export interface PendingOpen { name: string; path?: string; bytes: Uint8Array; at: number; /** The session that asked: another's panel takes the file only while nothing is open in it. */ by?: string; /** A media file to import into the open project, not a project to open. */ import?: true }
 
 /** What came of an open: handed to a frame and opened (the editor showed it), refused by it (unsaved work), not opened (the
  *  editor didn't show it: nothing in the panel changed), or kept for the panel. */
@@ -127,6 +127,7 @@ export class Frames {
     const key = this.pending(own) ? own : frame.app;
     const p = this.pending(key);
     if (p === undefined || (p.import !== true && frame.state?.dirty === true) || frame.state?.hidden === true) return;
+    if (p.by !== undefined && (frame.state?.session ?? frame.session) !== p.by && (frame.state?.name ?? frame.state?.target) !== undefined) return;
     this.#pending.delete(key);
     try {
       await this.#send(frame, p, { at: p.at });
