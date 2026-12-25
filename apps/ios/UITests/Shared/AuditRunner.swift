@@ -272,6 +272,45 @@ enum AuditRunner {
         descendants(root).filter { $0.elementType == .navigationBar || ["chrome-composer", "phone-tabs"].contains($0.identifier) }
     }
 
+    /// An element of which less than 2 points are in sight at the edge of a box that scrolls, or of the screen, with that box. The system's contrast check goes
+    /// down the picture of what is in sight in tenths of its height, rounded: below 5 pixels that is a step of nothing, and it never comes to an end
+    /// (iOS 27.2, read from its loop in run 51703804433). After 15 s the audit fails without a verdict, and the check goes on in the simulator.
+    static func sliver(in root: XCUIElementSnapshot) -> (element: XCUIElementSnapshot, box: ScrollingBox, atStart: Bool)? {
+        var stack: [(XCUIElementSnapshot, [XCUIElementSnapshot])] = [(root, [])]
+        while let (node, within) = stack.popLast() {
+            for child in node.children { stack.append((child, within + [node])) }
+            guard !node.label.isEmpty, node.frame.height >= 2, let own = within.last(where: { scrolls.contains($0.elementType) }) else { continue }
+            for edge in within where scrolls.contains(edge.elementType) || edge === root {
+                let seen = node.frame.intersection(edge.frame)
+                if !seen.isNull, seen.width > 0, seen.height > 0, seen.height < 2 {
+                    return (node, ScrollingBox(frame: own.frame, inner: descendants(own).filter { scrolls.contains($0.elementType) }.map(\.frame)), node.frame.minY < edge.frame.minY)
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Waits until the screen stands, and where a sliver of a text is in sight moves its box a little, so that it goes or can be seen.
+    static func stand(_ app: XCUIApplication, name: String, size: String?) throws {
+        settle(app, name: name, size: size)
+        var last: CGRect?, turned = false
+        for _ in 0..<5 {
+            let root = try app.snapshot()
+            guard let (element, box, atStart) = sliver(in: root) else { return }
+            print("IW AUDIT SLIVER \(name) \(size ?? "default"): \(firstLine(element.label)) (frame \(element.frame)) in \(box.frame)")
+            // It didn't move: the box is at its end that way.
+            if let last, abs(last.minY - element.frame.minY) < 0.5 { turned.toggle() }
+            last = element.frame
+            let open = openPart(of: box.frame, under: bars(root)), down = atStart != turned
+            let aim = CGRect(x: open.minX, y: down ? open.minY - 4 : open.maxY + 3, width: 1, height: 1)
+            guard let way = pull(aim, into: ScrollingBox(frame: open, inner: box.inner)) else { return }
+            let corner = app.coordinate(withNormalizedOffset: .zero)
+            corner.withOffset(CGVector(dx: way.from.x, dy: way.from.y))
+                .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: way.from.x, dy: way.from.y + way.by.dy)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            settle(app, name: name, size: size)
+        }
+    }
+
     /// The finger's way that brings the element wholly into the box; nil when it is larger than the box.
     static func pull(_ element: CGRect, into box: ScrollingBox) -> (from: CGPoint, by: CGVector)? {
         guard element.height <= box.frame.height + 1, element.width <= box.frame.width + 1 else { return nil }
@@ -368,7 +407,7 @@ enum AuditRunner {
                 print("IW audit launch \(bundleID) \(name) \(size ?? "default"): launched once more, foreground \(up) after \(String(format: "%.1f", Date().timeIntervalSince(launchStart))) s, state \(app.state.rawValue)")
                 XCTAssertTrue(up, "\(name): the app did not come to the foreground after two launches")
             }
-            settle(app, name: name, size: size)
+            try stand(app, name: name, size: size)
             var elements = descendants(try app.snapshot())
             let labels = elements.filter { [.button, .staticText, .textField, .switch, .searchField].contains($0.elementType) && !$0.label.isEmpty }.map(\.label)
             // A SwiftUI menu is two buttons of one frame: the named one VoiceOver reads, and inside it the system's own without a name
@@ -502,7 +541,7 @@ enum AuditRunner {
                             XCTFail("Contrast failed twice on \(name), \(size ?? "default"), and the text can't be brought wholly into view: \(f.name)")
                             continue
                         }
-                        settle(app, name: name, size: size)
+                        try stand(app, name: name, size: size)
                         let now = try app.snapshot()
                         elements = descendants(now)
                         // Whatever is wholly in view now and fails is a text a person can't read, the scrolled one or one beside it.
@@ -529,7 +568,7 @@ enum AuditRunner {
                 // The checks of the text's size and of clipped text run through every size, and the page then stands where the shortest one left it: contrast
                 // was measured somewhere else. What the two find is counted nowhere (above), so they are asked for where the screen opens only.
                 types.subtract([.dynamicType, .textClipped])
-                settle(app, name: name, size: size)
+                try stand(app, name: name, size: size)
                 elements = descendants(try app.snapshot())
             }
             // Ending the app can be slow on a loaded runner (the simulator then reports "Failed to terminate"): that one call,
