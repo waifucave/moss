@@ -324,25 +324,19 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
         setMaking(false); setReload((n) => n + 1);
       }} /> : null}
       <ul>{routines.map((r) => {
-        const anchor = `--routine-${r.id.replace(/[^\w]/g, "-")}`, menu = `routine-menu-${r.id}`, gone = r.state === "duplicate" || r.state === "bot-removed";
-        const edit = (): void => { setSaid(undefined); setMaking(false); setEditing(r.id); };
-        const item = (words: string, icon: "play" | "pause" | "edit", act: () => void, data: Record<string, string>) =>
-          <button type="button" role="menuitem" {...data} disabled={busy === r.id} onClick={(e) => { e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover(); act(); }}><MossIcon name={icon} size={18} />{words}</button>;
+        const gone = r.state === "duplicate" || r.state === "bot-removed";
+        const edit = (): void => { setSaid(undefined); setMaking(false); setEditing((now) => now === r.id ? undefined : r.id); };
         return <li key={r.id} data-routine={r.id} data-state={r.state}>
-          <div className="agents__row" data-off={r.state !== "active" || undefined}>
-            <button type="button" className="agents__open" disabled={gone} aria-expanded={editing === r.id} onClick={() => (editing === r.id ? setEditing(undefined) : edit())}>
-              <span className="agents__mark"><MossIcon name="clock" size={20} /></span>
+          <div className="agents__row">
+            <button type="button" className="agents__open" disabled={gone} aria-expanded={editing === r.id} onClick={edit}>
+              <span className="agents__mark"><MossIcon name={r.state === "paused" ? "pause" : "clock"} size={20} /></span>
               <span className="side__words"><span>{r.name}</span><small>{[r.schedule, r.waitsForInternet === true ? "waiting for the internet" : "", r.state === "active" ? "" : STATE_WORDS[r.state], r.pausedWhy ?? ""].filter(Boolean).join(" · ")}</small>
                 {said?.id === r.id ? <small role="status" data-routine-said>{said.words}</small> : null}</span>
             </button>
-            {gone ? null : <button type="button" className="agents__dots" aria-label={`Options for ${r.name}`} title="Options" aria-haspopup="menu" popoverTarget={menu} style={{ anchorName: anchor } as CSSProperties}><MossIcon name="more" size={20} /></button>}
+            {gone ? null : <button type="button" className="agents__dots" data-routine-edit aria-label={`Edit ${r.name}`} title="Edit" aria-expanded={editing === r.id} onClick={edit}><MossIcon name="edit" size={20} /></button>}
           </div>
-          {gone ? null : <div id={menu} popover="auto" className="routine-menu" role="menu" aria-label={`Options for ${r.name}`} style={{ positionAnchor: anchor } as CSSProperties}>
-            {r.state === "active" ? item("Run now", "play", () => void run(r), { "data-routine-run": "" }) : null}
-            {r.state === "paused" ? item("Resume", "play", () => void pause(r, false), { "data-routine-resume": "" }) : item("Pause", "pause", () => void pause(r, true), { "data-routine-pause": "" })}
-            {item("Edit", "edit", edit, { "data-routine-edit": "" })}
-          </div>}
-          {editing === r.id ? <RoutineForm bot={id} routine={r} onDone={(saved) => {
+          {editing === r.id ? <RoutineForm bot={id} routine={r} busy={busy === r.id}
+            {...(r.state === "active" ? { onRun: () => { setEditing(undefined); void run(r); } } : {})} onPause={(paused) => { setEditing(undefined); void pause(r, paused); }} onDone={(saved) => {
             if (saved) setRoutines((rows) => Array.isArray(rows) ? rows.map((row) => row.id === saved.id ? saved : row) : rows);
             setEditing(undefined); setSaid(saved ? { id: r.id, words: "Saved." } : undefined); setReload((n) => n + 1);
           }} /> : null}
@@ -416,7 +410,7 @@ function WhenField({ spec, onSpec }: { spec: string; onSpec: (spec: string) => v
 const NEW_ROUTINE: RoutineRow = { id: "", name: "", schedule: "", scheduleSpec: "0 9 * * *", paused: false, state: "active" };
 
 /** Edits a routine, or makes one where none is given. */
-function RoutineForm(props: { bot: string; routine?: RoutineRow; onDone: (saved?: RoutineRow) => void }) {
+function RoutineForm(props: { bot: string; routine?: RoutineRow; busy?: boolean; /** Runs it now; none where it can't run. */ onRun?: () => void; onPause?: (paused: boolean) => void; onDone: (saved?: RoutineRow) => void }) {
   const r = props.routine ?? NEW_ROUTINE, fresh = props.routine === undefined;
   const [name, setName] = useState(r.name);
   const [schedule, setSchedule] = useState(r.scheduleSpec ?? "");
@@ -448,15 +442,8 @@ function RoutineForm(props: { bot: string; routine?: RoutineRow; onDone: (saved?
     return () => { live = false; };
   }, [props.bot, r.id, fresh]);
   const whole = name.trim() !== "" && instructions !== undefined && instructions.trim() !== "" && (schedule.trim() !== "" || (!fresh && r.scheduleSpec === undefined));
-  const save = async (): Promise<void> => {
-    if (fresh) {
-      if (!whole || saving) return;
-      setSaving(true);
-      const out = await bridge().createRoutine(props.bot, { name: name.trim(), schedule: schedule.trim(), instructions: instructions!.trim(), ...(model !== "" ? { model } : {}), ...(effort !== "" && levels.includes(effort) ? { effort } : {}), ...(offline !== "" ? { offline } : {}) });
-      setSaving(false);
-      if (out.ok) props.onDone(out.routine); else setWhy(out.why);
-      return;
-    }
+  /** What the person changed. */
+  const patchOf = (): RoutineEdit => {
     const patch: RoutineEdit = {};
     if (name.trim() !== "" && name.trim() !== r.name) patch.name = name.trim();
     if (schedule.trim() !== "" && schedule.trim() !== (r.scheduleSpec ?? "")) patch.schedule = schedule.trim();
@@ -466,6 +453,20 @@ function RoutineForm(props: { bot: string; routine?: RoutineRow; onDone: (saved?
     const finalEffort = effort !== "" && !levels.includes(effort) && models !== undefined && models !== "waiting" ? "" : effort;
     if (finalEffort !== (r.effort ?? "")) patch.effort = finalEffort === "" ? null : finalEffort;
     if (offline !== (r.offline ?? "")) patch.offline = offline === "" ? null : offline;
+    return patch;
+  };
+  // Run now and Pause wait while something changed isn't saved: they would lose it.
+  const held = props.busy === true || saving || (loaded !== undefined && Object.keys(patchOf()).length > 0);
+  const save = async (): Promise<void> => {
+    if (fresh) {
+      if (!whole || saving) return;
+      setSaving(true);
+      const out = await bridge().createRoutine(props.bot, { name: name.trim(), schedule: schedule.trim(), instructions: instructions!.trim(), ...(model !== "" ? { model } : {}), ...(effort !== "" && levels.includes(effort) ? { effort } : {}), ...(offline !== "" ? { offline } : {}) });
+      setSaving(false);
+      if (out.ok) props.onDone(out.routine); else setWhy(out.why);
+      return;
+    }
+    const patch = patchOf();
     if (Object.keys(patch).length === 0) { props.onDone(); return; }
     setSaving(true);
     const out = await bridge().editRoutine(props.bot, r.id, patch);
@@ -516,6 +517,11 @@ function RoutineForm(props: { bot: string; routine?: RoutineRow; onDone: (saved?
         </select>
       </label>
       {why !== undefined ? <span className="routine__said" role="status" data-routine-said>{why}</span> : null}
+      {props.onPause !== undefined ? <span className="routine__now">
+        {props.onRun !== undefined ? <button type="button" data-routine-run disabled={held} onClick={props.onRun}><MossIcon name="play" size={16} />Run now</button> : null}
+        {r.state === "paused" ? <button type="button" data-routine-resume disabled={held} onClick={() => props.onPause!(false)}><MossIcon name="play" size={16} />Resume</button>
+          : <button type="button" data-routine-pause disabled={held} onClick={() => props.onPause!(true)}><MossIcon name="pause" size={16} />Pause</button>}
+      </span> : null}
       <span className="routine__actions">
         <button type="submit" className="text-button" data-routine-save disabled={saving || !whole}>{fresh ? "Create" : "Save"}</button>
         <button type="button" className="text-button" data-routine-cancel onClick={() => props.onDone()}>Cancel</button>
