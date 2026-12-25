@@ -164,9 +164,9 @@ export class Suggestions {
 
     const browser = parts.length > 0 ? [] : byBrowser(words);
     if (browser.length > 0) said.push(`${browser.join(" and ")}: there is no connector of the maker's own that MOSS can use here. Offer to do it in the user's own browser, where they are signed in, with your tools for using apps and browsers; look for no stranger's server.`);
-    const byHand = parts.length > 0 ? [] : setUpList(plugins).filter((p) => has(`${p.id} ${p.name} ${p.about}`) > 0);
+    const byHand = setUpList(plugins).filter((p) => has(`${p.id} ${p.name} ${p.about}`) > 0);
     for (const p of byHand) if (!p.on) shown.set(p.id, { source: { from: "set-up", id: p.plugin }, key: p.plugin, name: p.name });
-    if (byHand.length > 0) said.push(["Services the user sets up once, by hand, in a few minutes. Proposing one shows a card that opens its steps:",
+    if (byHand.length > 0) said.push([`Services the user sets up once, by hand, in a few minutes. Proposing one shows a card that opens its steps${parts.length > 0 ? ". Propose one only when the user wants that service itself, or the apps above don't have its account:" : ":"}`,
       ...byHand.map((p) => `- id ${JSON.stringify(p.id)} · ${p.name} · ${p.about}${p.on ? ` · set up already as ${p.plugin}: find its tools with Glossary` : ""}`)].join("\n"));
     // What MOSS has itself comes before anything a stranger published.
     if (parts.length > 0 || browser.length > 0 || byHand.length > 0) { /* nothing more is looked for */ } else try {
