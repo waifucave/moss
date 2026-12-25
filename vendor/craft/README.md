@@ -119,7 +119,7 @@ picture has the panel down to its foot and is fitted over the bar; the bar at th
 and the list, with fill, the locks and the filter by kind in the card's menu; a card is as tall as what is in it; the keys are the
 person's computer's own (in a browser the build can't know it).
 
-`photocraft/patches/0009-quiet-details.patch`: the tool's options in a card as wide as they are, on two lines in a narrow panel and without Home;
+`photocraft/patches/0009-quiet-details.patch`: the tool's options in a card as wide as they are, on more lines where the panel is narrow and without Home;
 buttons without an outline; quick actions named for what they do; and no question for a list of fonts, which MOSS doesn't serve beside Photo.
 
 ### FigCraft
