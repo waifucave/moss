@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// A bot's or agent's reply, drawn as Markdown the way the desktop does: paragraphs, headings, lists, block quotes,
 /// fenced code (monospace, scrolling sideways), and bold, italic, code and links inside the lines. Colours are the
@@ -33,8 +34,11 @@ struct MarkdownText: View {
 
     @ViewBuilder
     var body: some View {
-        let column = VStack(alignment: .leading, spacing: 8) {
+        // An answer across the page keeps its own room between blocks (`AnswerRhythm`), a bubble the same eight points everywhere.
+        let gaps = style == .fullWidth ? AnswerRhythm.gaps(blocks) : nil
+        let column = VStack(alignment: .leading, spacing: gaps == nil ? 8 : 0) {
             ForEach(blocks) { b in
+                Group {
                 if let renderFence, Markdown.isVisualFence(b), let drawn = renderFence(b) {
                     drawn
                 } else if style.hasBubble, let row = b.row {
@@ -53,6 +57,8 @@ struct MarkdownText: View {
                 } else {
                     MarkdownBlockView(block: b)
                 }
+                }
+                .padding(.top, gaps?[b.id] ?? 0)
             }
         }
         .frame(maxWidth: hugs ? nil : .infinity, alignment: .leading)
@@ -69,9 +75,42 @@ extension MarkdownBlock {
     var isHeading: Bool { if case .heading = style { return true }; return false }
 }
 
+/// The room above each block of an answer drawn across the page in MOSS Code: words stand well apart, a heading holds on to what it
+/// opens, the points of a list stay together.
+enum AnswerRhythm {
+    /// Between two lines of one text: 17 pt words stand 25.7 points apart.
+    static let line: CGFloat = 5
+    static let words: CGFloat = 29, heading: CGFloat = 26, opened: CGFloat = 14, point: CGFloat = 7, kept: CGFloat = 8
+
+    static func gap(after a: MarkdownBlock, before b: MarkdownBlock) -> CGFloat {
+        // The lines of one quote and the rows of one table belong together.
+        if a.quoteDepth > 0, b.quoteDepth > 0 { return kept }
+        if a.row != nil, b.row != nil { return kept }
+        if b.isHeading { return a.isHeading ? opened : heading }
+        if a.isHeading { return opened }
+        if a.listDepth > 0, b.listDepth > 0 { return point }
+        // What introduces a list stands over it, as a heading does.
+        if b.listDepth > 0, a.style == .paragraph { return opened }
+        if a.style == .paragraph, b.style == .paragraph { return words }
+        return opened
+    }
+
+    /// By block id; none above the first.
+    static func gaps(_ blocks: [MarkdownBlock]) -> [Int: CGFloat] {
+        var out: [Int: CGFloat] = [:]
+        for (a, b) in zip(blocks, blocks.dropFirst()) { out[b.id] = gap(after: a, before: b) }
+        return out
+    }
+}
+
 /// One block, as Markdown draws it (also the plain code a reply's interface falls back to).
 struct MarkdownBlockView: View {
     @Environment(\.replyStyle) private var style
+    @Environment(\.personalShard) private var design
+    /// A list's column across the page: its numbers end where it does, and a point's disc stands in it.
+    @ScaledMetric(relativeTo: .body) private var column: CGFloat = 21
+    @ScaledMetric(relativeTo: .body) private var disc: CGFloat = 7
+    @ScaledMetric(relativeTo: .body) private var discRise: CGFloat = 6
     let block: MarkdownBlock
 
     var body: some View {
@@ -91,24 +130,45 @@ struct MarkdownBlockView: View {
         case .rule:
             Divider().padding(.vertical, 4)
         default:
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if block.listDepth > 0 {
+            let across = style == .fullWidth, listed = block.listDepth > 0
+            let link = across ? PersonColour.link(for: design) : Theme.link
+            HStack(alignment: .firstTextBaseline, spacing: across && listed ? 8 : 6) {
+                if listed, across, block.marker == "\u{2022}" || block.marker == "\u{25E6}" {
+                    // A point's own disc: the typed one is half its size.
+                    Circle().fill(Color.primary).frame(width: disc, height: disc)
+                        .frame(width: column * 1.2).frame(width: column, alignment: .leading)
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + discRise }
+                        .accessibilityHidden(true)
+                } else if listed, across {
+                    Text(block.marker ?? " ").frame(minWidth: column, alignment: .trailing).opacity(block.marker == nil ? 0 : 1).accessibilityHidden(block.marker == nil)
+                } else if listed {
                     Text(block.marker ?? " ").frame(minWidth: 18, alignment: .trailing).opacity(block.marker == nil ? 0 : 1).accessibilityHidden(block.marker == nil)
                 }
-                if style == .fullWidth, block.listDepth == 0, let url = block.text.runs.first?.link,
+                if across, !listed, let url = block.text.runs.first?.link,
                    ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
                    block.text.runs.allSatisfy({ $0.link == url }) {
-                    MossGlyph(.browser, size: 15, relativeTo: .footnote).accessibilityHidden(true)
+                    MossGlyph(.browser, size: 17, relativeTo: .body).foregroundStyle(link)
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2.5 }.padding(.trailing, -1.5).accessibilityHidden(true)
                 }
-                Text(block.text).font(font).foregroundStyle(block.quoteDepth > 0 ? Theme.subtle : Color.primary)
+                Text(across ? Self.unlined(block.text) : block.text).font(font)
+                    .foregroundStyle(block.quoteDepth > 0 ? Theme.subtle : Color.primary).tint(link)
             }
-            // A 17 pt body on a roughly 26 pt baseline grid in Code.
-            .lineSpacing(style == .fullWidth ? 4 : 0)
-            .padding(.leading, CGFloat(max(0, block.listDepth - 1)) * 16 + quoted)
+            .lineSpacing(across ? AnswerRhythm.line : 0)
+            .padding(.leading, CGFloat(max(0, block.listDepth - 1)) * (across ? 24 : 16) + quoted)
             .overlay(alignment: .leading) { quoteBar }
         }
     }
 
+    /// In MOSS Code a link is told by the person's own colour, with no line under it.
+    static func unlined(_ text: AttributedString) -> AttributedString {
+        guard text.runs.contains(where: { $0.link != nil }) else { return text }
+        var out = text
+        for run in text.runs where run.link != nil {
+            out[run.range].swiftUI.underlineStyle = nil
+            out[run.range].uiKit.underlineStyle = nil
+        }
+        return out
+    }
     private var quoted: CGFloat { block.quoteDepth > 0 ? 12 : 0 }
     private var quoteBar: some View {
         Rectangle().fill(Theme.subtle.opacity(0.5)).frame(width: 3).opacity(block.quoteDepth > 0 ? 1 : 0).accessibilityHidden(true)

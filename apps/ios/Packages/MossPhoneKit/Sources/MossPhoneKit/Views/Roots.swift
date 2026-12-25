@@ -724,7 +724,7 @@ public struct MossCodeRoot: View {
                         }
                         .safeAreaBar(edge: .bottom, spacing: 0) {
                             PhoneBar {
-                                CodeHome(model: newSession, sessions: sessions, client: client, host: paired, onOpen: openCreated, browsing: true)
+                                CodeHome(model: newSession, sessions: sessions, client: client, host: paired, onOpen: openCreated, browsing: true, compact: true)
                             }
                         }
                         .scrollEdgeEffectStyle(.soft, for: .bottom)

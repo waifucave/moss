@@ -917,16 +917,18 @@ internal fun MessageRow(
                 }
                 if (answerActions) {
                     val context = LocalContext.current
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // The two drawings stand 27 dp apart, and each still takes the touch on a whole square of its own.
+                    val ink = if (c.dark) androidx.compose.ui.graphics.Color(0xFFCCCCCC) else c.secondary
+                    Row(Modifier.offset(x = (-26).dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = {
                             context.getSystemService(android.content.ClipboardManager::class.java)
                                 ?.setPrimaryClip(android.content.ClipData.newPlainText("Answer", message.text))
-                        }) { Icon(MossIcon.Copy.vector, "Copy answer", tint = c.secondary, modifier = Modifier.size(18.dp)) }
+                        }) { Icon(MossIcon.Copy.vector, "Copy answer", tint = ink, modifier = Modifier.offset(x = 10.5.dp).size(20.dp)) }
                         IconButton(onClick = {
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message.text)
                             context.startActivity(Intent.createChooser(send, "Share answer"))
-                        }) { Icon(MossIcon.Share.vector, "Share answer", tint = c.secondary, modifier = Modifier.size(18.dp)) }
-                        Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = c.secondary)
+                        }) { Icon(MossIcon.Share.vector, "Share answer", tint = ink, modifier = Modifier.offset(x = (-10.5).dp).size(20.dp)) }
+                        Text(TimeText.stamp(message.at, nowMs()), style = MossType.footnote, color = ink, modifier = Modifier.offset(x = (-13).dp))
                     }
                 }
             }
@@ -984,11 +986,11 @@ private fun ReplySurface(segments: List<MarkdownParser.Segment>, message: ChatMe
             when (segment) {
                 is MarkdownParser.Segment.Words -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     message.title.takeIf { n == titled }?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
-                    MarkdownBlocks(segment.blocks, speaker = message.title ?: speaker, bubble = style == ReplyStyle.Bubbles)
+                    MarkdownBlocks(segment.blocks, speaker = message.title ?: speaker, bubble = style == ReplyStyle.Bubbles, across = style == ReplyStyle.FullWidth)
                 }
                 is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
                     val title = message.title.takeIf { n == titled }
-                    val said = @Composable { MarkdownText(segment.text, speaker = message.title ?: speaker, tables = style == ReplyStyle.Bubbles) }
+                    val said = @Composable { MarkdownText(segment.text, speaker = message.title ?: speaker, tables = style == ReplyStyle.Bubbles, across = style == ReplyStyle.FullWidth) }
                     if (grouped) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
                         said()
