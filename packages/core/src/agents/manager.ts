@@ -2199,10 +2199,11 @@ export class AgentManager {
   async #plan(e: Entry, callId: string, input: unknown, signal: AbortSignal): Promise<PlanAnswer | undefined> {
     const plans = this.#o.plans?.();
     const planning = () => this.#o.host.get(e.id)?.planning !== undefined;
+    // One that only reads is held by the same mode, so it never leaves it with a plan.
+    if (!planning() && this.#levelOf(e) === "read-only") return { start: false, reads: true };
     // A bot's agent plans for itself: what it does then is judged call by call, as ever.
     if (e.bot !== undefined) return { start: true };
     if (plans === undefined || e.peer !== undefined) return undefined;
-    if (!planning() && this.#levelOf(e) === "read-only") return { start: false, reads: true };
     const plan = (input as { plan?: unknown } | null | undefined)?.plan;
     const said = await plans.askPlan(e.id, callId, typeof plan === "string" ? e.transcript.redacted(plan) : undefined, signal, planning) ?? { start: false as const };
     if (said.start) await this.startPlan(e.id, true);

@@ -104,6 +104,7 @@ export const MOSS_CODE_TOOLS: readonly string[] = [
 const EXIT_PLAN_MODE_TOOL = "ExitPlanMode";
 /** What the agent hears when the person doesn't start its plan. */
 const PLAN_READS = "This session only reads, so there is nothing to start. Give the plan in your reply.";
+const PLAN_OF_A_HELPER = "Give the plan in your reply: it goes to the agent that sent you.";
 const planKept = (words: string | undefined): string => words === undefined
   ? "The person didn't start the plan. You are still planning: nothing may be changed yet. End your turn and wait for what they write."
   : `The person didn't start the plan and wrote: ${JSON.stringify(words)}\nYou are still planning: revise the plan with that and present it again with ExitPlanMode.`;
@@ -886,6 +887,8 @@ export class MossCodeBackend implements AgentBackend {
           if (answer?.behavior === "allow" && !(await holdWhilePaused(gate, AbortSignal.any([opts.signal, abort.signal])))) return { behavior: "deny", message: PAUSED };
           return answer;
         }
+        // An agent it sent off has nobody to start its plan: that goes back to the one that sent it.
+        if (name === EXIT_PLAN_MODE_TOOL && spec.planAsked !== undefined && opts.agentID !== undefined) return { behavior: "deny", message: PLAN_OF_A_HELPER };
         // The plan it has finished goes to the person as a card of its own, and what they say to it back as the tool's result.
         if (name === EXIT_PLAN_MODE_TOOL && spec.planAsked !== undefined && opts.agentID === undefined) {
           asked++;

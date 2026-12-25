@@ -14,6 +14,7 @@ import { composerOffersMethods } from "../../sessions/composer-offers";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { testProviderNameFor } from "../../runtime-sdk/provider-selection";
 import { DurableSessionHost } from "../../sessions/durable-host";
+import { botChildFor } from "../bot-child";
 import { MOSS_CODE_ID, MossCodeBackend } from "../moss-code/backend";
 import { waitFor, World, type WorldOptions } from "./world";
 
@@ -202,7 +203,8 @@ const MODEL = "winter-test/calls";
 describeWithEmbeddedRuntime("MOSS's own agent", (spawn) => {
   const own = () => {
     let home = "";
-    const t = make({ extraBackends: (wire) => [new MossCodeBackend({
+    const t = make({ extraBackends: (wire, self) => [new MossCodeBackend({
+      botChild: botChildFor({ mossHome: self.mossHome, userHome: self.userHome, pathFolders: () => [] }),
       clock: { now: () => Date.now() } as never, wire, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true }, baseOptions: (x) => baseOptions(home, spawn, x),
     })] });
     home = t.w.mossHome;
@@ -254,6 +256,30 @@ describeWithEmbeddedRuntime("MOSS's own agent", (spawn) => {
     await t.idle(id, 3);
     expect([t.host.openQuestions(id), t.w.approvals.cards()]).toEqual([[], []]);
     expect(JSON.stringify(t.host.history(id))).toContain("there is nothing to start");
+  });
+
+  test("a bot's agent isn't asked about its plan; one that only reads doesn't get out of that with one, and an agent sent off gives its plan back", async () => {
+    const t = own();
+    const file = JSON.stringify(t.file);
+    const write = `CALL Write {"file_path":${file},"content":"x"}`, plan = `${call("EnterPlanMode", {})}\n${call("ExitPlanMode", { plan: PLAN })}`;
+    const bot = async (prompt: string) => {
+      const { sessionId } = await t.w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", model: MODEL, prompt });
+      await waitFor(() => t.host.history(sessionId).some((r) => r.type === "turn_ended") || undefined, "its turn's end");
+      return JSON.stringify(t.host.history(sessionId));
+    };
+    t.w.changeLevel("read-only");
+    expect(await bot(`${plan}\n${write}`)).toContain("there is nothing to start");
+    expect(existsSync(t.file)).toBe(false);
+    t.w.changeLevel("accept-edits");
+    await bot(`${plan}\n${write}`);
+    expect([existsSync(t.file), t.w.approvals.cards()]).toEqual([true, []]);
+    // An agent of a session that plans is in the same mode.
+    const id = await t.start(MOSS_CODE_ID, { model: MODEL });
+    await t.w.manager.setLevel(id, "read-only", {});
+    await t.say(id, call("Agent", { description: "Look", prompt: call("ExitPlanMode", { plan: PLAN }), subagent_type: "general-purpose", run_in_background: false }));
+    await t.idle(id, 2);
+    expect([t.host.openQuestions(id), t.w.approvals.cards()]).toEqual([[], []]);
+    expect(JSON.stringify(t.host.history(id))).toContain("it goes to the agent that sent you");
   });
 });
 
