@@ -242,6 +242,25 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual([told?.text, told?.replyTo, told?.thread], ["Good.", "t3", "t1"])
     }
 
+    /// A thread about an older message has a newer one of the bot's beside it from the start; what the bot says beside it later is another one.
+    @MainActor func testWhatTheBotSaysBesideAThreadIsSeenAsNew() async throws {
+        let c = FakeEngineClient(), s = "s_alpha"
+        let first = ChatMessage(id: "u1", role: .bot, text: "Booked.", at: 1), beside = ChatMessage(id: "u2", role: .bot, text: "It rains on Friday.", at: 2)
+        await c.setConversation(s, [first, beside])
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        for x in [first, beside] { m.apply(.message(subject: s, x)) }
+        XCTAssertNil(m.saidBeside, "no thread is open")
+        m.open(threadOf: "u1")
+        let atFirst = m.saidBeside
+        XCTAssertEqual(atFirst, "u2")
+        var reply = ChatMessage(id: "u3", role: .bot, text: "Seats 31 and 32.", at: 3)
+        reply.answers(ReplyLink(id: "u1", thread: "u1", said: .init(mine: false, text: first.text)))
+        m.apply(.message(subject: s, reply))
+        XCTAssertNil(m.saidBeside, "the bot answers in the thread")
+        m.apply(.message(subject: s, ChatMessage(id: "u4", role: .bot, text: "Your parcel is here.", at: 4)))
+        XCTAssertEqual(m.saidBeside, "u4")
+    }
+
     /// The phone's Stop-why equals the protocol's `STOPPED_BEFORE_RUN_WHY` (lead L10's M18 adds it; until it is there, the row skips).
     func testTheStopWhyIsTheProtocols() throws {
         var url = URL(fileURLWithPath: #filePath)
