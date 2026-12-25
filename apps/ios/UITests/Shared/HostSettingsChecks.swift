@@ -3,7 +3,7 @@ import XCTest
 /// Settings' own pages of the paired environment, pressed as a person does, in both apps.
 @MainActor
 enum HostSettingsChecks {
-    private static func open(_ app: XCUIApplication, _ id: String, _ title: String) {
+    static func open(_ app: XCUIApplication, _ id: String, _ title: String) {
         let row = SettingsTabsChecks.element(app, id)
         var tries = 0
         // The search field lies over the list's foot: a row under it would give the press to it.

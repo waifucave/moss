@@ -5,7 +5,7 @@ import Foundation
 /// tests read it exactly as they read the real one. A typed value is counted, never kept.
 struct FakeHostSettings {
     struct Tool { var name: String; var title: String; var permission = "ask"; var availability = "on-demand"; var declared = "on-demand"; var isNew = false; var rules: [(bot: String, computers: [String])] = [] }
-    struct Plugin { var id: String; var name: String; var source = "bundled"; var enabled = true; var state = "running"; var reason: String?; var labels: [String] = []; var keys: [(secret: String, stored: Bool)] = [] }
+    struct Plugin { var id: String; var name: String; var source = "bundled"; var enabled = true; var state = "running"; var reason: String?; var labels: [String] = []; var keys: [(secret: String, stored: Bool)] = []; /** What the person fills in on the computer before it can be on. */ var missing: String? }
     struct Device { var id: String; var name: String; var kind: String; var apps: [String] = []; var isThis = false; var isMain = false; var online = false; var lastSeenAt: Int64?; var isCaller = false }
     struct Refused: Error { var words: String }
 
@@ -83,6 +83,7 @@ struct FakeHostSettings {
             }]))
         case "plugin.setEnabled":
             guard let i = plugins.firstIndex(where: { $0.id == id }), let on = p["enabled"] as? Bool else { throw Refused(words: "\(id) isn't installed") }
+            if on, let missing = plugins[i].missing { throw Refused(words: "Fill in \(missing) first: the steps on \(plugins[i].name)'s page say where it comes from.") }
             plugins[i].enabled = on; plugins[i].state = on ? "running" : "off"
             return .json(done)
         case "plugin.remove":
