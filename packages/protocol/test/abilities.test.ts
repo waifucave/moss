@@ -12,7 +12,7 @@ test("a call a phone can't make has its reason, once, and one it can make has no
 
 test("of what goes through the one door, only what a phone lacks the means for is kept from it", () => {
   expect(PHONE_LACKS.later.calls.split(" ").filter((n) => carried(n) !== undefined)).toEqual([]);
-  expect([...LIVES.keys()].filter((n) => carried(n) !== undefined && !phones(n))).toEqual(["terminal.join", "session.putFile", "session.delete", "routine.webhookKey", "plugin.logs"]);
+  expect([...LIVES.keys()].filter((n) => carried(n) !== undefined && !phones(n))).toEqual(["terminal.join", "terminal.write", "terminal.close", "terminal.runLine", "session.putFile", "session.delete", "routine.webhookKey", "plugin.logs"]);
 });
 
 test("what a phone does where it changes or starts something is held to its being paired", () => {
@@ -25,4 +25,15 @@ test("what a phone does where it changes or starts something is held to its bein
       "session.stageImage",
     ]
   `);
+});
+
+test("a phone can't change a bot's memory: of the calls about it, it has the two that read", () => {
+  const phone = [...MOSS_METHODS.values()].filter((m) => m.name.startsWith("memory.") && m.roles.includes("remote")).map((m) => m.name);
+  expect(phone).toEqual(["memory.list", "memory.read"]);
+});
+
+test("a phone looks at a file of the library small as it opens one, and only reads", () => {
+  const calls = ["library.preview", "library.read"].map((name) => MOSS_METHODS.get(name)!);
+  for (const m of calls) expect([m.roles, m.userOnly, m.capability]).toEqual([["app", "remote"], true, "conversation.*"]);
+  expect(calls.map((m) => LIVES.get(m.name)!.paired)).toEqual(["look at the library", "look at the library"]);
 });

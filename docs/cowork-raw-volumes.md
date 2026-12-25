@@ -192,4 +192,4 @@ No full repair, preen or reformat occurs. Uncertain attempts keep ownership/debt
 and last-ready history; retry requires actual old-writer termination proof and a
 new current owner/write grant. SQL schema stays 10. Legacy receipts are history,
 not current v3 readiness. See the scoped
-[journal-only implementation evidence](research/2026-10-12-cowork-filesystem-journal-only-replay.md).
+[journal-only implementation evidence](archive/research/2026-10-12-cowork-filesystem-journal-only-replay.md).

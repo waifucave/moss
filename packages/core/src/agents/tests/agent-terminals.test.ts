@@ -2,10 +2,10 @@
 // "inside" runs on pipes as the sandboxed runner gives it; "outside" on a real terminal.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { mkdtempSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENT_TABS_MAX, AgentTerminals, PipeKeys, type AgentTab } from "../../computers/agent-terminals";
+import { AGENT_TABS_MAX, AgentTerminals, loginLine, PipeKeys, type AgentTab } from "../../computers/agent-terminals";
 import { TerminalTabs } from "../../computers/terminal-tabs";
 import type { LocalStarter } from "../../exec-tools/local";
 import type { CommandEnd } from "../../exec-tools/table";
@@ -112,6 +112,50 @@ test.skipIf(!posix)("each session's are its own, and end with it; an ended one m
   await expect(w.open("sleep 30")).rejects.toThrow("stop or close one first");
   w.t.closeSession("s1");
   expect([w.t.of("s1").length, w.t.of("s2").length, w.book.list("s1").length]).toEqual([0, 1, 0]);
+});
+
+test.skipIf(!posix)("a command the person runs from a reply: in a tab of its own, named after it; pressed again it runs there; the agent reads it and leaves it be", async () => {
+  const w = world();
+  const run = (command: string, at = 4) => w.t.run({ session: "s1", command, cwd: w.cwd, folder: "home/Studio/shop", line: { seq: 7, at } });
+  const ask = (input: object) => terminalCall(w.book, "s1", input, {
+    mayRead: async (folder) => (folder === "home/Studio/shop" ? { allowed: true } : { allowed: false, message: "no" }),
+    own: { terminals: w.t, cwd: w.cwd, mayRun: async () => ({ allowed: true }), opened: () => {} },
+  });
+  const line = '[ -t 0 ] && printf "Sure? "; read a; echo "said $a"; exit 3';
+  const id = await run(line);
+  await w.has(id, "Sure?");
+  expect(w.views.at(-1)).toEqual([{ id, title: line, running: true, line: { seq: 7, at: 4 } }]);
+  // Pressed again while it runs, it is the same one.
+  expect(await run(line)).toBe(id);
+  await w.t.write(id, "yes\r");
+  await waitFor(() => (w.t.of("s1")[0]!.running ? undefined : true), "its end");
+  expect(w.t.of("s1")[0]).toEqual({ id, title: line, running: false, line: { seq: 7, at: 4 }, code: 3 });
+  // The agent sees it among the person's terminals.
+  expect((await ask({ do: "list" })).text).toBe(`- ${id}: ${JSON.stringify(line)}, a command from your reply, run by the user, ended with code 3, opened in "home/Studio/shop"`);
+  expect((await ask({ do: "read", tab: id })).text).toContain("said yes");
+  for (const act of ["stop", "close"]) expect((await ask({ do: act, tab: id })).text).toBe(`${act} is for a tab you opened; name it in tab.`);
+  await expect(ask({ do: "open", title: "Mine", command: "echo mine", tab: id })).rejects.toThrow("isn't one you opened");
+  // Again: in the same tab, cleared for the person. Another block's is another tab.
+  expect(await run(line)).toBe(id);
+  expect(w.book.kept("s1", id)!.data).toContain(`\u001b[H\u001b[2J$ ${line}`);
+  expect(await run("true", 40)).not.toBe(id);
+  // Stopped by the person: ended, with no code.
+  await w.t.write(id, "\u0003");
+  await waitFor(() => (w.t.of("s1")[0]!.running ? undefined : true), "its end");
+  expect(w.t.of("s1")[0]!.code).not.toBe(0);
+});
+
+test.skipIf(!existsSync("/bin/bash"))("a line that ends the shell itself says only its own words: bash's \"logout\" stands nowhere, and what the person's shell sets up is there", async () => {
+  const book = new TerminalTabs(), home = realpathSync(mkdtempSync(join(tmpdir(), "moss-bash-")));
+  writeFileSync(join(home, ".bash_profile"), "alias hi='echo the alias'\n");
+  const t = made = new AgentTerminals({ book, inside: pipes, changed: () => {}, shell: (_cwd, command) => ({ cmd: loginLine("/bin/bash", command), env: { HOME: home, PATH: "/usr/bin:/bin", TERM: "xterm-256color" } }) });
+  const line = 'hi; trap "echo cleared up" EXIT; exit 3';
+  const id = await t.run({ session: "s1", command: line, cwd: home, line: { seq: 7, at: 0 } });
+  await waitFor(() => (t.of("s1")[0]!.running ? undefined : true), "its end");
+  expect(t.of("s1")[0]!.code).toBe(3);
+  expect((await book.read("s1", id)).text).toBe(`$ ${line}\nthe alias\ncleared up`);
+  // Any other shell gets the line as it is.
+  expect(loginLine("/bin/zsh", line)).toEqual(["/bin/zsh", "-l", "-i", "-c", line]);
 });
 
 test("a line typed to a program on pipes: echoed, corrected, sent at Enter; Ctrl+D ends its input, an arrow key does nothing", () => {

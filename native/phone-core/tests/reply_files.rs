@@ -17,7 +17,7 @@ fn the_protocols_reply_files_fixture_decodes() {
     let i = engine::session_item(&fixture("reply_files")).expect("reply_files decodes");
     let ItemKind::ReplyFiles { files, caption } = i.kind else { panic!("{:?}", i.kind) };
     assert_eq!(caption.as_deref(), Some("the build"));
-    assert_eq!(files, vec![ReplyFile { n: 1, name: "app.dmg".into(), picture: false, state: "ok".into(), size: Some(5_600_000), preview: None, file: None }]);
+    assert_eq!(files, vec![ReplyFile { n: 1, name: "app.dmg".into(), picture: false, state: "ok".into(), size: Some(5_600_000), preview: None, file: None, width: None, height: None }]);
 }
 
 #[test]
@@ -76,7 +76,7 @@ struct Library(std::sync::Mutex<Vec<Value>>, Value);
 
 impl engine::Caller for Library {
     fn call_json(&self, method: &'static str, params: Value) -> impl std::future::Future<Output = Result<Value, moss_phone_core::CoreError>> + Send {
-        assert_eq!(method, "library.files");
+        assert!(method == "library.files" || method == "library.small");
         self.0.lock().unwrap().push(params);
         let r = self.1.clone();
         async move { Ok(r) }
@@ -104,18 +104,32 @@ async fn a_kept_file_is_asked_after_by_its_id_and_an_unknown_state_is_opened_as_
     assert_eq!(c.0.lock().unwrap().len(), 1, "nothing to ask, nothing asked");
 }
 
+#[tokio::test]
+async fn the_small_picture_of_a_sent_one_is_asked_for_by_its_id() {
+    let id = format!("file_{}", "a".repeat(32));
+    let c = Library(Default::default(), json!({ "picture": "QUJD" }));
+    assert_eq!(engine::library_small(&c, &id).await.unwrap(), Some("QUJD".into()));
+    assert_eq!(engine::library_small(&c, "not one").await.unwrap(), None);
+    assert_eq!(c.0.lock().unwrap().as_slice(), [json!({ "id": id })]);
+    for none in [json!({}), json!({ "picture": "?" }), json!({ "picture": "A".repeat(90_001) })] {
+        assert_eq!(engine::library_small(&Library(Default::default(), none), &id).await.unwrap(), None);
+    }
+}
+
 #[test]
 fn what_the_person_attached_comes_with_their_message() {
     let id = format!("file_{}", "a".repeat(32));
     let v = json!({
         "type": "user_message", "seq": 4, "sessionId": "s1", "ts": 5, "threadId": "main", "text": "Look at [Image #1] and [File #1] [File #2]",
-        "images": [{ "n": 1, "path": "cat.png", "file": id }],
+        "images": [{ "n": 1, "path": "cat.png", "file": id, "width": 400, "height": 300 }, { "n": 2, "path": "dog.png", "width": 400 }],
         "files": [{ "n": 1, "path": "home/Studio/.moss-received/s1/phone-0/report.pdf", "file": "somewhere" }, { "n": 2, "path": " " }, { "n": 3, "path": "C:\\Users\\a\\b\\plan.txt" }]
     });
     let ItemKind::User { files, .. } = engine::session_item(&v).expect("decodes").kind else { panic!("a user message") };
-    let as_is = |n, name: &str, picture, file: Option<String>| ReplyFile { n, name: name.into(), picture, state: "attached".into(), size: None, preview: None, file };
+    let as_is = |n, name: &str, picture, file: Option<String>| ReplyFile { n, name: name.into(), picture, state: "attached".into(), size: None, preview: None, file, width: None, height: None };
     // As it happens it comes with its whole path, in a page read later with its name. One whose id isn't one is shown by its name; one without a name isn't shown.
-    assert_eq!(files, vec![as_is(1, "cat.png", true, Some(id)), as_is(2, "report.pdf", false, None), as_is(3, "plan.txt", false, None)]);
+    // How large a picture is shown is said by both sides or by neither.
+    let cat = ReplyFile { width: Some(400), height: Some(300), ..as_is(1, "cat.png", true, Some(id)) };
+    assert_eq!(files, vec![cat, as_is(2, "dog.png", true, None), as_is(3, "report.pdf", false, None), as_is(4, "plan.txt", false, None)]);
 }
 
 #[test]

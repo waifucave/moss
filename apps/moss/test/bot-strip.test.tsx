@@ -246,19 +246,18 @@ describe("their order", () => {
 });
 
 describe("the search", () => {
-  test("lists every bot with its last line; typing keeps those whose name or last line match; the arrows and Return open one", async () => {
+  test("lists every bot; typing keeps those whose name matches; the arrows and Return open one", async () => {
     const r = await draw();
     await press(r.q("[data-find-open]"));
     const field = r.q('.finder input') as HTMLInputElement;
     expect(document.activeElement).toBe(field);
     const found = () => [...r.container.querySelectorAll("[data-find]")].map((e) => e.getAttribute("data-find"));
     expect(found()).toEqual(["luna", "alpha", "fig", "wren"]);
-    expect(r.q("[data-find=alpha]")?.textContent).toContain("Needs you");
-    await act(async () => { fireEvent.change(field, { target: { value: "the" } }); });
-    expect(found()).toEqual(["luna", "alpha", "fig"]);
+    await act(async () => { fireEvent.change(field, { target: { value: "a" } }); });
+    expect(found()).toEqual(["luna", "alpha"]);
     await r.key("ArrowDown");
     expect(r.q("[data-find][aria-selected=true]")?.dataset.find).toBe("alpha");
-    expect(field.getAttribute("aria-activedescendant")).toBe("find-alpha");
+    expect(field.getAttribute("aria-activedescendant")).toBe("find-1");
     await r.key("Enter");
     expect(pages).toEqual([{ bot: "alpha" }]);
     expect(r.q(".finder")).toBeNull();
@@ -268,14 +267,14 @@ describe("the search", () => {
     const r = await draw();
     await press(r.q("[data-find-open]"));
     await act(async () => { fireEvent.change(r.q(".finder input")!, { target: { value: "zzz" } }); });
-    expect(r.q(".finder [role=status]")?.textContent).toBe("No bot matches.");
+    expect(r.q(".finder [role=status]")?.textContent).toBe("Nothing found for “zzz”.");
     await r.key("Enter");
     expect(pages).toEqual([]);
     await r.key("Escape");
     expect(r.q(".finder")).toBeNull();
     expect(document.activeElement).toBe(r.q("[data-find-open]"));
     await press(r.q("[data-find-open]"));
-    await act(async () => { fireEvent.mouseDown(document.body); });
+    await act(async () => { fireEvent.mouseDown(r.q(".finder-layer")!); });
     expect(r.q(".finder")).toBeNull();
   });
 });

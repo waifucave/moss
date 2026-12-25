@@ -27,7 +27,7 @@ const bot: BotRow = { id: "kite", name: "Kite", mood: "idle", unread: false };
 const settle = () => act(async () => { await new Promise((res) => setTimeout(res, 30)); });
 
 describe("the window's delivery marks", () => {
-  test("Queued sits on the person's bubble, a report and a note; a message with none shows none", async () => {
+  test("Queued sits on the person's bubble and a note; what only the bot is told isn't in its chat; a message with none shows none", async () => {
     const live: { fn?: (b: string, m: Message) => void } = {};
     (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [
       { id: "s:1", from: "user", text: "Also check the logs", at: 1_001, seq: 1, delivery: { state: "queued" } },
@@ -38,8 +38,8 @@ describe("the window's delivery marks", () => {
     const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
     await settle();
     const marks = [...r.container.querySelectorAll('[data-delivery="queued"]')];
-    expect(marks.map((m) => m.textContent)).toEqual(["Queued", "Queued", "Queued"]);
-    expect(r.container.querySelector("[data-bubble=report] [data-delivery]")).not.toBeNull();
+    expect(marks.map((m) => m.textContent)).toEqual(["Queued", "Queued"]);
+    expect(r.container.textContent).not.toContain("From Juniper");
     expect(r.container.querySelector("[data-bubble=note] [data-delivery]")).not.toBeNull();
     expect([...r.container.querySelectorAll(".bubble-row--user")].map((row) => row.querySelector("[data-delivery]") !== null)).toEqual([true, false]);
   });
@@ -62,14 +62,17 @@ describe("the window's delivery marks", () => {
     expect(r.container.querySelectorAll(".bubble--user").length).toBe(1);
   });
 
-  test("a refused agent start is a note", async () => {
+  test("an agent the bot started has its session's block once, also when the bot names it again", async () => {
     const live: { fn?: (b: string, m: Message) => void } = {};
+    const session = (title: string) => ["```moss-bot", JSON.stringify({ type: "session", id: "c_abc12345", title }), "```"].join("\n");
     (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [
-      { id: "s:5", from: "note", text: "Codex wasn't started: The person declined it.", at: 1_005 },
+      { id: "s:5", from: "bot", text: session("Move the settings page"), at: 1_005, opened: "c_abc12345" },
+      { id: "s:6", from: "bot", text: `It is on its way.\n\n${session("The settings")}`, at: 1_006 },
     ] }, live);
     const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
     await settle();
-    expect(r.container.querySelector(".note[data-bubble=note]")?.textContent).toBe("Codex wasn't started: The person declined it.");
+    expect([...r.container.querySelectorAll(".basic-session .basic-session__words > .basic-session__name")].map((n) => n.textContent)).toEqual(["Move the settings page"]);
+    expect(r.container.textContent).toContain("It is on its way.");
   });
 });
 

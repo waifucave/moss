@@ -100,7 +100,7 @@ import { procState } from "./proc-state";
 import { writeOut } from "./write-out";
 import { installElectron } from "./electron-install";
 import { RUN_ROOT_FILE, ROWS_JOURNAL, describeEnd, installExitLine, lastLinesOf, noteWritten, stepDone, stepStarts, watchLoop, writeSyncAll } from "./exit-line";
-import { engineLogTailsIn } from "./log-tail";
+import { engineLinesSince, engineLogTailsIn } from "./log-tail";
 import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
 import { Cdp } from "./cdp";
@@ -182,6 +182,7 @@ import { CODE_VOICE_STEP, codeVoiceStep } from "./code-voice-step";
 import { SESSION_FILES_STEP, sessionFilesStep } from "./session-files-step";
 import { AGENT_TERMINAL_STEP, agentTerminalStep } from "./agent-terminal-step";
 import { CARD_WHILE_HELD_STEP, cardWhileHeldStep } from "./card-while-held-step";
+import { RUN_LINE_STEP, runLineStep } from "./run-line-step";
 import { CHAT_STEP, chatStep } from "./chat-step";
 import { CODE_SETTINGS_STEP, codeSettingsStep } from "./code-settings-step";
 import { CARD_ANSWERS_STEP, cardAnswersStep } from "./card-answers-step";
@@ -1865,6 +1866,8 @@ async function turn(c: MossClient, session: string, text: string, timeoutMs = 12
   const known = new Set([...(await cards(c).catch(() => [])), ...raised].map((k) => k.id));
   const sent = await c.request<{ seq: number }>("session.send", { id: session, message: { text, clientMessageId: randomUUID() } }, 30_000);
   const asked = fake?.requests.length ?? 0;
+  const engineLog = join(logs, `daemon-${daemonRun}.log`);
+  const saidBefore = readLog(engineLog).length;
   const seenCards: string[] = [];
   const changes: string[] = [];
   let last: Ev[] = [];
@@ -1928,7 +1931,11 @@ async function turn(c: MossClient, session: string, text: string, timeoutMs = 12
     refusedSince(asked);
     // What the session showed, the cards it raised, and whether the provider was asked at all.
     const types = [...new Set(last.map((e) => String(e.type)))].join(", ") || "no event after the message";
-    fail(`${why(err)} (events: ${types}; ${seenCards.length ? `${seenCards.join("; ")}; ` : ""}${(fake?.requests.length ?? 0) - asked} request(s) reached the fake)`);
+    // Who asked: a request of another session or of one of MOSS's small jobs says nothing of this turn. And what the engine said meanwhile.
+    const came = (fake?.requests ?? []).slice(asked);
+    const whose = came.map((r) => r.job ?? (r.lastUserText.includes(text) ? "this turn" : `"${r.lastUserText.replace(/\s+/g, " ").trim().slice(0, 60)}"`));
+    console.error(`::group::the engine's log since the message of ${session}\n${engineLinesSince(readLog(engineLog), saidBefore).join("\n")}\n::endgroup::`);
+    fail(`${why(err)} (events: ${types}; ${seenCards.length ? `${seenCards.join("; ")}; ` : ""}${came.length} request(s) reached the fake${whose.length > 0 ? `: ${whose.join(", ")}` : ""})`);
   }
   return { events: [], cards: [], changes: [] };
 }
@@ -7310,6 +7317,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [TALK_STEP, () => talkStep(ctx)],
     [AGENT_TERMINAL_STEP, () => agentTerminalStep(ctx)],
     [CARD_WHILE_HELD_STEP, () => cardWhileHeldStep(ctx)],
+    [RUN_LINE_STEP, () => runLineStep(ctx)],
   ] as const;
 }
 

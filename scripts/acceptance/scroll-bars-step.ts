@@ -240,11 +240,21 @@ export function sampleBar(png: Buffer, box: { x: number; y: number; w: number; h
   return { track: hex(track), thumb: hex(thumb), run: Math.round(best.len / scale), mid: { x: xc / scale, y: (y0 + best.from + best.len / 2) / scale }, trackRgb: track, thumbRgb: thumb };
 }
 
+const spread = (c: readonly number[]): number => Math.max(...c) - Math.min(...c);
+
+/** Whether a thumb over a track with a colour of its own (MOSS's message box is glass: a bubble under it tints it) is a neutral grey laid over it: one
+ *  strength and one grey for all three channels explain it. */
+export function neutralOver(track: readonly number[], thumb: readonly number[]): boolean {
+  const most = track.indexOf(Math.max(...track)), least = track.indexOf(Math.min(...track));
+  const through = (thumb[most]! - thumb[least]!) / (track[most]! - track[least]!), grey = thumb.map((v, i) => v - through * track[i]!);
+  return through > 0 && through < 1 && spread(grey) <= 6 && grey.every((v) => v > -6 && v < 255 * (1 - through) + 6);
+}
+
 /** What is wrong with a light or dark sample: a thumb with a hue, or one that doesn't stand off its track the right way. */
 export function sampleProblems(scheme: "light" | "dark", s: Sample): string[] {
   const out: string[] = [];
   const [r, g, b] = s.thumbRgb as [number, number, number];
-  if (Math.max(Math.abs(r - g), Math.abs(g - b), Math.abs(r - b)) > 8) out.push(`the ${scheme} thumb ${s.thumb} is not a neutral grey`);
+  if (spread([r, g, b]) > 8 && !(spread(s.trackRgb) > 8 && neutralOver(s.trackRgb, s.thumbRgb))) out.push(`the ${scheme} thumb ${s.thumb} is not a neutral grey`);
   const d = lum(s.thumbRgb) - lum(s.trackRgb);
   if (scheme === "light" && d > -20) out.push(`the light thumb ${s.thumb} is not darker than its track ${s.track}`);
   if (scheme === "dark" && d < 20) out.push(`the dark thumb ${s.thumb} is not lighter than its track ${s.track} (a thumb that kept the light colours after the switch)`);
