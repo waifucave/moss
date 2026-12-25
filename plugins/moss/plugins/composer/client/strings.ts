@@ -68,6 +68,11 @@ export const S = {
   remove: (name: string) => `Remove ${name}`,
   model: (label: string) => `Model: ${label}`,
   modelMenu: "Model and effort",
+  many: "Many agents",
+  manyLine: (m: { atOnce: number; helpers?: boolean; asks?: boolean }) => [
+    m.helpers === true ? `Splits a big task among up to ${m.atOnce} of its helpers at once. Uses your plan up fast.` : `Splits a big task among many agents, ${m.atOnce} at once. Uses your plan up fast.`,
+    ...(m.asks === true ? ["Each of them asks before every action."] : []),
+  ].join(" "),
   option: (name: string, value: string) => (value === "" ? name : `${name}: ${value}`),
   optionFallback: (id: string) => `Option ${id}`,
   optionRefused: "That option wasn't changed.",

@@ -182,6 +182,8 @@ export interface AgentStartSpec {
   folders?: readonly string[];
   /** Where it makes the conversation short by itself, for a backend with `compactsAt`; none: its own. */
   compactAt?: number;
+  /** It splits a big task among many agents at once, for a backend with `manyAgents`. */
+  manyAgents?: true;
   model?: string;
   effort?: string;
   /** The bridge's essentials, for `systemPromptChannel` or the first prompt (S5 edit 3). */
@@ -318,6 +320,8 @@ export interface AgentBackend {
   readonly compacts?: true;
   /** Where in the context's window it makes the conversation short by itself; it takes another place for a session (`AgentStartSpec.compactAt`). */
   readonly compactsAt?: number;
+  /** It can split a big task among many agents at once (`AgentStartSpec.manyAgents`), on the model a session runs on: how many work at the same time; `helpers`: with its ordinary helpers. Undefined: not on that model. */
+  manyAgents?(model: string | undefined): { atOnce: number; helpers?: true } | undefined;
   /** The model a session with none of its own runs on now. */
   defaultModel?(): string;
   detect(): Promise<AgentDetection>;

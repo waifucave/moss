@@ -274,9 +274,11 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
   const single = others.length === 1 && own.length === 0 ? others[0] : undefined;
   const detail = single && (!single.children || sendsAgent(single)) ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
   const meta = single ? resultMeta(single) : undefined;
-  useDropWhole(summary, ".cl-conv-tools__sentence, .cl-conv-tools__detail", `${toolSentence(others, false, ctx.atWork)}|${detail ?? ""}|${computer ?? ""}`);
+  useDropWhole(summary, ".cl-conv-tools__sentence, .cl-conv-tools__detail", `${toolSentence(others, false, ctx.atWork, ctx.many)}|${detail ?? ""}|${computer ?? ""}`);
   // A run of one call has nothing to choose from: opened, it shows the call's result at once.
   const alone = calls.length === 1;
+  // The row of many agents at work leads to them; there is nothing in the call itself to read.
+  const toTasks = alone && ctx.many?.call === calls[0]!.callId ? ctx.onOpenTasks : undefined;
   function action(call: ToolCall, nested = false): ReactNode {
     const drawn = ToolResult({ call, agents: ctx.agents });
     const picture = safeAsset(call.picture?.url);
@@ -312,14 +314,13 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
         type="button"
         ref={summary}
         className="cl-conv-tools__summary"
-        aria-expanded={expanded}
-        aria-controls={expanded && !line ? bodyId : undefined}
-        title={expanded ? S.toolHideDetails : S.toolShowDetails}
-        onClick={onToggle}
+        {...(toTasks ? {} : { "aria-expanded": expanded, "aria-controls": expanded && !line ? bodyId : undefined })}
+        title={toTasks ? S.showTasks : expanded ? S.toolHideDetails : S.toolShowDetails}
+        onClick={toTasks ?? onToggle}
       >
         {(status === "running" || status === "waiting" || calls.some((c) => ctx.atWork?.has(c.callId) === true)) && !line && <RunningDots />}
         <RunMark name={kind} status={status} picture={pictureOf(calls, ctx)} />
-        {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true, ctx.atWork)}>{toolSentence(others, false, ctx.atWork)}{failed > 0 && calls.length > 1 && S.toolSomeFailed(failed)}</span>}
+        {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true, ctx.atWork, ctx.many)}>{toolSentence(others, false, ctx.atWork, ctx.many)}{failed > 0 && calls.length > 1 && S.toolSomeFailed(failed)}</span>}
         {detail !== undefined && detail !== "" && <span className="cl-conv-tools__detail"><bdi>{detail}</bdi></span>}
         {meta !== undefined && <span className="cl-conv-tools__meta"><bdi>{meta}</bdi></span>}
         {own.length > 0 && (

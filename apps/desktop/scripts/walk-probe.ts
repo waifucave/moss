@@ -7,7 +7,7 @@
 //
 // It is walked by hand before a release (pictures-code.yml, walk_only) and is no gate: what it prints as `FINDING` is for a person to
 // look at with the pictures beside it. A station that can't be reached is said (`NOT WALKED`) and fails the job at its end.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync, appendFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -53,7 +53,8 @@ const ARM = `(() => {
     const units = document.querySelectorAll('.cl-conv__unit').length;
     const end = v ? (v.scrollHeight - v.clientHeight - v.scrollTop < 6 ? 'end' : 'up') : '-';
     const row = document.querySelector('.cl-sidebar__row[aria-current]');
-    const s = [document.querySelector('.cl-composer') ? 'box' : document.querySelector('.cv-start__field') ? 'start' : 'nobox', 'units ' + units, end, (row && row.innerText || '').split('\\n')[0].slice(0, 24)].join(' · ');
+    const fine = window.__walkFine && v ? ' top ' + Math.round(v.scrollTop) + ' of ' + v.scrollHeight + ', view ' + v.clientHeight + ', column ' + (v.querySelector('.cl-conv__column') || v).offsetHeight + ', dock ' + getComputedStyle(v).getPropertyValue('--cl-dock-height') + (v.querySelector('.cl-conv__stack') ? ', a card' : '') + ', jump ' + !!document.querySelector('.cl-conv__jump, .cl-conv [aria-label^=Jump]') : '';
+    const s = [document.querySelector('.cl-composer') ? 'box' : document.querySelector('.cv-start__field') ? 'start' : 'nobox', 'units ' + units, end, (row && row.innerText || '').split('\\n')[0].slice(0, 24)].join(' · ') + fine;
     if (s !== sig) { sig = s; if (w.seen.length < 30) w.seen.push(now() + ' ms ' + s); }
     requestAnimationFrame(tick);
   };
@@ -179,6 +180,25 @@ export async function run(ctx: Ctx): Promise<void> {
       time("git rev-parse", "git", ["rev-parse", "HEAD"], { ...process.env, ...quiet }, web),
       time("the same with few variables", "git", ["rev-parse", "HEAD"], { ...few, ...quiet }, web),
     ].join(", ");
+  };
+  // The same program all the time beside the day's work, so the engine's slow moments (its `[git]` lines have their time) stand beside what the machine takes in them.
+  // One alone, then six at once, in turn: the engine starts several together.
+  const beside: { at: number; ms: number; together: boolean }[] = [];
+  let sampling = process.platform === "win32";
+  const gitOnce = () => new Promise<void>((done) => { const p = spawn("git", ["rev-parse", "HEAD"], { cwd: web, stdio: ["ignore", "pipe", "ignore"] }); p.stdout.resume(); p.on("close", () => done()); p.on("error", () => done()); });
+  if (sampling) void (async () => {
+    await sleep(3_000); // (The folder it asks about is made below.)
+    for (let together = false; sampling; together = !together, await sleep(1_500)) {
+      const at = Date.now(), t = performance.now();
+      await Promise.all(Array.from({ length: together ? 6 : 1 }, gitOnce));
+      beside.push({ at, ms: Math.round(performance.now() - t), together });
+    }
+  })();
+  const besideSaid = (): void => {
+    for (const together of [false, true]) {
+      const of = beside.filter((b) => b.together === together), all = of.map((b) => b.ms).sort((a, b) => a - b), slow = of.filter((b) => b.ms >= 1_000);
+      if (all.length > 0) say(`git beside the work, ${together ? "six at once" : "one alone"}: ${all.length} times, half within ${all[Math.floor(all.length / 2)]} ms, the longest ${all.at(-1)} ms; over a second ${slow.length}: ${slow.slice(0, 60).map((b) => `${new Date(b.at).toISOString().slice(11, 19)} ${b.ms}`).join(", ")}`);
+    }
   };
   const station = async (name: string, ms: number, fn: () => Promise<void>): Promise<void> => {
     say(`== ${name}`);
@@ -344,6 +364,8 @@ export async function run(ctx: Ctx): Promise<void> {
   if (PART === "breaks") await breaks();
 
   model.stop();
+  sampling = false;
+  besideSaid();
   say(`${n} steps, ${findings} findings; not walked: ${missed.join("; ") || "none"}`);
   if (missed.length > 0) throw new Error(`stations not walked: ${missed.join("; ")}`);
 
@@ -493,7 +515,11 @@ export async function run(ctx: Ctx): Promise<void> {
     await station("pictures and files", 150_000, async () => {
       const { readdirSync } = await import("node:fs");
       const shots = readdirSync(OUT).filter((f) => f.endsWith("-2.jpg")).slice(0, 2).map((f, i) => ({ name: `page-${i + 1}.jpg`, type: "image/jpeg", data: readFileSync(join(OUT, f)) }));
+      await page("window.__walkFine = true");
       await step("Two pictures and a file pasted", () => paste([...shots, { name: "orders.csv", type: "text/csv", data: Buffer.from("order,total\n1,29.97\n2,12.00\n") }]), { settle: 1500, quiet: true });
+      const covered = await page<number>("(() => { const v = document.querySelector('.cl-conv__viewport'); return Math.round(v.scrollHeight - v.clientHeight - v.scrollTop); })()");
+      await page("window.__walkFine = false");
+      if (covered > 48) finding("B pictures in the box", `the box that grew covers the end of the conversation: ${covered} points`);
       await step("Words with them", () => type("What is on these pictures", 15));
       await step("Sent with pictures", send, { film: 4, settle: 700 });
       await idle();
@@ -573,10 +599,27 @@ export async function run(ctx: Ctx): Promise<void> {
       await openRow(line); await sleep(900);
       if (await has("button.cl-panel-toggle[aria-label=Files]")) { await press("button.cl-panel-toggle[aria-label=Files]"); await sleep(1500); }
       await page("(() => { const f = document.querySelector('.cl-composer__field'); f.focus(); f.select(); return true; })()"); await key("Backspace", 8);
-      await type("Words I had not sent", 15); await sleep(1200);
-      const sight = () => page<string>("JSON.stringify({ tabs: [...document.querySelectorAll('.cl-tab')].map((e) => e.innerText.trim()), row: document.querySelector('.cl-sidebar__row[aria-current]')?.innerText, box: document.querySelector('.cl-composer__field')?.value, panel: !!document.querySelector('.cl-panel') })");
+      await type("Words I had not sent", 15);
+      const files = () => page<string[]>("[...document.querySelectorAll('.cl-composer__attachment')].map((e) => e.title || e.innerText.trim())");
+      if (SEAMS.MOSS_TEST_PICK_FILES !== undefined) await step("A file attached to them", async () => {
+        writeFileSync(SEAMS.MOSS_TEST_PICK_FILES!, `${join(web, "README.md")}\n`);
+        await press("button[aria-label=Add]"); await press("[role^=menuitem]", "Add files or pictures"); await wait(".cl-composer__attachment");
+      }, { quiet: true, settle: 900 });
+      const box = async () => J([await page<string>("document.querySelector('.cl-composer__field')?.value ?? '(no box)'"), await files()]);
+      const wrote = await box();
+      await step("Its tab closed by mistake", () => press(".cl-tab[data-selected] .cl-tab__close"), { moves: true, settle: 900 });
+      await openRow(line); await sleep(1500);
+      const again = await box();
+      say(`the closed tab opened again: ${again}`);
+      if (again !== wrote) finding("C a tab closed and opened again", `its box is not as it was: before ${wrote}; after ${again}`);
+      if (!(await has(".cl-panel"))) { await press("button.cl-panel-toggle[aria-label=Files]"); await sleep(1500); }
+      const sight = () => page<string>("JSON.stringify({ tabs: [...document.querySelectorAll('.cl-tab')].map((e) => e.innerText.trim()), row: document.querySelector('.cl-sidebar__row[aria-current]')?.innerText, box: document.querySelector('.cl-composer__field')?.value, files: [...document.querySelectorAll('.cl-composer__attachment')].map((e) => e.title || e.innerText.trim()), panel: !!document.querySelector('.cl-panel') })");
       await step("Before quitting", async () => undefined, { quiet: true });
+      // The last word is written and the app is quit at once, as one does.
+      await page("(() => { const f = document.querySelector('.cl-composer__field'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); return true; })()");
+      await type(" yet", 15);
       const was = await sight();
+      await sleep(300); // The hand's way to the keys that quit.
       const went = await ctx.again.closeApp((p) => { if (SEAMS.MOSS_TEST_QUIT_FILE !== undefined) seam("MOSS_TEST_QUIT_FILE", "quit"); else p.kill("SIGTERM"); });
       say(`the app ${went ? "went by itself" : "had to be ended"}`);
       if (!went) finding("C quit", "the app did not go within 20 s of Quit");

@@ -356,14 +356,14 @@ describe("a start that uses a key MOSS holds for the person", () => {
   });
 });
 
-describe("Agents per bot", () => {
+describe("Agents at once", () => {
   test("at the limit a start is refused at once with no card, naming the agents; nothing starts later", async () => {
     const w = world({ script: [[{ wait: true }], [{ wait: true }], [{ wait: true }]] });
     let n = 2;
     const c = chat(w, { level: "automatic", perBot: () => n });
     for (const title of ["Tidy notes", "Write tests"]) expect((await c.call({ worker: "fake", description: title })).ok).toBe(true);
     const full = await c.call({ worker: "fake" });
-    expect(full).toEqual({ asked: 0, ok: false, text: `Not started: 2 of 2 agents are running (Tidy notes, Write tests). Wait for one to finish (its report comes to you) or stop one with TaskStop, or the person can raise "Agents per bot" in Settings.` });
+    expect(full).toEqual({ asked: 0, ok: false, text: `Not started: 2 of 2 agents are running (Tidy notes, Write tests). Wait for one to finish (its report comes to you) or stop one with TaskStop, or the person can raise "Agents at once" in Settings.` });
     await w.manager.stop(running(w)[0]!.id, { bot: "alpha" });
     await Bun.sleep(300);
     expect(running(w)).toHaveLength(1);

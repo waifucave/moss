@@ -1842,8 +1842,9 @@ export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; els
   return { ask, elsewhere, notices, floating, ...(waiting !== undefined ? { waiting } : {}) };
 }
 
-/** How long after the last change what a window keeps is told: not at each key. */
-const KEEP_LATE_MS = 800;
+/** What a window keeps is told to the app this often at most, never at each key; the app writes it to the disk later still. Short, because an app that is quit asks no page
+ *  for its last words: what was typed until then is with it already. */
+const KEEP_LATE_MS = 150;
 const keepLater = new Map<string, () => void>();
 let keepTimer: ReturnType<typeof setTimeout> | undefined;
 let keepsAtTheEnd = false;
