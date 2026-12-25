@@ -161,6 +161,14 @@ val PICTURES = listOf(
     Picture("code-chats-start-agent", true, FakeLaunch.of().still(), press = "Agent, Claude Code"),
     Picture("code-chats-menu", true, FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1").still(), press = "Session actions"),
     code("chats-level", FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1", composer = FakeComposer(controls = "level"))),
+    code("branch-answer", FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2")),
+    Picture("code-branch-menu", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2").still(), press = "branch-menu"),
+    Picture("code-branch-where", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2").still(), press = "branch-where"),
+    Picture("code-branch-made", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2").still(), press = "branch-made"),
+    Picture("code-branch-held", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2").still(), press = "branch-held"),
+    Picture("code-branch-refused", true, FakeLaunch.of(Screen.session, Scenario.branches, openID = "c4").still(), press = "branch-refused"),
+    code("branch-slash", FakeLaunch.of(Screen.session, Scenario.branches, openID = "c2", composer = FakeComposer("/fo", focus = true))),
+    code("branch-slash-off", FakeLaunch.of(Screen.session, Scenario.branches, openID = "c5", composer = FakeComposer("/fo", focus = true))),
     code("nest-list", FakeLaunch.of(Screen.search, Scenario.nested)),
     Picture("code-nest-menu", true, FakeLaunch.of(Screen.session, Scenario.nested, openID = "c4").still(), press = "nest-menu"),
     Picture("code-nest-under", true, FakeLaunch.of(Screen.session, Scenario.nested, openID = "c4").still(), press = "nest-under"),
@@ -716,6 +724,25 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                         compose.onNodeWithTag("move-to-Laptop").performClick()
                         if (it == "move-session") compose.onNodeWithText("Continue without asking").performClick()
                         compose.waitUntil(10_000) { compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty() }
+                    }
+                }
+                "branch-held" -> {
+                    compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("branch-answer")).fetchSemanticsNodes().isNotEmpty() }
+                    compose.onNodeWithTag("transcript-c2#10", useUnmergedTree = true).performTouchInput { longClick() }
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Go on from here in a new session").fetchSemanticsNodes().isNotEmpty() }
+                }
+                "branch-menu", "branch-where", "branch-made", "branch-refused" -> {
+                    compose.waitForIdle()
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Branch off").fetchSemanticsNodes().isNotEmpty() }
+                    if (it != "branch-menu") {
+                        compose.onNodeWithText("Branch off").performClick()
+                        val next = if (it == "branch-refused") hasTestTag("branch-refused") else hasTestTag("branch-worktree")
+                        compose.waitUntil(10_000) { compose.onAllNodes(next).fetchSemanticsNodes().isNotEmpty() }
+                    }
+                    if (it == "branch-made") {
+                        compose.onNodeWithTag("branch-worktree").performClick()
+                        compose.waitUntil(10_000) { compose.onAllNodesWithText("(branch)", substring = true).fetchSemanticsNodes().isNotEmpty() }
                     }
                 }
                 "nest-menu", "nest-under" -> {

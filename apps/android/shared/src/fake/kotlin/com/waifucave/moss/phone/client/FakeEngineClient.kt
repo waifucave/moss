@@ -37,6 +37,9 @@ class FakeEngineClient(
         nested,
         /** The same, the first chat with two versions. */
         chatVersions,
+        /** Paired; sessions whose answers stand in an environment's log, so that a new session can go on from them: c2 with a branch of its own, c3 with
+         *  none, c4 with no answer yet, c5's agent can't, c6's only from its last answer. */
+        branches,
         /** Paired; a session waits with a card. Its environment is away. It can be answered only there. */
         heldCard, cardAway, answerThere,
         /** Paired; the coding session c1 works, and two messages wait for its turn's end. */
@@ -262,6 +265,12 @@ class FakeEngineClient(
                 sessionList.clear(); sessionList.addAll(SampleChats.versions)
                 conversations["chat1"] = SampleChats.more.toMutableList()
                 conversations["chat1b"] = SampleChats.anew.toMutableList()
+            }
+            Scenario.branches -> {
+                cardList = mutableListOf()
+                sessionList.clear(); sessionList.addAll(SampleData.sessions.map { it.copy(needsYou = null, waiting = null) })
+                for (id in listOf("c2", "c3", "c5", "c6")) conversations[id] = SampleData.sessionMessages("c2").mapIndexed { i, m -> m.copy(id = "$id#${i * 3 + 1}") }.toMutableList()
+                conversations["c4"] = mutableListOf()
             }
             Scenario.newReplies, Scenario.newRepliesDone -> {
                 val works = scenario == Scenario.newReplies
@@ -1074,6 +1083,25 @@ class FakeEngineClient(
                 conversations[chat.id] = mutableListOf()
                 emit(EngineEvent.SessionChanged(chat))
                 chat.id
+            }
+            is BoxAct.Branch -> {
+                startRefusal?.let { throw EnvironmentRefused(it) }
+                val row = sessionList.first { it.id == session }
+                val from = conversations[session].orEmpty()
+                if (from.none { it.role == MessageRole.agent }) throw EnvironmentRefused("There is no answer to go on from yet.")
+                fun seq(m: ChatMessage) = m.id.substringAfter('#', "").toLongOrNull()
+                // Up to the end of that answer: what the person said next is not in it.
+                val end = act.seq?.let { at -> from.firstOrNull { it.role == MessageRole.user && (seq(it) ?: -1) > at } }?.let(::seq)
+                val id = "branch${++nextSeq}"
+                val made = row.copy(id = id, title = row.title?.let { "$it (branch)" }, branchOf = session, placed = false, under = null, status = SessionStatus.idle, startedAt = clock(), updatedAt = clock(),
+                    needsYou = null, pinned = false, branch = if (act.place == BranchPlace.worktree) "moss/$id" else row.branch, changes = if (act.place == BranchPlace.worktree) 0 else row.changes)
+                conversations[id] = from.mapNotNull { m ->
+                    val at = seq(m) ?: return@mapNotNull m.copy(id = "$id-${m.id}")
+                    if (end != null && at >= end) null else m.copy(id = "$id#$at")
+                }.toMutableList()
+                sessionList.add(made)
+                emit(EngineEvent.SessionChanged(made))
+                id
             }
             is BoxAct.Anew -> {
                 val row = sessionList.first { it.id == session }

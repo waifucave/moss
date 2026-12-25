@@ -267,7 +267,8 @@ public struct ConversationScreen: View {
                         waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
                         working: model.turnLine != nil, edge: edges, mood: botMood, messageBox: { [room] in room.field.minY },
                         onBrowser: model.browserTab != nil ? { watching = model.watchModel() } : nil,
-                        siteIcon: model.browserTab?.icon), reconnecting: model.reconnecting)
+                        siteIcon: model.browserTab?.icon,
+                        branchOff: model.branches == nil ? nil : { model.branching = .init(seq: nil) }), reconnecting: model.reconnecting)
                     if let controls = sessionControls, let project = controls.row.codingProject {
                         ProjectMembers(project: project, controls: controls, cards: cards)
                     }
@@ -498,6 +499,7 @@ public struct ConversationScreen: View {
             sessionControls?.opens(opens)
         }
         .toolbar(.hidden, for: .navigationBar)
+        .modifier(BranchesOff(model: model))
         .modifier(KeepsSessions(model: model))
         .modifier(TakesHandedFiles(model: model))
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }

@@ -515,6 +515,20 @@ fn a_side_chat_names_the_session_it_stands_beside() {
 }
 
 #[test]
+fn a_session_names_the_one_it_goes_on_from() {
+    let row = |of: Value| engine::session_row(&json!({ "id": "new", "kind": "coding", "computer": "Studio", "status": "idle", "branchOf": of })).unwrap().branch_of;
+    assert_eq!(row(json!("c_one")).as_deref(), Some("c_one"));
+    assert_eq!(row(Value::Null), None);
+    assert_eq!(row(json!("not an id")), None);
+}
+
+#[test]
+fn an_agent_says_from_where_a_new_session_can_go_on() {
+    let from = |more: Value| engine::backend(&json!({ "id": "codex", "userStartable": true, "branches": more })).unwrap().branches;
+    assert_eq!([from(json!("answer")), from(json!("end")), from(Value::Null), from(json!("elsewhere"))], [Some("answer".to_string()), Some("end".to_string()), None, None]);
+}
+
+#[test]
 fn a_session_says_where_the_person_put_it() {
     let row = |more: Value| {
         let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle", "parent": "c_lead" });

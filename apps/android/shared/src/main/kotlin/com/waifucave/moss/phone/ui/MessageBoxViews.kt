@@ -44,13 +44,14 @@ internal fun CommandList(rows: List<SlashCommand>, pick: (SlashCommand) -> Unit)
         val list = rememberLazyListState()
         LazyColumn(Modifier.heightIn(max = 240.dp).fadesAtItsFoot { list.canScrollForward }, list, contentPadding = PaddingValues(vertical = 8.dp)) {
             items(rows, key = { it.name }) { row ->
-                Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { pick(row) }.testTag("command-${row.name}").heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 6.dp),
+                Column(Modifier.fillMaxWidth().clickable(enabled = row.off == null, role = Role.Button) { pick(row) }.testTag("command-${row.name}").heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NameText("/" + row.name, MossType.body, c.text)
+                        NameText("/" + row.name, MossType.body, if (row.off == null) c.text else c.secondary)
                         row.takes?.let { NameText(it, MossType.line, c.secondary, Modifier.weight(1f, fill = false)) }
                     }
-                    if (row.about.isNotEmpty()) NameText(row.about, MossType.footnote, c.secondary)
+                    if (row.off != null) Text(row.off, style = MossType.footnote, color = c.secondary)
+                    else if (row.about.isNotEmpty()) NameText(row.about, MossType.footnote, c.secondary)
                 }
             }
         }

@@ -150,6 +150,18 @@ class EngineFlowTests: XCTestCase {
         XCTAssertTrue(first.contains("Second question") && !first.contains("Second question, said better"), "the chat it was written anew from stays as it was")
         print("IW anew: a version up to the message, answered; the first one stays")
 
+        // A new session goes on from the first answer: it ends with it. What the agent can do is that environment's to say.
+        let agent = try await client.backends(on: "Studio").first { $0.id == "moss-code" }
+        XCTAssertEqual(agent?.branches, .answer)
+        let answer = try XCTUnwrap(conversation.first { $0.role == .agent })
+        let onward = try await client.act(session: id, .branch(XCTUnwrap(EarlierShown.seq(ofMessage: answer.id)), .folder))
+        let branch = try XCTUnwrap(onward)
+        try await eventually("the new session in the list") { await row(branch)?.branchOf == id }
+        let kept = await said(branch)
+        XCTAssertEqual(kept.map(\.text), ["First question", answer.text])
+        try await say("On from there", in: branch)
+        print("IW branch: a new session from an earlier answer, answered")
+
         _ = try await harness.run("laptop")
         try await eventually("Laptop among the environments", seconds: 60) { (try? await client.environmentStates())?.contains { $0.name == "Laptop" && $0.state == "online" } == true }
         try await eventually("Laptop's agents", seconds: 60) { (try? await client.backends(on: "Laptop"))?.contains { $0.id == "moss-code" } == true }
@@ -179,6 +191,9 @@ class EngineFlowTests: XCTestCase {
         let moved = await said(version).map(\.text)
         XCTAssertTrue(moved.contains("First question") && moved.contains("Second question, said better"), "\(moved)")
         try await say("And on Laptop", in: version)
+        let far2 = try await client.act(session: version, .branch(nil, .folder))
+        let onLaptop = try XCTUnwrap(far2)
+        try await eventually("the new session, made on Laptop", seconds: 60) { await row(onLaptop)?.computer == "Laptop" }
         print("IW move: the chat went to Laptop with what was said, and goes on there")
     }
 

@@ -422,6 +422,8 @@ data class SessionRow(
     val chat: Boolean = false,
     /** Another version of a chat, from a message the person wrote anew. */
     val version: ChatVersion? = null,
+    /** The session it goes on from: it stands under that one until the person puts it elsewhere. */
+    val branchOf: String? = null,
 ) {
     /** What it is called while it has no title. */
     val untitled: String get() = if (chat) "New chat" else "Untitled"
@@ -429,7 +431,7 @@ data class SessionRow(
     val place: String get() = if (chat) "Chat" else project
     val isProjectLead: Boolean get() = codingProject?.id == id
     /** The session it stands under: where the person put it, else the one it came from. */
-    val standsUnder: String? get() = if (placed) under else parent
+    val standsUnder: String? get() = if (placed) under else branchOf ?: parent
     /** Whether the lists show it: one an agent started is that session's (the canvas joins them) until the person gives it a place. */
     val isListed: Boolean get() = bot == null && (parent == null || placed)
     /** The person can put it under another one: a session in no project, and no chat. */
@@ -664,7 +666,8 @@ enum class CardAnswerError { expired, answeredElsewhere }
 class CardAnswerException(val error: CardAnswerError) : Exception(error.name)
 
 /** An agent backend a person can start a session with (`agent.backends`, `userStartable` only). */
-data class AgentBackend(val id: String, val name: String, val canOrchestrate: Boolean = false)
+data class AgentBackend(val id: String, val name: String, val canOrchestrate: Boolean = false,
+    /** Where a new session can go on from; null: it can't copy its conversation. */ val branches: BranchesFrom? = null)
 
 /** A model a backend offers before any session exists (`BackendModelOption`). */
 data class ModelOption(

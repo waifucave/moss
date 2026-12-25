@@ -683,8 +683,8 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
     )
 
     val backends: List<AgentBackend> = listOf(
-        AgentBackend("moss-code", "MOSS Code", true), AgentBackend("claude-code", "Claude Code", true),
-        AgentBackend("codex", "Codex", true), AgentBackend("gemini", "Gemini", true), AgentBackend("opencode", "OpenCode", true),
+        AgentBackend("moss-code", "MOSS Code", true, BranchesFrom.answer), AgentBackend("claude-code", "Claude Code", true, BranchesFrom.answer),
+        AgentBackend("codex", "Codex", true, BranchesFrom.answer), AgentBackend("gemini", "Gemini", true), AgentBackend("opencode", "OpenCode", true, BranchesFrom.end),
     )
 
     /** A model with six efforts, the last "persistent": what the slider's six stops show. */

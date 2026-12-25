@@ -330,6 +330,8 @@ class SessionsListModel(private val client: EngineClient) {
     fun moving(row: SessionRow) = MoveModel(row, client)
     /** The folders a session works in beside its own. */
     fun folders(row: SessionRow) = FoldersModel(row, client)
+    /** A new session that goes on from an answer of this one. */
+    fun branching(row: SessionRow, seq: Long?, from: BranchesFrom) = BranchModel(row.id, seq, Branches.places(row, from), client)
     suspend fun changes(id: String) = client.sessionChanges(id)
     suspend fun options(id: String) = client.sessionOptions(id)
     suspend fun setOption(id: String, change: SessionOption) = client.setSessionOption(id, change)

@@ -328,6 +328,9 @@ pub struct SessionRow {
     /// Another version of a chat (`SessionView.chat.version`): a message of the person's was written anew, and this one goes on from there.
     #[uniffi(default = None)]
     pub version: Option<ChatVersion>,
+    /// The session it goes on from (`SessionView.branchOf`): it stands under that one until the person puts it elsewhere.
+    #[uniffi(default = None)]
+    pub branch_of: Option<String>,
 }
 
 /// All versions of a chat are one chat to the person: they have `root` in common, the first one.
@@ -381,6 +384,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         project_id,
         project_name,
         side_of: raw_str(v, "sideOf").filter(|id| is_session_id(id)).map(str::to_string),
+        branch_of: raw_str(v, "branchOf").filter(|id| is_session_id(id)).map(str::to_string),
         placed: v.get("under").is_some_and(|u| u.is_null() || u.as_str().is_some_and(is_session_id)),
         under: raw_str(v, "under").filter(|id| is_session_id(id)).map(str::to_string),
         seen: int(v, "seen").filter(|n| *n >= 0),
@@ -1308,6 +1312,10 @@ pub struct AgentBackend {
     pub computers: Vec<BackendComputer>,
     #[uniffi(default = false)]
     pub can_orchestrate: bool,
+    /// Where a new session can go on from (`AgentBackendView.branches`): `answer`, any finished one; `end`, the last one only. `None`: it can't
+    /// copy its conversation, or this core doesn't know the value.
+    #[uniffi(default = None)]
+    pub branches: Option<String>,
 }
 
 pub fn backend(v: &Value) -> Option<AgentBackend> {
@@ -1319,6 +1327,7 @@ pub fn backend(v: &Value) -> Option<AgentBackend> {
         placement: raw_str(v, "placement").map(other).unwrap_or_default(),
         user_startable: boolean(v, "userStartable").unwrap_or(false),
         can_orchestrate: boolean(v, "canOrchestrate") == Some(true) && boolean(v, "userStartable") == Some(true),
+        branches: raw_str(v, "branches").filter(|b| matches!(*b, "answer" | "end")).map(str::to_string),
         computers: arr(v, "computers")
             .iter()
             .filter_map(|c| {
@@ -2795,6 +2804,7 @@ impl SessionRow {
             + opt(&self.project_id)
             + opt(&self.project_name)
             + opt(&self.side_of)
+            + opt(&self.branch_of)
             + opt(&self.under)
             + 64
     }

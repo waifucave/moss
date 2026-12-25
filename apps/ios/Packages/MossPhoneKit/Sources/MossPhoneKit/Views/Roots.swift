@@ -92,6 +92,7 @@ public struct AppLaunch {
             case "nested": l.scenario = .nested
             case "chats": l.scenario = .chats
             case "chatVersions": l.scenario = .chatVersions
+            case "branches": l.scenario = .branches
             case "heldCard": l.scenario = .heldCard
             case "cardAway": l.scenario = .cardAway
             case "answerThere": l.scenario = .answerThere

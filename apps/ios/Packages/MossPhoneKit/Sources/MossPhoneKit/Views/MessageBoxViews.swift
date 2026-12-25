@@ -19,18 +19,19 @@ struct CommandList: View {
                     Button { pick(c) } label: {
                         VStack(alignment: .leading, spacing: 1) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(verbatim: "/" + c.name).font(.body).foregroundStyle(.primary).fadesWhenLong(wrapLines: 1).layoutPriority(1)
+                                Text(verbatim: "/" + c.name).font(.body).foregroundStyle(c.off == nil ? Color.primary : Theme.subtle).fadesWhenLong(wrapLines: 1).layoutPriority(1)
                                 if let takes = c.takes { Text(verbatim: takes).font(.subheadline).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
                             }
-                            if !c.about.isEmpty { Text(verbatim: c.about).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
+                            if let off = c.off { Text(verbatim: off).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(2).multilineTextAlignment(.leading) }
+                            else if !c.about.isEmpty { Text(verbatim: c.about).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
                         }
                         .padding(.horizontal, 20)
                         .frame(maxWidth: .infinity, minHeight: row, alignment: .leading)
                         .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).disabled(c.off != nil)
                     .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-                    .accessibilityLabel("/" + c.name).accessibilityValue(c.about)
+                    .accessibilityLabel("/" + c.name).accessibilityValue(c.off ?? c.about)
                     .accessibilityIdentifier("command-" + c.name)
                 }
             }

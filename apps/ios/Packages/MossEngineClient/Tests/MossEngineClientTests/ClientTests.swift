@@ -627,6 +627,18 @@ final class ClientTests: XCTestCase {
         let begun = try await c.act(session: "c1", .sideChat)
         XCTAssertEqual(begun, "c10")
         do { try await c.act(session: "c1", .sendNow(3)); XCTFail("not known to have gone") } catch {}
+        // A new session from an answer: the same, a version of the chat isn't it.
+        conn.sessionRows = []
+        conn.onHostCall = { conn.sessionRows = [SessionRow(id: "c11", computer: "Studio", status: .idle, startedAt: 1, updatedAt: 1, branchOf: "c1"),
+                                                SessionRow(id: "c12", computer: "Studio", status: .idle, startedAt: 1, updatedAt: 1, chat: true, version: ChatVersion(root: "c1", from: "c1", at: 3), branchOf: "c1")] }
+        let went = try await c.act(session: "c1", .branch(4, .worktree))
+        XCTAssertEqual(went, "c11")
+        func sent() throws -> NSDictionary { try JSONSerialization.jsonObject(with: Data(XCTUnwrap(conn.calls.last { $0.0 == "session.branch" }).1.utf8)) as! NSDictionary }
+        XCTAssertEqual(try sent(), ["id": "c1", "place": "worktree", "seq": 4])
+        conn.onHostCall = nil
+        conn.hostRefusal = LinkError.rpc(code: -32001, words: "There is no answer to go on from yet.", dataJSON: nil)
+        do { try await c.act(session: "c1", .branch(nil, .folder)); XCTFail("refused") } catch { XCTAssertEqual(error as? EnvironmentRefused, EnvironmentRefused(words: "There is no answer to go on from yet.")) }
+        XCTAssertEqual(try sent(), ["id": "c1", "place": "folder"])
         conn.onHostCall = nil
         conn.hostRefusal = LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil)
         do { _ = try await c.messageBox(session: "c1"); XCTFail("an older engine has none") } catch { XCTAssertTrue(error is MessageBoxNotOffered) }

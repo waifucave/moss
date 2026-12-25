@@ -1498,10 +1498,17 @@ public actor CoreEngineClient: EngineClient {
     public func act(session: String, _ act: BoxAct) async throws -> String? {
         struct Answer: Decodable { let text: String?; let id: String? }
         let c = try await link()
-        // A side chat or a version whose answer never came is looked for among the session's own: never begun twice.
-        var makes = act == .sideChat
-        if case .anew = act { makes = true }
-        func beside() async throws -> [String] { try await c.sessions().filter { act == .sideChat ? $0.sideOf == session : $0.version?.from == session }.map(\.id) }
+        // A side chat, a version or a new session whose answer never came is looked for among the session's own: never begun twice.
+        let makes = switch act { case .sideChat, .anew, .branch: true; default: false }
+        @Sendable func ours(_ row: SessionRow) -> Bool {
+            switch act {
+            case .sideChat: row.sideOf == session
+            case .anew: row.version?.from == session
+            case .branch: row.branchOf == session && row.version == nil
+            default: false
+            }
+        }
+        func beside() async throws -> [String] { try await c.sessions().filter(ours).map(\.id) }
         let before = makes ? try await beside() : []
         let method: String, more: [String: Any]
         switch act {
@@ -1510,13 +1517,19 @@ public actor CoreEngineClient: EngineClient {
         case .compact: (method, more) = ("session.compact", [:])
         case .sideChat: (method, more) = ("session.sideChat", [:])
         case .anew(let seq): (method, more) = ("session.branch", ["place": "folder", "instead": seq])
+        case .branch(let seq?, let place): (method, more) = ("session.branch", ["place": place.rawValue, "seq": seq])
+        case .branch(nil, let place): (method, more) = ("session.branch", ["place": place.rawValue])
         case .folder(let path, let on): (method, more) = (on ? "session.addFolder" : "session.removeFolder", ["folder": path])
         }
         let data: Data
         do { data = try await boxCall(method, more.merging(["id": session]) { $1 }, c) }
         catch let e as MessageBoxNotOffered { if case .folder = act { throw EnvironmentRefused(words: "Update MOSS on your environment to change folders from here.") }; throw e }
         catch LinkError.rpc(let code, let words, let data) {
-            if case .folder = act, !words.isEmpty { throw EnvironmentRefused(words: words) }
+            // Why not, in that environment's own words.
+            switch act {
+            case .folder where !words.isEmpty, .branch where !words.isEmpty: throw EnvironmentRefused(words: words)
+            default: break
+            }
             throw LinkError.rpc(code: code, words: words, dataJSON: data)
         }
         catch LinkError.timeout(let why) {

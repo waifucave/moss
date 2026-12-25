@@ -44,6 +44,7 @@ struct CodeSessionHeader: View {
             },
         ]
         if session.client != nil, MoveModel.can(row) { own.append(Entry(title: "Move", icon: .monitor) { moving = true }) }
+        if let branchOff, row.archived != true { own.append(Entry(title: Branches.menu, icon: .branch, act: branchOff)) }
         if SessionNest.upper(of: row, in: sessions.rows) != nil { own.append(Entry(title: "Move to top level", icon: .outdent) { change(.under(nil)) }) }
         if !SessionNest.places(for: row, in: sessions.rows).isEmpty { own.append(Entry(title: "Nest under", icon: .indent) { nesting = true }) }
         own.append(Entry(title: "Copy session ID", icon: .copy) { UIPasteboard.general.string = row.id })
@@ -67,6 +68,7 @@ struct CodeSessionHeader: View {
     var messageBox: () -> CGFloat = { 0 }
     let onBrowser: (() -> Void)?
     let siteIcon: String?
+    var branchOff: (() -> Void)?
 
     var body: some View {
         let row = session.row, name = row.title ?? (row.chat ? row.untitled : "Session")
@@ -189,19 +191,27 @@ struct SessionTitleGround: View {
 
 struct CodeAnswerActions: View {
     let message: ChatMessage
+    let model: ConversationModel
 
     var body: some View {
         // The two drawings stand 27 points apart, and each still takes the touch on a 44-point square of its own: Copy's reaches out to
-        // the page's edge, Share's over the time.
+        // the page's edge, Share's over the time. With a third they stand evenly, Share's in the middle of its own.
+        let third = model.branches != nil
         HStack(spacing: 0) {
             Button { UIPasteboard.general.string = message.text } label: {
                 MossGlyph(.copy, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.trailing, 3)
                     .frame(width: 44, height: 44, alignment: .trailing).contentShape(.rect)
             }.accessibilityLabel("Copy answer")
             ShareLink(item: message.text) {
-                MossGlyph(.share, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, 3)
-                    .frame(width: 44, height: 44, alignment: .leading).contentShape(.rect)
+                MossGlyph(.share, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, third ? 0 : 3)
+                    .frame(width: 44, height: 44, alignment: third ? .center : .leading).contentShape(.rect)
             }.accessibilityLabel("Share answer")
+            if model.canBranch(message) {
+                Button { model.branch(from: message) } label: {
+                    MossGlyph(.branch, size: 21).dynamicTypeSize(...ComposerMetrics.iconCap).padding(.leading, 3)
+                        .frame(width: 44, height: 44, alignment: .leading).contentShape(.rect)
+                }.accessibilityLabel(Branches.title).accessibilityIdentifier("branch-answer")
+            }
             Text(Date(timeIntervalSince1970: Double(message.at) / 1000),
                  format: .dateTime.weekday(.wide).hour().minute())
                 .font(.caption).padding(.leading, -9).allowsHitTesting(false)
