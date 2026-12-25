@@ -136,7 +136,8 @@ export function CanvasStart({ props }: { props: CanvasStartProps }) {
       onOpenTab={openTab}
       {...(props.navigate !== undefined ? { onProjects: () => props.navigate!({ route: "projects", params: {} }) } : {})}
       onOpenInMoss={async (bot) => {
-        const r = (await call("app.openIn", { program: "moss", what: { kind: "bot", bot } })) as { opened?: boolean; refused?: string } | undefined;
+        // (The place alone: which program shows it is the app's to say, and it refuses a page that names one.)
+        const r = (await call("app.openIn", { what: { kind: "bot", bot } })) as { opened?: boolean; refused?: string } | undefined;
         if (r?.opened === false) throw new Error(r.refused ?? "MOSS didn't open it");
       }}
       lastLine={(session) => readLastLine((page) => Promise.resolve(api.sessions?.history?.(session, page)), session)}

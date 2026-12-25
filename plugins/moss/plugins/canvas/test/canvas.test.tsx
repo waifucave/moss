@@ -322,7 +322,7 @@ describe("a block, pressed", () => {
     fireEvent.click(open);
     expect(h.core.calls.filter((c) => c.method === "app.openIn")).toEqual([]);
     press(open);
-    expect(h.core.calls.filter((c) => c.method === "app.openIn")).toEqual([{ method: "app.openIn", params: { program: "moss", what: { kind: "bot", bot: "moss" } } }]);
+    expect(h.core.calls.filter((c) => c.method === "app.openIn")).toEqual([{ method: "app.openIn", params: { what: { kind: "bot", bot: "moss" } } }]);
   });
 
   test("a bot's face follows its live state from the activity feed, and says it in words", async () => {
