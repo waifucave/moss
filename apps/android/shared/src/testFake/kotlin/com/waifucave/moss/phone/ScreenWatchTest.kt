@@ -6,9 +6,12 @@ import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.FakeScreenSamples
 import com.waifucave.moss.phone.client.FakeScreenWatch
 import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.ui.ScreenSoundChange
+import com.waifucave.moss.phone.ui.ScreenSounding
 import com.waifucave.moss.phone.vm.ScreenDisplaysModel
 import com.waifucave.moss.phone.vm.ScreenWatchModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -50,6 +53,7 @@ private class ScreenRig(scope: CoroutineScope, script: List<TabPiece> = stillsSc
 }
 
 /** The Android viewer of the computer's screen: the iPhone's `ScreenWatchTests`, in the same plain rows, against the fake client. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class ScreenWatchTest {
     // The displays
 
@@ -219,6 +223,224 @@ class ScreenWatchTest {
         testScheduler.runCurrent()
         r.watch.end(TabEndReason.stopped); testScheduler.runCurrent()
         assertNull("the end takes it away", r.model.computerNotice)
+    }
+
+    // The sound
+
+    private class Ear(val changed: (ScreenSoundChange) -> Unit) : ScreenSounding {
+        val packets = mutableListOf<ByteArray>()
+        var closed = false
+        override fun packet(opus: ByteArray) { packets.add(opus) }
+        override fun close() { closed = true }
+    }
+
+    private val offers = ScreenCursorEvent.Session(ScreenSession(sound = true, clip = true, path = ScreenPath.direct))
+
+    @Test fun theComputerIsHeardOnlyWhileThePersonWantsIt() = runTest {
+        val r = ScreenRig(backgroundScope)
+        val ears = mutableListOf<Ear>()
+        r.model.makeSpeaker = { Ear(it).also { e -> ears.add(e) } }
+        r.model.start(); testScheduler.runCurrent()
+        assertFalse("nothing to hear until the environment says so", r.model.canHear)
+        r.watch.say(offers); testScheduler.runCurrent()
+        assertTrue(r.model.canHear)
+        assertFalse("off at every opening", r.model.hears)
+        r.watch.play(byteArrayOf(1)); testScheduler.runCurrent()
+        assertTrue("the phone's sound isn't touched before the press", ears.isEmpty())
+        r.model.turnSound(true)
+        assertEquals(listOf(true), r.watch.sound)
+        r.watch.play(byteArrayOf(2)); testScheduler.runCurrent()
+        assertEquals(2.toByte(), ears[0].packets.single().single())
+        r.model.turnSound(false)
+        assertFalse(r.model.hears)
+        assertTrue(ears[0].closed)
+        r.model.turnSound(true)
+        r.model.stop()
+        assertTrue("leaving gives the phone's sound back", ears[1].closed)
+        assertFalse(r.model.hears)
+    }
+
+    @Test fun aCallHoldsTheSoundAndHeadphonesTakenOffEndIt() = runTest {
+        val r = ScreenRig(backgroundScope)
+        val ears = mutableListOf<Ear>()
+        r.model.makeSpeaker = { Ear(it).also { e -> ears.add(e) } }
+        r.model.start(); testScheduler.runCurrent()
+        r.watch.say(offers); testScheduler.runCurrent()
+        r.model.turnSound(true)
+        ears[0].changed(ScreenSoundChange.held); testScheduler.runCurrent()
+        assertEquals(listOf(true, false), r.watch.sound)
+        assertTrue("it comes back after the call", r.model.hears)
+        ears[0].changed(ScreenSoundChange.back); testScheduler.runCurrent()
+        assertEquals(listOf(true, false, true), r.watch.sound)
+        ears[0].changed(ScreenSoundChange.gone); testScheduler.runCurrent()
+        assertFalse(r.model.hears)
+        assertNull(r.model.said)
+        r.model.turnSound(true)
+        ears[0].changed(ScreenSoundChange.gone); testScheduler.runCurrent()
+        assertTrue("a word about a sound that is over changes nothing in the next one", r.model.hears)
+        ears[1].changed(ScreenSoundChange.refused); testScheduler.runCurrent()
+        assertFalse(r.model.hears)
+        assertEquals(ScreenWatchModel.noSoundWords, r.model.said)
+    }
+
+    @Test fun theSoundRestsWithTheAppAndGoesWhereTheComputerCannotSendIt() = runTest {
+        val r = ScreenRig(backgroundScope)
+        r.model.makeSpeaker = { Ear(it) }
+        r.model.start(); testScheduler.runCurrent()
+        r.watch.say(offers); testScheduler.runCurrent()
+        r.model.rest(); r.model.back()
+        assertEquals("it was off, and stays off", emptyList<Boolean>(), r.watch.sound)
+        r.model.turnSound(true)
+        r.model.rest()
+        assertFalse(r.model.hears)
+        r.model.back()
+        assertTrue(r.model.hears)
+        r.watch.say(ScreenCursorEvent.Session(ScreenSession(clip = true))); testScheduler.runCurrent()
+        assertFalse(r.model.canHear); assertFalse(r.model.hears)
+        r.watch.say(offers); testScheduler.runCurrent()
+        assertTrue("offered again", r.model.hears)
+    }
+
+    @Test fun theSoundOfAnotherDisplayGoesOnAsItWas() = runTest {
+        val r = ScreenRig(backgroundScope)
+        r.model.makeSpeaker = { Ear(it) }
+        r.model.wantsSound = true
+        r.model.start(); testScheduler.runCurrent()
+        r.watch.say(offers); testScheduler.runCurrent()
+        assertTrue(r.model.hears)
+    }
+
+    @Test fun aLittleSoundIsKeptInHandAndLateSoundIsLeftOut() {
+        assertEquals(0.08, SoundInHand.before(0.0)!!, 0.0)
+        assertEquals(0.0, SoundInHand.before(0.02)!!, 0.0)
+        assertEquals(0.0, SoundInHand.before(0.35)!!, 0.0)
+        assertNull(SoundInHand.before(0.36))
+    }
+
+    // Copy and paste
+
+    @Test fun copyPressesTheComputersKeysAndWhatComesGoesOnThePhonesClipboard() = runTest {
+        val r = ScreenRig(backgroundScope)
+        val put = mutableListOf<ScreenClip>()
+        var phoneSaysIt = false
+        r.model.putOnClipboard = { put.add(it); phoneSaysIt }
+        r.model.start(); testScheduler.runCurrent()
+        r.model.copy()
+        assertTrue("not offered yet", r.watch.inputs.isEmpty())
+        r.watch.say(offers); testScheduler.runCurrent()
+        assertEquals(1, r.watch.takesCopies)
+        r.model.toggle(ScreenModifier.option)
+        r.model.copy()
+        val command = listOf(ScreenModifier.command)
+        assertEquals("its own modifier, whatever is held for the next key", listOf(ScreenInput.KeyDown(8, command), ScreenInput.KeyUp(8, command)), r.watch.inputs)
+        assertEquals(setOf(ScreenModifier.option), r.model.heldForNext)
+        r.watch.say(ScreenCursorEvent.Copied(ScreenClip.Text("from there"))); testScheduler.runCurrent()
+        assertEquals(listOf<ScreenClip>(ScreenClip.Text("from there")), put)
+        assertEquals(ScreenWatchModel.copiedWords, r.model.said)
+        testScheduler.advanceTimeBy(ScreenWatchModel.COPY_WAIT_MS + 1)
+        assertNull("it came: nothing more is said", r.model.said)
+        phoneSaysIt = true
+        r.watch.say(ScreenCursorEvent.Copied(ScreenClip.Text("again"))); testScheduler.runCurrent()
+        assertNull("the phone shows it by itself", r.model.said)
+        r.model.copy()
+        testScheduler.advanceTimeBy(ScreenWatchModel.COPY_WAIT_MS + 1)
+        assertEquals(ScreenWatchModel.nothingCopiedWords, r.model.said)
+        r.model.copy()
+        r.watch.say(ScreenCursorEvent.Notice("Files aren't copied between the two screens.", brief = true)); testScheduler.runCurrent()
+        testScheduler.advanceTimeBy(ScreenWatchModel.COPY_WAIT_MS + 1)
+        assertEquals("the environment said why", "Files aren't copied between the two screens.", r.model.said)
+        assertNull("about this moment, not about the watch", r.model.computerNotice)
+        testScheduler.advanceTimeBy(2_000)
+        assertNull("and it goes by itself", r.model.said)
+    }
+
+    @Test fun aPasteGoesBeforeItsKeysAndARefusedOneSendsNone() = runTest {
+        val r = ScreenRig(backgroundScope)
+        r.model.start(); testScheduler.runCurrent()
+        r.watch.say(offers); testScheduler.runCurrent()
+        r.watch.pasteRefusal = "Not pasted: that is more than 8 MB."
+        r.model.paste(ScreenClip.Text("x"))
+        assertEquals("Not pasted: that is more than 8 MB.", r.model.said)
+        assertTrue(r.watch.inputs.isEmpty())
+        r.watch.pasteRefusal = null
+        r.model.paste(ScreenClip.Text("from here"))
+        assertEquals(listOf<ScreenClip>(ScreenClip.Text("from here")), r.watch.pasted)
+        val command = listOf(ScreenModifier.command)
+        assertEquals(listOf(ScreenInput.KeyDown(9, command), ScreenInput.KeyUp(9, command)), r.watch.inputs)
+        r.model.paste(null)
+        assertEquals(ScreenWatchModel.nothingToPasteWords, r.model.said)
+    }
+
+    @Test fun aWindowsOrLinuxComputerGetsItsOwnCopyAndPasteKeys() = runTest {
+        val r = ScreenRig(backgroundScope, display = MAIN.copy(os = "linux"))
+        r.model.start(); testScheduler.runCurrent()
+        r.watch.say(offers); testScheduler.runCurrent()
+        r.model.copy(); r.model.paste(ScreenClip.Text("x"))
+        val control = listOf(ScreenModifier.control)
+        assertEquals(listOf(ScreenInput.KeyDown(114, control), ScreenInput.KeyUp(114, control), ScreenInput.KeyDown(9, control), ScreenInput.KeyUp(9, control)), r.watch.inputs)
+    }
+
+    // How it runs
+
+    @Test fun theDelayIsFromAPressToTheFirstPictureTakenAfterIt() {
+        val t = ScreenMeter(0.0)
+        assertEquals(1L, t.pressed(1.0))
+        assertNull("one at a time", t.pressed(1.1))
+        t.drew(500, 0.004, 1.02)
+        t.answered(9, 0)
+        t.answered(1, 1_000)
+        t.drew(900, 0.004, 1.04)
+        t.drew(1_000, 0.004, 1.05)
+        val (n, report) = t.count(2.0, 1920, 1080, ScreenSession(path = ScreenPath.direct), false)
+        assertEquals(50.0, n.delayMs!!, 0.001)
+        assertEquals(4.0, n.decodeMs!!, 0.001)
+        assertEquals(1.5, n.fps, 0.0)
+        assertFalse(report)
+        val reports = (3..65).filter { t.count(it.toDouble(), 0, 0, null, false).second }
+        assertEquals("the fifth second, then one in thirty", listOf(6, 31, 61), reports)
+    }
+
+    @Test fun theFiguresAreSaidInAFewWords() {
+        fun n(fps: Double, delay: Double? = null, path: ScreenPath? = null, limit: ScreenLimit? = null) = ScreenNumbers(fps, 1, 1, delay, null, path, limit)
+        assertEquals("31 pictures a second · 45 ms · Direct", n(30.6, 45.2, ScreenPath.direct).line)
+        assertEquals("1 picture a second · Same network", n(1.0, null, ScreenPath.lan).line)
+        assertEquals("2.5 pictures a second · 200 ms · Through a relay", n(2.54, 200.0, ScreenPath.relay, ScreenLimit.relay).line)
+        assertEquals("Screen is still · Direct", n(0.0, null, ScreenPath.direct, ScreenLimit.quiet).line)
+        assertNull(n(0.0, null, ScreenPath.direct, ScreenLimit.quiet).why)
+        assertEquals("The connection is slow", n(12.0, null, ScreenPath.direct, ScreenLimit.link).why)
+    }
+
+    @Test fun aPressIsMarkedAndTheLastFiguresGoToTheLogs() = runTest {
+        val r = ScreenRig(backgroundScope)
+        r.model.start(); testScheduler.runCurrent()
+        r.model.press(ScreenKeys.Soft.escape)
+        assertTrue("an older environment doesn't know the mark", r.watch.marks.isEmpty())
+        r.watch.say(offers); testScheduler.runCurrent()
+        r.model.press(ScreenKeys.Soft.escape)
+        assertEquals(listOf(1L), r.watch.marks)
+        testScheduler.advanceTimeBy(1_001)
+        assertEquals(ScreenPath.direct, r.model.numbers?.path)
+        assertEquals(720, r.model.numbers?.width)
+        r.model.stop()
+        assertEquals(1, r.watch.reports.size)
+        assertNull(r.model.numbers)
+    }
+
+    @Test fun whatIsOnThatScreenIsSaidAndWhatCannotBeDoneFromHereComesWithTheDisplays() = runTest {
+        assertEquals("Another user is on that screen.", ScreenSession(locked = true, otherUser = true).words)
+        assertEquals("Locked. Type its password as you would there.", ScreenSession(locked = true).words)
+        assertNull(ScreenSession(sound = true).words)
+        val m = ScreenDisplaysModel(FakeEngineClient(Scenario.screenShare))
+        m.load()
+        assertEquals(FakeScreenSamples.away, m.away)
+    }
+
+    @Test fun aSharpPointerIsAsLargeAsAPlainOne() = runTest {
+        val r = ScreenRig(backgroundScope)
+        r.model.start(); testScheduler.runCurrent()
+        r.watch.say(ScreenCursorEvent.Shape("sharp", byteArrayOf(1), Pt(1.0, 2.0), 2.0))
+        r.watch.say(ScreenCursorEvent.Cursor(1.0, 1.0, "sharp")); testScheduler.runCurrent()
+        assertEquals(Dim(6.0, 9.0), r.model.cursorShape?.size)
     }
 
     @Test fun aRefusalsWordsAreShownAndAnEmptyOrInternalOneShowsTheGenericText() = runTest {

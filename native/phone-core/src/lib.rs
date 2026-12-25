@@ -48,7 +48,7 @@ pub use group::{GroupChange, SamePhone};
 pub use error::{CoreError, StorageError};
 pub use identity::{AnswerKeyHolder, PhoneIdentity, PhoneOs, SecretStorage};
 pub use cards::CardView;
-pub use link::{Reach, AnswerOutcome, ConnEvent, ConnectOptions, Connection, LinkState, StagedFile, TabCodec, TabEnd, TabFrame, TabWatch, KeyAction, MouseAction, MouseButton, PhoneBrowserItem, TabInput, ScreenControlEvent, ScreenWatch};
+pub use link::{Reach, AnswerOutcome, ConnEvent, ConnectOptions, Connection, LinkState, StagedFile, TabCodec, TabEnd, TabFrame, TabWatch, KeyAction, MouseAction, MouseButton, PhoneBrowserItem, TabInput, ScreenControlEvent, ScreenSound, ScreenWatch};
 pub use net::RelayChoice;
 pub use pairing::Pairing;
 
