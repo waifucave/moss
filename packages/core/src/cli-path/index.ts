@@ -55,7 +55,7 @@ const SAY = {
   on: "On. New terminal windows find moss; windows already open don't.",
   off: "New terminal windows see the change; windows already open don't.",
   otherHome: "Not available for this copy: moss in a terminal opens MOSS's usual home, not this one.",
-  noEngine: "Not available on this environment yet: there is no MOSS engine here to run.",
+  noEngine: "Not available for this copy of MOSS: it has no moss command to run.",
   shell: (name: string, bin: string) => `Your shell (${name}) isn't one MOSS adds a line for. Add ${bin} to its PATH yourself.`,
   taken: (at: string) => `${at} is a file that isn't MOSS's, so MOSS leaves it as it is.`,
   unreadable: (at: string) => `${at} couldn't be read, so MOSS left it as it is.`,

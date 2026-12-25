@@ -20,7 +20,9 @@
 // * `custom`: the plugin's handler is asked which flow to run; today a handler can only name a core flow
 //   (`{ flow: "core", id }`, `moss/model-xai-oauth`'s), which runs as `core` below.
 // * `core`: the core's own flows. `xai-device` (xAI's device grant, `startXaiLogin`) answers with the verification URL
-//   and lands its token in the slot; the Console flows are refused here (their own doors, `provider.login`).
+//   and lands its token in the slot; the Console flows are refused here (their own doors, `provider.login`). `moss-account`
+//   (`account-use.ts`) turns a provider on that is reached with the person's MOSS account: nothing is typed or opened, and it
+//   waits (`refreshing`) for the account's own sign-in (`account.signIn`) where there is none yet.
 //
 // * a plugin's remote MCP servers (`connectors`, `agent/mcp/connector-sign-in.ts`): one that asked for an OAuth sign-in, or has
 //   one, is listed after the others as an `oauth-pkce` sign-in. Its tokens are the MCP sign-ins' own, not the plugin's secret.
@@ -30,7 +32,7 @@
 import type { CardOpener } from "../devices/rpc";
 import { verbs } from "../approvals/verbs";
 import { PLUGINS_METHODS, type PluginAuthView } from "@waifucave/moss-protocol";
-import { startXaiLogin, type CredentialStore } from "@waifucave/clover-provider-runtime";
+import { startXaiLogin, type CredentialStatus, type CredentialStore } from "@waifucave/clover-provider-runtime";
 import { clearCredentialMaterial, readCredentialMaterial, writeCredentialMaterial } from "../auth/credential-material";
 import { chatModels, isLocalServerProvider, localServers } from "./model-plugins/local-servers";
 import type { SecretStore as DaemonSecretStore } from "../auth/secret-store";
@@ -45,6 +47,7 @@ import { TOKEN_TIMEOUT_MS } from "./model-plugins/oauth-renewal";
 import { credentialStoreOverSecretStore } from "../providers/credential-store";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { credentialValueRefusal, removeCredential } from "./credentials";
+import { ACCOUNT_USE, accountUseOn, isAccountFlow, usesAccount } from "./account-use";
 import { bundledModelProviderOf, modelPluginSlotFor } from "./model-plugins/keychain-tokens";
 import { NO_KEY_ORIGINS, type KeyItemId, type KeyOrigins } from "../sync/key-origin";
 import { installedModelPlugins } from "./model-plugins";
@@ -88,6 +91,9 @@ function errorClass(err: unknown): string {
   const name = err instanceof Error ? err.name : "";
   return /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(name) ? name : "Error";
 }
+
+/** A server's name in words: `google-calendar` is "Google Calendar". */
+const serverWords = (server: string): string => server.replace(/[-_]+/g, " ").trim().replace(/(^| )\p{Ll}/gu, (c) => c.toUpperCase()).slice(0, 80) || server.slice(0, 80);
 
 /** A plugin's sign-ins, numbered: each `models` entry's `auth`, then the manifest's own, then each cloud computer
  *  provider's (`computerProviders`, spec §9.2; last so the numbers of the others stay) (32 at most). */
@@ -136,6 +142,10 @@ export interface PluginAuthDeps {
   xaiDevice?(store: CredentialStore, onUrl: (url: string) => void): Promise<unknown>;
   /** The sign-ins of the plugins' remote MCP servers, and the servers of one, in its manifest's order. */
   connectors?: { servers(pluginId: string): string[]; signIns: Pick<ConnectorSignIns, "view" | "signIn" | "signOut"> };
+  /** The person's MOSS account here; undefined while the engine hasn't read it yet (its start still going). */
+  account?(): Promise<{ signedIn: boolean; name?: string } | undefined>;
+  /** A test's: how long a turned-on provider waits for that sign-in. */
+  accountWaitMs?: number;
   now?(): number;
   log?(line: string): void;
 }
@@ -188,6 +198,10 @@ export interface PluginAuth {
    *  sign-in at all (a local model): what `models.list`'s `signedIn` adds to the providers' keychain slots. A bundled
    *  plugin's provider is its slot's, so it is never here. */
   signedInProviders(): Promise<Set<string>>;
+  /** The providers reached with the person's MOSS account that they turned on, while it is signed in (`account-use.ts`); in `signedInProviders` too. */
+  accountProvidersOn(): Promise<Set<string>>;
+  /** The person signed in to their MOSS account here or out of it: what is reached with it is had again, or no longer. */
+  accountChanged(): Promise<void>;
   /** The bundled model plugins' providers that take no key at all (a local model server: no sign-in of its own and no
    *  credential slot), less those the engine's prober asked and found silent (2026-11-24, `local-servers.ts`; its last
    *  answer, never a new ask). Usable with nothing stored, so a default model on one is had; never an "added" provider
@@ -227,13 +241,13 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
     return { r, n, provider, covers: provider !== undefined ? [provider] : coveredBy(r, n) };
   };
   const secretName = (entry: AuthEntry): string | undefined =>
-    entry.method === "api-key" || entry.method === "oauth-pkce" ? entry.secret : entry.method === "custom" ? entry.handler : undefined;
+    entry.method === "api-key" || entry.method === "oauth-pkce" ? entry.secret : entry.method === "custom" ? entry.handler : isAccountFlow(entry) ? ACCOUNT_USE : undefined;
 
   const origins = deps.origins ?? NO_KEY_ORIGINS;
   // The item a sign-in fills: a bundled model plugin's provider slot, or the plugin's own secret.
   const itemOf = (id: string, n: NumberedEntry, provider: string | undefined): KeyItemId | undefined => {
     const name = secretName(n.entry);
-    return provider !== undefined ? { store: "named", name: modelPluginSlotFor(provider).account } : name !== undefined ? { store: "plugin", pluginId: id, name } : undefined;
+    return provider !== undefined && !isAccountFlow(n.entry) ? { store: "named", name: modelPluginSlotFor(provider).account } : name !== undefined ? { store: "plugin", pluginId: id, name } : undefined;
   };
   const originOf = (item: KeyItemId | undefined, n: NumberedEntry) => ({
     from: item !== undefined ? origins.fromOf(item) : undefined,
@@ -245,6 +259,14 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
     const base = { index: n.index, method: n.entry.method, ...(name !== undefined ? { secret: name.slice(0, 64) } : {}), ...(from !== undefined ? { from } : {}), ...(renewsOn !== undefined ? { renewsOn } : {}) };
     const run = running.get(`${id}#${n.index}`);
     if (run === "refreshing") return { ...base, state: "refreshing" };
+    if (isAccountFlow(n.entry)) {
+      const who = await deps.account?.();
+      // Named whether it is on or not: without a name, the person signs in to their account first.
+      const as = who?.signedIn === true ? { account: (who.name ?? "Your MOSS account").slice(0, 320) } : {};
+      if (!(await accountUseOn(deps.pluginSecrets, id))) return run === undefined ? { ...base, ...as, state: "signed-out" } : { ...base, ...as, state: "failed", reason: run.failed };
+      if (who?.signedIn === false) return { ...base, state: "signed-out", reason: "Sign in to your MOSS account again to go on with it." };
+      return { ...base, ...as, state: "signed-in" };
+    }
     if (provider !== undefined) {
       const material = await readCredentialMaterial(deps.secrets, modelPluginSlotFor(provider).account).catch(() => null);
       if (material !== null) {
@@ -265,7 +287,7 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
   const connectorAt = (id: string, index: number): string | undefined => deps.connectors?.servers(id)[index - authEntriesOf(record(id)).length];
   const connectorView = async (id: string, index: number, server: string): Promise<PluginAuthView | undefined> => {
     const v = index > 31 ? undefined : await deps.connectors?.signIns.view(id, server);
-    return v === undefined ? undefined : { index, method: "oauth-pkce", ...v };
+    return v === undefined ? undefined : { index, method: "oauth-pkce", ...((deps.connectors?.servers(id).length ?? 0) > 1 ? { name: serverWords(server) } : {}), ...v };
   };
   const announce = async (id: string, index: number): Promise<void> => {
     if (deps.changed === undefined) return;
@@ -287,7 +309,7 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
     }
   };
   /** Runs a background sign-in to its end: the entry shows `refreshing` meanwhile, `failed` with the reason after. */
-  const background = (id: string, index: number, covers: readonly string[], done: Promise<void>): void => {
+  const background = (id: string, index: number, covers: readonly string[], done: Promise<void>, say?: (err: unknown) => string | undefined): void => {
     const key = `${id}#${index}`;
     running.set(key, "refreshing");
     void announce(id, index);
@@ -295,11 +317,50 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
       async () => { running.delete(key); await afterKeyChange(covers); await announce(id, index); },
       async (err: unknown) => {
         // The error's class only, never its message: that could carry what the provider sent back.
-        running.set(key, { failed: `the sign-in didn't finish (${errorClass(err)})` });
+        running.set(key, { failed: say?.(err) ?? `the sign-in didn't finish (${errorClass(err)})` });
         deps.log?.(`[plugin-auth] ${id} sign-in ${index} failed (${errorClass(err)})`);
         await announce(id, index);
       },
     );
+  };
+  /** Those who wait for the person's sign-in to their account; each is called once. */
+  const accountWaiters = new Set<() => void>();
+  /** Turned on before the account is signed in: it goes on by itself once it is, if the person finishes that within the time a sign-in has. */
+  const accountSignedIn = (): Promise<void> => new Promise<void>((resolve, reject) => {
+    const done = (): void => { clearTimeout(timer); resolve(); };
+    const timer = setTimeout(() => { accountWaiters.delete(done); reject(new ContractError("timeout", "You didn't sign in to your MOSS account. Try again.")); }, deps.accountWaitMs ?? 10 * 60_000);
+    timer.unref?.();
+    accountWaiters.add(done);
+  });
+  /** Turns on a provider reached with the person's account, once the service says it serves them; a refusal leaves it off, in its own words. */
+  const useAccount = async (id: string, r: PluginRecord, provider: string | undefined): Promise<void> => {
+    if (provider === undefined || deps.host === undefined) throw new ContractError("refused", "only a model plugin MOSS ships is reached with your MOSS account");
+    const item = { owner: { kind: "plugin" as const, pluginId: id }, name: ACCOUNT_USE };
+    await deps.pluginSecrets.set(item, "on");
+    const handlerName = (r.manifest as { contributes?: { models?: { adapter?: string }[] } }).contributes?.models?.[0]?.adapter ?? "";
+    let served: CredentialStatus;
+    try {
+      served = await deps.host.invoke<CredentialStatus>({ pluginId: id, handler: handlerName, method: "validateCredential", args: { connection: { providerId: provider }, stallTimeoutMs: 20_000 }, caller: { kind: "core" } });
+    } catch (err) {
+      deps.log?.(`[plugin-auth] ${id} couldn't be asked whether it serves this account (${errorClass(err)})`);
+      served = { ok: false, code: "network", message: "It can't be reached right now. Try again in a moment." };
+    }
+    if (!served.ok) {
+      await deps.pluginSecrets.delete(item);
+      throw new ContractError("refused", served.message);
+    }
+  };
+  const turnOnByAccount = async (id: string, index: number, r: PluginRecord, provider: string | undefined): Promise<{ state: PluginAuthView["state"] }> => {
+    const covers = provider === undefined ? [] : [provider];
+    if ((await deps.account?.())?.signedIn !== true) {
+      background(id, index, covers, accountSignedIn().then(() => useAccount(id, r, provider)), (err) => (err instanceof ContractError ? err.message : undefined));
+      return { state: "refreshing" };
+    }
+    await useAccount(id, r, provider);
+    running.delete(`${id}#${index}`);
+    await afterKeyChange(covers);
+    await announce(id, index);
+    return { state: "signed-in" };
   };
   const runCoreFlow = async (id: string, index: number, flow: string, provider: string | undefined): Promise<{ state: PluginAuthView["state"]; authorizeUrl?: string }> => {
     if (flow !== "xai-device") throw new ContractError("refused", `the ${flow} sign-in runs from its own door (provider.login), not here`);
@@ -321,9 +382,31 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
     return byProvider === undefined ? [] : [...byProvider].map(([provider, e]) => ({ provider, pluginId: e.input.pluginId }));
   };
 
+  const accountEntries = (): { provider: string; pluginId: string; n: NumberedEntry }[] =>
+    servedProviders().flatMap(({ provider, pluginId }) => {
+      const r = deps.registry.get(pluginId);
+      if (r === undefined || !usesAccount(r) || bundledModelProviderOf(r) !== provider) return [];
+      return authEntriesOf(r).filter((n) => n.provider === provider && isAccountFlow(n.entry)).slice(0, 1).map((n) => ({ provider, pluginId, n }));
+    });
+  const accountProvidersOn = async (): Promise<Set<string>> => {
+    const read = await Promise.all(accountEntries().map(async (e) => ((await view(e.pluginId, e.n, e.provider)).state === "signed-in" ? [e.provider] : [])));
+    return new Set(read.flat());
+  };
+
   return {
+    accountProvidersOn,
+
+    async accountChanged() {
+      if ((await deps.account?.())?.signedIn === true) for (const go of [...accountWaiters]) { accountWaiters.delete(go); go(); }
+      for (const { provider, pluginId, n } of accountEntries()) {
+        if (!(await accountUseOn(deps.pluginSecrets, pluginId))) continue;
+        await afterKeyChange([provider]);
+        await announce(pluginId, n.index);
+      }
+    },
+
     async signedInProviders() {
-      const out = new Set<string>();
+      const out = await accountProvidersOn();
       for (const { provider, pluginId } of servedProviders()) {
         const r = deps.registry.get(pluginId);
         if (r === undefined || bundledModelProviderOf(r) !== undefined) continue;
@@ -378,7 +461,8 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
     async list(id) {
       const r = record(id);
       const bundled = bundledModelProviderOf(r);
-      const own = authEntriesOf(r);
+      // One reached with the account isn't offered while its plugin isn't there: it has nothing to hold until then.
+      const own = authEntriesOf(r).filter((n) => r.state !== "off" || !isAccountFlow(n.entry));
       const connectors = deps.connectors?.servers(id) ?? [];
       const views = await Promise.all([
         ...own.map((n) => view(id, n, bundled !== undefined && n.provider === bundled ? bundled : undefined)),
@@ -406,6 +490,8 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
       const { n, provider, covers } = numbered(id, index);
       const entry = n.entry;
       const runKey = `${id}#${index}`;
+      // One that waits for the person's account goes on waiting, whichever way they sign in to it.
+      if (running.get(runKey) === "refreshing" && isAccountFlow(entry)) return { state: "refreshing" };
       if (running.get(runKey) === "refreshing") throw new ContractError("busy", "this sign-in is already running");
       if (entry.method === "api-key") {
         if (key === undefined) throw new ContractError("invalid", "an API key sign-in needs the key");
@@ -454,7 +540,7 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
         }
         return runCoreFlow(id, index, named.id, provider);
       }
-      return runCoreFlow(id, index, entry.flow, provider);
+      return isAccountFlow(entry) ? turnOnByAccount(id, index, record(id), provider) : runCoreFlow(id, index, entry.flow, provider);
     },
 
     async announceConnector(id, server) {
@@ -471,7 +557,8 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
       if (connector !== undefined) return deps.connectors!.signIns.signOut(id, connector);
       const { n, provider, covers } = numbered(id, index);
       running.delete(`${id}#${index}`);
-      if (provider !== undefined) {
+      if (isAccountFlow(n.entry)) await deps.pluginSecrets.delete({ owner: { kind: "plugin", pluginId: id }, name: ACCOUNT_USE });
+      else if (provider !== undefined) {
         if (provider === "codex-oauth") {
           const out = await removeCredential(deps.secrets, provider);
           if ("code" in out) throw new ContractError("refused", out.message);

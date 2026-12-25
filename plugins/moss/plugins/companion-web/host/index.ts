@@ -37,7 +37,7 @@ export async function start(api: HostApi): Promise<void> {
     registry: api.registry,
     // Lane B's sealed card from this plugin: the person compares the words the browser shows with these.
     confirm: async ({ browser, words }) => ({
-      confirmed: await api.confirm(`${browser} wants to pair with this computer. Does it show these four words: ${words.join(" ")}? Confirm only if they match.`),
+      confirmed: await api.confirm(`${browser} wants to pair with this environment. Does it show these four words: ${words.join(" ")}? Confirm only if they match.`),
       card: `companion-web:${words.join("-")}`,
     }),
     adopt: api.adoptLink,

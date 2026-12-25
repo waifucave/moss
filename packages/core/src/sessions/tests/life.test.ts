@@ -8,7 +8,8 @@ import type { ApprovalDecision, ApprovalRequest } from "../../contracts/approval
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { DeliveredInput, SessionRecord, UserInput } from "../../contracts/session-host";
-import { CacheTimedCompaction, DEFAULT_COMPACTION_POLICY } from "../compaction";
+import { setAccountProvidersSource } from "../../runtime-sdk/account-use";
+import { CacheTimedCompaction, compactionPolicyFor, DEFAULT_COMPACTION_POLICY, HOUR_COMPACTION_POLICY } from "../compaction";
 import { COMPACTION_HOLD_MAX_MS, CORE_ONLY_EVENT_TYPES, DurableSessionHost, interruptedCallOutput, type CompactReason } from "../durable-host";
 import { SessionGrants, USER_BROWSER_PARTITION_GRANT } from "../grants";
 import { acpRecordEvent, projectRecords } from "../wire";
@@ -294,6 +295,14 @@ describe("cache-timed compaction (§6.3, §6.1)", () => {
     expect(timed.dueAt("b_alpha")).toBe(clock.now() + 59 * 60_000);
     expect(timed.dueAt("s_side")).toBeUndefined();
     timed.close();
+  });
+
+  test("a model reached with the person's MOSS account is kept for an hour, so its cache counts as cold only then; every other has the usual numbers", () => {
+    setAccountProvidersSource(() => new Set(["moss-cloud"]));
+    try {
+      expect(compactionPolicyFor("moss-cloud/claude-haiku-5-5")).toEqual(HOUR_COMPACTION_POLICY);
+      for (const other of ["anthropic/claude-haiku-5-5", "nonsense", undefined]) expect(compactionPolicyFor(other)).toEqual(DEFAULT_COMPACTION_POLICY);
+    } finally { setAccountProvidersSource(undefined); }
   });
 
   test("a dropped one is tried again after the turn the user's message started", async () => {

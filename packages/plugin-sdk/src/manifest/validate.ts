@@ -1137,9 +1137,9 @@ function checkEntry(f: Findings, key: CoreContributionKey, e: Record<string, unk
     case "mcpServers": {
       const type = e.type as string;
       const forbidden: Record<string, string[]> = {
-        stdio: ["url", "headers", "perComputer"],
+        stdio: ["url", "headers", "oauth", "perComputer"],
         http: ["command", "args", "env", "perComputer"],
-        host: ["command", "args", "env", "url", "headers"],
+        host: ["command", "args", "env", "url", "headers", "oauth"],
       };
       for (const field of forbidden[type] ?? []) {
         if (e[field] !== undefined) {
@@ -1149,6 +1149,10 @@ function checkEntry(f: Findings, key: CoreContributionKey, e: Record<string, unk
       }
       if (type === "stdio" && e.command === undefined) {
         f.error("entry", "server_fields", at, "a `stdio` server needs a `command`");
+        return false;
+      }
+      if (isObject(e.oauth) && ctx.bundled !== true) {
+        f.error("entry", "server_oauth_own", [...at, "oauth"], "`oauth` is for MOSS's own plugins; a server that lets apps register by themselves needs none, and one that takes a key gets it in `headers`");
         return false;
       }
       if (type === "http" && e.url === undefined) {
@@ -1181,6 +1185,7 @@ function checkEntry(f: Findings, key: CoreContributionKey, e: Record<string, unk
       if (Array.isArray(e.args)) e.args.forEach((a, i) => { ok = checkInterpolated(f, [...at, "args", i], a, false, stdio, helper) && ok; });
       if (isObject(e.env)) for (const [k, v] of Object.entries(e.env)) ok = checkInterpolated(f, [...at, "env", k], v, true, stdio, helper) && ok;
       if (isObject(e.headers)) for (const [k, v] of Object.entries(e.headers)) ok = checkInterpolated(f, [...at, "headers", k], v, true) && ok;
+      if (isObject(e.oauth)) ok = checkInterpolated(f, [...at, "oauth", "clientId"], e.oauth.clientId, false) && checkInterpolated(f, [...at, "oauth", "clientSecret"], e.oauth.clientSecret, true) && ok;
       return ok;
     }
     case "agentBackends": {
@@ -2002,6 +2007,7 @@ export const HELPER_PLATFORM = "darwin-arm64";
 /** Each permission a helper may ask macOS for, as the OK card and System Settings name it. */
 export const HELPER_PERMISSION_NAMES: Readonly<Record<string, string>> = {
   accessibility: "Accessibility", "screen-recording": "Screen Recording", "input-monitoring": "Input Monitoring", microphone: "Microphone", camera: "Camera",
+  calendars: "Calendars", reminders: "Reminders", contacts: "Contacts", automation: "Automation", "full-disk-access": "Full Disk Access",
 };
 
 /** A manifest's `helper` (§5.2), checked. An owner's: its app's file name (`Name.app`) and the plugins it lets use it
@@ -2020,7 +2026,7 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
   const reach = () => {
     const ownHost = o.host !== undefined && o.host.process === "own";
     if (o.host !== undefined && !ownHost) f.warn("helper_host_shared", ["host"], "its host half runs in a process other plugins share, which isn't given the helper's socket: add `\"process\": \"own\"` to `host` if its host code talks to the helper");
-    if (!o.stdio && !ownHost) f.warn("helper_unreachable", ["helper"], "nothing of this plugin can reach the helper: only its `stdio` MCP servers and a host half in a process of its own (`\"process\": \"own\"`) are given its socket");
+    if (!o.stdio && !ownHost && !(Array.isArray(helper.clients) && helper.clients.length > 0)) f.warn("helper_unreachable", ["helper"], "nothing of this plugin can reach the helper: only its `stdio` MCP servers and a host half in a process of its own (`\"process\": \"own\"`) are given its socket");
   };
   // A user of another plugin's helper names that plugin alone.
   if (helper.of !== undefined) {
@@ -2032,6 +2038,10 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
     const of = helper.of;
     if (typeof of !== "string" || !isAnyPluginId(of) || of === o.id) {
       f.error("plugin", "helper_of_invalid", ["helper", "of"], `"${String(of)}" isn't another plugin's id: \`of\` names the plugin whose helper this one uses`);
+      return undefined;
+    }
+    if (helper.asks !== undefined && (o.parent !== BUNDLED_ROOT_PLUGIN || !o.bundled || typeof helper.asks !== "string" || !HELPER_ASKS_RE.test(helper.asks))) {
+      f.error("plugin", "helper_asks_own", ["helper", "asks"], "`asks` is for MOSS's own plugins: the word their helper has for what macOS is asked at the person's press on Connect");
       return undefined;
     }
     reach();
@@ -2092,6 +2102,9 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
   reach();
   return ok ? { app: name, ...(clients.length > 0 ? { clients } : {}) } : undefined;
 }
+
+/** What a plugin that uses another's helper needs macOS's yes for (`helper.asks`), in the helper's own words. */
+export const HELPER_ASKS_RE = /^[a-z][a-z-]{0,31}$/;
 
 /** A part's name (`helper.part`): the end of its entry's name in MOSS's own app. */
 export const HELPER_PART_RE = /^[a-z][a-z0-9_]{0,31}$/;
@@ -2314,7 +2327,8 @@ export interface SettingFeed {
  *     string that quotes one (which only asks on a card more often). A string the expander can't parse is still read
  *     token by token;
  *  2. a host template among those: a `network:` grant's host or a URL field's host that names a setting;
- *  3. every plain setting of a plugin with a `command` hook, which gets it in its environment (`hookOptionEnvName`). */
+ *  3. every plain setting of a plugin with a `command` hook, which gets it in its environment (`hookOptionEnvName`).
+ *  A server's `oauth.clientId` counts for none of them. */
 export function settingFeeds(m: Manifest | undefined): SettingFeed[] {
   if (m === undefined) return [];
   const out: SettingFeed[] = [];
@@ -2322,7 +2336,8 @@ export function settingFeeds(m: Manifest | undefined): SettingFeed[] {
   const token = new RegExp(`\\$\\{(${fedKinds.join("|")}):([^}]+)\\}`, "g");
   const scan = (v: unknown, where: string): void => {
     if (typeof v === "string") {
-      if (!v.includes("${")) return;
+      // An app's id, sent to the one sign-in service its plugin names, is no program and no host.
+      if (!v.includes("${") || /^\/contributes\/mcpServers\/[^/]+\/oauth\/clientId$/.test(where)) return;
       const parsed = parseInterpolation(v);
       if (parsed.ok) {
         for (const part of parsed.parts) if (SETTING_FED_PARTS[part.kind] && "key" in part) out.push({ key: part.key, where });

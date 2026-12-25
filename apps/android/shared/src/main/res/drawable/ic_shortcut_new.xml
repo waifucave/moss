@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "New message" and "New session" behind the app's icon: a plus on a plain round. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#F1F1F1" android:pathData="M24 2 A22 22 0 1 1 24 46 A22 22 0 1 1 24 2 Z" />
+    <path android:strokeColor="#1B1B1B" android:strokeWidth="2.4" android:strokeLineCap="round" android:pathData="M24 15 V33 M15 24 H33" />
+</vector>

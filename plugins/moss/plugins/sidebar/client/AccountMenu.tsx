@@ -26,8 +26,8 @@ export function PlanRing({ use, onOpen }: { use: PlanUse; onOpen: () => void }) 
   return (
     <button type="button" className="cl-sidebar__icon-button cl-sidebar__plan" aria-label={label} title={label} data-full={part >= 90 || undefined} onClick={onOpen}>
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-        <circle className="cl-sidebar__plan-ground" cx="8" cy="8" r="6.5" pathLength="100" />
-        <circle className="cl-sidebar__plan-part" cx="8" cy="8" r="6.5" pathLength="100" strokeDasharray={`${part} 100`} transform="rotate(-90 8 8)" />
+        <circle className="cl-sidebar__plan-ground" cx="8" cy="8" r="6" pathLength="100" />
+        <circle className="cl-sidebar__plan-part" cx="8" cy="8" r="6" pathLength="100" strokeDasharray={`${part} 100`} transform="rotate(-90 8 8)" />
       </svg>
     </button>
   );

@@ -64,7 +64,8 @@ export function App() {
     ofFile.current = true;
     setPage({ bot: of });
   }, [tabs.front?.key]);
-  /** Files on their way into a bot's message box: dropped on its face, or on the page. */
+  /** Files on their way into a bot's message box: dropped on its face, on the page or on MOSS's icon, or opened with MOSS. Heard before `pendingShow`
+   *  asks, which is when main brings what it held for a window that wasn't there yet. */
   const [brought, setBrought] = useState<{ bot: string; items: Attached[]; why?: string }>();
   useEffect(() => bridge().onHanded?.((to, items, why) => { setPage({ bot: to }); setBrought({ bot: to, items, ...(why !== undefined ? { why } : {}) }); }), []);
   /** Another environment's screen, the side panel's Screen tab: one for the window, whichever bot is open. `computer`: the one asked for in Settings,
@@ -114,6 +115,8 @@ export function App() {
   const [botPanel, setBotPanel] = useState<string | undefined>(undefined);
   /** The bot whose look is being changed: its page opens from its name. */
   const [look, setLook] = useState<string | undefined>(undefined);
+  /** Counts the asks for a new bot from the menu on MOSS's icon. */
+  const [newAsked, setNewAsked] = useState(0);
   /** The test build's renders only: the bot panel's tab a scene opens it at (`botTab`), and a count of the scenes' opens, so each
    *  scene's open draws the panel afresh, on its face unless the scene names a tab (as a person's open always starts there). */
   const [botTab, setBotTab] = useState<string | undefined>(undefined);
@@ -162,7 +165,8 @@ export function App() {
   useEffect(() => {
     const show = (w: ShowWhat) => {
       setBotPanel(undefined);
-      if ("page" in w) setSettings(w.section ? { section: w.section } : {});
+      if ("page" in w && w.page === "new-bot") { setSettings(undefined); setNewAsked((n) => n + 1); }
+      else if ("page" in w) setSettings({ ...(w.section !== undefined ? { section: w.section } : {}), ...(w.item !== undefined ? { item: w.item } : {}) });
       else {
         setSettings(undefined);
         setPage({ bot: w.bot });
@@ -300,7 +304,7 @@ export function App() {
       if (e.target instanceof Element && e.target.closest(".rail-button, .round-button, .top-tab__close, .row") !== null) e.preventDefault();
     }} data-keys={keysHeld ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} data-side-full={side.open && side.wide === true ? "" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
-      <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onFound={(id, message) => { setSeek({ bot: id, message }); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
+      <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} newAsked={newAsked} onFound={(id, message) => { setSeek({ bot: id, message }); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
         <FileTabs tabs={tabs} />
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}

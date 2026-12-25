@@ -172,10 +172,11 @@ describeWithEmbeddedRuntime("a connector added by its address, on the engine", (
     await say("Glossary", { load: "Suggest" });
     expect(await say("Suggest", { id: "linear", why: "To read your issues" })).toContain("The user is asked on a card whether to add it");
     const card = await until("its card", async () => (await cards()).find((c) => c.kind === "plugin-ok"));
-    expect(JSON.stringify(card.fields)).toContain("mcp.linear.app");
-    expect(JSON.stringify(card.fields)).toContain("Wanted by");
-    expect(card.fields.title).toEqual({ type: "text", text: "Connect Linear?" });
-    expect(JSON.stringify(card.fields.reason)).toMatch(/The bot .+To read your issues/);
+    const { say: words } = card as { say?: { title?: string; line?: string; words?: string } };
+    expect(words?.title).toBe("Connect Linear?");
+    expect(words?.line).toMatch(/^.+ wants to read your issues\.$/);
+    expect(words?.words).toMatch(/ wrote the reason above\.$/);
+    expect(card.fields.reason).toEqual({ type: "text", text: "You sign in at Linear next." });
     expect(JSON.stringify(card.fields)).not.toContain("You added it");
     const added = async () => ((await app.request("plugin.list")) as { plugins: { id: string }[] }).plugins.some((p) => p.id === "mcp-linear");
     expect(await added()).toBe(true);
@@ -211,7 +212,7 @@ describeWithEmbeddedRuntime("a connector added by its address, on the engine", (
     expect(said).not.toContain("has not been loaded");
     expect(said.match(/found[^a-z]+false/)).toBeNull();
     const card = await until("its card", async () => (await cards()).find((c) => c.kind === "plugin-ok"));
-    expect(JSON.stringify(card.fields.reason)).toMatch(/[Ss]ession .+To read your list/);
+    expect((card as { say?: { line?: string } }).say?.line).toMatch(/session .*wants to read your list\.$/i);
     expect(card.pluginId).toBeUndefined();
     await press(card, "deny");
     await until("it gone again", async () => !((await app.request("plugin.list")) as { plugins: { id: string }[] }).plugins.some((p) => p.id === "mcp-todoist"));

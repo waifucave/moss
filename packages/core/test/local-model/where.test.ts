@@ -24,7 +24,7 @@ describe("where the engine finds it", () => {
     mkdirSync(join(home, "apps"), { recursive: true });
     writeFileSync(join(home, "apps", "moss.json"), JSON.stringify({ record: 1, program: "moss", bundlePath: app, release: "1.111.1", carries: { engine: true, host: true }, seenAt: 1781270000000 }));
     const found = localModelFolders(home, join(home, "bin", "daemon", "moss-core"), "darwin");
-    expect(found).toEqual([join(home, "bin", "local-model"), join(app, "Contents", "Resources", "local-model")]);
+    expect(found).toEqual([join(home, "bin", "local-model"), join(home, "bin", "daemon", "local-model"), join(app, "Contents", "Resources", "local-model")]);
   });
 
   test("an AppImage's is placed in the home once; an installed app's is read where it is", () => {

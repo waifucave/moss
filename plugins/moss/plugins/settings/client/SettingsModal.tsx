@@ -14,6 +14,7 @@ import { OpenSourceRow } from "./OpenSource";
 import { unsaved, usePressBeside } from "./unsaved";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "./qr";
+import type { SetUpService } from "./door";
 import { Choice, marks, moveAmong, Row, Saves, Subhead, Toggle } from "./rows";
 import { SandboxRow } from "./SandboxRow";
 import { TerminalRow } from "./TerminalRow";
@@ -527,9 +528,13 @@ function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalPro
       <div className="cl-settings__text">
         <span className="cl-settings__label">
           {row.name}
+          {row.byAccount !== undefined ? <HelpMark text={S.keysByAccountHelp} /> : null}
           {row.connected ? <span className="cl-settings__state" data-state="running">{row.status}</span> : null}
         </span>
         {row.lines}
+        {row.byAccount !== undefined ? <span className="cl-settings__detail" data-key-by-account>{S.keysByAccount}</span> : null}
+        {row.byAccount?.waiting === true ? <span className="cl-settings__detail" role="status">{S.finishSigningIn}</span> : null}
+        {row.byAccount?.why !== undefined && note === undefined ? <span className="cl-settings__detail" role="status">{row.byAccount.why}</span> : null}
         {note !== undefined ? <span className="cl-settings__detail" role="status">{note}</span> : null}
       </div>
       <div className="cl-settings__control">
@@ -537,11 +542,19 @@ function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalPro
           <KeyField name={row.name} onCancel={() => setEditing(false)} onSave={(key) => { if (!props.onKeySave) return; setEditing(false); say(props.onKeySave(row.id, key)); }} />
         ) : row.method === "api-key" ? (
           <button type="button" className="cl-settings__button" data-key-edit onClick={() => { setNote(undefined); if (props.onKeyDialog) say(props.onKeyDialog(row.id)); else setEditing(true); }}>{row.connected ? S.keysReplace : S.keysAddKey}</button>
+        ) : row.byAccount?.signedIn === true ? (
+          <button type="button" className="cl-settings__button" data-key-use onClick={() => say(props.onKeySignIn?.(row.id))}>{S.keysUse(row.name)}</button>
+        ) : row.byAccount !== undefined ? (
+          (["discord", "google"] as const).map((by) => (
+            <button key={by} type="button" className="cl-settings__button" data-key-use={by} disabled={props.account === undefined || props.account.busy} onClick={() => { say(props.onKeySignIn?.(row.id).then(() => undefined)); props.account?.onSignIn(by); }}>
+              {by === "discord" ? S.signInWithDiscord : S.signInWithGoogle}
+            </button>
+          ))
         ) : row.method !== "core" && !row.connected ? (
           <button type="button" className="cl-settings__button" data-key-sign-in onClick={() => say(props.onKeySignIn?.(row.id))}>{S.keysSignIn}</button>
         ) : null}
-        {row.connected && row.method !== "core" && !askKey ? (
-          <button type="button" className="cl-settings__button" data-key-remove onClick={() => say(props.onKeyRemove?.(row.id))}>{row.method === "api-key" ? S.keysRemove : S.keysSignOut}</button>
+        {row.connected && !askKey ? (
+          <button type="button" className="cl-settings__button" data-key-remove onClick={() => say(props.onKeyRemove?.(row.id))}>{row.method === "api-key" ? S.keysRemove : row.method === "core" ? S.keysTurnOff : S.keysSignOut}</button>
         ) : null}
       </div>
     </div>
@@ -558,7 +571,8 @@ function KeysPage({ props }: { props: SettingsModalProps }) {
   if (rows === undefined) return <p className="cl-settings__note">{S.keysLoading}</p>;
   const connected = rows.filter((r) => r.connected);
   const q = query.trim().toLowerCase();
-  const rest = rows.filter((r) => !r.connected).sort((a, b) => a.name.localeCompare(b.name));
+  // MOSS's own first, as in the setup guide; the others by name.
+  const rest = rows.filter((r) => !r.connected).sort((a, b) => Number(b.byAccount !== undefined) - Number(a.byAccount !== undefined) || a.name.localeCompare(b.name));
   const found = q === "" ? rest : rest.filter((r) => r.name.toLowerCase().includes(q));
   const marked = props.item !== undefined ? found.find((r) => r.id === props.item) : undefined;
   const shown = [...(marked !== undefined ? [marked] : []), ...found.filter((r) => r !== marked)].slice(0, KEYS_SHOWN);
@@ -634,6 +648,14 @@ function PluginsPage({ props }: { props: SettingsModalProps }) {
   useEffect(() => { if (field !== undefined) setOpened(field); }, [field]);
   const [providers, setProviders] = useState(false);
   const page = values.plugins.find((p) => p.id === opened);
+  // The services set up once by hand stand first, each with its one next step.
+  const [services, setServices] = useState<SetUpService[]>([]);
+  useEffect(() => {
+    let live = true;
+    void door?.setUp?.services().then((r) => { if (live) setServices(r); }, () => undefined);
+    return () => { live = false; };
+  }, [door, opened]);
+  const byHand = services.flatMap((s) => { const p = values.plugins.find((x) => x.id === s.plugin); return p === undefined ? [] : [{ s, p }]; });
   if (page !== undefined && door !== undefined && ownEnvironment(door) !== undefined) return <PluginPage plugin={page} door={door} app={app} item={props.item} onBack={() => setOpened(undefined)} />;
   const row = (p: SettingsPlugin) => (
     <div key={p.id} className="cl-settings__row cl-settings__plugin" role="group" aria-label={p.name} data-state={p.state} {...marks(props.item, p.id)}>
@@ -672,9 +694,15 @@ function PluginsPage({ props }: { props: SettingsModalProps }) {
   const many = values.plugins.filter((p) => p.provider);
   return (
     <>
+      {byHand.length > 0 ? <Subhead title={S.setUpOnce} /> : null}
+      {byHand.map(({ s, p }) => (
+        <Row key={p.id} label={s.name} detail={s.about} mark={marks(props.item, p.id)} icon={s.picture !== undefined ? <img className="cl-settings__app" alt="" src={`data:image/png;base64,${s.picture}`} /> : <span className="cl-settings__app" data-tile aria-hidden="true">{s.name.charAt(0)}</span>}>
+          <button type="button" className="cl-settings__button" aria-label={p.enabled ? S.pluginSettingsFor(s.name) : S.setUpFor(s.name)} data-plugin-settings={p.id} onClick={() => setOpened(p.id)}>{p.enabled ? S.pluginSettings : S.setUp}</button>
+        </Row>
+      ))}
       <Subhead title={S.plugins} help={S.pluginsDetail} />
       <ActivePickers points={props.oneAtATime} onPick={props.onPickActive} />
-      {values.plugins.filter((p) => !p.provider).map(row)}
+      {values.plugins.filter((p) => !p.provider && !byHand.some((x) => x.p.id === p.id)).map(row)}
       {many.length > 0 ? <Fold title={S.pluginProviders} count={many.length} open={providers || many.some((p) => p.id === props.item)} onOpen={setProviders}>{many.map(row)}</Fold> : null}
       {props.onOpenPluginManager && (
         <button type="button" className="cl-settings__button cl-settings__button--wide" onClick={props.onOpenPluginManager}>

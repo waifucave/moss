@@ -267,7 +267,7 @@ export async function ensureDaemonReachable(deps: {
     await deps.sleepMs(AUTOLAUNCH_POLL_MS);
   }
   if (await deps.endpointUp()) return "launched";
-  throw new Error("MOSS isn't responding — start MOSS, or run: moss daemon run");
+  throw new Error("MOSS isn't responding. Open MOSS, or run: moss daemon run");
 }
 
 /**
@@ -937,7 +937,7 @@ async function runTurnSession(opts: { promptOverride?: string; forceAuto?: boole
       // WS-23 review r1 I-3: one dim line -- what a model switch lost, or a summary before one.
       emit(`${DIM}note: ${String(e.text).split("\n").filter((l: string) => l.length > 0).join(" — ")}${RESET}\n`);
     } else if (e.type === "agent_error") {
-      console.error(`agent error: ${e.message}`);
+      console.error(String(e.message));
     } else if (e.type === "turn_completed" && e.threadId === "main") {
       // Task-4 review fix (MAIN-thread only — see turn_started above). This ALSO fixes a
       // pre-existing latent bug the review surfaced: a subagent CHILD's turn_completed always
@@ -3620,7 +3620,7 @@ if (import.meta.main) {
     try {
       // Only daemon.status exposes engine uptime, version and endpoint. Installers read this exact line.
       const c = await openPluginDaemonDoor();
-      if (!c) throw new Error("MOSS isn't running or its token is unreadable.");
+      if (!c) throw new Error("MOSS isn't running, or this terminal can't sign in to it. Open MOSS and try again.");
       const s = await c.daemonStatus().finally(() => c.close());
       const profileTag = resolveMossProfile() === "dev" ? " (dev)" : "";
       console.log(`${AQUA}moss-core v${s.version}${profileTag}${RESET} ${DIM}up ${formatElapsed(s.uptimeMs)} · ${s.socketPath}${RESET}`);

@@ -1,0 +1,36 @@
+{
+  "manifest": 1,
+  "name": "Contacts",
+  "description": "Lets your bots look people up in the contacts on this Mac, and add new ones.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "platforms": [
+    "darwin-arm64"
+  ],
+  "enabledByDefault": false,
+  "helper": {
+    "of": "moss/mac-connect",
+    "asks": "contacts"
+  },
+  "contributes": {
+    "mcpServers": {
+      "contacts": {
+        "type": "stdio",
+        "command": "bun",
+        "args": [
+          "${plugin}/server.ts"
+        ],
+        "env": {
+          "MOSS_CONNECT_SOCKET": "${helperSocket}"
+        },
+        "tools": {
+          "*": "on-demand"
+        },
+        "readOnly": [
+          "find_people"
+        ]
+      }
+    }
+  }
+}

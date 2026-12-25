@@ -1,0 +1,50 @@
+{
+  "manifest": 1,
+  "name": "MOSS Cloud",
+  "description": "A model to start with, with no key and no subscription: free for signed-in MOSS accounts, up to an amount that is new each day.",
+  "availability": {
+    "status": "not-yet",
+    "reason": "service-not-live",
+    "note": {
+      "en": "Waits for MOSS Cloud (cloud.waifucave.com) to be live."
+    }
+  },
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "capabilities": [
+    "network:cloud.waifucave.com"
+  ],
+  "contributes": {
+    "models": [
+      {
+        "provider": "moss-cloud",
+        "name": "MOSS Cloud",
+        "catalog": "catalog.json",
+        "auth": [
+          {
+            "method": "core",
+            "flow": "moss-account",
+              "help": "MOSS’s server passes your messages on to the model’s provider and keeps none of them. Its answers can be wrong. Sign in to your MOSS account on each environment."
+          }
+        ],
+        "adapter": "adapter"
+      }
+    ],
+    "usage.sources": [
+      {
+        "id": "moss-cloud",
+        "name": "MOSS Cloud",
+        "handler": "usage",
+        "provides": [
+          "plan"
+        ],
+        "planEveryMs": 60000
+      }
+    ]
+  }
+}

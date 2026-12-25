@@ -59,7 +59,7 @@ export const sizeText = (bytes: number): string => `${Math.round(bytes / 1_000_0
 
 /** The card's words. */
 export function cardText(bytes: number): string {
-  return `PhotoCraft's command-line program, ${sizeText(bytes)} from github.com. Creative would download it so a bot can edit pictures (.png, .jpg, .psd and more) without a Photo panel, and run it on this computer (no window opens). Download it now?`;
+  return `PhotoCraft's command-line program, ${sizeText(bytes)} from github.com. Creative would download it so a bot can edit pictures (.png, .jpg, .psd and more) without a Photo panel, and run it on this environment (no window opens). Download it now?`;
 }
 
 /** Whether two paths name the same file: the same spelling (as `samePath` folds it), or (a link, a hard link) the files API's own id for the file. */
@@ -154,7 +154,7 @@ export class Photo {
   /** The program's name among this computer's downloads. */
   async #nameOf(): Promise<string> {
     const name = (await this.d.downloads.list()).find((n) => n.startsWith("photocraft-cli"));
-    return name ?? refuse("PhotoCraft's command-line program isn't offered for this computer, so pictures can't be edited here yet.");
+    return name ?? refuse("PhotoCraft's command-line program isn't offered for this environment, so pictures can't be edited here yet.");
   }
 
   /** The program's file, asking the person (once, with a sealed card) before it is downloaded. */

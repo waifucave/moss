@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Settings",
-  "description": "The settings window, with MOSS's own sections (account, devices, appearance, notifications, plugins, levels, bots), and the language chooser.",
+  "description": "The Settings window.",
   "engines": {
     "moss": "^1.0.0"
   },
