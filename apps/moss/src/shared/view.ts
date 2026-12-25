@@ -40,6 +40,8 @@ export interface BotRow {
 export interface CardRow {
   id: string;
   bot?: string;
+  /** The session of the coding agent that asks: a press under the card opens it in MOSS Code. */
+  session?: string;
   kind: string;
   /** A change the person made themselves (a device added, a level changed): confirmed where they made it, so the strip draws it without "needs you". */
   own?: true;

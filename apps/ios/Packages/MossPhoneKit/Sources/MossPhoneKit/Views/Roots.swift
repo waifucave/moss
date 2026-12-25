@@ -591,7 +591,8 @@ public struct MossRoot: View {
                     .onDisappear { settingsAt = nil }
                 }
                 .sheet(isPresented: $showCards) {
-                    NotificationsSheet(cards: cards, notices: notices, bot: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id } } }, onDone: { showCards = false })
+                    NotificationsSheet(cards: cards, notices: notices, bot: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id } } },
+                                       session: { await ConversationModel.ofSession($0, client: client, hostID: paired.id, draftStore: drafts) }, onDone: { showCards = false })
                 }
                 .sheet(isPresented: $showNewBot) {
                     NewBotSheet(model: newBot, computer: paired.name, onCreated: { bot in
@@ -926,6 +927,13 @@ public struct MossCodeRoot: View {
         openRow(row)
     }
 
+    /// From a coding agent's card in "Needs you": its session is on show, and the list is away.
+    private func openCardSession(_ id: String) async -> Bool {
+        guard let row = (real ? sessions.sessions : Fake.sessions).first(where: { $0.id == id }) else { return false }
+        showCards = false
+        openRow(row)
+        return true
+    }
     private func openRow(_ row: SessionRow) {
         path = [row]
         tab = .home
@@ -1126,6 +1134,7 @@ public struct MossCodeRoot: View {
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {
                     NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == sessions.beside.session(of: id) ?? id }?.title } ?? "A session" }, onDone: { showCards = false })
+                        .environment(\.openCardSession, openCardSession)
                 }
                 .modifier(OpensSetUp(cards: cards, client: client, app: .code, others: $showCards, asked: launch.settingsTab) { settingsAt = $0; showSettings = true })
                 .sheet(isPresented: $showSettings) {

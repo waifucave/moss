@@ -8,6 +8,28 @@
       "default"
     ]
   },
+  "levelModes": {
+    "modes": {
+      "read-only": [
+        "plan",
+        "default"
+      ],
+      "ask": [
+        "default"
+      ],
+      "ask-risky": [
+        "default"
+      ],
+      "accept-edits": [
+        "autoEdit",
+        "default"
+      ],
+      "automatic": [
+        "yolo",
+        "default"
+      ]
+    }
+  },
   "quirks": {
     "capabilities": {
       "snakeCaseDuplicates": false,

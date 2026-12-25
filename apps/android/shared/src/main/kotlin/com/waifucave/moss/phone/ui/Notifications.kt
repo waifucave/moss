@@ -28,18 +28,25 @@ import com.waifucave.moss.phone.model.Card
 import com.waifucave.moss.phone.model.NoticeWords
 import com.waifucave.moss.phone.vm.CardNote
 import com.waifucave.moss.phone.vm.CardsModel
+import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.NoticesModel
 import kotlinx.coroutines.launch
 
 /** The list behind the bell as Android's own sheet over the page: half open at first, drawn up to the whole page, or by a line that opens. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NotificationsSheet(cards: CardsModel, notices: NoticesModel, bot: (Card) -> Bot?, who: (Card) -> String, accent: (Card) -> String?, opens: Boolean = false, onDone: () -> Unit) {
+internal fun NotificationsSheet(cards: CardsModel, notices: NoticesModel, bot: (Card) -> Bot?, who: (Card) -> String, accent: (Card) -> String?, opens: Boolean = false,
+    /** A coding agent's session, to show from its card. */ session: suspend (String) -> ConversationModel? = { null }, onDone: () -> Unit) {
     val sheet = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
+    var linked by remember { mutableStateOf<ConversationModel?>(null) }
+    val openLinked: suspend (String) -> Boolean = { id -> linked = session(id); linked != null }
     ModalBottomSheet(onDismissRequest = onDone, sheetState = sheet, containerColor = drawerColor()) {
-        NotificationsPage(cards, notices, bot, who, accent, opens, opened = { scope.launch { sheet.expand() } }) { onDone() }
+        CompositionLocalProvider(LocalOpenCardSession provides openLinked) {
+            NotificationsPage(cards, notices, bot, who, accent, opens, opened = { scope.launch { sheet.expand() } }) { onDone() }
+        }
     }
+    LinkedSession(linked, cards) { linked = null }
 }
 
 /**

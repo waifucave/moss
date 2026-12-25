@@ -6336,6 +6336,37 @@
             "type": "boolean",
             "const": true
           },
+          "levelNotes": {
+            "type": "object",
+            "properties": {
+              "read-only": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "ask": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "ask-risky": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "accept-edits": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "automatic": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "additionalProperties": false
+          },
           "manyAgents": {
             "type": "object",
             "properties": {
@@ -9931,6 +9962,37 @@
           "plans": {
             "type": "boolean",
             "const": true
+          },
+          "levelNotes": {
+            "type": "object",
+            "properties": {
+              "read-only": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "ask": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "ask-risky": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "accept-edits": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "automatic": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "additionalProperties": false
           },
           "model": {
             "type": "string",
