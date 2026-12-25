@@ -45,15 +45,24 @@ function rawInputLine(raw: unknown): string {
   return `input ${p.length > 400 ? `${p.slice(0, 399).join("")}…` : p.join("")};`;
 }
 
-/** What the reviewer is shown for one request. */
-export function reviewInputOf(req: ApprovalRequest, rules: readonly string[] = []): ReviewInput {
+/** What the reviewer is shown for one request; `asked`: who asked for it, in whose words (`whatWasAsked`). */
+export function reviewInputOf(req: ApprovalRequest, rules: readonly string[] = [], asked?: string): ReviewInput {
+  const input = inputOf(req, rules);
+  return asked === undefined ? input : { ...input, asked };
+}
+
+function inputOf(req: ApprovalRequest, rules: readonly string[]): ReviewInput {
   const raw = req.agent?.rawInput as { command?: unknown } | undefined;
   const command = typeof raw?.command === "string" ? raw.command : req.effect === "execute" ? fieldText(req, "command") : undefined;
-  if (req.effect === "execute" && command !== undefined && req.outsideSandbox !== undefined) {
+  if (req.effect === "execute" && command !== undefined && req.outsideSandbox !== undefined && req.open !== true) {
     return { class: "bash", command, justification: `${asker(req)} It would run in the person's own shell, outside the sandbox, in a terminal tab they see, and go on after the agent's turn.`, unsandboxed: true, cwd: req.outsideSandbox.cwd };
   }
   // No sandbox at this level (`fence/open-level.ts`): judged by its harm, with the folder it starts in and what the person's rules keep bots from reading.
-  if (req.effect === "execute" && command !== undefined && req.open === true) return { class: "bash", command, justification: asker(req), open: true, ...(req.cwd === undefined ? {} : { cwd: req.cwd }), ...(rules.length > 0 ? { rules } : {}) };
+  // (A terminal tab too: it reaches no more than any other command there.)
+  if (req.effect === "execute" && command !== undefined && req.open === true) {
+    const cwd = req.outsideSandbox?.cwd ?? req.cwd, tab = req.outsideSandbox === undefined ? "" : " It would run in a terminal tab the user sees, and go on after the agent's turn.";
+    return { class: "bash", command, justification: `${asker(req)}${tab}`, open: true, ...(cwd === undefined ? {} : { cwd }), ...(rules.length > 0 ? { rules } : {}) };
+  }
   if (req.effect === "execute" && command !== undefined) return { class: "bash", command, justification: asker(req) };
   if ((req.effect === "edit" || req.effect === "move" || req.effect === "delete" || (req.open === true && (req.effect === "read" || req.effect === "search"))) && req.paths?.length) {
     // An agent's listed paths are what its agent reported (ACP `locations`, a diff's path, a few input keys), which
@@ -67,14 +76,16 @@ export function reviewInputOf(req: ApprovalRequest, rules: readonly string[] = [
 }
 
 /** The broker's reviewer over the daemon's `SafetyReviewer` (none: always `unavailable`). */
-export function requestReviewer(reviewer: SafetyReviewer | undefined, log?: (line: string) => void, rules: () => readonly string[] = () => []): Reviewer {
+export function requestReviewer(reviewer: SafetyReviewer | undefined, log?: (line: string) => void, rules: () => readonly string[] = () => [], asked: (req: ApprovalRequest) => string | undefined = () => undefined): Reviewer {
   return async (req) => {
     if (reviewer === undefined) return "unavailable";
     try {
       let kept: readonly string[] = [];
       try { kept = rules(); } catch { /* the review goes on without them */ }
+      let words: string | undefined;
+      try { words = asked(req); } catch { /* or without the request */ }
       const from = performance.now();
-      const v = await reviewer.review(reviewInputOf(req, kept));
+      const v = await reviewer.review(reviewInputOf(req, kept, words));
       // How long an act without a sandbox waited for it, never what it was.
       if (req.open === true) log?.(`the reviewer read ${req.effect === "execute" ? "a command" : `a request (${req.effect})`} in ${Math.round(performance.now() - from)} ms: ${v.verdict}`);
       return v.verdict === "safe" ? "safe" : "risky";

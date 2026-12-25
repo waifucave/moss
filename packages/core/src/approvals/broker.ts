@@ -113,6 +113,8 @@ export function outsideFolderReason(computer: string | undefined, folder: string
   return `This file is outside the folders its commands may write to at "Accept edits"${computer === undefined ? "" : ` on ${computer}`}. Its file tools may change files in ${folder} until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change.`;
 }
 export const FOLDER_OPTION_ID = "folder";
+/** On the card of an act the safety reviewer should have read, and gave no verdict on (`Reviewer`'s `unavailable`). */
+export const REVIEWER_SILENT = "The reviewer didn't answer.";
 export const UNLISTED_PATHS_REASON = "The agent's request names files MOSS couldn't list, so this asks every time. Check its input.";
 
 /** A saved rule in memory: the raw key only for a rule saved in this run, which `rules()` lists; one read back from
@@ -213,6 +215,8 @@ export class MossApprovalBroker implements ApprovalBroker {
   readonly #levels: (computer: string) => Level;
   readonly #fence: MossApprovalBrokerOptions["fence"];
   readonly #reviewer: Reviewer;
+  /** Whether there is a reviewer at all: a broker built without one has nothing to say of it. */
+  readonly #reviews: boolean;
   readonly #verify: ProofVerifier;
   readonly #localDevice: string | undefined;
   readonly #deviceKind: ((device: string) => string | undefined) | undefined;
@@ -238,6 +242,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     this.#levels = opts.levels ?? (() => DEFAULT_LEVEL);
     this.#fence = opts.fence;
     this.#reviewer = opts.reviewer ?? (async () => "unavailable");
+    this.#reviews = opts.reviewer !== undefined;
     this.#verify = opts.verify ?? (() => false);
     this.#localDevice = opts.localDevice;
     this.#deviceKind = opts.deviceKind;
@@ -544,7 +549,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     const verdict = levelDecision(level, req.effect, req.ownTarget, this.#contained(req, paths)); // rule 5
     if (verdict === "allow") return { allowed: true, by: "level", level };
     if (verdict === "deny") return { allowed: false, by: "level", level };
-    if (verdict === "review" && (await this.#reviewer(req)) === "safe") return { allowed: true, by: "level", level };
+    if (verdict === "review" && await this.#passes(req)) return { allowed: true, by: "level", level };
     return undefined;
   }
 
@@ -561,7 +566,18 @@ export class MossApprovalBroker implements ApprovalBroker {
       // A purchase and another app's window stay the person's; a delete is a command like any other.
       if (verdict === "ask" && req.effect !== "delete") return undefined;
     }
-    return (await this.#reviewer({ ...req, open: true })) === "safe" ? { allowed: true, by: "level", level } : undefined;
+    return await this.#passes(req, true) ? { allowed: true, by: "level", level } : undefined;
+  }
+
+  /** Whether the safety reviewer lets it through. With no answer from it, its card says so: a person sees why something harmless asks. */
+  async #passes(req: ApprovalRequest, open = false): Promise<boolean> {
+    const said = await this.#reviewer(open ? { ...req, open: true } : req);
+    // On the request itself: the card may be raised apart from this (`decideOnly`, then `raiseHeld`).
+    if (said === "unavailable" && this.#reviews) {
+      req.fields = { ...req.fields, risk: { type: "text", text: REVIEWER_SILENT } };
+      req.words = { ...req.words, labels: { ...req.words?.labels, risk: "Good to know" } };
+    }
+    return said === "safe";
   }
 
   /** Rule 4: whether a saved "always" of the person's answers the request (a rule names every computer the request does). */

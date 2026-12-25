@@ -73,6 +73,7 @@ import { sentRootOf } from "./bots/staged-files";
 import { heldFolderOfAny, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { personHeldFolders } from "./approvals/held-folders";
 import { requestReviewer } from "./approvals/request-reviewer";
+import { whatWasAsked } from "./approvals/what-was-asked";
 import { hostOs } from "./tree/names";
 import { AttachmentBook } from "./tree/computer-tools";
 import type { PhoneEnvironment } from "./tree/route";
@@ -628,6 +629,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     let besides: Besides | undefined;
     let followed: DaemonParts["followed"];
     let side: BotSide | undefined;
+    /** A coding routine's own text. */
+    let codeRoutineText: ((id: string) => string | undefined) | undefined;
     let usageLedger: UsageLedger | undefined;
     const nodeLinks = links ? computerNodeLinks(links) : undefined;
     const computer = nodeLinks?.self.name;
@@ -837,7 +840,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           return heldFolderOfAny(paths, { os, pathFolders: held.pathFolders.map((f) => realOrSelf(f)), toolHomes: held.toolHomes.map((f) => realOrSelf(f)) });
         },
         routineRun: (session) => codingRoutineRun(side?.host.get(session)),
-        reviewer: requestReviewer(input.reviewer, (line) => log(`[approvals] ${line}`), () => personReads().held.map((r) => r.rule)),
+        reviewer: requestReviewer(input.reviewer, (line) => log(`[approvals] ${line}`), () => personReads().held.map((r) => r.rule), (req) => {
+          const host = side?.host, view = req.session === undefined ? undefined : host?.get(req.session);
+          return view === undefined ? undefined : whatWasAsked(view, host!.turnInputs(view.id), (id) => side?.routines?.file(id)?.body ?? codeRoutineText?.(id));
+        }),
         log: (line) => log(`[approvals] ${line}`),
       });
       // With the cards of the person's coding sessions on their other environments beside its own, for this computer's apps.
@@ -1643,6 +1649,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(bots?.pluginHost?.triggers === undefined ? {} : { pluginTriggers: bots.pluginHost.triggers }),
       });
       if (input.coreEvent) { const send = input.coreEvent; closers.push(made.watch(() => { send({ type: "code_routines_changed", ts: Date.now() }); tellOthers({ type: "code_routines_changed" }); })); }
+      codeRoutineText = (id) => made.textOf(id);
       closers.push(() => made.close());
       void made.start().catch((err: unknown) => log(`code routines: not started: ${err instanceof Error ? err.message : String(err)}`));
     }
