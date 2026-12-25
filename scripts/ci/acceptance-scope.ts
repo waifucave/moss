@@ -113,6 +113,11 @@ export function readStepMap(root: string): StepMap {
 /** Where this checkout's root is (the folder above scripts/). */
 const REPO_ROOT = resolve(import.meta.dir, "..", "..");
 
+/** This checkout's map, read once: it is made from every file of the acceptance folder (10 ms), nothing changes those while a script runs, and one plan of an
+ *  own run asks for it several times. Another root's (a test's own folder) is read each time. */
+let ownMap: StepMap | undefined;
+const stepMapOf = (root: string): StepMap => (root === REPO_ROOT ? (ownMap ??= readStepMap(root)) : readStepMap(root));
+
 /** The GitHub units a change needs: `[]` when none, every ON_GITHUB unit when `changed` is undefined (no diff to go on) or a path
  *  selects them all. Units that are not on GitHub (NOT_ON_GITHUB) are never in the answer. */
 export function acceptanceUnitsFor(changed: readonly string[] | undefined, root: string = REPO_ROOT): string[] {
@@ -122,7 +127,7 @@ export function acceptanceUnitsFor(changed: readonly string[] | undefined, root:
   for (const path of changed) {
     if (TEST_FILE.test(path)) continue;
     if (path.startsWith(ACCEPTANCE_DIR)) {
-      map ??= readStepMap(root);
+      map ??= stepMapOf(root);
       const units = map.byFile.get(path);
       if (units === undefined) return [...ON_GITHUB]; // the harness, a helper, a fixture, a file nobody maps: every unit
       for (const u of units) wanted.add(u);
@@ -135,7 +140,7 @@ export function acceptanceUnitsFor(changed: readonly string[] | undefined, root:
 
 /** The units on GitHub whose rows come from one of these files, whatever else the file is used by. */
 export function unitsWithRowsIn(files: readonly string[], root: string = REPO_ROOT): string[] {
-  const map = readStepMap(root).rowsOf;
+  const map = stepMapOf(root).rowsOf;
   return ON_GITHUB.filter((u) => files.some((f) => map.get(f)?.includes(u)));
 }
 
