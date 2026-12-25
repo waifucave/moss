@@ -84,14 +84,18 @@ at the picture show under the panel's cards, menus and bubbles, on the ground th
 `libs/patches/0017-layer-rows-and-page-shadow.patch` (Photo only), in `crates/layers/src/ui/panel/row.rs`, `crates/ui-widgets/src/list/row/show.rs` and
 `crates/ui-canvas/src/canvas/pasteboard/mod.rs`: a layer's row is rounded, its picture is framed only beside a mask, and the page's shadow fades out.
 
+`libs/patches/0018-bar-lines.patch` (Photo only), in `crates/ui-widgets/src/bars/bar.rs`, `crates/ui-widgets/src/display/divider.rs` and
+`crates/draw/src/ui/paint_bar.rs`: a bar that wraps says so to its members, the paint tools' options then go on in new lines piece by
+piece, each label with its field, and a bar on several lines shows no rules between its groups.
+
 `libs/patches/0013-quiet-menu-row.patch` (PDF only), in `crates/ui-widgets/src/list/row/style.rs`: a menu's row under the pointer is grey.
 Documents' newer library lets the app choose that (`CommandHighlight::Hover`, in its `app.rs`).
 
 ### PhotoCraft
 
 The Photo panel. Its shared patches are `0002-theme-name`, `0005-vector-control-names`, `0006-moss-disclosures` and
-`0014-spot-plates-name`, `0015-sentence-case`, `0016-hosted-task-bar` and
-`0017-layer-rows-and-page-shadow`.
+`0014-spot-plates-name`, `0015-sentence-case`, `0016-hosted-task-bar`,
+`0017-layer-rows-and-page-shadow` and `0018-bar-lines`.
 
 `photocraft/patches/0001-the-page-keeps-the-documents.patch` adds `apps/photocraft-web/src/host.rs` and changes its `src/main.rs`,
 `src/web.rs` and `Cargo.toml`: a canvas with `data-host="page"` gets its files from the page (`photocraft:open`) and hands
@@ -119,7 +123,8 @@ picture has the panel down to its foot and is fitted over the bar; the bar at th
 and the list, with fill, the locks and the filter by kind in the card's menu; a card is as tall as what is in it; the keys are the
 person's computer's own (in a browser the build can't know it).
 
-`photocraft/patches/0009-quiet-details.patch`: the tool's options in a card as wide as they are, on more lines where the panel is narrow and without Home;
+`photocraft/patches/0009-quiet-details.patch`: the tool's options in a card as wide as they are, on more lines where the panel is narrow and without Home; a fitted
+picture keeps a margin and is fitted again when the panel's size changes, until the person zooms or moves it;
 buttons without an outline; quick actions named for what they do; and no question for a list of fonts, which MOSS doesn't serve beside Photo.
 
 ### FigCraft

@@ -30,6 +30,19 @@ index 184074d..4ac447e 100644
      root
  }
  
+diff --git a/crates/ui-egui/src/canvas/document_display.rs b/crates/ui-egui/src/canvas/document_display.rs
+index 84d4575..76c1658 100644
+--- a/crates/ui-egui/src/canvas/document_display.rs
++++ b/crates/ui-egui/src/canvas/document_display.rs
+@@ -208,6 +208,8 @@ pub(crate) fn view_target(app: &PhotocraftApp, idx: usize, pixels_per_point: f32
+     let doc = &app.session.documents()[idx].doc;
+     let margin_px = if doc.mode == photocraft_doc::ColorMode::Bitmap { FIT_MARGIN_BITMAP_PX } else { FIT_MARGIN_PX };
+     let pixels_per_point = if pixels_per_point.is_finite() && pixels_per_point > 0.0 { pixels_per_point } else { 1.0 };
++    // MOSS: room for the page's shadow, the same in points on every screen.
++    let margin_px = if crate::moss_quiet::hosted() { crate::quiet::MARGIN * pixels_per_point } else { margin_px };
+     let pages = super::artboard_ui::pages(app, idx);
+     let screen_ppi = app.session.prefs().units_and_rulers.screen_resolution;
+     // Print Size uses whole screen ppi. Keep sub-1 values from older settings usable.
 diff --git a/crates/ui-egui/src/dialogs/adjust_editors/session.rs b/crates/ui-egui/src/dialogs/adjust_editors/session.rs
 index acb52f2..3e48005 100644
 --- a/crates/ui-egui/src/dialogs/adjust_editors/session.rs
@@ -65,7 +78,7 @@ index c31e217..51c372d 100644
          });
      });
 diff --git a/crates/ui-egui/src/panels/options_bar.rs b/crates/ui-egui/src/panels/options_bar.rs
-index 32b51ca..53b43b7 100644
+index 32b51ca..e71f12b 100644
 --- a/crates/ui-egui/src/panels/options_bar.rs
 +++ b/crates/ui-egui/src/panels/options_bar.rs
 @@ -8,7 +8,7 @@ use craft::behavior::{EditEvents, IconId, NumberCodec};
@@ -83,7 +96,7 @@ index 32b51ca..53b43b7 100644
      // (#19747).
 +    // MOSS: as wide as its options in the card over the bar of tools, and on a new line where the panel is narrow.
 +    if crate::moss_quiet::hosted() {
-+        bar = bar.wrap().sizing(if crate::quiet::options_fill() { Sizing::FillWidth } else { Sizing::Content });
++        bar = bar.wrap().several_lines(crate::quiet::options_lines()).sizing(Sizing::Content);
 +    }
      let shown = bar.show(ui, |ui, _| with_env(ui, |set| set.wheel = Some(WheelScope::Bar), |ui| body(app, ui)));
 +    crate::quiet::options_took(shown.output.response.rect);
@@ -107,19 +120,20 @@ index 32b51ca..53b43b7 100644
          let tool = BarTool::new(icons::tool_icon(props.tool), tl!(props.tool.label()).to_owned()).enabled(!props.warping).show(ui);
          // Photoshop: right-click the tool icon for Reset Tool / Reset All Tools.
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
-index 75a183e..2c0a963 100644
+index 75a183e..79d8f7f 100644
 --- a/crates/ui-egui/src/quiet.rs
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -29,6 +29,8 @@ struct State {
+@@ -29,6 +29,9 @@ struct State {
      last: std::collections::BTreeMap<&'static str, Tool>,
      /// Whether the tool's options show over the bar.
      options: bool,
-+    /// The options drawn last: whose, their size, how wide they are on one line and the room there is.
++    /// The options drawn last: whose, their size, whether they stand on several lines and the room there is.
 +    took: Option<Took>,
++    fitted: Option<Fitted>,
      /// The editor's last word, and until when it shows.
      said: (String, f64),
      /// The picture that shows, and until when its first words are not repeated (its name is over it).
-@@ -43,6 +45,14 @@ struct State {
+@@ -43,6 +46,24 @@ struct State {
      floor: f32,
  }
  
@@ -127,14 +141,24 @@ index 75a183e..2c0a963 100644
 +struct Took {
 +    tool: Tool,
 +    size: egui::Vec2,
-+    line: f32,
++    several: bool,
 +    room: f32,
++}
++
++/// A picture Photo fitted: which, the room it has, and how it lay in the last frame, once it did.
++#[derive(Clone, Copy)]
++struct Fitted {
++    doc: u64,
++    room: egui::Vec2,
++    lay: Option<[f32; 3]>,
++    /// It lay so for two frames: what changes from now on is the person's.
++    still: bool,
 +}
 +
  thread_local! {
      static STATE: RefCell<State> = RefCell::new(State::default());
      /// Where a frame put its buttons, for the tests.
-@@ -53,10 +63,12 @@ thread_local! {
+@@ -53,10 +74,14 @@ thread_local! {
  const PROPERTIES: &str = "properties";
  const LAYERS: &str = "layers";
  
@@ -144,12 +168,14 @@ index 75a183e..2c0a963 100644
  /// Its greatest width.
 -const OPTIONS_W: f32 = 920.0;
 +const OPTIONS_W: f32 = 1120.0;
++/// How high options on one line are at most.
++const ONE_LINE: f32 = 58.0;
 +/// The room of the bubble around the options.
 +const OPTIONS_PAD: egui::Vec2 = vec2(6.0, 4.0);
  
  // ---- the panel's colours ----
  
-@@ -84,7 +96,8 @@ pub(crate) fn theme(json: &str, dark: bool) -> Option<String> {
+@@ -84,7 +109,8 @@ pub(crate) fn theme(json: &str, dark: bool) -> Option<String> {
          pins.insert(name.into(), written(p.selected).into());
      }
      pins.insert("text.on_accent".into(), written(p.text).into());
@@ -159,26 +185,82 @@ index 75a183e..2c0a963 100644
      // A main button is the panel's: near black, near white in the dark, with what is written on it.
      for name in ["accent.strong", "accent.strong_hover", "accent.strong_pressed"] {
          pins.insert(name.into(), written(p.strong).into());
-@@ -212,6 +225,37 @@ fn keep(ui: &Ui, panel: &str, height: f32) {
+@@ -144,6 +170,57 @@ pub(crate) fn covered() -> Option<CoveredEdges> {
+     parts::hosted().then(|| CoveredEdges::new(0.0, 0.0, 0.0, parts::BAR + parts::FOOT + 3.0 * parts::GAP))
+ }
+ 
++/// The room Photo leaves around a picture it fits, for its shadow.
++pub(crate) const MARGIN: f32 = 20.0;
++
++/// Whether the picture has its room and its margin at 100 %.
++fn fits_whole(app: &PhotocraftApp, room: egui::Vec2, ppp: f32) -> bool {
++    let foot = parts::BAR + parts::FOOT + 3.0 * parts::GAP;
++    app.session.active().is_some_and(|d| d.doc.size.width as f32 / ppp + 2.0 * MARGIN <= room.x && d.doc.size.height as f32 / ppp + 2.0 * MARGIN + foot <= room.y)
++}
++
++/// How the active picture lies in its canvas: how wide it is and where its middle is.
++fn lay(app: &PhotocraftApp) -> Option<[f32; 3]> {
++    let (picture, canvas) = placed(app)?;
++    let at = picture.center() - canvas.center();
++    Some([picture.width(), at.x, at.y])
++}
++
++/// Fits a picture as it opens and again whenever its room changes, until the person zooms or moves it. A picture smaller
++/// than its room stays at 100 %. Runs before the canvas, which takes the request in the same frame.
++fn keep_fitted(app: &mut PhotocraftApp, room: egui::Vec2, ctx: &egui::Context) {
++    use craft::ui::canvas::{ViewCommands, ViewRequest};
++    let Some((i, doc)) = app.session.active_index().zip(app.session.active().map(|d| d.doc.id.0)) else { return };
++    let whole = fits_whole(app, room, ctx.pixels_per_point());
++    let now = lay(app);
++    let Some(view) = app.ui.views.get_mut(i) else { return };
++    let opens = view.pending.contains(&ViewRequest::Open);
++    let was = STATE.with_borrow(|s| s.fitted).filter(|f| f.doc == doc);
++    let same = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.75);
++    let next = if !view.pending.is_empty() {
++        (opens || view.asks(ViewCommands::FitOnScreen)).then_some(Fitted { doc, room, lay: None, still: false })
++    } else {
++        was.and_then(|f| match (f.lay, now) {
++            _ if (f.room - room).length() > 0.5 => Some(Fitted { room, lay: None, still: false, ..f }),
++            (Some(a), Some(b)) if same(a, b) => Some(Fitted { still: true, ..f }),
++            _ if f.still => None,
++            (_, b) => Some(Fitted { lay: b, ..f }),
++        })
++    };
++    let again = view.pending.is_empty() && next.zip(was).is_some_and(|(n, w)| n.room != w.room);
++    if (opens || again) && !whole {
++        view.clear_pending();
++        view.place(ViewCommands::FitOnScreen);
++    } else if again {
++        view.clear_pending();
++        view.pending.push(ViewRequest::Open);
++    }
++    if next.is_some_and(|f| !f.still) {
++        ctx.request_repaint();
++    }
++    STATE.with_borrow_mut(|s| s.fitted = next);
++}
++
+ /// What the canvas is drawn anew for: the cards over it and the parts at its foot.
+ pub(crate) fn covers_key() -> u64 {
+     use std::hash::{Hash as _, Hasher as _};
+@@ -212,6 +289,35 @@ fn keep(ui: &Ui, panel: &str, height: f32) {
      }
  }
  
 +// ---- the tool's options ----
 +
-+/// Whether the options fill the room there is and go on in a new line: they do not fit it on one.
-+pub(crate) fn options_fill() -> bool {
-+    STATE.with_borrow(|s| s.took.is_some_and(|took| took.line > took.room))
++/// Whether the options stand on more than one line. It holds until the tool or the room changes: without the lines between
++/// their groups they may just fit on fewer.
++pub(crate) fn options_lines() -> bool {
++    STATE.with_borrow(|s| s.took.is_some_and(|took| took.several))
 +}
 +
 +/// Where the options were drawn.
 +pub(crate) fn options_took(rect: Rect) {
-+    let fill = options_fill();
 +    STATE.with_borrow_mut(|s| {
 +        if let Some(took) = &mut s.took {
 +            took.size = rect.size();
-+            if !fill {
-+                took.line = rect.width();
-+            }
++            took.several |= rect.height() > ONE_LINE;
 +        }
 +    });
 +}
@@ -197,16 +279,18 @@ index 75a183e..2c0a963 100644
  // ---- the panel ----
  
  fn begin(app: &mut PhotocraftApp, ctx: &egui::Context) {
-@@ -264,7 +308,7 @@ pub(crate) fn body(app: &mut PhotocraftApp, ui: &mut Ui) {
+@@ -264,8 +370,9 @@ pub(crate) fn body(app: &mut PhotocraftApp, ui: &mut Ui) {
      // The picture has the whole panel under the strip: the parts at its foot float over it (`covered`).
      let top = full.min.y + parts::TOP;
      let area = Rect::from_min_max(pos2(full.min.x, top), pos2(full.max.x, full.max.y.max(top + 40.0)));
 -    let floor = places.bar(0.0).min.y - if options_shown() { parts::GAP + OPTIONS } else { 0.0 };
 +    let floor = places.bar(0.0).min.y - if options_shown() { parts::GAP + options_height() } else { 0.0 };
      STATE.with_borrow_mut(|s| s.floor = floor);
++    keep_fitted(app, area.size(), ui.ctx());
      let mut canvas = ui.new_child(egui::UiBuilder::new().id_salt("quiet_canvas").max_rect(area));
      canvas.set_clip_rect(area.intersect(ui.clip_rect()));
-@@ -389,7 +433,16 @@ fn panel_rows(ui: &mut Ui, rows: &[PanelRow]) {
+     crate::canvas::document_area(app, &mut canvas);
+@@ -389,7 +496,16 @@ fn panel_rows(ui: &mut Ui, rows: &[PanelRow]) {
      for row in rows {
          match row {
              PanelRow::Command(command) => {
@@ -224,7 +308,7 @@ index 75a183e..2c0a963 100644
              }
              PanelRow::Shortcut(command, keys) => {
                  let _ = MenuItem::command(command.clone()).shortcut(keys.clone()).show(ui);
-@@ -625,15 +678,31 @@ fn options(app: &mut PhotocraftApp, ui: &mut Ui, places: &Places, look: &Look) {
+@@ -625,15 +741,32 @@ fn options(app: &mut PhotocraftApp, ui: &mut Ui, places: &Places, look: &Look) {
          return;
      }
      let bar = places.bar(0.0);
@@ -238,8 +322,9 @@ index 75a183e..2c0a963 100644
 +    let tool = app.ui.tool;
 +    let room = places.room().min(OPTIONS_W) - 2.0 * OPTIONS_PAD.x;
 +    let was = STATE.with_borrow_mut(|s| {
-+        let took = s.took.filter(|took| took.tool == tool).unwrap_or(Took { tool, size: vec2(0.0, 0.0), line: 0.0, room });
-+        s.took = Some(Took { room, ..took });
++        let took = s.took.filter(|took| took.tool == tool).unwrap_or(Took { tool, size: vec2(0.0, 0.0), several: false, room });
++        // Other room, other lines.
++        s.took = Some(Took { room, several: took.several && took.room == room, ..took });
 +        took.size
 +    });
 +    let known = was.y > 0.0;
@@ -263,24 +348,94 @@ index 75a183e..2c0a963 100644
  }
  
  /// The colour of what is painted next, with the one behind it: opens the colours.
+@@ -702,14 +835,19 @@ fn more(app: &mut PhotocraftApp, ctx: &egui::Context, hidden: &[usize]) -> Vec<N
+ 
+ // ---- the row at the bottom left ----
+ 
+-/// Where the picture is on the screen.
+-fn picture(app: &PhotocraftApp) -> Option<Rect> {
++/// Where the picture lies, whole, and the canvas it is in.
++pub(crate) fn placed(app: &PhotocraftApp) -> Option<(Rect, Rect)> {
+     use craft::behavior::kurbo::Point;
+     let size = app.session.active()?.doc.size;
+     let (w, h) = (f64::from(size.width), f64::from(size.height));
+     let view = crate::canvas::active_view(app)?;
+     let corners = [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|(x, y)| view.to_screen(Point::new(x, y)));
+-    Some(Rect::from_points(&corners).intersect(view.rect))
++    Some((Rect::from_points(&corners), view.rect))
++}
++
++/// Where the picture is on the screen.
++fn picture(app: &PhotocraftApp) -> Option<Rect> {
++    placed(app).map(|(picture, canvas)| picture.intersect(canvas))
+ }
+ 
+ /// The picture's size, how large it is shown, and what was just said.
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
-index 980fd69..3df99d9 100644
+index 980fd69..5c255c0 100644
 --- a/crates/ui-egui/src/quiet_tests.rs
 +++ b/crates/ui-egui/src/quiet_tests.rs
 @@ -3,6 +3,7 @@
  
  use egui::Rect;
  use egui_kittest::Harness;
-+use egui_kittest::kittest::Queryable as _;
++use egui_kittest::kittest::{NodeT as _, Queryable as _};
  use serde_json::json;
  
  use crate::moss_quiet as parts;
-@@ -121,6 +122,26 @@ fn the_tools_options_show_over_the_bar_when_asked() {
+@@ -121,6 +122,96 @@ fn the_tools_options_show_over_the_bar_when_asked() {
      });
  }
  
++/// The names of what can be used in the options of the current tool; what of it is not whole inside their card goes to `out`.
++fn options_of(h: &Panel, tool: Tool, width: f32, out: &mut Vec<String>) -> std::collections::BTreeSet<String> {
++    use egui::accesskit::Role;
++    let roles = [Role::Button, Role::SpinButton, Role::ComboBox, Role::CheckBox, Role::RadioButton, Role::TextInput, Role::Slider, Role::Switch, Role::ColorWell];
++    let Some(bubble) = at("options_bubble") else {
++        out.push(format!("{tool:?} at {width}: no card"));
++        return Default::default();
++    };
++    if bubble.min.x < 0.0 || bubble.max.x > width || bubble.min.y < parts::TOP {
++        out.push(format!("{tool:?} at {width}: the card {bubble:?} is not in the panel"));
++    }
++    let mut names = std::collections::BTreeSet::new();
++    for node in roles.into_iter().flat_map(|role| h.query_all_by_role(role)) {
++        let (rect, name) = (node.rect(), node.accesskit_node().label().unwrap_or_default());
++        if rect.center().y < bubble.min.y || rect.center().y > bubble.max.y {
++            continue;
++        }
++        if !bubble.expand(0.5).contains_rect(rect) {
++            out.push(format!("{tool:?} at {width}: {name:?} at {rect:?} is not whole in the card {bubble:?}"));
++        }
++        names.insert(name);
++    }
++    names
++}
++
 +#[test]
-+fn the_brushs_options_all_show_in_a_card_as_wide_as_they_are() {
++fn every_option_of_every_tool_is_whole_inside_its_card() {
++    deep(|| {
++        let mut out = Vec::new();
++        let mut wide = std::collections::BTreeMap::new();
++        for width in [1286.0, 460.0] {
++            let mut h = panel(width);
++            press(&mut h, "options");
++            for tool in Tool::ALL.into_iter().filter(|t| *t != Tool::EditToolbar) {
++                h.state_mut().ui.tool = tool;
++                h.run_steps(8);
++                let names = options_of(&h, tool, width, &mut out);
++                match wide.remove(&format!("{tool:?}")) {
++                    None => drop(wide.insert(format!("{tool:?}"), names)),
++                    Some(all) => out.extend(all.difference(&names).map(|name| format!("{tool:?} at {width}: {name:?} is gone"))),
++                }
++            }
++        }
++        assert!(out.is_empty(), "{} faults:\n{}", out.len(), out.join("\n"));
++    });
++}
++
++#[test]
++fn the_brushs_options_stand_in_a_card_as_wide_as_they_are() {
 +    for width in [1286.0, 460.0] {
 +        deep(move || {
 +            let mut h = panel(width);
@@ -289,20 +444,43 @@ index 980fd69..3df99d9 100644
 +            h.run_steps(8);
 +            let (bubble, took) = (at("options_bubble").expect("the options show"), quiet::options_size());
 +            assert!(bubble.width() - took.x < 14.0, "the card {bubble:?} is wider than its options, {took:?}");
-+            assert!(bubble.height() >= took.y && bubble.min.x >= 0.0 && bubble.max.x <= width, "{bubble:?} cuts the options, {took:?}");
-+            for name in ["Mode", "Opacity", "Flow"] {
-+                let field = h.query_all_by_label_contains(name).map(|node| node.rect()).find(|r| bubble.contains_rect(*r));
-+                assert!(field.is_some(), "{name} is not in the card at {bubble:?} at a width of {width}");
++            assert!(bubble.height() >= took.y, "{bubble:?} cuts the options, {took:?}");
++            // The label and its field are one piece.
++            for name in ["Mode", "Opacity", "Flow", "Smoothing"] {
++                let all: Vec<Rect> = h.query_all_by_label(name).map(|node| node.rect()).filter(|r| bubble.contains_rect(*r)).collect();
++                assert!(!all.is_empty() && all.iter().all(|r| (r.center().y - all[0].center().y).abs() < 6.0), "{name} at {width}: {all:?}");
 +            }
 +            assert!(h.query_by_label("Home").is_none());
 +        });
 +    }
 +}
 +
++#[test]
++fn a_fitted_picture_is_fitted_again_when_its_room_changes_and_a_zoomed_one_is_left() {
++    deep(|| {
++        let mut h = panel(1286.0);
++        for width in [900.0, 460.0, 1286.0] {
++            h.set_size(egui::vec2(width, 760.0));
++            h.run_steps(12);
++            let (picture, canvas) = quiet::placed(h.state()).unwrap();
++            let (left, right) = (picture.min.x - canvas.min.x, canvas.max.x - picture.max.x);
++            assert!((left - right).abs() < 2.0 && left >= quiet::MARGIN - 1.0, "at {width} the picture is {left} and {right} from the edges");
++            assert!(left < quiet::MARGIN + 2.0 || picture.width() >= 1199.0 || picture.min.y - canvas.min.y < quiet::MARGIN + 2.0, "at {width} it is smaller than its room: {picture:?} in {canvas:?}");
++        }
++        let ctx = h.ctx.clone();
++        crate::menus::invoke(h.state_mut(), &ctx, "view.zoomIn", json!({})).unwrap();
++        h.run_steps(20);
++        let zoomed = quiet::placed(h.state()).unwrap().0.width();
++        h.set_size(egui::vec2(700.0, 760.0));
++        h.run_steps(12);
++        assert_eq!(quiet::placed(h.state()).unwrap().0.width(), zoomed);
++    });
++}
++
  #[test]
  fn a_bar_at_the_picture_is_over_the_tools_and_goes_where_a_card_covers_it() {
      deep(|| {
-@@ -176,7 +197,7 @@ fn a_card_is_as_tall_as_what_is_in_it() {
+@@ -176,7 +267,7 @@ fn a_card_is_as_tall_as_what_is_in_it() {
  #[test]
  fn only_the_first_letter_of_a_name_is_large() {
      deep(|| {
@@ -311,7 +489,7 @@ index 980fd69..3df99d9 100644
          for (written, shown) in [
              ("Align and Distribute", "Align and distribute"),
              ("Quick Actions", "Quick actions"),
-@@ -189,5 +210,9 @@ fn only_the_first_letter_of_a_name_is_large() {
+@@ -189,5 +280,9 @@ fn only_the_first_letter_of_a_name_is_large() {
          ] {
              assert_eq!(crate::i18n::t(written), shown);
          }
