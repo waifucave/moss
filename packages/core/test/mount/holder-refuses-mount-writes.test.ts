@@ -48,6 +48,8 @@ async function setup() {
   cluster = new Cluster();
   const studio = await cluster.add("Studio", { answers: () => answersFor(phone), askUser: () => phone.ask });
   const beta = await cluster.add("Beta", {
+    // Held to its folders whatever the level (`test/computers/peer-open.test.ts` has the levels with no sandbox).
+    held: true,
     answers: () => answersFor(phone), askUser: () => phone.ask, reviewer: () => async () => "safe",
     fence: (_n, home, mossHome) => new MossFence({ home, mossHome, temp: join(home, "..", "tmp"), bots: ["luna"] }),
     personReads: (_n, home) => () => personReadRules({ user: readRules, userHome: home, sdkHome: join(home, ".moss", "sdk") }),

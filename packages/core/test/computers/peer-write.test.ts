@@ -344,6 +344,8 @@ describe("on the tree service: the read-only rule, the card for the folder, auto
     const render = callCardRenderer((t) => createHash("sha256").update(t).digest("hex"));
     const card = render({ computer: "Beta", method: "tool.run", params: { tool: "Bash", input: { command: "npm install", cwd: "home/Beta/Projects/app" } } });
     expect(JSON.stringify(card?.fields.what)).toContain("Run this command? It can change files only in the folder below, not in the folders around it, and never its .git or settings that run later.");
+    const open = render({ computer: "Beta", method: "tool.run", params: { tool: "Bash", input: { command: "npm install", cwd: "home/Beta/Projects/app" } }, open: true });
+    expect(JSON.stringify(open?.fields.what)).toContain("Run this command? It works there as your own would, in any folder and with the tools you are signed in to.");
   });
 
   test("the owner's ruling: the grant stays the folder the command starts in; the parent is asked for by starting a command there, with a card naming it", async () => {

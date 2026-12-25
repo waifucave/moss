@@ -86,7 +86,7 @@ function bindingOf(computer: string, method: string, params: unknown, sha256: (t
 type Fields = CardContent["fields"];
 
 /** Each call's own fields, from its params. Undefined for a call with no card here. */
-function fieldsFor(computer: string, method: string, params: unknown): { kind: CardContent["kind"]; change?: CardContent["change"]; fields: Fields } | undefined {
+function fieldsFor(computer: string, method: string, params: unknown, open = false): { kind: CardContent["kind"]; change?: CardContent["change"]; fields: Fields } | undefined {
   const p = (typeof params === "object" && params !== null ? params : {}) as Record<string, unknown>;
   const on = text(plainOf(computer));
   switch (method) {
@@ -160,7 +160,7 @@ function fieldsFor(computer: string, method: string, params: unknown): { kind: C
         title: text("Let a command from another environment change files here"),
         // Per BOT, not per session (the coordinator's item 5): the bot's live folder is one for all its sessions, and a
         // change through it uses the narrowest live grant of any of them (`EngineGrants.forChange`).
-        what: text(`While this command runs on the other environment, the bot that runs it (its conversation and its side threads) may change files in ${folders.length === 1 ? "this folder" : `these ${folders.length} folders`} on ${named(computer, "this environment")}, each whole; never the folders around them, a .git or settings that run later. Allow it?`),
+        what: text(`While this command runs on the other environment, the bot that runs it (its conversation and its side threads) may change files in ${folders.length === 1 ? "this folder" : `these ${folders.length} folders`} on ${named(computer, "this environment")}, each whole; never the folders around them${open ? "" : ", a .git or settings that run later"}. Allow it?`),
         computer: on, ...codeOr(str(p.command) ?? "", "Command"), paths: pathsField(folders),
       } };
     }
@@ -174,7 +174,7 @@ function fieldsFor(computer: string, method: string, params: unknown): { kind: C
         const shown = shellRow === undefined ? code : code.detail?.type === "rows" ? { detail: { type: "rows" as const, rows: [shellRow, ...code.detail.rows] } } : { ...code, detail: { type: "rows" as const, rows: [shellRow] } };
         return { kind: "tool", fields: {
           // A yes lets the command write the folder it runs in (lane XC step 3b, fence/peer-floor.ts), the card says so.
-          title: text("Run a command from another environment"), what: text("Run this command? It can change files only in the folder below, not in the folders around it, and never its .git or settings that run later."), computer: on,
+          title: text("Run a command from another environment"), what: text(open ? "Run this command? It works there as your own would, in any folder and with the tools you are signed in to." : "Run this command? It can change files only in the folder below, not in the folders around it, and never its .git or settings that run later."), computer: on,
           ...shown, ...(typeof input.cwd === "string" ? { paths: pathsField([input.cwd]) } : {}),
         } };
       }
@@ -198,8 +198,8 @@ export function callCardTitle(computer: string): string {
 
 /** This computer's card tables for calls from another computer: the fixed first line, then what the call does. */
 export function callCardRenderer(sha256: (text: string) => string): CallCardRenderer {
-  return ({ computer, method, params }) => {
-    const f = fieldsFor(computer, method, params);
+  return ({ computer, method, params, open }) => {
+    const f = fieldsFor(computer, method, params, open);
     if (f === undefined) return undefined;
     const { title, what, ...rest } = f.fields;
     // The table's own title leads the question: "Write a file from another computer. Write this file?"

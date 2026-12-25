@@ -490,7 +490,7 @@ export type SignedAnswerVerdict = "ok" | "bad-hash" | "unbound" | "mismatch" | "
  *  binding exactly this call; undefined when it shows no card for that call, which then takes no signed answer. For
  *  `tree.transfer` the binding comes from the params (`transferBinding`), never from `computer`, so the source and
  *  the destination rebuild the same card (R15). */
-export type CallCardRenderer = (call: { computer: string; method: string; params: unknown }) => CardContent | undefined;
+export type CallCardRenderer = (call: { computer: string; method: string; params: unknown; /** The level here has no sandbox (`tree/peer-open.ts`): the card says what a yes does then. */ open?: boolean }) => CardContent | undefined;
 
 /** The calls another computer's signed answer may lift (R1, R15; J-M2's review), each with a sample call. A receiver's
  *  `CallCardRenderer` (lane C's sealed card tables, C-M3) must render each, binding exactly that call, or the feature

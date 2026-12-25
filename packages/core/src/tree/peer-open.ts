@@ -19,5 +19,6 @@ export function peerOpenLevel(as: Caller, ownLevel: Level | undefined, callLevel
 export async function judgeOpenPeer(level: Level, harmless: boolean, o: Omit<Parameters<typeof judgePeer>[0], "ownLevel" | "callLevel" | "effect" | "readOnly">): Promise<PeerPass> {
   if (level === "automatic" || harmless) return { by: "level", level };
   // (A command at ask if risky is what the reviewer reads first and the person answers for; accept edits differs only for ordinary files.)
-  return { ...await judgePeer({ ...o, ownLevel: "ask-risky", callLevel: "ask-risky", effect: "execute" }), level };
+  const answers = o.answers === undefined ? {} : { answers: { ...o.answers, render: (c: Parameters<typeof o.answers.render>[0]) => o.answers!.render({ ...c, open: true }) } };
+  return { ...await judgePeer({ ...o, ...answers, ownLevel: "ask-risky", callLevel: "ask-risky", effect: "execute" }), level };
 }

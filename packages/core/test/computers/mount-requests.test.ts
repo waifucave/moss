@@ -24,6 +24,8 @@ async function setup() {
   cluster = new Cluster();
   const studio = await cluster.add("Studio", { answers: () => answersFor(phone), askUser: () => phone.ask });
   const beta = await cluster.add("Beta", {
+    // Held to its folders whatever the level (`peer-open.test.ts` has the levels with no sandbox).
+    held: true,
     answers: () => answersFor(phone), askUser: () => phone.ask, reviewer: () => async () => "safe",
     executor: (_name, home) => {
       const floor: PeerFolderOptions = { userHome: home, mossHome: join(home, ".moss"), os: "macos", pathFolders: [] };

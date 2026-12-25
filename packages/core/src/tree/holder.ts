@@ -47,7 +47,7 @@ import { strictestLevel, type AnswerDevices, type AnswerLedger, type CallCardRen
 import { pathWithin } from "../fence/fold";
 import type { Clock } from "../contracts/clock";
 import { ContractError, type Unsubscribe } from "../contracts/common";
-import { fenceContextFor, fencedOutText, judge as fenceJudge, nonAsciiAlias, windowsAlias, type Fence, type FenceOp, type FenceVerdict } from "../contracts/fence";
+import { fenceContextFor, fencedOutText, judge as fenceJudge, nonAsciiAlias, windowsAlias, type Fence, type FencedPath, type FenceOp, type FenceVerdict } from "../contracts/fence";
 import { isInside } from "../contracts/common";
 import { peerFilesDir } from "../bots/paths";
 import { splitTreePath, treeCallBinding, type TreeChange, type TreeData, type TreeReviewer } from "../contracts/tree";
@@ -1938,7 +1938,7 @@ export class LocalHolder implements Holder {
       // The read-denied items (the run folder, the secrets file, key files…) are no one's through the tree, the user's
       // surfaces included: a paired phone or the web companion never reads them; the core reads them directly.
       for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) {
-        const item = this.#readDenied(p);
+        const item = this.#readDenied(p)?.path;
         if (item) throw new ContractError("fenced", `${item} is never read through the folder tree`, { computer: this.#o.name(), reason: "read-denied" });
       }
       return;
@@ -1979,11 +1979,11 @@ export class LocalHolder implements Holder {
   }
 
   /** The read-denied fenced item `real` is in, if any (`deny: "read-write"`), folded as the disk may. */
-  #readDenied(real: string): string | undefined {
+  #readDenied(real: string): FencedPath | undefined {
     const fence = this.#o.fence;
     if (!fence) return undefined;
     const p = foldPath(real, this.os);
-    return fence.fencedSet().find((i) => i.deny === "read-write" && isInside(p, foldPath(i.path, this.os)))?.path;
+    return fence.fencedSet().find((i) => i.deny === "read-write" && isInside(p, foldPath(i.path, this.os)));
   }
 
   #mayRead(real: string, call: HolderCall): boolean {
@@ -2106,7 +2106,10 @@ export class LocalHolder implements Holder {
     if (!fence) return { allowed: true };
     // Open at the level here: only what is no one's through the tree stays closed (the engine's own secrets file and run folder, `#readDenied`).
     if (open) {
-      for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) if (this.#readDenied(p) !== undefined) return { allowed: false, path: p, reason: "moss-home" };
+      for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) {
+        const item = this.#readDenied(p);
+        if (item !== undefined) return { allowed: false, path: item.path, reason: item.kind };
+      }
       return { allowed: true };
     }
     // The caller's reach for the pattern items (`bot-memory`, `sessions-runtime`), as `Fence.forCaller` binds it, and
