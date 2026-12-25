@@ -91,6 +91,16 @@ test("a message the person took back leaves the conversation", () => {
   expect(project(events).items).toEqual([]);
 });
 
+test("a bot's message is corrected in its place, and one it took back leaves with its files", () => {
+  const events = [
+    ev("assistant_message", 2, { text: "It leaves at 9:14." }), ev("reply_files", 3, { files: [{ n: 1, name: "plan.pdf", kind: "file", state: "ok", written: "/x/plan.pdf" }] }),
+    ev("assistant_message", 4, { text: "From platform 3." }), ev("message_changed", 5, { message: "m2-aaaaa", of: 2, text: "It leaves at 9:40." }),
+  ];
+  const words = (more: CoreEvent[]) => project([...events, ...more]).items.map((x) => (x.kind === "bot" ? x.text : x.kind === "files" ? x.files[0]!.name : x.kind));
+  expect(words([])).toEqual(["It leaves at 9:40.", "plan.pdf", "From platform 3."]);
+  expect(words([ev("message_delivery", 6, { messages: [2, 3], message: "m2-aaaaa", state: "not_delivered", takenBack: true })])).toEqual(["From platform 3."]);
+});
+
 describe("not delivered", () => {
   test("a message_delivery with not_delivered marks the named message with its reason", () => {
     const events = [queued(MESSAGES[1]!, 2), ev("message_delivery", 3, { messages: [2], state: "not_delivered", why: "its turn failed" })];

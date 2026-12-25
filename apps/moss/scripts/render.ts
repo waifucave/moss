@@ -197,6 +197,23 @@ if (readme) {
   ask("juniper", "call_render_two_a", [{ question: "Which airline should I check first?", header: "Airline", multiSelect: false, options: opts("The one with the 8:05 nonstop", "The cheapest one") }]);
   ask("juniper", "call_render_two_b", [{ question: "Is a checked bag still needed?", header: "Bag", multiSelect: false, options: opts("Yes, one bag", "No, carry-on only") }]);
 }
+// Replies, reactions, a corrected message and one the bot took back (Cobalt; the design's scenes only).
+if (process.env.MOSS_RENDER_SCENES === "design") {
+  const said = (by: "person" | "bot", text: string) => ({ by, text }), id = (n: number) => `m${n}-aaaaa`;
+  const booked = "Booked: the 9:40, coach 4, seats 31 and 32.", dentist = "Your dentist can also see you on Tuesday at 11.", window = "Is one of the two by the window?", now = "Both are now: I changed them to seats 35 and 36.";
+  engine.feed.set({ subject: { kind: "bots", id: "cobalt" }, state: "idle", name: "Cobalt", since: Date.now() });
+  engine.setTalk("cobalt", []);
+  const say = (e: Record<string, unknown>, n: number) => engine.say("cobalt", { ...e, message: id(n) });
+  say({ type: "user_message", text: "Can you book the train for Friday, two seats?", clientName: "MOSS" }, 1);
+  say({ type: "assistant_message", text: booked, reactions: { person: "👍" } }, 2);
+  say({ type: "assistant_message", text: dentist }, 3);
+  say({ type: "user_message", text: window, clientName: "MOSS", replyTo: { message: id(2), thread: id(2), said: said("bot", booked) } }, 4);
+  say({ type: "assistant_message", text: now, edited: Date.now(), replyTo: { message: id(4), thread: id(2), said: said("person", window) } }, 5);
+  say({ type: "user_message", text: "Tuesday works, thanks!", clientName: "MOSS", reactions: { bot: "👍" }, replyTo: { message: id(3), thread: id(3), said: said("bot", dentist) } }, 6);
+  say({ type: "message_gone", by: "bot" }, 7);
+  say({ type: "assistant_message", text: "It's in your calendar." }, 8);
+  say({ type: "assistant_message", text: "The 9:40 leaves from platform 3, not 5.", replyTo: { message: id(5), thread: id(2), said: said("bot", now) } }, 9);
+}
 if (visual || neutral) {
   await engine.bots.edit("fern", { face: { shape: "tile", color: neutral ? "ink" : "mint", eyes: "round" } });
   engine.feed.set({ subject: { kind: "bots", id: "fern" }, state: "idle", name: "Fern", since: Date.now() });

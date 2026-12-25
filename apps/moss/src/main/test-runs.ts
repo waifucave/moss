@@ -708,6 +708,13 @@ export const SCENES: readonly Scene[] = [
   { name: "ma2-panel-memory", go: { bot: "juniper", panel: true, side: "memory" } },
   { name: "ma2-panel-agents", go: { bot: "juniper", panel: true, side: "agents" } },
   { name: "ma2-panel-names", go: { bot: "juniper", panel: true }, run: `document.querySelector('.side__rail [aria-label="Screen"]').click()` },
+  // The bell's list, and two files of the library as tabs at the top with the second in front.
+  { name: "ma2-bell", go: { bot: "maple", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + s); }; (await until('.bell > button')).click(); await until('.bell__list li'); await new Promise((r) => setTimeout(r, 500)); })()` },
+  { name: "ma2-file-tabs", go: { bot: "juniper", panel: true, side: "files" }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("no " + s); }; (await until('.library [title="Trip plan.pdf"]')).click(); await until('.top-tab'); (await until('.library [title="Harbour.jpg"]')).click(); await until('.file-page img'); await new Promise((r) => setTimeout(r, 500)); })()` },
+  // Replies in the chat, the same as a thread, and a message held (its reactions, Reply and Copy).
+  { name: "ma2-replies", go: { bot: "cobalt", panel: false } },
+  { name: "ma2-replies-thread", go: { bot: "cobalt", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error('no ' + s); }; (await until('.said-quote:not([disabled])')).click(); await until('.thread .bubble'); await new Promise((r) => setTimeout(r, 1200)); })()` },
+  { name: "ma2-replies-held", go: { bot: "cobalt", panel: false }, run: `(async () => { const until = async (s) => { for (let i = 0; i < 100; i++) { const e = document.querySelector(s); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error('no ' + s); }; const b = [...document.querySelectorAll('.messages .bubble--bot')].find((e) => e.textContent.startsWith('Both are now')); const r = b.getBoundingClientRect(); b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 10 })); await until('.held__menu'); await new Promise((r) => setTimeout(r, 800)); })()` },
   { name: "ma2-plugins", go: { page: "plugins", strip: false } },
   { name: "ma2-settings-account", go: { page: "settings", strip: false } },
   { name: "ma2-settings-account-signed-out", go: { page: "settings", strip: false }, account: "signed-out" },
@@ -839,7 +846,7 @@ export function partOf<T>(scenes: readonly T[], part: string | undefined): reado
 /** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
   // MOSS's look in one short run: a chat, one read half way, a card, a question, the strip's pages, the settings and a bot's look.
-  if (only === "design") return SCENES.filter((x) => ["conversation", "long-scrolled", "question", "ma2-panel", "ma2-panel-routines", "ma2-panel-library", "settings-screen", "ma2-settings-bot"].includes(x.name))
+  if (only === "design") return SCENES.filter((x) => ["conversation", "long-scrolled", "question", "ma2-panel", "ma2-panel-routines", "ma2-panel-library", "ma2-panel-names", "ma2-bell", "ma2-file-tabs", "ma2-replies", "ma2-replies-thread", "ma2-replies-held", "settings-screen", "ma2-settings-bot"].includes(x.name))
     // The first window's card takes a moment to say how high it is.
     .map((x) => x.name !== "conversation" || x.run !== undefined ? x : { ...x, run: `(async () => { for (let i = 0; i < 100 && !(document.querySelector(".card iframe")?.offsetHeight > 100); i++) await new Promise((r) => setTimeout(r, 100)); await new Promise((r) => setTimeout(r, 600)); })()` });
   // The bot in the neutral colour: in the list between the others, over its conversation with a card in its colour, in its own
@@ -1111,14 +1118,17 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     if (!loaded) return true;
     loaded = false;
     if (!(await until(async () => await win.webContents.executeJavaScript(`document.getElementById("moss-start") === null`).catch(() => false) === true, 30_000))) return false;
-    const marked = async (): Promise<boolean> => {
-      const [red, green, blue] = meanOf(await win.webContents.capturePage({ x: 0, y: 0, width: 8, height: 8 }), 1, { x: 2, y: 2, w: 4, h: 4 });
+    const marked = async (): Promise<boolean | undefined> => {
+      // Right after the window took another size or theme there is no frame to read yet, and that throws: asked again.
+      const frame = await win.webContents.capturePage({ x: 0, y: 0, width: 8, height: 8 }).catch(() => undefined);
+      if (frame === undefined || frame.isEmpty()) return undefined;
+      const [red, green, blue] = meanOf(frame, 1, { x: 2, y: 2, w: 4, h: 4 });
       return red! > 180 && green! < 90 && blue! > 180;
     };
     await win.webContents.executeJavaScript(`(() => { const m = document.documentElement.appendChild(document.createElement("div")); m.id = "moss-frame-mark"; m.style.cssText = "position:fixed;left:0;top:0;width:16px;height:16px;background:#f0f;z-index:2147483647"; })()`);
-    const shown = await until(marked, 30_000);
+    const shown = await until(async () => await marked() === true, 30_000);
     await win.webContents.executeJavaScript(`document.getElementById("moss-frame-mark")?.remove()`);
-    return shown && await until(async () => !(await marked()), 30_000);
+    return shown && await until(async () => await marked() === false, 30_000);
   };
   let scriptFailed = false;
   if (ready) {
@@ -1193,6 +1203,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             await page.sendCommand("Emulation.setEmulatedMedia", { features: Object.entries({ "prefers-reduced-transparency": "no-preference", "prefers-contrast": "no-preference", "forced-colors": "none", ...scene.media }).map(([name, value]) => ({ name, value })) });
             win.webContents.setZoomFactor(scene.zoom ?? 1);
           }
+          // What the last scene opened is put away: its file tabs, the bell's list.
+          await win.webContents.executeJavaScript(`document.querySelectorAll('.top-tab__close, .bell > button[aria-expanded="true"]').forEach((b) => b.click()); if (document.querySelector('.thread, .held')) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`).catch(() => undefined);
           await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ calm: true, ...scene.go })})`).catch(() => undefined);
           if (!(await opened())) { scriptFailed = true; console.error("MOSS's opening page did not leave the frames", scene.name); }
           let approvalReport = "";

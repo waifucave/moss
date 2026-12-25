@@ -16,7 +16,7 @@ function setup(answer: (method: string, computer: string) => unknown = () => ({ 
   const went: unknown[] = [], settled: string[] = [];
   const door = new OneDoor({
     listMs: 50, routineHere: (id) => id === "r_here", library: () => o.library,
-    there: () => ({ others: () => o.others ?? [], linked: (c: string) => (o.up ?? o.others ?? []).includes(c), acts: (id: string) => (id === FAR ? "Laptop" : undefined), settled: async (id: string) => { settled.push(id); }, act: async (keeper: string, call: { method: string }) => { went.push([keeper, call]); return answer(call.method, keeper); } }) as never,
+    there: () => ({ others: () => o.others ?? [], linked: (c: string) => (o.up ?? o.others ?? []).includes(c), acts: (id: string) => (id === FAR ? "Laptop" : undefined), botAt: (id: string) => (id === FAR ? "Laptop" : undefined), settled: async (id: string) => { settled.push(id); }, act: async (keeper: string, call: { method: string }) => { went.push([keeper, call]); return answer(call.method, keeper); } }) as never,
     phoneMay: () => mayStart,
   });
   const press = (method: string, params: unknown, caller = APP, here: () => unknown = () => "here") => door.through(method, params, caller, here);

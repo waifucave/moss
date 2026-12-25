@@ -3,6 +3,8 @@ package com.waifucave.moss.phone
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -172,12 +174,13 @@ class OpenQuestionUiTest {
         }
         compose.waitForIdle()
 
-        // The question's own card, and its words small above the answer.
-        compose.onAllNodesWithText("Which day suits you?").assertCountEquals(2)
+        // The question keeps its card, with what was picked: that needs no bubble of the person's. An answer to one that isn't read here has its caption.
+        compose.onAllNodesWithText("Which day suits you?").assertCountEquals(1)
         compose.onNodeWithText("Morning or afternoon?").assertIsDisplayed()
-        compose.onNodeWithText("Answered").assertIsDisplayed()
+        compose.onNodeWithText("Tuesday").assertIsSelected()
+        compose.onNodeWithText("Thursday").assertIsNotSelected()
         compose.onNodeWithText("Earlier question?").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Your answer: Tuesday").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Your answer: Tuesday").assertDoesNotExist()
 
         // Once the bot is deleted, the deletion notice shows and the composer is gone.
         c.removeBot(alpha.id)

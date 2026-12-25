@@ -126,7 +126,7 @@ export interface DoorHost {
   /** `get_file` for this session (`sessions/get-file-tool.ts`); `elsewhere`: it is attached to another environment now. */
   getFile?(elsewhere: () => boolean): CoreToolDef | undefined;
   /** Records the files one `send_file` call showed, at the call's place in this session's conversation. */
-  recordReplyFiles?(entries: readonly ReplyFile[], caption?: string): boolean | Promise<boolean>;
+  recordReplyFiles?(entries: readonly ReplyFile[], caption?: string, sent?: { of?: string; replyTo?: string }): boolean | Promise<boolean>;
   /** Every environment it has been attached to (`TreeRouter.visitedRecord`): the host keeps it with the attach record. */
   visitedChanged?(visited: readonly string[]): void;
 }
@@ -454,13 +454,13 @@ export class TreeDoor {
     return files === undefined ? undefined : sendFileTool(files);
   }
 
-  #files(): SendFileToolDeps | undefined {
+  #files(sent?: { of?: string; replyTo?: string }): SendFileToolDeps | undefined {
     const checks = this.#h.replyFiles?.();
     if (checks === undefined || this.#h.recordReplyFiles === undefined || this.#router === undefined) return undefined;
     const host = this.#h;
     return {
       checks,
-      record: (entries, caption) => host.recordReplyFiles!(entries, caption),
+      record: (entries, caption) => host.recordReplyFiles!(entries, caption, sent),
       resolve: async (given) => this.#resolveSendFile(given),
     };
   }
@@ -471,9 +471,9 @@ export class TreeDoor {
   keptAs(path: string): string | undefined { return this.#keptAs.get(path); }
   notKeptLines(): string[] { return this.#notKept.splice(0); }
 
-  /** The files a bot named in its message (`bots/file-forms.ts`), shown as `send_file` shows them: a line for each that was not. */
-  async showFiles(givens: readonly string[], caption?: string): Promise<string[]> {
-    const files = this.#files();
+  /** The files a bot named in its message (`bots/file-forms.ts`), or sent with one (`sent`: that message, or the one the files answer), shown as `send_file` shows them: a line for each that was not. */
+  async showFiles(givens: readonly string[], caption?: string, sent?: { of?: string; replyTo?: string }): Promise<string[]> {
+    const files = this.#files(sent);
     if (files === undefined) return givens.map((g) => `${g}: files can't be shown in this conversation.`);
     const missed: string[] = [];
     for (let i = 0; i < givens.length; i += REPLY_FILE_SEND_TOOL_MAX) {

@@ -1,16 +1,23 @@
 package com.waifucave.moss.phone.engine
 
+import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.Delivery
 import com.waifucave.moss.phone.model.DeliveryTracker
 import com.waifucave.moss.phone.model.DeliveryWords
 import com.waifucave.moss.phone.model.MarkChange
 import com.waifucave.moss.phone.model.MessageRole
+import com.waifucave.moss.phone.model.ReplyLink
 import com.waifucave.moss.phonecore.DeliveryState
 import com.waifucave.moss.phonecore.Disposition
 import com.waifucave.moss.phonecore.ItemKind
+import com.waifucave.moss.phonecore.MessageNote
+import com.waifucave.moss.phonecore.ReactionMark
+import com.waifucave.moss.phonecore.ReplyNote
+import com.waifucave.moss.phonecore.ReplySaid
 import com.waifucave.moss.phonecore.SessionItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The core's typed delivery events as the screens' marks and notes, through `Typed` (what the real client calls). */
@@ -57,6 +64,26 @@ class DeliveryMappingTest {
         assertEquals("Not run: you pressed Stop before it ran", t.mark(1)!!.label)
     }
 
+    @Test fun aBotsOwnMessageItTookBackLeaves() {
+        val t = DeliveryTracker()
+        Typed.observe(item(1, ItemKind.Assistant("From platform 3.", emptyList())), t, bot = true)
+        assertEquals(listOf(MarkChange(1, Delivery.TakenBack)), Typed.observe(delivery(2, 1, DeliveryState.TAKEN_BACK), t, bot = true))
+    }
+
+    /** What a message of a bot's conversation is besides its words, as the conversation has it; an older MOSS says none of it. */
+    @Test fun aMessageSaysWhatItAnswersItsReactionsAndThatItWasCorrected() {
+        val to = ReplyNote("m3-aaaaa", "m1-aaaaa", ReplySaid(true, "at what time?", emptyList(), false))
+        val note = MessageNote("m5-aaaaa", to, listOf(ReactionMark("1", "\uD83D\uDC4D")), "\u2705", 9L, false)
+        val said = Typed.message(item(5, ItemKind.Assistant("At nine.", emptyList())).copy(note = note), true) { null }!!
+        assertEquals(listOf("m5-aaaaa", "s1#3", "s1#1", "\u2705"), listOf(said.message, said.replyTo, said.thread, said.reaction))
+        assertEquals(ReplyLink.Said(true, "at what time?"), said.replied)
+        assertEquals(mapOf("1" to "\uD83D\uDC4D"), said.reactions)
+        assertEquals(true, said.edited)
+        assertEquals(ChatMessage("s1#5", MessageRole.bot, "At nine.", 1L), Typed.message(item(5, ItemKind.Assistant("At nine.", emptyList())), true) { null })
+        val gone = Typed.message(item(5, ItemKind.MessageGone(false)).copy(note = MessageNote("m5-aaaaa", null, emptyList(), null, null, false)), true) { null }!!
+        assertEquals(listOf(true, "m5-aaaaa", ""), listOf(gone.takenBack, gone.message, gone.text))
+    }
+
     @Test fun aMessageTakenBackIsMarkedSo() {
         val t = DeliveryTracker()
         assertEquals(listOf(MarkChange(1, Delivery.TakenBack)), feed(t, user(1, Disposition.Queued), delivery(2, 1, DeliveryState.TAKEN_BACK, "you took it back")))
@@ -91,5 +118,15 @@ class DeliveryMappingTest {
         val m = message(item(6, ItemKind.AgentStartRefused("codex", "The tool was refused: the person declined it.")))!!
         assertEquals(MessageRole.note, m.role)
         assertEquals("Codex wasn't started: The tool was refused: the person declined it.", m.text)
+        assertTrue("the bot is told, and says itself what the person should know", m.forBot)
+    }
+
+    @Test fun anAgentTheBotStartedIsItsSessionsBlock() {
+        val m = Typed.message(item(6, ItemKind.AgentOpened("c_abc12345", "codex", "Studio", "Say \"hello\"")), true) { null }!!
+        assertEquals("c_abc12345", m.opened)
+        assertTrue(!m.forBot)
+        assertEquals("```moss-bot\n{\"type\":\"session\",\"id\":\"c_abc12345\",\"title\":\"Say \\\"hello\\\"\"}\n```", m.text)
+        // With no title it is called what the agent is.
+        assertTrue("\"title\":\"Codex\"" in Typed.message(item(7, ItemKind.AgentOpened("c_abc12345", "codex", null, null)), true) { null }!!.text)
     }
 }

@@ -249,12 +249,19 @@ enum AuditRunner {
     /// the bar, the letters' darkest line goes from 60 at 18 points to full black at 30. It can be read there, but the audit takes its pale tops for its colour.
     static let topBarSoftEdge: CGFloat = 30
 
-    /// The box to scroll for an element that isn't in plain view: the one that cuts it off, or the page's own when it lies behind the tabs or the top bar.
+    /// What the system's search field at a page's foot lies over: its glass is wider than the field that is read, 12 points up, with the soft edge of every
+    /// bar at the foot above that, and everything below it to the screen's end shows through too.
+    static func footOf(_ field: XCUIElementSnapshot) -> CGRect {
+        CGRect(x: -10_000, y: field.frame.minY - 12 - composerFadeHeight, width: 20_000, height: 10_000)
+    }
+
+    /// The box to scroll for an element that isn't in plain view: the one that cuts it off, or the page's own when it lies behind the tabs, the top bar or
+    /// a search field at the foot.
     static func hiding(_ element: XCUIElementSnapshot, within: [XCUIElementSnapshot], under bars: [XCUIElementSnapshot]) -> ScrollingBox? {
         if let box = boxCutting(element, within: within) { return box }
         guard bars.contains(where: { bar in
-            let over = bar.elementType == .navigationBar ? CGRect(x: bar.frame.minX, y: bar.frame.minY, width: bar.frame.width, height: bar.frame.height + topBarSoftEdge) : bar.frame
-            return (bar.identifier == "phone-tabs" || bar.elementType == .navigationBar) && over.intersects(element.frame) && !within.contains { $0.identifier == bar.identifier && $0.frame == bar.frame }
+            let over = bar.elementType == .searchField ? footOf(bar) : bar.elementType == .navigationBar ? CGRect(x: bar.frame.minX, y: bar.frame.minY, width: bar.frame.width, height: bar.frame.height + topBarSoftEdge) : bar.frame
+            return (bar.identifier == "phone-tabs" || bar.elementType == .navigationBar || bar.elementType == .searchField) && over.intersects(element.frame) && !within.contains { $0.identifier == bar.identifier && $0.frame == bar.frame }
         }),
               let box = within.first(where: { scrolls.contains($0.elementType) }) else { return nil }
         return ScrollingBox(frame: box.frame, inner: descendants(box).filter { scrolls.contains($0.elementType) }.map(\.frame))
@@ -264,12 +271,17 @@ enum AuditRunner {
     static func openPart(of box: CGRect, under bars: [XCUIElementSnapshot]) -> CGRect {
         var low = box.minY, high = box.maxY
         for bar in bars where bar.frame.intersects(box) && !bar.frame.insetBy(dx: -1, dy: -1).contains(box) {
-            if bar.frame.midY > box.midY { high = min(high, bar.frame.minY - (bar.identifier == "chrome-composer" ? composerFadeHeight : 0)) } else { low = max(low, bar.frame.maxY + (bar.elementType == .navigationBar ? topBarSoftEdge : 0)) }
+            if bar.elementType == .searchField { high = min(high, footOf(bar).minY) } else if bar.frame.midY > box.midY { high = min(high, bar.frame.minY - (bar.identifier == "chrome-composer" ? composerFadeHeight : 0)) } else { low = max(low, bar.frame.maxY + (bar.elementType == .navigationBar ? topBarSoftEdge : 0)) }
         }
         return high > low ? CGRect(x: box.minX, y: low, width: box.width, height: high - low) : box
     }
     static func bars(_ root: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
-        descendants(root).filter { $0.elementType == .navigationBar || ["chrome-composer", "phone-tabs"].contains($0.identifier) }
+        descendants(root).filter { $0.elementType == .navigationBar || ["chrome-composer", "phone-tabs"].contains($0.identifier) } + searchAtFoot(root, half: root.frame.midY)
+    }
+    /// The search fields in the lower half of the screen; one that scrolls with a list lies over nothing.
+    static func searchAtFoot(_ node: XCUIElementSnapshot, half: CGFloat) -> [XCUIElementSnapshot] {
+        if scrolls.contains(node.elementType) { return [] }
+        return (node.elementType == .searchField && node.frame.midY > half ? [node] : []) + node.children.flatMap { searchAtFoot($0, half: half) }
     }
 
     /// The finger's way that brings the element wholly into the box; nil when it is larger than the box.

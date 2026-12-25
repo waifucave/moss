@@ -58,6 +58,9 @@ interface EngineClient {
         return page.messages to if (page.hasMore) page.messages.firstOrNull()?.at else null
     }
     suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing
+    /** What a bot remembers, read only: its files, and the words of one. */
+    suspend fun memory(bot: String): List<com.waifucave.moss.phone.model.BotMemoryFile> = emptyList()
+    suspend fun memoryText(bot: String, path: String): String = ""
     suspend fun botActivity(): List<BotActivity> = emptyList()
     suspend fun bots(): List<Bot>
     suspend fun botSummaries(): List<BotSummary>
@@ -91,6 +94,14 @@ interface EngineClient {
 
     /** `session.send` with a `UserMessageInput` (the client id makes a resend one message). */
     suspend fun send(session: String, text: String, clientMessageId: String, images: List<String> = emptyList(), files: List<String> = emptyList())
+    /** The same message, as an answer to a message of a bot's conversation ([ChatMessage.message]). */
+    suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?): Unit =
+        send(session, text, clientMessageId, images, files)
+    /** `session.react`: the person's reaction to one piece of a message of a bot's conversation; [emoji] `null` takes it back. [words]: what the piece says, so
+     *  the bot is told what was meant. Throws [MessageBoxNotOffered] on an older MOSS, as [thread] does. */
+    suspend fun react(session: String, message: String, piece: String, emoji: String?, words: String): Unit = throw MessageBoxNotOffered()
+    /** `session.thread`: the whole thread of replies a message is in, oldest first, also what isn't loaded. */
+    suspend fun thread(session: String, message: String): MessagePage = throw MessageBoxNotOffered()
     /** The same message, but it waits for the running turn's end even where the agent would take it now (`wait`). */
     suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String> = emptyList(), files: List<String> = emptyList()) { throw MessageBoxNotOffered() }
     /** `session.offers`: what a coding session's message box can do now. Throws [MessageBoxNotOffered] on an older MOSS. */
@@ -138,8 +149,8 @@ interface EngineClient {
     suspend fun filePiece(at: com.waifucave.moss.phone.model.FileAt, offset: Long): com.waifucave.moss.phone.model.FilePiece
     /** Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry. */
     suspend fun keptFiles(ids: List<String>): List<com.waifucave.moss.phone.model.KeptFile> = emptyList()
-    /** The small picture (JPEG) of one the person sent (`library.small`), by the id its message carries; null: there is none now. */
-    suspend fun smallPicture(id: String): ByteArray? = null
+    /** The small picture (JPEG) of a file of the library (`library.preview`), by its id in the list; one a message carries by `k.` and its id. null: there is none now. */
+    suspend fun libraryPreview(id: String): ByteArray? = null
     /** The library's list, newest first (`library.list`): [query], words of a name; [cursor]: where the last page ended. */
     suspend fun library(query: String, cursor: String?): com.waifucave.moss.phone.model.LibraryPage = throw UnsupportedOperationException("library.list")
     /** What the kept files take, and where. */

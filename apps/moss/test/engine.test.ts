@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { daemonEndpoint, dial, type DaemonClient } from "../src/main/client";
 import { messageOf, MossEngine } from "../src/main/engine";
+import type { Message } from "../src/shared/view";
 import { PresenceReporter } from "../src/main/presence";
 import { SealedFrames } from "../src/main/sealed";
 import { mossHello } from "../src/main/connection";
@@ -145,6 +146,28 @@ describe("the conversation", () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(await engine.send("kite", "Yes, go ahead", "m1")).toEqual({ ok: true });
     await until(() => got.includes("kite:Yes, go ahead"));
+  });
+
+  test("a message goes as the answer to another one, by the id it has in the window; the thread it is in; a reaction to one bubble", async () => {
+    const { engine } = await setup();
+    await engine.conversation("juniper");
+    const heard = new Map<string, Message>();
+    engine.onMessage((_b, m) => heard.set(m.text, m));
+    expect(await engine.send("juniper", "Plan my week", "c-1")).toEqual({ ok: true });
+    await until(() => heard.has("Plan my week"));
+    const first = heard.get("Plan my week")!;
+    expect(await engine.send("juniper", "Tuesday first", "c-2", [], [], first.id)).toEqual({ ok: true });
+    await until(() => heard.has("Tuesday first"));
+    const second = heard.get("Tuesday first")!;
+    expect(second).toMatchObject({ replyTo: first.id, thread: first.id });
+    expect((await engine.replyThread("juniper", second.id))?.messages.map((m) => m.id)).toEqual([first.id, second.id]);
+    expect(await engine.react("juniper", second.id, "\u{1F44D}", "1", "first")).toEqual({ ok: true });
+    await until(() => heard.get("Tuesday first")!.ownReactions !== undefined);
+    expect(heard.get("Tuesday first")).toMatchObject({ id: second.id, ownReactions: { "1": "\u{1F44D}" } });
+    expect(await engine.react("juniper", second.id, null, "1")).toEqual({ ok: true });
+    await until(() => heard.get("Tuesday first")!.ownReactions === undefined);
+    expect(await engine.react("juniper", "s_x:999", "\u{1F44D}", "0")).toMatchObject({ ok: false });
+    expect(await engine.replyThread("juniper", "s_x:999")).toBeUndefined();
   });
 
   test("files go with the words, and the engine's own sentence about a refused file is the reason shown, as it is", async () => {
@@ -569,15 +592,18 @@ describe("the status line's inputs", () => {
     const { e, engine } = await setup();
     await engine.conversation("juniper");
     const heard: Record<string, unknown>[] = [];
-    engine.onMessage((_b, m) => heard.push({ text: m.text, coming: m.coming, came: m.came, stood: m.stood, id: m.id }));
-    const bubble = (text: string, first: boolean) => e.hear("juniper", { type: "reply_bubble", seq: 9, ts: 1, text, first });
+    engine.onMessage((_b, m) => heard.push({ text: m.text, coming: m.coming, came: m.came, stood: m.stood, id: m.id, replyTo: m.replyTo, thread: m.thread, replied: m.replied }));
+    const replyTo = { message: "m4-aaaaa", thread: "m2-aaaaa", said: { by: "person", text: "and Tuesday?" } };
+    const bubble = (text: string, first: boolean) => e.hear("juniper", { type: "reply_bubble", seq: 9, ts: 1, text, first, ...(first ? { replyTo } : {}) });
     bubble("Cut off before it began.", false);
     // Heard before anything of the turn: there already when this window came.
     await until(() => { if (heard.length === 0) bubble("One.\n\n", true); return heard.length > 0; });
     expect(heard[0]).toMatchObject({ text: "One.\n\n", coming: true, stood: true });
     bubble("Two.\n\n", false);
     await until(() => heard.at(-1)!.text === "One.\n\nTwo.\n\n");
-    expect(heard.at(-1)).toMatchObject({ coming: true, stood: true, id: heard[0]!.id });
+    // Which message it answers is said with its first bubble, and holds for all of them.
+    const session = String(heard[0]!.id).split(":coming:")[0];
+    expect(heard.at(-1)).toMatchObject({ coming: true, stood: true, id: heard[0]!.id, replyTo: `${session}:4`, thread: `${session}:2`, replied: { from: "user", text: "and Tuesday?" } });
     e.hear("juniper", { type: "assistant_message", seq: 10, ts: 2, threadId: "main", text: "One.\n\nTwo.\n\nThree." });
     await until(() => heard.at(-1)!.came === true);
     expect(heard.at(-1)).toMatchObject({ text: "One.\n\nTwo.\n\nThree.", came: true, coming: undefined });
@@ -811,8 +837,8 @@ describe("the library, from the engine", () => {
   test("its list a page at a time: who sent a file, what the person sent, and what lies on an environment that is off", async () => {
     const { engine } = await setup();
     expect(await engine.library("")).toEqual({ asking: false, next: "2", items: [
-      { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: 3_000, size: 1_240_000, of: "Juniper" },
-      { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: 2_000, of: "Juniper", attached: true },
+      { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: 3_000, size: 1_240_000, of: "Juniper", kept: { on: "Studio", files: ["file_1"] } },
+      { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: 2_000, of: "Juniper", attached: true, kept: { on: "Studio", files: ["file_2"] } },
     ] });
     expect(await engine.library("", "2")).toEqual({ asking: false, items: [{ id: "o.c1.Budget.xlsx", name: "Budget.xlsx", kind: "sheet", at: 1_000, of: "Plan the year", away: "Laptop" }] });
     expect(await engine.library("harbour")).toMatchObject({ items: [{ id: "k.file_2" }] });

@@ -235,6 +235,10 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     return item;
   };
 
+  /** What a bot sent, by its place in the log. */
+  const botsAt = (seq: number | undefined): BotItem | FilesItem | undefined =>
+    seq === undefined ? undefined : items.find((x): x is BotItem | FilesItem => (x.kind === "bot" || x.kind === "files") && x.seq === seq);
+
   /** The model has it now. One that stood over the box until then takes its place where that happened, not where it was typed. */
   const taken = (item: (ConversationItem & { delivery?: Delivery }) | undefined): void => {
     if (item?.delivery?.state !== "queued") return;
@@ -596,12 +600,18 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const why = oneLine(e.why, 500);
         for (const n of seqsOf(e.messages)) {
           const item = marked.get(n);
+          if (e.takenBack === true) { const gone = item ?? botsAt(n), at = gone === undefined ? -1 : items.indexOf(gone); if (at >= 0) items.splice(at, 1); continue; }
           if (item === undefined) continue;
           if (state === "taken") taken(item);
-          else if (e.takenBack === true) { const at = items.indexOf(item); if (at >= 0) items.splice(at, 1); }
           else if (state === "waiting") item.delivery = { state: "queued" };
           else if (state === "not_delivered") item.delivery = { state: "not_delivered", ...(why ? { why } : {}) };
         }
+        break;
+      }
+      case "message_changed": {
+        // A bot corrected a message of its own: its words, or the line over files it sent without any.
+        const item = botsAt(num(e.of)), text = str(e.text);
+        if (item !== undefined && text !== undefined) { if (item.kind === "bot") item.text = text; else item.caption = text; }
         break;
       }
       case "agent_start_refused": {

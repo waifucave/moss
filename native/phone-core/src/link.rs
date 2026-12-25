@@ -1489,12 +1489,12 @@ impl Inner {
 
     /// The person's message to a session: stamped with this phone's clock and signed with its answer key, as the
     /// desktop app signs (`AnswerKey.signUserMessage`), so a computer that relays it can show the turn is the user's.
-    async fn send_message(&self, session: &str, text: &str, client_message_id: &str, images: &[String], files: &[String], wait: bool) -> Result<u64, CoreError> {
+    async fn send_message(&self, session: &str, text: &str, client_message_id: &str, images: &[String], files: &[String], wait: bool, reply_to: Option<&str>) -> Result<u64, CoreError> {
         let sent_at = now_ms() as i64;
         let hash = cards::user_message_hash(text, images, files);
         let input = cards::user_message_signing_input(session, client_message_id, &hash, sent_at);
         let signature = bytes::b64(&self.identity.answer.sign(input.as_bytes()));
-        let message = user_message(text, client_message_id, sent_at, &signature, images, files, wait);
+        let message = user_message(text, client_message_id, sent_at, &signature, images, files, wait, reply_to);
         let r = self.call("session.send", json!({ "id": session, "message": message })).await?;
         r.get("seq").and_then(Value::as_u64).ok_or_else(|| CoreError::protocol("session.send answered no seq"))
     }
@@ -1698,13 +1698,21 @@ impl Connection {
     /// message. Returns the message's place in the session.
     pub async fn send_message(&self, session: String, text: String, client_message_id: String, images: Vec<String>, files: Vec<String>) -> Result<u64, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files, false).await }).await
+        crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files, false, None).await }).await
+    }
+
+    /// The same message to a bot, as an answer to a message of its conversation (`MessageNote.message`), the person's or the bot's. `reply_to` isn't in what
+    /// the phone signs, so an environment whose MOSS doesn't know replies takes it as a message of its own.
+    pub async fn send_reply(&self, session: String, text: String, client_message_id: String, images: Vec<String>, files: Vec<String>, reply_to: String) -> Result<u64, CoreError> {
+        crate::engine::need_message(&reply_to)?;
+        let inner = self.inner.clone();
+        crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files, false, Some(&reply_to)).await }).await
     }
 
     /// The same message, but it waits for the running turn's end even where the agent would take it now (`wait`).
     pub async fn send_waiting_message(&self, session: String, text: String, client_message_id: String, images: Vec<String>, files: Vec<String>) -> Result<u64, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files, true).await }).await
+        crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files, true, None).await }).await
     }
 
     /// Sends a file for the session's next message (`session.stageFile`, in 512 KiB chunks); name it in
@@ -1783,6 +1791,15 @@ impl Connection {
     /// `session.read`, up to the event `up_to`: the person has seen the coding session that far.
     pub async fn session_seen(&self, session: String, up_to: i64) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::session_seen(&*i, &session, up_to))
+    }
+    /// `session.react`: the person's reaction to one piece (`ReactionMark.piece`) of a message of a bot's conversation (`MessageNote.message`); none takes it
+    /// back. `words`: what the piece says.
+    pub async fn react(&self, session: String, message: String, piece: String, emoji: Option<String>, words: String) -> Result<(), CoreError> {
+        typed!(self, |i| crate::engine::react(&*i, &session, &message, &piece, emoji, &words))
+    }
+    /// `session.thread`: a thread of replies, found from any message in it, as a page.
+    pub async fn thread(&self, session: String, message: String) -> Result<crate::engine::MessagePage, CoreError> {
+        typed!(self, |i| crate::engine::thread(&*i, &session, &message))
     }
     pub async fn sessions(&self) -> Result<Vec<crate::engine::SessionRow>, CoreError> {
         typed!(self, |i| crate::engine::sessions(&*i))
@@ -1960,9 +1977,9 @@ impl Connection {
     pub async fn library_files(&self, ids: Vec<String>) -> Result<Vec<crate::engine::KeptFile>, CoreError> {
         typed!(self, |i| crate::engine::library_files(&*i, ids))
     }
-    /// The small picture of one the person sent, by the id its message carries. An older MOSS has no such call.
-    pub async fn library_small(&self, id: String) -> Result<Option<String>, CoreError> {
-        typed!(self, |i| crate::engine::library_small(&*i, &id))
+    /// The small picture of a file of the library; one a message carries by `k.` and its id. An older MOSS has no such call.
+    pub async fn library_preview(&self, id: String) -> Result<Option<String>, CoreError> {
+        typed!(self, |i| crate::engine::library_preview(&*i, &id))
     }
     pub async fn start_options(&self, backend: String, computer: Option<String>) -> Result<crate::engine::BackendOptions, CoreError> {
         typed!(self, |i| crate::engine::start_options(&*i, &backend, computer))
@@ -2117,14 +2134,18 @@ impl Drop for Connection {
     }
 }
 
-/// The person's message as `session.send` takes it; `wait` is said only by one told to wait for the running turn's end.
-fn user_message(text: &str, client_message_id: &str, sent_at: i64, signature: &str, images: &[String], files: &[String], wait: bool) -> Value {
+/// The person's message as `session.send` takes it; `wait` is said only by one told to wait for the running turn's end, `replyTo` by an answer to a message.
+#[allow(clippy::too_many_arguments)]
+fn user_message(text: &str, client_message_id: &str, sent_at: i64, signature: &str, images: &[String], files: &[String], wait: bool, reply_to: Option<&str>) -> Value {
     let mut message = json!({
         "text": text, "clientMessageId": client_message_id, "sentAt": sent_at, "signature": signature,
         "images": cards::numbered(images), "files": cards::numbered(files),
     });
     if wait {
         message["wait"] = json!(true);
+    }
+    if let Some(to) = reply_to {
+        message["replyTo"] = json!(to);
     }
     message
 }
@@ -2135,8 +2156,10 @@ mod message_tests {
 
     #[test]
     fn a_message_says_wait_only_when_it_was_told_to() {
-        let waits = user_message("later", "m1", 5, "sig", &[], &["received/a.pdf".into()], true);
+        let waits = user_message("later", "m1", 5, "sig", &[], &["received/a.pdf".into()], true, None);
         assert_eq!((waits["wait"].as_bool(), waits["text"].as_str(), waits["files"][0]["n"].as_u64()), (Some(true), Some("later"), Some(1)));
-        assert!(user_message("now", "m2", 5, "sig", &[], &[], false).get("wait").is_none());
+        let now = user_message("now", "m2", 5, "sig", &[], &[], false, None);
+        assert!(now.get("wait").is_none() && now.get("replyTo").is_none());
+        assert_eq!(user_message("at what time?", "m3", 5, "sig", &[], &[], false, Some("m18-k3f9z"))["replyTo"], "m18-k3f9z");
     }
 }
