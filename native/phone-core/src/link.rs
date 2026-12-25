@@ -45,7 +45,7 @@ mod tab_phone;
 mod tab_watch;
 pub use tab_input::{KeyAction, MouseAction, MouseButton, TabInput};
 pub use tab_phone::PhoneBrowserItem;
-pub use screen_watch::{ScreenControlEvent, ScreenWatch};
+pub use screen_watch::{ScreenControlEvent, ScreenSound, ScreenWatch};
 pub use tab_watch::{TabCodec, TabEnd, TabFrame, TabWatch};
 use crate::cards::{CardState, Checked};
 use crate::names::computers_words;

@@ -87,6 +87,7 @@ shoot() { # appearance, prefix, bundle, name, args...
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
       model-menu|model-menu-other) test=testModelMenu ;;
+      screen-watch-more|screen-watch-clipboard|screen-watch-pasted) test=testScreenButtons ;;
       screen-watch-*) test=testScreen ;;
     esac
     if [ -n "$test" ]; then
@@ -332,6 +333,9 @@ for AP in light dark; do
   # An environment's screen: its row, one this phone isn't paired with, and which one when several are there.
   shoot $AP code $CODE environment-screen-row -screen environments -scenario codeLayout -open Studio
   for n in upright zoomed keys side side-keys; do shoot $AP code $CODE screen-watch-$n; done
+  if [ "$LABEL" = after ] || grep -q 'func testScreenButtons(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    for n in more clipboard pasted; do shoot $AP code $CODE screen-watch-$n; done
+  fi
   shoot $AP code $CODE environment-screen-unpaired -screen environments -scenario codeLayout -environmentScreen Notebook
   shoot $AP moss $MOSS environment-screen-row -screen conversation -scenario quiet -open alpha -settingsTab files
   shoot $AP moss $MOSS environment-screen-which -screen conversation -scenario multiHost -open alpha -settingsTab files -environmentScreen '?'

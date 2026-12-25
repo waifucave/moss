@@ -920,10 +920,14 @@ export class LeaseCoordinator {
     const takeFrom = this.#takeFrom;
     this.#takeNow = false;
     this.#takeFrom = undefined;
-    // A nudge takes at once only when the lease was let go (a released record names no holder) or comes from the last
-    // holder itself (a hand-over or a hand-back). Over a lapsed record from anyone else, the last holder may still be
-    // acting, cut off from the handshake: the usual checks run first (check 4, L4).
-    const fromLastHolder = takeNow && (lease.known().holderRaw === null || (takeFrom !== undefined && takeFrom === lease.lastHolder()));
+    // A nudge takes at once only when it comes from the last holder itself (a hand-over or a hand-back), or over a record nobody has held yet. Over a
+    // lapsed record from anyone else, the last holder may still be acting, cut off from the handshake: the usual checks run first (check 4, L4).
+    const k = lease.known();
+    const letGo = k.holderRaw === null && k.epoch > 0;
+    // The holder is known from the record it was read in, or it is the main one the person chose: that one only ever asks another to take what it let go,
+    // and may have held it too shortly to be read here.
+    const fromHolder = takeFrom !== undefined && (takeFrom === lease.lastHolder() || (letGo && this.choice.chosen() && takeFrom === this.choice.current()));
+    const asked = takeNow && (fromHolder || (k.holderRaw === null && !letGo));
     if (this.#yieldedAt !== undefined) {
       // Handed over: the bots went to another computer. Only if none took them in two leases' time does this one.
       if (this.#o.clock.monotonic() - this.#yieldedAt < 2 * lease.ttlMs) {
@@ -932,8 +936,11 @@ export class LeaseCoordinator {
       }
       this.#yieldedAt = undefined;
     }
-    if (this.choice.isSelf() || fromLastHolder) {
-      if (this.#mayStartTenure()) await this.#acquire(fromLastHolder ? "asked" : "the main");
+    if (this.choice.isSelf() || asked || (takeNow && letGo)) {
+      // Let go of, not lapsed: it is on its way to the environment it was handed to. One the holder didn't ask gives that one a moment to have it: this
+      // one, or the one that nudged it, may not have heard yet whom the person chose.
+      if (letGo && !asked && (await this.#waitTaken(this.#o.nudgeWaitMs ?? 2_000))) return;
+      if (this.#mayStartTenure()) await this.#acquire(asked ? "asked" : "the main");
       return;
     }
     const main = this.choice.current();
