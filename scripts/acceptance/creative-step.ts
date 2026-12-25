@@ -1406,7 +1406,7 @@ export async function creativeLargeDesignStep(ctx: ExampleCtx): Promise<string> 
       for (let i = 0, x = 0x2545f491; i < px.data.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; px.data[i] = i % 4 === 3 ? 255 : x & 255; }
       g.putImageData(px, 0, 0);
       const url = await new Promise(async (done) => { const r = new FileReader(); r.onload = () => done(r.result); r.readAsDataURL(await c.convertToBlob({ type: "image/png" })); });
-      const said = await window.figcraft.execute("image.replace", { ids: [${id}], data: url.slice(url.indexOf(",") + 1) });
+      const said = await window.figcraft.execute("image.replace", { ids: [${id}], index: 0, data: url.slice(url.indexOf(",") + 1) });
       return "put " + url.length + " " + JSON.stringify(said ?? null).slice(0, 200);
     })().catch((e) => "failed " + e)`);
     out(`large design ${put?.value}`);
