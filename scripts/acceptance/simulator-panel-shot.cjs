@@ -6,6 +6,8 @@ const { pathToFileURL } = require("node:url");
 const [page, out] = process.argv.slice(-2);
 app.commandLine.appendSwitch("force-device-scale-factor", "2");
 app.dock?.hide();
+// One window after the other: the first one closing isn't the end.
+app.on("window-all-closed", () => {});
 app.whenReady().then(async () => {
   for (const theme of ["light", "dark"]) {
     const win = new BrowserWindow({ show: false, width: 460, height: 960, webPreferences: { offscreen: true } });
