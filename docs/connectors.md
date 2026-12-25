@@ -90,7 +90,8 @@ this engine an environment that is off is known again once it was on.
 
 `Suggest` and `Glossary` weigh every connector, the person's own apps and what is set up once by the same rule (`registry/word-match.ts`): whole words, then beginnings of words, and a piece
 inside a word only when nothing fits better and never one of three letters or fewer. The name and the words a service is found by (`finds`) count before the sentence about it. What fits best
-is said first; where two fit alike, the person's own apps come first. A new service gets the words somebody would say for it, and a row in `suggest.test.ts` where one of them is another's too.
+is said first; where two fit alike, a named service with no way in that MOSS could use comes first (it is done in the browser), then the person's own apps, MOSS's list and what is set up once. A new
+service gets the words somebody would say for it. A word that another of its kind has only in its sentence goes to that one too, or the new one stands before it: `suggest.test.ts` has the rows.
 
 ## Set up once by the person: Google and GitHub
 

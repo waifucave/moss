@@ -236,7 +236,7 @@ describe("Glossary: a search loads what plainly fits", () => {
     const off = ["google", "google-cloud", "meta", "github"].map((id) => ({ id: `moss/${id}`, name: id, state: "off", enabled: false, children: [], provenance: { by: "core" }, manifest: {} }));
     const tool = glossaryTool({ tools: () => [held("Suggest", "Find a connector or plugin")], registry: { entries: () => [], get: () => undefined, list: () => off, points: () => [] } as never, searchLoads: () => true });
     const found = async (query: string) => [...(await tool.run({ query })).text.matchAll(/^- (\S+) \(connector\)/gm)].map((m) => m[1]!);
-    for (const [query, id] of Object.entries({ "facebook ads": "meta", ads: "meta", "google cloud": "google-cloud", google: "google", "google drive": "google", s3: "aws", bigquery: "google-cloud", notion: "notion", jira: "atlassian", github: "github", "3d model": "tripo" })) expect([query, (await found(query))[0]]).toEqual([query, id]);
+    for (const [query, id] of Object.entries({ "facebook ads": "meta", ads: "meta", "google cloud": "google-cloud", google: "google", "google drive": "google", s3: "aws", bigquery: "google-cloud", notion: "notion", jira: "atlassian", github: "github", "3d model": "tripo", issues: "linear", deploy: "vercel", models: "hugging-face", tasks: "todoist" })) expect([query, (await found(query))[0]]).toEqual([query, id]);
     expect(await found("ads")).toEqual(["meta"]);
   });
 

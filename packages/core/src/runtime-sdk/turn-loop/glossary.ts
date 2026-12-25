@@ -226,7 +226,7 @@ export function glossaryIndex(deps: GlossaryDeps): GlossaryItem[] {
   if (reg === undefined) return items;
   // Only where the session can propose one; in memory, and no field but these: a picture of one is up to 64 KiB.
   if (items.some((i) => i.kind === "tool" && i.name === SUGGEST_NAME)) {
-    const plugins = reg.list(), open = [...partList(plugins).filter((p) => !p.on && !connected.has(p.plugin)), ...setUpList(plugins).filter((p) => !p.on).map((p) => ({ ...p, finds: foundBy(p.id) })), ...connectorList(plugins).filter((c) => c.plugin === undefined).map((c) => ({ id: c.id, name: c.name, about: c.about, finds: foundBy(c.id) }))];
+    const plugins = reg.list(), open = [...partList(plugins).filter((p) => !p.on && !connected.has(p.plugin)), ...connectorList(plugins).filter((c) => c.plugin === undefined).map((c) => ({ id: c.id, name: c.name, about: c.about, finds: foundBy(c.id) })), ...setUpList(plugins).filter((p) => !p.on).map((p) => ({ ...p, finds: foundBy(p.id) }))];
     for (const { id, name, about, finds } of open) items.push({ kind: "connector", name: id, description: `${name}, not connected. ${about}`.slice(0, 300), body: `${name} isn't connected. ${about} ${CONNECT_HINT}`, searchText: `${finds} connect` });
   }
   for (const c of reg.entries("skills")) {
@@ -392,9 +392,6 @@ export function searchGlossary(items: readonly GlossaryItem[], query: string, ma
   const words = wordsOf(query);
   if (words.length === 0) return [];
   const scored: { item: GlossaryItem; score: number }[] = [];
-  // What could be connected goes by whole words, as `Suggest` finds it.
-  const open = items.filter((i) => i.kind === "connector"), fits = fitting(words, open.map((i) => ({ name: `${i.name} ${i.searchText ?? ""}`, about: i.description })));
-  open.forEach((item, i) => { if (fits[i]! > 0) scored.push({ item, score: fits[i]! + (item.name === query.trim().toLowerCase() ? 20 : 0) }); });
   for (const item of items) {
     if (item.kind === "connector") continue;
     const name = item.name.toLowerCase();
@@ -411,7 +408,10 @@ export function searchGlossary(items: readonly GlossaryItem[], query: string, ma
     if (score > 0) scored.push({ item, score: all ? score * 2 : score });
   }
   scored.sort((a, b) => b.score - a.score || (a.item.name < b.item.name ? -1 : 1));
-  return scored.slice(0, max).map((s) => s.item);
+  // What is here comes first, then what could be connected: that goes by whole words, as `Suggest` finds it, and in its order where two fit alike.
+  const open = items.filter((i) => i.kind === "connector"), fits = fitting(words, open.map((i) => ({ name: `${i.name} ${i.searchText ?? ""}`, about: i.description })));
+  const could = open.map((item, i) => ({ item, score: fits[i]! + (item.name === query.trim().toLowerCase() ? 20 : 0) })).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+  return [...scored, ...could].slice(0, max).map((s) => s.item);
 }
 
 function line(item: GlossaryItem): string {
@@ -438,8 +438,7 @@ export function resolveGlossary(items: readonly GlossaryItem[], input: { query?:
   const queries = asList(input.query).slice(0, 20);
   const loadNames = [...new Set(asList(input.load))].slice(0, 50);
   const searches = queries.map((query) => {
-    // What is here comes first, then what could be.
-    const fits = searchGlossary(items, query, items.length), all = [...fits.filter((i) => i.kind !== "connector"), ...fits.filter((i) => i.kind === "connector")];
+    const all = searchGlossary(items, query, items.length);
     return { query, items: all.slice(0, MAX_MATCHES), more: Math.max(0, all.length - MAX_MATCHES) };
   });
   const toolNames: string[] = [];
