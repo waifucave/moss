@@ -191,6 +191,8 @@ val PICTURES = listOf(
     moss("search", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("places-search")),
     moss("search-chats", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("places-search", "search-Chats")),
     moss("search-typed", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("places-search")),
+    moss("search-keyboard", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("places-search")),
+    moss("search-chats-typed", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("places-search", "search-Chats")),
     moss("search-links", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("places-search", "search-Links")),
     // An environment's screen: its row, one this phone isn't paired with, and which one when several are there.
     Picture("code-90-environment-screen-row", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments", path = listOf("environment-Studio")),
@@ -469,6 +471,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         Locale.setDefault(Locale.US)
     }
 
+    private var keys by mutableStateOf(false)
+
     @OptIn(ExperimentalRoborazziApi::class)
     @Test fun picture() {
         // The test activity has a title bar; a phone app has none.
@@ -632,6 +636,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                         }
                     }
                     if (picture.code) MossCodeApp(client, picture.launch.launch, dark) else MossApp(client, picture.launch.launch, dark)
+                    if (keys) DrawnKeyboard(dark)
                 }
             }
         }
@@ -737,7 +742,17 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             compose.waitForIdle()
         }
         if (picture.name == "moss-place-screen-live") compose.waitUntil(10_000) { compose.onAllNodesWithText("Live").fetchSemanticsNodes().isNotEmpty() }
-        if (picture.name == "moss-search-typed") { compose.onNodeWithTag("panel-search").performTextInput("the"); compose.waitForIdle() }
+        if (picture.name in setOf("moss-search-typed", "moss-search-keyboard", "moss-search-chats-typed")) { compose.onNodeWithTag("panel-search").performTextInput("the"); compose.waitForIdle() }
+        if (picture.name == "moss-search-keyboard") {
+            // No keyboard is there to be drawn: its room is told to the window, and a plain one stands in it.
+            compose.runOnUiThread {
+                val room = (KEYBOARD.value * compose.activity.resources.displayMetrics.density).toInt()
+                androidx.core.view.ViewCompat.dispatchApplyWindowInsets(compose.activity.window.decorView, androidx.core.view.WindowInsetsCompat.Builder()
+                    .setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, room)).setVisible(androidx.core.view.WindowInsetsCompat.Type.ime(), true).build())
+                keys = true
+            }
+            compose.waitForIdle()
+        }
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
@@ -841,6 +856,19 @@ private fun MaterialSheet(choices: List<SettingChoice>, mood: BotMood, sheet: St
                     BotFace(shape, face, mood, 24.dp)
                 }
             }
+        }
+    }
+}
+
+private val KEYBOARD = 300.dp
+/** A plain keyboard, for a picture of what stands over it. */
+@Composable
+private fun DrawnKeyboard(dark: Boolean) = Box(Modifier.fillMaxSize()) {
+    val key = if (dark) androidx.compose.ui.graphics.Color(0xFF3A3A3C) else androidx.compose.ui.graphics.Color.White
+    androidx.compose.foundation.Canvas(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth().height(KEYBOARD).background(if (dark) androidx.compose.ui.graphics.Color(0xFF1C1C1E) else androidx.compose.ui.graphics.Color(0xFFE3E4E8))) {
+        for ((row, n) in listOf(10, 9, 7, 5).withIndex()) {
+            val w = size.width / if (n == 5) 5 else 10; val h = 56.dp.toPx(); val from = (size.width - n * w) / 2
+            for (i in 0 until n) drawRoundRect(key, androidx.compose.ui.geometry.Offset(from + i * w + 3.dp.toPx(), 16.dp.toPx() + row * h), androidx.compose.ui.geometry.Size(w - 6.dp.toPx(), h - 10.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()))
         }
     }
 }

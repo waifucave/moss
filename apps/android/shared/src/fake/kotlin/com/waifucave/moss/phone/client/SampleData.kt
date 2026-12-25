@@ -727,6 +727,17 @@ object SampleData {
                     asOf = ago(10),
                 ),
                 SettingsEntry(
+                    id = "ui.appearance",
+                    section = "appearance",
+                    title = "Light or dark",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "choice",
+                    choices = listOf(SettingChoice(SettingValue.Text("light"), "Light"), SettingChoice(SettingValue.Text("dark"), "Dark"), SettingChoice(SettingValue.Text("system"), "System")),
+                    value = SettingValue.Text("system"),
+                    change = SettingChange.yes,
+                    asOf = ago(10),
+                ),
+                SettingsEntry(
                     id = "notifications.enabled",
                     section = "notifications",
                     title = "Desktop alerts",

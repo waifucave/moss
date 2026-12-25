@@ -171,7 +171,8 @@ fun SettingsScreen(
                 navigationIcon = {
                     Box(Modifier.padding(start = 8.dp)) {
                         if (nav != null && page == only && top == null) nav()
-                        else if (page == null && bot == null || bot != null && only != null) RoundButton(MossIcon.Close.vector, "Close", onClick = onBack)
+                        // What lies over the chat closes with a cross; a page inside it goes back.
+                        else if (page == null && bot == null || bot != null && top == null) RoundButton(MossIcon.Close.vector, "Close", onClick = back)
                         else RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = back)
                     }
                 },

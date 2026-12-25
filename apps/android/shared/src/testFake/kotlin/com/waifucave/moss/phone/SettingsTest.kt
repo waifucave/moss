@@ -237,6 +237,17 @@ class SettingsUiTest {
         compose.onNodeWithTag("settings-search").assertIsDisplayed()
     }
 
+    @Test fun appearanceStandsOverNotificationsWithItsValueAndItsThreeChoices() {
+        val fake = FakeEngineClient(); val model = SettingsModel(fake, "1", PhoneApp.moss)
+        compose.setContent { MossTheme(dark = true) { SettingsScreen(model, "MOSS", onUnpaired = {}, onBack = {}) } }
+        compose.waitForIdle()
+        val appearance = compose.onNodeWithTag("settings-tab-appearance").performScrollTo()
+        assertTrue(appearance.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].any { it.text == "System" })
+        assertTrue(appearance.fetchSemanticsNode().positionInRoot.y < compose.onNodeWithTag("settings-tab-notifications").fetchSemanticsNode().positionInRoot.y)
+        val entry = model.tabs.first { it.id == "appearance" }.entries.first()
+        assertEquals(listOf("Light", "Dark", "System"), entry.choices.orEmpty().map { it.title })
+    }
+
     @Test fun olderMossScreenShowsPlainLineAndPhoneRows() {
         val c = FakeEngineClient(Scenario.olderSettings)
         val m = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
