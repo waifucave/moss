@@ -521,32 +521,32 @@ async function scene(cdp: Cdp, nn: string, name: string, budgetMs: number, fn: (
 // The engine's side: sessions, turns and cards.
 
 type Ev = { type?: string };
-interface CardRow { id: string; hash: string; kind?: string; session?: string; pluginId?: string; options: { id: string; kind: string }[] }
+interface CardRow { id: string; hash: string; kind?: string; session?: string; pluginId?: string; options: { id: string; kind: string; remember?: string }[] }
 
 async function turnsDone(rpc: MossClient, id: string): Promise<number> {
   const h = await rpc.request<{ events: Ev[] }>("session.history", { id, limit: 500 }).catch(() => ({ events: [] as Ev[] }));
   return h.events.filter((e) => e.type === "turn_completed").length;
 }
 
-/** A card answered: its Approve pressed in the window where a sealed frame of it is drawn (the person's way), else over the
- *  engine's card door as the preview's seeding does. Whether it is gone from the engine's list after. */
-async function answerCard(rpc: MossClient, cdp: Cdp, card: CardRow, label = "Approve"): Promise<boolean> {
+/** A card answered as a person does it: the button of that answer pressed where the card is drawn (a sealed frame in the window or on the island),
+ *  found by the option it stands for, whatever its words. An answer from this run's own connection isn't taken, and rightly: it draws no card.
+ *  Whether the card is gone from the engine's list after. */
+async function answerCard(rpc: MossClient, cdp: Cdp, card: CardRow, kind: "approve" | "deny" = "approve"): Promise<boolean> {
   const gone = async () => !(await rpc.request<{ cards: CardRow[] }>("card.list").catch(() => ({ cards: [] as CardRow[] }))).cards.some((c) => c.id === card.id);
+  // The yes for this once, never one that is remembered.
+  const option = card.options.find((o) => o.kind === kind && o.remember !== "always");
+  if (option === undefined) { say(`card ${card.id} (${card.kind}): it has no ${kind}`); return false; }
   const prefix = `moss-sealed://card/${encodeURIComponent(card.id)}/`;
-  for (const d of (await cdp.documents()).filter((x) => x.url.startsWith(prefix))) {
-    const at = await cdp.centerOf(d.session, "button", `=${label}`).catch(() => undefined);
+  const frames = (await cdp.documents()).filter((x) => x.url.startsWith(prefix));
+  for (const d of frames) {
+    const at = await cdp.centerOf(d.session, `button[data-option=${J(option.id)}]`).catch(() => undefined);
     if (at === undefined) continue;
     await cdp.click(d.session, at.x, at.y).catch((e: unknown) => say(`card ${card.id}: the press failed (${why(e)})`));
     const ok = await until(`card ${card.id} answered`, 8_000, async () => ((await gone()) ? true : undefined), 400).catch(() => false);
-    if (ok) { say(`card ${card.id} (${card.kind}): ${label} pressed in the window`); return true; }
+    if (ok) { say(`card ${card.id} (${card.kind}): ${option.id} pressed where it is drawn`); return true; }
   }
-  const option = card.options.find((o) => o.kind === (label === "Deny" ? "deny" : "approve")) ?? card.options[0];
-  if (option === undefined) return false;
-  const frame = await rpc.request<{ channel: string }>("card.frame", { id: card.id });
-  const r = await rpc.request<{ accepted?: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option: option.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
-  const ok = r.accepted !== false && await until(`card ${card.id} answered`, 8_000, async () => ((await gone()) ? true : undefined), 400).catch(() => false);
-  say(`card ${card.id} (${card.kind}): over the card door: ${J(r).slice(0, 200)}; ${ok ? "answered" : "still pending"}`);
-  return ok;
+  say(`card ${card.id} (${card.kind}): not answered; it is drawn in ${frames.length} place(s)`);
+  return false;
 }
 
 /** While the home is being filled: every card a seeding turn raises is answered (Approve), so none waits when a picture is taken. */
@@ -1330,7 +1330,7 @@ export async function run(ctx: Ctx): Promise<void> {
     await sleep(2_000);
     await shoot(cdp, "08", "look-waiting-card", undefined, ...LOOK);
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
-    await answerCard(rpc, cdp, card, "Deny").catch((e: unknown) => say(`08: the card was not answered: ${why(e)}`));
+    await answerCard(rpc, cdp, card, "deny").catch((e: unknown) => say(`08: the card was not answered: ${why(e)}`));
   });
   await scene(cdp, "05", "an approval card", 4 * 60_000, async () => {
     const id = await start(join(userHome, "work", "docs-site"), table[6]!.phrase);
@@ -1360,7 +1360,7 @@ export async function run(ctx: Ctx): Promise<void> {
       // The window's own card is a page of its own over the window, so it is pictured as itself.
       await shootSurface(cdp, "05", `window-${name}`, "own card", card.id);
       await islandWith("06", `island-${name}`, card.id);
-      await answerCard(rpc, cdp, card, "Deny").catch((e: unknown) => say(`05: ${name} was not answered: ${why(e)}`));
+      await answerCard(rpc, cdp, card, "deny").catch((e: unknown) => say(`05: ${name} was not answered: ${why(e)}`));
     };
     await pictured("suggest-card", await cardFor((c) => c.kind === "plugin-ok", 120_000));
     for (const [name, value] of [["connector-card", "https://mcp.notion.com/mcp"], ["unknown-connector-card", "https://mcp.tracker.example/mcp"]] as const) {
