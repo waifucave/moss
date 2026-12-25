@@ -110,7 +110,7 @@ struct BotRoutines: View {
             .padding(.leading, 14).padding(.trailing, 4).padding(.top, 6)
             ForEach(rows) { r in
                 row(r, model)
-                if r.id != rows.last?.id { BubbleRim.colour.frame(height: 0.5).padding(.leading, 58) }
+                if r.id != rows.last?.id { BubbleRim.colour.frame(height: 1).padding(.leading, 58) }
             }
         }
         .padding(.bottom, 6)
