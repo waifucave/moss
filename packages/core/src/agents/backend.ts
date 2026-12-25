@@ -118,6 +118,8 @@ export interface AcpStartSpec extends AgentStartSpec {
   /** The session's memory folder, there and as it really is, for MOSS's coding agent in a session the person opened: the one folder of the
    *  MOSS home it reads and writes. None: the runtime keeps no memory for it. */
   memory?: string;
+  /** The agent's finished plan, put to the person (MOSS's own agent hands it over through `ExitPlanMode`); undefined: not here, it is asked about as any call. */
+  planAsked?: (callId: string, input: unknown, signal: AbortSignal) => Promise<import("../bots/questions").PlanAnswer | undefined>;
   /** The session runs at read-only: an agent that acts without asking must start in its read-only mode. */
   readOnly?: boolean;
   /** The session's level, for its sandbox writer (which modes it may run in). */

@@ -55,7 +55,7 @@ About ten minutes, where the account service is deployed already ([docs/services
 
 An ordinary deploy without `--only` never includes this service.
 
-**Leave `MOSS_SUPABASE_SERVICE_ROLE_KEY` out for now**, also if the env file has the line. It switches on the deletion of an account, which waits for every service to confirm, and `hooks.` and `push.` have to run for that. Without it a deletion is refused before anything is deleted, as it is today.
+`MOSS_SUPABASE_SERVICE_ROLE_KEY` isn't needed for this: it switches on the deletion of an account, which comes with the opening below. Without it a deletion is refused before anything is deleted.
 
 ## What has to stay so
 
@@ -115,7 +115,7 @@ So MOSS asks for the hour everywhere: it costs a seventh more where somebody wor
 
 In this order, so that nobody meets a button that leads nowhere:
 
-1. The deletion of an account works: `hooks.` and `push.` run and `MOSS_SUPABASE_SERVICE_ROLE_KEY` is set. The privacy page says that what this service counted goes with the account.
+1. The deletion of an account works, since the privacy page says that what this service counted goes with it: `MOSS_SUPABASE_SERVICE_ROLE_KEY` in the env file (Supabase, the project's settings, API keys), and the deploy of step 5 again. Its plan says for which services a deletion then waits: exactly those that run. `hooks.` and `push.` need not run for it. When one of them comes later it is deployed together with accounts (`--only accounts,forwarder`; the deploy refuses it alone), and deletions reach it from then on; of an account deleted before it holds nothing, since that account can't use any service any more. Try it once with an account made for that.
 2. `MOSS_CLOUD_ACCESS=everyone`, `MOSS_CLOUD_ACCOUNTS=` empty, and the deploy with `--only cloud`. The word has to be exactly that; anything else keeps the list. To close it again, take the line out and deploy.
 3. A release without the `availability` block in `plugins/moss/plugins/model-moss-cloud/moss.json`: from then on every MOSS shows it. The rows that name what is parked go with it (`PARKED_PLUGINS` in `scripts/services/manifest.ts`, the list in `packages/core/src/registry/tests/bundled-stage.test.ts`).
 

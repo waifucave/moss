@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { setHostLinuxConfinementLauncher } from "@waifucave/clover-agent-runtime";
 import { isMainThread } from "node:worker_threads";
 import { isCompiledBinary } from "../build-kind";
-import { EMBEDDED_LOADED } from "./embedded-loaded";
+import { EMBEDDED_HERE, EMBEDDED_LOADED, EMBEDDED_THERE } from "./embedded-loaded";
 import "@waifucave/clover-agent-runtime/embedded-worker";
 
 // The runtime gets our own workflow worker command. On Linux it also needs
@@ -22,4 +22,9 @@ if (process.platform === "linux") {
 }
 
 // Heard by `embedded.ts` alone: a session's thread that never gets here is replaced, not waited for.
-if (!isMainThread) (globalThis as unknown as { postMessage(m: unknown): void }).postMessage(EMBEDDED_LOADED);
+if (!isMainThread) {
+  const thread = globalThis as unknown as { postMessage(m: unknown): void; addEventListener(type: "message", on: (e: MessageEvent) => void): void };
+  // While it begins it is asked whether it is there: one that reads a long conversation answers, one that stands still in a call can't.
+  thread.addEventListener("message", (e) => { if ((e.data as { kind?: unknown } | null)?.kind === EMBEDDED_THERE.kind) thread.postMessage(EMBEDDED_HERE); });
+  thread.postMessage(EMBEDDED_LOADED);
+}

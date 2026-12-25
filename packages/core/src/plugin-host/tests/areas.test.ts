@@ -9,7 +9,7 @@ import { createApiRouter } from "../api/router";
 const USER: Caller = { kind: "user", client: "app" };
 const record = (id: string, granted: string[]) => ({ id, enabled: true, state: "running", granted, capabilities: granted }) as never;
 
-function world(o: { granted?: string[]; running?: boolean; length?: number; records?: unknown[]; transients?: { type: string }[]; noApp?: boolean; exitsOnOpen?: boolean; floodOnOpen?: boolean; historyThrows?: boolean; transientThrows?: boolean; whole?: (id: string) => Promise<void> } = {}) {
+function world(o: { granted?: string[]; running?: boolean; length?: number; records?: unknown[]; transients?: { type: string }[]; noApp?: boolean; exitsOnOpen?: boolean; floodOnOpen?: boolean; historyThrows?: boolean; transientThrows?: boolean; written?: string; whole?: (id: string) => Promise<void> } = {}) {
   const delivered: unknown[] = [];
   const treeCalls: unknown[] = [];
   const written: unknown[] = [];
@@ -32,6 +32,7 @@ function world(o: { granted?: string[]; running?: boolean; length?: number; reco
         length: () => o.length ?? (o.records?.length ?? 0),
         watch: (fn: (v: unknown) => void) => (viewWatchers.add(fn), () => viewWatchers.delete(fn)),
         subscribe: (_id: string, fn: (r: unknown) => void) => (subscribers.add(fn), () => subscribers.delete(fn)),
+        writtenSoFar: () => o.written ?? "",
         onTransient: (_id: string, fn: (e: { type: string }) => void) => { if (o.transientThrows) throw new Error("no transients"); for (const e of o.transients ?? []) fn(e); return () => {}; },
       },
       bots: { has: (id: string) => id === "luna", list: () => [{ id: "luna" }], get: (id: string) => (id === "luna" ? { id: "luna" } : undefined), onEvent: () => () => {} },
@@ -207,6 +208,20 @@ describe("the API's areas", () => {
     const stops: (() => void)[] = [];
     for (let i = 0; i < WATCHES_PER_PLUGIN; i++) stops.push((await w.call("bots.watch", [() => {}])) as () => void);
     for (const stop of stops) stop();
+  });
+
+  test("a part that opens a coding session while it writes hears the answer from its first word, before what comes next; a plugin's own code and a bot's conversation as before", async () => {
+    const w = world({ granted: ["sessions.read", "conversation.read"], written: "Year two. The second shop", transients: [{ type: "assistant_delta" }], records: [{ type: "turn_started", seq: 0, sessionId: "s_code", ts: 1 }] });
+    const heard = async (id: string, process: "ui" | "shared", opts?: object) => {
+      const got: { type: string; text?: string }[] = [];
+      const stop = (await w.call("sessions.follow", [id, (e: never) => got.push(e), ...(opts === undefined ? [] : [opts])], { process })) as () => void;
+      await Bun.sleep(10);
+      stop();
+      return got.map((e) => (e.text === undefined ? e.type : `${e.type}: ${e.text}`));
+    };
+    expect(await heard("s_code", "ui")).toEqual(["reply_bubble: Year two. The second shop", "assistant_delta"]);
+    expect(await heard("s_code", "ui", { since: 0 })).toEqual(["reply_bubble: Year two. The second shop", "assistant_delta"]);
+    expect(await heard("s_code", "shared")).toEqual(["assistant_delta"]);
   });
 
   test("a conversation that is only listed here comes before the page that opens it reads it; a list's look at it, or a plugin's own code, brings nothing", async () => {

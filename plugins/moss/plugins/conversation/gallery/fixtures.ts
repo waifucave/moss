@@ -146,6 +146,13 @@ const runD = tool(at(0, 14, 4), { name: "mcp__charts__Plot", detail: "build time
 const runF = tool(at(0, 14, 4), { name: "mcp__opensky__js", does: "does:browser", computer: "Studio", output: "The box is 52 points tall." });
 const runE = tool(at(0, 14, 4), { name: "mcp__blender__Render", detail: "scene: island-preview", computer: "Laptop", output: "home/Laptop/renders/island-preview.png" });
 
+const helper = (detail: string, reads: readonly string[], extra: Partial<ToolCall> = {}) => tool(at(0, 14, 0), { name: "Agent", detail, output: "", children: reads.map((r, i) => ({ callId: `${detail}-${i}`, name: "Read", detail: r, status: "succeeded" as const })), ...extra });
+const BOTH = [helper("Check the texts", ["src/texts/en.json", "src/texts/de.json"]), helper("Check the pictures", ["public/cart.png"])], ONE = [helper("Check the texts", ["src/texts/en.json"]), helper("Check the pictures", ["public/cart.png"])], BACK = [helper("Check the texts", ["src/texts/en.json"]), helper("Check the pictures", ["public/cart.png"])];
+/** Agents sent off together: both at work, one of them back, and both back. */
+export const HELPERS: ConversationItem[] = [user(at(0, 14, 0), "Have two helpers check the texts and the pictures"), ...BOTH, bot(at(0, 14, 1), "Two of them, at the same time."), ...ONE, bot(at(0, 14, 2), "The texts are fine."), ...BACK, bot(at(0, 14, 3), "Both are back.")];
+export const HELPERS_AT_WORK = new Set([...BOTH, ONE[1]!].map((x) => x.call.callId));
+export const HELPERS_OPEN = [ONE[0]!.id];
+
 export const TOOLS: ConversationItem[] = [
   user(at(0, 14, 0), "Clean up the plugin manifests and check the build."),
   runA,

@@ -20,7 +20,7 @@ import { configureLayer, LayerRoot, type ClientModule } from "./index";
 import { pairCardOf } from "@waifucave/moss-protocol";
 import { cardMarks } from "./icons/art";
 import { sealedButtonHtml, shellLinesHtml, CUT_LOOK, QUESTION_STYLE, ROWS_STYLE, TITLED_STYLE, PAIR_WORDS_CSS, pairWordsHtml, ACCESS_CARD_CSS, accessCardHtml, accessCardOf, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
-import type { LayerBridge, LayerMessage, MountContext, MountInfo, SpotEntryView, SpotItem, SpotView, UserSendTarget } from "./bridge";
+import type { KeptHere, LayerBridge, LayerMessage, MountContext, MountInfo, SpotEntryView, SpotItem, SpotView, UserSendTarget } from "./bridge";
 import type { StringTable } from "./strings";
 
 // ---- What a test describes ----------------------------------------------------------------------------------------
@@ -84,6 +84,13 @@ export interface TestRuntime {
   /** The user's own words (`useUserSend`). */
   /** Opens a talk (`useTalk`), or refuses it by throwing. */
   talk?(pluginId: string): ((session: string, environment?: string) => Promise<OpenTalk> | OpenTalk) | undefined;
+  /** What the app keeps of the window and its boxes on this computer (`useKeptHere`); none: nothing. */
+  kept?: {
+    here(): KeptHere | undefined;
+    keep?(what: { window: unknown } | { box: string; words: string; files: readonly string[] }): void;
+    file?(file: File | string): string | undefined;
+    files?(box: string): { id: string; file: { name: string; data: Uint8Array } }[];
+  };
   userSend?(pluginId: string): ((to: UserSendTarget, message: { text: string }) => Promise<unknown> | unknown) | undefined;
   /** Whether the app takes what the person wrote on a card (`useCardAnswer().note`); it does unless this says otherwise. */
   cardNote?(cardId: string, text: string): boolean;
@@ -603,7 +610,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       const a = args as Record<string, unknown> | undefined;
       if (op === "setModel") return fn(a?.model, a?.effort);
       if (op === "setOption") return fn(a?.option, a?.value);
-      if (op === "setLevel") return fn((args as { level?: unknown } | undefined)?.level);
+      if (op === "setLevel") return fn(a?.level, ...(a?.planning === undefined ? [] : [a.planning]));
       if (op === "runCommand") return fn(a?.name, a?.args);
       return fn();
     },
@@ -614,6 +621,10 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
     },
     shellReport: (mount, report) => note("shellReport", mount, [report]),
     sessionWindow: (mount, ask) => note("sessionWindow", mount, [ask]),
+    kept: () => runtime.kept?.here(),
+    keep: (mount, what) => { note("keep", mount, [what]); runtime.kept?.keep?.(what); },
+    keepFile: async (_mount, file) => runtime.kept?.file?.(file),
+    keptFiles: async (_mount, box) => runtime.kept?.files?.(box) ?? [],
     async api(mount, method, params) {
       note("api", mount, [method, params]);
       const pluginId = pluginOf(mount);

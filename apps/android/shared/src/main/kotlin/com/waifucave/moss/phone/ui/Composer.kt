@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.ui
 
+import androidx.compose.ui.semantics.heading
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.font.FontFamily
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -462,6 +464,69 @@ private fun PickerBack(title: String, onClick: () -> Unit) {
         Icon(MossIcon.ChevronLeft.vector, null, tint = c.text)
         Spacer(Modifier.width(6.dp))
         Text(title, style = MossType.body, color = c.text)
+    }
+}
+
+/**
+ * A coding session's finished plan, in the composer's place: the plan scrolls inside the box, and at its foot stay a line for the person's
+ * words, the level it goes on with, and the two answers. Words go along with Keep planning; while some stand there Start waits, so none are lost.
+ */
+@Composable
+fun PlanComposer(question: AskQuestion, plan: String, then: PermissionLevel?, onThen: suspend (PermissionLevel) -> Unit, onAnswer: suspend (callId: String, answers: Map<String, String>) -> Boolean) {
+    val c = MossTheme.colors
+    val scope = rememberCoroutineScope()
+    var words by rememberSaveable(question.callId) { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<String?>(null) }
+    val own = words.isNotBlank()
+    fun answer(said: String) { busy = true; scope.launch { onAnswer(question.callId, mapOf(question.questions.first().text to said)); busy = false } }
+    val shape = RoundedCornerShape(28.dp)
+    Column(
+        Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).fillMaxWidth()
+            .shadow(6.dp, shape, ambientColor = c.text.copy(alpha = 0.25f), spotColor = c.text.copy(alpha = 0.25f))
+            .background(c.softButton, shape).border(0.5.dp, c.stroke, shape).padding(16.dp).testTag("plan"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Plan", style = MossType.footnote, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.semantics { heading() })
+        Box(Modifier.weight(1f, fill = false).heightIn(max = 420.dp).verticalScroll(rememberScrollState()).testTag("plan-text")) { MarkdownText(plan) }
+        HorizontalDivider(color = c.stroke)
+        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            if (words.isEmpty()) Text("What should change?", style = MossType.body, color = c.secondary)
+            BasicTextField(words, { words = it }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text), maxLines = 5,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "What should change?" }.testTag("plan-words"))
+        }
+        if (then != null) Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { sheet = "level" }.testTag("plan-then"),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Goes on with", style = MossType.footnote, color = c.secondary)
+            Text(then.title, style = MossType.footnote, color = c.text, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f))
+            Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary, modifier = Modifier.size(16.dp))
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { answer(if (own) words.trim() else AskQuestion.KEEP_PLANNING) }, enabled = !busy,
+                contentPadding = PaddingValues(start = 0.dp, end = 12.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("plan-keep")) {
+                Text(AskQuestion.KEEP_PLANNING, color = c.text)
+            }
+            Spacer(Modifier.weight(1f))
+            Button(
+                onClick = { answer(AskQuestion.START) }, enabled = !busy && !own, modifier = Modifier.testTag("plan-start"),
+                colors = ButtonDefaults.buttonColors(containerColor = c.inverse, contentColor = c.onInverse, disabledContainerColor = c.inverse.copy(alpha = 0.12f), disabledContentColor = c.secondary),
+            ) { Text(AskQuestion.START, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+    when (sheet) {
+        "level" -> BottomSheet("Goes on with", "plan-levels", { sheet = null }) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)) {
+                PermissionLevel.choices(false, null).forEachIndexed { i, level ->
+                    if (i > 0) RowLine()
+                    SheetRow(level.title, level.detail, selected = level == then, tag = "plan-level-" + level.id, icon = level.icon(), risk = level.needsConfirmation) {
+                        if (level.needsConfirmation && level != then) sheet = "confirm" else { if (level != then) scope.launch { onThen(level) }; sheet = null }
+                    }
+                }
+            }
+        }
+        "confirm" -> ConfirmSheet(false, { scope.launch { onThen(PermissionLevel.Automatic) } }) { sheet = null }
     }
 }
 

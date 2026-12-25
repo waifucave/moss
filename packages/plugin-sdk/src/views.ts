@@ -70,7 +70,12 @@ export type SessionView = {
       files?: true;
     };
   };
+  private?: true;
   level?: string;
+  planning?: {
+    then: string;
+    follows?: true;
+  };
   definition?: string;
   queued?: number;
   needsYou?: {

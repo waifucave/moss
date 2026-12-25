@@ -40,6 +40,8 @@ struct BotTopBar: View {
     let working: Bool
     let edge: TranscriptEdges
     let mood: BotFaceView.Mood
+    /// Where the message box begins, on the screen.
+    var messageBox: () -> CGFloat = { 0 }
     let onBrowser: (() -> Void)?
     let siteIcon: String?
     @Environment(\.drawerCoversPage) private var panelOpen
@@ -52,7 +54,7 @@ struct BotTopBar: View {
 
     var body: some View {
         if let session {
-            CodeSessionHeader(session: session, onBrowser: onBrowser, siteIcon: siteIcon)
+            CodeSessionHeader(session: session, messageBox: messageBox, onBrowser: onBrowser, siteIcon: siteIcon)
         } else {
             botHeader
         }

@@ -31,7 +31,7 @@ import { SystemClock } from "../clock/system-clock";
 import type { Clock } from "../contracts/clock";
 import { EngineCardRouter } from "../surfaces/card-router";
 import { EngineSurfaceDoor } from "../surfaces/door";
-import { EngineProgramOpener } from "./program-opener";
+import { EngineProgramOpener, placeWindow } from "./program-opener";
 import { OlderCopies } from "../update/older-copies";
 import { resolveMossProfile } from "../profile";
 import type { DaemonPair, PairStopReason } from "../platform/pair/policy";
@@ -41,6 +41,10 @@ import type { MethodContext } from "../rpc/handler";
 import { deviceOfConn, sendCoreEvent, type CoreEventInput, type CoreEventOptions } from "./core-events";
 
 /** A thrown JSON-RPC error; the server's pump reads `code`, `message` and `data` off it. */
+/** Whether a connection is MOSS Code's window. */
+export function isCodeWindow(conn: Pick<MossConn, "role" | "program" | "surface">): boolean {
+  return conn.role === "app" && (conn.program ?? conn.surface) === "code";
+}
 /** Whether a connection is one of our programs' windows: role `app`, program MOSS or MOSS Code (never the host). */
 export function isWindowConn(conn: Pick<MossConn, "role" | "program">): boolean {
   return conn.role === "app" && conn.program !== undefined && (WINDOW_PROGRAMS as readonly string[]).includes(conn.program);
@@ -635,7 +639,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
   const openers = new EngineProgramOpener({
     connected: (program) => [...conns.values()].some((c) => isWindowConn(c) && c.program === program),
     show: async (program, what) => {
-      const target = [...conns.values()].find((c) => isWindowConn(c) && c.program === program);
+      const target = placeWindow(conns.values(), program);
       if (target === undefined) throw new Error(`${program === "moss" ? "MOSS" : "MOSS Code"} isn't open`);
       await server.ask(target, "app.show", { what }, 30_000);
     },

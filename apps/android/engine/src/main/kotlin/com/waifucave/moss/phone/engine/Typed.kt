@@ -89,7 +89,7 @@ object Typed {
         changes = r.changes?.toInt(), needsYou = r.needsYou?.let { NeedsYou(it.cards.toInt(), it.questions.toInt()) },
         waiting = r.waiting?.let { SessionWaiting(it.tasks.toInt(), it.children.toInt(), it.app) }, archived = r.archived, pinned = r.pinned,
         sideOf = r.sideOf, placed = r.placed, under = r.under, seen = r.seen, chat = r.chat, version = r.version?.let { ChatVersion(it.root, it.from, it.at, it.files) },
-        level = r.level, // the core keeps only the five ids it knows; none (an older engine) means the session follows its computer's level
+        level = r.level, // the core keeps only the ids it knows, and `plan:` with one of them while it plans; none (an older engine) means the session follows its computer's level
         icon = r.icon, // the person's pick (`SessionIcon`'s form is checked by the core); one this phone doesn't draw falls back to the default pick
     )
 
@@ -140,14 +140,17 @@ object Typed {
             is ItemKind.QuestionAsked -> k.question.questions.firstOrNull()?.let { q ->
                 // Only drawn, never sent back: a hidden character reads as its escape. (The answer's own key stays as it came: [question].)
                 val shown = com.waifucave.moss.phone.ui.Sealed::visible
-                val parts = k.question.questions.map { p -> AskedQuestion.Part(p.header, shown(p.question), p.options.map { it.label }) }
+                val parts = k.question.questions.map { p -> AskedQuestion.Part(p.header, shown(p.question), p.options.map { it.label }, p.multiSelect, p.plan) }
                 ChatMessage(
                     i.id, MessageRole.question, shown(q.question), i.at,
                     question = AskedQuestion(k.question.callId, q.header, shown(q.question), q.options.map { it.label }, parts = parts),
                 )
             }
             is ItemKind.QuestionResolved -> ChatMessage(i.id, MessageRole.question, "", i.at,
-                question = AskedQuestion(k.callId, text = "", state = questionState(k.end), closing = true))
+                question = AskedQuestion(k.callId, text = "", state = questionState(k.end), closing = true,
+                    // A coding session's answer is told nowhere else: it stands under its question, found by its words as they are shown.
+                    given = if (bot || k.toBot) null else k.answers.map { a ->
+                        QuestionAnswer(com.waifucave.moss.phone.ui.Sealed.visible(a.question), listOfNotNull(a.answer, a.note).joinToString("\n")) }))
             // A reasoning block: one row by its block id, live and closed alike (a live event's seq is not its own place). A
             // bot's conversation has none.
             is ItemKind.Thinking -> if (bot) null else ChatMessage(ThinkingBlock.messageId(i.session, k.blockId), MessageRole.thinking, "", i.at,
@@ -232,7 +235,7 @@ object Typed {
     fun question(q: CQuestion?): AskQuestion? {
         if (q == null || q.questions.isEmpty()) return null
         return AskQuestion(q.callId, q.questions.map { p ->
-            AskQuestion.Part(p.header, p.question, p.options.map { AskQuestion.Option(it.label, it.description, it.preview) }, p.multiSelect)
+            AskQuestion.Part(p.header, p.question, p.options.map { AskQuestion.Option(it.label, it.description, it.preview) }, p.multiSelect, p.plan)
         }, q.canSkip)
     }
 
@@ -259,7 +262,7 @@ object Typed {
         efforts = o.efforts, effort = o.effort,
         modes = o.modes.map { ComposerMode(it.option, it.id, it.name, it.selected) },
         models = o.models.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf), it.shortName, it.usual, it.endsOn) }, model = o.model,
-        files = o.files != null, fileLimit = o.files?.maxBytes, fileCount = o.files?.perMessage?.toInt(),
+        files = o.files != null, fileLimit = o.files?.maxBytes, fileCount = o.files?.perMessage?.toInt(), plans = o.plans,
     )
 
     /** The signed-in models a session (or a new bot) may use. */

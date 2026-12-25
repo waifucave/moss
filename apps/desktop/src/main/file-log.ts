@@ -110,7 +110,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`test: main asked Set this session to Fully automatic\?`),
   kp(String.raw`quit \([a-z-]{1,16}\): unsaved work in ${N} panel\(s\), (?:kept open|quit anyway)`),
   // The unsaved-work report to the engine (unsaved-report.ts): fixed words, never a count of files or a name.
-  kp(String.raw`unsaved: (?:the engine does not take the report; not sent on this connection|the report did not reach the engine; trying again|the engine could not be told nothing is held)`),
+  kp(String.raw`unsaved: (?:the engine does not take the report; not sent on this connection|the report did not reach the engine; trying again|the engine could not be told (?:nothing is held|that the private chats are closed))`),
   kp(String.raw`layers: ${REF} \(${REF}\) reported a height of -?${N}`),
   kp(String.raw`layers: ${REF} \(${REF}\) already holds ${N} parts, the most it may: a [a-z-]{1,24} instance of it gets no part placed and shows its fallback`),
   kp(String.raw`layers: refused ${REF}: its layer is ${REF}, not ${REF}`),

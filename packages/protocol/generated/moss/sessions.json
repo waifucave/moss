@@ -1800,9 +1800,31 @@
                   },
                   "additionalProperties": false
                 },
+                "private": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "level": {
                   "type": "string",
                   "maxLength": 32
+                },
+                "planning": {
+                  "type": "object",
+                  "properties": {
+                    "then": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    },
+                    "follows": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "then"
+                  ],
+                  "additionalProperties": false
                 },
                 "definition": {
                   "type": "string",
@@ -2782,9 +2804,31 @@
                 },
                 "additionalProperties": false
               },
+              "private": {
+                "type": "boolean",
+                "const": true
+              },
               "level": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "planning": {
+                "type": "object",
+                "properties": {
+                  "then": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  "follows": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "then"
+                ],
+                "additionalProperties": false
               },
               "definition": {
                 "type": "string",
@@ -6106,6 +6150,10 @@
             "type": "boolean",
             "const": true
           },
+          "plans": {
+            "type": "boolean",
+            "const": true
+          },
           "style": {
             "type": "object",
             "properties": {
@@ -7312,7 +7360,7 @@
       }
     },
     "session.setLevel": {
-      "doc": "Sets the approval level of a coding session, or takes it back to following its environment's (`level: null`: it has none of its own again, and a later change of the environment's level reaches it) (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic`, and following an environment that is at `automatic`, need `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
+      "doc": "Sets the approval level of a coding session, or takes it back to following its environment's (`level: null`: it has none of its own again, and a later change of the environment's level reaches it) (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic`, and following an environment that is at `automatic`, need `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it. With `planning` the session plans at read-only until the person starts its plan; any level chosen without it ends that.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -7351,6 +7399,21 @@
           "confirmed": {
             "type": "boolean",
             "const": true
+          },
+          "planning": {
+            "type": "object",
+            "properties": {
+              "then": {
+                "type": "string",
+                "enum": [
+                  "read-only",
+                  "ask",
+                  "ask-risky",
+                  "accept-edits",
+                  "automatic"
+                ]
+              }
+            }
           }
         },
         "required": [
@@ -9310,6 +9373,11 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 80
+                      },
+                      "plan": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20000
                       }
                     },
                     "required": [
@@ -9607,6 +9675,10 @@
               ],
               "additionalProperties": false
             }
+          },
+          "plans": {
+            "type": "boolean",
+            "const": true
           },
           "model": {
             "type": "string",
@@ -11942,6 +12014,43 @@
         "additionalProperties": false
       }
     },
+    "session.closePrivate": {
+      "doc": "Closes a private chat (`SessionView.private`), which deletes it for good: the conversation, its folder and the files sent into it. Never any other session. Without `id`: every one, as MOSS Code starts or quits.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "session.delete": {
       "doc": "Deletes a session or a bot's conversation on this computer, with the sessions it started: its transcript, staged and received files, outputs, agent transcripts, runtime state and logs. `session_removed` follows for each.",
       "owner": "D",
@@ -12796,9 +12905,30 @@
                   }
                 }
               },
+              "private": {
+                "type": "boolean",
+                "const": true
+              },
               "level": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "planning": {
+                "type": "object",
+                "properties": {
+                  "then": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  "follows": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "then"
+                ]
               },
               "definition": {
                 "type": "string",
@@ -14849,11 +14979,12 @@
       }
     },
     "reply_bubble": {
-      "doc": "The next whole bubbles of the answer a bot is writing.",
+      "doc": "The next whole bubbles of the answer a bot is writing; for a code session, the answer so far, told once to whoever starts to follow in the middle of it.",
       "owner": "D",
       "scope": "session",
       "roles": [
         "app",
+        "layer",
         "remote",
         "web"
       ],

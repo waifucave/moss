@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, win32 } from "node:path";
 import type { Caller, Level } from "@waifucave/moss-protocol";
 import { MossFence } from "../../src/fence/fence";
-import { answerWindowsTask, backgroundEndText, backgroundLabel, endWindowsBackgroundOf, endWindowsBackgroundOn, escapedSandbox, stopWindowsBackground, windowsBackgroundOf, windowsShellTools, WIN_SHELL_BACKGROUND_ENGINE, WIN_SHELL_BACKGROUND_PER_SESSION } from "../../src/fence/win-shell-tools";
+import { agentShellTools, answerWindowsTask, backgroundEndText, backgroundLabel, endWindowsBackgroundOf, endWindowsBackgroundOn, escapedSandbox, stopWindowsBackground, windowsBackgroundOf, windowsShellTools, WIN_SHELL_BACKGROUND_ENGINE, WIN_SHELL_BACKGROUND_PER_SESSION } from "../../src/fence/win-shell-tools";
 import {
   existingDenies, existingDeniesOf, WRITE_WALK_SKIPS, grantsConflict, parsePersistentRoots, parseProfileExclusions, strayRoots, treeWithin, planFromPolicy, planFromSettings, profileExcludeCandidates, quarantineWin, shellArgv, winChainIsClean, winChildEnv, winExecArgv, lateFenceStep, profileBusy, PROFILE_BUSY_WAIT_LINE, watchedReadDenies, winFencedSpawner, windowsRoots, windowsShells, WIN_ARGV_LIMIT,
   type WinFencedDeps,
@@ -447,6 +447,25 @@ describe("a bot's Bash and PowerShell on Windows (the core's tools)", () => {
     expect((await t.PowerShell!.run({ command: "Get-ChildItem" })).isError).toBe(false);
     expect(runs.map((r) => [r.shell, r.cwd, r.timeoutMs])).toEqual([["bash", "C:\\h\\.moss\\scratch\\luna", 600_000], ["powershell", "C:\\h\\.moss\\scratch\\luna", 120_000]]);
     expect(runs[0]!.sandbox).toEqual(SANDBOX);
+  });
+
+  test("a coding agent's command keeps its temporary files and its home out of the project, in the background too; a bot's stay in its own folder", async () => {
+    const { runs, spawner } = spy();
+    const home = "C:\\h", temp = "C:\\h\\AppData\\Local\\Temp", project = "D:\\work\\shop";
+    // (A real folder: the log of a command left running is written there, and a Windows path is a relative name on another system.)
+    const mossHome = mkdtempSync(join(tmpdir(), "win-temp-place-"));
+    const agent = (sessionId: string, allowWrite: string[]) => Object.fromEntries(agentShellTools({ spawner, caller: { kind: "session", sessionId, sessionKind: "agent" } as typeof BOT, cwd: () => project, userHome: home, temp, mossHome,
+      sandbox: () => ({ filesystem: { allowWrite, denyWrite: [], denyRead: [] } }), wake: async () => {} }).map((t) => [t.name, t]));
+    // What a coding session's settings write: the home and the temp folder; an agent a bot started: the temp folder alone. No folder is named, so the Windows
+    // leg takes the session's own (`winFencedSpawner`).
+    for (const roots of [[home, temp], [temp], [`${temp.toUpperCase()}\\`]]) for (const shell of ["Bash", "PowerShell"]) await agent("s_a", roots)[shell]!.run({ command: "x" });
+    await agent("s_bg", [home, temp]).Bash!.run({ command: "x", run_in_background: true });
+    expect(runs.map((r) => [r.cwd, r.env])).toEqual(Array.from({ length: 7 }, () => [project, {}]));
+    // Settings that write neither: the session's temp folder is closed to the command, so nothing changes for it.
+    await agent("s_b", [project]).Bash!.run({ command: "x" });
+    expect(runs.at(-1)!.env).toEqual({ TMPDIR: project });
+    // A bot, in its conversation and in a side thread: its own scratch folder, as before.
+    for (const kind of ["bot", "side-thread"] as const) { await tools(kind, spawner).Bash!.run({ command: "x" }); expect(runs.at(-1)!.env).toEqual({ TMPDIR: "C:\\h\\.moss\\scratch\\luna" }); }
   });
 
   test("a background command is refused with the reason; a side thread's command never leaves the sandbox", async () => {

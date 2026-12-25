@@ -840,6 +840,12 @@ describe("what a runtime tells of its background tasks", () => {
     expect(told).toEqual([["started", "t-1", "command", "Run the server"], ["output", "t-1", "/tmp/t-1.txt"], ["ended", "t-1", true], ["gone"]]);
     await stop!();
     expect(stopped).toEqual(["t-1"]);
+    // The provider asked again for the session's own turn is told, a subagent's isn't; no answer at all has no status.
+    const retry = (more: object) => ({ type: "system", subtype: "api_retry", attempt: 2, max_retries: 10, retry_delay_ms: 800.4, error_status: null, error: "unknown", ...more });
+    const again: unknown[] = [];
+    const asked = Object.assign((async function* () { yield* [retry({}), retry({ parent_tool_use_id: "u9" }), retry({ attempt: 3, error_status: 529, error: "overloaded" })]; })(), {});
+    for await (const _ of reportingTasks(asked as never, { started: () => {}, ended: () => {}, retrying: (r) => again.push(r), gone: () => {} })) { /* read on */ }
+    expect(again).toEqual([{ attempt: 2, maxRetries: 10, retryDelayMs: 800, status: null, message: "unknown" }, { attempt: 3, maxRetries: 10, retryDelayMs: 800, status: 529, message: "overloaded" }]);
     expect(backgroundOutputOf({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "u", content: "text\nbackground task t-1 started\noutput_file: /x" }] } })).toBeUndefined();
   });
 

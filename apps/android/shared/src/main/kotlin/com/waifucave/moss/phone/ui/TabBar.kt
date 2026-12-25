@@ -203,6 +203,25 @@ fun BarEditorSheet(model: TabBarModel, initialQuery: String = "", onDone: () -> 
     }
 }
 
+/** The search at the top of a sheet's list. */
+@Composable
+internal fun SheetSearch(query: String, prompt: String, tag: String, change: (String) -> Unit) {
+    val c = MossTheme.colors
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).background(c.softButton, CircleShape).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(MossIcon.Search.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) Text(prompt, style = MossType.body, color = c.secondary, maxLines = 1)
+            BasicTextField(query, change, singleLine = true, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
+                modifier = Modifier.fillMaxWidth().testTag(tag).semantics { contentDescription = prompt })
+        }
+        if (query.isNotEmpty()) IconButton(onClick = { change("") }) { Icon(MossIcon.Close.vector, "Clear search", tint = c.secondary) }
+    }
+}
+
 /** What the Edit bar sheet holds (the tests draw it without the sheet). */
 @Composable
 fun BarEditorContent(model: TabBarModel, initialQuery: String = "", onDone: () -> Unit) {
@@ -217,19 +236,7 @@ fun BarEditorContent(model: TabBarModel, initialQuery: String = "", onDone: () -
                 Text("Edit bar", style = MossType.title, color = c.text, modifier = Modifier.weight(1f).semantics { heading() })
                 TextButton(onClick = onDone) { Text("Done", color = c.text) }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).background(c.softButton, CircleShape).padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(MossIcon.Search.vector, null, tint = c.secondary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("Search sessions", style = MossType.body, color = c.secondary, maxLines = 1)
-                    BasicTextField(query, { query = it }, singleLine = true, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text),
-                        modifier = Modifier.fillMaxWidth().testTag("bar-search").semantics { contentDescription = "Search sessions" })
-                }
-                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(MossIcon.Close.vector, "Clear search", tint = c.secondary) }
-            }
+            SheetSearch(query, "Search sessions", "bar-search") { query = it }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 if (!searching) {
                     item("on-bar") { GroupHeading("On the bar", Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }

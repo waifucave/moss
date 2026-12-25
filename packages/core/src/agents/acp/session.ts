@@ -220,6 +220,9 @@ export function readCommands(raw: unknown): AgentCommand[] {
   return [...out.values()];
 }
 
+/** ACP's plan mode, by the name every agent that has one gives it. */
+const PLAN_MODE = { option: "mode", values: ["plan"] } as const;
+
 export class AcpAgentSession implements AgentSession {
   #saysSteering = false;
   #inProcess: InProcessAgent | undefined;
@@ -243,6 +246,9 @@ export class AcpAgentSession implements AgentSession {
   /** Permission requests waiting on their answer. */
   #asking = 0;
   readonly #readOnlyMode: { option: string; values: readonly string[] } | undefined;
+  /** The mode `setReadOnly` switches to now: the backend's read-only one, or while the session plans the agent's plan mode. */
+  #heldMode: { option: string; values: readonly string[] } | undefined;
+  #planning = false;
   readonly #modeFloor: ModeFloorFor | undefined;
   #level: Level | undefined;
   readonly #modeConfirmMs: number;
@@ -280,6 +286,7 @@ export class AcpAgentSession implements AgentSession {
     this.#lastProgress = opts.clock.now();
     this.#selections = opts.selections ?? { keeper: new UserSelections(), backend: "agent" };
     this.#readOnlyMode = opts.readOnlyMode;
+    this.#heldMode = opts.readOnlyMode;
     this.#modeFloor = opts.modeFloor;
     this.#level = opts.level;
     this.#modeConfirmMs = opts.modeConfirmMs ?? MODE_CONFIRM_MS;
@@ -552,7 +559,7 @@ export class AcpAgentSession implements AgentSession {
       }
       if (stopReason === "end_turn" && this.#quirks.turns.refusal === "ends-turn" && turn.endedOnRefusal) stopReason = "refusal";
       if (stopReason === "cancelled") this.#closeOpenCalls(turn);
-      return { stopReason, text: turn.text || (errorText ?? ""), ...(errorText ? { said: agentFailureWords(errorText, this.#asks()) } : {}), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.contextTokens === undefined ? {} : { contextTokens: turn.contextTokens }) };
+      return { stopReason, text: turn.text || (errorText ?? ""), ...(errorText ? { said: agentFailureWords(errorText, this.#asks()), ...(turn.text ? { error: errorText } : {}) } : {}), ...(turn.usage ? { usage: turn.usage } : {}), ...(turn.contextTokens === undefined ? {} : { contextTokens: turn.contextTokens }) };
     })();
     this.#turnDone = run.catch(() => undefined);
     try {
@@ -783,7 +790,7 @@ export class AcpAgentSession implements AgentSession {
    *  minor 11: MOSS counts on the agent's own word only once it says so). */
   async setReadOnly(on: boolean): Promise<void> {
     if (on === this.#readOnly) return;
-    const mode = this.#readOnlyMode;
+    const mode = this.#heldMode;
     const option = mode ? this.#config.find((c) => c.id === mode.option) : undefined;
     const refuse = (why: string): never => {
       throw new ContractError("refused", `this agent acts without asking and ${why}, so it can't run at read-only`);
@@ -832,6 +839,33 @@ export class AcpAgentSession implements AgentSession {
       }
     }
     this.#readOnly = false;
+  }
+
+  /** The modes the agent offers. */
+  #offeredModes(): readonly string[] {
+    return this.#config.find((c) => c.id === PLAN_MODE.option)?.values ?? this.#modes?.available ?? [];
+  }
+
+  /** The agent has a plan mode (`session.offers`' `plans`). */
+  get plans(): boolean {
+    return this.#offeredModes().includes("plan");
+  }
+
+  /** Into the agent's plan mode, or back to the mode it had: as `setReadOnly` switches, and as strict about the agent saying so itself. */
+  async setPlanning(on: boolean): Promise<void> {
+    if (on === this.#planning) return;
+    if (on) {
+      if (this.#readOnly && !this.#currentModes().includes("plan")) await this.setReadOnly(false);
+      this.#heldMode = PLAN_MODE;
+      await this.setReadOnly(true);
+      // It was in it already (its own default): it goes on in the mode that asks.
+      if (this.#modeBefore === "plan" || this.#modeBefore === undefined) this.#modeBefore = this.#offeredModes().includes("default") ? "default" : this.#modeBefore;
+      this.#planning = true;
+      return;
+    }
+    await this.setReadOnly(false);
+    this.#planning = false;
+    this.#heldMode = this.#readOnlyMode;
   }
 
   async #setOption(id: string, value: string): Promise<void> {
@@ -1054,7 +1088,11 @@ export class AcpAgentSession implements AgentSession {
             this.#modes.current = id;
             for (const w of [...this.#modeWaiters]) w();
             // The agent left its read-only mode on its own: MOSS no longer counts on it.
-            if (this.#readOnly && !this.#readOnlyMode?.values.includes(id)) this.#readOnly = false;
+            if (this.#readOnly && !this.#heldMode?.values.includes(id)) {
+              this.#readOnly = false;
+              this.#planning = false;
+              this.#heldMode = this.#readOnlyMode;
+            }
           }
         }
         return;

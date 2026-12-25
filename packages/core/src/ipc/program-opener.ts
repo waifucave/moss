@@ -10,6 +10,16 @@ import { OPEN_IN_START_MS, type ProgramOpener, type ProgramOpenerWorld } from ".
 
 const NAME: Readonly<Record<WindowProgram, string>> = { moss: "MOSS", code: "MOSS Code" };
 
+/** What an app's hello lists when it opens the places it is asked for. */
+const OPENS_PLACES = "app.show";
+
+/** The connection of a program that opens a place. A program can have more than one: an older copy that is still leaving, or one that only talks to the
+ *  engine and draws no window. The newest that says it opens places; without one, the newest there is. `conns` is in the order they said hello. */
+export function placeWindow<C extends { role: string; program?: string; features: readonly string[] }>(conns: Iterable<C>, program: WindowProgram): C | undefined {
+  const own = [...conns].filter((c) => c.role === "app" && c.program === program);
+  return own.findLast((c) => c.features.includes(OPENS_PLACES)) ?? own.at(-1);
+}
+
 export class EngineProgramOpener implements ProgramOpener {
   readonly #starting = new Map<WindowProgram, Promise<boolean>>();
 

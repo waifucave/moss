@@ -197,6 +197,13 @@ export function Composer(props: ComposerProps) {
     if (cardPending) setMenu(null);
   }, [cardPending]);
 
+  // While a card waits, menus and commands wait too. Whoever tries one is told why, for as long as it holds.
+  const [triedMenu, setTriedMenu] = useState(false);
+  useEffect(() => {
+    if (!cardPending) setTriedMenu(false);
+  }, [cardPending]);
+  const held = cardPending && (triedMenu || (slash !== undefined && line !== undefined && !slashDismissed));
+
   // Two rows once the words need them, or pictures ride along; one again only when the box is empty, so it doesn't jump while one types.
   const [long, setLong] = useOwn(of, false);
   const tall = !controlsInside && (long || attachments.length > 0);
@@ -482,13 +489,15 @@ export function Composer(props: ComposerProps) {
   const sendButton = action(
     "send",
     empty && task !== true ? null : (
-      <button key="send" type="button" className="cl-composer__send" data-rest={empty || undefined} aria-label={S.send} title={S.send} disabled={!sendable} aria-busy={sending || undefined} onClick={() => send()}>
+      <button key="send" type="button" className="cl-composer__send" data-rest={empty || undefined} aria-label={S.send} title={S.send} disabled={!sendable} aria-busy={sending || undefined} onClick={(e) => { send(); if ((e.nativeEvent as PointerEvent).pointerType !== "touch") field.current?.focus({ preventScroll: true }); }}>
         <IconArrowUp />
       </button>
     ),
   );
 
-  const note = asleep ? (
+  const note = held ? (
+    <div className="cl-composer__note" data-kind="held" id={noteId} role="status">{S.cardFirst}</div>
+  ) : asleep ? (
     <div className="cl-composer__note" data-kind="asleep" id={noteId} role="status">
       <IconMoon />
       {S.asleep(botName, asleep.reason)}
@@ -652,13 +661,14 @@ export function Composer(props: ComposerProps) {
 
   // What the menu lists: the session's settings the box has controls for, then what its host gives, then the plugins' commands.
   const planned = options.find((o) => o.values.some((v) => /^plan$/i.test(v.value)));
+  const plans = level?.onRequest !== undefined && level.level !== "plan" && level.levels.some((l) => l.id === "plan") ? level.onRequest : undefined;
   const entries: SlashEntry[] = !slashOpen ? [] : [
     ...(model ? [{ id: "model", name: "model", title: COMMAND_TITLES.model, about: COMMAND_WORDS.model, value: shortModel(modelLabel), setting: true, choices: () => groupsOf(modelSections({ ...model, efforts: [], find: "", onFind: () => {}, all: false, onAll: () => {} })) }] : []),
     ...(level ? [{ id: "permissions", name: "permissions", title: COMMAND_TITLES.permissions, about: COMMAND_WORDS.permissions, value: LEVEL_WORDS[level.level]?.short ?? levelLabel, setting: true, ...(level.onRequest ? { choices: () => groupsOf(levelSections) } : { still: true }) }] : []),
     ...(place?.computer ? [{ id: "environment", name: "environment", title: COMMAND_TITLES.environment, about: COMMAND_WORDS.environment, value: attached?.name ?? place.computer.name, setting: true, still: true }] : []),
     ...(plugins ? [{ id: "plugins", name: "plugins", title: COMMAND_TITLES.plugins, about: COMMAND_WORDS.plugins, setting: true, words: ["plugin"], run: () => plugins.onOpen() }] : []),
     ...(model?.efforts?.length ? [{ id: "effort", name: "effort", about: COMMAND_WORDS.effort, words: ["thinking"], choices: () => effortGroups(model) }] : []),
-    ...(planned ? [{ id: "plan", name: "plan", about: COMMAND_WORDS.plan, run: () => planned.onChange(planned.values.find((v) => /^plan$/i.test(v.value))!.value) }] : []),
+    ...(plans ? [{ id: "plan", name: "plan", about: COMMAND_WORDS.plan, run: () => plans("plan") }] : planned ? [{ id: "plan", name: "plan", about: COMMAND_WORDS.plan, run: () => planned.onChange(planned.values.find((v) => /^plan$/i.test(v.value))!.value) }] : []),
     ...options.filter((o) => o !== planned).map((o) => ({ id: `option:${o.id}`, name: o.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), about: S.optionMenu(o.name), choices: () => [{ rows: o.values.map((v) => ({ key: v.value, label: v.label, checked: v.value === o.value, pick: () => o.onChange(v.value) })) }] })),
     ...(context ? [{ id: "context", name: "context", about: COMMAND_WORDS.context, words: ["usage", "tokens"], run: () => setMenu("context") }] : []),
     ...(plugins ? [{ id: "mcp", name: "mcp", about: COMMAND_WORDS.mcp, words: ["connectors"], run: () => plugins.onOpen() }] : []),
@@ -695,6 +705,8 @@ export function Composer(props: ComposerProps) {
       className="cl-composer"
       data-running={running || undefined}
       data-asleep={asleep ? true : undefined}
+      // (A button that waits takes no click; the press on it is still seen here.)
+      onPointerDownCapture={(e) => { if (cardPending && e.target instanceof Element && e.target.closest("button:disabled:not(.cl-composer__send)") !== null) setTriedMenu(true); }}
       onDragEnter={(e) => {
         if (onAddFiles && hasFiles(e)) setDragging(true);
       }}

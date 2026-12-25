@@ -138,6 +138,9 @@ describe("the session column", () => {
     mount(column, SESSIONS, { "session.changes": () => ({ label: "main", added: 0, removed: 0, files: 0, prs: [], canCreatePr: false }) });
     await act(() => settle());
     expect(screen.queryByRole("button", { name: "Create PR" })).toBeNull();
+    // Nothing changed yet either: no "+0 −0", and no heading over nothing.
+    expect(screen.queryByText("Changes")).toBeNull();
+    expect(screen.queryByText("+0")).toBeNull();
     cleanup();
     mount(column, SESSIONS, { "session.changes": () => null });
     await act(() => settle());
