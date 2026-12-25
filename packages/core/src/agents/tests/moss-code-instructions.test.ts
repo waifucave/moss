@@ -161,6 +161,25 @@ describeWithEmbeddedRuntime("MOSS's coding agent, its instruction files and its 
     expect([back.includes("notes-of-this-project"), back.includes("notes-of-another-project")]).toEqual([true, false]);
   }, 60_000);
 
+  darwinTest("a command at fully automatic has the person's ssh agent, one in the sandbox hasn't", async () => {
+    const before = process.env.SSH_AUTH_SOCK;
+    process.env.SSH_AUTH_SOCK = "/dummy/agent.sock";
+    try {
+      const seen: boolean[] = [];
+      for (const level of ["automatic", "ask"] as const) {
+        const api = anthropic();
+        const w = make(spawn, api.url);
+        w.level = level;
+        await start(w, `CALL Bash ${JSON.stringify({ command: "echo \"agent=$SSH_AUTH_SOCK\"" })}`);
+        seen.push(JSON.stringify(api.asked.at(-1)!.messages.at(-1)).includes("agent=/dummy/agent.sock"));
+        await world?.close();
+      }
+      expect(seen).toEqual([true, false]);
+    } finally {
+      if (before === undefined) delete process.env.SSH_AUTH_SOCK; else process.env.SSH_AUTH_SOCK = before;
+    }
+  }, 60_000);
+
   test("at read-only it keeps no note; with memory off it is told of none", async () => {
     const api = anthropic();
     let on = true;

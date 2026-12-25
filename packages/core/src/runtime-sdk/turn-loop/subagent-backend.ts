@@ -17,6 +17,7 @@
 //   bot's do, as an `agent` session (so a hook scoped to bots only isn't run). `tool.before` runs after the pause and
 //   before the approval: a guard denies, a rewrite is what the approval is asked on and what runs; `tool.after` may
 //   change the result. Without them, a guard a bot holds would not cover the agents it starts.
+import { openEnv } from "../../fence/open-env";
 import { opensAt, openSandbox } from "../../fence/open-level";
 import { noDefaultModelReason } from "../../default-model";
 import { statSync } from "node:fs";
@@ -536,6 +537,7 @@ class InProcessSession implements AgentSession {
     this.#rulesSignature = person?.signature;
     const open = this.#builtOpen = opensAt(this.#level);
     const base = embeddedSessionOptions({ ...deps, readRules: () => person }, { model, ...(spec.effort === undefined ? {} : { effort: spec.effort }), cwd: spec.root });
+    if (open) base.env = { ...openEnv(), ...base.env };
     const rulesBlock = person === undefined ? "" : person.unreadable !== undefined ? `\n\n${readRulesBlock(true)}` : person.held.length === 0 ? "" : `\n\n${readRulesBlock(false, open)}`;
     // Windows (lane W8): the core's fenced Bash and PowerShell in place of the runtime's, on the session's sandbox as drawn below.
     let sessionSandbox: NonNullable<Options["sandbox"]> | undefined;
