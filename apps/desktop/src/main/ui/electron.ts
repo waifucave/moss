@@ -1026,9 +1026,9 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     try { return runtime.ownDocument(sender(event).frame); } catch { return undefined; }
   };
   on("moss:kept", (event) => {
-    event.returnValue = undefined; // (A window waits for the answer: there is one whatever comes of it.)
-    const by = keeper(event);
-    if (by !== undefined) event.returnValue = hooks.kept!.here(by.windowId);
+    // A window waits for the answer, so there is one whatever comes of it; said once: the first value set is what is sent.
+    let here: unknown;
+    try { const by = keeper(event); if (by !== undefined) here = hooks.kept!.here(by.windowId); } finally { event.returnValue = here; }
   });
   on("moss:keep", (event, a) => {
     const by = keeper(event);
