@@ -1,0 +1,178 @@
+// The strip on the right: the bots' strip mirrored, with what belongs to the open bot (its screen, the files it sent, its agents, its
+// routines, a computer's screen, the plugins, its settings). It takes the bots' place: while it stands open the bots are away. It
+// starts wide enough for each entry's name beside its icon; an entry that shows something widens it and leaves the icons. What it shows
+// can take the whole window (`wide`), and comes back.
+import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { AgentMark, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
+import { Library, usePreview } from "./Library";
+import { bridge } from "./bridge";
+import { Face } from "./faces/Face";
+import { ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
+import type { Attachment, BotRow, CodingSessionNow, PluginRow } from "../shared/view";
+
+export type SideEntry = "screen" | "files" | "agents" | "routines" | "environment" | "plugins";
+const ENTRIES: { id: SideEntry; name: string; icon: "monitor" | "library" | "agent" | "calendar" | "laptop" | "plugin" }[] = [
+  { id: "screen", name: "Screen", icon: "monitor" },
+  { id: "files", name: "Library", icon: "library" },
+  { id: "agents", name: "Agents", icon: "agent" },
+  { id: "routines", name: "Routines", icon: "calendar" },
+  { id: "environment", name: "Computer", icon: "laptop" },
+  { id: "plugins", name: "Plugins", icon: "plugin" },
+];
+
+/** Shows a file a reply sent in the strip beside the conversation; none where there is no strip (the menu bar's panel). */
+export const FilePreview = createContext<((file: Attachment) => void) | undefined>(undefined);
+
+/** As long as the strip slides away (window.css, `.window`). */
+const AWAY_MS = 320;
+
+export function SideStrip(now: {
+  open: boolean; at?: SideEntry; bot: BotRow; /** Every bot: the agents are of all of them. */ bots: readonly BotRow[]; environment: EnvironmentTab;
+  /** The file that is looked at, and the bot that sent it where that is not the open one. */
+  file?: Attachment; owner?: string; wide: boolean; cardsKey?: string;
+  onAt: (to: SideEntry | undefined) => void; onFile: (file: Attachment | undefined, owner?: string) => void; onWide: (wide: boolean) => void; onSettings: () => void;
+  /** Opens one plugin in Settings. */
+  onPlugin: (id: string) => void;
+  /** Moves when the routines may have changed. */
+  readAgain?: number;
+  /** Opens a file of the bot's own folder elsewhere than in the strip. */
+  onHomeFile?: (path: string) => void;
+}) {
+  // While it slides away it stays as it was: its rows, or the page it showed.
+  const was = useRef(now);
+  const [there, setThere] = useState(now.open);
+  if (now.open) was.current = now;
+  if (now.open && !there) setThere(true);
+  useEffect(() => {
+    if (now.open || !there) return;
+    const t = setTimeout(() => setThere(false), matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : AWAY_MS);
+    return () => clearTimeout(t);
+  }, [now.open, there]);
+  const props = now.open || !there ? now : was.current;
+  const { bot } = props;
+  const shown = now.open || there ? ENTRIES.find((e) => e.id === props.at) : undefined;
+  const file = shown?.id === "files" ? props.file : undefined;
+  const panel = (kind: string): ReactNode => <SidePanel key={`${bot.id}-${kind}`} bot={bot} environment={props.environment} kept={new Map([[bot.id, T.front(T.fromKinds([kind]), kind)]])} onClose={() => props.onAt(undefined)} />;
+  return (
+    <aside className="side" aria-label={`More of ${bot.name}`} data-form={shown === undefined ? "thin" : "wide"} inert={!now.open}>
+      {shown !== undefined ? (
+        <section className="side__page">
+          <header className="side__head">
+            {file !== undefined ? <button type="button" className="rail-button" aria-label="All files" title="All files" onClick={() => props.onFile(undefined)}><MossIcon name="chevron-left" size={22} /></button> : null}
+            <h2 title={file?.name}>{file?.name ?? shown.name}</h2>
+            <button type="button" className="rail-button" aria-label={props.wide ? "Back beside the chat" : "Fill the window"} title={props.wide ? "Back beside the chat" : "Fill the window"} aria-pressed={props.wide} onClick={() => props.onWide(!props.wide)}>
+              <MossIcon name={props.wide ? "collapse" : "expand"} size={22} />
+            </button>
+          </header>
+          {file !== undefined ? <FileView key={`${file.seq}-${file.n}`} bot={props.owner ?? bot.id} file={file} />
+            : shown.id === "files" ? <Library bots={props.bots} bot={bot} onFile={(owner, f) => props.onFile(f, owner)} {...(props.onHomeFile !== undefined ? { onHomeFile: props.onHomeFile } : {})} />
+            : shown.id === "plugins" ? <Plugins onPlugin={props.onPlugin} />
+            : shown.id === "agents" ? <Agents bots={props.bots} />
+            : shown.id === "routines" ? <Routines front bot={bot} {...(now.cardsKey !== undefined ? { cardsKey: now.cardsKey } : {})} {...(now.readAgain !== undefined ? { readAgain: now.readAgain } : {})} />
+            : panel(shown.id === "environment" ? ENVIRONMENT_SCREEN : shown.id)}
+        </section>
+      ) : null}
+      <nav className="side__rail">
+        {ENTRIES.map((e) => (
+          <button key={e.id} type="button" className="rail-button" aria-label={e.name} title={e.name} aria-pressed={props.at === e.id} onClick={() => props.onAt(props.at === e.id ? undefined : e.id)}>
+            <MossIcon name={e.icon} size={22} /><span aria-hidden="true">{e.name}</span>
+          </button>
+        ))}
+        <button type="button" className="rail-button side__last" aria-label={`${bot.name}'s settings`} title={`${bot.name}'s settings`} onClick={props.onSettings}><MossIcon name="controls" size={22} /><span aria-hidden="true">Settings</span></button>
+      </nav>
+    </aside>
+  );
+}
+
+/** The one line of a page that holds nothing: what will be there, or what to do. */
+const None = ({ children }: { children: ReactNode }) => <p className="side__none">{children}</p>;
+const kindOf = (name: string): string => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "file").toUpperCase();
+
+const MOVED = "It couldn’t be opened. It may have been moved.";
+/** A file as far as it can be shown here: the picture the engine made of it. The whole of it opens in its own app. */
+export function FileView({ bot, file, bare }: { bot: string; file: Attachment; /** Without the two buttons under it: its page has them. */ bare?: boolean }) {
+  const [failed, setFailed] = useState<string>();
+  const act = (action: "open" | "reveal"): void => {
+    const done = file.library !== undefined ? bridge().openShown?.({ ...file, bot }, action) : file.seq === undefined || file.n === undefined ? undefined : bridge().openReplyFile?.(bot, file.seq, file.n, action);
+    void done?.then((r) => setFailed(r.why ?? (r.ok ? undefined : MOVED)), () => setFailed(MOVED));
+  };
+  const look = usePreview(file);
+  return (
+    <div className="side__file">
+      <div className="side__sheet" data-kind={file.kind}>
+        {look?.picture !== undefined ? <img src={look.picture} alt={file.name} /> : look?.text !== undefined ? <pre className="file-page__text">{look.text}</pre> : <p className="side__none"><strong><MossIcon name="file" size={44} />{kindOf(file.name)}</strong>Open it to see it in its own app.</p>}
+      </div>
+      {(file.n === undefined && file.library === undefined) || bare === true ? null : <footer>
+        <button type="button" className="side__do" onClick={() => act("open")}>Open</button>
+        <button type="button" className="side__do" onClick={() => act("reveal")}>Show in folder</button>
+        {failed !== undefined ? <p role="alert">{failed}</p> : null}
+      </footer>}
+    </div>
+  );
+}
+
+/** This computer's plugins and whether each is on; one opens in Settings. */
+function Plugins({ onPlugin }: { onPlugin: (id: string) => void }) {
+  const [plugins, setPlugins] = useState<readonly PluginRow[] | "unknown">();
+  useEffect(() => { let live = true; void bridge().plugins().then((p) => { if (live) setPlugins("waiting" in p ? "unknown" : p); }, () => { if (live) setPlugins("unknown"); }); return () => { live = false; }; }, []);
+  if (plugins === undefined) return null;
+  if (plugins === "unknown") return <None>Your environment can’t be reached right now.</None>;
+  if (plugins.length === 0) return <None>What you add in Settings shows up here.</None>;
+  return <ul className="side__list">{plugins.map((p) => (
+    <li key={p.id}><button type="button" onClick={() => onPlugin(p.id)}>
+      <span className="found__icon"><MossIcon name="plugin" size={20} /></span>
+      <span className="side__words">{p.name}<small>{p.enabled ? "On" : "Off"}</small></span>
+    </button></li>))}</ul>;
+}
+
+/** So many of a bot's agents stand there at once, and all that still do something; a press brings the others. */
+const FIRST = 3;
+/** How often the list is read again while it is looked at. */
+const AGAIN_MS = 5_000;
+/** The coding agents every bot started, a card for each bot, with what each is doing now; one opens in MOSS Code. The bot whose
+ *  agent moved last stands first. */
+function Agents({ bots }: { bots: readonly BotRow[] }) {
+  const [agents, setAgents] = useState<readonly CodingSessionNow[] | "unknown">();
+  const [failed, setFailed] = useState<string>();
+  const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    let live = true;
+    const read = (): void => {
+      if (document.visibilityState === "hidden") return;
+      void (bridge().botAgents?.() ?? Promise.resolve(undefined)).then((all) => { if (live) setAgents(all ?? "unknown"); }, () => { if (live) setAgents("unknown"); });
+    };
+    read();
+    const again = setInterval(read, AGAIN_MS);
+    return () => { live = false; clearInterval(again); };
+  }, []);
+  if (agents === undefined) return null;
+  if (agents === "unknown") return <None>Your environment can’t be reached right now.</None>;
+  // The list has the last to move first, so the cards stand in that order too; in one, what still goes on comes first.
+  const going = (a: CodingSessionNow): boolean => a.state === "Running" || a.state === "Waiting" || a.state === "Needs you";
+  const groups = [...Map.groupBy(agents, (a) => a.bot)].flatMap(([id, own]) => {
+    const bot = bots.find((b) => b.id === id);
+    return bot === undefined ? [] : [{ bot, own: [...own.filter(going), ...own.filter((a) => !going(a))] }];
+  });
+  if (groups.length === 0) return <None>When a bot hands work to a coding agent, you can follow it here.</None>;
+  const places = new Set(groups.flatMap((g) => g.own.map((a) => a.computer))).size > 1;
+  return <div className="side__cards">{groups.map(({ bot, own }) => {
+    const all = whole.has(bot.id) || own.length <= FIRST + 1, shown = all ? own : own.filter((a, i) => i < FIRST || going(a));
+    return <section key={bot.id} className="agents">
+      <h3><Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={26} surface="page" />{bot.name}</h3>
+      <ul>{shown.map((a) => {
+        const name = typeof a.agent?.name === "string" ? a.agent.name : "Agent", lost = failed === a.id;
+        return <li key={a.id}><button type="button" onClick={() => { setFailed(undefined); void (bridge().openCodingSession?.(a.id) ?? Promise.resolve(false)).then((ok) => { if (!ok) setFailed(a.id); }, () => setFailed(a.id)); }}>
+          <span className="agents__mark">{a.agent !== undefined ? <AgentMark backend={a.agent} size={22} /> : <MossIcon name="terminal" size={20} />}</span>
+          <span className="side__words"><span>{a.title ?? name}</span><small {...(lost ? { role: "alert" } : {})}>{lost ? "Couldn’t open MOSS Code." : [name, places ? a.computer : ""].filter(Boolean).join(" · ")}</small></span>
+          {a.state !== undefined ? <span className="agents__state" data-state={a.state}>{a.state}</span> : null}
+        </button></li>;
+      })}{all ? null : <li><button type="button" className="agents__more" onClick={() => setWhole((w) => new Set(w).add(bot.id))}>Show {own.length - shown.length} more</button></li>}</ul>
+    </section>;
+  })}</div>;
+}
+
+/** The button at the very corner that opens it. */
+export function SideButton({ open, onOpen }: { open: boolean; onOpen: () => void }) {
+  return <button type="button" className="round-button" aria-label={open ? "Close the sidebar" : "Open the sidebar"} title="Sidebar" aria-expanded={open} onClick={onOpen}><MossIcon name="panel" size={22} /></button>;
+}

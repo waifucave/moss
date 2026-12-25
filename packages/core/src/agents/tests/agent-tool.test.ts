@@ -535,7 +535,7 @@ describe("the bot's Agent tool and the agent's own models", () => {
     expect(JSON.stringify(agent!.inputSchema)).not.toContain("fable");
     const r = await agent!.run({ ...call, worker: "fake/fake-model-b" });
     expect(r.isError).toBe(false);
-    expect(r.text).toContain("(fake/fake-model-b)");
+    expect(r.text).toContain("\nworker: fake/fake-model-b\n");
     await waitFor(() => w.report("config").length > 0, "the model to be set");
     expect(w.report("config")).toMatchObject([{ option: "model", value: "fake-model-b" }]);
   });
@@ -565,7 +565,7 @@ describe("the bot's Agent tool and the agent's own models", () => {
     for (const said of ["fake/Fake B", "fake/FAKE-MODEL-B", "fake/model b", "fake/ake-model-b"]) {
       const w = make({ script: [[{ wait: true }]] });
       const [agent] = bot(w);
-      expect((await agent!.run({ ...call, worker: said })).text).toContain("(fake/fake-model-b)");
+      expect((await agent!.run({ ...call, worker: said })).text).toContain("\nworker: fake/fake-model-b\n");
       await waitFor(() => w.report("config").length > 0, "the model to be set");
       expect(w.report("config")).toMatchObject([{ option: "model", value: "fake-model-b" }]);
     }

@@ -159,9 +159,9 @@
   --moss-plugin-moss-sidebar-tint: #0000000A; /* The sidebar over the window's material (request: a catalog sidebar tint). */
   --moss-plugin-moss-line: #E0E0E0;
   --moss-plugin-moss-code-keyword: #7D3F98;
-  --moss-plugin-moss-code-string: #2F6B3A;
+  --moss-plugin-moss-code-string: #376A14;
   --moss-plugin-moss-code-number: #0B6B6B;
-  --moss-plugin-moss-code-call: #6F5A00;
+  --moss-plugin-moss-code-call: #1D5F9E;
   --moss-plugin-moss-code-type: #8A5220;
   --moss-plugin-moss-size-meta: 11px;
   --moss-plugin-moss-sidebar-solid: #ECECEC; /* The sidebar with no material behind it: Linux, or a window without one. */
@@ -256,9 +256,9 @@
   --moss-plugin-moss-sidebar-tint: #00000059;
   --moss-plugin-moss-line: #363636;
   --moss-plugin-moss-code-keyword: #B68ACD;
-  --moss-plugin-moss-code-string: #9CC79B;
+  --moss-plugin-moss-code-string: #A9EA7B;
   --moss-plugin-moss-code-number: #84D0D0;
-  --moss-plugin-moss-code-call: #D6C784;
+  --moss-plugin-moss-code-call: #7CBCF8;
   --moss-plugin-moss-code-type: #DBB28B;
   --moss-plugin-moss-sidebar-solid: #262626;
   --moss-plugin-moss-bar-tint: #191919D9;

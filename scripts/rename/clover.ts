@@ -48,16 +48,16 @@ export const CLOVER_EXEMPT_PATHS: readonly string[] = [
   "releases/",
   "docs/RELEASE-NOTES-*.md",
   "docs/research/",
-  // Winter's reference docs: `docs/claude/*.md` describe Winter's code at the `winter-before-clover`
-  // tag (each carries a banner saying so); the Cowork docs describe a paused feature; brand.md is the
-  // retired Mac app's brand, which its Swift tests parse.
+  // The archive: finished plans, research and the topic files of the retired Mac app.
+  "docs/archive/",
+  // The topic files for people and agents who change the code, which name the older app where its names still stand in
+  // the code; the Cowork docs describe a paused feature; brand.md is the retired Mac app's brand.
   "docs/claude/",
   "docs/cowork-*.md",
   "docs/host-output-loading.md",
   "docs/brand.md",
-  // The Clover spec and plan, which name Winter on purpose.
+  // The spec, which names Winter on purpose.
   "docs/moss-spec.md",
-  "docs/moss-plan.md",
   // Cowork (paused): the native launcher protocol, its guest paths and disk serials, and the vectors the kept
   // Swift launcher shares; nothing in either folder imports a module this rename moves.
   "packages/core/src/cowork/native/",

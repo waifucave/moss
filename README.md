@@ -43,7 +43,7 @@ You decide [how much a bot may do](services/site/content/docs/approvals.md) befo
 ## Get started
 
 1. Build MOSS from source with [CONTRIBUTING.md](CONTRIBUTING.md).
-2. [Add a model provider](services/site/content/docs/setup.md) with your own sign-in or API key. MOSS also has a small local model. Where your computer can run it, it answers when no provider is set up, and offers to step in when there is no internet.
+2. [Add a model provider](services/site/content/docs/setup.md) with your own sign-in or API key. MOSS also has a small local model, which it downloads once after the first start. Where your computer can run it, it answers when no provider is set up, and offers to step in when there is no internet.
 3. In MOSS, [make your first bot](services/site/content/docs/first-bot.md) and tell it what you need. In MOSS Code, [start a session](services/site/content/docs/moss-code.md#starting-a-session).
 
 You can also do much of this from a terminal with [the `moss` command](services/site/content/docs/cli.md).

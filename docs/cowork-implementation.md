@@ -21,7 +21,7 @@ day; notes marked "Later status (2026-10-15)" and the
   authenticated launch validates worker-consumed workspace/volume identity.
 
 - The specification and offline probe have independent review acceptance. The
-  [measurement record](research/2026-10-11-cowork-gate1-results.md) records the
+  [measurement record](archive/research/2026-10-11-cowork-gate1-results.md) records the
   actual evidence and limits. This is not production availability.
 - The historical VZ probe's in-process native control, disposable Linux tool compartments, per-view RO
   mounts, independently exercised VZ host RO, direct folder writes, and cold-file
@@ -65,7 +65,7 @@ day; notes marked "Later status (2026-10-15)" and the
   asynchronous first-use bundle verification. Source and compiled fixtures reach
   the local SDK registration through that path; they do not prove installed SDK
   support, production signing or a complete Workflow transport. See
-  [host output](cowork-host-output.md) and [loading](host-output-loading.md).
+  [host output](archive/cowork/cowork-host-output.md) and [loading](host-output-loading.md).
 - The synthetic native key-broker fixture generates random volume keys and wraps
   them under a broker key. Approved identity rebinding and wrapping-key rotation
   preserve the volume key. Its closed 32/96-byte formats and actual scoped delivery
@@ -133,7 +133,7 @@ day; notes marked "Later status (2026-10-15)" and the
   guard is pushed at `bbab87d9`, with focused tests and both typechecks passing;
   both full CI runs and all 12 checks pass at that newer head. The designated
   reviewer accepted it for a scoped foundations merge; release and pin remain separate. See the
-  [embedded acceptance evidence](research/2026-10-12-cowork-embedded-context-acceptance.md).
+  [embedded acceptance evidence](archive/research/2026-10-12-cowork-embedded-context-acceptance.md).
 
 ## Work in progress
 
@@ -143,7 +143,7 @@ unknown disks cannot regain virgin eligibility, and pending journal recovery can
 confirm readiness. Actual disposable Linux ext4 tests passed (14 tests, one
 Darwin-only skip), and the composed host suites passed 70 tests/540 assertions.
 This does not establish guest mounts or a production native stop adapter. See
-[Linux filesystem evidence](research/2026-10-12-cowork-filesystem-v2-linux-ci.md).
+[Linux filesystem evidence](archive/research/2026-10-12-cowork-filesystem-v2-linux-ci.md).
 
 SDK PR #5 at `39ba77ec` now passes actual native ARM64 and x64 Linux supervisor CI jobs against
 byte-identical service source. The real SDK Read/Edit/Write/Bash routes, two runtime
@@ -152,7 +152,7 @@ cleanup passed; all 11 protocol tests passed on Linux. Earlier actual startup
 failures exposed inherited mount-descriptor namespace ownership; the correction
 clones detached mounts before unsharing and attaches those exact objects afterward.
 A pathname-replacement regression preserves the admitted directory identity.
-See [architecture-specific Linux evidence](research/2026-10-12-cowork-linux-supervisor-ci.md).
+See [architecture-specific Linux evidence](archive/research/2026-10-12-cowork-linux-supervisor-ci.md).
 Full PR CI and designated re-review remain separate from these Linux job results.
 Full guest startup is still disabled, and Winter's SDK pin is unchanged.
 
@@ -168,12 +168,12 @@ failed an automatic content check; no VM launch was substituted. Mac workspace m
 composed through `55eb17ee`, including both asynchronous picker ownership fixes.
 Independent 171 Core/API tests and 21 Swift tests passed; two actual Debug app
 builds succeeded. Preparation does not enable creation, durable grants or shares.
-See [selection acceptance](research/2026-10-12-cowork-macos-selection-independent-review.md).
+See [selection acceptance](archive/research/2026-10-12-cowork-macos-selection-independent-review.md).
 Git read transport through `0d575df0` reuses PR17 and performs real authenticated fixture
 clone/fetch without forwarding credentials. Independent review found and corrected
 mutable request-buffer aliasing and authority changes before result delivery; the
 final synchronous authorization/result cut passed 23 independent tests/96 assertions.
-See [delivery review](research/2026-10-12-cowork-github-read-delivery-independent-review.md). The composed Git/repository suite
+See [delivery review](archive/research/2026-10-12-cowork-github-read-delivery-independent-review.md). The composed Git/repository suite
 passed 86 tests/432 assertions. It remains fixture-only until the isolated parser
 helper, durable repository grants and guest source acknowledgments are connected.
 Provider proxy/broker and the Git parser helper are progressing independently.

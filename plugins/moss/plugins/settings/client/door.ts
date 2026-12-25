@@ -37,7 +37,7 @@ export interface SavedSecretRow { name: string; purpose: string; lastUsedHere: n
 /** `others.look`'s answer for one agent, and one thing's of `others.take`. */
 export interface OtherAgentFoundRow {
   agent: "claude-code" | "codex" | "opencode";
-  items: { id: string; kind: "instructions" | "connector" | "rule" | "skill"; name: string; about?: string; asksForKey?: true; here?: true }[];
+  items: { id: string; kind: "instructions" | "connector" | "rule" | "skill" | "command" | "agent"; name: string; about?: string; asksForKey?: true; here?: true }[];
   not: { kind: "deny" | "ask" | "other"; what: string; why: string }[];
   mode?: { was: string; near?: string };
 }

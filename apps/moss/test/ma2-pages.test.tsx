@@ -29,6 +29,7 @@ const { SidePanel, inertFrame } = await import("../src/window/panel/SidePanel");
 const { PluginsPage, WHAT_MOSS_SHOWS } = await import("../src/window/plugins/PluginsPage");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { BotPanel } = await import("../src/window/bots/BotPanel");
+const { BotLook } = await import("../src/window/bots/BotLook");
 const { SetupGuide } = await import("../src/window/setup/SetupGuide");
 
 /** A 1x1 PNG, the fixture picture's frame. */
@@ -109,6 +110,9 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
 }
 
 const callsOf = (e: FakeEngine, method: string) => e.calls().filter((c) => c.method === method).map((c) => c.params as Record<string, unknown>);
+
+/** A bot's look and name over the fake engine. */
+const lookAt = (engine: Awaited<ReturnType<typeof setup>>["engine"], id = "juniper", onClose = () => {}) => render(h(BotLook, { bot: engine.view().bots.find((b) => b.id === id)!, rev: 0, onClose }));
 
 describe("the side panel", () => {
   test("Files browses the selected bot's home and displays file contents as plain text", async () => {
@@ -192,7 +196,7 @@ describe("the side panel", () => {
     const bot = engine.view().bots.find((b) => b.id === "kite")!;
     const r = render(h(SidePanel, { bot, onClose: () => {} }));
     await until(() => r.container.querySelector("[data-screen-state=none]") !== null);
-    expect(r.container.querySelector(".screen")?.textContent).toContain("Nothing on Kite's screen");
+    expect(r.container.querySelector(".screen")?.textContent).toContain("When Kite uses a tool that shows its work");
     expect(r.container.querySelectorAll(".screen img").length).toBe(0);
     r.unmount();
     expect(inertFrame("data:image/webp;base64,AAAA")).toBe("data:image/webp;base64,AAAA");
@@ -910,9 +914,11 @@ describe("Settings", () => {
     r.unmount();
   });
 
-  test("the Face tab saves capsule eyes and shows them selected", async () => {
+  // The design of 2026-12-24: a bot's look and its name are a page of their own (BotLook), opened from its name over the conversation; its settings
+  // start at the model.
+  test("a bot's look saves capsule eyes and shows them selected", async () => {
     const { e, engine } = await setup();
-    const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
+    const r = lookAt(engine);
     await until(() => r.container.querySelector("[data-eyes=capsule]") !== null);
     await click(r.container.querySelector("[data-eyes=capsule]"));
     await until(() => r.container.querySelector("[data-eyes=capsule][aria-checked=true]") !== null);
@@ -920,9 +926,9 @@ describe("Settings", () => {
     r.unmount();
   });
 
-  test("the Face tab changes material on the same bot", async () => {
+  test("a bot's look changes material on the same bot", async () => {
     const { e, engine } = await setup();
-    const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
+    const r = lookAt(engine);
     await until(() => r.container.querySelector("[data-material=glow]") !== null);
     await click(r.container.querySelector("[data-material=glow]"));
     await until(() => callsOf(e, "bot.edit").length === 1);
@@ -930,13 +936,13 @@ describe("Settings", () => {
     r.unmount();
   });
 
-  test("one bot's page: its name, model, instructions size and face pins, each change a bot.edit", async () => {
+  test("one bot's look and settings: its name and face pins, then model, instructions and voice, each change a bot.edit", async () => {
     const { e, engine } = await setup();
     const bots = engine.view().bots;
-    const r = render(h(SettingsPage, { bots, bot: "juniper" }));
-    // The panel opens on its face: the name, then the four traits.
-    await until(() => r.container.querySelector("[data-bot-page=juniper][data-bot-tab=face] [data-shape]") !== null);
-    const page = r.container.querySelector("[data-bot-page=juniper]")!;
+    const looks = lookAt(engine);
+    // The look: the name, then the four traits.
+    await until(() => looks.container.querySelector("[data-bot-look=juniper] [data-shape]") !== null);
+    const page = looks.container.querySelector("[data-bot-look=juniper]")!;
     expect((page.querySelector("input[aria-label=\"The bot's name\"]") as HTMLInputElement).value).toBe("Juniper");
     expect(page.querySelectorAll("[data-shape]").length).toBe(10);
     expect(page.querySelectorAll("[data-color]").length).toBe(11);
@@ -962,14 +968,15 @@ describe("Settings", () => {
     expect(callsOf(e, "bot.edit")[0]).toMatchObject({ id: "juniper", patch: { face: { shape } } });
     expect(Object.keys((callsOf(e, "bot.edit")[0]!.patch as { face: object }).face).sort()).toEqual(["color", "eyes", "seed", "shape", "temper"]);
     await settle();
-    const shownTemper = r.container.querySelector("[data-bot-page=juniper] [role=radiogroup][aria-label=Temper] [aria-checked=true]")!.getAttribute("data-temper")!;
+    const shownTemper = page.querySelector("[role=radiogroup][aria-label=Temper] [aria-checked=true]")!.getAttribute("data-temper")!;
     const temper = shownTemper === "bright" ? "slow" : "bright";
-    await act(async () => { fireEvent.click(r.container.querySelector(`[data-bot-page=juniper] [data-temper=${temper}]`)!); });
+    await act(async () => { fireEvent.click(page.querySelector(`[data-temper=${temper}]`)!); });
     await until(() => callsOf(e, "bot.edit").length === 2);
     expect(callsOf(e, "bot.edit")[1]).toMatchObject({ id: "juniper", patch: { face: { shape, temper } } });
     expect((callsOf(e, "bot.edit")[1]!.patch as { face: { seed?: number } }).face.seed).toBe((callsOf(e, "bot.edit")[0]!.patch as { face: { seed?: number } }).face.seed);
-    // The model, on its own tab.
-    await botTab(r, "model");
+    looks.unmount();
+    // Its settings open at the model.
+    const r = render(h(SettingsPage, { bots, bot: "juniper" }));
     await until(() => r.container.querySelector("[data-bot-page=juniper] [data-model-picker]") !== null);
     const model = r.container.querySelector("[data-model-picker]") as HTMLSelectElement;
     expect(model.value).toBe("anthropic/claude-sonnet");
@@ -1170,7 +1177,7 @@ describe("Settings", () => {
     const title = r.container.querySelector("[data-bot-panel] .cl-settings__page-title")!;
     expect(title.textContent).toContain("Visual answers");
     fireEvent.focus(title.querySelector("[data-help-mark] button")!);
-    expect(title.textContent).toContain("Replies can include choices, links, photos, maps and sessions.");
+    expect(title.textContent).toContain("Replies can include links, photos, maps and sessions.");
     expect(r.container.querySelector("[data-settings=model]")).toBeNull();
     let sw = r.container.querySelector("[data-visual-answers]") as HTMLInputElement;
     expect(sw.checked).toBe(true);
@@ -1231,9 +1238,9 @@ describe("Settings", () => {
     (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
     const r = render(h(BotPanel, { bot: engine.view().bots.find((b) => b.id === "kite")!, onClose: () => {} }));
     // Each plugin has its own tab, under the line, named by the plugin; a tab draws only its own plugin's rows.
-    await until(() => r.container.querySelectorAll("[data-bot-panel] [role=tab]").length === 8);
+    await until(() => r.container.querySelectorAll("[data-bot-panel] [role=tab]").length === 7);
     const tabs = [...r.container.querySelectorAll("[data-bot-panel] [role=tab]")];
-    expect(tabs.slice(6).map((t) => [t.textContent, t.getAttribute("data-section")])).toEqual([["Acme Tides", "plugin:acme/tides"], ["Zeta Lamp", "plugin:zeta/lamp"]]);
+    expect(tabs.slice(5).map((t) => [t.textContent, t.getAttribute("data-section")])).toEqual([["Acme Tides", "plugin:acme/tides"], ["Zeta Lamp", "plugin:zeta/lamp"]]);
     await botTab(r, "plugin:zeta/lamp");
     expect([...r.container.querySelectorAll("[data-plugin-settings]")].map((g) => g.getAttribute("data-plugin-settings"))).toEqual(["zeta/lamp"]);
     expect(r.container.querySelector("[data-bot-panel] .cl-settings__page-title")?.textContent).toBe("Zeta Lamp");
@@ -1566,15 +1573,14 @@ describe("a bot's own settings panel", () => {
     r.unmount();
   });
 
-  test("the top of a conversation has the bot's settings, and the panel draws the bot's page and closes on Escape", async () => {
+  test("the top of a conversation leads to the bot's look, and the settings panel draws the bot's page and closes on Escape", async () => {
     const { engine } = await setup();
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;
     let opened = 0;
-    const c = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {}, onSettings: () => { opened++; } }));
-    const settings = c.container.querySelector("[data-bot-settings]") as HTMLButtonElement;
-    expect(settings.getAttribute("aria-label")).toBe("Juniper's settings");
-    expect(settings.querySelector('svg[data-moss-icon="controls"]')?.getAttribute("aria-hidden")).toBe("true");
-    await click(settings);
+    const c = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {}, onSettings: () => {}, onCustomize: () => { opened++; } }));
+    const name = c.container.querySelector<HTMLButtonElement>(".conversation__capsule")!;
+    expect(name.getAttribute("aria-label")).toBe("Customize Juniper");
+    await click(name);
     expect(opened).toBe(1);
     c.unmount();
     let closed = 0;
@@ -1582,7 +1588,7 @@ describe("a bot's own settings panel", () => {
     const panel = p.container.querySelector("[data-bot-panel=juniper]")!;
     expect(panel.getAttribute("role")).toBe("dialog");
     expect(panel.getAttribute("aria-label") ?? panel.textContent).toContain("Juniper's settings");
-    await until(() => p.container.querySelector("[data-bot-page=juniper] .ma2-name") !== null);
+    await until(() => p.container.querySelector("[data-bot-page=juniper] [data-model-picker]") !== null);
     await act(async () => { fireEvent.keyDown(panel, { key: "Escape" }); });
     expect(closed).toBe(1);
     p.unmount();
@@ -1602,12 +1608,12 @@ describe("a bot's own settings panel", () => {
   };
   const tabsOf = (r: { container: HTMLElement }) => [...r.container.querySelectorAll<HTMLElement>("[data-bot-panel] [role=tab]")];
 
-  test("the tabs as Settings draws them: Face first, MOSS's own tabs, then a thin line and one tab per plugin with the plugin's mark", async () => {
+  test("the tabs as Settings draws them: MOSS's own tabs, then a thin line and one tab per plugin with the plugin's mark", async () => {
     const { r } = await panelWith();
-    await until(() => tabsOf(r).length === 7);
+    await until(() => tabsOf(r).length === 6);
     const tabs = tabsOf(r);
-    expect(tabs.map((t) => t.getAttribute("data-section"))).toEqual(["face", "model", "visual-answers", "instructions", "memory", "archive", "plugin:moss/voice"]);
-    expect(tabs.slice(0, 6).map((t) => t.textContent)).toEqual(["Face", "Model", "Visual answers", "Instructions", "Memory", "Archive and delete"]);
+    expect(tabs.map((t) => t.getAttribute("data-section"))).toEqual(["model", "visual-answers", "instructions", "memory", "archive", "plugin:moss/voice"]);
+    expect(tabs.slice(0, 5).map((t) => t.textContent)).toEqual(["Model", "Visual answers", "Instructions", "Memory", "Archive and delete"]);
     // Settings' own list: the same classes, a list of tabs for assistive tech, the line under MOSS's last tab only.
     const list = r.container.querySelector("[data-bot-panel] [role=tablist]")!;
     expect(list.classList.contains("cl-settings__sections")).toBe(true);
@@ -1615,12 +1621,10 @@ describe("a bot's own settings panel", () => {
     expect(tabs.every((t) => t.classList.contains("cl-settings__section") && t.querySelector("svg.cl-settings-icon") !== null)).toBe(true);
     expect([...list.querySelectorAll("li[data-group-end]")].map((li) => li.querySelector("[role=tab]")!.getAttribute("data-section"))).toEqual(["archive"]);
     expect(r.container.querySelector("[data-bot-panel]")!.classList.contains("cl-settings")).toBe(true);
-    // The face is open: the name, the bot drawn beside it, the traits; "Changes apply" is behind the title's question mark, not a line.
+    // The model is open; "Changes apply" is behind the title's question mark, not a line.
     expect(tabs[0]!.getAttribute("aria-selected")).toBe("true");
     const page = r.container.querySelector("[data-bot-panel] [role=tabpanel]")!;
-    expect(page.getAttribute("aria-label")).toBe("Face");
-    expect(page.querySelector(".ma2-name")).not.toBeNull();
-    expect(page.querySelector("[data-settings=name] canvas[data-face]")).not.toBeNull();
+    expect(page.getAttribute("aria-label")).toBe("Model");
     expect(page.textContent).not.toContain("next turn");
     fireEvent.focus(page.querySelector(".cl-settings__page-title [data-help-mark] button")!);
     expect(page.querySelector(".cl-settings__page-title")!.textContent).toContain("Changes apply from Juniper's next turn.");
@@ -1630,24 +1634,24 @@ describe("a bot's own settings panel", () => {
   test("with no plugin that has a setting for the bot, there is no line and no second group", async () => {
     const { r } = await panelWith([]);
     await settle(100);
-    expect(tabsOf(r).map((t) => t.getAttribute("data-section"))).toEqual(["face", "model", "visual-answers", "instructions", "memory", "archive"]);
+    expect(tabsOf(r).map((t) => t.getAttribute("data-section"))).toEqual(["model", "visual-answers", "instructions", "memory", "archive"]);
     expect(r.container.querySelectorAll("[data-bot-panel] li[data-group-end]").length).toBe(0);
     expect(r.container.textContent).not.toContain("No plugin has a setting");
     r.unmount();
   });
 
-  test("every open starts on the face, never on the tab last used; an open that names a tab starts there", async () => {
+  test("every open starts on the model, never on the tab last used; an open that names a tab starts there", async () => {
     const { r } = await panelWith();
     await botTab(r, "memory");
     r.unmount();
     const again = await panelWith();
-    expect(again.r.container.querySelector("[data-bot-page]")!.getAttribute("data-bot-tab")).toBe("face");
-    expect(tabsOf(again.r).find((t) => t.getAttribute("aria-selected") === "true")?.getAttribute("data-section")).toBe("face");
+    expect(again.r.container.querySelector("[data-bot-page]")!.getAttribute("data-bot-tab")).toBe("model");
+    expect(tabsOf(again.r).find((t) => t.getAttribute("aria-selected") === "true")?.getAttribute("data-section")).toBe("model");
     again.r.unmount();
-    const model = await panelWith(undefined, "model");
-    await until(() => model.r.container.querySelector("[data-model-picker]") !== null);
-    expect(model.r.container.querySelector("[data-bot-page]")!.getAttribute("data-bot-tab")).toBe("model");
-    model.r.unmount();
+    const words = await panelWith(undefined, "instructions");
+    await until(() => words.r.container.querySelector("[data-instructions-text]") !== null);
+    expect(words.r.container.querySelector("[data-bot-page]")!.getAttribute("data-bot-tab")).toBe("instructions");
+    words.r.unmount();
     // A plugin's tab, asked for before the plugins' rows are read, opens once they are.
     const voice = await panelWith(undefined, "plugin:moss/voice");
     await until(() => voice.r.container.querySelector("[data-plugin-settings=\"moss/voice\"]") !== null);
@@ -1656,17 +1660,17 @@ describe("a bot's own settings panel", () => {
 
   test("the keyboard: only the open tab is in the Tab order; the arrow keys, Home and End move to a tab and open it", async () => {
     const { r } = await panelWith();
-    await until(() => tabsOf(r).length === 7);
-    expect(tabsOf(r).map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1, -1, -1]);
+    await until(() => tabsOf(r).length === 6);
+    expect(tabsOf(r).map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
     tabsOf(r)[0]!.focus();
     await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" }); });
-    await until(() => r.container.querySelector("[data-bot-page][data-bot-tab=model]") !== null);
-    expect(document.activeElement?.getAttribute("data-section")).toBe("model");
-    expect(tabsOf(r).map((t) => t.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1, -1]);
+    await until(() => r.container.querySelector("[data-bot-page][data-bot-tab=visual-answers]") !== null);
+    expect(document.activeElement?.getAttribute("data-section")).toBe("visual-answers");
+    expect(tabsOf(r).map((t) => t.tabIndex)).toEqual([-1, 0, -1, -1, -1, -1]);
     await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "End" }); });
     await until(() => r.container.querySelector("[data-bot-page][data-bot-tab=\"plugin:moss/voice\"]") !== null);
     await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" }); });
-    await until(() => r.container.querySelector("[data-bot-page][data-bot-tab=face]") !== null);
+    await until(() => r.container.querySelector("[data-bot-page][data-bot-tab=model]") !== null);
     await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" }); });
     await until(() => r.container.querySelector("[data-bot-page][data-bot-tab=\"plugin:moss/voice\"]") !== null);
     r.unmount();
@@ -1678,9 +1682,8 @@ describe("a bot's own settings panel", () => {
     let rec: { id: string; name: string; face?: Record<string, string>; instructionsBytes: number } = { id: "juniper", name: "Juniper", instructionsBytes: 0 };
     const over: Partial<MossBridge> = { botRecord: async () => rec as never };
     (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
-    const bot = engine.view().bots.find((b) => b.id === "juniper")!;
-    const r = render(h(BotPanel, { bot, onClose: () => {} }));
-    await until(() => r.container.querySelector("[data-bot-page=juniper] [data-shape]") !== null);
+    const r = lookAt(engine);
+    await until(() => r.container.querySelector("[data-bot-look=juniper] [data-shape]") !== null);
     const made = makeBot("Juniper");
     const checked = (group: string, attr: string) => [...r.container.querySelectorAll(`[role=radiogroup][aria-label=${group}] [aria-checked=true]`)].map((b) => b.getAttribute(attr));
     expect(checked("Shape", "data-shape")).toEqual([made.shape]);
@@ -1695,11 +1698,12 @@ describe("a bot's own settings panel", () => {
     expect(callsOf(e, "bot.edit")).toEqual([]);
     await act(async () => { fireEvent.click(r.container.querySelector(`[data-shape=${other}]`)!); });
     await until(() => callsOf(e, "bot.edit").length === 1);
-    expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { face: { shape: other } } });
+    // The bot's whole look goes with the change (the engine keeps all of it), the one trait changed.
+    expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { face: { shape: other, color: made.colorName, eyes: made.eye.kind, temper: made.temper, seed: made.hash } } });
     // Pinned: shown the same way.
     rec = { ...rec, face: { shape: other } };
     r.unmount();
-    const again = render(h(BotPanel, { bot, onClose: () => {} }));
+    const again = lookAt(engine);
     await until(() => again.container.querySelector(`[data-shape=${other}][aria-checked=true]`) !== null);
     again.unmount();
   });

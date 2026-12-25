@@ -233,7 +233,7 @@ test("Glossary finds a tool only Beta has once the session attached there, with 
   const attached = await s.tool("attach_environment", { environment_id: "Beta" });
   expect(attached.text).toContain("Beta has 1 tool this environment doesn't: the tool search finds it");
   const found = await s.h.glossary({ query: "forge build" });
-  expect(found.text).toContain('mcp__forge__build on Beta (run with run_tool: {"tool": "mcp__forge__build", "environment": "Beta"');
+  expect(found.text).toContain('mcp__forge__build on Beta (run with run_tool: {"tool": "mcp__forge__build", "environment_id": "Beta"');
   expect(found.text).toContain(`Input schema: ${JSON.stringify(NESTED)}`);
   // Coming back home keeps it findable (the session attached there once).
   await s.tool("attach_environment", { environment_id: "Alpha" });

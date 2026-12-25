@@ -174,6 +174,8 @@ jobs:
       windows_legs: ${{ steps.areas.outputs.windows_legs }}
       windows_suite: ${{ steps.areas.outputs.windows_suite }}
       windows_fence: ${{ steps.areas.outputs.windows_fence }}
+      windows_users: ${{ steps.areas.outputs.windows_users }}
+      windows_arm: ${{ steps.areas.outputs.windows_arm }}
       parity_rows: ${{ steps.areas.outputs.parity_rows }}
       corelinux_reads: ${{ steps.areas.outputs.corelinux_reads }}
       # What an own run takes on Macs (scripts/ci/mac-jobs.ts): the Mac jobs left out, and the acceptance units a Mac runs. Empty in every other run,
@@ -1548,7 +1550,7 @@ jobs:
 
       - name: An agent backend's bare command on PATH (its .exe or .cmd on Windows)
         working-directory: packages/core
-        run: bun test --timeout 30000 src/agents/tests/windows-path.test.ts
+        run: bun test --timeout 30000 src/agents/tests/windows-path.test.ts src/agents/tests/typed-windows.test.ts
 
       # The secrets file on Windows (lane SF, spec §9.1): the real Credential Manager holds the file's key (a throwaway
       # service the test makes and removes), the file's ACL is read back from icacls, and the writers of several processes
@@ -1613,7 +1615,10 @@ jobs:
     uses: ./.github/workflows/windows-fence.yml
     with:
       only: ${{ needs.changes.outputs.windows_suite == 'false' && 'unit' || '' }}
-      skip_e2e: ${{ needs.changes.outputs.fenceguard == 'true' }}
+      # (an own run that leaves the standard-user suites out leaves the end-to-end job to the guard, or out with them: ci-changes.ts leavesSuites)
+      skip_e2e: ${{ needs.changes.outputs.fenceguard == 'true' || needs.changes.outputs.windows_users == 'false' }}
+      skip_users: ${{ needs.changes.outputs.windows_users == 'false' }}
+      skip_arm64: ${{ needs.changes.outputs.windows_arm == 'false' }}
 
   # The fence's guard IN the lane gate (lane WS11): for a change to the fence, the approval checks or the Windows launcher's sources,
   # the windows-fence end-to-end job alone (the fence for real, the share refusal's guard, every refusal against a positive control),

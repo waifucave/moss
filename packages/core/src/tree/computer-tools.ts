@@ -192,7 +192,8 @@ export type EnvironmentMatch = { found: KnownEnvironment } | { ambiguous: KnownE
  *  prefix of its device id (`ENVIRONMENT_ID_LENGTH` characters or more), or its name or an old name, in any case. One that
  *  fits two is ambiguous, never guessed. */
 export function matchEnvironment(list: readonly KnownEnvironment[], wanted: string, strict: boolean): EnvironmentMatch {
-  const w = wanted.trim().toLowerCase();
+  // As every list shows one, `Studio (3f9a21c4)`: its id decides.
+  const w = (/^.+ \(([0-9a-f]{8,})\)$/i.exec(wanted.trim())?.[1] ?? wanted.trim()).toLowerCase();
   if (w === "") return { none: true };
   const fits = list.filter((e) => {
     if (e.entry.environment_id.toLowerCase() === w || e.device === w) return true;
@@ -269,6 +270,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
   const self = () => d.directory.self();
   const list = () => environmentsOf({ directory: d.directory, names: d.names, attachedTo: d.router.attachedTo, ...(d.phones === undefined ? {} : { phones: d.phones() }), ...(d.router.attachedPhone === undefined ? {} : { attachedPhone: d.router.attachedPhone.device }) });
   const still = () => `Nothing changed: you are still attached to ${d.router.attachedTo}.`;
+  const wrongCall = (message: string): CoreToolResult => ({ text: message, isError: true });
   const notFound = (message: string) => answer({ status: "not_found", message }, true);
   /** The one line an attach answer gains when that environment has tools this one lacks (appended; nothing earlier rewritten). */
   const toolsLine = (computer: string): string => {
@@ -290,9 +292,13 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
       async run() {
         const environments = list().map((e) => e.entry);
         if (environments.length === 0) return { text: "No environments are known.", isError: false, fields: { environments } };
-        const blocks = environments.map((e) => `- ${fieldsText({ ...e }, "  ").trimStart()}`);
+        // One line each: what the description says again and what is not so is left to the structured fields.
+        const lines = environments.map(({ description, selected_for_turn, session_start, ...e }) => `- ${Object.entries({
+          ...e, ...(selected_for_turn ? { selected_for_turn } : {}), ...(session_start ? { session_start } : {}),
+          ...(e.os === "windows" ? { shell: WINDOWS_SHELL_SHORT } : {}),
+        }).map(([k, v]) => `${k}: ${String(v)}`).join(" · ")}`);
         return {
-          text: `environments:\n${blocks.join("\n")}\nYour shell and file tools act on the one selected_for_turn until attach_environment moves them; an attach lasts across turns. ${BROWSER_FOLLOWS_ATTACH} A phone has the built-in browser only.`,
+          text: `environments:\n${lines.join("\n")}`,
           isError: false,
           fields: { environments },
         };
@@ -315,10 +321,10 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
         const i = (input ?? {}) as { environment_id?: unknown; list_index?: unknown; strict_match?: unknown; folder?: unknown };
         const strict = i.strict_match === true;
         const all = list();
-        if (i.environment_id === undefined && i.list_index === undefined) return notFound(`attach_environment takes environment_id or list_index (see list_environments). ${still()}`);
+        if (i.environment_id === undefined && i.list_index === undefined) return wrongCall(`attach_environment takes environment_id or list_index (see list_environments). ${still()}`);
         let byId: KnownEnvironment | undefined;
         if (i.environment_id !== undefined) {
-          if (typeof i.environment_id !== "string" || i.environment_id.trim() === "") return notFound(`environment_id is an environment's id from list_environments. ${still()}`);
+          if (typeof i.environment_id !== "string" || i.environment_id.trim() === "") return wrongCall(`environment_id is an environment's id from list_environments. ${still()}`);
           const m = matchEnvironment(all, i.environment_id, strict);
           if ("ambiguous" in m) return notFound(`${i.environment_id.trim()} fits ${m.ambiguous.length} environments: ${namedApart(m.ambiguous)}. Name one by its full id or its list_index. ${still()}`);
           if ("none" in m) return notFound(`No environment ${strict ? "has the environment_id" : "matches"} ${i.environment_id.trim()} (the environments: ${named(all)}).${strict ? " With strict_match only an environment_id counts, never a name." : ""} ${still()}`);
@@ -371,7 +377,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
             return answer(back, false, `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this environment's.${c.os === "windows" ? ` ${WINDOWS_SHELL_ATTACHED}` : ""}${homeNote}${was} ${DETACH_BUILTINS_CLAUSE} ${PERSISTS}`);
           }
           return answer(back, false,
-            `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). Your shell and file tools act here again, and a path you give (/…, ~ or a relative one) is this environment's.${homeNote}${was} ${BROWSER_FOLLOWS_ATTACH} ${PERSISTS}`);
+            `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}).${homeNote}${was}`);
         }
         const start = folder ?? `home/${c.name}`;
         const there = { environment_id: id, status: "attached", workspace_roots: [start], persists_across_turns: true };
@@ -385,8 +391,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
             + `To run exec_command, apply_patch or view_image on ${self()} for one call, pass environment_id: "${all.find((x) => x.entry.session_start)?.entry.environment_id ?? self()}"; transfer_files moves files between the two.${folderHint}${toolsLine(c.name)}`);
         }
         return answer(there, false,
-          `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}. Your shell commands run there, starting in ${start}${folder === undefined ? " (its home folder)" : ""}, and your file tools act there.${winShell} ${BROWSER_FOLLOWS_ATTACH} ${PERSISTS}\n`
-          + `A path you give (/…, ~, C:\\… or a relative one) is ${c.name}'s; the files of ${self()}, where this session runs, are home/${self()}/…, and the places MOSS named to you there (your scratch folder, your memory, saved tool output, what the person sent) still open there. Your file tools (Read, Write, Edit, Glob, Grep) take absolute paths on ${c.name} too (/etc/hosts, C:\\Users\\…), judged there as a command there is: its rules and level apply. transfer_files moves files between environments.${folderHint}${toolsLine(c.name)}`);
+          `Attached to ${c.name}${system === undefined ? "" : ` (${system})`}, starting in ${start}${folder === undefined ? " (its home folder)" : ""}. The files of ${self()}, where this session runs, are home/${self()}/….${winShell}${toolsLine(c.name)}`);
       },
     },
     {

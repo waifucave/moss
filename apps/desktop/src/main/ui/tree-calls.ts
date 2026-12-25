@@ -221,6 +221,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // `files` too); a file is opened at the press.
   "library.list": { ...read(SESSIONS_READ), chat: NOT_A_SETTING.session },
   "library.preview": { ...read(SESSIONS_READ), needsAll: ["files"], chat: NOT_A_SETTING.session },
+  "library.small": { ...read(SESSIONS_READ), needsAll: ["files"], chat: NOT_A_SETTING.session },
   "library.read": { ...read(SESSIONS_READ), needsAll: ["files"], chat: NOT_A_SETTING.session },
   "library.own": { ...read(SESSIONS_READ), chat: NOT_A_SETTING.session },
   "library.place": { ...read(SESSIONS_WORK), needsAll: ["files"], chat: NOT_A_SETTING.session },
@@ -247,6 +248,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // person alone). MOSS's own parts' only.
   "session.skipQuestion": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.talk },
   "session.answerProposal": press(SESSIONS_WORK),
+  // A command an agent wrote in its reply, run in a terminal of its session: the person's own press on that block, and the engine runs what stands
+  // there. MOSS's own parts' only.
+  "terminal.runLine": press(SESSIONS_WORK),
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.
@@ -854,6 +858,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     return besideCall(r, has);
   }
   if (r.method === "session.answerProposal" && !part.startsWith(MOSS_TREE + "/")) throw r.refuse("Starting a proposed session is MOSS Code's own.");
+  if (r.method === "terminal.runLine" && !part.startsWith(MOSS_TREE + "/")) throw r.refuse("Running a command of a reply is MOSS Code's own.");
   if (r.method === "session.skipQuestion") {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Skipping a question is MOSS Code's own.");
     const { id, callId } = obj(r.params);

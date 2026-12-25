@@ -172,7 +172,7 @@ public actor FakeEngineClient: EngineClient {
     private var optionsBySession: [String: SessionOptions] = [:]
     private var cardList: [Card]
     private var noticeList: [EngineNotice] = []
-    private var settingsEnvironments: [SettingsComputerList] = SampleData.settingsEnvironments
+    private var settingsEnvironments: [SettingsComputerList] = SampleData.withLocalModel(SampleData.settingsEnvironments)
     private var settingsChoicesByList: [String: [SettingChoice]] = ["models": SampleData.settingsModelChoices]
     private var olderSettings = false
     private var nextSettingsRefusal: String?
@@ -802,7 +802,7 @@ public actor FakeEngineClient: EngineClient {
             rec = HostRecord(
                 id: id, paired: p, bots: SampleData.bots, summaries: SampleData.summaries,
                 conversations: convs, sessions: SampleData.sessions, cards: SampleData.cards,
-                notices: [], settingsEnvironments: SampleData.settingsEnvironments,
+                notices: [], settingsEnvironments: SampleData.withLocalModel(SampleData.settingsEnvironments),
                 settingsChoicesByList: ["models": SampleData.settingsModelChoices],
                 olderSettings: false, connection: .connected, statusLines: [:], delivered: [:],
                 answeredElsewhereIDs: [], efforts: [:], models: [:], recent: SampleData.recentStart
@@ -1199,6 +1199,16 @@ public actor FakeEngineClient: EngineClient {
     public func keptFiles(_ ids: [String]) async throws -> [KeptFile] {
         keptAsked.append(ids)
         return ids.map { keptStates[$0] ?? KeptFile(id: $0, state: .none) }
+    }
+    /// The small pictures of sent ones, by their id, and which were asked for.
+    public var smallPictures: [String: Data] = SampleData.smallPictures
+    public private(set) var smallAsked: [String] = []
+    private var smallFails = false
+    public func setSmall(_ id: String, _ picture: Data?, fails: Bool = false) { smallPictures[id] = picture; smallFails = fails }
+    public func smallPicture(_ id: String) async throws -> Data? {
+        smallAsked.append(id)
+        if smallFails { throw Failure("off") }
+        return smallPictures[id]
     }
     /// Bytes a test stages for `replyFile`, keyed `"session#seq#n"`.
     public var replyFileBytes: [String: Data] = [:]

@@ -232,6 +232,7 @@ export function cardsAt(now: number, third = false, long = false): Card[] {
         risk: { type: "text", text: "Deletes 4.2 GB in your project folder" },
         computer: { type: "text", text: "Studio" },
       },
+      say: { ask: "Kite wants to run a command on Studio", labels: { command: "Command" }, said: ["title"], title: "Run a command?", line: "Kite wants to delete two build folders.", acts: ["command"], words: "The sentence is Kite's own description." },
       options: [{ id: "allow_once", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }],
     }),
     ...(third
