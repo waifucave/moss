@@ -26,7 +26,7 @@ export function mcpAppMethods(service: () => McpAppsService | undefined, read: (
       try { return await up().open(p.session, p.callId); } catch (err) { throw refused(err); }
     },
     [APP_METHODS.mcpAppRead.name]: async (_conn, params) => {
-      const { server, tool, uri } = params as { server: string; tool: string; uri: string };
+      const { server, tool, uri } = APP_METHODS.mcpAppRead.params.parse(params); // (Another environment's call comes as it was sent.)
       try { return { contents: await read({ server, tool, uri }) }; } catch (err) { throw refused(err instanceof McpAppRefusal ? err : new McpAppRefusal("not_found", err instanceof Error ? err.message : "the page couldn't be read")); }
     },
     [APP_METHODS.mcpAppRequest.name]: async (_conn, params) => {

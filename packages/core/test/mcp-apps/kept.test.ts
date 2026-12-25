@@ -3,6 +3,11 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { APP_METHODS } from "@waifucave/moss-protocol";
+import { personMethods } from "../../src/ipc/moss";
+import { mcpAppMethods } from "../../src/mcp-apps/methods";
+import { McpAppRefusal } from "../../src/mcp-apps/resource";
+import { actHere } from "../../src/sessions/kept-there";
 import { loggedCall } from "../../src/agents/page-again";
 import { agentPageAgain, type AgentPluginReachDeps } from "../../src/agents/plugin-reach";
 import type { AgentSessionFacts } from "../../src/agents/bridge/tools";
@@ -102,6 +107,19 @@ describe("a page after MOSS started again", () => {
     expect(await why(engine(), "t2")).toBe("not_here");
     expect(await why(engine(), "never")).toBe("not_here");
     expect(await why(engine({ servers: [] }), "t1")).toBe("not_here");
+  });
+});
+
+describe("a connector's page read on the environment it runs on", () => {
+  test("comes back as its server gave it, for the person's own environments; another kind of address, and one the server refuses, don't", async () => {
+    const asked: unknown[] = [];
+    const methods = mcpAppMethods(() => undefined, async (p) => { asked.push(p); if (p.tool === "gone") throw new McpAppRefusal("not_found", "the server has no such page now"); return [{ uri: p.uri, mimeType: "text/html;profile=mcp-app", text: "<p>there</p>" }]; });
+    const there = (params: Record<string, unknown>) => actHere({ host: { get: () => undefined, keptHere: () => false }, method: personMethods(methods) as never, self: () => ({ name: "Attic", level: "read-only" }) as never }, { method: "mcpApp.read", params });
+    const page = { environment: "Attic", server: "acme-charts", tool: "plot", uri: "ui://charts/p" };
+    expect(APP_METHODS.mcpAppRead.result.parse(await there(page))).toEqual({ contents: [{ uri: "ui://charts/p", mimeType: "text/html;profile=mcp-app", text: "<p>there</p>" }] });
+    expect(asked).toEqual([{ server: "acme-charts", tool: "plot", uri: "ui://charts/p" }]);
+    await expect(there({ ...page, uri: "file:///etc/hosts" })).rejects.toThrow();
+    await expect(there({ ...page, tool: "gone" })).rejects.toThrow("no such page");
   });
 });
 
