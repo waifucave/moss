@@ -95,6 +95,11 @@ const who = (as: Caller) => (as.kind === "peer" ? `another of the user's environ
  *  and a slice of its input), and a change to the folder tree as a write target (its paths and size, never its
  *  content). */
 export function reviewInputFor(call: Parameters<PeerReviewer>[0], rules: readonly string[] = []): ReviewInput {
+  const input = inputFor(call, rules);
+  return call.asked === undefined ? input : { ...input, asked: plainOf(call.asked) };
+}
+
+function inputFor(call: Parameters<PeerReviewer>[0], rules: readonly string[]): ReviewInput {
   const p = (call.params ?? {}) as Record<string, unknown>;
   const why = `Asked of ${call.computer} by ${who(call.as)}.`;
   // No sandbox under it here (`tree/peer-open.ts`): judged by its harm, with the folder it starts in and what the person's rules keep bots from reading.

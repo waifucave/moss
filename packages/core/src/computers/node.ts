@@ -19,12 +19,12 @@ import { LocalHolder, type Holder, type HolderCall } from "../tree/holder";
 import { PhoneHolder, sourceThere } from "../tree/phone-holder";
 import type { PhoneLink } from "../tree/phone-link";
 import { hostOs } from "../tree/names";
-import { RemoteHolder } from "../tree/remote";
+import { askedParam, type AskedOf, RemoteHolder } from "../tree/remote";
 import { ensureTreeRoot } from "../tree/root";
 import { serveTransfer, sourceHere, transferAsking, transferChange, type ReceiveParams, type TransferResult } from "../tree/transfer";
 import { BulkSlots, TreeService, type ToolExecutor } from "../tree/service";
 import { TreeTools } from "../tree/tools";
-import type { AnswerAsker, PeerReviewer } from "../tree/judge";
+import { reviewerFor, type AnswerAsker, type PeerReviewer } from "../tree/judge";
 import { LocalTerminals, serveTerminals, TerminalRouter, type ShellLauncher } from "../tree/terminals";
 import { CoreTree, type TreePhone } from "../tree/tree";
 import { FolderWatches } from "../tree/watch";
@@ -85,6 +85,8 @@ export interface ComputerNodeOptions {
   /** `KeptThere.carry`, once the sessions are up. */
   carry?: ComputerPeersOptions["carry"];
   askUser?: AnswerAsker;
+  /** What a session's running turn was asked (`approvals/what-was-asked.ts`), for the reviewer of the environment its call goes to. */
+  asked?: AskedOf;
   /** This computer's reviewer for another computer's calls at `ask-risky` (R1; lane C's). */
   reviewer?: PeerReviewer;
   /** The write roots a bot's shell has here at a level with no card (`levelShellRoots`): the holder lets another computer's file write through at accept edits only inside them. */
@@ -443,7 +445,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
       phoneHolders.set(device, (h = new PhoneHolder({
         link: o.phones.link, name: () => o.phones!.list().find((p) => p.device === device)?.name ?? first, level: () => registry.self().level,
         now: () => o.clock.now(), userHome: o.home, ...(o.personReads ? { personReads: o.personReads } : {}), ...(o.answers ? { answers: o.answers } : {}),
-        ...(o.reviewer ? { reviewer: o.reviewer } : {}), ...(o.askUser ? { ask: o.askUser } : {}),
+        ...(o.reviewer ? { reviewer: (c) => reviewerFor(o.reviewer!, askedParam(o.asked, c.as))(c) } : {}), ...(o.askUser ? { ask: o.askUser } : {}),
       })));
     }
     return h;
@@ -457,7 +459,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     let r = remotes.get(c.device);
     if (!r) {
       const device = c.device;
-      r = new RemoteHolder({ transport: o.transport, device, computer: () => registry.byDevice(device)?.name ?? device, ...(o.askUser ? { ask: o.askUser } : {}), ...(fence ? { fence } : {}) });
+      r = new RemoteHolder({ transport: o.transport, device, computer: () => registry.byDevice(device)?.name ?? device, ...(o.askUser ? { ask: o.askUser } : {}), ...(o.asked ? { asked: o.asked } : {}), ...(fence ? { fence } : {}) });
       remotes.set(device, r);
     }
     return r;
@@ -513,7 +515,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
           ...(session === undefined ? {} : { session }),
           ...(call.answer ? { answer: call.answer } : {}),
         },
-        ...(o.askUser ? { ask: o.askUser } : {}),
+        ...(o.askUser ? { ask: o.askUser } : {}), ...(o.asked ? { asked: o.asked } : {}),
         ...(call.here === undefined ? {} : { here: call.here }),
         expectSource: xfer.expectSource,
       });
@@ -524,7 +526,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     tree, directory, transport: o.transport,
     deviceOf: (name) => registry.get(name)?.device,
     ...(o.executor ? { local: { holder, executor: o.executor } } : {}),
-    ...(o.askUser ? { ask: o.askUser } : {}),
+    ...(o.askUser ? { ask: o.askUser } : {}), ...(o.asked ? { asked: o.asked } : {}),
   });
   const mcpRouter: McpRouter | undefined = o.mcp
     ? new McpRouter({
@@ -545,7 +547,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
         return l === undefined ? o.mcp!.fields(server, session, tool) : placementFields(remotePlacement(server), l.tools).fields;
       },
       call: o.mcp.call, scratch: o.mcp.scratch, ...(o.mcp.peerFiles ? { peerFiles: o.mcp.peerFiles } : {}),
-      ...(o.askUser ? { ask: o.askUser } : {}),
+      ...(o.askUser ? { ask: o.askUser } : {}), ...(o.asked ? { asked: o.asked } : {}),
     })
     : undefined;
   const terminals = new TerminalRouter({

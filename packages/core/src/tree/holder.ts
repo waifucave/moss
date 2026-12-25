@@ -57,7 +57,7 @@ import { holdersOf, holdersText, type FileHolder } from "./holders-of";
 import { fdRealPath, isReparsePoint } from "./nofollow";
 import { FolderWatches, type TreeWatchEvent } from "./watch";
 import { MountGrants } from "./mount-grants";
-import { judgePeer, SIGNED_ANSWER_MAX_AGE_MS } from "./judge";
+import { judgePeer, reviewerFor, SIGNED_ANSWER_MAX_AGE_MS } from "./judge";
 import { judgeOpenPeer, peerOpenLevel } from "./peer-open";
 import type { OpensOn } from "../fence/open-level";
 import { isHereJudge, type HereJudge } from "./here-judge";
@@ -118,6 +118,8 @@ export interface HolderCall {
   level?: Level;
   /** A peer's change only: the user's signed answer bound to this call. */
   answer?: SignedCardAnswer;
+  /** Who asked for it, in whose words, for the reviewer alone (`ViaPeer.asked`). */
+  asked?: string;
   /** In-process only, never from the link: the change is part of a call already judged (an MCP call's files), so it
    *  isn't judged again. The fence still applies. */
   approved?: boolean;
@@ -553,7 +555,7 @@ export class LocalHolder implements Holder {
     if (this.#readPassed.has(key)) return;
     await judgeOpenPeer(level, false, {
       computer: this.#o.name(), ...change, as: call.as, now, answers: this.#answers, ...(call.answer ? { answer: call.answer } : {}),
-      ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => this.#o.reviewer!({ ...change, computer: c.computer, as: c.as, open: {} } as unknown as Parameters<TreeReviewer>[0]) } : {}),
+      ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => reviewerFor(this.#o.reviewer!, call)({ ...change, computer: c.computer, as: c.as, open: {} } as unknown as Parameters<TreeReviewer>[0]) } : {}),
     });
     this.#readPassed.set(key, this.#o.clock.now());
   }
@@ -2204,7 +2206,7 @@ export class LocalHolder implements Holder {
       await judgeOpenPeer(open, !careful && !elsewhere, {
         computer: this.#o.name(), method: change.method, params: change.params, as: call.as, now: this.#o.clock.now(), answers: this.#answers,
         ...(call.answer ? { answer: call.answer } : {}),
-        ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => this.#reviewed(call, change, () => this.#o.reviewer!({ ...change, computer: c.computer, as: c.as, open: {} })) } : {}),
+        ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => this.#reviewed(call, change, () => reviewerFor(this.#o.reviewer!, call)({ ...change, computer: c.computer, as: c.as, open: {} })) } : {}),
       });
       return;
     }
@@ -2221,7 +2223,7 @@ export class LocalHolder implements Holder {
       computer: this.#o.name(), ownLevel: this.#o.level?.(), callLevel: call.level, effect: judged,
       method: change.method, params: change.params, as: call.as, now: this.#o.clock.now(), answers: this.#answers,
       ...(call.answer ? { answer: call.answer } : {}),
-      ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => this.#reviewed(call, change, () => this.#o.reviewer!({ ...change, computer: c.computer, as: c.as })) } : {}),
+      ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => this.#reviewed(call, change, () => reviewerFor(this.#o.reviewer!, call)({ ...change, computer: c.computer, as: c.as })) } : {}),
     });
   }
 

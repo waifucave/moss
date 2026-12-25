@@ -29,8 +29,8 @@ import type { TreeChange } from "../contracts/tree";
 import { checkNoFollow } from "../contracts/tree";
 import { TREE_IO_MAX, type HolderCall, type LocalHolder } from "./holder";
 import type { TreeChangedNotice } from "./remote";
-import { judgePeer, needsAnswer, type PeerPass, type PeerReviewer } from "./judge";
-import { judgeOpenPeer } from "./peer-open";
+import { judgePeer, needsAnswer, reviewerFor, type PeerPass, type PeerReviewer } from "./judge";
+import { judgeOpenPeer, shellRefusal } from "./peer-open";
 import { harmlessHere } from "../approvals/harmless-command";
 import { fencedReadOnlyCommand } from "../approvals/bot-check";
 import type { ToolSettingAnswer } from "../approvals/tool-permissions";
@@ -44,7 +44,7 @@ import { TOOL_INPUT_CLOSED, ToolInput } from "./tool-input";
 import { TOOL_INPUT_MAX_BYTES } from "@waifucave/moss-protocol";
 
 const M = COMPUTERS_METHODS;
-const Via = { session: SessionId.optional(), level: Level.optional(), answer: SignedCardAnswer.optional(), fence: FencingToken.optional(), grant: z.string().min(1).max(64).optional() };
+const Via = { session: SessionId.optional(), level: Level.optional(), asked: M.treeRead.params.shape.asked, answer: SignedCardAnswer.optional(), fence: FencingToken.optional(), grant: z.string().min(1).max(64).optional() };
 const Fence = { fence: FencingToken.optional() };
 
 /** What each served method takes: lane B's params, with lane J's additions marked in the header. */
@@ -223,11 +223,11 @@ export class TreeService {
         if (!parsed.success) throw new ContractError("invalid", `${method}: ${parsed.error.issues[0]?.message ?? "bad params"}`);
         // The calling computer's fencing token, against this computer's own lease (`fencing.ts`).
         checkActFence(opts.fence, (parsed.data as { fence?: unknown }).fence, method, from);
-        const p = parsed.data as { session?: string; level?: Level; answer?: z.infer<typeof SignedCardAnswer>; grant?: string };
+        const p = parsed.data as { session?: string; level?: Level; answer?: z.infer<typeof SignedCardAnswer>; grant?: string; asked?: string };
         // The receiver stamps who the call is for (review N2): a peer, for the session it names, never the user.
         const as: Caller = { kind: "peer", device: from, ...(p.session === undefined ? {} : { sessionId: p.session }) };
         const call: HolderCall = {
-          as, ...(p.level === undefined ? {} : { level: p.level }), ...(p.answer === undefined ? {} : { answer: p.answer }),
+          as, ...(p.level === undefined ? {} : { level: p.level }), ...(p.answer === undefined ? {} : { answer: p.answer }), ...(p.asked === undefined ? {} : { asked: p.asked }),
           // A mount's change rides its write grant; never on the grant call itself (that is what settles one).
           ...(p.grant === undefined || method === "tree.ungrant" || method === "tree.renew" ? {} : { grant: p.grant }),
         };
@@ -444,8 +444,11 @@ export class TreeService {
     // alone and the shell it runs in (PowerShell's own rule for `shell: "powershell"`, else Bash's), never on anything
     // else the caller sent.
     const open = tools.peerFolder === undefined ? undefined : this.#o.holder.openLevel(call);
+    // Before anybody is asked about a command that can't run here.
+    const noShell = open === undefined ? undefined : shellRefusal(input.data.shell, this.#o.holder.os);
+    if (noShell !== undefined) return { output: { error: noShell }, isError: true };
     const readOnly = open === undefined && fencedReadOnlyCommand(input.data.shell === "powershell" ? "PowerShell" : "Bash", { command: input.data.command });
-    const pass = open === undefined ? await this.#judge(p, call, readOnly) : await this.#judgeOpen(open, call, "tool.run", toolCallBinding(p.tool, p.input), input.data.command, cwd);
+    const pass = open === undefined ? await this.#judge(p, call, readOnly) : await this.#judgeOpen(open, call, "tool.run", toolCallBinding(p.tool, p.input), input.data.command, cwd, input.data.shell === "powershell");
     const write = open === undefined ? await this.#folder(p, call, pass, cwd, readOnly, tools) : undefined;
     const key = runKey(from, p.session, p.callId);
     if (this.#running.has(key)) throw new ContractError("conflict", `the call ${p.callId} is already running`);
@@ -503,17 +506,18 @@ export class TreeService {
     return judgePeer({
       computer: this.#o.holder.name, ownLevel: this.#o.level?.(), callLevel: p.level, effect: "execute",
       method: "tool.run", params: toolCallBinding(p.tool, p.input), as: call.as, now: this.#o.clock.now(),
-      ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.reviewer && !asksPerson ? { reviewer: this.#o.reviewer } : {}),
+      ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.reviewer && !asksPerson ? { reviewer: reviewerFor(this.#o.reviewer, call) } : {}),
       ...(this.#o.answers ? { answers: this.#o.answers } : {}), readOnly,
     });
   }
 
   /** A session's command where the level here has no sandbox (`peer-open.ts`). */
-  async #judgeOpen(level: Level, call: HolderCall, method: string, params: unknown, command: string, cwd?: string): Promise<PeerPass> {
+  async #judgeOpen(level: Level, call: HolderCall, method: string, params: unknown, command: string, cwd?: string, powershell = false): Promise<PeerPass> {
     const { userHome, mossHome, os } = this.#o.holder.peerFloor;
     const real = (p: string) => realpath(p).catch(() => p);
-    const review = this.#o.reviewer;
-    const harmless = level !== "automatic" && cwd !== undefined && harmlessHere(command, { cwd, roots: [], userHome: await real(userHome), mossHome: await real(mossHome), os });
+    const review = this.#o.reviewer === undefined ? undefined : reviewerFor(this.#o.reviewer, call);
+    // (The list of harmless commands knows bash.)
+    const harmless = level !== "automatic" && !powershell && cwd !== undefined && harmlessHere(command, { cwd, roots: [], userHome: await real(userHome), mossHome: await real(mossHome), os });
     return judgeOpenPeer(level, harmless, {
       computer: this.#o.holder.name, method, params, as: call.as, now: this.#o.clock.now(),
       ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.answers ? { answers: this.#o.answers } : {}),
@@ -555,13 +559,13 @@ export class TreeService {
     const pass = open !== undefined ? await this.#judgeOpen(open, call, "tree.grant", params, command) : await judgePeer({
       computer: holder, ownLevel: this.#o.level?.(), callLevel: p.level, effect: "execute",
       method: "tree.grant", params, as: call.as, now: this.#o.clock.now(),
-      ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.reviewer ? { reviewer: this.#o.reviewer } : {}),
+      ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.reviewer ? { reviewer: reviewerFor(this.#o.reviewer, call) } : {}),
       ...(this.#o.answers ? { answers: this.#o.answers } : {}),
     });
     let verdict: "safe" | "risky" | "unavailable" | undefined;
     if (pass.by === "level" && open === undefined) {
       try {
-        verdict = this.#o.reviewer ? await this.#o.reviewer({ computer: holder, method: "tree.grant", params, as: call.as, effect: "execute" }) : "unavailable";
+        verdict = this.#o.reviewer ? await reviewerFor(this.#o.reviewer, call)({ computer: holder, method: "tree.grant", params, as: call.as, effect: "execute" }) : "unavailable";
       } catch { verdict = "unavailable"; }
     }
     point("live folder grant: checking folder policy");
@@ -640,7 +644,7 @@ export class TreeService {
     let verdict: "safe" | "risky" | "unavailable" | undefined;
     if (pass.by === "level" && !readOnly) {
       try {
-        verdict = this.#o.reviewer ? await this.#o.reviewer({ computer: holder, method: "tool.run", params, as: call.as, effect: "execute" }) : "unavailable";
+        verdict = this.#o.reviewer ? await reviewerFor(this.#o.reviewer, call)({ computer: holder, method: "tool.run", params, as: call.as, effect: "execute" }) : "unavailable";
       } catch { verdict = "unavailable"; }
     }
     const d = tools.peerFolder({ holder, folder: cwd, by: pass.by, level: pass.level, readOnly, ...(verdict === undefined ? {} : { verdict }) });

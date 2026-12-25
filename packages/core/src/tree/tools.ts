@@ -24,7 +24,7 @@ import { ContractError, isContractError, type Unsubscribe } from "../contracts/c
 import type { LinkTransport } from "../contracts/link-transport";
 import { splitTreePath, type TreeData } from "../contracts/tree";
 import { notText, strictText, type LocalHolder } from "./holder";
-import { offlineAs } from "./remote";
+import { askedParam, type AskedOf, offlineAs } from "./remote";
 import { incompleteCdMessage, movesFolder, parseLeadingCd, withWorkdir } from "./leading-cd";
 import { runKey, type ToolExecutor } from "./service";
 import { bytesText } from "../computers/copy-room";
@@ -102,6 +102,8 @@ export interface TreeToolsOptions {
   local?: { holder: LocalHolder; executor: ToolExecutor };
   /** Shows the user the holder's card when its level needs their answer, and gives back the signed answer (R1). */
   /** This computer's fencing token, on every call it asks of another (`fencing.ts`). */
+  /** What a session's running turn was asked, for the reviewer of the environment a call goes to. */
+  asked?: AskedOf;
   fence?: ActFence;
   ask?: AnswerAsker;
 }
@@ -666,7 +668,7 @@ export class TreeTools {
     try {
       const askCtx = { as, ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }), ...(ctx.cardNotice === undefined ? {} : { cardNotice: ctx.cardNotice }) };
       const r = await withAnswer(ctx.answer === undefined ? this.#o.ask : undefined, askCtx, (answer) => link.request<{ output: unknown; isError: boolean }>("tool.run", {
-        session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: "Bash", input, level, ...fenceParam(this.#o.fence),
+        session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: "Bash", input, level, ...askedParam(this.#o.asked, as), ...fenceParam(this.#o.fence),
         ...((answer ?? ctx.answer) === undefined ? {} : { answer: answer ?? ctx.answer }),
       }, { priority: "control" }));
       const older = ctx.background === true && (r.output as { timedOut?: unknown } | null)?.timedOut === true;

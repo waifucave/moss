@@ -3,7 +3,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Level, Os } from "@waifucave/moss-protocol";
+import { ASKED_MAX, type Level, type Os } from "@waifucave/moss-protocol";
+import { askedParam } from "../../src/tree/remote";
+import { TREE_PEER_PARAMS } from "../../src/tree/service";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
 import { peerOpenLevel } from "../../src/tree/peer-open";
 import { reviewInputFor } from "../../src/computers/node-parts";
@@ -16,12 +18,12 @@ const os: Os = process.platform === "darwin" ? "macos" : "linux";
 let cluster: Cluster | undefined;
 afterEach(() => { cluster?.close(); cluster = undefined; });
 
-async function pair(o: { studio?: Level; beta: Level; verdict?: "safe" | "risky"; deny?: boolean }) {
+async function pair(o: { studio?: Level; beta: Level; verdict?: "safe" | "risky"; deny?: boolean; asked?: (session: string) => string | undefined }) {
   const phone = await makePhone();
   if (o.deny) phone.deny = true;
   cluster = new Cluster();
   const read: Parameters<PeerReviewer>[0][] = [];
-  const studio = await cluster.add("Studio", { answers: () => answersFor(phone), askUser: () => phone.ask });
+  const studio = await cluster.add("Studio", { answers: () => answersFor(phone), askUser: () => phone.ask, ...(o.asked === undefined ? {} : { asked: o.asked }) });
   const beta = await cluster.add("Beta", {
     answers: () => answersFor(phone), askUser: () => phone.ask, reviewer: () => async (c) => { read.push(c); return o.verdict ?? "risky"; },
     executor: (_n, home) => {
@@ -85,6 +87,12 @@ describe("a command on another environment", () => {
     expect(r).toContain("level");
   });
 
+  posixTest("a shell this environment hasn't is refused before anybody is asked", async () => {
+    const w = await pair({ beta: "ask-risky", verdict: "risky" });
+    const r = await w.studio.node.tools.run("Bash", { command: "cd home/Beta/Projects/app && Get-Date", shell: "powershell" }, { session: "s_alpha", sessionKind: "bot", cwd: "home/Studio", callId: "c_ps", level: "automatic" });
+    expect([r.isError, JSON.stringify(r.output).includes("PowerShell runs only on a Windows environment"), w.read.length, w.phone.shown.length]).toEqual([true, true, 0, 0]);
+  });
+
   test("only a session's call is opened, on every system", () => {
     const device = "desk0000000000000001";
     expect([
@@ -102,6 +110,36 @@ describe("a command on another environment", () => {
     expect(reviewInputFor({ computer: "Beta", method: "tool.run", params: { tool: "Bash", input: { command: "make" } }, as, open: { cwd: "/w" } }, ["~/private"]))
       .toMatchObject({ class: "bash", command: "make", open: true, cwd: "/w", rules: ["~/private"] });
     expect(reviewInputFor({ computer: "Beta", method: "tree.write", params: { path: "home/Beta/.zshrc" }, as, open: {} })).toMatchObject({ class: "fs", open: true });
+  });
+});
+
+describe("what was asked goes with the call", () => {
+  posixTest("to the reviewer there, with a command, a file and the asking ahead of a copy; never onto the card it shows, nor where nobody is asked", async () => {
+    const words = 'The user, in their own last message: "Put it there"';
+    const w = await pair({ beta: "ask-risky", verdict: "risky", deny: true, asked: () => words });
+    await w.run("sh -c 'printf b > ../../b.txt'").catch(() => undefined);
+    await w.tree.write("home/Beta/.zshrc", { encoding: "utf8", text: "new" }, { as: w.BOT, level: "automatic" }).catch(() => undefined);
+    expect(w.read.map((c) => [c.method, c.asked, JSON.stringify(c.params).includes("Put it there")])).toEqual([["tool.run", words, false], ["tree.write", words, false]]);
+    expect(reviewInputFor(w.read[0]!)).toMatchObject({ class: "bash", open: true, asked: words });
+    expect(w.phone.shown.length).toBe(2);
+    expect(JSON.stringify(w.phone.shown)).not.toContain("Put it there");
+  });
+
+  posixTest("with none to say, or from a MOSS that sends none, it judges as before", async () => {
+    const w = await pair({ beta: "ask-risky", verdict: "safe" });
+    await w.run("sh -c 'printf b > ../../b.txt'");
+    expect(w.read.map((c) => "asked" in c)).toEqual([false]);
+  });
+
+  test("a receiver takes a call with the field and one without, and drops what it doesn't know", () => {
+    const call = { path: "home/Beta/a.txt", data: { encoding: "utf8", text: "x" }, session: "s_1", level: "ask-risky" };
+    const write = TREE_PEER_PARAMS["tree.write"];
+    expect(write.parse({ ...call, asked: "The user: x" })).toMatchObject({ asked: "The user: x" });
+    expect("asked" in write.parse(call)).toBe(false);
+    // (How a receiver from before the field reads it: any key it hasn't named is left out.)
+    expect(write.parse({ ...call, later: 1 })).toEqual(write.parse(call));
+    expect(write.safeParse({ ...call, asked: "x".repeat(ASKED_MAX + 1) }).success).toBe(false);
+    expect(askedParam(() => "x".repeat(ASKED_MAX + 1), { kind: "session", sessionId: "s_1", sessionKind: "bot" }).asked).toHaveLength(ASKED_MAX);
   });
 });
 

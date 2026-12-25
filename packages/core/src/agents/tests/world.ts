@@ -261,7 +261,7 @@ export class World {
       command: { program: process.execPath, prefixArgs: [FAKE_AGENT_PATH, this.agent.config], acpArgs: ["acp"] },
       wire: (id) => manager.wire(id),
       admissions: { [o.backendId ?? "fake"]: fakeAdmissions(o.sandbox ?? "protected", o.modeFloor).fake },
-      ...(o.held === true ? { opensOn: () => "windows" as const } : {}),
+      ...(o.held === true ? { opensOn: () => "none" as const } : {}),
       ...(o.modeConfirmMs === undefined ? {} : { modeConfirmMs: o.modeConfirmMs }),
       ...(o.place ? { place: o.place } : {}),
       ...(o.levelModes ? { levelModes: o.levelModes } : {}), ...(o.log ? { log: o.log } : {}),
