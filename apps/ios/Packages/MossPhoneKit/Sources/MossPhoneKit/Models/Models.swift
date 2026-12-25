@@ -96,21 +96,21 @@ public struct AskedQuestion: Hashable, Sendable {
         public var plan: String?
         public init(header: String? = nil, text: String, options: [String], multi: Bool = false, plan: String? = nil) { self.header = header; self.text = text; self.options = options; self.multi = multi; self.plan = plan }
 
-        /// What was given, one entry a row: several choices come as one text, joined with ", " and the person's own words last. A
-        /// choice's "(Recommended)" is the agent's mark while it asks, and no part of the answer.
-        public func rows(_ answer: String) -> [String] {
-            if plan != nil { return [answer == AskQuestion.start ? "Started" : answer == AskQuestion.keepPlanning ? "Kept planning" : answer] }
+        /// What was given, as it reads: several choices come as one text, joined with ", " and the person's own words last, and stand here in the
+        /// order they were offered. A choice's "(Recommended)" is the agent's mark while it asks, and no part of the answer.
+        public func given(_ answer: String) -> String {
+            if plan != nil { return answer == AskQuestion.start ? "Started" : answer == AskQuestion.keepPlanning ? "Kept planning" : answer }
             func shown(_ label: String) -> String { label.replacingOccurrences(of: #"\s*\(recommended\)\s*$"#, with: "", options: [.regularExpression, .caseInsensitive]) }
-            guard multi else { return [options.contains(answer) ? shown(answer) : answer] }
+            guard multi else { return options.contains(answer) ? shown(answer) : answer }
             var left = options.filter { !$0.isEmpty }.sorted { $0.count > $1.count }
-            var rows: [String] = [], rest = answer
+            var picked: Set<String> = [], own: [String] = [], rest = answer
             while !rest.isEmpty {
-                guard let i = left.firstIndex(where: { rest == $0 || rest.hasPrefix($0 + ", ") }) else { rows.append(rest); break }
+                guard let i = left.firstIndex(where: { rest == $0 || rest.hasPrefix($0 + ", ") }) else { own = [rest]; break }
                 let label = left.remove(at: i)
-                rows.append(shown(label))
+                picked.insert(label)
                 rest = String(rest.dropFirst(label.count + 2))
             }
-            return rows
+            return (options.filter { picked.contains($0) }.map(shown) + own).joined(separator: ", ")
         }
 
         /// The options an answer names; none when it is the person's own words.
@@ -385,6 +385,8 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     private var chatMark: Bool?
     /// Another version of a chat, from a message the person wrote anew.
     public var version: ChatVersion?
+    /// The session whose agent started it: it stands under that one until the person puts it elsewhere.
+    public var startedBy: String?
     /// The icon the person gave this session (a short id of the icon set, `session.icon`); `nil` shows the default pick.
     public var icon: String?
     /// The session's stored approval level as `session.list` serves it (a bare string; a chat session's is the internal "chat").
@@ -395,19 +397,21 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
                 title: String? = nil, status: SessionStatus, startedAt: Int64, updatedAt: Int64, backend: String? = nil,
                 model: String? = nil, root: String? = nil, branch: String? = nil, changes: Int? = nil,
                 needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil, pinned: Bool? = nil, icon: String? = nil, level: String? = nil,
-                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil, placed: Bool? = nil, under: String? = nil, seen: Int64? = nil, chat: Bool = false, version: ChatVersion? = nil) {
+                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil, placed: Bool? = nil, under: String? = nil, seen: Int64? = nil, chat: Bool = false, version: ChatVersion? = nil, startedBy: String? = nil) {
         self.id = id; self.kind = kind; self.bot = bot; self.parent = parent; self.computer = computer; self.title = title
         self.status = status; self.startedAt = startedAt; self.updatedAt = updatedAt; self.backend = backend
         self.model = model; self.root = root; self.branch = branch; self.changes = changes; self.needsYou = needsYou
         self.waiting = waiting; self.archived = archived; self.pinned = pinned; self.icon = icon; self.level = level
-        self.codingProject = codingProject; self.failure = failure; self.sideOf = sideOf; self.placed = placed; self.under = under; self.seen = seen; self.chat = chat; self.version = version
+        self.codingProject = codingProject; self.failure = failure; self.sideOf = sideOf; self.placed = placed; self.under = under; self.seen = seen; self.chat = chat; self.version = version; self.startedBy = startedBy
     }
 
     public var motion: SessionMotion { sessionMotion(status: status, waiting: waiting) }
     /// The session it stands under: where the person put it, else the one it came from.
-    var standsUnder: String? { placed == true ? under : parent }
+    var standsUnder: String? { placed == true ? under : parent ?? startedBy }
     /// Whether the lists show it: one an agent started is that session's (the map joins them) until the person gives it a place.
     var isListed: Bool { bot == nil && (parent == nil || placed == true) }
+    /// A session a bot started: a list shows it only over one that stands under it (`SessionsListModel.inLists`).
+    var isBots: Bool { bot != nil && kind == "agent" }
     /// What it is called while it has no title.
     var untitled: String { chat ? "New chat" : "Untitled" }
     /// What stands beside its environment: its folder, or that it is a chat.

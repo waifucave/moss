@@ -1,7 +1,7 @@
 // `Sessions`: what a coding session's agent sees of the person's other sessions and changes in their list, by the engine's own calls; what is
 // the person's alone isn't among them.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { SESSIONS, SESSIONS_CALLS, sessionsCall, type SessionBegin, type SessionsCall } from "../bridge/sessions";
+import { NOT_BEFORE_THE_PERSON, SESSIONS, SESSIONS_CALLS, sessionsCall, type SessionBegin, type SessionsCall } from "../bridge/sessions";
 import { World } from "./world";
 
 setDefaultTimeout(60_000);
@@ -108,16 +108,19 @@ test("not: a session that isn't the person's coding one, a change at read only, 
   expect(await call({ do: "pin", session: "s_two" }, { fails: "Laptop can't be reached now." })).toMatchObject({ isError: true, text: "Laptop can't be reached now." });
 });
 
-test("a coding session of the person's has it, loaded when needed; a bot's agent isn't offered it", async () => {
+test("a coding session has it, loaded when needed: the person's from the start, one a bot started looks into the others only, until the person wrote into it", async () => {
   const w = world = new World({ sessionCalls: async () => ({ sessions: [] }) });
   const start = async (caller: object, n: string) => (await w.manager.start({ caller: caller as never, backend: "fake", prompt: n, root: "home/Studio/project1" })).sessionId;
   const mine = await start({ kind: "user", device: "d".repeat(16), clientMessageId: "m1", sentAt: w.clock.now() }, "Hi.");
   const bots = await start({ kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, "Go.");
   const h = w.manager.bridgeHandlers();
-  const ask = (id: string) => h.call(id, { callId: "c1", tool: SESSIONS.name, input: { do: "list" } });
-  expect((await ask(mine)).isError).toBe(false);
-  expect((await ask(bots)).isError).toBe(true);
-  expect((await h.tools(bots)).tools.map((t) => t.name)).not.toContain(SESSIONS.name);
+  const ask = async (id: string, input: object) => { const r = await h.call(id, { callId: "c1", tool: SESSIONS.name, input }); return [r.isError, (r.content[0] as { text: string }).text]; };
+  const looks = { do: "list" }, changes = [{ do: "start", task: "x" }, { do: "propose", title: "x", task: "x" }, { do: "archive", session: "s_two" }];
+  expect((await ask(mine, looks))[0]).toBe(false);
+  expect((await ask(bots, looks))[0]).toBe(false);
+  for (const input of changes) expect(await ask(bots, input)).toEqual([true, NOT_BEFORE_THE_PERSON]);
+  await w.host.sendUser(bots, { text: "Go on.", device: "d".repeat(16), clientMessageId: "m2", sentAt: w.clock.now() });
+  for (const input of changes) expect((await ask(bots, input))[1]).not.toBe(NOT_BEFORE_THE_PERSON);
 });
 
 test("watch: a message when another session is done; its own, one at rest and one unknown are refused, at read only it may", async () => {

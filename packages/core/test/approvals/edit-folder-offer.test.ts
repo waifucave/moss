@@ -1,6 +1,7 @@
 // The card for an edit outside the shell's folders at accept edits offers, first, "Let it work in <folder>" (the file's folder, or its repository's top): the file tools then write there with no
 // card for the rest of the conversation, one card in place of one per edit. "Just this file" is the second answer and denies stay. Nothing else is relaxed: the secret, run-later, held and
 // fenced refusals run per path before the level, and the shell is given nothing (the shell's roots are its sandbox's).
+// (A session held to its drawn folders, as on a system whose levels open nothing, `fence/open-level.ts`: `opensOn` says so to the broker.)
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,7 +44,7 @@ function world(level: Level, answerWith: () => string = () => "deny") {
   const sandboxOf = () => botSandboxSettings(fence.forCaller(ctx.caller).policy(), { mossHome: moss, userHome: user, level, ownFolders: [scratch], grantedWrite: grant?.(places) ?? [], pathFolders });
   const reviews = { n: 0 };
   const broker = new MossApprovalBroker({
-    clock: new FakeClock(), levels: () => level, localComputer: "Studio", reviewer: async () => { reviews.n++; return "safe"; },
+    clock: new FakeClock(), levels: () => level, localComputer: "Studio", opensOn: () => "windows", reviewer: async () => { reviews.n++; return "safe"; },
     pathClass: (paths) => pathsClass(paths, { home: user, os, mossHome: moss, pathFolders }),
   });
   const cards: Card[] = [];

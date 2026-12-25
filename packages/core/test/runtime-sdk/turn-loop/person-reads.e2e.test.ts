@@ -544,8 +544,8 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
       botChild: botChildFor({ mossHome: w.home, userHome: w.userHome, pathFolders: () => [] }),
       readRules: readerOf(w, () => rules),
     });
-    const spec: AgentStartSpec & { level: "ask-risky" } = {
-      sessionId: "s_child_later", bot: "alpha", root: proj, model: "winter-test/calls", level: "ask-risky",
+    const spec: AgentStartSpec & { level: "ask" } = { // the level that keeps a sandbox
+      sessionId: "s_child_later", bot: "alpha", root: proj, model: "winter-test/calls", level: "ask",
       bridge: { name: "moss_bridge", command: "/bin/sh", args: ["-c", "exit 0"], env: {}, tools: [] }, fence: childPolicy,
     };
     const session = await backend.start(spec);
@@ -605,8 +605,8 @@ describeWithEmbeddedRuntime("the person's read rules hold for a bot", (spawn) =>
       botChild: botChildFor({ mossHome: w.home, userHome: w.userHome, pathFolders: () => [] }),
       readRules: readerOf(w, () => ["Read(~/notes/diary.txt)", "Read(~/private/**)"]),
     });
-    const spec: AgentStartSpec & { level: "ask-risky" } = {
-      sessionId: "s_child_rules", bot: "alpha", root: proj, model: "winter-test/calls", level: "ask-risky",
+    const spec: AgentStartSpec & { level: "ask" } = { // the level that keeps a sandbox
+      sessionId: "s_child_rules", bot: "alpha", root: proj, model: "winter-test/calls", level: "ask",
       bridge: { name: "moss_bridge", command: "/bin/sh", args: ["-c", "exit 0"], env: {}, tools: [] }, fence: childPolicy,
     };
     const session = await backend.start(spec);

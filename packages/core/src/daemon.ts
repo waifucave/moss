@@ -1,5 +1,6 @@
 import { ReadElements } from "./approvals/browser-words";
 import { liveMounts } from "./fence/live-mounts";
+import { touchesLiveFolders } from "./mount/grant-folders";
 import { liveFolderTreeTools } from "./mount/live-folder-input";
 import { engineMounts, linuxLauncherPair, macosHelperPath, mountSwitchOn, thisComputerMountSupport, NO_PACKAGE_LINE, realLauncherPairDeps } from "./mount/engine-mounts";
 import { mountSupportHere, mountWiring, type MountWiring } from "./mount/engine-wiring";
@@ -29,7 +30,10 @@ import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBun
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { DeviceLineTold } from "./sessions/device-line";
 import { replyFilesDepsFor } from "./sessions/reply-files-deps";
-import { openSandbox, opensAt } from "./fence/open-level";
+import { harmlessHere } from "./approvals/harmless-command";
+import { openEnv } from "./fence/open-env";
+import { judgesAt, openSandbox, opensAt } from "./fence/open-level";
+import { OPEN_SPAWNER } from "./fence/spawn";
 import { botSandboxLookOffLoop, botSandboxSettings, runLaterByName, sweepRemoteReads, type BotSandboxOptions } from "./fence/sandbox-settings";
 import type { SandboxPolicy } from "./contracts/fence";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
@@ -6423,7 +6427,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // Lane M16: what runs a bot's command the person allowed on its card (bots/approved-run.ts). The fenced process, as the
         // bot's own session, its fence held to the bot's own reach at its level now (`reachFence`: the very sandbox its own
         // Bash is drawn with, its secret places and the MOSS home's key places read-denied) and the person's read rules; on
-        // Windows the Windows leg with the settings its own Bash and PowerShell get. Never unsandboxed.
+        // Windows the Windows leg with the settings its own Bash and PowerShell get. Where its level has no sandbox, neither has this.
         const approvedCtxOf = (job: { sessionId: string; bot: string | undefined }): BotSessionContext => {
           const bot = job.bot ?? "";
           return {
@@ -6442,13 +6446,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             spawner: fencedSpawner({ fence: held, onPutAway: (e) => void engineNotices.add(putAwayNotice(e)), onHeldChange: (e) => void engineNotices.add(heldChangeNotice(e)) }), ...(note === undefined ? {} : { note }),
           }));
         };
+        const pluginDrops = { folder: join(mossHome, "plugins"), dropped: (name: string, bot: string) => void partsRegistry?.folders.dropped(name, bot) };
         const approvedRuns: ApprovedRuns = {
           runner: approvedRunner({
             mossHome, userHome: fence.home, os: hostOs(), log: (line) => console.error(line),
             caller: (job) => ({ kind: "session", sessionId: job.sessionId, sessionKind: "bot", ...(job.bot === undefined ? {} : { bot: job.bot }) }) as BotSessionContext["caller"],
             // Linux looks for the places its read-deny patterns name first, without blocking the engine; a stop ends that too.
             // The reach's look for repositories made first off the loop (`sandboxLookOf`): the draws below walk nothing.
-            spawner: commandSpawner,
+            spawner: commandSpawner, open: (job) => openSession(approvedCtxOf(job)), pluginDrops,
             ...(winSpawner === undefined ? {} : { windows: (job: { sessionId: string; bot: string | undefined }) => ({ sandbox: approvedReach(job) }) }),
           }),
           here: () => main.self,
@@ -6492,15 +6497,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             window: windowSettings,
           };
           return [...settingsTools(deps), secretsTool(deps, {
-            prompts: secretPrompts, computer: ctx.computer, blocked: () => dangerousDomainsAdded() ?? [],
+            open: () => openSession(ctx), prompts: secretPrompts, computer: ctx.computer, blocked: () => dangerousDomainsAdded() ?? [],
             async command(command, variable, value, signal) {
               const job = { sessionId: ctx.sessionId, bot: ctx.botId, signal };
-              const made = await commandSpawner(job);
+              // With no sandbox at its level it runs as any command of the session does.
+              const open = openSession(ctx), made = open ? OPEN_SPAWNER : await commandSpawner(job);
               const spawner = "run" in made ? made : made.spawner;
               if (signal.aborted || !granted(ctx)) throw Error();
               return spawner.run({
                 ...privateCommand(command, variable, value), who: { caller: ctx.caller }, cwd: ctx.paths.scratch,
-                env: { PATH: fencedPath(hostOs()), HOME: fence.home, LANG: "en_US.UTF-8", TERM: "dumb" },
+                env: { ...(open ? openEnv() : { PATH: fencedPath(hostOs()), LANG: "en_US.UTF-8" }), HOME: fence.home, TERM: "dumb" },
                 signal, timeoutMs: 120000, ...(winSpawner ? { shell: "bash", sandbox: approvedReach(job) } : {}),
               });
             },
@@ -6525,7 +6531,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             folderClass,
           }),
           // The drop: a bot's file-tool write into a folder it makes new in the plugins folder names it as the builder.
-          dropped: (name: string, bot: string) => void partsRegistry?.folders.dropped(name, bot),
+          dropped: pluginDrops.dropped,
           // A bot's file-tool write into the plugins folder: the registry reads that plugin once it settles, whatever the
           // OS's file watch delivered.
           touched: (path: string) => partsRegistry?.folders.touched(path),
@@ -6535,6 +6541,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // tool refuses every command otherwise, and a command no sandbox holds is never judged as contained.
           commandsSandboxed: winSpawner === undefined || winSpawner.available,
           open: openSession,
+          harmless: (ctx: BotSessionContext, command: string, cwd: string | undefined) =>
+            harmlessHere(command, { cwd, roots: [ctx.paths.scratch, ctx.paths.root], userHome: opts.parts?.userHome ?? homedir(), mossHome, os: hostOs(), reads: personReads }),
           // Windows (lane WS9): a read-only command of the fenced Bash runs with no card once the fence is set up, as the
           // runtime's own Bash does on macOS and Linux; asked at each call, so a fence removed meanwhile stops it.
           ...(winSpawner === undefined ? {} : { fencedReadOnlyCommands: () => winSpawner.available }),
@@ -6557,6 +6565,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Once the person allows one on its card, it runs by itself in the background (lane M16), through `approvedRuns`.
           ...(broker === undefined ? {} : { deferred: waitingCommands ??= deferredCommands({
             broker, clock: partsClock, warn: (line) => console.error(`[approvals] ${line}`), runs: approvedRuns,
+            again: (ctx, command) => openSession(ctx as BotSessionContext) && touchesLiveFolders(command, ctx.paths.scratch, [ctx.paths.scratch]),
             // The bot side's host, read at each use (it comes up with the bots).
             host: {
               get: (id) => side()?.host.get(id),
@@ -6655,12 +6664,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // Whether the conversation's shell can already write `folder`: inside its drawn write roots now (at accept edits
         // the home's ordinary top-level folders), by real paths only. On any doubt, no (the card is asked).
         const writableAlready = (ctx: BotSessionContext, folder: string) => {
-          if (openSession(ctx)) return true;
           try { return grantsCover(sandboxOf(ctx).filesystem?.allowWrite ?? [], folder, hostOs()); } catch { return false; }
         };
         /** How a bot's shell commands are let into a folder, whoever asks (the bot's `RequestAccess`, or MOSS for a stopped command). */
         const accessDeps: RequestAccessDeps | undefined = broker === undefined ? undefined : {
-          broker, grants, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, writableReady: sandboxLookOf, mossHome,
+          broker, grants, open: openSession, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, writableReady: sandboxLookOf, mossHome,
           pathFolders: () => pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
           heldFolders: () => hostShellHeldFolders(hostOs(), userHome), personRule, record: (line) => console.error(line), granted: (c, f) => shellGrantsWatch.granted(c, f),
         };
@@ -6826,7 +6834,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           void tracker.start().catch((e: unknown) => mountLog(`WinFsp start check: ${e instanceof Error ? e.message : String(e)}`));
         }
         const sessionMounts: SessionMounts | undefined = mounts === undefined ? undefined : {
-          canMount: () => mounts.canMount(), before: async (s, scratch, o) => { await mounts.before(s, scratch, o); mountStatusSource.current?.refresh(); }, notes: (s) => mounts.notes(s),
+          canMount: () => mounts.canMount(), whyNone: () => mounts.whyNone(), before: async (s, scratch, o) => { await mounts.before(s, scratch, o); mountStatusSource.current?.refresh(); }, notes: (s) => mounts.notes(s),
           folders: (s) => mounts.folders(s), homeHeld: () => mounts.homeHeld(),
           close: async (s) => { mountSessions.delete(s); await mounts.close(s); mountStatusSource.current?.refresh(); },
         };
@@ -6914,13 +6922,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // The user's secret places (`SECRET_READ_PLACES`) too: never read, and skipped by a search from above.
         fileFence: botFileFence(fence, mossHome, hostOs(), opts.parts?.userHome ?? homedir()),
         // The drop: a bot session's shell call that makes a new folder in the plugins folder names it as the builder.
-        pluginDrops: { folder: join(mossHome, "plugins"), dropped: (name: string, bot: string) => void partsRegistry?.folders.dropped(name, bot) },
+        pluginDrops,
         // Bots' Bash sandbox from the same fence (lane C's #356), read at each turn start (A's #362: a change reopens the
         // runtime; one that can't be built fails the turn), at the session's level: a routine's own, else its computer's.
         // With what RequestAccess granted the conversation: a grant changes it, so the runtime reopens on it.
         // Its own Unix sockets, inside its own scratch folder (a browser's profile): the runtime's seccomp filter and our inner shim, or the Seatbelt rule (fence/runtime-sockets.ts).
         sandbox: (ctx: BotSessionContext) => (openSession(ctx) ? openSandbox() : { ...sandboxOf(ctx), ...runtimeSocketSettings({ os: hostOs(), roots: [ctx.paths.scratch] }) }) as ReturnType<typeof sandboxOf>,
         open: openSession,
+        judges: (ctx: BotSessionContext) => judgesAt(levelOfSession(ctx), hostOs()),
         // Its look for repositories made off the event loop before each turn start reads it (`sandboxLookOf`).
         sandboxReady: sandboxLookOf,
         shellGrants: shellGrantsWatch,

@@ -55,7 +55,7 @@ describe("a session's own approval level", () => {
 
   test("lowering during a turn: the next request the running turn makes carries the lowered level", async () => {
     const w = make({
-      level: "accept-edits",
+      level: "accept-edits", held: true, // (With no sandbox at the higher level the running turn ends instead: `bot-agent-start.test.ts`.)
       script: [[
         { tool: { id: "t1", kind: "read", title: "First call", ask: true } },
         { exec: { seconds: 3 } },

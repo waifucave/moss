@@ -564,7 +564,7 @@ class ConversationModel(
         gone = true
         turnLine = null
         runningActions = emptySet()
-        question = null
+        asks(null)
         failedSend = null
         errorText = notice
     }
@@ -879,7 +879,7 @@ class ConversationModel(
 
     suspend fun loadComposer() {
         offers = try { client.composerOffers(sessionID, kind) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-        question = try { client.pendingQuestion(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        try { asks(client.pendingQuestion(sessionID)) } catch (e: CancellationException) { throw e } catch (e: Exception) { question = null }
         readBox(asking = true)
     }
     suspend fun setMode(mode: ComposerMode) {
@@ -1014,13 +1014,26 @@ class ConversationModel(
      */
     suspend fun answerQuestion(callId: String, answers: Map<String, String>): Boolean {
         val q = drawn(callId) ?: return false
-        return try { client.answerQuestion(sessionID, q, answers); question = null; errorText = null; true }
+        return try { client.answerQuestion(sessionID, q, answers); asks(null); errorText = null; true }
         catch (e: CancellationException) { throw e } catch (e: Exception) { failedOn(q); false }
     }
 
     /** How far a bot's open question is answered in the conversation. A new question begins anew: nothing picked for one is ever shown, or sent, for another. */
-    fun runOf(of: AskQuestion): QuestionRun = questionRun?.takeIf { it.question.callId == of.callId } ?: QuestionRun(of).also { questionRun = it }
-    private var questionRun: QuestionRun? = null
+    fun runOf(of: AskQuestion): QuestionRun = begun(of) { QuestionRun(of) }
+    /** The same of an agent's question or its finished plan. */
+    fun codeRunOf(of: AskQuestion): CodeQuestionRun = begun(of) { CodeQuestionRun(of) }
+    /** The answer the card on show holds: it stands on it until the card has gone. */
+    private var onCard: WaitingAnswer? = null
+    /** With the drafts, so it stands when the person comes back to this conversation; else for as long as this one is held. */
+    private val begunAnswers = draftStore ?: HostDraftStore()
+    private inline fun <reified T : WaitingAnswer> begun(of: AskQuestion, begin: () -> T): T =
+        listOf(onCard, begunAnswers.answer(hostID, draftSessionID)).firstNotNullOfOrNull { a -> (a as? T)?.takeIf { it.question.callId == of.callId } }?.also { onCard = it }
+            ?: begin().also { onCard = it; if (question?.callId == of.callId) begunAnswers.setAnswer(it, hostID, draftSessionID) }
+    /** The question that waits here now, as the environment says it. What was picked on another one, or on one that is over, goes. */
+    private fun asks(q: AskQuestion?) {
+        question = q
+        if (begunAnswers.answer(hostID, draftSessionID)?.let { it.question.callId != q?.callId } == true) begunAnswers.setAnswer(null, hostID, draftSessionID)
+    }
     suspend fun answer(run: QuestionRun, answers: Map<String, String>) {
         if (run.sending) return
         run.sending = true
@@ -1041,7 +1054,7 @@ class ConversationModel(
     suspend fun skipQuestion(callId: String): Boolean {
         if (!canSkipQuestion) return false
         val q = drawn(callId) ?: return false
-        return try { client.skipQuestion(sessionID, q); question = null; errorText = null; true }
+        return try { client.skipQuestion(sessionID, q); asks(null); errorText = null; true }
         catch (e: CancellationException) { throw e } catch (e: Exception) { failedOn(q); false }
     }
 
@@ -1054,7 +1067,7 @@ class ConversationModel(
 
     /** Reads the open question again. A read that fails keeps what is shown. */
     suspend fun refreshQuestion() {
-        try { question = client.pendingQuestion(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) {}
+        try { asks(client.pendingQuestion(sessionID)) } catch (e: CancellationException) { throw e } catch (e: Exception) {}
     }
 
     /** Sends the message that failed again. */

@@ -51,6 +51,7 @@ import com.waifucave.moss.phone.model.BotState
 import com.waifucave.moss.phone.model.SessionRow
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.ConversationModel
+import com.waifucave.moss.phone.vm.HostDraftStore
 import com.waifucave.moss.phone.vm.SessionBadge
 import com.waifucave.moss.phone.vm.SettingsModel
 import com.waifucave.moss.phone.vm.badge
@@ -248,7 +249,7 @@ internal fun shownAgents(all: List<SessionRow>, whole: Boolean): List<SessionRow
     if (whole || all.size <= AGENTS_FIRST + 1) all else all.filterIndexed { i, row -> i < AGENTS_FIRST || row.stillGoing }
 
 @Composable
-internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String, nav: @Composable () -> Unit) {
+internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String, draftStore: HostDraftStore, nav: @Composable () -> Unit) {
     val c = MossTheme.colors
     var groups by remember { mutableStateOf<List<AgentsOf>?>(null) }
     var failed by remember { mutableStateOf(false) }
@@ -281,7 +282,7 @@ internal fun AgentsPage(client: EngineClient, cards: CardsModel, hostID: String,
                             }
                             shown.forEachIndexed { i, row ->
                                 if (i > 0) RowLine(58.dp)
-                                AgentLine(row, places) { opened = ConversationModel(ConversationModel.Source.OfSession(row), client, hostID = hostID) }
+                                AgentLine(row, places) { opened = ConversationModel(ConversationModel.Source.OfSession(row), client, hostID = hostID, draftStore = draftStore) }
                             }
                             val more = group.agents.size - shown.size
                             if (more > 0) {

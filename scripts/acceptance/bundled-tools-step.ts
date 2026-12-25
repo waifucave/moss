@@ -149,6 +149,7 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   LibraryAdd: { path: "acceptance-smoke.txt" },
   LibraryList: {},
   LibraryInspect: { id: 1 },
+  LibraryCommands: { search: "rate" },
   LibraryExecute: { command: "acceptance.smoke" },
   LibraryExport: { id: 1, path: "acceptance-smoke.jpg" },
   LibraryBackup: { path: "acceptance-smoke.zip" },
@@ -173,7 +174,7 @@ const HONEST: Record<string, RegExp> = {
   // The Media tools when no Media panel is open (with two editors and none named, the answer says so), or the editor isn't downloaded or started.
   ...Object.fromEntries(["MediaOpen", "MediaCommands", "MediaInspect", "MediaExecute", "MediaSave", "MediaScreenshot", "MediaExport"].map((t) => [t, /no Media panel is open|panel isn't open|isn't downloaded yet|still (?:downloading|checking|starting)|open but not showing|no Media editor takes/])),
   // The Photo library tools when its panel isn't open, or its editor isn't downloaded or started; a call that never reaches the panel says what it takes.
-  ...Object.fromEntries(["LibraryAdd", "LibraryList", "LibraryInspect", "LibraryExecute", "LibraryExport", "LibraryBackup", "LibraryRestore"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|takes \.jpg/])),
+  ...Object.fromEntries(["LibraryAdd", "LibraryList", "LibraryInspect", "LibraryCommands", "LibraryExecute", "LibraryExport", "LibraryBackup", "LibraryRestore"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|takes \.jpg/])),
   // The 3D tools that need the panel's view say so when no panel is open (plugins/scene/host/tools.ts).
   scene_look: /Open the 3D panel to let me look/,
   scene_export: /Open the 3D panel to let me export/,

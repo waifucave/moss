@@ -1,5 +1,5 @@
 // A bot's agent on another of the person's environments, on two whole engines paired as a person pairs them (screen/joined-engines.ts): the engine's own
-// wiring of `agent.begin`, of the report's way back and of the bots' pause. What the parts do by themselves is in src/agents/tests/agents-there.test.ts.
+// wiring of `agent.begin`, of the report's way back, of the bots' pause and of what the person writes into it. What the parts do by themselves is in src/agents/tests/agents-there.test.ts.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { FakeAgentBackend } from "../src/contracts/fakes/agent-backend";
 import { botManifest, pluginFromFolder, writePlugin } from "../src/bots/tests/fixtures";
 import { pausedFile, readPaused } from "../src/bots/gate";
 import { mainSessionIdFor } from "../src/sessions/ids";
+import { NOT_BEFORE_THE_PERSON } from "../src/agents/bridge/sessions";
 import { SystemClock } from "../src/clock/system-clock";
 import { deniedMossHomes } from "../src/fence/mount-homes";
 import { defaultMossHomeSpellings } from "../src/mount/engine-records";
@@ -17,7 +18,8 @@ setDefaultTimeout(120_000);
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const s of stops.splice(0).reverse()) await s(); });
 
-test("a bot's agent runs on the other engine as that one's session, reports to the bot's conversation, and the bots' pause holds it there", async () => {
+/** Two engines, Desk running Luna, and the coding agent each of them has. */
+async function two(script: ConstructorParameters<typeof FakeAgentBackend>[0]["script"]) {
   // (On Linux an agent's commands write /tmp, which can't hold the folders they are kept out of: the engines' homes lie beside it, as a person's do.)
   const root = realpathSync(mkdtempSync(join(process.platform === "linux" ? "/var/tmp" : tmpdir(), "moss-two-agents-")));
   stops.push(async () => rmSync(root, { recursive: true, force: true }));
@@ -25,16 +27,23 @@ test("a bot's agent runs on the other engine as that one's session, reports to t
   const made = new Map<string, FakeAgentBackend>();
   const e = await joinEngines({
     root, plugins: (await pluginFromFolder(luna)).inputs,
-    backends: (name) => { const b = new FakeAgentBackend({ id: "fake", clock: new SystemClock(), script: [[{ say: "Working." }, { wait: true }, { say: "Done." }]] }); made.set(name, b); return [b]; },
+    backends: (name) => { const b = new FakeAgentBackend({ id: "fake", clock: new SystemClock(), script }); made.set(name, b); return [b]; },
   });
   stops.push(() => e.stop());
-  const side = (x: JoinedEngine) => x.daemon.mossParts.bots()!;
   await e.desk.app.call("main.set", { device: e.desk.daemon.mossParts.links()!.key.id });
   await waitFor("Desk running Luna", () => side(e.desk).bots.botsRunHere().includes("luna"));
   await waitFor("Studio knowing it", () => side(e.studio).bots.computerFor("luna") === "Desk");
   mkdirSync(join(root, "Studio-user", "project"), { recursive: true });
   const main = mainSessionIdFor("luna"), { manager } = e.desk.daemon.mossParts.agents()!;
-  const r = await manager.start({ caller: { kind: "bot", bot: "luna", session: main, origin: "bot" }, backend: "fake", prompt: "Look.", root: "home/Studio/project", title: "Look", computer: "Studio" });
+  /** Luna starts an agent on Studio. */
+  const send = () => manager.start({ caller: { kind: "bot", bot: "luna", session: main, origin: "bot" }, backend: "fake", prompt: "Look.", root: "home/Studio/project", title: "Look", computer: "Studio" });
+  return { e, made, main, send };
+}
+const side = (x: JoinedEngine) => x.daemon.mossParts.bots()!;
+
+test("a bot's agent runs on the other engine as that one's session, reports to the bot's conversation, and the bots' pause holds it there", async () => {
+  const { e, made, main, send } = await two([[{ say: "Working." }, { wait: true }, { say: "Done." }]]);
+  const r = await send();
   const here = side(e.desk).host, there = side(e.studio).host;
   expect([there.keptHere(r.sessionId), here.runsElsewhere(r.sessionId)]).toEqual([true, true]);
   expect(await r.up).toEqual({ up: true });
@@ -51,4 +60,38 @@ test("a bot's agent runs on the other engine as that one's session, reports to t
   expect(deniedMossHomes("/m")).toContain(e.desk.home);
   await e.stop();
   expect(deniedMossHomes("/m")).toEqual(["/m", ...defaultMossHomeSpellings()]);
+});
+
+test("a bot's session on the other engine puts forward one of its own only once the person has written into it, on whichever engine; that holds after a start of MOSS there", async () => {
+  const { e, main, send } = await two(Array.from({ length: 6 }, () => [{ say: "Done." }]));
+  let studio = e.studio;
+  const here = side(e.desk).host, there = () => side(studio).host;
+  /** The session's agent, on Studio, puts a session of its own before the person. (Starting one goes by the same mark: src/agents/tests/bot-session-own.test.ts.) */
+  const propose = async (id: string): Promise<string> => JSON.stringify(await studio.daemon.mossParts.agents()!.manager.bridgeHandlers().call(id, { callId: crypto.randomUUID(), tool: "Sessions", input: { do: "propose", task: "Run the tests.", title: "Tests" } } as never));
+  const CARD = "The card is in the conversation.";
+  /** What the person writes, in the window of one of the two. */
+  const words = (at: JoinedEngine, id: string) => at.app.call("session.send", { id, message: { text: "Do the tests on their own.", clientMessageId: crypto.randomUUID() } });
+  const ends = (id: string) => there().history(id).filter((x) => x.type === "turn_ended").length;
+
+  const ids: string[] = [];
+  for (let i = 0; i < 2; i++) { const r = await send(); expect(await r.up).toEqual({ up: true }); ids.push(r.sessionId); }
+  for (const id of ids) {
+    await waitFor("its first turn", () => ends(id) === 1);
+    // Its bot writes to it: that isn't the person.
+    await here.deliver(id, { from: "bot", bot: "luna", session: main, text: "And the docs?", depth: 1 });
+    await waitFor("its second", () => ends(id) === 2);
+    expect(await propose(id)).toContain(NOT_BEFORE_THE_PERSON);
+  }
+
+  // The first is written to at Desk, where Luna runs; the second at Studio, where it runs itself.
+  await words(e.desk, ids[0]!);
+  await waitFor("the words there", () => ends(ids[0]!) === 3);
+  expect([there().personWrote(ids[0]!), there().personWrote(ids[1]!)]).toEqual([true, false]);
+  await words(studio, ids[1]!);
+  await waitFor("the words", () => ends(ids[1]!) === 3);
+  expect(await propose(ids[0]!)).toContain(CARD);
+
+  studio = await e.again(studio);
+  expect(ids.map((id) => there().personWrote(id))).toEqual([true, true]);
+  expect(await propose(ids[1]!)).toContain(CARD);
 });

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { combineCommandSandboxes, macCommandSandboxFor, writeClosedLine, type CommandSandboxHook } from "../../src/mount/command-sandbox";
+import { openSandbox } from "../../src/fence/open-level";
 import type { PlaceState } from "../../src/mount/manager";
 
 const dirs: string[] = [];
@@ -71,6 +72,21 @@ describe("a command's answer on a Mac", () => {
     m.ended(a);
     m.ended(a);
     expect(x.held).toEqual(["+Studio", "-Studio"]);
+  });
+
+  test("a session with no sandbox: a command with a grant holds the helper's write lock until it ends, and has no sandbox; the bot's socket disk isn't asked", async () => {
+    const p = place();
+    const x = deps({ point: p.point, granted: ["Studio"] });
+    const mount = (s: { id: string; scratch: string }, base: () => SandboxSettingsConfig) => macCommandSandboxFor(x.d, s, base);
+    const disk = (() => ({ sandboxFor: async () => { throw new Error("the disk was asked"); }, end: () => {} })) as unknown as CommandSandboxHook;
+    const m = combineCommandSandboxes(disk, mount)!({ id: "s1", scratch: p.scratch }, openSandbox)!;
+    const first = await m.sandboxFor(call), second = await m.sandboxFor({ ...call, toolUseId: "toolu_2" });
+    expect([first, second]).toEqual([{ enabled: false }, { enabled: false }]);
+    // Each command has its own hold: one that ends leaves the other's.
+    m.ended?.(first);
+    expect(x.held).toEqual(["+Studio", "+Studio", "-Studio"]);
+    m.ended?.(second);
+    expect(x.held).toEqual(["+Studio", "+Studio", "-Studio", "-Studio"]);
   });
 
   test("a grant on an environment whose folder isn't live: the settings as they are; a point said not to be there: closed, the bot told", async () => {

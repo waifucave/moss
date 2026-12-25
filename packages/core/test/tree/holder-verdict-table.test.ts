@@ -11,6 +11,7 @@
 // The pins are per system. A system with none yet prints its table (`FC1-TABLE`) and passes; one with pins compares
 // them and, on any difference, prints the whole table under the same tag and fails. It imports the core's darwin-only
 // helper so the macOS job runs it too (scripts/platform-tests.ts), beside Linux's shards and `tree · windows-latest`.
+// (Its holder keeps other environments' calls to their folders at every level, `opensOn`; `peer-open.test.ts` has the levels with no sandbox.)
 import { afterAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -172,7 +173,7 @@ function world(name: string, o: { linkedHome?: boolean; many?: boolean } = {}): 
   } as World;
   w.h = new LocalHolder({
     clock: { now: () => NOW }, name: () => "Studio", home: u, os: host, mossHome: moss, botsRoot: join(moss, "bots"),
-    runsBot: (bot) => bot === "luna" || bot === "sol", fence, level: () => w.level, fileIdKey: new Uint8Array(32).fill(7),
+    runsBot: (bot) => bot === "luna" || bot === "sol", fence, level: () => w.level, opensOn: () => "windows", fileIdKey: new Uint8Array(32).fill(7),
     personReads: () => rules, reviewer: (c) => w.reviewer(c),
   });
   w.grant = w.h.mountGrants.add({ device: "dev_a", session: "s_a", real: realpathSync.native(U("work")), folder: `${T}/work`, level: "automatic" }).id;

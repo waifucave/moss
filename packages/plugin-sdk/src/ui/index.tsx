@@ -94,8 +94,9 @@ interface Runtime {
   cards: readonly CardMeta[];
   /** How long a frame stays away from the screen before it sleeps (§5.5). */
   sleepAfterMs: number;
-  /** Whether this layer's document has drawn all it shows first (`useDrawing`): how many of its parts still wait, whether it was said, and the word on its way. */
-  drawn: { waiting: number; told: boolean; timer?: ReturnType<typeof setTimeout> };
+  /** Whether this layer's document has drawn all it shows first (`useDrawing`): how many of its parts still wait, whether it was said, and the word on its way
+   *  (`turn` counts what began to wait: a word on its way from before that counts for nothing, until DRAWN_QUIET_MS after `since`, when nothing waited first). */
+  drawn: { waiting: number; told: boolean; turn: number; since?: number; timer?: ReturnType<typeof setTimeout> };
 }
 
 /** A frame away from the screen this long sleeps (§5.5: "a layer hidden for a while sleeps"). */
@@ -124,7 +125,7 @@ export function configureLayer(input: { bridge: LayerBridge; modules?: Record<st
     questions: [],
     cards: [],
     sleepAfterMs: input.sleepAfterMs ?? SLEEP_AFTER_MS,
-    drawn: { waiting: 0, told: false },
+    drawn: { waiting: 0, told: false, turn: 0 },
   };
   runtime = r;
   input.bridge.onMessage((m) => {
@@ -333,14 +334,20 @@ function EntryView({ part, component, props, stopped }: { part: Part; component:
 
 /** What is there makes the next ask (a spot's answer mounts a part, which reads its session): only when nothing has waited this long is it all drawn. */
 const DRAWN_SETTLE_MS = 60;
+/** How long new asks put the word off, from when nothing waited first: a conversation an agent is writing in has a new part again and again, and the window
+ *  isn't to stay on its old page for that. */
+const DRAWN_QUIET_MS = 2_000;
 function tellDrawn(r: Runtime): void {
   const d = r.drawn;
   if (d.told || d.waiting > 0) return;
   clearTimeout(d.timer);
+  const { turn } = d, since = (d.since ??= performance.now());
   d.timer = setTimeout(() => {
     // It is there: said once it is on the picture too, two frames on (or, where the browser gives this document none, a moment later).
     const say = () => {
-      if (d.told || d.waiting > 0) return;
+      // Something waited since: between two of its asks nothing does for a moment, and said then, the window changed to a page whose message box had yet
+      // to come, which found nothing left of the files and the selection in the old one.
+      if (d.told || d.waiting > 0 || (d.turn !== turn && performance.now() - since < DRAWN_QUIET_MS)) return;
       if (typing?.ready() === false) return void setTimeout(say, 100);
       d.told = true;
       r.bridge.reportDrawn?.();
@@ -360,6 +367,7 @@ export function useDrawing(waiting: boolean): void {
     const r = runtime;
     if (!waiting || r === undefined) return;
     r.drawn.waiting++;
+    r.drawn.turn++;
     return () => {
       r.drawn.waiting--;
       tellDrawn(r);

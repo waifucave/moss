@@ -12,6 +12,7 @@ import { IconArrowUp, IconCheck, IconChevron, IconChevronLeft } from "../icons";
 import { S } from "../strings";
 import type { QuestionItem } from "../types";
 import { CodeAnswered, RECOMMENDED } from "./CodeAnswered";
+import { useKeptAnswer } from "./kept-answer";
 import { answerOf, emptyDraft, keyedAnswers, type QuestionDraft } from "./QuestionMessage";
 
 const letter = (i: number) => String.fromCharCode(65 + i);
@@ -37,12 +38,12 @@ export function OwnAnswer({ value, placeholder, disabled, mic, go, onChange, onE
 }
 
 export function CodeQuestion({ item, ctx, initialDraft, initialPage = 0 }: { item: QuestionItem; ctx: MessageContext; initialDraft?: QuestionDraft[]; initialPage?: number }) {
-  const [drafts, setDrafts] = useState<QuestionDraft[]>(() => item.questions.map((_, i) => initialDraft?.[i] ?? emptyDraft()));
-  const [page, setPage] = useState(initialPage);
+  // What is picked and written, which question is on show and which were skipped: as the person left them when they come back to this session.
+  const [work, setWork, done] = useKeptAnswer(ctx.session, item, () => ({ drafts: item.questions.map((_, i) => initialDraft?.[i] ?? emptyDraft()), page: initialPage, left: new Set<number>() as ReadonlySet<number> }));
+  const { drafts, page, left } = work;
   const [look, setLook] = useState<number | undefined>();
   const [sent, setSent] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [left, setLeft] = useState<ReadonlySet<number>>(() => new Set());
   const card = useRef<HTMLElement>(null);
   const asked = useId();
   if (item.state !== "pending") return <CodeAnswered item={item} ctx={ctx} />;
@@ -57,36 +58,30 @@ export function CodeQuestion({ item, ctx, initialDraft, initialPage = 0 }: { ite
     setSent(true);
     setFailed(false);
     // A host that reports delivery gets the card back if the answer didn't go through.
-    if (going && typeof (going as Promise<unknown>).then === "function") (going as Promise<unknown>).then(undefined, () => { setSent(false); setFailed(true); });
+    if (going && typeof (going as Promise<unknown>).then === "function") (going as Promise<unknown>).then(done, () => { setSent(false); setFailed(true); });
+    else done();
   };
-  const turnTo = (n: number) => { setPage(n); setLook(undefined); };
-  const keep = (next: QuestionDraft): QuestionDraft[] => {
-    const list = item.questions.map((_, i) => (i === at ? next : drafts[i] ?? emptyDraft()));
-    setDrafts(list);
-    return list;
-  };
+  const turnTo = (n: number, now = work) => { setWork({ ...now, page: n }); setLook(undefined); };
+  /** What the card holds with `next` on the question on show. */
+  const withDraft = (next: QuestionDraft) => ({ ...work, drafts: item.questions.map((_, i) => (i === at ? next : drafts[i] ?? emptyDraft())) });
   /** On to the next question neither answered nor skipped; with none left, what was answered is sent, and with nothing answered the skip. */
-  const next = (answers: readonly string[], skipped: ReadonlySet<number>) => {
-    const open = [...answers.keys()].map((i) => (at + 1 + i) % all).find((i) => answers[i] === "" && !skipped.has(i));
-    if (open !== undefined) return turnTo(open);
+  const next = (now: typeof work) => {
+    const answers = item.questions.map((q, i) => answerOf(q, now.drafts[i] ?? emptyDraft()));
+    const open = [...answers.keys()].map((i) => (at + 1 + i) % all).find((i) => answers[i] === "" && !now.left.has(i));
+    if (open !== undefined) return turnTo(open, now);
+    setWork(now);
     const given = item.questions.map((q, i) => [q, answers[i]!] as const).filter(([, a]) => a !== "");
     after(given.length === 0 ? ctx.actions.onSkipQuestion?.(item.callId) : ctx.actions.onAnswerQuestion?.(item.callId, { answers: keyedAnswers(given.map(([q]) => q), given.map(([, a]) => a)) }));
   };
-  const goOn = (list: QuestionDraft[]) => {
-    if (!can) return;
-    const answers = item.questions.map((q, i) => answerOf(q, list[i]!));
-    if (answers[at] !== "") next(answers, left);
+  const goOn = (now = work) => {
+    if (can && answerOf(question, now.drafts[at] ?? emptyDraft()) !== "") next(now);
   };
   /** The question on show stays without an answer, whatever stood in it. */
-  const skip = () => {
-    const skipped = new Set([...left, at]);
-    setLeft(skipped);
-    next(keep(emptyDraft()).map((d, i) => answerOf(item.questions[i]!, d)), skipped);
-  };
+  const skip = () => next({ ...withDraft(emptyDraft()), left: new Set([...left, at]) });
   const choose = (label: string) => {
     if (!can) return;
-    if (many) keep({ ...draft, selected: draft.selected.includes(label) ? draft.selected.filter((l) => l !== label) : [...draft.selected, label] });
-    else goOn(keep({ selected: [label], other: "" }));
+    if (many) setWork(withDraft({ ...draft, selected: draft.selected.includes(label) ? draft.selected.filter((l) => l !== label) : [...draft.selected, label] }));
+    else goOn(withDraft({ selected: [label], other: "" }));
   };
   const own = draft.other.trim() !== "";
   const count = draft.selected.length + (own ? 1 : 0);
@@ -136,8 +131,8 @@ export function CodeQuestion({ item, ctx, initialDraft, initialPage = 0 }: { ite
           {many ? <span className="cl-conv-ask__box" data-on={own || undefined} aria-hidden="true">{own && <IconCheck />}</span> : <span className="cl-conv-ask__letter" aria-hidden="true">{letter(question.options.length)}</span>}
           <OwnAnswer
             value={draft.other} disabled={!can} placeholder={question.placeholder ?? (question.options.length > 0 ? S.questionOther : S.questionTypeAnswer)} {...(ctx.mic === undefined ? {} : { mic: ctx.mic })}
-            onChange={(other) => keep({ selected: many ? draft.selected : [], other })} onEnter={() => goOn(drafts)}
-            go={own && !many ? <button type="button" className="cl-conv-ask__go" aria-label={others ? S.questionSubmit : S.questionGoOn} disabled={!can} onClick={() => goOn(drafts)}><IconArrowUp /></button> : null}
+            onChange={(other) => setWork(withDraft({ selected: many ? draft.selected : [], other }))} onEnter={() => goOn()}
+            go={own && !many ? <button type="button" className="cl-conv-ask__go" aria-label={others ? S.questionSubmit : S.questionGoOn} disabled={!can} onClick={() => goOn()}><IconArrowUp /></button> : null}
           />
         </label>
       </div>
@@ -159,7 +154,7 @@ export function CodeQuestion({ item, ctx, initialDraft, initialPage = 0 }: { ite
         {minutes !== undefined && <span className="cl-conv-ask__count">{S.questionGoesOnIn(ctx.botName, minutes)}</span>}
         <Answers className="cl-conv-ask__answers">
           {ctx.actions.onSkipQuestion !== undefined && <Answer plain disabled={sent} onPress={skip}>{S.questionSkip}</Answer>}
-          {many && <Answer main keyed={ctx.keyCard === undefined} disabled={!can || count === 0} onPress={() => goOn(drafts)}>{!others ? S.questionGoOn : all > 1 ? S.questionSendAll : S.questionSend}</Answer>}
+          {many && <Answer main keyed={ctx.keyCard === undefined} disabled={!can || count === 0} onPress={() => goOn()}>{!others ? S.questionGoOn : all > 1 ? S.questionSendAll : S.questionSend}</Answer>}
         </Answers>
       </div>}
       {failed && <div className="cl-conv-question__failed" role="alert">{S.questionSendFailed}</div>}

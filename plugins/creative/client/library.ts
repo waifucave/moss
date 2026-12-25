@@ -8,10 +8,11 @@
 //   `restoreAtOpen` the one place that runs at open, before the first photo is shown: a library that was just made, and a backup that is
 //                   kept, bring the backup back. No backup is written before it has finished well; after a failure none is written at all.
 import type { Bundled } from "../../../vendor/craft/bundle";
+import { pickRefused } from "../../../vendor/craft/save-key";
 import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, extOf } from "../shared/apps";
-import { BACKUP_DEBOUNCE_MS, BACKUP_PIECE, backupFailed, exportExists, exportFormat, HELD_NOTE, isAddable, LIBRARY, LIBRARY_EXPORTS, LIBRARY_OPENS, LIBRARY_RAW, looksLikeExport, magicOf, restoredSince, restoreFailed, type BackupInfo, type LibraryState } from "../shared/library";
+import { BACKUP_DEBOUNCE_MS, BACKUP_PIECE, backupFailed, exportExists, exportFormat, HELD_NOTE, isAddable, LIBRARY, LIBRARY_EXPORTS, LIBRARY_OPENS, LIBRARY_RAW, looksLikeExport, madeText, magicOf, restoredSince, restoreFailed, type BackupInfo, type LibraryState } from "../shared/library";
 import { CHANNEL, WHO_EVENT, type PanelState, type ToPanel } from "../shared/wire";
 import { glueLoaderOf } from "./editor";
 import { RestoreNotStarted, type LightLike } from "./light";
@@ -31,6 +32,9 @@ export interface LibraryView {
   notice: boolean;
   note?: { text: string; error?: boolean };
   busy?: string;
+  /** Files the editor's own window made that wait for a place: the panel asks ("12 photos are ready."), and they are kept until they are saved or
+   *  the person says no. */
+  made?: { text: string; many: boolean };
 }
 
 type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?: PluginApi["files"] };
@@ -463,6 +467,8 @@ export class LibraryController {
         case "lib-restore": {
           if (bytes === undefined) throw new Error("no backup came with the restore");
           if (magicOf(bytes) !== "zip") throw new Error("that isn't a backup zip");
+          const first = this.#waitingFirst();
+          if (first !== undefined) throw new Error(first);
           await this.#restoreFrom(bytes, m.answer);
           return void (await reply({ started: true }));
         }
@@ -528,7 +534,12 @@ export class LibraryController {
     const active = await this.#o.editor.command("photo.inspect", {}).catch(() => undefined) as { id?: unknown; fileName?: unknown } | undefined;
     if (typeof active?.id !== "number") return no("There is no photo to export: open one in the library first.");
     const stem = baseName(typeof active.fileName === "string" && active.fileName !== "" ? active.fileName : "photo").replace(/\.[^.]*$/, "");
-    const picked = await files.pickSave({ suggestedName: `${stem}-export.jpg`, filters: [{ name: "Photo", extensions: [...LIBRARY_EXPORTS] }] });
+    let picked;
+    try {
+      picked = await files.pickSave({ suggestedName: `${stem}-export.jpg`, filters: [{ name: "Photo", extensions: [...LIBRARY_EXPORTS] }] });
+    } catch (e) {
+      return no(pickRefused(e, "Not exported yet: press Export… again to choose where."));
+    }
     if ("cancelled" in picked) return;
     const g: FileGrant | undefined = picked.grants[0];
     if (g === undefined) return;
@@ -548,45 +559,74 @@ export class LibraryController {
     }
   }
 
-  readonly #out: { name: string; bytes: Uint8Array }[] = [];
+  /** Made by the editor and not saved yet, in the order made. */
+  #made: { name: string; bytes: Uint8Array }[] = [];
   #outTimer?: ReturnType<typeof setTimeout>;
 
-  /** The editor's own window made files (an export with its options, a contact sheet): one goes where the person says, several into a
-   *  folder the person picks. */
+  /** The editor's own window made files (an export with its options, a contact sheet), long after the press that asked for them: MOSS opens a picker
+   *  only just after one. So the panel asks, and the press on its button (`saveMade`) opens it. */
   #handedOut(file: { name: string; bytes: Uint8Array }): void {
-    this.#out.push(file);
+    this.#made.push(file);
     if (this.#outTimer !== undefined) clearTimeout(this.#outTimer);
     this.#outTimer = setTimeout(() => {
       this.#outTimer = undefined;
-      void this.#keep(this.#out.splice(0));
+      if (!this.#disposed) this.#ask();
     }, this.#o.gatherMs ?? 400);
   }
 
-  async #keep(made: { name: string; bytes: Uint8Array }[]): Promise<void> {
+  #ask(): void {
+    const n = this.#made.length;
+    this.#update({ made: n === 0 ? undefined : { text: madeText(this.#made.map((f) => f.name)), many: n > 1 } });
+  }
+
+  /** The person's press on Save…: one file goes where they say, several into a folder they pick. What isn't written yet goes on waiting. */
+  async saveMade(): Promise<void> {
     const files = this.#o.api.files;
-    const first = made[0];
-    if (first === undefined || this.#disposed) return;
-    const what = made.length === 1 ? first.name : `${made.length} files`;
+    const made = [...this.#made], first = made[0];
+    if (first === undefined || this.view.busy !== undefined) return;
+    const no = (text: string): void => this.#update({ note: { text, error: true } });
+    if (files?.pickSave === undefined || files.pickFolder === undefined) return no("Saving isn't available here.");
+    let picked;
     try {
-      const picked = made.length === 1
-        ? await files?.pickSave?.({ suggestedName: first.name, filters: [{ name: "File", extensions: [extOf(first.name)] }] })
-        : await files?.pickFolder?.({ forWriting: true });
-      if (picked === undefined) throw new Error("saving isn't available here");
-      const g = "cancelled" in picked ? undefined : picked.grants[0];
-      if (g === undefined) return this.#update({ note: { text: `${what} not saved.` } });
+      picked = made.length === 1
+        ? await files.pickSave({ suggestedName: first.name, filters: [{ name: "File", extensions: [extOf(first.name)] }] })
+        : await files.pickFolder({ forWriting: true });
+    } catch (e) {
+      return no(pickRefused(e, "Not saved yet: press the button again to choose where."));
+    }
+    const g = "cancelled" in picked ? undefined : picked.grants[0];
+    if (g === undefined) return;
+    const what = made.length === 1 ? g.name : `${made.length} files`;
+    let done = 0;
+    try {
       this.#update({ busy: "Saving…" });
       const used = new Set<string>();
       for (const f of made) {
         const at = made.length === 1 ? g.token : `${g.token}/${await this.#freeName(g.token, baseName(f.name), used)}`;
-        if (made.length === 1 && await this.#exists(at)) return this.#update({ note: { text: exportExists(g.name), error: true } });
+        if (made.length === 1 && await this.#exists(at)) return no(exportExists(g.name));
         await this.#write(at, f.bytes);
+        this.#made = this.#made.filter((x) => x !== f);
+        done++;
       }
       this.#update({ note: { text: `Saved ${what}.` } });
     } catch (e) {
-      this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
+      no(done === 0 ? `Not saved: ${message(e)}` : `${done} of ${made.length} files saved, the rest not: ${message(e)}`);
     } finally {
       this.#update({ busy: undefined });
+      this.#ask();
     }
+  }
+
+  /** A restore starts the library anew, and what waits here would go with it: why it can't be now. */
+  #waitingFirst(): string | undefined {
+    const n = this.#made.length;
+    return n === 0 ? undefined : `${madeText(this.#made.map((f) => f.name))} Save ${n === 1 ? "it" : "them"} or press Don't save first.`;
+  }
+
+  /** The person said no: what was made is let go. */
+  dropMade(): void {
+    this.#made = [];
+    this.#ask();
   }
 
   /** A name in the picked folder that nothing holds yet: "photo.jpg", else "photo 2.jpg". */
@@ -621,7 +661,12 @@ export class LibraryController {
     const files = this.#o.api.files;
     const no = (text: string): void => this.#update({ note: { text, error: true } });
     if (files?.pickSave === undefined) return no("Back up… isn't available here.");
-    const picked = await files.pickSave({ suggestedName: "photo-library-backup.zip", filters: [{ name: "Backup", extensions: ["zip"] }] });
+    let picked;
+    try {
+      picked = await files.pickSave({ suggestedName: "photo-library-backup.zip", filters: [{ name: "Backup", extensions: ["zip"] }] });
+    } catch (e) {
+      return no(pickRefused(e, "Not backed up yet: press Back up… again to choose where."));
+    }
     if ("cancelled" in picked || picked.grants[0] === undefined) return;
     const g = picked.grants[0];
     if (extOf(g.name) !== "zip") return no("A backup is a .zip file: choose a name ending in .zip");
@@ -642,6 +687,8 @@ export class LibraryController {
   async restorePicked(): Promise<void> {
     const files = this.#o.api.files;
     if (files?.pickOpen === undefined || files.url === undefined) return this.#update({ note: { text: "Restore… isn't available here.", error: true } });
+    const first = this.#waitingFirst();
+    if (first !== undefined) return this.#update({ note: { text: first, error: true } });
     const picked = await files.pickOpen({ filters: [{ name: "Backup", extensions: ["zip"] }] });
     if ("cancelled" in picked || picked.grants[0] === undefined) return;
     const g = picked.grants[0];

@@ -1,6 +1,7 @@
 // The Electron half of the plugin runtime: the app's schemes, the UI session's hardening, the protocol handlers that
 // serve the core root and the layers, the IPC the preload's bridge speaks, and the crash census. Spike S9's measured
 // design, with decision 94 (stock Electron) and the E-M0 review: the WebRTC UDP policy on every window, no PAC.
+import { Answers } from "@waifucave/moss-app-release/leaving";
 import { browserReach, browserRefusal } from "./browser-calls";
 import { readFileSync } from "node:fs";
 import type { FrameWatches } from "./frame-watches";
@@ -42,12 +43,16 @@ export function registerSchemes(): void {
   })));
 }
 
+/** The answers going out to the app's own pages, which the app's end waits for (leaving.ts). */
+export const pageAnswers = new Answers();
+
 /** Every session the app has, the default one included (S9, and the E-M0 review's S2): no permission, an explicit
  *  proxy (no WPAD lookups), no spellchecker. On Windows and Linux Chromium's spellchecker loads a dictionary for the
  *  app's language as soon as the session exists, downloading it from Google's CDN, which no request filter sees and
  *  turning it off doesn't stop (the UI test's net log caught it on Linux): so the session gets no languages at all,
  *  first thing, and a download URL on loopback in case one starts anyway. Call it right after the session is made. */
 export async function hardenSession(ses: Session, log: (line: string) => void): Promise<void> {
+  pageAnswers.watch(ses);
   if (process.platform !== "darwin") {
     ses.setSpellCheckerLanguages([]);
     ses.setSpellCheckerDictionaryDownloadURL("http://127.0.0.1:9/");
@@ -1307,6 +1312,15 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     if (runtime.boundOf(token) !== `m:${f.processId}:${f.routingId}`) return;
     hooks.sealedSize(token, height);
   });
+  // The person ticked or unticked a box on the app's own card page: like the size, only its own window's main frame, on its own token.
+  on("moss:sealed-ticks", (event, a) => {
+    const f = event.senderFrame;
+    if (f === null || f.detached || f.parent !== null || !f.url.startsWith("moss-sealed://") || inRender(event)) return;
+    const token = str(a.token, 128);
+    if (token === undefined || !Array.isArray(a.children) || !a.children.every((c: unknown) => typeof c === "string")) return;
+    if (new URL(f.url).searchParams.get("token") !== token || runtime.boundOf(token) !== `m:${f.processId}:${f.routingId}`) return;
+    runtime.keepTicks(token, a.children as readonly string[]);
+  });
   // The Review on the app's own card page: like the size, only its own window's main frame, on its own token, bound to
   // that frame (a plugin's sealed frame, a part's, can't ask for a review's report).
   handle("moss:sealed-review", (event, a) => {
@@ -1342,7 +1356,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
 
   return () => {
     for (const c of ["moss:describe", "moss:resolve", "moss:reload", "moss:wake", "moss:menu", "moss:drag-offer", "moss:drag-claim", "moss:surface-environment", "moss:open", "moss:open-link", "moss:root-call", "moss:entries", "moss:user-send", "moss:composer", "moss:api", "moss:terminal-input", "moss:shell", "moss:sealed-frame", "moss:app-view", "moss:sealed-answer", "moss:sealed-visible", "moss:sealed-fresh", "moss:sleep", "moss:keep-file", "moss:kept-files"]) ipcMain.removeHandler(c);
-    for (const c of ["moss:props", "moss:callback", "moss:size", "moss:hold", "moss:release", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:session-window", "moss:kept", "moss:keep", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
+    for (const c of ["moss:props", "moss:callback", "moss:size", "moss:sealed-ticks", "moss:hold", "moss:release", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:session-window", "moss:kept", "moss:keep", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
   };
 }
 

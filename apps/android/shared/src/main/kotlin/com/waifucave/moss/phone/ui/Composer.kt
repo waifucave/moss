@@ -57,6 +57,7 @@ import com.waifucave.moss.phone.model.ComposerOffers
 import com.waifucave.moss.phone.model.ConversationKind
 import com.waifucave.moss.phone.model.ModelGroup
 import com.waifucave.moss.phone.model.PermissionLevel
+import com.waifucave.moss.phone.vm.CodeQuestionRun
 import com.waifucave.moss.phone.vm.BoxPicture
 import com.waifucave.moss.phone.vm.ConversationModel
 import kotlinx.coroutines.launch
@@ -502,10 +503,12 @@ private fun PickerBack(title: String, onClick: () -> Unit) {
  * words, the level it goes on with, and the two answers. Words go along with Keep planning; while some stand there Start waits, so none are lost.
  */
 @Composable
-fun PlanComposer(question: AskQuestion, plan: String, then: PermissionLevel?, onThen: suspend (PermissionLevel) -> Unit, onAnswer: suspend (callId: String, answers: Map<String, String>) -> Boolean) {
+fun PlanComposer(question: AskQuestion, plan: String, then: PermissionLevel?, onThen: suspend (PermissionLevel) -> Unit, onAnswer: suspend (callId: String, answers: Map<String, String>) -> Boolean,
+    /** Holds the person's words while the plan waits: they stand when they come back to this session. */
+    run: CodeQuestionRun = remember(question.callId) { CodeQuestionRun(question) }) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
-    var words by rememberSaveable(question.callId) { mutableStateOf("") }
+    var words by rememberSaveable(question.callId) { mutableStateOf(run.own) }
     var busy by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<String?>(null) }
     val own = words.isNotBlank()
@@ -522,7 +525,7 @@ fun PlanComposer(question: AskQuestion, plan: String, then: PermissionLevel?, on
         HorizontalDivider(color = c.stroke)
         Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             if (words.isEmpty()) Text("What should change?", style = MossType.body, color = c.secondary)
-            BasicTextField(words, { words = it }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text), maxLines = 5,
+            BasicTextField(words, { words = it; run.say(it) }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text), maxLines = 5,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "What should change?" }.testTag("plan-words"))
         }
         if (then != null) Row(

@@ -49,6 +49,8 @@ export const KEEP: RegExp[] = [
   // pair: the app's connection to the engine
   kp(String.raw`pair: (?:main\.handOver at suspend: (?:ok|no)|ignored a (?:ui_settings_changed|card_requested|card_placed) event that isn't one|the daemon's UI settings aren't valid; the defaults apply|an empty UI list while a shell is showing; keeping it until it lasts|no plugin has UI yet; asking again in ${N} ms|connected after the window said MOSS can't start|the daemon went away without saying so|no daemon for ${N} s: the window says MOSS can't start; still trying|registered the daemon's login item: ${OKFAIL}|this app \(release ${V}\) is behind the engine \(${V}\); it updates to ${V} before it connects|this app is ahead of the engine \(${V}\); only the release door is open|the daemon doesn't serve [\w.]{1,60} yet; the app runs without it and asks again)`),
   kp(String.raw`updater: the daemon was still answering after ${N} ms; installing anyway`),
+  // The app's end waited for answers to its own pages (leaving.ts).
+  kp(String.raw`leaving: ${N} answer\(s\) to the app's pages were still going out; (?:stopped|${N} still are) after ${N} ms`),
   // The shared release code (packages/app-release: release.ts, updater.ts, engine-launch.ts) logs through the same `log`.
   kp(String.raw`updater: (?:installing ${V}(?: now the daemon is idle| at the user's Quit)?|the daemon can't be asked whether it is idle; the update waits|the daemon refused the update's exit; ${V} waits for the next idle moment|no GitHub publish settings in app-update\.yml; this build doesn't update itself)`),
   // The test twin's feed seam (packages/app-release/src/test-feed.ts and its call in index.ts; a test-marked build's only, folded out of a

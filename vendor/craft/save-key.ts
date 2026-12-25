@@ -17,6 +17,13 @@ export function onSaveKey(doc: Pick<Document, "addEventListener" | "removeEventL
   return () => doc.removeEventListener("keydown", key, true);
 }
 
+/** What a panel says when the picker for a place was refused: MOSS opens it only just after the person's own press, and a busy computer or a
+ *  large document can take longer than that to ask. `again`: what the person does then. Any other reason is said as it is. */
+export function pickRefused(e: unknown, again = "Not saved yet: use Save as… to choose where."): string {
+  const why = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
+  return /only right after the user's own/.test(why) ? again : `Not saved: ${why}`;
+}
+
 /** Whether a command given to an editor is a save of its own, which writes nothing by itself. */
 export const savesInPage = (method: string, args: readonly unknown[]): boolean => {
   const params = args[1] as { command?: unknown; id?: unknown; copy?: unknown } | null | undefined;

@@ -2,6 +2,7 @@
 // without asking exactly where its shell may write at that level (the home's ordinary top-level folders, the temp and the
 // bot's own folders, what RequestAccess granted); a path outside them asks on a small card (one path, no input JSON). The
 // levels either side keep their answers, and the run-later and secret refusals before any card are untouched.
+// (A session held to its drawn folders, as on a system whose levels open nothing, `fence/open-level.ts`: `opensOn` says so to the broker.)
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,7 +43,7 @@ function world(level: Level, grant?: (places: Record<string, string>) => string[
   const sandboxOf = () => botSandboxSettings(fence.forCaller(ctx.caller).policy(), { mossHome: moss, userHome: user, level, ownFolders: [scratch], grantedWrite: grant?.(places) ?? [], pathFolders });
   const reviews = { n: 0 };
   const broker = new MossApprovalBroker({
-    clock: new FakeClock(), levels: () => level, localComputer: "Studio", reviewer: async () => { reviews.n++; return "safe"; },
+    clock: new FakeClock(), levels: () => level, localComputer: "Studio", opensOn: () => "windows", reviewer: async () => { reviews.n++; return "safe"; },
     pathClass: (paths) => pathsClass(paths, { home: user, os, mossHome: moss, pathFolders }),
   });
   const cards: Card[] = [];

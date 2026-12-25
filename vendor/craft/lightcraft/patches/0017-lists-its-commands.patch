@@ -1,0 +1,28 @@
+diff --git a/apps/lightcraft-web/src/web.rs b/apps/lightcraft-web/src/web.rs
+index 4f18bd9..88c3617 100644
+--- a/apps/lightcraft-web/src/web.rs
++++ b/apps/lightcraft-web/src/web.rs
+@@ -708,6 +708,7 @@ impl WebApp {
+                     let r = match crate::automation::params(&params) {
+                         Err(e) => Err(format!("{id}: {e}")),
+                         Ok(_) if id == "web.stats" => Ok(self.web_stats()),
++                        Ok(_) if id == "engine.commands" => Ok(lightcraft_ui_egui::control::all_commands(&self.app)),
+                         Ok(params) => self.app.run(&id, params),
+                     };
+                     let response = match r {
+@@ -853,6 +854,7 @@ thread_local! {
+ /// Run a command by id from JavaScript (automation, tests): `await command("library.info", "{}")`
+ /// resolves to the result as JSON text, or rejects with the error. Besides every engine/UI
+ /// command, `web.stats` reports the browser host's state (storage, workers, originals in memory).
++/// MOSS: `engine.commands` lists the commands with their params, as the control channel's method of that name does.
+ #[wasm_bindgen]
+ pub fn command(id: String, params: String) -> js_sys::Promise {
+     js_sys::Promise::new(&mut |resolve, reject| {
+@@ -886,6 +888,7 @@ impl WebApp {
+             let r = match crate::automation::params(&params) {
+                 Err(e) => Err(format!("{id}: {e}")),
+                 Ok(_) if id == "web.stats" => Ok(self.web_stats()),
++                Ok(_) if id == "engine.commands" => Ok(lightcraft_ui_egui::control::all_commands(&self.app)),
+                 Ok(params) => self.app.run(&id, params),
+             };
+             let _ = match r {

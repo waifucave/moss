@@ -199,6 +199,8 @@ if (isRoot && location.pathname === "/menu.html") {
     // A press the page saw, in one word of a fixed set (what it did with it); the app logs it with the card's id.
     pressed: (what: string, press?: unknown) => void ipcRenderer.send("moss:sealed-press", { token, what, press }),
     size: (height: number) => void ipcRenderer.send("moss:sealed-size", { token, height }),
+    // The boxes ticked on the app's own card page, at each change: kept while the card waits, for the page it is drawn on next.
+    ticked: (children: readonly string[]) => void ipcRenderer.send("moss:sealed-ticks", { token, children }),
     // The Review on the app's own card page (a plugin's OK or update card): advice the app fetches for its own page,
     // never an answer.
     review: (peek?: boolean) => ipcRenderer.invoke("moss:sealed-review", { token, ...(peek === true ? { peek: true } : {}) }),

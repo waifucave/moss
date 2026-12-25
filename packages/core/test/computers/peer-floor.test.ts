@@ -1,6 +1,8 @@
 // Lane XC, step 2's floor (the reader's): another computer's call on this one gets never more than a bot running here.
 // Its Bash runs on the real fenced process (Seatbelt here) whose one write root is the call's own fresh temp folder; its
 // file calls through the tree meet the same run-later and secret-place refusals (fence/peer-floor.ts, one rule for both).
+// (These rows are about a holder that keeps other environments' calls to their folders: at ask and read only, on Windows, and for a call no session makes.
+// `opensOn`/`held` say so at any level; `peer-open.test.ts` has the levels with no sandbox.)
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -116,7 +118,7 @@ describe("the direct path between computers: every entry judged where it lands",
     const cluster = new Cluster();
     try {
       const studio = await cluster.add("Studio");
-      const laptop = await cluster.add("Laptop1");
+      const laptop = await cluster.add("Laptop1", { held: true });
       for (const c of [studio, laptop]) await c.node.registry.setLevel(c.name, "automatic", { via: "terminal" });
       await cluster.join();
       const BOT = { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } as const;
@@ -149,7 +151,7 @@ describe("a peer's file calls through the tree (LocalHolder): the same floor", (
     const w = world();
     const h = new LocalHolder({
       clock: { now: () => Date.now() }, name: () => "Beta", home: w.home, mossHome: w.moss, os: hostOs(),
-      fence: new MossFence({ os: hostOs(), home: w.home, mossHome: w.moss, temp: w.tmp }), level: () => "automatic",
+      fence: new MossFence({ os: hostOs(), home: w.home, mossHome: w.moss, temp: w.tmp }), level: () => "automatic", opensOn: () => "windows",
     });
     return { ...w, h };
   }
@@ -198,7 +200,7 @@ describe("a peer's reads in this environment's MOSS home", () => {
   test("through the tree: the token and the secrets file refused; what a bot here may read, readable", async () => {
     const { home, moss, tmp, files } = homeWorld();
     const fence = new MossFence({ os: hostOs(), home, mossHome: moss, temp: tmp });
-    const h = new LocalHolder({ clock: { now: () => Date.now() }, name: () => "Beta", home, mossHome: moss, os: hostOs(), fence, level: () => "automatic" });
+    const h = new LocalHolder({ clock: { now: () => Date.now() }, name: () => "Beta", home, mossHome: moss, os: hostOs(), fence, level: () => "automatic", opensOn: () => "windows" });
     const bot: Caller = { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" };
     const read = async (as: Caller, p: string) => h.read(`home/Beta/${p.slice(home.length + 1)}`, { as, level: "automatic", encoding: "utf8" }).then(() => "read", (e: { code?: string }) => e.code ?? "error");
     const seen: Record<string, [string, string]> = {};

@@ -594,7 +594,7 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(m.messages.first { $0.id == "q1" }?.question?.state, .skipped, "another conversation's event changes nothing here")
     }
 
-    /// A coding session's answer stands with its question, and several choices are apart.
+    /// A coding session's answer stands with its question: several choices are one text, in the order they were offered.
     func testACodingSessionsAnswerStandsWithItsQuestion() async {
         let m = ConversationModel(source: .bot(SampleData.bots[0]), client: fake())
         let sid = SampleData.bots[0].mainSession
@@ -602,9 +602,9 @@ final class ViewModelTests: XCTestCase {
         let part = AskedQuestion.Part(text: "Which parts?", options: ["Search", "Orders", "All (Recommended)"], multi: true)
         m.apply(.message(subject: sid, ChatMessage(id: "q1", role: .question, text: part.text, at: 1, question: AskedQuestion(callId: "ask_9", parts: [part]))))
         m.apply(.questionResolved(subject: sid, callId: "ask_9", state: .answered, given: [.init(question: part.text, answer: "Orders, Search, the footer, too")]))
-        XCTAssertEqual(m.messages.first { $0.id == "q1" }?.question?.given?.first.map { part.rows($0.answer) }, ["Orders", "Search", "the footer, too"])
-        XCTAssertEqual(part.rows("All (Recommended)"), ["All"])
-        XCTAssertEqual(part.rows("Search and Orders"), ["Search and Orders"], "own words that begin as a choice does")
+        XCTAssertEqual(m.messages.first { $0.id == "q1" }?.question?.given?.first.map { part.given($0.answer) }, "Search, Orders, the footer, too")
+        XCTAssertEqual(part.given("All (Recommended)"), "All")
+        XCTAssertEqual(part.given("Search and Orders"), "Search and Orders", "own words that begin as a choice does")
     }
 
     /// A bot deleted on the computer: its conversation says so and sends nothing more; lists drop deleted bots and sessions.
@@ -656,6 +656,60 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(sent, 0); XCTAssertTrue(skips.isEmpty)
         XCTAssertEqual(m.question?.callId, "ask_two", "the second question still waits")
         XCTAssertNotNil(m.errorText, "the person is told nothing was sent")
+    }
+
+    /// What is picked and written on a question that waits stands when the person opens another session and comes back: the conversation is made
+    /// anew then. Answered, skipped or replaced, nothing of it is left.
+    func testAWaitingQuestionsPicksStandWhenAnotherSessionWasOpened() async throws {
+        let c = fake(), drafts = HostDraftStore()
+        func open(_ id: String, _ host: String = "default") async -> ConversationModel {
+            let m = ConversationModel(source: .session(SampleData.sessions.first { $0.id == id }!), client: c, hostID: host, draftStore: drafts)
+            await m.loadComposer()
+            return m
+        }
+        /// The card as its view makes it.
+        func card(_ m: ConversationModel) throws -> QuestionRun {
+            let q = try XCTUnwrap(m.question)
+            return QuestionRun(q, kept: m.work(on: q), onKeep: { m.keep($0) }, onSubmit: { await m.answerQuestion($1, to: $0) }, onSkip: { await m.skipQuestion($0) })
+        }
+        let first = await open("c4")
+        try card(first).write("Teal, like the sea")
+        let other = await open("c5")
+        XCTAssertEqual(try card(other).other(0), "", "another session's question has its own")
+        let elsewhere = await open("c4", "other-host")
+        XCTAssertEqual(try card(elsewhere).other(0), "", "and so has another environment's")
+        let again = await open("c4")
+        XCTAssertEqual(try card(again).other(0), "Teal, like the sea")
+        let taken = await again.answerQuestion(["Which colour should the new tag have?": "Teal"], to: try XCTUnwrap(again.question))
+        XCTAssertTrue(taken)
+        XCTAssertNil(drafts.work(host: "default", session: "c4"), "answered: nothing is left")
+        try card(other).mark(1)
+        XCTAssertNotNil(drafts.work(host: "default", session: "c5"))
+        drafts.clear(host: "default")
+        XCTAssertNil(drafts.work(host: "default", session: "c5"))
+    }
+
+    /// A bot's question of several: the picks, and which of them have their answer, stand; the words of a plan too. Another question begins anew.
+    func testABotsPicksAndAPlansWordsStand() async throws {
+        let c = fake(.questionSwitch), drafts = HostDraftStore(), bot = SampleData.bots[0]
+        func open() async -> ConversationModel {
+            let m = ConversationModel(source: .bot(bot), client: c, draftStore: drafts)
+            await m.loadComposer()
+            return m
+        }
+        let m = await open(), q = try XCTUnwrap(m.question)
+        var draft = QuestionDraft(q); draft.toggle(3, in: 0)
+        m.keep(QuestionWork(draft: draft, at: 0, ended: [0]))
+        let again = await open()
+        let run = QuestionRun(q, kept: again.work(on: q), onSubmit: { _, _ in true }, onSkip: nil)
+        XCTAssertTrue(run.draft.isPicked(3, in: 0)); XCTAssertEqual(run.ended, [0])
+        again.keep(words: "Smaller steps", on: q)
+        XCTAssertEqual(again.work(on: q)?.draft.other[0], "Smaller steps")
+        await c.switchQuestion(bot.mainSession)
+        await again.refreshQuestion()
+        XCTAssertNil(again.work(on: try XCTUnwrap(again.question)), "another question begins anew")
+        again.keep(QuestionWork(draft: draft))
+        XCTAssertNil(drafts.work(host: "default", session: bot.mainSession), "and one that is over keeps nothing")
     }
 
     /// How a closed question reads, in its four classes: the person's answer, a plugin's (with its id), one of the engine's

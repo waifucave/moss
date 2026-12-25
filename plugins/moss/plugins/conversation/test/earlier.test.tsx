@@ -266,11 +266,13 @@ test("opened at a message that isn't there, the session stands at its end", asyn
   expect(viewportOf().scrollTop).toBe(whole() - SIGHT);
 });
 
-/** Until the reader's place is kept for the next window, or (`at` false) isn't any more, as at the end: told a moment after they stand still, however long that takes here. */
-const kept = async (at: boolean) => {
-  const has = () => Object.keys({ ...sessionStorage }).some((k) => k.startsWith("moss.kept:") && k.includes(":place:"));
-  for (let i = 0; i < 200 && has() !== at; i++) await beat();
-  expect(has()).toBe(at);
+/** The reader's place as it is kept for the next window. */
+const keptPlace = () => { const k = Object.keys({ ...sessionStorage }).find((k) => k.startsWith("moss.kept:") && k.includes(":place:")); return k === undefined ? undefined : sessionStorage.getItem(k) ?? undefined; };
+/** Until another place than `was` is kept, or (`at` false) none is any more, as at the end: told a moment after they stand still, however long that takes here. */
+const kept = async (at: boolean, was?: string) => {
+  const has = () => (at ? keptPlace() !== undefined && keptPlace() !== was : keptPlace() === undefined);
+  for (let i = 0; i < 200 && !has(); i++) await beat();
+  expect(has()).toBe(true);
 };
 
 test("a window that loads anew has the reader where they were, far back too; one who was at the end stands at the end", async () => {
@@ -278,10 +280,13 @@ test("a window that loads anew has the reader where they were, far back too; one
   const anew = async () => { const kept = Object.entries({ ...sessionStorage }); cleanup(); for (const [k, v] of kept) sessionStorage.setItem(k, v as string); scrolled = 0; await open(300); };
   await open(300);
   for (let i = 0; i < 3; i++) await scrollTo(0);
+  // Where they stood on the way is kept too, when that took long enough: only the place after it is the one they are at.
+  for (let i = 0; i < 10; i++) await beat();
+  const was = keptPlace();
   await scrollTo(700);
   const at = parts().find((el) => /question \d+\./.test(el.textContent ?? "") && (el as HTMLElement).getBoundingClientRect().bottom > 0)!;
   const words = /question \d+\./.exec(at.textContent!)![0], top = placeOf(words);
-  await kept(true);
+  await kept(true, was);
   await anew();
   // (However long the new one takes to draw on a busy computer; where it stands then is what counts.)
   for (let i = 0; i < 200 && rowOf(words) === undefined; i++) await beat();

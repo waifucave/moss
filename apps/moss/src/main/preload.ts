@@ -228,6 +228,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     fresh: (seen: boolean, ms: number, press?: unknown) => void ipcRenderer.send("moss:sealed-fresh", { token, seen, ms, press }),
     pressed: (what: string, press?: unknown) => void ipcRenderer.send("moss:sealed-press", { token, what, press }),
     size: (height: number) => void ipcRenderer.send("moss:sealed-size", { token, height }),
+    ticked: (children: readonly string[]) => void ipcRenderer.send("moss:sealed-ticks", { token, children }),
     review: (peek?: boolean) => ipcRenderer.invoke("moss:sealed-review", { token, ...(peek === true ? { peek: true } : {}) }),
   });
 }

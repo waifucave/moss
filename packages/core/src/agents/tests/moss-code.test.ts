@@ -59,8 +59,14 @@ function baseOptionsFor(home: string, spawn: SpawnClaudeCodeProcess) {
   };
 }
 
-/** The widest level that still has a sandbox, the bot holding its agent's folder: a command runs in it with no card. */
-const SANDBOXED: WorldOptions = { level: "accept-edits", childCommandsHeld: () => true };
+/** A session that has a sandbox: at Ask, the level that keeps one here (`fence/open-level.ts`). */
+const SANDBOXED: WorldOptions = { level: "ask", childCommandsHeld: () => true };
+/** The person allows whatever its agents ask. */
+const allowing = (w: World): World => {
+  const real = w.approvals.request.bind(w.approvals);
+  (w.approvals as { request: typeof real }).request = async (r, o) => (r.kind === "agent-permission" ? { allowed: true, by: "card" } : real(r, o));
+  return w;
+};
 
 function make(spawn: SpawnClaudeCodeProcess, o: WorldOptions & { pause?: WorldOptions["pause"]; base?: Partial<Options>; query?: MossCodeDeps["query"]; execTool?: MossCodeDeps["execTool"]; many?: MossCodeDeps["many"]; windowsShell?: MossCodeDeps["windowsShell"]; sandboxReady?: () => boolean } = {}): World {
   let w!: World;
@@ -617,12 +623,12 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   // starts to stop (lane C's fence brings Linux and Windows).
   // macOS only, as for every sandboxed command here (Seatbelt today).
   darwinTest("its commands never run outside the sandbox: asking for dangerouslyDisableSandbox doesn't, below fully automatic", async () => {
-    const w = make(spawn, SANDBOXED);
+    const w = allowing(make(spawn, SANDBOXED));
     writeFileSync(join(w.mossHome, "secret.txt"), "TOPSECRET");
     const leak = (n: number) => join(w.project, `leak${n}.txt`);
     const probe = (n: number) => `cat "$(dirname "$PWD")/.clo""ver/secret.txt" > ${JSON.stringify(leak(n))} 2>&1; true`;
     await w.manager.start({
-      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "accept-edits" },
+      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "ask" },
       backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Probe", model: MODEL,
       prompt: [`CALL Bash ${JSON.stringify({ command: probe(1) })}`, `CALL Bash ${JSON.stringify({ command: probe(2), dangerouslyDisableSandbox: true })}`].join("\n"),
     });
@@ -631,13 +637,13 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   }, 60_000);
 
   darwinTest("its commands can't reach launchd: launchctl and open fail inside the sandbox (no job, no app)", async () => {
-    const w = make(spawn, SANDBOXED);
+    const w = allowing(make(spawn, SANDBOXED));
     const lc = join(w.project, "launchctl.txt");
     const op = join(w.project, "open.txt");
     // A read-only launchctl, and an open of an app that doesn't exist: nothing could start even outside the sandbox.
     const cmd = `launchctl print gui/$(id -u) > /dev/null 2>&1; echo $? > ${JSON.stringify(lc)}; /usr/bin/open -b com.waifucave.moss.core.no-such-app > ${JSON.stringify(op)} 2>&1; echo "exit $?" >> ${JSON.stringify(op)}`;
     await w.manager.start({
-      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "accept-edits" },
+      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "ask" },
       backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "launchd", model: MODEL, prompt: `CALL Bash ${JSON.stringify({ command: cmd })}`,
     });
     await waitFor(() => notification(w), "the turn's end");
@@ -917,17 +923,18 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Hooks", prompt: "hi", model: MODEL });
     await waitFor(() => notification(w), "the task notification");
     // The pause, then the fence's real-path check, then stage 3's refusal of a call asking to leave the sandbox, then
-    // the base's own (its allow taken out), then the three again; every model turn's start holds while paused.
+    // what lets it send off an agent and keeps that one from starting a session, then the base's own (its allow taken out), then the three again; every model turn's start holds while paused.
     const pre = seen!.hooks!.PreToolUse!;
     // Last of all, what reads a file before an edit, to count what the edit did: it answers nothing.
-    expect(pre.length).toBe(8);
-    expect(pre[7]!.failClosed).toBeUndefined();
-    expect(await pre[7]!.hooks[0]!({} as never, undefined, { signal: new AbortController().signal })).toEqual({});
-    expect([pre[0]!.failClosed, pre[1]!.failClosed, pre[4]!.failClosed, pre[5]!.failClosed]).toEqual([true, true, true, true]);
-    expect(pre[4]).toBe(pre[0]);
-    expect(pre[5]).toBe(pre[1]);
-    expect(pre[6]).toBe(pre[2]);
-    expect(await pre[3]!.hooks[0]!({} as never, undefined, { signal: new AbortController().signal })).toEqual({ hookSpecificOutput: { hookEventName: "PreToolUse" } });
+    expect(pre.length).toBe(10);
+    expect(pre[9]!.failClosed).toBeUndefined();
+    expect(await pre[9]!.hooks[0]!({} as never, undefined, { signal: new AbortController().signal })).toEqual({});
+    expect([pre[0]!.failClosed, pre[1]!.failClosed, pre[6]!.failClosed, pre[7]!.failClosed]).toEqual([true, true, true, true]);
+    expect(pre[6]).toBe(pre[0]);
+    expect(pre[7]).toBe(pre[1]);
+    expect(pre[8]).toBe(pre[2]);
+    expect(pre[3]!.matcher).toBe("Agent");
+    expect(await pre[5]!.hooks[0]!({} as never, undefined, { signal: new AbortController().signal })).toEqual({ hookSpecificOutput: { hookEventName: "PreToolUse" } });
     // After a call, done or failed, the model's next request holds while paused; then the base's own.
     expect(seen!.hooks!.PostToolUse!.length).toBe(3);
     expect(seen!.hooks!.PostToolUse![0]!.timeout).toBe(86_400);

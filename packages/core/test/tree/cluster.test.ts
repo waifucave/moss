@@ -21,10 +21,12 @@ const caseInsensitive = process.platform === "darwin" || process.platform === "w
 let cluster: Cluster;
 afterEach(() => cluster?.close());
 
-async function two(levels: { Studio?: "automatic" | "ask-risky" | "read-only"; Laptop1?: "automatic" | "ask-risky" | "read-only" } = {}) {
+/** `held`: both hold a session of the other to its folders whatever the level, for the rows about the fence (an open level's are `test/computers/peer-open.test.ts`). */
+const held = { held: true };
+async function two(levels: { Studio?: "automatic" | "ask-risky" | "read-only"; Laptop1?: "automatic" | "ask-risky" | "read-only" } = {}, o: { held?: boolean } = {}) {
   cluster = new Cluster();
-  const studio = await cluster.add("Studio");
-  const laptop = await cluster.add("Laptop1");
+  const studio = await cluster.add("Studio", o);
+  const laptop = await cluster.add("Laptop1", o);
   for (const [name, level] of Object.entries(levels)) {
     if (level) await cluster.get(name).node.registry.setLevel(name, level, { via: "terminal" });
   }
@@ -66,8 +68,8 @@ describe("one tree across environments", () => {
 
   test("bots/<bot>/ lives on the environment that runs the bot", async () => {
     cluster = new Cluster();
-    const studio = await cluster.add("Studio");
-    const laptop = await cluster.add("Laptop1");
+    const studio = await cluster.add("Studio", held);
+    const laptop = await cluster.add("Laptop1", held);
     laptop.bots.push("alpha");
     await laptop.node.registry.setLevel("Laptop1", "automatic", { via: "terminal" });
     await cluster.join();
@@ -107,7 +109,7 @@ describe("the holder's rules (review N2, S6 edits 5 and 6)", () => {
   });
 
   test("the fence of the environment that holds the files, whatever the spelling or the links", async () => {
-    const { studio, laptop } = await two({ Laptop1: "automatic" });
+    const { studio, laptop } = await two({ Laptop1: "automatic" }, held);
     const tree = studio.node.tree;
     mkdirSync(join(laptop.mossHome, "settings"), { recursive: true });
     writeFileSync(join(laptop.mossHome, "settings", "settings.json"), "{}");
@@ -141,7 +143,7 @@ describe("a fenced name in another case (review B1)", () => {
   const utf8 = (text: string) => ({ encoding: "utf8" as const, text });
 
   test("a name that isn't on disk yet can't reach a fenced item in another case, for a peer or a bot here", async () => {
-    const { studio, laptop } = await two({ Laptop1: "automatic" });
+    const { studio, laptop } = await two({ Laptop1: "automatic" }, held);
     const t = studio.node.tree;
     const ch = laptop.mossHome;
     expect(await code(t.write("home/Laptop1/.moss/rules/allow.json", utf8("{}"), { as: BOT }))).toBe("fenced");
@@ -168,8 +170,8 @@ describe("a fenced name in another case (review B1)", () => {
 
   test("the levels file can't be planted in another case, so a restart doesn't raise the level", async () => {
     cluster = new Cluster();
-    const studio = await cluster.add("Studio");
-    const laptop = await cluster.add("Laptop1");
+    const studio = await cluster.add("Studio", held);
+    const laptop = await cluster.add("Laptop1", held);
     await cluster.join();
     const raise = utf8(JSON.stringify({ level: "automatic", name: "Laptop1" }));
     expect(await code(studio.node.tree.write("home/Laptop1/.moss/LEVELS/computer.json", raise, { as: BOT, level: "automatic" }))).toBe("fenced");
