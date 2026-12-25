@@ -431,7 +431,7 @@ export async function run(ctx: Ctx): Promise<void> {
     await station("a plan", 180_000, async () => {
       await step("A plan asked for", () => ask("Plan how the checkout gets faster before you change anything"), { film: 6, settle: 1000 });
       say(`the plan's buttons: ${await page<string>("[...document.querySelectorAll('.cl-conv button')].slice(-14).map((b) => (b.getAttribute('aria-label') || b.innerText).replace(/\\n/g, ' ').slice(0, 40)).join(' | ')")}; sealed: ${(await cdp.documents()).filter((d) => d.url.startsWith("moss-sealed://card/")).length}`);
-      await step("The plan accepted", async () => { if (await has(".cl-conv button", "Start")) return press(".cl-conv button", "Start"); if (!(await allow(8_000))) throw new Error("the plan has no yes"); }, { film: 8, settle: 900, quiet: true });
+      await step("The plan accepted", async () => { if (await has(".cl-conv-plan button", "Start")) return press(".cl-conv-plan button", "Start"); if (!(await allow(8_000))) throw new Error("the plan has no yes"); }, { film: 8, settle: 900, quiet: true });
       await idle(60_000);
       await step("After the plan", async () => undefined, { quiet: true });
     });
