@@ -63,7 +63,11 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TO: ${{ matrix.version }}
         run: |
-          if [ -n "$TO" ]; then bun scripts/bump-version.ts --to "$TO"; fi
+          if [ -n "$TO" ]; then
+            bun scripts/bump-version.ts --to "$TO"
+            # A release builds from a clean checkout: this commit lives on this runner only.
+            git -c user.name=Winterrks -c user.email=160774215+Winterrks@users.noreply.github.com commit -qam "$TO, for the proof"
+          fi
           bun scripts/release/build.ts --channel latest
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
