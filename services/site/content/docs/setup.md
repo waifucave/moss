@@ -19,6 +19,8 @@ Choose a suggested provider or open **More providers** and search. Sign in throu
 
 If you use a local model server such as Ollama or LM Studio, start it and press **Check again**. If it has no models, add one on the server first.
 
+No provider yet? Press **Skip for now**. Once the small model MOSS brings is downloaded ([below](#the-small-model-moss-brings)), bots answer with it, and the button says **Start without one**.
+
 ### Step 2. Choose a model
 
 Open the model row and pick a model. If the model offers effort levels, open **Advanced** to choose how much effort it should use.
@@ -30,10 +32,10 @@ Open the model row and pick a model. If the model offers effort levels, open **A
 
 ## Adding or changing a provider later
 
-In Settings, **Keys and sign-ins** lists every provider and voice your plugins bring, each marked **Key saved**, **Signed in**, **No key** or **Signed out**:
+In Settings, **Keys and sign-ins** lists the providers and voices you connected, each marked **Key saved** or **Signed in**. **Add a provider** finds another one by name.
 
 - **Replace key** puts a new key in place of the old one.
-- **Sign out** removes a key or a sign-in. It asks you on a card first.
+- **Remove key** and **Sign out** take a key or a sign-in away. A card asks you first.
 - **Sign in…** signs in to a provider that takes one.
 
 If your default model's provider is signed out (a key removed, a sign-in that lapsed), a line across the top of the window names the model and the provider, with a **Sign in** button that opens the guide where you sign in.
@@ -42,7 +44,17 @@ Claude Opus 5.6 needs 30-day data retention. If your Anthropic organisation does
 
 ## One bot, its own model
 
-Each bot can use a model of its own. Open the bot's settings, and under **Model** pick one from the list, or **Your default model**. A model's faster modes, where its provider offers them, are in the list as models of their own, such as *GPT-5.4 (fast)*. The list marks a model whose provider you haven't signed in to. The change applies from the bot's next turn.
+Each bot can use a model of its own. Open the bot's settings, and under **Model** pick one from the list, or **Your default model**. Where a model's provider offers faster modes, **Speed** appears below it: **Standard**, or one of the modes. The list marks a model whose provider you haven't signed in to. The change applies from the bot's next turn.
+
+## The small model MOSS brings
+
+MOSS downloads a small model once, by itself, some minutes after it first starts, and runs it itself. It answers when no provider is set up, needs no account, and then works with no connection. What you write to it goes to no provider. It is good for questions, notes and files, not for big jobs. It needs at least 6 GB of memory; where an environment can't run it, Settings says so.
+
+The download is 1.2 GB, serves both apps and needs 3 GB of room on the disk. **Settings**, **Models**, **Local model download** says how far it is, and pauses it, removes the model or downloads it again. Until it is there, a bot with no provider says so and offers other ways.
+
+You can also pick it yourself as a bot's model. **Settings**, **Models**, **Local model** turns it on or off.
+
+**With no internet,** a card asks *“No internet. Use the local model instead?”* **Allow** lets it answer until the connection is back. **Wait** keeps your messages and sends them then. One answer counts for all your chats on that environment, and your own model carries on afterwards. **Settings**, **Models**, **When there is no internet** decides it once: **Ask**, **Always use the local model** or **Never**. Agents of other makers, such as Claude Code and Codex, can't use it. For routines, see [With no internet](/docs/routines/#with-no-internet).
 
 ## A provider MOSS doesn't list
 
@@ -52,4 +64,4 @@ A provider with a compatible endpoint, such as one that speaks OpenAI's chat for
 moss plugin new model my-provider
 ```
 
-That writes a folder with two files. In `moss.json`, put the provider's address in `endpoint.baseUrl`, and the format it speaks in `endpoint.protocol`. In `catalog.json`, list its models, one row each; the folder's `README.md` says what every field means. A model needs to take tools (`"toolCalling"` set to `"native"`) for bots to use it. Then [check it, try it and install it](/docs/first-plugin/#check-it) like any other plugin, and the provider appears in the setup guide and in **Keys and sign-ins**, asking for its API key.
+That writes a folder with three files. In `moss.json`, put the provider's address in `endpoint.baseUrl`, and the format it speaks in `endpoint.protocol`. In `catalog.json`, list its models, one row each; the folder's `README.md` says what every field means. A model needs to take tools (`"toolCalling"` set to `"native"`) for bots to use it. Then [check it, try it and install it](/docs/first-plugin/#check-it) like any other plugin, and the provider appears in the setup guide and in **Keys and sign-ins**, asking for its API key.

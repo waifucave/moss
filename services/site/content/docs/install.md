@@ -64,7 +64,7 @@ Removing one app leaves the other working.
 
 A setup guide walks you through three steps. [Adding a model provider](/docs/setup/) goes through each in more detail.
 
-**1. Add a model provider.** MOSS has a small model of its own, which it downloads once, by itself, some minutes after it first starts. From then on, where your environment can run it, it answers with no account and no internet. The download is 1.2 GB, comes from [MOSS's releases on GitHub](https://github.com/waifucave/moss/releases) and serves both apps. It needs 3 GB of room on the disk, waits while the battery is low or the connection is paid by the amount, and can be paused or removed in Settings, under **Models**. For everything else you need an account or an API key with a model provider, or a model running on your own environment, with Ollama, LM Studio or another local server. Sign in to a subscription you already have, or paste an API key. You can search the list of providers, and add more than one.
+**1. Add a model provider.** MOSS has a small model of its own, which it downloads once, by itself, some minutes after it first starts. From then on, where your environment can run it, it answers with no account and no internet. The download is 1.2 GB, comes from [MOSS's releases on GitHub](https://github.com/waifucave/moss/releases) and serves both apps. It needs 3 GB of room on the disk, waits while the battery is low or the connection is paid by the amount, and can be paused or removed in Settings, under **Models**. For everything else you need an account or an API key with a model provider, or a model running on your own environment, with Ollama, LM Studio or another local server. Sign in to a subscription you already have, or paste an API key. You can search the list of providers, and add more than one. To go on without a provider, press **Skip for now**, or **Start without one** where the small model is already there.
 
 {{picture moss-setup "Step 1 of 3 of MOSS's setup guide: Choose a provider. Three suggestions, Codex by signing in, Anthropic (added) and OpenCode Go by API key, More providers below them, and Back, Skip for now and Next." "Step 1: add a provider."}}
 
@@ -74,10 +74,10 @@ For Anthropic’s built-in model provider, use an Anthropic API key. A Claude su
 
 {{picture moss-setup-model "Step 2 of 3: Your default model. New conversations use this model: Claude Opus 5.6, medium, from Anthropic, in a menu, with Advanced below it." "Step 2: the default model."}}
 
-**3. Talk to MOSS.** The guide ends at the conversation with MOSS, the default bot, ready for your first message. From there, [Your first bot](/docs/first-bot/) goes on.
+**3. Choose a look.** In MOSS, give your first bot a name and a face, then press **Start chatting**: you are in its conversation, and [Your first bot](/docs/first-bot/) goes on from there. In MOSS Code, design [your shard](/docs/shard/) and press **Use this**.
 
-You can skip the guide and come back to it later from Settings.
+You can skip the guide and come back to it later: **Settings**, **Account**, **Setup guide**. If MOSS already runs on another environment of yours, choose **Already have MOSS somewhere else? Pair it here** instead.
 
 ## Until the release: from source
 
-If you're a developer, you can run MOSS from its repository today. You need Bun, at the version the repository pins, and a GitHub token that can read packages, since some of MOSS's own packages are published on GitHub Packages. The repository's [CONTRIBUTING.md](https://github.com/waifucave/moss/blob/main/CONTRIBUTING.md) has the steps.
+If you're a developer, you can run the engine, the `moss` command and MOSS Code from the repository today. You need Bun, at the version the repository pins, and a GitHub token that can read packages, since some of MOSS's own packages are published on GitHub Packages. The repository's [CONTRIBUTING.md](https://github.com/waifucave/moss/blob/main/CONTRIBUTING.md) has the steps.

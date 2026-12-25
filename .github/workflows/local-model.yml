@@ -37,13 +37,19 @@ on:
         description: "With release: fetch and check the files, make nothing"
         type: boolean
         default: false
+      keep:
+        description: "true: a newer run of this workflow on the branch does not end this one"
+        type: boolean
+        default: false
+
+run-name: ${{ inputs.keep && 'local-model · kept' || '' }}
 
 permissions:
   contents: read
   packages: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}${{ inputs.release && '-release' || '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ inputs.release && '-release' || '' }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:

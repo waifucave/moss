@@ -18,6 +18,10 @@ name: pictures
 on:
   workflow_dispatch:
     inputs:
+      keep:
+        description: "true: a newer run of this workflow on the branch does not end this one"
+        type: boolean
+        default: false
       readme_only:
         description: "Take only the README's pictures"
         type: boolean
@@ -52,12 +56,14 @@ on:
         type: string
         default: '^(canvas/.*|shell/png/[a-z]+/screen--.*)\.png$'
 
+run-name: ${{ inputs.keep && 'pictures · kept' || '' }}
+
 permissions:
   contents: read
   packages: read
 
 concurrency:
-  group: pictures-${{ github.ref }}
+  group: pictures-${{ github.ref }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
