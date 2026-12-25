@@ -23,7 +23,7 @@ const FIELDS: Record<keyof Args, Field> = {
   toY: { type: "number" },
   value: { type: "string", description: "What the verb takes: see each verb." },
   hold: { type: "number", minimum: 0, maximum: 10, description: "Seconds: a long press with tap, a wait before the finger moves with swipe, a long press of a button." },
-  times: { type: "integer", minimum: 1, maximum: 50 },
+  times: { type: "integer", minimum: 1, maximum: 50, description: "How often, with tap, key and button: 2 is a double tap." },
   clear: { type: "boolean", description: "With type: empty the field first." },
   paths: { type: "array", description: "With path: one or two fingers, each a list of [x, y] or [x, y, ms from the start].", items: { type: "array", items: { type: "array", items: { type: "number" } } } },
   from: { type: "integer", minimum: 0, description: "Go on in a list that was cut." },
