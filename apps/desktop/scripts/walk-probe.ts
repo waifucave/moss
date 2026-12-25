@@ -435,7 +435,10 @@ export async function run(ctx: Ctx): Promise<void> {
       await step("The folder chosen", async () => { for (const t of ["Choose a folder", "Open a folder", "Other folder", "folder…"]) if (await has(".cv-start__menu [role^=menuitem], .cv-start__menu button", t)) return press(".cv-start__menu [role^=menuitem], .cv-start__menu button", t); throw new Error("no row that chooses a folder"); });
       await step("The first message written", async () => { await press(".cv-start__field"); await type("The cart shows the wrong total when I buy three of the same", 14); });
       await step("Sent", send, { moves: true, film: 14, settle: 700 });
-      await step("The edit allowed", async () => { if (!(await allow(40_000))) throw new Error("no card asked for the edit"); }, { film: 5, settle: 500, quiet: true });
+      // The first command after MOSS's setup on Windows waits for the sandbox's one-time work on the person's home (17 to 41 s on GitHub's machines); said each time.
+      const askedAt = Date.now();
+      await step("The edit allowed", async () => { if (!(await allow(120_000))) throw new Error("no card asked for the edit"); }, { film: 5, settle: 500, quiet: true });
+      say(`the first session's edit was allowed ${Math.round((Date.now() - askedAt) / 1000)} s after it was asked for`);
       await idle();
       await step("The first turn over", async () => undefined, { quiet: true, settle: 1200 });
     });
@@ -540,8 +543,10 @@ export async function run(ctx: Ctx): Promise<void> {
 
   async function several(): Promise<void> {
     const cart = await start(web, "The cart shows the wrong total when I buy three of the same"); await sleep(2000); await openRow(cart).catch(() => undefined);
-    await station("while a card waits", 120_000, async () => {
-      await until("the card", 60_000, async () => ((await cdp.documents()).some((d) => d.url.startsWith("moss-sealed://card/")) ? true : undefined));
+    await station("while a card waits", 180_000, async () => {
+      const from = Date.now();
+      await until("the card", 110_000, async () => ((await cdp.documents()).some((d) => d.url.startsWith("moss-sealed://card/")) ? true : undefined));
+      say(`the first session's card stood there ${Math.round((Date.now() - from) / 1000)} s later`);
       await step("A card waits", async () => undefined, { quiet: true, settle: 900 });
       await step("A command tried", async () => { await press(".cl-composer__field"); await type("/", 20); }, { settle: 600 });
       await step("And taken back", () => key("Backspace", 8), { settle: 500 });
