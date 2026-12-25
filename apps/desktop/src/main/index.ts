@@ -5037,8 +5037,8 @@ async function smoke(): Promise<void> {
     const others = new Set(layers.filter((f) => f.origin !== "moss-plugin://moss").map((f) => f.origin));
     webFacts = await probeWeb();
     const texts = [...[...frames, ...surfaceFacts.flatMap((x) => x.frames)].map((f) => f.text), ...webFacts.map((w) => w.text)];
-    // `MOSS_SMOKE_WAIT_PARTS=1`: until each part's frame has told its height too.
-    const drawn = (process.env.MOSS_SMOKE_WAIT_PARTS !== "1" || frames.every((f) => f.parts.every((p) => p.told))) && shell?.shell === true && shell.composer && others.size >= wanted && layers.every((f) => f.rendered);
+    // `MOSS_SMOKE_WAIT_PARTS=1`: until each plugin's frame has told its height too (the shell's own fills the window and tells none).
+    const drawn = (process.env.MOSS_SMOKE_WAIT_PARTS !== "1" || frames.every((f) => f.parts.every((p) => p.told || p.layer === "moss"))) && shell?.shell === true && shell.composer && others.size >= wanted && layers.every((f) => f.rendered);
     // The compositor case (`MOSS_SMOKE_UNRESPONSIVE=1`): the main window is said to be unresponsive while every
     // document in it answers.
     if (drawn && !hung && process.env.MOSS_SMOKE_UNRESPONSIVE === "1") {
