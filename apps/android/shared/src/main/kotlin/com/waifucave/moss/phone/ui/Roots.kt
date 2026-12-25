@@ -172,6 +172,8 @@ sealed class MossDest {
     /** A bot's settings; [look]: its look and name alone ("Customize"). */
     data class Preferences(val bot: Bot, val look: Boolean = false) : MossDest()
     data object Settings : MossDest()
+    /** A connector's page of Settings, which a yes to "Set up GitHub?" leads to. */
+    data class SetUp(val plugin: String) : MossDest()
     data class Browser(val model: TabWatchModel) : MossDest()
     data object Screen : MossDest()
 }
@@ -469,9 +471,11 @@ fun MossApp(
                                 onHostChanged = { next, removedID -> applyHostChange(next, removedID, keepSettings = true) },
                                 sampleCode = sample?.pairCode,
                             )
+                            is MossDest.SetUp -> SettingsScreen(settings, "MOSS", onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) }, cards = cards, plugin = dest.plugin)
                             MossDest.Screen -> ScreenFlow(client, computerName, if (launch.screen == AppLaunch.Screen.screenWatch) 1L else null) { stack.removeAt(stack.lastIndex) }
                         }
                     }
+                    LaunchedEffect(cards.setUpAsked) { cards.setUpAsked?.let { bell = false; cards.setUpOpened(); stack.add(MossDest.SetUp(it)) } }
                     if (bell) NotificationsSheet(cards, notices, { card -> card.bot?.let { id -> bots.rows.firstOrNull { it.id == id }?.bot } }, owners::of, owners::accent,
                         opens = launch.screen == AppLaunch.Screen.cards) { bell = false }
                     if (showNewBot) NewBotSheet(newBot, computerName, onCreated = { bot ->
@@ -509,6 +513,7 @@ sealed class CodeDest {
     data class Session(val session: SessionRow) : CodeDest()
     data object NeedsYou : CodeDest()
     data object Settings : CodeDest()
+    data class SetUp(val plugin: String) : CodeDest()
     data object NewProject : CodeDest()
     data class Browser(val model: TabWatchModel) : CodeDest()
     data object Screen : CodeDest()
@@ -875,6 +880,7 @@ fun MossCodeApp(
                                         onHostChanged = { next, removedID -> applyHostChange(next, removedID, keepSettings = true) },
                                         sampleCode = sample?.pairCode,
                                     )
+                                    is CodeDest.SetUp -> SettingsScreen(settings, "MOSS Code", onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) }, settingsFollowed = true, cards = cards, plugin = dest.plugin)
                                     CodeDest.Screen -> ScreenFlow(client, computerName, if (launch.screen == AppLaunch.Screen.screenWatch) 1L else null) { stack.removeAt(stack.lastIndex) }
                                     CodeDest.NewProject -> projectStart?.let { start ->
                                         ProjectStartScreen(start, sessions) { row ->
@@ -894,6 +900,7 @@ fun MossCodeApp(
                             onDefault = { iconRow = null; scope.launch { bar.setIcon(row.id, null) } },
                             onDone = { iconRow = null })
                     }
+                    LaunchedEffect(cards.setUpAsked) { cards.setUpAsked?.let { cards.setUpOpened(); stack.add(CodeDest.SetUp(it)) } }
                     if (landing.choosing) PlaceSheet("Share with", listed.take(40).map { DoorPlace(it.id, it.title ?: it.untitled, "${it.place} · ${it.computer}") },
                         none = "No sessions yet. Start one, then share again.", here = landing.aim, close = landing::closeChoice) { id ->
                         listed.firstOrNull { it.id == id }?.let { row -> scope.launch { landing.move(id); openRow(row) } }

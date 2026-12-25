@@ -213,6 +213,7 @@ class CardsModel(
             // The card answered goes; one re-issued under its id while the answer was in flight stays.
             show(cards.filter { !(it.id == card.id && it.hash == card.hash) })
             notes = notes - card.id
+            if (option.kind != CardOption.Kind.deny) findSetUp(card)
         } catch (e: CardAnswerException) {
             answeredHere.remove(card.id)
             notes = notes + (card.id to if (e.error == CardAnswerError.expired) CardNote.expired else CardNote.answeredElsewhere)
@@ -224,6 +225,18 @@ class CardsModel(
         } finally {
             answering = answering - card.id
         }
+    }
+
+    /** The plugin a yes given on this phone wants to set up: its page in Settings opens, and this is empty again. */
+    var setUpAsked by mutableStateOf<String?>(null); private set
+    fun setUpOpened() { setUpAsked = null }
+    /** "Set up GitHub?" leads to that connector's page. Not where the card came from another environment than this phone is with: the card says where the steps are. */
+    private suspend fun findSetUp(card: Card) {
+        val connector = card.accessRow?.takeIf { it.startsWith("connector:") }?.removePrefix("connector:") ?: return
+        try {
+            if (card.computer != null && client.hosts().any { !it.isActive && it.name == card.computer }) return
+            setUpAsked = client.host(HostCalls.plugins).firstOrNull { it.setUp?.connector == connector }?.id
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { /* The card said where the steps are. */ }
     }
 
     /** Takes a settled card off the screen. */

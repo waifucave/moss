@@ -15,13 +15,30 @@ internal class FakeHostSettings(name: String, now: Long) {
                     var isNew: Boolean = false, var rules: List<Rule> = emptyList(), val readOnly: Boolean = false)
     data class Group(val plugin: String, val name: String, val server: String, val tools: List<Tool>)
     class Plugin(val id: String, val name: String, val source: String = "bundled", var enabled: Boolean = true, val reason: String? = null,
-                 val model: Boolean = false, var stored: Boolean? = null)
+                 val model: Boolean = false, var stored: Boolean? = null,
+                 /** What the person fills in before it can be on, and `plugin.list`'s `setUp`. */ var missing: String? = null, val connector: String = "",
+                 val steps: List<Pair<String, String?>> = emptyList(), val signIn: String? = null, val macAsks: Boolean = false)
     class Device(val id: String, var name: String, val kind: String, val apps: List<String> = emptyList(), val isThis: Boolean = false, var isMain: Boolean = false,
                  val online: Boolean = false, val lastSeenAt: Long? = null, val isCaller: Boolean = false)
     class Routine(val id: String, var name: String, var state: String, var schedule: String, var text: String, val next: Long? = null, val last: Long? = null, var model: String? = null, var effort: String? = null) {
         fun view(bot: String) = com.waifucave.moss.phone.model.PhoneRoutine(id, bot, name, state, listOf(schedule), next, lastRunAt = last, schedule = schedule, model = model, effort = effort)
     }
     data class Secret(val name: String, val purpose: String, val lastUsed: Long? = null)
+
+    /** The connectors set up by hand, as MOSS ships them: GitHub off, its token missing or kept; Slack with its app filled in, its sign-in left. Their steps are
+     *  their manifests', shortened. */
+    fun addSetUp(token: Boolean) {
+        plugins[plugins.indexOfFirst { it.id == "moss/slack" }] = Plugin("moss/slack", "Slack", connector = "slack", signIn = "Slack", steps = listOf(
+            "Open Slack's page for a new app, signed in to Slack. It is filled in already: choose your workspace, then press Next and Create." to "https://api.slack.com/apps?new_app=1",
+            "On the page that opens, under App Credentials, copy the Client ID into App id below, and the Client Secret into App secret." to null,
+            "Press Turn on above, then sign in under Sign-ins." to null))
+        plugins += Plugin("moss/github", "GitHub", enabled = false, missing = if (token) null else "Token", connector = "github", steps = listOf(
+            "Open GitHub's page for a new token, signed in to GitHub. It is filled in already: it reads your code, and reads and writes issues and pull requests." to "https://github.com/settings/personal-access-tokens/new?name=MOSS",
+            "Under Repository access choose which repositories it is for. Change what you like, then press Generate token." to null,
+            "Copy the token into Token below." to null,
+            "Press Turn on above. When the token runs out after 90 days, make a new one here." to null))
+        plugins += Plugin("moss/mac-calendar", "Apple Calendar", enabled = false, macAsks = true)
+    }
 
     val plugins = mutableListOf(
         Plugin("moss/web", "Web"), Plugin("moss/voice", "Voice"), Plugin("moss/memory", "Memory"),
@@ -74,7 +91,8 @@ internal class FakeHostSettings(name: String, now: Long) {
         return when (method) {
             "plugin.list" -> answer("plugins" to list(plugins.map { x ->
                 json("id" to x.id, "name" to json("en" to x.name), "state" to if (x.enabled) "running" else "off", "enabled" to x.enabled, "source" to x.source,
-                    "labels" to list(if (x.model) listOf("Model") else emptyList()), "reason" to x.reason)
+                    "labels" to list(if (x.model) listOf("Model") else emptyList()), "reason" to x.reason, "macAsks" to if (x.macAsks) true else null,
+                    "setUp" to if (x.steps.isEmpty()) null else json("connector" to x.connector, "signIn" to if (x.signIn != null) true else null, "steps" to list(x.steps.map { json("text" to it.first, "url" to it.second) })))
             }))
             "routine.runNow" -> {
                 if (routines.none { it.id == id && it.state == "active" }) throw SettingsRefused("the routine is paused")
@@ -97,14 +115,18 @@ internal class FakeHostSettings(name: String, now: Long) {
                     "triggers" to list(listOf(json("type" to "schedule", "summary" to r.schedule))), "model" to r.model, "effort" to r.effort), "instructions" to r.text + "\n")
             }
             "settings.icon" -> answer("png" to if (id == "opensky:com.example.notebook") SampleData.APP_ICON_PNG else SampleData.CONNECT_ICONS[id] ?: JSONObject.NULL)
-            "plugin.setEnabled" -> { (plugin ?: throw SettingsRefused("$id isn't installed")).enabled = p.getBoolean("enabled"); answer("applied" to true) }
+            "plugin.setEnabled" -> {
+                if (plugin == null) throw SettingsRefused("$id isn't installed")
+                if (p.getBoolean("enabled")) plugin.missing?.let { throw SettingsRefused("Fill in $it first: the steps on ${plugin.name}'s page say where it comes from.") }
+                plugin.enabled = p.getBoolean("enabled"); answer("applied" to true)
+            }
             "plugin.remove" -> {
                 if (plugin == null || p.opt("card") != true) throw SettingsRefused("$id isn't installed")
                 asks("Remove this plugin?", "source" to rows("Plugin" to plugin.name, "Id" to plugin.id),
                     "detail" to SealedValue.ListOf(listOf("Its saved keys and settings on this environment are deleted. Its data is set aside.")))
             }
             "plugin.settings.set" -> asks("Change this setting?", "detail" to SealedValue.ListOf(listOf(p.getString("key"))))
-            "plugin.auth.list" -> answer("auth" to list(listOfNotNull(plugin?.stored?.let {
+            "plugin.auth.list" -> if (plugin?.signIn != null) answer("auth" to list(listOf(json("index" to 0, "method" to "oauth-pkce", "name" to plugin.signIn, "state" to "signed-out")))) else answer("auth" to list(listOfNotNull(plugin?.stored?.let {
                 json("index" to 0, "method" to "api-key", "secret" to "API key", "state" to if (it) "signed-in" else "signed-out")
             })))
             "notify.mutes" -> answer("muted" to list(muted))

@@ -64,6 +64,8 @@ fun SettingsScreen(
     /** One of its tabs as a page of its own: it opens there and leaves from there, with [nav] in the arrow's place. */
     only: String? = null,
     nav: (@Composable () -> Unit)? = null,
+    /** The plugin whose page it opens at: a yes to "Set up GitHub?" leads there. */
+    plugin: String? = null,
 ) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
@@ -87,11 +89,11 @@ fun SettingsScreen(
     }
 
     // Above the screens that stand in for this one, so coming back finds the page that was open.
-    var page by remember(model) { mutableStateOf<String?>(when { only != null -> only; bot != null -> "conversation"; model.confirmingUnpair -> ""; else -> null }) }
+    var page by remember(model) { mutableStateOf<String?>(when { plugin != null -> "plugins"; only != null -> only; bot != null -> "conversation"; model.confirmingUnpair -> ""; else -> null }) }
     var focus by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     /** The environment's own pages opened from a tab, the newest last. */
-    var opened by remember(model) { mutableStateOf(emptyList<HostPage>()) }
+    var opened by remember(model) { mutableStateOf(listOfNotNull(plugin?.let(HostPage::Plugin))) }
     if (bot == null) LaunchedEffect(model, model.hostRevision) { if (model.hostRevision > 0 && !model.olderMoss) model.host.refresh() }
 
     // The engine's card for a press here is shown over Settings, as on the desktop, until it is answered or put away.
@@ -157,7 +159,7 @@ fun SettingsScreen(
     // A page of the environment goes when the environment changes or its pages aren't offered any more.
     val top = opened.lastOrNull()?.takeIf { model.hostHere }
     val openPage: (HostPage) -> Unit = { opened = opened + it }
-    val back: () -> Unit = { if (model.instructions?.changed == true) asking = true else if (top != null) opened = opened.dropLast(1) else if (bot != null || page == null || page == only) onBack() else { page = null; focus = null; opened = emptyList() } }
+    val back: () -> Unit = { if (model.instructions?.changed == true) asking = true else if (plugin != null && opened.size <= 1) onBack() else if (top != null) opened = opened.dropLast(1) else if (bot != null || page == null || page == only) onBack() else { page = null; focus = null; opened = emptyList() } }
     BackHandler(enabled = page != null && (page != only || top != null), onBack = back)
     val scroll = key(page, query, top) { rememberScrollState() }
 
@@ -294,6 +296,8 @@ fun SettingsScreen(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                         )
                     }
+                } else if (model.waiting != null) {
+                    if (query.isBlank()) { Spacer(Modifier.height(26.dp)); Waits(model) }
                 } else if (model.environments.isNotEmpty()) {
                     val offline = model.offlineAsOfText(now)
                     val olderEnv = model.olderEnvironmentText()
@@ -346,6 +350,10 @@ fun SettingsScreen(
                         if (hits.isNotEmpty()) SettingsGroup { hits.forEachIndexed { i, hit -> if (i > 0) RowLine(60.dp); hit() } }
                     }
                 }
+            } else if (bot == null && page != "" && page != "about" && model.waiting != null) {
+                // Opened from a card, before the environment has answered.
+                Spacer(Modifier.height(16.dp))
+                Waits(model)
             } else if (current != null) {
                 val host = model.hostHere && bot == null
                 val entries = when { host && current.id == "plugins" -> emptyList(); host && current.id == "tools" -> current.entries.filterNot { it.id.startsWith("tools:") }; else -> current.entries }
@@ -641,6 +649,35 @@ private fun HostRow(
     }
 }
 
+/** A setting that is a key: typed or pasted once into the entry card's own field, sent, and never shown again. A saved one is replaced or removed. */
+@Composable
+private fun KeyField(model: SettingsModel, entry: SettingsEntry) {
+    val c = MossTheme.colors
+    val scope = rememberCoroutineScope()
+    val slot = remember(entry.id) { FieldSlot() }
+    var replacing by remember(entry.id) { mutableStateOf(false) }
+    var unfit by remember(entry.id) { mutableStateOf(false) }
+    val saved = entry.set == true
+    @Composable fun press(title: String, quiet: Boolean = false, act: () -> Unit) = TextButton(onClick = act, contentPadding = PaddingValues(horizontal = 8.dp),
+        modifier = Modifier.heightIn(min = 44.dp).semantics { contentDescription = "$title ${entry.title}" }) { Text(title, style = MossType.line, color = if (quiet) c.secondary else c.text) }
+    if (model.saving(entry)) return Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.CenterStart) { CircularProgressIndicator(Modifier.size(20.dp), color = c.secondary, strokeWidth = 2.dp) }
+    Row(Modifier.fillMaxWidth().testTag("settings-key-${entry.id}"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (saved && !replacing) {
+            Box(Modifier.offset(x = (-8).dp)) { press("Replace") { replacing = true } }
+            press("Remove", quiet = true) { scope.launch { model.setSecret(entry, null) } }
+        } else {
+            PrivateKeyField(slot, entry.title, if (saved) "Paste the new one" else "Paste it here", Modifier.weight(1f))
+            press("Save") {
+                val value = slot.field?.take()
+                unfit = value.isNullOrBlank()
+                if (!unfit) scope.launch { if (model.setSecret(entry, value)) replacing = false }
+            }
+            if (replacing) press("Cancel", quiet = true) { replacing = false; unfit = false }
+        }
+    }
+    if (unfit) Text(UNFIT_KEY, style = MossType.footnote, color = c.secondary)
+}
+
 @Composable
 internal fun SettingEntryRow(
     model: SettingsModel,
@@ -656,9 +693,6 @@ internal fun SettingEntryRow(
     val errorText = model.error(entry)
     // The local model's download says where it stands in a sentence: under its label, whole, as large text has it.
     val largeText = LocalDensity.current.fontScale >= 1.5f || entry.id == "model.localFiles"
-    // Ephemeral local input for `secret` entries only: never stored in SettingsModel, cleared immediately on submit or dispose.
-    var secretInput by remember(entry.id) { mutableStateOf("") }
-    DisposableEffect(entry.id) { onDispose { secretInput = "" } }
 
     Column(
         Modifier
@@ -855,52 +889,12 @@ internal fun SettingEntryRow(
             SettingKind.secret -> {
                 SettingRowLayout(entry = entry, onHelp = onHelp, largeText = largeText) {
                     Text(
-                        if (entry.set == true) "Set" else "Not set",
+                        if (entry.set == true) "Saved" else "Not set",
                         style = MossType.body,
                         color = c.secondary,
                     )
                 }
-                if (editable) {
-                    fun submitSecret() {
-                        val value = secretInput
-                        secretInput = ""
-                        scope.launch { model.setSecret(entry, value) }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        CompactSettingField(
-                            value = secretInput,
-                            onValueChange = { secretInput = it },
-                            placeholder = if (entry.set == true) "New key" else "Enter key",
-                            keyboardType = KeyboardType.Password,
-                            password = true,
-                            alignEnd = false,
-                            onDone = ::submitSecret,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (secretInput.isNotBlank()) {
-                            TextButton(
-                                onClick = ::submitSecret,
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                            ) {
-                                Text("Save", style = MossType.line, fontWeight = FontWeight.SemiBold, color = c.text)
-                            }
-                        } else if (entry.set == true) {
-                            TextButton(
-                                onClick = {
-                                    secretInput = ""
-                                    scope.launch { model.setSecret(entry, null) }
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                            ) {
-                                Text("Remove", style = MossType.line, color = c.secondary)
-                            }
-                        }
-                    }
-                }
+                if (editable) KeyField(model, entry)
             }
 
             SettingKind.state -> {

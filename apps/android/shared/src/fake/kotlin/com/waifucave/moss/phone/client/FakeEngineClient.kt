@@ -21,6 +21,8 @@ class FakeEngineClient(
     private val clock: () -> Long = { SampleData.now },
 ) : EngineClient {
     enum class Scenario {
+        /** Paired; a bot asks to set up GitHub, whose token is still missing, or kept already. */
+        connectToken, connectTokenKept,
         /** Paired, everything quiet. */
         idle, projects,
         /** Paired; the coding session c1 has two side chats, one with a question for the person. */
@@ -314,6 +316,10 @@ class FakeEngineClient(
             Scenario.editBot -> cardList = mutableListOf(SampleData.editBotCard)
             Scenario.appAccess -> cardList = mutableListOf(SampleData.accessCards[0])
             Scenario.connect -> cardList = mutableListOf(SampleData.connectCards[0])
+            Scenario.connectToken, Scenario.connectTokenKept -> {
+                cardList = mutableListOf(SampleData.setUpTokenCard)
+                settingsEnvironments[0] = settingsEnvironments[0].let { it.copy(entries = it.entries + SampleData.setUpFields(token = scenario == Scenario.connectTokenKept)) }
+            }
             Scenario.connectAll -> cardList = SampleData.connectCards.toMutableList()
             Scenario.appAccessAll -> cardList = SampleData.accessCards.toMutableList()
             Scenario.browserAsks -> cardList = mutableListOf(SampleData.browserCards[0])
@@ -707,7 +713,9 @@ class FakeEngineClient(
 
     // Settings' own pages: each host's state, the calls made (never a typed value) and how many typed values were taken.
     private val hostStates = mutableMapOf<String?, FakeHostSettings>()
-    private val hostState get() = hostStates.getOrPut(activeHostId) { FakeHostSettings(paired?.name ?: SampleData.computerName, clock()) }
+    private val hostState get() = hostStates.getOrPut(activeHostId) { FakeHostSettings(paired?.name ?: SampleData.computerName, clock()).also {
+        if (scenario == Scenario.connectToken || scenario == Scenario.connectTokenKept) it.addSetUp(token = scenario == Scenario.connectTokenKept)
+    } }
     private val hostCards = mutableMapOf<String, HostRequest<*>>()
     /** Tests: an older MOSS that keeps these pages to its own window. */
     var offersHostPages = scenario != Scenario.olderSettings
@@ -738,6 +746,20 @@ class FakeEngineClient(
         typedValuesTaken++
         hostState.secrets.removeAll { it.name == name }
         hostState.secrets.add(FakeHostSettings.Secret(name, purpose))
+    }
+    /** Tests: an older MOSS, that takes no key for a setting. */
+    var takesKeys = true
+    override suspend fun saveSettingKey(computer: String, id: String, value: String?): SettingsEntry {
+        if (!takesKeys) throw KeyNeedsUpdate()
+        try { maybeFail() } catch (_: Failure) { throw NotSaved() }
+        val ci = settingsEnvironments.indexOfFirst { it.computer == computer && it.online }
+        val entry = settingsEnvironments.getOrNull(ci)?.entries?.firstOrNull { it.id == id && it.kind == "secret" && it.change == SettingChange.yes } ?: throw NotSaved()
+        if (value != null) typedValuesTaken++
+        val kept = entry.copy(set = value != null, asOf = clock())
+        settingsEnvironments[ci] = settingsEnvironments[ci].let { list -> list.copy(entries = list.entries.map { if (it.id == id) kept else it }) }
+        if (id == "plugin:moss/github.token") hostState.plugins.firstOrNull { it.id == "moss/github" }?.missing = if (value == null) "Token" else null
+        emit(EngineEvent.SettingsChanged(computer, listOf(id)))
+        return kept
     }
     override suspend fun saveProviderKey(plugin: String, index: Int, key: String): Boolean {
         if (!offersHostPages || key.isEmpty()) throw NotSaved()
@@ -782,13 +804,10 @@ class FakeEngineClient(
                 throw SettingsRefused("Confirm this change first.")
             }
         }
+        // A key goes its own way (`saveSettingKey`), as the entry card's answer does.
+        if (entry.kind == "secret") throw SettingsRefused("${entry.title} is a key")
         settingsSetCalls.add(SettingsSetCall(computer, id, value, confirmed))
-        val updated = if (entry.kind == "secret") {
-            // A secret entry never carries its secret value back.
-            entry.copy(value = null, set = value !is SettingValue.Null, asOf = clock())
-        } else {
-            entry.copy(value = value, asOf = clock())
-        }
+        val updated = entry.copy(value = value, asOf = clock())
         val nextEntries = list.entries.toMutableList()
         nextEntries[ei] = updated
         if (entry.belongs is SettingBelongs.Bot) botList = botList.map { it.withLook(updated) }.toMutableList()

@@ -87,6 +87,9 @@ private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFo
 private fun host(name: String, vararg path: String, code: Boolean = false) =
     Picture("${if (code) "code" else "moss"}-host-$name", code, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), path = path.map { "settings-$it" })
 
+private fun setUp(name: String, vararg path: String, scenario: Scenario = Scenario.connectToken) =
+    Picture("moss-set-up-$name", false, FakeLaunch.of(Screen.settings, scenario = scenario).still(), path = listOf("settings-tab-plugins") + path.map { "settings-$it" })
+
 /** Every screen and state of both apps, as the iPhone's rounds pictured them. */
 val PICTURES = listOf(
     host("settings"),
@@ -97,6 +100,11 @@ val PICTURES = listOf(
     host("connector-changes", "tab-plugins", "plugin-mcp-notes", "tool-row-move_page").copy(show = true), host("connector-changes", "tab-plugins", "plugin-mcp-notes", "tool-row-move_page", code = true).copy(show = true),
     host("connector-end", "tab-plugins", "plugin-mcp-notes", "tool-row-create_view").copy(show = true),
     host("connector-waiting", "tab-plugins", "plugin-moss/slack"),
+    // A connector set up by hand: nothing entered yet, from the start and at its field; its key kept; what is left for the environment; Settings before that has answered, and when it is off.
+    setUp("empty", "plugin-moss/github"), setUp("empty-field", "plugin-moss/github", "key-plugin:moss/github.token").copy(show = true),
+    setUp("saved", "plugin-moss/github", "key-plugin:moss/github.token", scenario = Scenario.connectTokenKept).copy(show = true),
+    setUp("sign-in", "plugin-moss/slack", "sign-in-there").copy(show = true), setUp("mac-asks", "plugin-moss/mac-calendar"),
+    moss("settings-loading", FakeLaunch.of(Screen.settings, scenario = Scenario.loading)), moss("settings-off", FakeLaunch.of(Screen.settings, scenario = Scenario.unreachable)),
     host("connector-largest", "tab-plugins", "plugin-mcp-notes").copy(fontScale = 2f),
     host("connector-tools", "tab-tools", "tools-notes"),
     host("model-plugins", "tab-plugins", "model-plugins"),
