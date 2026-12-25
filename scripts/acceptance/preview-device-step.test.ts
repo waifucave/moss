@@ -45,7 +45,7 @@ describe("the preview-device unit's checks", () => {
 
   test("a card with the three parts has no problem; each missing or doubled part is named", () => {
     const want = expectedCard(readManifest());
-    const ok = ["Device preview", ...want.programs, want.tool, "A booted iOS Simulator's screen in a panel; it uses baguette, an open-source tool."];
+    const ok = ["Device preview", ...want.programs, want.tool, "An iOS Simulator beside a coding session; it uses baguette, an open-source tool."];
     expect(cardProblems(ok, want)).toEqual([]);
     expect(cardProblems(ok.filter((l) => !l.includes(": plutil.")), want).join(" ")).toContain("programs line is missing");
     const differs = ok.map((l) => (l === want.tool ? l.replace("about 46 MB", "about 99 MB") : l));

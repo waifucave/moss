@@ -1,6 +1,8 @@
 # Device preview (plugin `preview`)
 
-A booted iOS Simulator's screen in a panel beside a code session, drawn at its own size in points, scaled down uniformly to fit. A click is a tap, a drag a swipe, and
+You and your agents can start an iOS Simulator, see its screen beside a coding session, and tap and type in it. It needs Xcode on this Mac.
+
+The screen is in a panel, drawn at its own size in points, scaled down uniformly to fit. A click is a tap, a drag a swipe, and
 typing on the screen is sent to the device. Boot, install and launch go through `xcrun simctl`. The picture turns with the screen, and an agent's touch is
 marked where it is.
 
@@ -16,7 +18,10 @@ marked where it is.
   baguette file the one-shot commands run through `outside.programs`, so the OK card names it in both places. A spawn the engine refuses
   is shown to the person in its own words.
 - The panel requests native resolution (`--scale 1`, an integer divisor). It decodes H.264 with WebCodecs and draws nothing until a key frame has arrived.
-- The tests use a fake tool of ours (`test/fake-tool.ts`); nothing starts a Simulator or baguette.
+- The tests use a fake tool of ours (`test/fake-tool.ts`); nothing starts a Simulator or baguette. The real check is
+  `scripts/acceptance/simulator-real.ts`, on CI's Mac only.
+- Seen once there, without a cause found (25 December 2026, iPhone 17e, iOS 26.5): a press of Home was taken and did nothing. The next 25 all worked. The tool
+  says so when nothing on the screen changed.
 
 ## Latency budget (a tap to a visible change)
 

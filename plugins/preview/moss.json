@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "preview",
   "name": "Device preview",
-  "description": "An iOS Simulator's screen in a panel beside a coding session: touch, swipe and type in it. It uses baguette, an open-source tool MOSS downloads the first time. Xcode must be on this Mac, with a simulator running.",
+  "description": "You and your agents can start an iOS Simulator, see its screen beside a coding session, and tap and type in it. It needs Xcode on this Mac and uses baguette, an open-source tool.",
   "icon": "assets/icon.svg",
   "version": "0.1.0",
   "license": "Apache-2.0",
