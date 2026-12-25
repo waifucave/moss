@@ -31,7 +31,7 @@ import { SystemClock } from "../clock/system-clock";
 import type { Clock } from "../contracts/clock";
 import { EngineCardRouter } from "../surfaces/card-router";
 import { EngineSurfaceDoor } from "../surfaces/door";
-import { EngineProgramOpener } from "./program-opener";
+import { EngineProgramOpener, placeWindow } from "./program-opener";
 import { OlderCopies } from "../update/older-copies";
 import { resolveMossProfile } from "../profile";
 import type { DaemonPair, PairStopReason } from "../platform/pair/policy";
@@ -639,7 +639,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
   const openers = new EngineProgramOpener({
     connected: (program) => [...conns.values()].some((c) => isWindowConn(c) && c.program === program),
     show: async (program, what) => {
-      const target = [...conns.values()].find((c) => isWindowConn(c) && c.program === program);
+      const target = placeWindow(conns.values(), program);
       if (target === undefined) throw new Error(`${program === "moss" ? "MOSS" : "MOSS Code"} isn't open`);
       await server.ask(target, "app.show", { what }, 30_000);
     },
