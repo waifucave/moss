@@ -162,6 +162,7 @@ What scrolls under the face or the message box goes soft and pales as under Appl
 |---|---|
 | Top | from the page's top to 24 under the name (118) |
 | Foot | from the page's foot to 18 over the message box; while the button to the end shows, 43 higher |
+| The last 6 at the foot | the page's colour rises to all of it, under the blurs: the narrow one fades out there |
 | Layers, each fading in from the inner side | blur 1.8 (48 % at 10, all of it at 72), blur 16 at 76 % light and 62 % dark (from 8, all of it at 110), then the page's colour at 50 % light and 60 % dark (all of it at 110) |
 | With less transparency or more contrast asked for | no blur, the page's plain colour |
 
