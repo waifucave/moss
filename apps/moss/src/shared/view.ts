@@ -1,7 +1,7 @@
 // What MOSS's main process hands its window (spec §3.6 "What the engine gives MOSS as plain data", §6.10): plain data,
 // states and names, never a sealed card's text and never markup. The window draws it with React text nodes only. Types
 // alone, shared by the main process and the window (no Node, no DOM).
-import type { ActivityState, BotFace, ChatReach, ToolAvailability } from "@waifucave/moss-protocol";
+import type { ActivityState, AtWork, BotFace, ChatReach, ToolAvailability } from "@waifucave/moss-protocol";
 import type { AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import { modelEnds } from "@waifucave/moss-plugin-sdk/session-words";
 import type { RemoteScreenPort } from "@waifucave/moss-plugin-sdk/screen-viewer";
@@ -85,6 +85,8 @@ export interface MossView {
   talk?: { ready: true; speaking?: boolean; /** What became of the last hold, for its bot's conversation; `words`: said and not sent, for its message box (once for each `n`); `settings`: where he can change it, the system's own page of the microphone or Settings' Voice page. */ said?: { bot: string; why: string; words?: string; settings?: "microphone" | "voice"; n: number } } | { ready: false; why: string };
   /** The engine's release, when connected. */
   engine?: string;
+  /** Who uses an app or the screen of this computer now (the engine's `computers.atWork`), for the menu bar. Absent while nobody does. */
+  atWork?: AtWork[];
   /** One plain notice for the person (the background host the engine gave up starting), or none. */
   notice?: string;
   /** What the home's setup needs (the engine's `setup.state`): the setup guide opens by itself while it isn't ready and
@@ -888,4 +890,4 @@ export const MOOD_WORDS: Readonly<Record<ActivityState, string>> = {
 };
 
 export interface MenuPreferences { enabled: boolean; shortcut: string; tip: boolean; selected?: string; unavailable?: boolean }
-export type MenuAction = { bot: string; draft: string } | { select: string } | { height: number; reduced: boolean } | { open: "settings" | "conversation" } | { dismiss: true };
+export type MenuAction = { bot: string; draft: string } | { select: string } | { height: number; reduced: boolean } | { open: "settings" | "conversation" } | { dismiss: true } | { stopWork: string };

@@ -230,6 +230,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^surface: .*'s settings couldn't be read\b.*/, "surface: a plugin's settings couldn't be read; its surfaces that need one stay closed"],
   [/^surface: a request .*/, "surface: a request"],
   [/^tray: \S+'s command didn't run\b.*/, "tray: a command didn't run"],
+  [/^tray: a stop wasn't done\b.*/, "tray: a stop wasn't done"],
   [/^tray: none here\b.*/, "tray: none here"],
   [/^touches: four-finger tap off\b.*/, "touches: four-finger tap off"],
   [/^touches: no add-on\b.*/, "touches: no add-on; no four-finger tap"],

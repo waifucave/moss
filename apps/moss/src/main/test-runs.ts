@@ -642,6 +642,9 @@ export const SCENES: readonly Scene[] = [
   { name: "menu-bar-code", go: { menu: "code" }, run: MENU_LIST_CHECK },
   { name: "menu-bar-flight", go: { menu: "flight" } },
   { name: "menu-bar-marks", go: { menu: "marks" } },
+  { name: "menu-bar-work", go: { menu: "work" } },
+  { name: "menu-bar-work-code", go: { menu: "code-work" } },
+  { name: "menu-bar-work-marks", go: { menu: "work-marks" } },
   { name: "menu-bar-card", go: { menu: "juniper" } },
   // The conversation with its file and its own card whole (the strip has a scene of its own).
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },

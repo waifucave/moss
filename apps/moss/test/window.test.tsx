@@ -1718,3 +1718,30 @@ test("the menu composer sends to the selected bot through the conversation bridg
     expect(calls).toEqual(["kite", "Hello"]);
   } finally { r.unmount(); }
 });
+
+test("the menu panel says who uses the computer, with a Stop for each, and has no such line while nobody does", async () => {
+  const { MenuPanel } = await import("../src/window/MenuPanel");
+  const page = { bot: "juniper", hasMore: false, messages: [] };
+  const api = stub({ ...view(), atWork: [
+    { session: "s_a", kind: "bots", name: "Juniper", app: "Notes", looks: false, since: 1 },
+    { session: "s_b", kind: "sessions", name: "Fix the list", on: "Studio", app: "Mail", looks: true, unreached: true, since: 2 },
+  ] }, page);
+  const actions: unknown[] = [];
+  api.menuPreferences = async () => ({ enabled: true, shortcut: "Command+Option+Shift+M", tip: true, selected: "juniper" });
+  api.menuAction = (a) => { actions.push(a); };
+  window.moss = api;
+  const r = render(h(MenuPanel, {}));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
+  try {
+    expect([...r.container.querySelectorAll(".menu-work > div")].map(d => d.getAttribute("aria-label"))).toEqual(["Juniper is using Notes", "Studio can’t be reached. Fix the list can’t go on here."]);
+    expect(r.container.querySelectorAll(".menu-work button")).toHaveLength(1);
+    await act(async () => { fireEvent.click(r.container.querySelector(".menu-work button")!); });
+    expect(actions).toContainEqual({ stopWork: "s_a" });
+  } finally { r.unmount(); }
+  window.moss = Object.assign(stub(view(), page), { menuPreferences: api.menuPreferences });
+  const quiet = render(h(MenuPanel, {}));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
+  expect(quiet.container.querySelector(".menu-name")).not.toBeNull();
+  expect(quiet.container.querySelector(".menu-work")).toBeNull();
+  quiet.unmount();
+});
