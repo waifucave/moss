@@ -84,7 +84,7 @@ function provider(wire: Wire, own: Call[], copy: Call[], hold?: Promise<void>): 
 const sendCopy = (o: object = {}): Call => ["Agent", { description: "Write it down", prompt: "TASK: write the plan down.", subagent_type: "fork", ...o }];
 const results = (a: Asked | undefined) => JSON.stringify((a?.items ?? []).filter(isResult));
 
-test("a person's session and a bot's are given it; a lead, which sends its work to its members, and a session held to other tools are not", async () => {
+test("a person's session and a bot's are given it; a lead, which sends its work to its members, a session held to other tools and a chat are not", async () => {
   setRuntimeVersionForTestsOnly(FORK_AGENTS_RUNTIME_MIN);
   const root = mkdtempSync(join(tmpdir(), "moss-fork-")), model = WIRES[0]![2], seen: unknown[] = [], sessions: { stop(): Promise<unknown> }[] = [];
   const backend = new MossCodeBackend({
@@ -97,10 +97,10 @@ test("a person's session and a bot's are given it; a lead, which sends its work 
     }) as never,
   });
   try {
-    for (const more of [{}, { bot: "alpha" }, { coordinating: true }, { held: { only: ["Read"] } }]) {
+    for (const more of [{}, { bot: "alpha" }, { coordinating: true }, { held: { only: ["Read"] } }, { chat: { folder: root, userHome: root, programs: [] } }]) {
       sessions.push(await backend.start({ sessionId: `s_${seen.length}`, root, bridge: { name: BRIDGE, command: "x", args: [], env: {}, tools: [] }, fence: new FakeFence({ home: root, mossHome: join(root, ".moss") }).policy(), inProcessBridge: { type: "sdk", name: BRIDGE, instance: {} } as never, ...more } as never) as never);
     }
-    expect(seen).toEqual([true, true, undefined, undefined]);
+    expect(seen).toEqual([true, true, undefined, undefined, undefined]);
   } finally {
     for (const s of sessions) await s.stop();
     rmSync(root, { recursive: true, force: true });
@@ -153,12 +153,22 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
     // The same beginning, byte for byte: what the provider keeps of the session's request serves the copy's too.
     const [first] = api.asked, [copy] = api.ofCopy();
     const { [wire === "responses" ? "input" : "messages"]: _a, ...sent } = first!.body, { [wire === "responses" ? "input" : "messages"]: _b, ...again } = copy!.body;
-    const plain = (v: unknown) => JSON.stringify(v, (k, x) => (k === "cache_control" || k === "prompt_cache_key" || k === "diagnostics" ? undefined : x));
-    expect(plain(again)).toBe(plain(sent));
+    const plain = (v: unknown) => JSON.stringify(v, (k, x) => (k === "cache_control" ? undefined : x));
+    // (Only what names the conversation may differ, and where the messages' cache mark stands.)
+    const { prompt_cache_key: _k, diagnostics: _d, ...head } = sent, { prompt_cache_key: _l, diagnostics: _e, ...headAgain } = again;
+    expect(JSON.stringify(headAgain)).toBe(JSON.stringify(head));
     expect(plain(copy!.items.slice(0, first!.items.length))).toBe(plain(first!.items));
     expect(plain(copy!.items)).toContain(SECRET);
     // The session heard it.
     await waitFor(() => JSON.stringify(api.asked.filter((a) => !a.copy).at(-1)!.items).includes("The copy is done."), "its answer at the session");
+  }, 60_000);
+
+  for (const [wire, providerId, model] of WIRES) test(`${providerId}: a tool it loads itself ${wire === "chat" ? "is not there for it, where a model must be told every tool at the start; it goes on" : "is there for it"}`, async () => {
+    on();
+    const api = provider(wire, [sendCopy()], [["Glossary", { load: ["Sessions"] }], [SESSIONS, { do: "list" }], write]);
+    await over(await run(api, { provider: providerId, model }));
+    expect(results(api.ofCopy().at(-1))).toContain(wire === "chat" ? "No such tool available" : "There is no session.");
+    expect(readFileSync(plan(), "utf8")).toBe("walnut");
   }, 60_000);
 
   test("shows as any other agent: a row of its own, its steps from the first thing it did, nothing of the conversation it knows", async () => {
@@ -169,6 +179,8 @@ describeWithEmbeddedRuntime("a copy of the session that knows the whole conversa
     const work = sessionWork({ view: (x) => host().get(x), localFolder: () => ({ reason: "not looked at" }), host: host() as never }).handlers as never as Record<string, (p: unknown, ctx: unknown) => Promise<never>>;
     const { steps, more } = await work["session.taskSteps"]!({ id, task: row(id)!.id }, { caller: { kind: "user", client: "app" } }) as { steps: { title: string; state: string }[]; more: number };
     expect([steps.map((s) => [s.title, s.state]), more]).toEqual([[["Write plan.md", "done"], ["Read plan.md", "done"]], 0]);
+    const { tasks } = await work["session.tasks"]!({ id }, { caller: { kind: "user", client: "app" } }) as { tasks: { steps?: boolean; output?: boolean }[] };
+    expect(tasks.map((t) => [t.steps === true, t.output === true])).toEqual([[true, false]]);
     // The call that sent it off carries its task; the log has what the person said once.
     const log = host().history(id);
     expect(log.flatMap((r) => (r.type === "driver" && r.event.type === "agent_tool_call" && r.event["id"] === row(id)!.id ? [(r.event["rawInput"] as { prompt: string }).prompt] : []))).toEqual(["TASK: write the plan down."]);
