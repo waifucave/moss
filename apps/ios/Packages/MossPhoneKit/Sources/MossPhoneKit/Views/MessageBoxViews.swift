@@ -1,5 +1,10 @@
 import SwiftUI
 
+/// A line that can't be used is grey by its own colour alone: the system's plain style would dim the reason it gives once more.
+private struct CommandLineStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.5 : 1) }
+}
+
 /// What stands over a coding session's composer: the commands of a typed `/`, and the messages that wait for the running turn's end.
 struct CommandList: View {
     let rows: [SlashCommand]
@@ -29,7 +34,7 @@ struct CommandList: View {
                         .frame(maxWidth: .infinity, minHeight: row, alignment: .leading)
                         .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CommandLineStyle())
                     .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
                     .accessibilityLabel("/" + c.name).accessibilityValue(c.off ?? c.about)
                     .accessibilityIdentifier("command-" + c.name)
