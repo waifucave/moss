@@ -337,6 +337,9 @@ export interface SessionHost {
    *  delivery is accepted, never from anything a model wrote), for the session's life: what the reach rule reads as "that bot has
    *  messaged it first" (§9.5). A session that is not known, or has none, answers none. */
   botsThatWrote(id: string): readonly string[];
+  /** Whether the person has written into the session themselves, ever: no message of a bot, another session, a plugin or a routine is one. What a
+   *  session a bot started may do from then on goes by it. False for a session that is not known. */
+  personWrote(id: string): boolean;
   /** The environments an attached session has been attached to (device ids, a name where none is known), kept with its attach
    *  record so a restart keeps what its tool search finds (`tree/run-tool.ts`). Not in the view. A host that keeps none answers none. */
   attachedVisited?(id: string): readonly string[];

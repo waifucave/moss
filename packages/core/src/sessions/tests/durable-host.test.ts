@@ -49,6 +49,7 @@ runSessionHostConformance((opts): SessionHostHarness => {
     watch: (fn) => host.watch(fn),
     setAsleep: (id, asleep) => host.setAsleep(id, asleep),
     botsThatWrote: (id) => host.botsThatWrote(id),
+    personWrote: (id) => host.personWrote(id),
   };
 });
 
@@ -848,6 +849,21 @@ describe("DurableSessionHost when things go wrong", () => {
     const capped = new DurableSessionHost({ home, clock, warn: () => {} }).botsThatWrote("s_code");
     expect(capped.length).toBeLessThanOrEqual(WROTE_BOTS_MAX);
     expect(new Set(capped).size).toBe(capped.length);
+  });
+
+  test("that the person wrote into a bot's session is kept over a restart, once it was stopped too; a message of its bot never makes it so", async () => {
+    const { home, clock, host } = durable();
+    const start = (h: DurableSessionHost, id: string) => h.open({ id, kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "moss-code", root: "home/Studio/project1" }, new FakeSessionDriver());
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    for (const id of ["s_mine", "s_bots"]) { start(host, id); await host.deliver(id, { from: "bot", bot: "alpha", session: "b_alpha", text: "the task" }); }
+    await host.sendUser("s_mine", { text: "do it this way", device: "d1", sentAt: clock.now(), clientMessageId: "m1" });
+    const wrote = (h: DurableSessionHost) => ["s_mine", "s_bots"].map((id) => h.personWrote(id));
+    expect(wrote(host)).toEqual([true, false]);
+    for (const id of ["s_mine", "s_bots"]) await host.stop(id, "stopped");
+    await host.close();
+    const again = new DurableSessionHost({ home, clock });
+    expect(wrote(again)).toEqual([true, false]);
+    await again.close();
   });
 
   test("a meta written by a newer MOSS stops the start rather than be skipped", async () => {
