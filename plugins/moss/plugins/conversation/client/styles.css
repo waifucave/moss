@@ -334,6 +334,15 @@
   line-height: var(--moss-font-line-body);
 }
 
+/* A private chat's line stands under the window's bar, which lies over the page; what is said scrolls below the line. */
+.cl-conv__private {
+  padding-top: var(--cl-inset-top, 0px);
+}
+
+.cl-conv__private + * {
+  --cl-inset-top: 0px;
+}
+
 .cl-conv__private > p {
   color: var(--moss-color-text-muted);
   text-align: center;

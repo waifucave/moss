@@ -1481,7 +1481,7 @@ let privateChatsCleared = false;
 async function endPrivateChats(client = pair?.client): Promise<void> {
   if (client === undefined || (privateChats.size === 0 && privateChatsCleared)) return;
   privateChatsCleared = true;
-  await client.request("session.closePrivate", {}, 5_000).catch((err: unknown) => log(`private chats: the engine could not be told that they are closed (${why(err)})`));
+  await client.request("session.closePrivate", {}, 5_000).catch(() => log("unsaved: the engine could not be told that the private chats are closed"));
   privateChats.clear();
   unsavedReport.changed();
 }
@@ -2099,7 +2099,6 @@ function makePair(): Pair {
       bringWatch.done();
       // Unsaved work is told again on every connection (the engine's hold is the connection's), at once.
       engineHasPrivateChats = hello.features?.includes(PRIVATE_CHATS_FEATURE) === true;
-      if (program === "code" && engineHasPrivateChats && !privateChatsCleared) void endPrivateChats(client);
       unsavedReport.connected(client, hello.features);
       // This desktop's answer key, registered on every connection (lane H's `device.answerKey.set`), and tried again on a
       // growing wait while the core can't take it yet (try 8: a daemon whose links were still starting answered "not
@@ -2137,6 +2136,7 @@ function makePair(): Pair {
         if (program === "host") tellSurfaces();
         restack();
       });
+      if (program === "code" && engineHasPrivateChats && !privateChatsCleared) void endPrivateChats(client);
       // lane HS: once the registry is in, the mount applies; the host then says it is up.
       // A reading that fails (the engine answered later than 10 s) is asked again, on a growing wait, while this connection is the
       // app's; the first failure lets this setup return, as it did, and the window's mount is applied when a try succeeds.
@@ -3216,7 +3216,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   win.on("resize", () => runtime.setWindowWidth(id, win.getContentBounds().width));
   if (process.platform === "darwin") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 80, end: 0 });
   else if (process.platform === "linux" && session_ === "wayland") runtime.setFrameMetrics(id, { top: TITLE_BAR_HEIGHT, start: 0, end: 0 }); // the system frame carries the window buttons
-  // A private chat goes with its window: asked once, since it can't come back (quitting asked already).
+  // A private chat goes with its window, without a question.
   let closing = false;
   win.on("close", (event) => {
     if (privateChats.size === 0 || closing || leaving || shuttingDown) return;
