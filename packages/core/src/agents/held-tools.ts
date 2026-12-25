@@ -62,14 +62,16 @@ export function heldKept(v: unknown): HeldTools | undefined {
 
 /** Names that have another here. */
 const SAME: Record<string, readonly string[]> = { Task: ["Agent"], TodoWrite: ["TaskCreate", "TaskUpdate", "TaskList", "TaskGet"], Skill: ["Glossary"], ToolSearch: ["Glossary"], WebFetch: ["web__WebFetch", "moss__WebFetch"], WebSearch: ["web__WebSearch", "moss__WebSearch"] };
-/** What goes with one that is denied: another shell and a monitor run commands too, and an attached session's tools on the bridge do the same work. */
-const ALSO: Record<string, readonly string[]> = { Bash: ["PowerShell", "Monitor", "exec_command", "write_stdin"], Edit: ["apply_patch"], Write: ["apply_patch"] };
+/** What goes with one that is denied: another shell and a monitor run commands too, an attached session's tools on the bridge and a chat's
+ *  `delete_file` do the same work. */
+const ALSO: Record<string, readonly string[]> = { Bash: ["PowerShell", "Monitor", "exec_command", "write_stdin", "delete_file"], Edit: ["apply_patch", "delete_file"], Write: ["apply_patch", "delete_file"] };
 /** MOSS's own tools that do the work of others: never a held agent's. */
 export const NEVER_HELD: readonly string[] = ["exec", "run_tool", "transfer_files", "Terminal", "Panel", "Sessions", "Workspace", "Settings", "Routines"];
-/** What a session says and finds things with: a held one keeps these unless its list takes them away by name. */
-const SPEECH: ReadonlySet<string> = new Set(["AskUserQuestion", "SendMessage", "ListSessions", "Glossary", "NotifyPerson"]);
+/** What a session says and finds things with: a held one keeps these unless its list takes them away by name. (A session that plans ends its plan
+ *  with ExitPlanMode: it puts the plan to the person, who starts it, and gives the session no tool.) */
+const SPEECH: ReadonlySet<string> = new Set(["AskUserQuestion", "ExitPlanMode", "SendMessage", "ListSessions", "Glossary", "NotifyPerson"]);
 /** The runtime's tools MOSS's coding agent has, on one system or another. */
-const HERE: ReadonlySet<string> = new Set(["Bash", "PowerShell", "Read", "Write", "Edit", "Glob", "Grep", "NotebookEdit", "Monitor", "Agent", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskOutput", "TaskStop", "EnterPlanMode", "ExitPlanMode", ...SPEECH, ...Object.keys(SAME)]);
+const HERE: ReadonlySet<string> = new Set(["Bash", "PowerShell", "Read", "Write", "Edit", "Glob", "Grep", "NotebookEdit", "Monitor", "Agent", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskOutput", "TaskStop", "EnterPlanMode", ...SPEECH, ...Object.keys(SAME)]);
 /** The other tools Claude Code documents: nothing here does their work. */
 const NOT_HERE: ReadonlySet<string> = new Set(["Artifact", "CodeHost", "CronCreate", "CronDelete", "CronList", "EndConversation", "EnterWorktree", "ExitWorktree", "ListAgents", "ListConnectors", "ListMcpResourcesTool", "ListPlugins", "ListSkills", "LSP", "McpEvents", "MultiEdit", "PushNotification", "ReadMcpResourceTool", "ReadNotifications", "RemoteTrigger", "REPL", "ReportFindings", "ScheduleWakeup", "SearchMcpRegistry", "SearchPlugins", "SearchSkills", "SendFeedback", "SendUserFile", "ShareOnboardingGuide", "SubagentHandback", "SuggestConnectors", "SuggestPluginInstall", "SuggestSkills", "WaitForMcpServers", "Workflow"]);
 

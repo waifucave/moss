@@ -148,7 +148,7 @@ describeWithEmbeddedRuntime("an agent held to some tools", (spawn) => {
     const w = make(api.url);
     const made = join(w.project, "made.txt");
     const id = await start(w, call("Write", { file_path: made, content: "x" }), { only: ["Read"] });
-    const own = (tools: string[]) => tools.filter((t) => !/(?:SendMessage|ListSessions|Glossary)$/.test(t));
+    const own = (tools: string[]) => tools.filter((t) => !/(?:SendMessage|ListSessions|Glossary|ExitPlanMode)$/.test(t));
     expect(own(api.asked[0]!.tools)).toEqual(["Read"]);
     expect(existsSync(made)).toBe(false);
     expect(readAgentRecord(w.mossHome, id)).toMatchObject({ definition: "acme:reader", held: { only: ["Read"] } });
@@ -174,6 +174,21 @@ describeWithEmbeddedRuntime("an agent held to some tools", (spawn) => {
     writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), held: 1 }));
     expect(readAgentRecord(w.mossHome, id)!.held).toEqual({ only: [] });
   }, 90_000);
+
+  test("a private chat's helpers keep to their lists too, its own way of deleting a file among what a denied tool takes along", async () => {
+    const api = provider();
+    const w = make(api.url, [
+      { name: "acme-reader", pluginId: "acme", markdown: "---\nname: reader\ndescription: Reads\ntools: Read\n---\nYou read." },
+      { name: "acme-careful", pluginId: "acme", markdown: "---\nname: careful\ndescription: Careful\ndisallowedTools: Bash, Write\n---\nYou take care." },
+    ]);
+    const off = (type: string) => call("Agent", { description: "Look", prompt: "Look around.", subagent_type: type, run_in_background: false });
+    const { sessionId } = await w.manager.startChat({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, private: true, model: MODEL, prompt: `${off("acme-reader")}\n${off("acme-careful")}` });
+    await waitFor(() => w.host.history(sessionId).some((r) => r.type === "turn_ended"), "the turn", 30_000);
+    const of = (words: string) => api.asked.find((a) => `${a.system}${JSON.stringify(a.messages[0])}`.includes(words))!.tools;
+    expect(of("You read.")).toEqual(["Read"]);
+    expect(["Read", "Edit", "Bash", "Write", "delete_file"].map((t) => of("You take care.").includes(t))).toEqual([true, true, false, false, false]);
+    expect(api.asked[0]!.tools.includes("delete_file")).toBe(true);
+  }, 60_000);
 
   test("a start that names only its definition, as another environment's does, is held to its list all the same", async () => {
     const api = provider();
