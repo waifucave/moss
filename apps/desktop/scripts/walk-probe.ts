@@ -573,9 +573,25 @@ export async function run(ctx: Ctx): Promise<void> {
       await openRow(line); await sleep(900);
       if (await has("button.cl-panel-toggle[aria-label=Files]")) { await press("button.cl-panel-toggle[aria-label=Files]"); await sleep(1500); }
       await page("(() => { const f = document.querySelector('.cl-composer__field'); f.focus(); f.select(); return true; })()"); await key("Backspace", 8);
-      await type("Words I had not sent", 15); await sleep(1200);
-      const sight = () => page<string>("JSON.stringify({ tabs: [...document.querySelectorAll('.cl-tab')].map((e) => e.innerText.trim()), row: document.querySelector('.cl-sidebar__row[aria-current]')?.innerText, box: document.querySelector('.cl-composer__field')?.value, panel: !!document.querySelector('.cl-panel') })");
+      await type("Words I had not sent", 15);
+      const files = () => page<string[]>("[...document.querySelectorAll('.cl-composer__attachment')].map((e) => e.title || e.innerText.trim())");
+      if (SEAMS.MOSS_TEST_PICK_FILES !== undefined) await step("A file attached to them", async () => {
+        writeFileSync(SEAMS.MOSS_TEST_PICK_FILES!, `${join(web, "README.md")}\n`);
+        await press("button[aria-label=Add]"); await press("[role^=menuitem]", "Add files or pictures"); await wait(".cl-composer__attachment");
+      }, { quiet: true, settle: 900 });
+      const box = async () => J([await page<string>("document.querySelector('.cl-composer__field')?.value ?? '(no box)'"), await files()]);
+      const wrote = await box();
+      await step("Its tab closed by mistake", () => press(".cl-tab[data-selected] .cl-tab__close"), { moves: true, settle: 900 });
+      await openRow(line); await sleep(1500);
+      const again = await box();
+      say(`the closed tab opened again: ${again}`);
+      if (again !== wrote) finding("C a tab closed and opened again", `its box is not as it was: before ${wrote}; after ${again}`);
+      if (!(await has(".cl-panel"))) { await press("button.cl-panel-toggle[aria-label=Files]"); await sleep(1500); }
+      const sight = () => page<string>("JSON.stringify({ tabs: [...document.querySelectorAll('.cl-tab')].map((e) => e.innerText.trim()), row: document.querySelector('.cl-sidebar__row[aria-current]')?.innerText, box: document.querySelector('.cl-composer__field')?.value, files: [...document.querySelectorAll('.cl-composer__attachment')].map((e) => e.title || e.innerText.trim()), panel: !!document.querySelector('.cl-panel') })");
       await step("Before quitting", async () => undefined, { quiet: true });
+      // The last word is written and the app is quit at once, as one does.
+      await page("(() => { const f = document.querySelector('.cl-composer__field'); f.focus(); f.setSelectionRange(f.value.length, f.value.length); return true; })()");
+      await type(" yet", 15);
       const was = await sight();
       const went = await ctx.again.closeApp((p) => { if (SEAMS.MOSS_TEST_QUIT_FILE !== undefined) seam("MOSS_TEST_QUIT_FILE", "quit"); else p.kill("SIGTERM"); });
       say(`the app ${went ? "went by itself" : "had to be ended"}`);

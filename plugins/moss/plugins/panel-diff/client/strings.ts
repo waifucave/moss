@@ -32,6 +32,7 @@ export const S = {
   target: "Compare with",
   none: "No changes",
   reading: "Reading the changes",
+  tooLong: "it took too long",
   whatLong: "Everything this session changed so far, not one turn alone",
   turnLong: "What these steps changed, whatever the files are now",
   shows: "What it shows",

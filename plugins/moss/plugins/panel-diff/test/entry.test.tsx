@@ -176,4 +176,17 @@ describe("the diff entry", () => {
     expect(screen.queryByText("Reading the changes")).toBeNull();
     expect(screen.getByText("No changes")).toBeTruthy();
   });
+
+  test("a read that ran out of time is asked for once more; after that it says so in plain words", async () => {
+    let asked = 0;
+    const core = fakeCore({ "session.diff": () => { asked++; throw new Error("session.diff took longer than 30000 ms"); } });
+    render(
+      <TestLayer runtime={runtimeWith({ core: () => core })}>
+        <DiffEntry props={{ session: "code-1" }} />
+      </TestLayer>,
+    );
+    await act(() => settle());
+    expect(asked).toBe(2);
+    expect(screen.getByRole("status").textContent).toBe("The changes couldn't be read: it took too long");
+  });
 });
