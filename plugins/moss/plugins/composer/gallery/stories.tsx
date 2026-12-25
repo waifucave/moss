@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Composer } from "../client/Composer";
 import { IconMic } from "../client/icons";
-import { MOSS_LEVELS, DEFAULT_LEVEL } from "../client/levels";
+import { MOSS_LEVELS, DEFAULT_LEVEL, PLAN_LEVEL } from "../client/levels";
 import type { SlashCommand } from "../client/slash";
 import type { SlashEntry } from "../client/slash-rows";
 import type { ComposerAttachment, ComposerContext, ComposerLevel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerTalkNow } from "../client/types";
@@ -227,6 +227,7 @@ export const stories: Story[] = [
   },
   {
     id: "composer/level-own",
+    height: 560,
     title: "A session with a level of its own",
     notes: "The words stand in a box in the warning colour, with a cross that follows the environment again; the menu's last row does the same. Without one of its own the level is plain words.",
     render: () => (
@@ -237,11 +238,12 @@ export const stories: Story[] = [
   },
   {
     id: "composer/level-menu",
+    height: 620,
     title: "Picking the approval level",
-    notes: "MOSS's five levels (spec §9.1) on Studio, ask-when-risky the default; MOSS asks before Fully automatic.",
+    notes: "Plan first, where the session's agent has that mode, then MOSS's five levels (spec §9.1) on Studio, ask-when-risky the default; MOSS asks before Fully automatic.",
     render: () => (
       <Bottom>
-        <Demo initialMenu="level" />
+        <Demo level={{ ...LEVEL, levels: [PLAN_LEVEL, ...MOSS_LEVELS] }} initialMenu="level" />
       </Bottom>
     ),
   },
