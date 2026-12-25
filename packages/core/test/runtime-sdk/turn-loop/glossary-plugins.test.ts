@@ -6,6 +6,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { loadCatalog } from "@waifucave/clover-provider-catalog";
+import { addsToolsAtEnd } from "../../../src/runtime-sdk/search-loads";
 import { PLUGIN_LOAD_MAX_TOOLS, glossaryTool } from "../../../src/runtime-sdk/turn-loop/glossary";
 
 const dirs: string[] = [];
@@ -173,11 +175,27 @@ describe("Glossary: a search loads what plainly fits", () => {
     expect(r.text).toStartWith('Matches for "calendar event":\n- mcp__cal__find_event (tool): Find an event in the calendar');
   });
 
+  test("with a model that takes a tool before the whole conversation a search only lists, and says to load by name; a load by name is as ever", async () => {
+    const tool = glossaryTool({ tools: () => [held("mcp__cal__find_event", "Find an event in the calendar"), held("Suggest", "Find a connector or plugin")], searchLoads: () => false });
+    const r = await tool.run({ query: "calendar event" });
+    expect(loads(r)).toBeUndefined();
+    expect(r.text).toEndWith("Find an event in the calendar\n\nThis search loaded nothing: load the one you want by its name, then call it.");
+    expect((await tool.run({ query: "notion" })).text).toEndWith("Suggest finds a connector or plugin that isn't here yet.\n\nThis search loaded nothing: load the one you want by its name, then call it.");
+    expect(loads(await tool.run({ load: "mcp__cal__find_event" }))).toEqual(["mcp__cal__find_event"]);
+    // A tool that needs no loading is only listed, with nothing to add.
+    expect((await glossaryTool({ tools: () => [{ name: "Read", description: "Read a file" }], searchLoads: () => false }).run({ query: "read" })).text).not.toContain("loaded nothing");
+  });
+
+  test("which models take a loaded tool at the conversation's end: by the catalog's row, and none it doesn't know", () => {
+    const rows = loadCatalog().models, one = (at: boolean) => rows.find((m) => (m.deferredToolLoading?.value === true || m.clientToolSearch?.value === true) === at)!.key;
+    expect([one(true), "anthropic/claude-sonnet-5-5", one(false), "acme/none", undefined].map((m) => addsToolsAtEnd(m))).toEqual([true, true, false, false, false]);
+  });
+
   test("more than five that fit are listed and none is loaded; more matches than are shown are counted", async () => {
     const many = Array.from({ length: 14 }, (_, i) => held(`mcp__hub__issue_${i}`, "Works with an issue"));
     const r = await make(many).run({ query: "issue" });
     expect(loads(r)).toBeUndefined();
-    expect(r.text).toEndWith("(12 of 14 matches; more words narrow them)");
+    expect(r.text).toEndWith("(12 of 14 matches; more words narrow them)\n\nThis search loaded nothing: load the one you want by its name, then call it.");
     expect(loads(await make(many.slice(0, 5)).run({ query: "issue" }))).toHaveLength(5);
   });
 
