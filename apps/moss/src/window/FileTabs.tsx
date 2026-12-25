@@ -75,7 +75,7 @@ export function FilePage({ open, corner, strip }: { open: OpenFile; /** The bell
     <main className="file-page" aria-label={open.name}>
       {corner !== undefined ? <div className="conversation__actions">{corner}</div> : null}
       {strip}
-      {"file" in open ? <FileView bare bot={open.bot} file={open.file} /> : <HomeFile bot={open.bot} path={open.path} />}
+      {"file" in open ? <FileView key={open.key} bare bot={open.bot} file={open.file} /> : <HomeFile bot={open.bot} path={open.path} />}
       {act === undefined ? null : <div className="file-page__does">
         <button type="button" className="round-button" aria-label="Open in its own app" title="Open in its own app" onClick={() => press("open")}><MossIcon name="open" size={20} /></button>
         <button type="button" className="round-button" aria-label="Show in folder" title="Show in folder" onClick={() => press("reveal")}><MossIcon name="folder" size={20} /></button>

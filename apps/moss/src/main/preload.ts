@@ -96,6 +96,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     openShown: (file, action) => ipcRenderer.invoke("moss:open-shown", { file: named(file), action }),
     library: (query, cursor) => ipcRenderer.invoke("moss:library", { query, ...(cursor !== undefined ? { cursor } : {}) }),
     libraryPreview: (id) => ipcRenderer.invoke("moss:library-preview", { id }),
+    fileLook: (file) => ipcRenderer.invoke("moss:file-look", { file: named(file) }),
     dragOut: (file, start) => ipcRenderer.invoke("moss:drag-out", { file: named(file), start }),
     fileInFront: (close) => { closeFile = close; ipcRenderer.send("moss:file-in-front", { front: close !== undefined }); },
     pickAttachments: () => ipcRenderer.invoke("moss:pick-attachments"),
