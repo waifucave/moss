@@ -77,7 +77,8 @@ export function cardMethods(broker: () => CardBroker | undefined, capabilitiesOf
       const b = up();
       const asking = linkDevice(conn);
       // The person's terminal reads what waits in the conversation it has open, and nothing else.
-      const here = (c: Card) => conn.role !== "cli" || (c.session !== undefined && conn.follows.has(c.session));
+      // (A test-marked build's harness speaks over a terminal's connection and sees them all, as the gate lets it: moss-caller.ts.)
+      const here = (c: Card) => conn.role !== "cli" || typeof __MOSS_TEST_BUILD__ === "string" || (c.session !== undefined && conn.follows.has(c.session));
       return { cards: b.cards().filter((c) => here(c) && b.answerableBy(c.id, asking)) };
     },
     [APPROVALS_METHODS.cardGet.name]: async (conn, params) => {

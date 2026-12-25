@@ -31,7 +31,10 @@ describe("a conversation", () => {
     expect(heard(c, ev(2, "tool_call", { callId: "d", name: "Read", argsJson: "{}", threadId: "helper" })).lines).toHaveLength(1);
   });
 
-  test("a stopped turn and one that failed say so", () => {
+  test("a stopped turn and one that failed say so, and what was read of an answer stays", () => {
+    const half = heard(heard(emptyChat(), ev(1, "turn_started")), ev(1, "assistant_delta", { delta: "It takes " }));
+    const stopped = heard(half, ev(2, "turn_completed", { stopReason: "aborted" }));
+    expect([said(stopped), stopped.live]).toEqual([["bot: It takes", "note: Stopped."], ""]);
     expect(said(heard(emptyChat(), ev(1, "turn_completed", { stopReason: "aborted" })))).toEqual(["note: Stopped."]);
     expect(said(heard(emptyChat(), ev(1, "turn_completed", { stopReason: "error" })))).toEqual(["note: The turn ended with an error."]);
   });

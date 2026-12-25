@@ -90,13 +90,18 @@ export function heard(c: Chat, e: Event, past = false): Chat {
   const next: Chat = { ...c, ...(e.seq < PLACES_END ? { seq: e.seq } : {}) };
   if (main(e)) {
     if (e.type === "turn_started") { next.running = true; next.live = ""; }
-    if (e.type === "turn_completed") { next.running = false; next.live = ""; }
+    if (e.type === "turn_completed") {
+      // What the person read of an answer that was cut off stays there.
+      if (c.live.trim() !== "") next.lines = [...next.lines, { id: `${e.seq} cut`, kind: "bot", text: replyText(c.live) }];
+      next.running = false;
+      next.live = "";
+    }
     if (e.type === "assistant_message") next.live = "";
   }
   if (e.type === "question_asked") { const asked = askedOf(e); if (asked !== undefined) next.questions = [...c.questions.filter((q) => q.callId !== asked.callId), asked]; }
   if (e.type === "question_resolved") next.questions = c.questions.filter((q) => q.callId !== e.callId);
   const line = lineOf(e, past);
-  if (line !== undefined) next.lines = [...c.lines, line];
+  if (line !== undefined) next.lines = [...next.lines, line];
   return next;
 }
 

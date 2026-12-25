@@ -105,6 +105,9 @@ const READ_BY_WORKSPACES: readonly Pattern[] = [
   "vendor/craft/",
 ];
 const READ_BY_MACHINE: readonly Pattern[] = ["docs/live-gates/", "native/input/macos/screen.mm"];
+/** The terminal chat's row against a real engine (packages/cli/test/chat-engine.test.ts): the acceptance runs' engine, client and made-up provider, and of
+ *  MOSS's plugins the two it can't do without; what the others do is the acceptance units' own to see. */
+const READ_BY_CLI: readonly Pattern[] = ["scripts/acceptance/daemon.ts", "scripts/acceptance/client.ts", "scripts/acceptance/fake-anthropic.ts", "plugins/moss/moss.json", "plugins/moss/plugins/model-anthropic/"];
 const READ_BY_EXTENSION: readonly Pattern[] = ["packages/core/src/computer-use/browser/"];
 
 // The update feed's check is in the daemon's binary (packages/cli's `__verify-feed`) and, after E-M1, the app's updater.
@@ -154,7 +157,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // (and the guard's own test file and the list of its parts: weakening the test weakens the guard)
   fenceguard: ["packages/core/src/fence/", "packages/core/src/approvals/", "packages/core/test/fence/win-fenced.e2e.test.ts", "packages/core/test/fence/win-parts.ts", "packages/core/test/fence/fails-closed.ts", ".github/workflows/windows-fence.yml", "scripts/build-srt-win.ps1", "vendor/srt-win/patches/",
     "scripts/ci/windows-fence/build-launcher.ps1", "scripts/ci/windows-fence/pinned-msvc.ps1", "scripts/ci/windows-fence/suite.ps1"],
-  cli: [...CORE, "packages/cli/"],
+  cli: [...CORE, "packages/cli/", ...READ_BY_CLI],
   // the repo scripts' tests read the core, the CLI, the app, the release inputs and the workflows; its job also runs the
   // repo-wide source scans (the native channel's anti-wiring test reads every package's src/ and scripts/), so any
   // package's source runs it: a CLI-only change that imports from the core once got past the core's skipped shards

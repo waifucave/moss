@@ -2,6 +2,7 @@
 // nothing needs a colour or more than 80 columns.
 import { expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
+import { stripVTControlCharacters } from "node:util";
 import React from "react";
 import { render as inkRender } from "ink";
 import { render } from "ink-testing-library";
@@ -11,7 +12,7 @@ import { opened, type CardShown, type Event } from "../src/chat/model";
 const rest = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const ALPHA: Bot = { id: "alpha", name: "Alpha", session: "s_alpha" }, BETA: Bot = { id: "beta", name: "Beta", session: "s_beta" };
 
-function world(bots = [ALPHA], past: Event[] = []) {
+function world(bots = [ALPHA], past: Event[] = [], style = false) {
   const did: string[] = [];
   let hear: (e: Event) => void = () => {}, changed: () => void = () => {}, cards: CardShown[] = [], left: number | undefined, seq = 100;
   const door: Door = {
@@ -22,7 +23,7 @@ function world(bots = [ALPHA], past: Event[] = []) {
     stop: async (bot) => { did.push(`stop ${bot.id}`); },
     cards: async () => cards, onCards: (fn) => { changed = fn; }, onLost: () => {},
   };
-  const ui = render(<ChatApp door={door} style={false} leave={(n) => { left = n; }} />);
+  const ui = render(<ChatApp door={door} style={style} leave={(n) => { left = n; }} />);
   return {
     did, ui, left: () => left, all: () => ui.frames.join("\n"), now: () => ui.lastFrame() ?? "",
     type: async (text: string) => { ui.stdin.write(text); await rest(); },
@@ -40,6 +41,21 @@ test("one bot: its chat is open at once with the earlier messages on top, and a 
   await w.type("\r");
   expect(w.did).toEqual(["open alpha", "send alpha: What now?"]);
   w.ui.unmount();
+});
+
+test("what is typed stands in the message box, with the cursor where it is, with colour and without", async () => {
+  for (const style of [false, true]) {
+    const w = world([ALPHA], [], style), box = () => stripVTControlCharacters(w.now()).split("\n").find((l) => l.startsWith("> "))?.trimEnd();
+    await rest();
+    await w.type("Good morn"); await w.type("ing");
+    expect(box()).toBe(style ? "> Good morning" : "> Good morning_");
+    if (style) expect(w.now()).toContain("Good morning\u001b[7m \u001b[27m");
+    await w.type("\u001b[D");
+    expect(box()).toBe(style ? "> Good morning" : "> Good mornin_g");
+    await w.type("\r");
+    expect(w.did.at(-1)).toBe("send alpha: Good morning");
+    w.ui.unmount();
+  }
 });
 
 test("several bots: the first is marked, the arrows and a number choose, and typing at once goes to the marked one", async () => {

@@ -6,13 +6,16 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { MOSS_PROTOCOL_VERSION } from "@waifucave/moss-protocol";
 import { hello, type MossClient } from "../../../scripts/acceptance/client";
 import { startFakeAnthropic, type FakeProvider } from "../../../scripts/acceptance/fake-anthropic";
 import { USAGE_INERT_ENV } from "../../core/src/usage/wiring";
 
 const REPO = resolve(import.meta.dir, "..", "..", "..");
+const ENGINE = resolve(import.meta.dir, "../../../scripts/acceptance/daemon.ts");
+/** MOSS's own plugin; the model provider is one of those inside it (plugins/moss/plugins/model-anthropic). */
+const MOSS_PLUGIN = dirname(resolve(import.meta.dir, "../../../plugins/moss/moss.json"));
 const KEY = "sk-ant-acceptance-dummy-terminal-chat";
 
 /** What a terminal shows after what was written to it: the few movements Ink makes (up, to the line's start, a line or all cleared). */
@@ -65,11 +68,11 @@ describe.skipIf(process.platform !== "linux" || process.env.MOSS_PRIVATE_SECRET_
     // MOSS's own plugins (the model provider is one of them), as an engine from source takes them.
     const built = spawnSync(process.execPath, ["-e", `
       const { buildDevBundledPlugins } = await import(${JSON.stringify(join(REPO, "packages/core/src/registry/bundled-stage.ts"))});
-      await buildDevBundledPlugins({ sources: ${JSON.stringify(join(REPO, "plugins"))}, ids: ["moss"], mossHome: ${JSON.stringify(home)} });
+      await buildDevBundledPlugins({ sources: ${JSON.stringify(dirname(MOSS_PLUGIN))}, ids: [${JSON.stringify(basename(MOSS_PLUGIN))}], mossHome: ${JSON.stringify(home)} });
     `], { cwd: REPO, env: { ...env, ...USAGE_INERT_ENV }, encoding: "utf8", timeout: 400_000 });
     if (built.status !== 0) throw new Error(`MOSS's plugins didn't build: ${(built.stderr ?? "").slice(-600)}`);
     const out = openSync(log, "a");
-    engine = spawn(process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], {
+    engine = spawn(process.execPath, [ENGINE], {
       cwd: REPO, detached: true, stdio: ["ignore", out, out],
       env: { ...env, ...USAGE_INERT_ENV, MOSS_ACCEPT_TIME_SCALE: "3", MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user },
     });
