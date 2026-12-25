@@ -115,7 +115,7 @@ final class PermissionChangeTests: XCTestCase {
     func testAPlanSaysWhatCameOfIt() throws {
         let part = try XCTUnwrap(SampleData.codePlan.compactMap(\.question).first?.parts.first)
         XCTAssertEqual(part.plan?.hasPrefix("## Dark mode"), true)
-        XCTAssertEqual(["Start", "Keep planning", "Look at the charts too."].flatMap(part.rows), ["Started", "Kept planning", "Look at the charts too."])
+        XCTAssertEqual(["Start", "Keep planning", "Look at the charts too."].map(part.given), ["Started", "Kept planning", "Look at the charts too."])
     }
 
     func testEveryLevelHasItsPolicyAndOnlyFullyAutomaticAsksFirst() {

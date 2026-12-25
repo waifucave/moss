@@ -10,6 +10,7 @@ import { MarkdownText } from "../Markdown";
 import { S } from "../strings";
 import type { QuestionItem } from "../types";
 import { CodeQuestion, OwnAnswer } from "./CodeQuestion";
+import { useKeptAnswer } from "./kept-answer";
 import { Cut } from "./Cut";
 
 /** How much of a plan shows before "Show more": while it waits, and once it is over. */
@@ -25,7 +26,7 @@ export function CodeAsk(props: { item: QuestionItem; ctx: MessageContext }) {
 }
 
 export function PlanCard({ item, ctx, plan, initialWords = "", initialMenu = false }: { item: QuestionItem; ctx: MessageContext; plan: string; initialWords?: string; initialMenu?: boolean }) {
-  const [words, setWords] = useState(initialWords);
+  const [words, setWords, done] = useKeptAnswer(ctx.session, item, () => initialWords);
   const [sent, setSent] = useState(false);
   const [failed, setFailed] = useState(false);
   const [menu, setMenu] = useState(initialMenu);
@@ -51,7 +52,7 @@ export function PlanCard({ item, ctx, plan, initialWords = "", initialMenu = fal
     if (!can) return;
     setSent(true);
     setFailed(false);
-    answer!(item.callId, start, own && !start ? words.trim() : undefined).catch(() => { setSent(false); setFailed(true); });
+    answer!(item.callId, start, own && !start ? words.trim() : undefined).then(done, () => { setSent(false); setFailed(true); });
   };
   const change = ctx.actions.onPlanLevel;
   const level = ctx.planThen === undefined ? undefined : LEVEL_WORDS[ctx.planThen]?.short ?? ctx.planThen;
