@@ -31,7 +31,7 @@ Found a security problem? Don't open an issue — see [SECURITY.md](SECURITY.md)
 | **pnpm** | Runs the workspaces' tests (`pnpm test`). `bun install` is what installs them. |
 | **A GitHub token with `read:packages`** | The `@waifucave` packages (the agent SDK's `@waifucave/clover-agent-sdk`, `@waifucave/clover-agent-runtime`, `@waifucave/clover-provider-runtime`, `@waifucave/clover-provider-catalog` and `@waifucave/clover-provider-conformance` among them, published from the `clover-sdk` repo) are on GitHub Packages, which needs a token even to read. The repo's own `@waifucave/moss-*` packages are workspaces here and never come from the registry. `bun install` takes it from `NODE_AUTH_TOKEN` (see [First build](#first-build)). |
 | **Rust (`cargo`)** | Only for `native/link`, the link sidecar (`moss-link`). Without it the dev daemon still runs, local-only, with no links to other devices. |
-| **Xcode with `xcodegen`**, or **Gradle 8.13 with JDK 21** | Only for the phone apps: `apps/ios` (iOS 26 or later) and `apps/android`. |
+| **Xcode with `xcodegen`**, or **Gradle 9.8 with JDK 21** | Only for the phone apps: `apps/ios` (iOS 27 or later) and `apps/android` (Android 8 or later). |
 
 TypeScript-only contributions (the engine, the CLI, tools, providers, plugins, the apps' TypeScript)
 need nothing from the last two rows.
@@ -42,11 +42,14 @@ need nothing from the last two rows.
 - `packages/protocol` is the contract between the engine and every client; `packages/plugin-sdk` is the
   plugin SDK.
 - `apps/desktop` is MOSS Code and `apps/moss` is MOSS: two Electron apps on the one engine.
-- `plugins/moss` holds MOSS's own bundled plugins, the agent plugins among them.
+- `plugins/moss` holds MOSS's own bundled plugins, the agent plugins among them; the other folders of
+  `plugins/` are bundled plugins of their own (Office, Creative, Media, the usage readers and more).
 - `apps/ios` and `apps/android` are the phone apps; `native/` holds the per-OS helpers, each with its
   own README.
 - `services/` holds the web services and the website.
 - The Swift code under `apple/` is from the previous app: MOSS's apps don't ship it.
+- `docs/moss-layout.md` has the conventions of each folder, `docs/moss-spec.md` the product's decisions, and
+  [CLAUDE.md](CLAUDE.md) an index of how each part works, for people as much as for agents.
 
 ## First build
 
@@ -123,7 +126,7 @@ cd packages/core && bun test           # one package
 bun test path/to/file.test.ts          # one file (path substring match)
 bun test -t "test name"                # one test by name
 
-bun run verify:workflow                # workflows e2e against the REAL compiled binary
+bun run verify:workflow                # workflows against the real compiled binary
 ```
 
 The phone apps' tests run in their own tools: `xcodebuild test -scheme MossPhoneKit` in
@@ -192,8 +195,8 @@ never pass either one; a security test pins that.
 - **Codex's `originator` is `"moss"`.** That's a deliberate terms-of-service decision. Don't "fix" it
   to a first-party value. The value sent is `codexOriginator` in `packages/core/src/runtime-sdk/brand.ts`
   (every session's brand, and the process-wide identity `runtime-sdk/process-identity.ts` installs).
-- The Sparkle public key in `apple/Winter/project.yml` belongs to the app that came before MOSS, whose
-  update feed still depends on it. Leave it as it is.
+- **An installed app of an earlier name is somebody's too.** Never start, stop, change or clean one, its
+  home or its Keychain items. [CLAUDE.md](CLAUDE.md) names them.
 
 ## Sending a pull request
 
@@ -204,7 +207,7 @@ never pass either one; a security test pins that.
   months. Write your PR description the same way.
 - **Run the tests for what you touched**, and say which ones you ran. If your change touches what a
   phone sees, that means the phone apps' tests too.
-- **Don't bump the version** — releases run through `scripts/release.ts`.
+- **Don't bump the version.** That is part of a release ([docs/release-by-hand.md](docs/release-by-hand.md)).
 - **UI changes: include a screenshot.** Colours and type come from the theme tokens
   (`packages/plugin-sdk/src/catalogs/tokens.ts`), never raw hex; `docs/moss-brand.md` covers the logo.
 

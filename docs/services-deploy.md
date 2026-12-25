@@ -1,10 +1,10 @@
-# Deploying the services (lane DP, 2026-11-24)
+# Deploying the services
 
-Nothing is deployed. Cloudflare was asked read-only on 2026-11-24 and none of the Workers named below exists on the owner's account, under the old names or any `moss-*` name, so the Workers are named `moss-accounts`, `moss-handshake`, `moss-push`, `moss-forwarder`, `moss-web`, `moss-relay` (and `moss-hello`, which is never deployed). The signature, key and header tags in the wire code (the account and handshake statements, the authorization header, the box label) keep their old spellings: no service verifies them, but data already on the owner's disk was made under them and the residue test pins them.
+Written on 24 November 2026, when none was deployed; the handshake service has run since December. Which others run is not kept on this page: the script reads it from Cloudflare before it changes anything. The Workers are named `moss-accounts`, `moss-handshake`, `moss-push`, `moss-forwarder`, `moss-web`, `moss-relay` (and `moss-hello`, which is never deployed). The signature, key and header tags in the wire code (the account and handshake statements, the authorization header, the box label) keep their old spellings: no service verifies them, but data already on people's disks was made under them and the residue test pins them.
 
-The small services phones and other devices need live under `services/`. They are built and tested and have never been deployed. This page
-says what each is, what it takes to deploy it, and how the owner does it with one command. Nothing here deploys anything: the script's
-only mode that runs without the owner's own flag is a dry run, and the dry run touches no account. The contract is `docs/moss-spec.md` §8
+The small services phones and other devices need live under `services/`. This page
+says what each is, what it takes to deploy it, and how it is done with one command. Nothing here deploys anything: the script's
+only mode that runs without the `--deploy` flag is a dry run, and the dry run touches no account. The contract is `docs/moss-spec.md` §8
 (accounts, links, relays, the web companion) and §10 (the content-free push).
 
 ## The one command
@@ -45,8 +45,8 @@ check cannot see them). A dry run never passes the Cloudflare lines to wrangler.
 | 2 | `services/handshake` | `moss-<service>` | `handshake.<domain>` | after accounts |
 | 3 | `services/push` | `moss-<service>` | `push.<domain>` | after accounts |
 | 4 | `services/forwarder` | `moss-<service>` | `hooks.<domain>` | after accounts |
-| 5 | `services/web` | `moss-<service>` | `app.moss.<domain>` (a placeholder host; the owner picks the final one; it is set in `services/web/wrangler.jsonc` and in the companion-web plugin's `DEFAULT_WEB`, and a test fails if they differ) | after the handshake: its `/config.json` points at it (the handshake's `WEB_ORIGINS` names this host, which does not need to exist yet) |
-| - | `services/relay` | `moss-<service>` | the user's own `workers.dev` address | NOT in the owner's deploy: each user runs it in their own Cloudflare account (spec §8.3); `--only relay` with `MOSS_RELAY_ORIGIN` and `MOSS_RELAY_KEY` |
+| 5 | `services/web` | `moss-<service>` | `app.moss.<domain>` (a placeholder host, not final; it is set in `services/web/wrangler.jsonc` and in the companion-web plugin's `DEFAULT_WEB`, and a test fails if they differ) | after the handshake: its `/config.json` points at it (the handshake's `WEB_ORIGINS` names this host, which does not need to exist yet) |
+| - | `services/relay` | `moss-<service>` | the user's own `workers.dev` address | NOT in this deploy: each user runs it in their own Cloudflare account (spec §8.3); `--only relay` with `MOSS_RELAY_ORIGIN` and `MOSS_RELAY_KEY` |
 | - | `services/hello` | `moss-<service>` | never | the layout's example and the emulator's smoke test |
 
 `services/shared` is not a Worker: the Workers bundle it.
@@ -55,7 +55,7 @@ check cannot see them). A dry run never passes the Cloudflare lines to wrangler.
 
 All are Cloudflare Workers (`compatibility_date` 2026-10-01), SQLite-backed Durable Objects, `observability` off, and rate limits through the
 `ratelimits` binding (per Cloudflare location). The committed `wrangler.jsonc` has a local profile at the top level (tests, emulators) and an
-`env.production` profile; the deploy script renders `env.production` flat, with the owner's names over it, into its output folder and gives wrangler that file.
+`env.production` profile; the deploy script renders `env.production` flat, with the names from the env file over it, into its output folder and gives wrangler that file.
 It never edits the committed ones.
 
 | Service | One line | Durable Objects | Variables (by name) | Secrets | Bindings besides |
@@ -67,7 +67,7 @@ It never edits the committed ones.
 | web | the web companion's page and its `/config.json` | none | `HANDSHAKE_ORIGIN`, `ALLOWED_HANDSHAKES` | none | static assets (`dist/`, built by `bun scripts/build.ts` first) |
 | relay | the user's own relay (rooms for encrypted frames, mailboxes for sealed sync mail) | `RoomDO`, `MailboxDO` | `RELAY_ORIGIN`, `TICKET_HOURS` | `RELAY_KEY` | `CONNECT_RATE`, `API_RATE` |
 
-The names the owner supplies are exactly the `MOSS_*` names in `services/deploy.env.example`; `scripts/services/manifest.ts` maps each to the Worker variable or secret
+The names you supply are exactly the `MOSS_*` names in `services/deploy.env.example`; `scripts/services/manifest.ts` maps each to the Worker variable or secret
 it becomes. `scripts/services/services-deploy.test.ts` fails when the template, the manifest, a `wrangler.jsonc` or an `Env` interface stop agreeing (a new required variable added to a
 Worker without a line in the manifest fails it).
 
@@ -77,18 +77,18 @@ Worker without a line in the manifest fails it).
 |---|---|---|
 | the engine's account client | accounts (`https://waifucave.com/auth`), handshake | `PRODUCTION_ACCOUNT_SERVICE` in `packages/core/src/identity/account-config.ts` and `WAIFUCAVE_DEVICE_SERVICES` in `packages/core/src/devices/account-devices.ts`, built in. A release build ignores `MOSS_ACCOUNT_*` and `MOSS_HANDSHAKE_URL` (dev and test builds take them). The sign-in project's `authUrl` and `anonKey` come from `<home>/account.json`. |
 | `plugins/moss/plugins/push` | push | `DEFAULT_ORIGIN` in its `host/index.ts`, capability `network:push.waifucave.com`; parked `not-yet`, reason `push-origin` |
-| `plugins/moss/plugins/forwarder` (and `trigger-webhook`) | forwarder | `DEFAULT_ORIGIN`, `network:hooks.waifucave.com`; parked, reason `webhook-keys` |
+| `plugins/moss/plugins/forwarder` (and `trigger-webhook`) | forwarder | `DEFAULT_ORIGIN`, `network:hooks.waifucave.com`; on |
 | `plugins/moss/plugins/companion-web` | handshake, web | `DEFAULT_HANDSHAKE`, `DEFAULT_WEB`; parked, reason `pairing-registry` |
 | `plugins/moss/plugins/companion-ios` | handshake | through the engine; parked, reason `pairing-registry` |
 | `plugins/moss/plugins/relay-cloudflare` | the user's relay | its `origin` setting and `relay-key` secret; parked, reason `device-id` |
 | the routine engine | forwarder's webhook base | `packages/core/src/routines/engine.ts` |
 
-Everything above stays switched off in the product until the service exists (`docs/devices-map.md` has the same table with what else lifts each one).
+What is marked parked above stays switched off in the product until its service exists (`docs/devices-map.md` has the same table with what else lifts each one).
 Deploying alone does not flip a plugin: `availability` is a line in each `moss.json`, taken out in a release once the live check passes.
 
 ## What the dry run proves, and what only a real deploy can
 
-The dry run proves: every name the Workers read is covered by the template and the manifest; the owner's names render into complete configurations
+The dry run proves: every name the Workers read is covered by the template and the manifest; your names render into complete configurations
 (routes, variables, bindings, migrations); each Worker bundles and wrangler accepts its configuration (`wrangler deploy --dry-run`, no login, no network);
 the web page builds; the order is consistent. It runs in CI (non-gating, `.github/workflows/services-dry-run.yml`).
 
@@ -96,20 +96,19 @@ Only a real deploy can show: that the API token has the right scopes; that the z
 resolves; that the Supabase project accepts the anon key; that Apple accepts the APNs key, team and topics; the first real pairing and push. `post-deploy.ts --smoke` checks what can be checked
 without an account (accounts' public keys, which must carry no private part; the web page's config pointing at the deployed handshake; push serving its VAPID key; the others answering an unknown path with their own JSON refusal rather than Cloudflare's error page).
 
-## What the owner must supply
+## What you must supply
 
 1. A Cloudflare account, and a domain whose DNS is on it (a zone). An API token and the account id. The scopes the token needs are TO CONFIRM ON THE FIRST LIVE RUN: expected are Account > Workers Scripts: Edit, Zone > Workers Routes: Edit (the `/auth/*` route), Zone > DNS: Edit and Zone > Zone: Read (custom domains), and Account > Account Settings: Read for the secret lists; create the token with exactly those and add whichever the first run names as missing. Workers' SQLite Durable Objects, rate limits and custom domains exist on the Free plan to the best of my reading; check Cloudflare's current plan limits before the first deploy. Domain: whatever the registrar charges.
 2. A Supabase project (the sign-in: the accounts Worker asks it who a session belongs to): its URL and its public anon key. Its free tier is enough to start. (Sign-in providers and email templates are set up inside it.)
 3. For phone push: an Apple Developer Program membership (paid, per year) and an APNs auth key (.p8) with its key id and team id, and the two iPhone apps' bundle ids (MOSS's and MOSS Code's). Web Push needs nothing from anyone: `--generate all` makes the pair.
-4. Later, for Android: a Firebase project. `services/push/src/fcm.ts` is a stub today (`fcmConfig` returns null, a registration is refused `not_configured`), so FCM needs code as well as a project.
-5. The secrets the script makes for him: `--generate` for the signing keys, tag keys, account-id key and the two ticket secrets. He keeps them; the account-id key must never be lost.
+4. For Android: a Firebase project and its service account. Without them `fcmConfig` (`services/push/src/fcm.ts`) finds nothing, and a phone's registration is refused `not_configured`.
+5. The secrets the script makes for you: `--generate` for the signing keys, tag keys, account-id key and the two ticket secrets. Keep them; the account-id key must never be lost.
 
-After it he can: sign in once and see one account on two computers; pair a computer by a short code over the internet (the handshake), and a browser through the web companion; have routines' webhooks held while a computer is away
-(once `webhook-keys` is done); and, with the iPhone app and Apple's key, get a content-free push. Pairing a phone over the internet also needs the iPhone app (not in the first build, spec §10); that part and the plugins' `not-yet` lines are the product's work, listed against each plugin above.
+After it you can: sign in once and see one account on two computers; pair a computer by a short code over the internet (the handshake), and a browser through the web companion; have routines' webhooks held while a computer is away; and, with the iPhone app and Apple's key, get a content-free push. A plugin's `not-yet` line comes out in a release, once what it waits for is there (above).
 
 ## What would not work as written
 
-- **Another domain needs a rebuild.** The addresses and the token audiences (`hooks.waifucave.com`, `push.waifucave.com`, `handshake.waifucave.com`) are built into the engine and the plugins, and a release build ignores the environment on purpose. The templated hosts default to the same names under the owner's domain; `post-deploy.ts` prints the files to change if the domain differs from the built-in one. Nothing was changed in the engine for this lane.
+- **Another domain needs a rebuild.** The addresses and the token audiences (`hooks.waifucave.com`, `push.waifucave.com`, `handshake.waifucave.com`) are built into the engine and the plugins, and a release build ignores the environment on purpose. The templated hosts default to the same names under your domain; `post-deploy.ts` prints the files to change if the domain differs from the built-in one. Nothing was changed in the engine for this lane.
 - **No health endpoint exists** in any Worker. The smoke check uses what exists (public keys, `/config.json`, `/v1/vapid`, a JSON 4xx refusal). A `GET /healthz` in each Worker would be cleaner; it changes six Workers and their tests, so it was left out.
 - **The `<domain>/auth/v1/*` and `<domain>/auth/.well-known/*` routes** need the apex name to have a proxied (orange-cloud) DNS record in the zone, or requests never reach the Worker. `MOSS_ACCOUNTS_HOST` gives accounts a host of its own as a custom domain instead (which Cloudflare creates the record for), but then the engine's built-in issuer differs.
 - The committed `env.production` profiles name `waifucave.com` as a default and leave `AUTH_URL`, `APNS_*` and `VAPID_PUBLIC_KEY` empty; the deploy script overrides all of them, and a test fails if a rendered configuration still names `waifucave`.

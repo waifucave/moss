@@ -115,7 +115,7 @@ export const RENAME_ALLOWLIST: readonly AllowlistEntry[] = [
   {
     id: "clover-docs",
     regex: /norma|Norma|NORMA/g,
-    files: ["docs/moss-*.md", "docs/research/**"],
+    files: ["docs/moss-*.md", "docs/research/**", "docs/archive/**"],
     why: "the Clover spec and plan, and the research and spike reports behind them, name Norma's migrations, its home and the Norma v2 folder as history",
   },
   {
