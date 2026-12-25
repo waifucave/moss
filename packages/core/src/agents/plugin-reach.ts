@@ -32,7 +32,7 @@ import { loadAgainMessage, toolOffMessage, type LoadsForgotten } from "../approv
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { LISTED_LEAD, NOT_LOADED_LEAD, PLUGIN_TEXT_RULE, pluginLine, pluginLines, textInPrompt, textsWithLoad } from "../runtime-sdk/turn-loop/plugin-texts";
 import { addsToolsAtEnd } from "../runtime-sdk/search-loads";
-import { glossaryIndex, moreLine, noMatches, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, startingLine, stillAfterWait, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
+import { agentDefinitionOf, glossaryIndex, moreLine, noMatches, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, startingLine, stillAfterWait, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
 import { partsServe } from "../runtime-sdk/turn-loop/only-backends";
 import { toolDisplay } from "../runtime-sdk/tool-display";
@@ -42,6 +42,7 @@ import type { McpAppsService } from "../mcp-apps/service";
 import type { UiResourceContent } from "../mcp-apps/resource";
 import { waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type BridgeToolDef, type BridgeToolSource, type GlossaryAnswer, type PendingApp } from "./bridge/tools";
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
+import { heldIn, heldLines, mayHave } from "./held-tools";
 import { followPlace, type PhoneEnvironment } from "../tree/route";
 import type { TreeDirectory } from "../tree/tree";
 import {
@@ -133,20 +134,21 @@ export interface AgentEnvironments {
 function sessionServers(d: Pick<AgentPluginReachDeps, "servers" | "environments">, s: AgentSessionFacts, opts?: { keepOff?: boolean }): readonly BotMcpServer[] {
   const attached = d.environments?.of(s.id) !== undefined;
   const all = d.servers(s.kind, s.backend, s.bot, { ...(opts?.keepOff === true ? { keepOff: true } : {}), ...(attached ? { oneHome: true } : {}) });
-  return s.off === undefined || s.off.length === 0 ? all : all.filter((x) => !s.off!.includes(x.plugin));
+  const on = s.off === undefined || s.off.length === 0 ? all : all.filter((x) => !s.off!.includes(x.plugin));
+  return s.held === undefined ? on : on.map((x) => ({ ...x, tools: x.tools.filter((t) => mayHave(s.held, `${x.server}__${t.name}`, true)) })).filter((x) => x.tools.length > 0);
 }
 
 /** The tools only other environments have, for an attached session; none otherwise. */
 function sessionOthers(d: Pick<AgentPluginReachDeps, "environments">, s: AgentSessionFacts): readonly OtherTool[] {
   const env = d.environments;
-  if (env === undefined || env.of(s.id) === undefined) return [];
+  if (env === undefined || env.of(s.id) === undefined || s.held !== undefined) return [];
   try { return otherToolsOf(env.remoteOnly(s.kind, s.backend, s.bot)).filter((t) => s.off?.includes(t.plugin) !== true); } catch { return []; }
 }
 
 /** Whether an attached session's bridge offers `run_tool`: another environment runs the engine. */
 function offersRunTool(d: Pick<AgentPluginReachDeps, "environments">, s: AgentSessionFacts | undefined): boolean {
   const env = d.environments;
-  if (env === undefined || s === undefined || env.of(s.id) === undefined) return false;
+  if (env === undefined || s === undefined || env.of(s.id) === undefined || s.held !== undefined) return false;
   try { return hasOtherEngine(env.tree.names(), env.tree.directory.self()); } catch { return false; }
 }
 
@@ -523,6 +525,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
         inputSchema: t.tool.inputSchema as Record<string, unknown>,
         ...(t.tool.load === "preload" ? { preload: true } : {}),
         ...(t.tool.title === undefined ? {} : { displayTitle: t.tool.title }),
+        ...(t.name === t.full ? {} : { full: t.full }),
       }));
       // `run_tool`: one constant schema, offered to an attached session when another environment runs the engine.
       // Its per-call concurrency answer (agent SDK 0.0.120) rides the def for the in-process bridge only: the
@@ -646,6 +649,7 @@ export function agentPluginParts(d: Pick<AgentPluginReachDeps, "registry" | "wat
       }
       return parts;
     },
+    heldOf: (x) => agentDefinitionOf(d.registry, `${x.pluginId}:${x.id}`)?.held,
     ...(d.watch === undefined ? {} : { watch: (fn: () => void) => d.watch!(fn) }),
   };
 }
@@ -675,7 +679,8 @@ function agentMarkdown(registry: Pick<PluginRegistry, "entries" | "get">, plugin
     // An object entry: Claude Code wants a name and a description in the front matter.
     const name = partName(pluginId, id);
     const body = raw.replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, "");
-    return `---\nname: ${name}\ndescription: ${JSON.stringify(`An agent from the plugin ${pluginId}`)}\n---\n${body}`;
+    const held = heldIn(raw);
+    return `---\nname: ${name}\ndescription: ${JSON.stringify(`An agent from the plugin ${pluginId}`)}\n${held === undefined ? "" : heldLines(held)}---\n${body}`;
   }
   return undefined;
 }
@@ -766,6 +771,7 @@ export function lateAgentPlugins(deps: () => AgentPluginReachDeps | undefined, w
     },
     pluginParts: {
       parts: async (id, s) => { const d = deps(); return d === undefined ? NO_PARTS : agentPluginParts(d).parts(id, s); },
+      heldOf: (x) => { const d = deps(); return d === undefined ? undefined : agentPluginParts(d).heldOf?.(x); },
       ...(watch === undefined ? {} : { watch }),
     },
     // Late as the rest: until the approvals run, a transfer's read or write of this disk is refused, never let through unjudged.

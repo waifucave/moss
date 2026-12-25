@@ -25,7 +25,7 @@ function fakeHost(): { host: FrameHost; ops: string[]; win: FrameWindow & Record
 }
 
 describe("the editor's page", () => {
-  test("the editor's entry scripts are imported into the editor frame through downloads.import, in order, after the file layer is on its window", async () => {
+  test("the editor's entry scripts are imported into the editor frame, in order, after the file layer is on its window", async () => {
     const { host, ops, win } = fakeHost();
     const desktop = { marker: true };
     const imports: [string, unknown][] = [];

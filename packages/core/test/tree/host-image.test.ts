@@ -3,7 +3,7 @@
 // (the runtime under its own name) that holds the token and says hello as the host is refused without touching the real host's start.
 // It runs in the tree job on Windows and Linux (Windows through OpenProcess + QueryFullProcessImageNameW), and is a no-op on macOS.
 import { afterAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, linkSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AppInstallRecord } from "@waifucave/moss-protocol";
@@ -80,6 +80,29 @@ describe("a host.ready is the installed host's own program", () => {
     expect(peerImageIdentity(2 ** 22 - 3, os)).toBeNull();
   }, 30_000);
 
+  for (const [what, place] of [["one file under two names, as the deb and the rpm install them", linkSync], ["two files, as an older install has them", copyFileSync]] as const) {
+    test(`Linux, MOSS's window program and the host it carries, ${what}: the host is accepted, the window program under its own name is refused`, async () => {
+      if (os !== "linux") return;
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-host-image-")));
+      temps.push(root);
+      const folder = join(root, "moss"), home = join(root, "home");
+      const app = join(folder, "moss-app"), host = join(folder, "resources", "host", "moss-host");
+      mkdirSync(join(folder, "resources", "host"), { recursive: true });
+      mkdirSync(join(home, "apps"), { recursive: true });
+      copyFileSync(process.execPath, app);
+      place(app, host);
+      const rec: AppInstallRecord = { record: 1, program: "moss", bundlePath: folder, release: "1.111.1", carries: { engine: true, host: true }, seenAt: 1 };
+      writeFileSync(join(home, "apps", "moss.json"), JSON.stringify(rec));
+      expect(fileIdentity(app) === fileIdentity(host)).toBe(place === linkSync);
+      const check = hostImageCheck({ home, os, dist: true, env: {} });
+      const [asHost, asApp] = [peerImage(await run(host), os), peerImage(await run(app), os)];
+      expect([asHost.name, asApp.name]).toEqual([host, app]);
+      expect(check(asHost.id!, asHost.name)).toEqual({ ok: true });
+      expect(check(asApp.id!, asApp.name)).toMatchObject({ ok: false, kind: "other" });
+      expect(check(asHost.id!, undefined)).toMatchObject({ ok: false, kind: "unknown" });
+    }, 30_000);
+  }
+
   test("a host whose file was replaced since it started (an update) is refused: its identity is the old file's, not the file now at the path", async () => {
     if (os !== "linux") return; // Windows will not replace a running program's file
     const { exe, home, folder } = install();
@@ -90,7 +113,7 @@ describe("a host.ready is the installed host's own program", () => {
     renameSync(next, exe);
     expect(peerImageIdentity(hostPid, os)).toBe(before);
     expect(fileIdentity(exe)).not.toBe(before);
-    expect(hostImageCheck({ home, os, dist: true, env: {} })(before!).ok).toBe(false);
+    expect(hostImageCheck({ home, os, dist: true, env: {} })(before!, exe).ok).toBe(false);
   }, 30_000);
 
   test("a release build never takes MOSS_HOST_COMMAND or a peer when no host is installed; a development build does, and says so once", async () => {
@@ -229,7 +252,7 @@ describe("a host.ready is the installed host's own program", () => {
     });
     const conn = (pid: number): MossConn => ({
       connId: pid, role: "app", caller: { kind: "user", client: "app" } as MossConn["caller"], features: [], clientName: "host", surface: "host", program: "host",
-      areas: new Set(), follows: new Map(), send: () => "1", notify: () => {}, peerPid: pid, peerImageId: peerImageIdentity(pid, os)!,
+      areas: new Set(), follows: new Map(), send: () => "1", notify: () => {}, peerPid: pid, peerImageId: peerImageIdentity(pid, os)!, peerImageName: peerImage(pid, os).name!,
     });
     const ready = { release: "1.111.1", bundlePath: "/x", safeMode: false, parts: { surfaces: 1, background: 0, tabs: [] } };
     await expect(Promise.resolve().then(() => door.handlers["host.ready"]!(conn(oldHost.pid), ready))).rejects.toThrow("installed host program's alone");
@@ -276,12 +299,17 @@ describe("a host.ready is the installed host's own program", () => {
     const ids: Record<string, string | null> = { "/opt/moss-code/moss-code": "1:100", "C:\\Apps\\MOSS Code\\MOSS Code.exe": "7:200", "/checkout/electron": "1:300" };
     const base = { home: "/h", env: {}, identityOf: (p: string) => ids[p] ?? null } as const;
     const linux = hostImageCheck({ ...base, os: "linux", dist: true, installed: () => ["/opt/moss-code/moss-code"] });
-    expect(linux("1:100")).toEqual({ ok: true });
+    const bin = "/opt/moss-code/moss-code";
+    expect(linux("1:100", bin)).toEqual({ ok: true });
     // The same name at another place, a deleted-and-replaced file, a bind-mounted stand-in: another identity, refused.
-    expect([linux("1:101").ok, linux("2:100").ok, linux(undefined).ok]).toEqual([false, false, false]);
+    expect([linux("1:101", bin).ok, linux("2:100", bin).ok, linux(undefined).ok]).toEqual([false, false, false]);
+    // The host's own file started under another name, and a name that could not be read: not the host.
+    expect([linux("1:100", "/opt/moss-code/other").ok, linux("1:100").ok]).toEqual([false, false]);
+    // An install folder reached through a link: the system names a running program by its real path.
+    expect(hostImageCheck({ ...base, os: "linux", dist: true, installed: () => [bin], finalName: () => "/data/moss-code/moss-code" })("1:100", "/data/moss-code/moss-code")).toEqual({ ok: true });
     // A DEFINITE different program is "other" (the host leaves); what the engine cannot tell is "unknown" (the person is told, the host stays).
     const kind = (v: { ok: boolean; kind?: string }) => (v.ok ? "ok" : v.kind);
-    expect([kind(linux("1:101")), kind(linux("2:100")), kind(linux(undefined))]).toEqual(["other", "other", "unknown"]);
+    expect([kind(linux("1:101", bin)), kind(linux("2:100", bin)), kind(linux("1:100", "/opt/moss-code/other")), kind(linux(undefined)), kind(linux("1:100"))]).toEqual(["other", "other", "other", "unknown", "unknown"]);
     expect(kind(hostImageCheck({ ...base, os: "linux", dist: true, installed: () => [] })("1:100"))).toBe("unknown");
     const win = hostImageCheck({ ...base, os: "win32", dist: true, installed: () => ["C:\\Apps\\MOSS Code\\MOSS Code.exe"], longName: (p) => p });
     expect(win("7:200", "C:\\Apps\\MOSS Code\\MOSS Code.exe")).toEqual({ ok: true });
@@ -318,10 +346,11 @@ describe("an AppImage's host runs from a mount of its own file", () => {
     const base = { home: "/h", env: {}, log: () => {} };
     const ids: Record<string, string> = { "/a/App.AppImage": "3:4", "/opt/other": "9:9" };
     const check = (installed: string) => hostImageCheck({ ...base, os: "linux", dist: true, installed: () => [installed], identityOf: (p) => ids[p] ?? null });
-    expect(check("/a/App.AppImage")(`1:2${MOUNT_MARK}3:4`)).toEqual({ ok: true });
-    expect(check("/a/App.AppImage")(`1:2${MOUNT_MARK}5:6`).ok).toBe(false);
-    expect(check("/a/App.AppImage")("1:2").ok).toBe(false);
-    expect(check("/opt/other")(`1:2${MOUNT_MARK}3:4`).ok).toBe(false);
+    const inside = "/tmp/.mount_App/resources/host/moss-host";
+    expect(check("/a/App.AppImage")(`1:2${MOUNT_MARK}3:4`, inside)).toEqual({ ok: true });
+    expect(check("/a/App.AppImage")(`1:2${MOUNT_MARK}5:6`, inside).ok).toBe(false);
+    expect(check("/a/App.AppImage")("1:2", inside).ok).toBe(false);
+    expect(check("/opt/other")(`1:2${MOUNT_MARK}3:4`, inside).ok).toBe(false);
   });
   test("a plain process is no AppImage peer, and another mount namespace is never one", async () => {
     if (os !== "linux") return;
@@ -342,8 +371,8 @@ describe("an AppImage's host runs from a mount of its own file", () => {
     expect(await appImageOfPeer(process.pid, () => line, async () => new Map([["APPIMAGE", "/opt/moss-code/moss-code"]]))).toBeNull();
     const ids: Record<string, string> = { "/opt/moss-code/moss-code": "7:7", "/a/App.AppImage": "7:7" };
     const check = (installed: string) => hostImageCheck({ home: "/h", env: {}, log: () => {}, os: "linux", dist: true, installed: () => [installed], identityOf: (p) => ids[p] ?? null });
-    expect(check("/opt/moss-code/moss-code")(`${here}${MOUNT_MARK}7:7`).ok).toBe(false);
-    expect(check("/a/App.AppImage")(`${here}${MOUNT_MARK}7:7`).ok).toBe(true);
+    expect(check("/opt/moss-code/moss-code")(`${here}${MOUNT_MARK}7:7`, "/opt/moss-code/moss-code").ok).toBe(false);
+    expect(check("/a/App.AppImage")(`${here}${MOUNT_MARK}7:7`, "/tmp/.mount_App/moss-code").ok).toBe(true);
   });
   test("a peer whose environment can't be read in time is 'could not confirm' (id null), not a refusal and not a stall", async () => {
     if (os !== "linux") return;

@@ -2,6 +2,7 @@
 // session can load (a trusted project's own enabled keys from a directory marketplace included) and the
 // servers subagent definitions declare inline — and `mcpServerNameDefined`, which `mcp.remove`/`mcp.rename`
 // consult before dropping a name's connector permissions.
+import { setGitAskForTests } from "../../../src/platform/git-ask";
 import { describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -139,11 +140,13 @@ describe("review 8: a trusted repository's LINKED WORKTREES count", () => {
     git(["worktree", "add", "-q", "-b", `r8b-${Math.random().toString(16).slice(2)}`, wt]);
     write(join(f.project, ".moss", "mcp.json"), { mcpServers: { main_only: { type: "stdio", command: "m" } } });
     const onlyWorktree = { isTrusted: (d: string) => d === realpathSync(wt), list: () => [realpathSync(wt)] } as unknown as TrustStore;
-    const spawn = spyOn(Bun, "spawnSync");
+    const spawn = spyOn(Bun, "spawnSync"), asked: string[] = [];
+    setGitAskForTests({ asked: (args) => { asked.push(args.join(" ")); } });
     try {
       expect(mcpServerNameDefined(f.home, "main_only", { trust: onlyWorktree })).toBe(true);
       expect(spawn).not.toHaveBeenCalled();
-    } finally { spawn.mockRestore(); }
+      expect(asked).toEqual([]);
+    } finally { spawn.mockRestore(); setGitAskForTests(); }
   });
 
   test("fail-safe: a trusted repository git cannot list reads as defined; a plain directory has no worktrees", () => {

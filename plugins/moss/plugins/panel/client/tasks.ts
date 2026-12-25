@@ -4,6 +4,7 @@ import type { PluginApi, SessionView as Session } from "@waifucave/moss-plugin-s
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import type { CoreClient } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { S } from "./strings";
 import type { SessionAgentStatus, SessionTaskRow, TaskInside, TaskStep } from "./types";
 
 /** `session.tasks`, as the core answers it. */
@@ -12,6 +13,8 @@ export interface Task {
   failed: number; canStop: boolean; session?: string; steps?: boolean; output?: boolean;
   /** Work a connector does, and what a running task says of itself now. */
   connector?: boolean; note?: string;
+  /** A task of many agents at once: how they stand; and of one of those, the task it works for. */
+  many?: { running: number; finished: number }; of?: string;
   /** The page it serves, and the environment it does so on. */
   server?: { url: string; computer: string; inside?: boolean };
 }
@@ -38,7 +41,7 @@ export const GATHER = { ms: 250 };
 export const SERVER_WAIT = { everyMs: 2_000, forMs: 90_000 };
 /** How often a connector's running work is asked how it stands. */
 export const CONNECTOR_WAIT = { ms: 5_000 };
-const moved = (v: Session) => JSON.stringify([v.status, v.waiting, v.subagents, v.needsYou, v.title]);
+const moved = (v: Session) => JSON.stringify([v.status, v.waiting, v.subagents, v.manyAgents, v.needsYou, v.title]);
 
 const ofConnectors = (all: Tasks): Tasks => {
   const tasks = all.tasks.filter((t) => t.connector && t.state === "running");
@@ -97,7 +100,7 @@ export function useTasks(api: PluginApi, core: CoreClient | undefined, id: strin
 const rowOf = (t: Task, here?: string): SessionTaskRow => ({
   id: t.id, title: t.title, backend: "", command: t.kind === "command", status: t.state === "running" ? "running" : t.state === "failed" ? "failed" : "completed",
   startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), failed: t.failed, canStop: t.canStop, opens: t.session !== undefined,
-  ...(t.session === undefined ? {} : { session: t.session }), ...(t.steps ? { steps: true } : {}), ...(t.output ? { output: true } : {}), ...(t.note ? { note: t.note } : {}),
+  ...(t.session === undefined ? {} : { session: t.session }), ...(t.steps ? { steps: true } : {}), ...(t.output ? { output: true } : {}), ...(t.many ? { many: true, note: S.manyAgents(t.many.running + t.many.finished, t.many.finished) } : t.note ? { note: t.note } : {}),
   ...(t.server && here !== undefined ? { server: { url: t.server.url, ...(t.server.computer === here ? {} : { elsewhere: t.server.computer }), ...(t.server.inside ? { inside: true } : {}) } } : {}),
 });
 
@@ -110,7 +113,10 @@ export function rowsOf(data: { tasks?: Tasks; agents: Session[]; here?: string }
     const t = tasks.find((x) => x.session === a.id);
     return { ...(t ? rowOf(t, data.here) : {}), id: a.id, ...(t ? { task: t.id } : {}), session: a.id, opens: true, title: a.title ?? nameOf(a.backend) ?? a.id, backend: nameOf(a.backend) ?? "", status: agentState(a) };
   });
-  const others = tasks.filter((t) => !data.agents.some((a) => a.id === t.session)).map((t) => rowOf(t, data.here));
+  // Those of a task of many stand inside it.
+  const inside = (t: Task) => t.of !== undefined && tasks.some((x) => x.id === t.of);
+  const others = tasks.filter((t) => !inside(t) && !data.agents.some((a) => a.id === t.session))
+    .map((t) => ({ ...rowOf(t, data.here), ...(t.many ? { agents: tasks.filter((x) => x.of === t.id).map((x) => rowOf(x, data.here)) } : {}) }));
   return [...agents, ...others].sort((a, b) => Number(isOver(a)) - Number(isOver(b)));
 }
 
@@ -125,5 +131,5 @@ export async function readInside(core: CoreClient, session: string, t: SessionTa
     t.session !== undefined ? quiet(core.call("session.tasks", { id: t.session }) as Promise<Tasks>) : undefined,
     t.output ? quiet(core.call("session.taskOutput", { id: session, task }) as Promise<{ text: string; cut: boolean }>) : undefined,
   ]);
-  return { steps: steps?.steps ?? [], more: steps?.more ?? 0, tasks: (own?.tasks ?? []).map((x) => rowOf(x)), ...(output ? { output } : {}) };
+  return { steps: steps?.steps ?? [], more: steps?.more ?? 0, tasks: t.agents ?? (own?.tasks ?? []).map((x) => rowOf(x)), ...(output ? { output } : {}) };
 }

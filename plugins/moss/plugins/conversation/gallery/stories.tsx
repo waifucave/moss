@@ -60,6 +60,8 @@ import {
   HELPERS,
   HELPERS_AT_WORK,
   HELPERS_OPEN,
+  MANY_AGENTS,
+  MANY_AT_WORK,
   TOOLS_OPEN,
   VISUAL,
   VISUAL_FALLBACK,
@@ -193,11 +195,13 @@ const PERSON = { "--cl-person": "#EF6B81", "--cl-person-mark": PERSON_PAINT.ink,
 /** How that call can end: each question with its answer, or why it has none. */
 const over = (id: string, more: Partial<QuestionItem>): QuestionItem => ({ ...QUESTION_OWN, id: `${QUESTION_OWN.id}-${id}`, state: "answered", ...more });
 const [ENVIRONMENTS, TIME] = QUESTION_OWN.questions as [Question, Question];
-const PLAN_TEXT = `## Dark mode for the settings page
+const PLAN_TEXT = `# Dark mode for the settings page
 
 1. Move the colours of \`settings.css\` onto the theme's tokens. Today eleven of them are written out.
 2. Follow the system's choice, with a switch for **Light**, **Dark** and **System**.
 3. Test both, and take pictures of every tab.
+
+## Not sure yet
 
 The page's layout stays as it is. What I am least sure of: the charts keep colours of their own.`;
 const plan = (id: string, more: Partial<QuestionItem> = {}): QuestionItem => ({
@@ -292,6 +296,12 @@ export const stories: Story[] = [
     title: "Agents sent off together",
     notes: "One row that stays one: both at work; one of them back, opened, each with how it stands; both back.",
     render: () => <View items={HELPERS} turn={{ running: false }} background={{ agents: 3, commands: 0, atWork: HELPERS_AT_WORK }} initialExpanded={HELPERS_OPEN} />,
+  },
+  {
+    id: "conversation/many-agents",
+    title: "Many agents at work",
+    notes: "One row for all of them, with how many are back and what they used so far.",
+    render: () => <View items={MANY_AGENTS} turn={{ running: false }} background={{ agents: 6, commands: 0, atWork: new Set([MANY_AT_WORK.call]), many: MANY_AT_WORK }} onOpenTasks={() => undefined} />,
   },
   {
     id: "conversation/connector-steps",

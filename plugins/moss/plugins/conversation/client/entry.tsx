@@ -20,7 +20,7 @@
 import { S } from "./strings";
 import { useLeftNote } from "./card-notes";
 import { WHOLE_MS } from "./card-whole";
-import { isConnectorTool } from "./tool-phrases";
+import { isConnectorTool, type ManyAtWork } from "./tool-phrases";
 import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { followTerminal } from "@waifucave/moss-plugin-sdk/terminal-screen";
@@ -150,17 +150,20 @@ const RENDERERS = spotRenderers();
 const NEXT_VIEW: Record<TranscriptView, TranscriptView> = { standard: "all", all: "short", short: "standard" };
 /** A chat is short unless every step was asked for: one line for a turn's work, then the answer. (The engine keeps the usual view as none.) */
 /** The agents of its own a session has at work: how many, and the calls that sent them off. */
-const atWorkOf = (s: Pick<SessionView, "subagents">): { agents: number; atWork?: string } => {
-  const on = (s.subagents ?? []).filter((a) => a.state === "running").map((a) => a.id);
-  return { agents: on.length, ...(on.length > 0 ? { atWork: on.join(" ") } : {}) };
+const atWorkOf = (s: Pick<SessionView, "subagents" | "manyAgents">): { agents: number; atWork?: string; many?: string } => {
+  const m = s.manyAgents;
+  const own = (s.subagents ?? []).filter((a) => a.state === "running").map((a) => a.id);
+  const on = [...own, ...(m === undefined ? [] : [m.call])];
+  return { agents: own.length + (m?.running ?? 0), ...(on.length > 0 ? { atWork: on.join(" ") } : {}), ...(m === undefined ? {} : { many: JSON.stringify(m) }) };
 };
 const viewOf = (v: Pick<SessionView, "transcript" | "chat">): TranscriptView => v.transcript ?? (v.chat !== undefined ? "short" : "standard");
 const nextView = (view: TranscriptView, chat: boolean): TranscriptView => (chat && view === "short" ? "all" : NEXT_VIEW[view]);
 
 /** What runs beside the conversation: the agents its agent reported, and its commands. An agent sent into the background is among the tasks too, and counts once. */
-export function besideIt(s: Pick<SessionView, "waiting" | "subagents">): { commands: number; agents: number } {
+export function besideIt(s: Pick<SessionView, "waiting" | "subagents" | "manyAgents">): { commands: number; agents: number } {
   const agents = (s.subagents ?? []).filter((a) => a.state === "running").length;
-  return { agents, commands: Math.max(0, (s.waiting?.tasks ?? 0) - agents) };
+  // A task of many agents is one of the tasks, and its agents count as agents.
+  return { agents: agents + (s.manyAgents?.running ?? 0), commands: Math.max(0, (s.waiting?.tasks ?? 0) - agents - (s.manyAgents === undefined ? 0 : 1)) };
 }
 
 /** An agent session's statuses while it works. */
@@ -439,16 +442,16 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }, [pinnable, core, props.session]);
 
   // What this session waits on, as its own view counts it: its commands in the background, and the agents its agent reported itself.
-  const [own, setOwn] = useState<{ session: string; commands: number; agents: number; /** The calls that sent off the agents at work, joined. */ atWork?: string; app?: string; tokens?: number } | undefined>(undefined);
+  const [own, setOwn] = useState<{ session: string; commands: number; agents: number; /** The calls that sent off the agents at work, joined. */ atWork?: string; /** The task of many agents, as text. */ many?: string; app?: string; tokens?: number } | undefined>(undefined);
   // Agents this session started: the sessions area's `session_changed`, kept by session id (the agent cards' live status).
   const [agentStatus, setAgentStatus] = useState<Record<string, AgentStatus>>({});
   useEffect(() => {
     setAgentStatus({});
     if (!core || archived) return;
     let live = true;
-    const count = (s: Pick<SessionView, "waiting" | "subagents" | "turnTokens">) => setOwn((was) => {
+    const count = (s: Pick<SessionView, "waiting" | "subagents" | "manyAgents" | "turnTokens">) => setOwn((was) => {
       const next = { session: props.session, ...besideIt(s), ...atWorkOf(s), ...(s.waiting?.app === undefined ? {} : { app: s.waiting.app }), ...(s.turnTokens === undefined ? {} : { tokens: s.turnTokens }) };
-      return was?.session === next.session && was.commands === next.commands && was.agents === next.agents && was.atWork === next.atWork && was.app === next.app && was.tokens === next.tokens ? was : next;
+      return was?.session === next.session && was.commands === next.commands && was.agents === next.agents && was.atWork === next.atWork && was.many === next.many && was.app === next.app && was.tokens === next.tokens ? was : next;
     });
     // Those already at work when the tab opens: listed once, then followed. What was heard meanwhile is newer, so it stays.
     void Promise.resolve(conv?.list?.()).then((list) => {
@@ -472,6 +475,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     agents: Object.values(agentStatus).filter((a) => AGENT_AT_WORK.has(a.status)).length + (own?.session === props.session ? own.agents : 0),
     commands: own?.session === props.session ? own.commands : 0,
     ...(own?.session === props.session && own.atWork !== undefined ? { atWork: new Set(own.atWork.split(" ")) } : {}),
+    ...(own?.session === props.session && own.many !== undefined ? { many: JSON.parse(own.many) as ManyAtWork } : {}),
     ...(own?.session === props.session && own.app !== undefined ? { app: own.app } : {}),
   }), [agentStatus, own, props.session]);
 
@@ -654,7 +658,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onLoadEarlier={() => void loadEarlier()}
         onBackAtEnd={backAtEnd}
         onPlace={setPlace}
-        {...(goTo !== undefined ? { goTo } : {})}
+        // (Once its own events are there: another version of a chat has a message of the same number, and going to that one would be the end of it.)
+        {...(goTo !== undefined && ready ? { goTo } : {})}
         {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer, notHere: kindOf.listed === true } : {})}
         {...(connectors?.session === props.session ? { connectors: connectors.pictures } : {})}
         loaded={loadedFor === props.session}

@@ -115,6 +115,11 @@ export interface AcpStartSpec extends AgentStartSpec {
   /** The session is a chat (`agents/chat.ts`): what it may reach. */
   chat?: import("./chat").ChatPlaces;
   coordinating?: boolean;
+  /** The tools the session is held to (held-tools.ts), for MOSS's coding agent. */
+  held?: import("./held-tools").HeldTools;
+  /** The plugins' agent definitions, for a backend inside the daemon that can send them off; and the whole names of the bridge tools that have a short one. */
+  helpers?: PluginParts["agents"];
+  bridgeFull?: Readonly<Record<string, string>>;
   /** The session's memory folder, there and as it really is, for MOSS's coding agent in a session the person opened: the one folder of the
    *  MOSS home it reads and writes. None: the runtime keeps no memory for it. */
   memory?: string;

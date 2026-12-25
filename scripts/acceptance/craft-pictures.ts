@@ -1,7 +1,7 @@
 // The Craft editors' picture job (lane CE1, `.github/workflows/picture-craft.yml`): MOSS Code from source over a real engine on a runner,
 // headless, a coding session's tab with the Files panel open, and for each of the nine editor panels (Documents, Sheets, Slides; Vector,
-// PDF, Design, Photo library; Video, Motion) the person's own path to it: the panel's "Get the editor" press, the engine fetching the
-// pinned upstream build, a small real document opened in it. Then the whole MOSS window is pictured (the app's own capture,
+// PDF, Design, Photo library; Video, Motion) the person's own path to it: the panel opened (its editor, MOSS's own build, comes with
+// the plugin), a small real document opened in it. Then the whole MOSS window is pictured (the app's own capture,
 // `moss-core app screenshot`: Electron's capturePage of the window, never the screen) at two panel widths and in both appearances:
 //
 //   <panel>-460-<light|dark>.png      the panel at the drawer's default width (460 px, the shell's `.cl-window[data-panel-mode="drawer"]`)
@@ -197,51 +197,34 @@ const PROBES: Record<string, string> = {
   preview: `(() => { const out = (state, why) => JSON.stringify({ state, why }); if (document.querySelector('.pv__bar')) return out('ready', ''); const st = document.querySelector('[data-preview=status]'); const t = st ? (st.textContent || '').trim() : ''; if (!st || /Looking for simulators/.test(t)) return out('waiting', t || 'no frame'); return out('ready', t); })()`,
 };
 
-/** What a Craft editor panel's first open did: pressed "Get the editor" or not, and the state it opened in. */
-interface CraftOpen { pressed: boolean; initial: string }
+/** What a Craft editor panel's first open did: the state it opened in. */
+interface CraftOpen { initial: string }
 
-/** THE PLACE where a Craft editor's files come from. Most: the person's own path, the panel's "Get the editor" press, and the engine
- *  fetches the pinned upstream build (the "before" set). Sheets: MOSS's own GridCraft build, staged into plugins/office/editors/ by the
- *  workflow before the run (its build file's CI artifact), which the panel starts with no press. */
+/** A Craft editor's panel opened and its editor ready. The files are MOSS's own build, which the workflow staged into the plugin's
+ *  `editors/` folder before the run (its build file's pin), and the panel starts it with no press. */
 async function getEditor(ctx: ExampleCtx, e: EditorSpec): Promise<{ source: string; ms: number } & CraftOpen> {
-  const s = selectorsOf(e);
-  const bundled = e.key === "sheets" || e.key === "design" || e.key === "vector" || e.key === "pdf" || e.key === "photos";
-  // The clock starts at the press that opens the panel and stops when its frame answers ready: a press of Get the editor and the download count.
+  // The clock starts at the press that opens the panel and stops when its frame answers ready.
   const t0 = Date.now();
   let state = await openPanel(ctx, e);
   say(`${e.key} panel_state_at_open=${state}`);
   const initial = state;
-  // A new panel says "download-checking" until the engine has answered whether the editor is downloaded: waited for, never pressed over.
-  if (state === "download-checking") state = await until(`the ${e.title} panel's check of the download`, 30_000, async () => {
+  // A new panel says "download-checking" until it has found its editor's build.
+  if (state === "download-checking") state = await until(`the ${e.title} panel's look for its editor`, 30_000, async () => {
     const v = await stateOf(ctx, e);
     return v !== undefined && v !== "download-checking" ? v : undefined;
   });
-  let pressed = false;
-  if (bundled && state === "download-unbundled") throw new DidNotOpen(`MOSS's ${e.title} build isn't staged in plugins/${e.plugin}/editors/ (download-unbundled)`);
-  if (!bundled && (state === "download-absent" || state === "download-failed")) {
-    await pressInLayer(ctx, e.plugin, "Get the editor", `${s.root} ${s.primary}`);
-    pressed = true;
-    say(`${e.key} pressed=Get the editor`);
-  }
-  let progress = "";
-  await waitReady(ctx, e, 8 * 60_000, (g) => { if (g !== progress) { progress = g; say(`${e.key} progress=${g}`); } });
+  if (state === "download-unbundled") throw new DidNotOpen(`MOSS's ${e.title} build isn't staged in plugins/${e.plugin}/editors/ (download-unbundled)`);
+  await waitReady(ctx, e, 8 * 60_000);
   const ms = Date.now() - t0;
   say(`${e.key} ready_after_ms=${ms}`);
-  if (e.key === "design") return { source: "MOSS's own FigCraft build (vendor/craft)", ms, pressed, initial };
-  if (e.key === "vector" || e.key === "pdf" || e.key === "photos") return { source: `MOSS's own ${e.app === "vectorcraft" ? "VectorCraft" : e.app === "pdfcraft" ? "PdfCraft" : "LightCraft"} build (vendor/craft)`, ms, pressed, initial };
-  if (bundled) return { source: `MOSS's own GridCraft build (vendor/craft), from the moss-craft release`, ms, pressed, initial };
-  return { source: "the pinned upstream build, fetched by the engine on Get the editor", ms, pressed, initial };
+  return { source: `MOSS's own ${e.app} build (vendor/craft)`, ms, initial };
 }
 
 /** Waits for the panel to say ready; a panel that says failed ends the wait with a DidNotOpen carrying its words. */
-async function waitReady(ctx: ExampleCtx, e: EditorSpec, ms: number, progress?: (line: string) => void): Promise<void> {
+async function waitReady(ctx: ExampleCtx, e: EditorSpec, ms: number): Promise<void> {
   const s = selectorsOf(e);
   try {
     await until(`the ${e.title} panel ready`, ms, async () => {
-      if (e.ready === "craft" && progress !== undefined) {
-        const g = await inLayer<string>(ctx, e.plugin, `(document.querySelector(${JSON.stringify(`${s.root} ${s.progress}`)}) || {}).textContent || ''`);
-        if (g !== undefined) progress(g);
-      }
       const r = await readyOf(ctx, e);
       if (r.state === "failed") throw new DidNotOpen(r.why);
       return r.state === "ready" ? r : undefined;
@@ -1008,13 +991,11 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       const cardsBefore = await cardIds(ctx);
       const downloadsBefore = new Set(downloadsOf(ctx, e.plugin));
       // (a) the first open: from the press that opens the panel to its frame answering ready.
-      let pressed = false;
       try {
         if (e.ready === "craft") {
           const got = await getEditor(ctx, e);
           row.source = got.source;
           m.firstMs = got.ms;
-          pressed = got.pressed;
           row.note = `ready after ${Math.round(got.ms / 1000)} s`;
         } else {
           const got = await startPanel(ctx, e);
@@ -1037,12 +1018,11 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       const fetched = downloadsOf(ctx, e.plugin).filter((n) => !downloadsBefore.has(n));
       const hosts = await outsideRequests(ctx, e.plugin);
       const newCards = [...(await cardIds(ctx))].filter((id) => !cardsBefore.has(id));
-      m.firstIncludes = pressed ? `a press of Get the editor and the engine's download of ${fetched.join(", ") || "the editor"}` : fetched.length > 0 ? `the engine's download of ${fetched.join(", ")} (no press: the panel fetched it itself)` : "a start only (nothing to download)";
+      m.firstIncludes = fetched.length > 0 ? `the engine's download of ${fetched.join(", ")} (no press: the panel fetched it itself)` : "a start only (nothing to download)";
       m.network = fetched.length > 0 || hosts.length > 0 ? "yes" : "no";
       m.networkWhat = [fetched.length > 0 ? `the engine downloaded ${fetched.join(", ")}` : "", hosts.length > 0 ? `the page asked ${hosts.join(", ")}` : ""].filter((x) => x !== "").join("; ");
-      const asks = [pressed ? "a press of Get the editor" : "", newCards.length > 0 ? `${newCards.length} card(s)` : ""].filter((x) => x !== "");
-      m.asked = asks.length > 0 ? "yes" : "no";
-      m.askedWhat = asks.join(" and ");
+      m.asked = newCards.length > 0 ? "yes" : "no";
+      m.askedWhat = newCards.length > 0 ? `${newCards.length} card(s)` : "";
       // The second open, warm.
       try { m.warmMs = await warmOpen(ctx, e); say(`${e.key} warm_ms=${m.warmMs}`); } catch (err) { m.reason = `${m.reason}${m.reason === "" ? "" : "; "}the warm open: ${(err as Error).message.slice(0, 160)}`; await openPanel(ctx, e).catch(() => undefined); }
       const doc = await openDocument(ctx, run, e, m.facts);

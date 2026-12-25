@@ -234,6 +234,8 @@ interface Offers {
   changesFolder?: true;
   /** Its agent has a plan mode. */
   plans?: true;
+  /** It can split a big task among many agents at once. */
+  manyAgents?: { on: boolean; atOnce: number; helpers?: true };
   style?: { now: string; list: { name: string; description: string }[] };
   commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[];
   waiting: { seq: number; text: string; images: number; files: number }[];
@@ -810,6 +812,19 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const reach = sizes === undefined ? full?.place : size === null ? sizes.auto : sizes.sizes.find((p) => p.limit === size) ?? full?.place;
   const limit = reach?.limit ?? full?.window ?? 0;
   const used = full === undefined || limit <= 0 ? undefined : Math.min(1, full.tokens / limit);
+  // Many agents at once: a switch in the model's menu. The switch moves at the press; what the engine says after it holds. Not while it plans: a plan
+  // is one agent's work.
+  const [manyOn, setManyOn] = useOwn<boolean | undefined>(id, undefined);
+  useEffect(() => { setManyOn(undefined); }, [offers]);
+  const many = beside || session?.planning !== undefined || offers?.manyAgents === undefined ? undefined : {
+    on: manyOn ?? offers.manyAgents.on, atOnce: offers.manyAgents.atOnce, ...(offers.manyAgents.helpers === true ? { helpers: true } : {}),
+    ...((session?.level ?? computer?.level) === "ask" ? { asks: true } : {}),
+    onSwitch: (on: boolean) => {
+      setManyOn(on);
+      setNotice(undefined);
+      core?.call("session.setManyAgents", { id: props.session, on }).catch((err: unknown) => { setManyOn(undefined); setNotice(refusalText(err)); }).finally(again);
+    },
+  };
   const choose = (next: number | null): void => {
     setChosen({ size: next });
     setChosenLate(running);
@@ -989,6 +1004,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       cardPending={cardPending}
       {...(slash ? { slash } : {})}
       {...(model ? { model } : {})}
+      {...(many === undefined ? {} : { many })}
       {...(options.length > 0 && host !== undefined
         ? {
             options: options.map((o) => ({

@@ -114,6 +114,12 @@ export type SessionView = {
     children: number;
     app?: string;
   };
+  manyAgents?: {
+    call: string;
+    running: number;
+    finished: number;
+    tokens?: number;
+  };
   subagents?: {
     id: string;
     name: string;

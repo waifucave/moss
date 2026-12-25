@@ -5,8 +5,11 @@
 //   start(api) / stop()    the data folder and the relay to the panels
 //   mcp.editor             the `mochi_*` tools (tools.ts)
 //   ui                     what the panel calls: register, unregister, ack, decline, reply, editorEntry, recent*, autosave*
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { acceptChannels } from "@waifucave/moss-plugin-sdk";
 import { serveChannel } from "./channel";
+import { editorFolder } from "./editor-folder";
 import { serveMcp, type McpServerTransport } from "./mcp";
 import { PanelRelay } from "./relay";
 import { PluginData } from "./store";
@@ -21,11 +24,12 @@ export interface MochiHostApi {
   readonly storage: { readonly dataFolder?: string };
   /** The streams the plugin channel stands on; absent in a test that has no channel. */
   readonly streams?: Parameters<typeof acceptChannels>[0]["streams"];
-  /** The plugin's own downloads (its manifest's `downloads`): the editor's web build. */
-  readonly downloads: { fetch(name: string): Promise<{ base: string }>; read(name: string, path: string, opts: { encoding: "utf8" }): Promise<string> };
   /** The `files` capability: a file in a folder the person picked (a grant), which a page can't write whole past 1 MB. */
   readonly files?: { write(path: string, data: Uint8Array, opts?: { createDirs?: boolean }): Promise<void> };
 }
+
+/** Where the panel's page serves the editor's files from: the plugin's own folder. */
+export const EDITOR_BASE = "/_p/mochi-maker/editors/editor-web/";
 
 const INSTRUCTIONS = [
   "These tools drive the Mochi Maker editor open in the Mochi Maker panel of this MOSS Code session.",
@@ -86,12 +90,16 @@ export const ui = {
   ack: (a: unknown) => ready().relay.ack(str(rec(a).id), str(rec(a).peer)),
   decline: (a: unknown) => { ready().relay.decline(str(rec(a).id), str(rec(a).peer)); },
   reply: (a: unknown) => { ready().relay.reply(str(rec(a).id), rec(a).reply as PanelReply); },
-  /** The editor's web build comes through the engine's download of it: fetched once, then its `index.html` is read as text and the
-   *  panel is told where the files are (the download's base) and which to load. */
+  /** The editor's web build comes with MOSS (`editors/editor-web/`, staged by the release): its `index.html` is read as text from the
+   *  plugin's own folder, and the panel is told where the files are served (`/_p/mochi-maker/…`) and which to load. */
   editorEntry: async () => {
-    const downloads = ready().api.downloads;
-    const { base } = await downloads.fetch("editor");
-    return { base, ...entryFiles(await downloads.read("editor", "index.html", { encoding: "utf8" })) };
+    let page: string;
+    try {
+      page = readFileSync(join(editorFolder(), "index.html"), "utf8");
+    } catch {
+      throw new Error("This copy of MOSS has no build of Mochi Maker's editor: it comes with MOSS, and the release stages it.");
+    }
+    return { base: EDITOR_BASE, ...entryFiles(page) };
   },
   /** A file too large for the page to write in one call, into a folder the person picked (a grant path only). */
   writeFile: async (a: unknown, bytes?: Uint8Array) => {

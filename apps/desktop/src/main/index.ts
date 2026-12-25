@@ -126,6 +126,7 @@ import type { Os } from "./ui/spots";
 import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
 import { KeptWindows, MAIN } from "./kept-windows";
+import { PrivateChatsHere } from "./private-chats";
 import { cleanAsk, dropDecision, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
@@ -697,7 +698,7 @@ async function ready(): Promise<void> {
     surfaceEnvironment: (id) => surfaceEnvironment(id),
     open: (pluginId, target) => openFor(pluginId, target),
     // A part's link (checked: http or https, the person's press): the person's browser; a headless run opens nothing.
-    privateChats: () => engineHasPrivateChats,
+    privateChats: () => privateChats.known,
     openLink: (_pluginId, url) => { if (!quiet) void shell.openExternal(url); },
     // A part's word that the person used its view counts only after main saw their mouse-down there.
     viewFrame: (windowId, mount, name, bounds, used) => views.report(name, mount, windowId, bounds, used && bounds !== undefined && pointers.pressedIn(windowId, bounds)),
@@ -1483,21 +1484,9 @@ function tellBell(): void {
   for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
   tellNotices();
 }
-/** The private chats of this app's window (`SessionView.private`): nobody else keeps one, so an update or a restart of the
- *  app asks before it takes one along. Closing the window or quitting deletes them without a question: that is what the person chose them for. */
-const privateChats = new Set<string>();
+/** The private chats of this app's window: deleted as it closes or quits, asked about before an update or a restart (`private-chats.ts`). */
+const privateChats = new PrivateChatsHere({ log, changed: () => unsavedReport.changed() });
 const PRIVATE_CHAT_HELD = "Your private chat";
-let engineHasPrivateChats = false;
-/** This process has told the engine to delete what an earlier one left. */
-let privateChatsCleared = false;
-/** Deletes every private chat: the app starts, its window closes, or it quits. The engine does so by itself a minute after the last window is gone. */
-async function endPrivateChats(client = pair?.client): Promise<void> {
-  if (client === undefined || (privateChats.size === 0 && privateChatsCleared)) return;
-  privateChatsCleared = true;
-  await client.request("session.closePrivate", {}, 5_000).catch(() => log("unsaved: the engine could not be told that the private chats are closed"));
-  privateChats.clear();
-  unsavedReport.changed();
-}
 /** The menu on MOSS Code's icon: the Mac's Dock menu (the icon is there while a window is), Windows' tasks. Its lines only open a session or
  *  the page a new one is begun on. The host has no icon. */
 const iconSessions = new IconSessions();
@@ -2127,7 +2116,6 @@ function makePair(): Pair {
       // On this release as the engine: whatever waited for it is done.
       bringWatch.done();
       // Unsaved work is told again on every connection (the engine's hold is the connection's), at once.
-      engineHasPrivateChats = hello.features?.includes(PRIVATE_CHATS_FEATURE) === true;
       unsavedReport.connected(client, hello.features);
       // This desktop's answer key, registered on every connection (lane H's `device.answerKey.set`), and tried again on a
       // growing wait while the core can't take it yet (try 8: a daemon whose links were still starting answered "not
@@ -2168,7 +2156,7 @@ function makePair(): Pair {
         if (program === "host") tellSurfaces();
         restack();
       });
-      if (program === "code" && engineHasPrivateChats && !privateChatsCleared) void endPrivateChats(client);
+      if (program === "code") privateChats.connected(client, hello.features?.includes(PRIVATE_CHATS_FEATURE) === true);
       // lane HS: once the registry is in, the mount applies; the host then says it is up.
       // A reading that fails (the engine answered later than 10 s) is asked again, on a growing wait, while this connection is the
       // app's; the first failure lets this setup return, as it did, and the window's mount is applied when a try succeeds.
@@ -2366,7 +2354,8 @@ function makePair(): Pair {
     if (type === "session_changed") {
       const row = (params as { session?: SessionView }).session;
       // (A private chat is no session of the bell's or the menus'.)
-      if (row?.private === true) { if (!privateChats.has(row.id)) { privateChats.add(row.id); unsavedReport.changed(); } } else if (row) {
+      if (row?.private === true) privateChats.hear(row.id);
+      else if (row) {
         rememberSession(row);
         if (waiting.hear(row)) tellBell();
         iconSessions.hear(row);
@@ -2376,7 +2365,7 @@ function makePair(): Pair {
     if (type === "session_removed") {
       const id = (params as { id?: unknown }).id;
       if (typeof id === "string") {
-        if (privateChats.delete(id)) unsavedReport.changed();
+        privateChats.gone(id);
         if (waiting.gone(id)) tellBell();
         floatNow?.sessionRemoved(id);
         keptWindows().forget(id);
@@ -3047,7 +3036,7 @@ async function openFor(pluginId: string, target: OpenTarget): Promise<void> {
 /** A test's one answer to the unsaved-work question (the quit seam below): set for the one quit it asks for. */
 let testQuitAnswer: QuitChoice | undefined;
 const heldPanels = (): string[] => [...(runtime?.heldTitles() ?? [])];
-const unsavedPanels = (): string[] => [...heldPanels(), ...[...privateChats].map(() => PRIVATE_CHAT_HELD)];
+const unsavedPanels = (): string[] => [...heldPanels(), ...Array.from({ length: privateChats.size }, () => PRIVATE_CHAT_HELD)];
 
 /** One question for the whole app before it quits or restarts: it names every panel that holds unsaved work, in any window, and Keep open
  *  cancels. Nothing held: no question. A logout or a shutdown (`shuttingDown`, on macOS, Windows and Linux alike) never asks (the system would only kill the app waiting on
@@ -3073,14 +3062,14 @@ async function requestQuit(source: string): Promise<void> {
   if (program === "host") { if (source === "tray") await hostStopEverything(); else await leaveFor(hostDeps(), "quit-everything"); return; }
   // lane HS: with a background host owning the screen, quitting MOSS Code quits this window's program alone: the engine,
   // the host and the bots keep working (spec §3.1). Stand-in until the pair is retired (lanes RT, RL, then HS).
-  if (program === "code" && mountNow.tray === "none" && pair?.client !== undefined) { await endPrivateChats(); log(`quit (${source}): MOSS Code only (the engine and the host keep working)`); exitApp(); return; }
+  if (program === "code" && mountNow.tray === "none" && pair?.client !== undefined) { await privateChats.end(pair.client); log(`quit (${source}): MOSS Code only (the engine and the host keep working)`); exitApp(); return; }
   if (ends) { log(`quit (${source}): the system ends the app (the engine is not told to quit)`); exitApp(); return; }
   const client = pair?.client;
-  let status: unknown;
+  let status: unknown, answers = true;
   try {
     status = client === undefined ? undefined : await client.request<unknown>("pair.status", {}, 3_000);
   } catch {
-    status = undefined;
+    answers = false;
   }
   // A status that isn't one falls back to a plain Quit.
   const q = quitQuestion(status);
@@ -3097,7 +3086,8 @@ async function requestQuit(source: string): Promise<void> {
   }
   log(`quit (${source}): ${choice}`);
   if (choice === "cancel") return;
-  await endPrivateChats();
+  // (An engine that has just not answered isn't waited for once more: it deletes them by itself, at its next start at the latest.)
+  if (answers) await privateChats.end(client);
   if (client !== undefined) await pair.quit(choice === "handover");
   // With an update downloaded, the Quit installs it (the pair has stopped: nothing runs), without starting the app again.
   if (await installs.quitting()) return;
@@ -3107,7 +3097,7 @@ async function requestQuit(source: string): Promise<void> {
 /** Leaves on purpose for a restart (into safe mode or out of it), telling the daemon first (§3.1). */
 async function restart(safe: boolean): Promise<void> {
   if (!(await unsavedAllowed("restart"))) return;
-  if (program === "code") await endPrivateChats();
+  if (program === "code") await privateChats.end(pair.client);
   await pair.exiting("restart");
   const rest = process.argv.slice(1).filter((a) => a !== "--safe-mode" && !a.startsWith("--moss-started-by="));
   app.relaunch({ args: [...rest, ...(safe ? ["--safe-mode"] : [])] });
@@ -3314,7 +3304,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     if (privateChats.size === 0 || closing || leaving || shuttingDown) return;
     event.preventDefault();
     win.hide();
-    void endPrivateChats().finally(() => { if (!win.isDestroyed()) { closing = true; win.close(); } });
+    void privateChats.end(pair.client).finally(() => { if (!win.isDestroyed()) { closing = true; win.close(); } });
   });
   win.on("closed", () => {
     runtime.closeWindow(id);

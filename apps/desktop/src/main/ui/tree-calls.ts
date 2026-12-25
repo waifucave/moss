@@ -196,6 +196,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // How its agent answers, by the name of a style there is.
   "session.setStyle": press(SESSIONS_WORK),
   "session.setCompactAt": press(SESSIONS_WORK),
+  "session.setManyAgents": press(SESSIONS_WORK),
   // The folder's files back to before one of their messages, after the box showed what that does.
   "session.goBack": press(SESSIONS_WORK),
   // And the one it goes on in instead of its own.

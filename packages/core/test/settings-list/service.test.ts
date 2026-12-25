@@ -487,13 +487,13 @@ describe("settings.set on this environment", () => {
     await expect(w.list.set(phone, { computer: "Studio", id: "coding.transcript", value: "none" })).rejects.toThrow();
   });
 
-  test("Agents per bot: 6 until changed, a whole number from 1 to 20, from the desktop and a phone alike", async () => {
+  test("Agents at once: 6 until changed, a whole number from 1 to 20, from the desktop and a phone alike", async () => {
     const w = world();
     let settings = Settings.parse({ schemaVersion: 3 });
     w.sources.agentsPerBot = () => agentsPerBotFrom(settings);
     w.sources.setAgentsPerBot = async (perBot) => { settings = { ...settings, botAgents: { perBot } }; };
     const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "bots.agentsPerBot");
-    expect(await read()).toMatchObject({ title: "Agents per bot", kind: "number", min: 1, max: 20, value: 6, apps: ["moss"], belongs: "computer", change: "yes" });
+    expect(await read()).toMatchObject({ title: "Agents at once", kind: "number", min: 1, max: 20, value: 6, apps: ["moss", "moss-code"], belongs: "computer", change: "yes" });
     await w.list.set(phone, { computer: "Studio", id: "bots.agentsPerBot", value: 12 });
     expect([(await read())?.value, agentsPerBotFrom(settings)]).toEqual([12, 12]);
     for (const value of [0, 21, 2.5, "8", true]) expect((await refusal(w.list.set(app, { computer: "Studio", id: "bots.agentsPerBot", value }))).code).toBe("invalid");
@@ -764,15 +764,15 @@ describe("Settings from the conversation", () => {
     // A record an earlier version gave the tools to has them no more.
     expect(managesSettings({ madeBy: { kind: "user" }, manageSettings: true } as never)).toBe(false);
   });
-  test("Agents per bot changes with no card in the person's own turn, and in no other", async () => {
+  test("Agents at once changes with no card in the person's own turn, and in no other", async () => {
     let origin: TurnOrigin = "user";
     const { w, set, cards } = conversation("ask", () => origin);
     let n = 6;
     w.sources.agentsPerBot = () => n;
     w.sources.setAgentsPerBot = async (v) => { n = v; };
-    expect(await set("bots.agentsPerBot", 10)).toMatchObject({ isError: false, text: "Agents per bot is now 10. Undo by setting bots.agentsPerBot to 6." });
+    expect(await set("bots.agentsPerBot", 10)).toMatchObject({ isError: false, text: "Agents at once is now 10. Undo by setting bots.agentsPerBot to 6." });
     for (origin of ["routine", "task-notification", "agent", "bot", "plugin", "peer"] as const) {
-      expect(await set("bots.agentsPerBot", 20)).toEqual({ isError: true, text: "No change made. Agents per bot changes only when the person asks for it in a message of their own." });
+      expect(await set("bots.agentsPerBot", 20)).toEqual({ isError: true, text: "No change made. Agents at once changes only when the person asks for it in a message of their own." });
     }
     expect([n, cards.length]).toEqual([10, 0]);
   });

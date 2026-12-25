@@ -351,6 +351,9 @@ export const SessionView = z.object({
   /** What it waits on, as counts (its background tasks that will wake it, its children not yet ended); absent: nothing.
    *  How it sits beside `status`: `sessionMotion` (running wins). */
   waiting: SessionWaiting.optional(),
+  /** The task its agent runs with many agents at once (`session.setManyAgents`), while it runs: the call that began it, how many of them work and have
+   *  finished, and the tokens they used so far. Not kept: it ends with the agent's process. */
+  manyAgents: z.object({ call: utf16(128, 1), running: z.number().int().nonnegative(), finished: z.number().int().nonnegative(), tokens: z.number().int().nonnegative().optional() }).optional(),
   /** The subagents its agent reported through its tool calls, oldest first: rows under it, never sessions. */
   subagents: z.array(SessionSubagent).max(SUBAGENTS_MAX).optional(),
   /** The icon the person chose for it (`session.setIcon`), the same on every computer and phone (it travels on a record stream of its own,
@@ -577,6 +580,9 @@ export const SessionTask = z.object({
   connector: z.literal(true).optional(),
   /** What a running task says of itself now, on one line. */
   note: utf16(300).optional(),
+  /** A task of many agents at once: how many of its agents have finished. Its agents are tasks of their own that name it in `of`; stopping it stops them all. */
+  many: z.object({ running: z.number().int().nonnegative(), finished: z.number().int().nonnegative() }).optional(),
+  of: utf16(128, 1).optional(),
   /** A command still running that said it serves a page on its own computer (a dev server): the address it printed, and the
    *  computer whose localhost that is. Only there does the address lead to it. */
   server: z.object({ url: utf16(500, 1), computer: ComputerName, /** Only the session's own commands reach it (the sandbox's network on Linux). */ inside: z.boolean().optional() }).optional(),
@@ -1051,6 +1057,9 @@ export const SESSIONS_METHODS = {
       changesFolder: z.literal(true).optional(),
       /** Its agent has a plan mode: `session.setLevel` takes `planning`. */
       plans: z.literal(true).optional(),
+      /** It can split a big task among many agents at once (`session.setManyAgents`): whether that is on, and how many work at the same time. `helpers`: its
+       *  environment has no way to run such a task (Windows), so its ordinary helpers do the work. */
+      manyAgents: z.object({ on: z.boolean(), atOnce: z.number().int().positive(), helpers: z.literal(true).optional() }).optional(),
       /** The answer style it has, and those there are; absent: none can be chosen. */
       style: z.object({ now: utf16(128, 1), list: z.array(z.object({ name: utf16(128, 1), description: Text })).max(100) }).optional(),
       /** The size its agent lets the conversation reach before it makes it short: the one chosen (null: its own place, `auto`) and those to
@@ -1086,6 +1095,12 @@ export const SESSIONS_METHODS = {
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, style: utf16(128, 1) }), result: Ok,
     doc: "How a coding session's agent answers from its next turn on: one of the styles `session.offers` lists, `default` for its own way.",
+  }),
+  sessionSetManyAgents: defineMethod({
+    name: "session.setManyAgents", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, on: z.boolean() }), result: Ok,
+    doc: "Whether a coding session's agent splits a big task among many agents at once, from its next turn on; off unless the person turned it on. Only for an agent whose `session.offers` names `manyAgents`.",
   }),
   sessionSetCompactAt: defineMethod({
     name: "session.setCompactAt", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,

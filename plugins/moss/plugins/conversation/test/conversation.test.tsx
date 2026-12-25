@@ -1244,7 +1244,7 @@ describe("a coding agent's finished plan", () => {
   test("it stands whole, and Start is one press that counts once; the level it goes on with is named and can be changed", async () => {
     const said: unknown[] = [], levels: string[] = [];
     renderView({ items: [PLAN], planThen: "ask-risky", onAnswerPlan: async (...a: unknown[]) => void said.push(a), onPlanLevel: async (l: string) => void levels.push(l) });
-    expect(document.querySelector(".cl-conv-plan strong")!.textContent).toBe("Move");
+    expect(document.querySelector(".cl-conv-plan .cl-conv-md strong")!.textContent).toBe("Move");
     await press(/goes on with: Ask if risky/);
     await act(async () => void fireEvent.click(screen.getByRole("menuitemradio", { name: /edits allowed/ })));
     expect(levels).toEqual(["accept-edits"]);
@@ -1633,6 +1633,72 @@ describe("following the bottom around a waiting card", () => {
     } finally {
       HTMLElement.prototype.scrollIntoView = original;
     }
+  });
+
+  const intoView = HTMLElement.prototype.scrollIntoView;
+  test("a view at rest at its end stays there when the message box grows, however it came to rest there; while rows still find their height it doesn't", async () => {
+    const original = globalThis.ResizeObserver;
+    const told: (() => void)[] = [];
+    globalThis.ResizeObserver = class {
+      constructor(private readonly cb: () => void) {}
+      observe(el: Element) { if (el.classList.contains("cl-conv__viewport")) told.push(this.cb); }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    HTMLElement.prototype.scrollIntoView = function () {};
+    try {
+      for (const [quiet, shorter] of [[true, false], [true, true], [false, false]] as const) {
+        told.length = 0;
+        const items = [{ ...user(at(0, 1, 0), "one"), seq: 1 }, bot(at(0, 1, 1), "two")] as ConversationItem[];
+        const { container, rerenderWith, unmount } = renderView({ items });
+        const { viewport, m } = scrolled(container);
+        rerenderWith({ items, goTo: { seq: 1, ask: 1 } });
+        // Not at the end yet as it was looked at; it comes to stand there without a word (the box beside it got smaller).
+        m.top = 1000;
+        // (The message gone to is held in its place for a second.)
+        await act(() => new Promise((r) => setTimeout(r, 1_050)));
+        // The column's height and the view's: the box takes its room from either.
+        let height = 2000, view = 400;
+        Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => height });
+        Object.defineProperty(viewport, "clientHeight", { configurable: true, get: () => view });
+        Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => m.top, set: (v: number) => { m.top = Math.min(v, height - view); } });
+        for (const tell of told) tell();
+        m.top = 1600;
+        if (quiet) await new Promise((r) => setTimeout(r, 450));
+        if (shorter) view = 270; else height = 2130;
+        for (const tell of told) tell();
+        expect(m.top).toBe(quiet ? 1730 : 1600);
+        // One who reads further up isn't taken to the end by what comes in above them.
+        m.top = 900;
+        fireEvent.scroll(viewport);
+        await new Promise((r) => setTimeout(r, 450));
+        height = 6130;
+        for (const tell of told) tell();
+        expect(m.top).toBe(900);
+        unmount();
+      }
+    } finally { globalThis.ResizeObserver = original; HTMLElement.prototype.scrollIntoView = intoView; }
+  }, 20_000);
+
+  test("opened at a message a search found, a view that comes to rest at its end follows it again; one that rests further up doesn't", async () => {
+    HTMLElement.prototype.scrollIntoView = function () {};
+    try {
+      for (const [stands, ends] of [[1600, 1600], [700, 700]] as const) {
+        const items = [{ ...user(at(0, 1, 0), "one"), seq: 1 }, bot(at(0, 1, 1), "two")] as ConversationItem[];
+        const { container, rerenderWith, unmount } = renderView({ items });
+        const { viewport, m } = scrolled(container);
+        rerenderWith({ items, goTo: { seq: 1, ask: 1 } });
+        m.top = stands;
+        // (The message gone to is held in its place for a second.)
+        await act(() => new Promise((r) => setTimeout(r, 1_050)));
+        // What is sent next is drawn below: 200 points more.
+        Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => 2200 });
+        Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => m.top, set: (v: number) => { m.top = Math.min(v, 1800); } });
+        rerenderWith({ items: [...items, user(at(0, 1, 2), "What is on these pictures")], goTo: { seq: 1, ask: 1 } });
+        expect(m.top).toBe(stands === 1600 ? 1800 : ends);
+        unmount();
+      }
+    } finally { HTMLElement.prototype.scrollIntoView = original; }
   });
 
   test("the message box growing over the view (pictures put in it) keeps the end in sight for who was there, so what they send next is seen", () => {

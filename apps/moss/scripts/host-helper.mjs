@@ -9,7 +9,8 @@
 // names (`MOSS_HOST_HELPER_STASH`), which also refuses a MOSS without it (scripts/release/build.ts). A plain `bun run dist`
 // names none: MOSS is packaged without a host, and says so.
 import { verifyAppleIcon } from "../../../scripts/verify-apple-icon.mjs";
-import { chmodSync, cpSync, existsSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, cpSync, existsSync, linkSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 
 export const HOST_HELPER_STASH_ENV = "MOSS_HOST_HELPER_STASH";
@@ -58,6 +59,51 @@ export function carryHostTree({ resourcesDir, from, platform }) {
   return exe;
 }
 
+/** The smallest file worth keeping once. */
+const LINK_FROM_BYTES = 1024 * 1024;
+/** Each copy gets its own rights when a package is installed (packaging/linux/after-install.sh), so each stays a file of its own. */
+const NEVER_LINKED = new Set(["chrome-sandbox"]);
+
+/** Linux: Electron's large files are the same in MOSS and in the host it carries. The host's become hard links to MOSS's own, which a deb and
+ *  an rpm keep, so each is downloaded and stored once. A hard link, never a symbolic one: a program finds its folder by the path it was
+ *  started from, and the host's is `resources/host`. Only equal files with equal rights are linked. Returns what was linked. */
+export function linkHostFiles({ appOutDir, executable }) {
+  const host = join(appOutDir, "resources", HOST_TREE_DIR);
+  if (!existsSync(host)) return [];
+  const digest = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
+  const linked = [];
+  for (const folder of [".", "locales"]) {
+    if (!existsSync(join(host, folder))) continue;
+    for (const name of readdirSync(join(host, folder))) {
+      if (NEVER_LINKED.has(name)) continue;
+      const copy = join(host, folder, name);
+      const own = join(appOutDir, folder, name === "moss-host" ? executable : name);
+      if (!existsSync(own)) continue;
+      const [a, b] = [lstatSync(copy), lstatSync(own)];
+      if (!a.isFile() || !b.isFile() || a.size < LINK_FROM_BYTES || a.size !== b.size || a.mode !== b.mode || a.ino === b.ino) continue;
+      if (digest(copy) !== digest(own)) continue;
+      const made = `${copy}.link`;
+      linkSync(own, made);
+      renameSync(made, copy);
+      linked.push({ path: relative(appOutDir, copy), bytes: a.size });
+    }
+  }
+  return linked;
+}
+
+/** The Linux apps laid out and not linked yet. */
+const laidOut = new Map();
+
+/** electron-builder's `artifactBuildStarted`: the fuses are set by then (they are part of the program, so the two are equal only after
+ *  that), and nothing is packed before the first of these. */
+export async function artifactBuildStarted() {
+  for (const [appOutDir, executable] of laidOut) {
+    laidOut.delete(appOutDir);
+    const linked = linkHostFiles({ appOutDir, executable });
+    console.log(`  • host files kept once  ${linked.length} files, ${(linked.reduce((n, f) => n + f.bytes, 0) / 1e6).toFixed(1)} MB on disk`);
+  }
+}
+
 /** electron-builder's `afterPack`. */
 export default async function afterPack(context) {
   if (context.electronPlatformName === "linux" || context.electronPlatformName === "win32") {
@@ -69,6 +115,7 @@ export default async function afterPack(context) {
     const exe = carryHostTree({ resourcesDir: join(context.appOutDir, "resources"), from, platform: context.electronPlatformName });
     if (exe === undefined) throw new Error(`MOSS's build was given ${HOST_TREE_FROM_ENV} (${from}) but it holds no MOSS Code to carry as the host`);
     console.log(`  • host (MOSS Code's app)  ${exe}`);
+    if (context.electronPlatformName === "linux") laidOut.set(context.appOutDir, context.packager.executableName);
     return;
   }
   if (context.electronPlatformName !== "darwin" && context.electronPlatformName !== "mas") return;

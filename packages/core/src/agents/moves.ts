@@ -86,7 +86,7 @@ export interface MovesOptions {
   host: MovesHost;
   ask<T>(computer: string, call: AgentPlaceCall, params: Record<string, unknown>): Promise<T>;
   /** The agent's own session, and whether this agent can be moved. `folders`: those the person added to it, which stay. */
-  agent(id: string): { agentSession?: string; movable: boolean; name: string; /** Another program's agent, by its id: it keeps the conversation itself. */ saved?: string; folders?: readonly string[] } | undefined;
+  agent(id: string): { agentSession?: string; movable: boolean; name: string; /** Another program's agent, by its id: it keeps the conversation itself. */ saved?: string; /** Held to some tools (held-tools.ts): it stays where it is. */ held?: true; folders?: readonly string[] } | undefined;
   /** The switch (`AgentManager.moveSession`): the session's agent runs at `root` on `computer` from now on, or everything is as before. */
   switchTo(id: string, to: { computer: string; root: string; fresh: boolean }): Promise<void>;
   /** This computer's name. */
@@ -330,6 +330,7 @@ export class SessionMoves {
     if (v.private === true) return "A private chat stays here until you close it.";
     if (v.sideOf !== undefined) return "A side chat stays beside its session.";
     if (v.project !== undefined && !whole && v.project.id !== v.id) return "This session belongs to a project. Move the project, or take the session out of it first.";
+    if (agent.held === true) return "The agent of this session is held to some tools, which another environment doesn't keep to yet. It can't be moved.";
     if (!agent.movable) return `Sessions of ${agent.name} can't be moved yet: MOSS doesn't know how it keeps its conversations.`;
     // (A chat's agent isn't asked anything, nor a project's, and one that has ended goes over as it is.)
     if (v.chat === undefined && v.project === undefined && (v.status === "stopped" || v.status === "failed")) return "This session has ended. Send it a message first, then move it.";
@@ -354,6 +355,7 @@ export class SessionMoves {
       const agent = this.o.agent(v.id), own = this.o.host.keptHere(v.id) || this.o.host.handing(v.id) !== undefined;
       if (v.computer.toLowerCase() !== self || !own) stays.push({ v, ...staysOf(v, "elsewhere") });
       else if (agent === undefined || !agent.movable) stays.push({ v, ...staysOf(v, "program", agent?.name ?? v.backend) });
+      else if (agent.held === true) stays.push({ v, ...staysOf(v, "program", `${agent.name}, which is held to some tools`) });
       else goes.push(...(v.chat === undefined ? [] : this.#versions(v.id).slice(0, -1).flatMap((x) => this.o.host.get(x) ?? [])), v);
     }
     return { goes: [...goes, this.o.host.get(id)!], stays };

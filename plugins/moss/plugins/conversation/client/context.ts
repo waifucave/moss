@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { ManyAtWork } from "./tool-phrases";
 import type { ConversationActions, ConversationFormat, DeviceRef, MessageAction, SharedTime } from "./types";
 
 /** What every message is drawn with besides its own item: data and the host's callbacks only, as a
@@ -21,6 +22,10 @@ export interface MessageContext {
   agents?: readonly AgentLive[];
   /** The calls whose agent works on in the background. */
   atWork?: ReadonlySet<string>;
+  /** The task of many agents that runs, by the call that began it. */
+  many?: ManyAtWork;
+  /** Opens the background tasks, where each of the many agents and its stop stand. */
+  onOpenTasks?: () => void;
   /** The sessions of the project this conversation leads, by id: each one's name and how it stands. */
   members?: Readonly<Record<string, MemberLive>>;
   /** The session plans, and goes on with this level once its plan is started. */

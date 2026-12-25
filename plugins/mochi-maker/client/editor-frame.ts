@@ -1,8 +1,8 @@
 // Puts the editor on the page. The editor is a Vite build (module scripts and stylesheets, which the host half read from its
-// `index.html`) in this plugin's own download. It reads `window.mochiDesktop` as it boots, so the object must be on its window
+// `index.html`) in this plugin's own folder (it comes with MOSS). It reads `window.mochiDesktop` as it boots, so the object must be on its window
 // first: the editor gets a window of its own, a frame with no address, the object is put on that window, and only then are
-// its stylesheets added (links under the download's `base`) and its scripts run in that frame by the engine
-// (`api.downloads.import(name, path, { frame })`, one after another, in the order the page lists them).
+// its stylesheets added (links under the build's `base`) and its scripts run in that frame as module scripts of the plugin's own
+// origin (`scriptInFrame`, one after another, in the order the page lists them).
 
 /** The window of the frame, as far as this needs it. */
 export interface FrameWindow {
@@ -12,7 +12,7 @@ export interface FrameWindow {
 
 /** What `bootEditor` needs from the page, so a test can stand in for the browser. */
 export interface FrameHost {
-  /** A frame with no address in `parent`, with its window, the frame element itself (what `downloads.import` takes) and a
+  /** A frame with no address in `parent`, with its window, the frame element itself (what a script is added to) and a
    *  way to add to its document. */
   create(parent: unknown): { window: FrameWindow; frame: unknown; add(tag: "link" | "div", attrs: Record<string, string>): void; remove(): void };
 }
@@ -24,10 +24,10 @@ export interface BootedEditor {
   stop(): void;
 }
 
-/** What the host half read of the editor's page: where its files are served (the download's `base`) and the files it loads. */
+/** What the host half read of the editor's page: where its files are served (the build's `base`, in the plugin's own folder) and the files it loads. */
 export interface EditorEntry { base: string; scripts: string[]; styles: string[] }
 
-/** Runs one module script of the editor's download in the editor's frame: `downloads.import("editor", path, { frame })`. */
+/** Runs one module script of the editor's build in the editor's frame (`scriptInFrame` in the page). */
 export type ImportScript = (path: string, frame: unknown) => Promise<unknown>;
 
 /** Sets `desktop` on the editor's window, then loads the editor into it. A script that fails to load removes the frame and
@@ -73,4 +73,20 @@ export function domFrameHost(doc: Document = document): FrameHost {
       };
     },
   };
+}
+
+/** Adds `<script type="module" src>` to the frame's document and waits for it to load: the editor's own script, from the plugin's own
+ *  folder (`/_p/…`, a script source the layer's policy allows), run in the frame's window. */
+export function scriptInFrame(url: string, frame: unknown): Promise<void> {
+  const iframe = frame as HTMLIFrameElement;
+  const doc = iframe.contentDocument;
+  if (doc === null) return Promise.reject(new Error("The editor's frame has no document."));
+  return new Promise<void>((resolve, reject) => {
+    const script = doc.createElement("script");
+    script.type = "module";
+    script.addEventListener("load", () => resolve(), { once: true });
+    script.addEventListener("error", () => reject(new Error(`${url} didn't load`)), { once: true });
+    script.src = url;
+    doc.body.append(script);
+  });
 }
