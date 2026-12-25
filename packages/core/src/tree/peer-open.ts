@@ -8,6 +8,11 @@ import { strictestLevel } from "../contracts/approval-broker";
 import { opensAt } from "../fence/open-level";
 import { judgePeer, type PeerPass } from "./judge";
 
+/** Why this environment has no such shell (a call's own `shell`): only Windows has PowerShell. */
+export function shellRefusal(shell: unknown, os: Os): string | undefined {
+  return shell === "powershell" && os !== "windows" ? `refused: PowerShell runs only on a Windows environment; this one is ${os === "macos" ? "macOS" : os}` : undefined;
+}
+
 /** The level a session's call from another environment is taken at here, when that level has no sandbox; undefined: held as before. */
 export function peerOpenLevel(as: Caller, ownLevel: Level | undefined, callLevel: Level | undefined, os: Os): Level | undefined {
   if (as.kind !== "peer" || as.sessionId === undefined || callLevel === undefined) return undefined;

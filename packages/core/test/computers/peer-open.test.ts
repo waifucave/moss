@@ -85,6 +85,12 @@ describe("a command on another environment", () => {
     expect(r).toContain("level");
   });
 
+  posixTest("a shell this environment hasn't is refused before anybody is asked", async () => {
+    const w = await pair({ beta: "ask-risky", verdict: "risky" });
+    const r = await w.studio.node.tools.run("Bash", { command: "cd home/Beta/Projects/app && Get-Date", shell: "powershell" }, { session: "s_alpha", sessionKind: "bot", cwd: "home/Studio", callId: "c_ps", level: "automatic" });
+    expect([r.isError, JSON.stringify(r.output).includes("PowerShell runs only on a Windows environment"), w.read.length, w.phone.shown.length]).toEqual([true, true, 0, 0]);
+  });
+
   test("only a session's call is opened, and not on Windows", () => {
     const device = "desk0000000000000001";
     expect([

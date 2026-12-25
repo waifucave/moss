@@ -29,6 +29,7 @@ import { pathWithin } from "../fence/fold";
 import { peerFolderDenies, peerFolderFor, peerFolderLookOffLoop, type PeerFloorOptions, type PeerOutsideDeps, type PeerWriteFolder } from "../fence/peer-floor";
 import { openEnv } from "../fence/open-env";
 import { OPEN_SPAWNER, type EndProblems, type FencedRunResult, type FencedSpawner } from "../fence/spawn";
+import { shellRefusal } from "../tree/peer-open";
 import type { ToolExecutor, ToolRunContext } from "../tree/service";
 
 /** How long a Bash call runs when it doesn't say (Claude Code's default). */
@@ -223,7 +224,8 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       // environment it is refused here, in one plain line, before anything runs. No choice: as before (bash).
       const shell = i.shell === undefined ? undefined : i.shell === "bash" || i.shell === "powershell" ? i.shell : null;
       if (shell === null) return { output: { error: `refused: a shell of ${JSON.stringify(String(i.shell))} isn't one this environment runs; name "bash" or "powershell"` }, isError: true };
-      if (shell === "powershell" && o.os !== "windows") return { output: { error: `refused: PowerShell runs only on a Windows environment; this one is ${o.os === "macos" ? "macOS" : o.os}` }, isError: true };
+      const noShell = shellRefusal(shell, o.os);
+      if (noShell !== undefined) return { output: { error: noShell }, isError: true };
       const background = (i as { background?: unknown }).background === true && ctx.background === true;
       const asked = typeof i.timeoutMs === "number" && Number.isInteger(i.timeoutMs) && i.timeoutMs > 0 ? i.timeoutMs : BASH_DEFAULT_TIMEOUT_MS;
       // A background run is under no default timeout (it ends, is cancelled, or the link to its caller drops).

@@ -30,7 +30,7 @@ import { checkNoFollow } from "../contracts/tree";
 import { TREE_IO_MAX, type HolderCall, type LocalHolder } from "./holder";
 import type { TreeChangedNotice } from "./remote";
 import { judgePeer, needsAnswer, type PeerPass, type PeerReviewer } from "./judge";
-import { judgeOpenPeer } from "./peer-open";
+import { judgeOpenPeer, shellRefusal } from "./peer-open";
 import { harmlessHere } from "../approvals/harmless-command";
 import { fencedReadOnlyCommand } from "../approvals/bot-check";
 import type { ToolSettingAnswer } from "../approvals/tool-permissions";
@@ -444,6 +444,9 @@ export class TreeService {
     // alone and the shell it runs in (PowerShell's own rule for `shell: "powershell"`, else Bash's), never on anything
     // else the caller sent.
     const open = tools.peerFolder === undefined ? undefined : this.#o.holder.openLevel(call);
+    // Before anybody is asked about a command that can't run here.
+    const noShell = open === undefined ? undefined : shellRefusal(input.data.shell, this.#o.holder.os);
+    if (noShell !== undefined) return { output: { error: noShell }, isError: true };
     const readOnly = open === undefined && fencedReadOnlyCommand(input.data.shell === "powershell" ? "PowerShell" : "Bash", { command: input.data.command });
     const pass = open === undefined ? await this.#judge(p, call, readOnly) : await this.#judgeOpen(open, call, "tool.run", toolCallBinding(p.tool, p.input), input.data.command, cwd);
     const write = open === undefined ? await this.#folder(p, call, pass, cwd, readOnly, tools) : undefined;
