@@ -266,6 +266,12 @@ describe("titles", () => {
     const d = new FakeSessionDriver({ canFold: false });
     host.open({ id: "s_a", kind: "coding", model: "anthropic/claude-opus-5-5", computer: "Studio" }, d);
     await host.sendUser("s_a", user("the login page loops"));
+    d.emit({ type: "agent_started", agentSessionId: "a1" });
+    await flush();
+    // Not before the agent answers: the title's own request never goes ahead of the turn's.
+    expect(asked).toEqual([]);
+    d.emit({ type: "agent_thought", text: "The redirect." });
+    d.emit({ type: "agent_tool_call", id: "c1", name: "Read", argsJson: "{}" });
     await flush();
     // The turn has not ended: it may work for a long time, or wait for an answer, and its session has its name already.
     expect(host.get("s_a")!.status).not.toBe("idle");
@@ -299,6 +305,7 @@ describe("titles", () => {
     await host.deliver("agent_1", { from: "bot", bot: "moss", session: "b_moss", text: "Tidy them." });
     await host.sendUser("b_moss", user("hi"));
     await host.sendUser("s_a", user("first"));
+    code.emit({ type: "agent_text", text: "Looking." });
     await flush();
     spawned.end({});
     bot.end({});
@@ -310,6 +317,7 @@ describe("titles", () => {
     expect(asked).toEqual(["first", "first"]);
     fail = false;
     await host.sendUser("s_a", user("second"));
+    code.emit({ type: "agent_text", text: "Looking." });
     await flush();
     expect(host.get("s_a")!.title).toBe("Second try");
     code.end({});

@@ -34,7 +34,7 @@ const TECHNICAL = /\bundefined\b|\bNaN\b|\[object |\bE(?:NOENT|PERM|CONN\w+|PIPE
  *  a frame, and how the conversation stood at every frame (its units, whether it is at its end, its title), kept when it changes. */
 const ARM = `(() => {
   window.__walk?.stop();
-  const w = { t0: performance.now(), input: null, first: null, shifts: [], gap: 0, gapAt: 0, seen: [], on: true };
+  const w = { t0: performance.now(), input: null, first: null, shifts: [], gap: 0, gapAt: 0, seen: [], long: [], idle: 0, idleAt: 0, on: true };
   const name = (n) => { const e = n && n.nodeType === 1 ? n : n && n.parentElement; return e ? (typeof e.className === 'string' && e.className ? '.' + e.className.split(/\\s+/)[0] : e.tagName.toLowerCase()) : '?'; };
   const now = () => Math.round(performance.now() - w.t0);
   const input = () => { if (w.input === null) w.input = performance.now(); };
@@ -42,6 +42,9 @@ const ARM = `(() => {
   const mo = new MutationObserver(() => { if (w.input !== null && w.first === null) w.first = Math.round(performance.now() - w.input); });
   mo.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
   let po; try { po = new PerformanceObserver((l) => { for (const e of l.getEntries()) if (w.shifts.length < 40) w.shifts.push({ at: Math.round(e.startTime - w.t0), v: Math.round(e.value * 1000) / 1000, own: e.hadRecentInput, of: (e.sources || []).slice(0, 3).map((s) => name(s.node) + ' ' + [s.previousRect, s.currentRect].map((r) => [r.x, r.y, r.width, r.height].map(Math.round).join(',')).join(' > ')) }); }); po.observe({ type: 'layout-shift' }); } catch {}
+  // What held a window that stands still: a long task of this page, the page's clock itself, or only the frames that don't come.
+  let lo; try { lo = new PerformanceObserver((l) => { for (const e of l.getEntries()) if (w.long.length < 20 && e.duration > 300) w.long.push([Math.round(e.startTime - w.t0), Math.round(e.duration), (e.attribution || []).map((a) => a.name + ':' + (a.containerSrc || a.containerName || '')).join(',')]); }); lo.observe({ type: 'longtask' }); } catch {}
+  let beat = performance.now(); const clock = setInterval(() => { const t = performance.now(); if (t - beat > w.idle) { w.idle = Math.round(t - beat); w.idleAt = now(); } beat = t; }, 100);
   let last = performance.now(), sig = '';
   const tick = () => {
     if (!w.on) return;
@@ -55,11 +58,11 @@ const ARM = `(() => {
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
-  w.stop = () => { w.on = false; mo.disconnect(); po?.disconnect(); for (const t of ['pointerdown', 'keydown', 'wheel']) document.removeEventListener(t, input, { capture: true }); };
+  w.stop = () => { w.on = false; mo.disconnect(); po?.disconnect(); lo?.disconnect(); clearInterval(clock); for (const t of ['pointerdown', 'keydown', 'wheel']) document.removeEventListener(t, input, { capture: true }); };
   window.__walk = w;
   return true;
 })()`;
-const READ = `(() => { const w = window.__walk; if (!w) return null; w.stop(); return JSON.stringify({ first: w.first, input: w.input !== null, shifts: w.shifts, gap: w.gap, gapAt: w.gapAt, seen: w.seen }); })()`;
+const READ = `(() => { const w = window.__walk; if (!w) return null; w.stop(); return JSON.stringify({ first: w.first, input: w.input !== null, shifts: w.shifts, gap: w.gap, gapAt: w.gapAt, long: w.long, idle: w.idle, idleAt: w.idleAt, from: new Date(performance.timeOrigin + w.t0).toISOString(), hidden: document.visibilityState, seen: w.seen }); })()`;
 /** The words a person reads now, without what they or a command wrote (their messages, files, commands and the terminal). */
 const SEEN_WORDS = `(() => {
   const out = [];
@@ -147,12 +150,13 @@ export async function run(ctx: Ctx): Promise<void> {
       if (o.done !== undefined) await o.done();
       if ((o.film ?? 0) === 0) await sleep(o.settle ?? 700);
       await picture(`${id}-2`).catch(() => undefined);
-      const m = JSON.parse(await page<string>(READ).catch(() => "null") ?? "null") as { first: number | null; input: boolean; shifts: { at: number; v: number; own: boolean; of: string[] }[]; gap: number; gapAt: number; seen: string[] } | null;
+      const m = JSON.parse(await page<string>(READ).catch(() => "null") ?? "null") as { first: number | null; input: boolean; shifts: { at: number; v: number; own: boolean; of: string[] }[]; gap: number; gapAt: number; long: unknown[]; idle: number; idleAt: number; from: string; hidden: string; seen: string[] } | null;
       if (m === null) { say(`${id}: the window's document was replaced during the step (acted in ${acted} ms)`); if (o.moves !== true) finding(id, "the window's document was replaced"); }
       else {
         const loud = m.shifts.filter((x) => !x.own && x.v >= 0.01);
         say(`${id}: answered in ${m.first ?? "-"} ms; still for ${m.gap} ms at ${m.gapAt}; shifts ${m.shifts.length} (${m.shifts.reduce((a, x) => a + x.v, 0).toFixed(3)}); ${m.seen.join(" | ")}`);
         if (m.input && o.quiet !== true && (m.first === null || m.first > 200)) finding(id, m.first === null ? "nothing in the window changed after the press" : `the window answered the press after ${m.first} ms`);
+        if (m.gap > 2_000) say(`${id}: stood still, the step began ${m.from}; its clock stopped for at most ${m.idle} ms (at ${m.idleAt}), the page is ${m.hidden}, long tasks ${JSON.stringify(m.long)}`);
         if (m.gap > 400) finding(id, `the window stood still for ${m.gap} ms (at ${m.gapAt} ms)`);
         if (o.moves !== true) for (const x of loud.slice(0, 4)) finding(id, `moved by itself at ${x.at} ms (${x.v}): ${x.of.join("; ")}`);
       }
@@ -250,6 +254,7 @@ export async function run(ctx: Ctx): Promise<void> {
     { phrase: "Is the shop reachable", title: "Is the shop reachable", rounds: [{ text: "Yes, it answers." }] },
     { phrase: "Try it once more now", rounds: [{ text: "It answers again, as before." }] },
     // The long conversation: many short exchanges, as weeks of work leave them.
+    { phrase: "5: the page after it", title: "Weeks of notes", rounds: [{ text: Array.from({ length: 5 }, (_, i) => `**${i + 1}.** ${long(i + 1)}`).join("\n\n"), pace: 0 }] },
     { phrase: "Note number", title: "Weeks of notes", rounds: [{ text: "Written down.", calls: [read("README.md")], pace: 0 }, { text: "It fits with the note before it: the cart, the account and the help pages each have a list of their own, and none of them waits for the others.", pace: 0 }] },
   ];
 
@@ -497,6 +502,10 @@ export async function run(ctx: Ctx): Promise<void> {
       await step("A worktree of its own", () => press("[role^=menuitem]", "worktree"), { settle: 700 });
       await escape();
       await step("Asked there", async () => { await press(".cv-start__field"); await type("What does the limiter do", 10); await send(); }, { moves: true, film: 10, settle: 700 });
+      // Watched to its end: this is where a window stood still for seventeen seconds (Windows, run 51692639663).
+      const begun = Date.now();
+      await step("Its session stands there", () => wait(".cl-composer__field", undefined, 90_000).then(() => undefined), { film: 3, settle: 500, quiet: true });
+      say(`the session in a worktree stood there ${Date.now() - begun} ms after it was asked for`);
     });
     await station("the session's menu and a second window", 150_000, async () => {
       await step("The row's menu", async () => { const c = await cdp.sessionRowCenter(await tree(), cart); if (c === undefined) throw new Error("no row"); const s = await tree(); for (const t of ["mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type: t, x: c.x, y: c.y, button: "right", clickCount: 1 }, s); }, { settle: 700 });
@@ -575,7 +584,12 @@ export async function run(ctx: Ctx): Promise<void> {
       await step("The long conversation opened", () => openRow(id), { moves: true, film: 8, settle: 250 });
       await step("Read up, turn by turn of the wheel", async () => { for (let i = 0; i < 40; i++) { await wheel(-500); await sleep(30); } }, { film: 4, settle: 300, quiet: true });
       // At the speed of a hand, over more than one page's edge: here a jump would be seen.
+      // One row in view is followed frame by frame: read upwards it only ever goes down.
+      await page("(() => { const v = document.querySelector('.cl-conv__viewport'), r = { on: true, back: [], frames: 0 }; let el, top; window.__readUp = r; const f = () => { if (!r.on) return; const b = v.getBoundingClientRect(); if (el && el.isConnected) { const t = el.getBoundingClientRect().top; if (t < top - 4) r.back.push(Math.round(top - t)); top = t; } if (!el || !el.isConnected || top > b.top + b.height * 0.7) { el = [...v.querySelectorAll('.cl-conv__unit')].find((u) => { const q = u.getBoundingClientRect(); return q.top > b.top + 40 && q.top < b.top + b.height * 0.5; }); top = el ? el.getBoundingClientRect().top : 0; } r.frames++; requestAnimationFrame(f); }; f(); return true; })()");
       await step("Read up at the speed of a hand", async () => { for (let i = 0; i < 110; i++) { await wheel(-120); await sleep(50); } }, { settle: 300, quiet: true });
+      const read = await page<{ back: number[]; frames: number }>("(() => { const r = window.__readUp; r.on = false; return { back: r.back, frames: r.frames }; })()");
+      say(`read up by hand: ${read.frames} frames, the text went back ${read.back.length} times (${read.back.slice(0, 20).join(", ")})`);
+      if (read.back.length > 0) finding("C reading up", `the text went back under the reader ${read.back.length} times, by up to ${Math.max(...read.back)} points`);
       await step("A long way up", async () => { for (let i = 0; i < 80; i++) { await wheel(-3000); await sleep(20); } }, { film: 4, settle: 500, quiet: true });
       say(`far up: ${await page<string>("(() => { const v = document.querySelector('.cl-conv__viewport'); return v.scrollTop + ' of ' + v.scrollHeight + ', units ' + document.querySelectorAll('.cl-conv__unit').length + ', first ' + (document.querySelector('.cl-conv__unit')?.innerText || '').slice(0, 60); })()")}`);
       if (await has(".cl-conv__jump")) await step("Down to the end", () => press(".cl-conv__jump"), { film: 4, settle: 250 });

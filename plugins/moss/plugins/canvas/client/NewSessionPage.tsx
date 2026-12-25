@@ -22,6 +22,7 @@ const MAX_PICTURE_BYTES = 5.8 * 1024 * 1024;
 const MAX_FILES = 8;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const PICTURE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const SLOW_START_MS = 700;
 /** A picture's type by its name; undefined for any other file. */
 const pictureOf = (name: string): string | undefined => { const end = /\.(png|jpe?g|webp)$/i.exec(name)?.[1]?.toLowerCase(); return end === undefined ? undefined : `image/${end === "jpg" ? "jpeg" : end}`; };
 const MAX_FIELD_HEIGHT = 240;
@@ -91,6 +92,8 @@ export interface StartFiles {
   lies(file: File): Promise<string | undefined>;
   /** Those that stand there now. */
   now(at: readonly string[]): void;
+  /** What stands in the box is on its way (nothing is kept of it), went, or didn't go and stands there still. */
+  sent(how: "going" | "gone" | "refused"): void;
 }
 
 const plain = (n: unknown): string => (typeof n === "string" ? n : typeof (n as { en?: unknown } | undefined)?.en === "string" ? (n as { en: string }).en : "");
@@ -137,6 +140,8 @@ export function NewSessionPage(p: NewSessionPageProps) {
   // What was started where it can't be opened from yet. Its words are gone from the box: they are said there.
   const [started, setStarted] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  // A start that takes its time (a worktree of a large repository) says so; one that is there at once needs no word.
+  const [slow, setSlow] = useState<"worktree" | "session" | undefined>();
   const [menu, setMenu] = useState<StartMenu | undefined>(p.initialMenu);
   const [find, setFind] = useState("");
   const [inner, setInner] = useState("");
@@ -372,6 +377,8 @@ export function NewSessionPage(p: NewSessionPageProps) {
     setBusy(true);
     setRefusal(undefined);
     setStarted(undefined);
+    p.files?.sent("going");
+    const says = setTimeout(() => setSlow(!chat && worktree !== undefined && git !== undefined ? "worktree" : "session"), SLOW_START_MS);
     // A token is spent by a start, refused or not: without a fresh one in the answer the same folder is looked up again by name.
     const again = () => { if (folder !== undefined) void source.folders(on).then((l) => { const same = l.recent?.find((f) => f.name === folder.name); setLists({ home: l }); if (same !== undefined) setFolder(same); else setFolder(undefined); }, () => undefined); };
     void source.start({
@@ -379,14 +386,16 @@ export function NewSessionPage(p: NewSessionPageProps) {
       ...(on !== undefined ? { computer: on } : {}), ...(!chat && worktree !== undefined && git !== undefined ? { worktree } : {}),
       ...(pick!.model !== undefined ? { model: pick!.model } : {}), ...(pick!.effort !== undefined ? { effort: pick!.effort } : {}),
     }).then((r) => {
+      p.files?.sent(r.unsent === undefined ? "gone" : "refused");
       if (r.note !== undefined && r.unsent === undefined) { onDraft(""); setAttached([]); setStarted(r.note); again(); return; }
       if (r.unsent === undefined) return done(r.session);
       setUnsent(r.session);
       setRefusal({ about: "message", why: S.unsent(r.unsent) });
     }, (err: unknown) => {
+      p.files?.sent("refused");
       refuse(err);
       if (!(err instanceof Refused) && !notPressed(err)) again();
-    }).finally(() => setBusy(false));
+    }).finally(() => { clearTimeout(says); setSlow(undefined); setBusy(false); });
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key !== "Enter" || e.shiftKey || e.altKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -641,6 +650,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
             <button type="button" className="cv-start__act" onClick={() => { void source.cloneStop(cloning.environment, cloning.id).catch(() => undefined); setCloning(undefined); }}>{S.stopCloning}</button>
           </p>
         )}
+        {slow !== undefined && <p className="cv-start__line" role="status">{slow === "worktree" ? S.makingWorktree : S.startingSession}</p>}
         {started !== undefined && <p className="cv-start__line" role="status">{started}</p>}
         {refusal !== undefined && (
           <p className="cv-start__line" data-bad="" role="alert">

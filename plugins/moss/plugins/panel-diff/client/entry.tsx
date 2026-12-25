@@ -12,6 +12,14 @@ import { S } from "./strings";
 import { turnFiles, type KeptEdit, type MadeEdit } from "./turn";
 import type { DiffFile, DiffLayout } from "./types";
 
+const SLOW_READ_MS = 700;
+/** Nothing for the moment a read usually takes, then a word: a large repository, or an environment far away. */
+function Reading(): ReactNode {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), SLOW_READ_MS); return () => clearTimeout(t); }, []);
+  return slow ? <div className="cl-diff"><div className="cl-diff__empty" role="status">{S.reading}</div></div> : null;
+}
+
 export interface DiffEntryProps {
   session?: string;
   header?: HTMLElement | null;
@@ -103,7 +111,7 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
   const asksTurn = ask !== undefined && (ask.made?.length ?? 0) > 0;
   const its = asksTurn && turn?.n === ask.n ? turn : undefined;
   // Its own changes are on their way: nothing else is drawn in their place for a moment.
-  if (asksTurn && its === undefined) return null;
+  if (asksTurn && its === undefined) return <Reading />;
   const which = its !== undefined && its.files !== false ? <DiffShows whole={whole} onChange={(w) => { setGoTo(undefined); setWhole(w); }} /> : null;
   if (its !== undefined && its.files !== false && !whole) {
     const at = ask!;
@@ -135,7 +143,7 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
       </div>
     );
   }
-  if (!diff) return null;
+  if (!diff) return <Reading />;
   const session = props.session;
   const asked = { ...(base ? { base } : {}), ...(target ? { target } : {}) };
   const seen = (file: DiffFile, on: boolean) => {

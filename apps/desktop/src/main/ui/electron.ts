@@ -1023,19 +1023,18 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     }
     hooks.sessionWindow?.(s.windowId, a.ask);
   });
-  /** The app's own part that asks; nothing for any other's, or one that is gone. */
-  const keeper = (event: IpcMainEvent | IpcMainInvokeEvent, a: Record<string, unknown>) => {
-    const mount = str(a.mount, 32);
-    if (mount === undefined || hooks.kept === undefined) return undefined;
-    try { return runtime.ownPart(sender(event).frame, mount); } catch { return undefined; }
+  /** The app's own document that asks; nothing for any other's, or one that is gone. */
+  const keeper = (event: IpcMainEvent | IpcMainInvokeEvent) => {
+    if (hooks.kept === undefined) return undefined;
+    try { return runtime.ownDocument(sender(event).frame); } catch { return undefined; }
   };
-  on("moss:kept", (event, a) => {
+  on("moss:kept", (event) => {
     event.returnValue = undefined; // (A window waits for the answer: there is one whatever comes of it.)
-    const by = keeper(event, a);
+    const by = keeper(event);
     if (by !== undefined) event.returnValue = hooks.kept!.here(by.windowId);
   });
   on("moss:keep", (event, a) => {
-    const by = keeper(event, a);
+    const by = keeper(event);
     const what = typeof a.what === "object" && a.what !== null ? (a.what as Record<string, unknown>) : {};
     if (by === undefined) return;
     if (typeof what.box === "string") {
@@ -1043,11 +1042,13 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     } else if (what.window !== undefined) hooks.kept!.window(by.windowId, what.window);
   });
   handle("moss:keep-file", (event, a) => {
-    const by = keeper(event, a);
-    const path = str(a.path, 4_096), token = str(a.token, 128);
-    return by === undefined ? undefined : path !== undefined ? hooks.kept!.file({ path }) : token !== undefined ? hooks.kept!.file({ token, pluginId: by.pluginId }) : undefined;
+    if (keeper(event) === undefined) return undefined;
+    const path = str(a.path, 4_096), token = str(a.token, 128), mount = str(a.mount, 32);
+    if (path !== undefined) return hooks.kept!.file({ path });
+    const by = token === undefined || mount === undefined ? undefined : runtime.ownPart(sender(event).frame, mount);
+    return by === undefined ? undefined : hooks.kept!.file({ token: token!, pluginId: by.pluginId });
   });
-  handle("moss:kept-files", (event, a) => (keeper(event, a) === undefined || typeof a.box !== "string" ? [] : hooks.kept!.files(a.box)));
+  handle("moss:kept-files", (event, a) => (keeper(event) === undefined || typeof a.box !== "string" ? [] : hooks.kept!.files(a.box)));
   handle("moss:terminal-input", (event, a) => {
     const s = sender(event);
     const mount = str(a.mount, 32);

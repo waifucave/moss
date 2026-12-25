@@ -187,11 +187,23 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   // Words for a private chat are kept nowhere, and what was kept of them before it was private goes at once (`read` tells what waits to be told).
   const privacy = useKept<boolean>("new.private", false);
   const isPrivate = privacy[0];
-  const tell = useRef((): void => undefined);
-  tell.current = () => { if (isPrivate) { here.box("new", "", []); here.read(); } else if (files.current !== undefined) here.box("new", words.current, files.current); };
   // (Said once its files are known: a box said without them would lose them.)
-  useEffect(() => tell.current(), [here, kept, isPrivate]);
-  const stands = useMemo(() => ({ came: () => here.files("new"), lies: (f: File) => here.file(f), now: (at: readonly string[]) => { files.current = at; tell.current(); } }), [here]);
+  const going = useRef(false);
+  const tell = useRef((): void => undefined);
+  tell.current = () => { if (isPrivate) { here.box("new", "", []); here.read(); } else if (files.current !== undefined) here.box("new", going.current ? "" : words.current, going.current ? [] : files.current); };
+  useEffect(() => tell.current(), [kept, isPrivate]);
+  const stands = useMemo(() => ({
+    came: () => here.files("new"), lies: (f: File) => here.file(f),
+    now: (at: readonly string[]) => { files.current = at; tell.current(); },
+    sent: (how: "going" | "gone" | "refused") => {
+      going.current = how === "going";
+      if (how === "gone") { words.current = ""; files.current = []; }
+      tell.current();
+    },
+  }), [here]);
+  // The person can go elsewhere while it starts: then it stands in the list, and they stay where they went.
+  const onPage = useRef(true);
+  useEffect(() => { onPage.current = true; return () => { onPage.current = false; }; }, []);
   const [chosen, setChosen] = useKept<StartChosen | undefined>("new.chosen", undefined);
   // In the search window the words are the window's; the page keeps them too (closing the search then loses nothing), unless words of its own wait there.
   const empty = useRef(kept === "");
@@ -223,7 +235,8 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
       {...(compose === undefined && about === undefined ? { chosen, onChosen: setChosen } : {})}
       onStarted={(session) => {
         if (props.firstChoice) props.clearFirstChoice?.();
-        props.navigate?.({ route: "agent", params: { session } });
+        // (A private chat stands in no list: its tab opens wherever the person is by now, or they couldn't get to it.)
+        if (onPage.current || isPrivate) props.navigate?.({ route: "agent", params: { session } });
       }}
       onSend={(session, text, images, files) => (send === undefined ? Promise.reject(new Error("This page can't send")) : send({ session }, { text, ...(images.length > 0 ? { images: images.map((x) => ({ mediaType: x.mediaType as "image/png" | "image/jpeg" | "image/webp", data: x.data })) } : {}), ...(files.length > 0 ? { files } : {}) }))}
       {...(props.navigate !== undefined ? { onAddEnvironment: () => props.navigate!({ route: "settings", params: { section: "devices" } }) } : {})}

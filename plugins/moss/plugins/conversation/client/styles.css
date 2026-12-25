@@ -296,6 +296,12 @@
   contain-intrinsic-block-size: auto 96px;
 }
 
+/* Until it was in view once a row stands with a guess, and the text steps by what the guess is off as it comes near: the commonest rows have their own
+   height (a step or a thought is one line; the person's bubble one line and its time; an answer two lines and its signs). */
+.cl-conv__unit:is([data-unit="tools"], [data-unit="thinking"], [data-unit="work"], [data-unit="terminal"], [data-unit="session"]) { contain-intrinsic-block-size: auto 24px; }
+.cl-conv__unit[data-unit="user"] { contain-intrinsic-block-size: auto 80px; }
+.cl-conv__unit[data-unit="bot"] { contain-intrinsic-block-size: auto 72px; }
+
 .cl-conv__footer {
   height: var(--cl-jump-height, auto);
   align-items: var(--cl-jump-align, stretch);

@@ -514,7 +514,12 @@ class FoldChannel {
   }
 }
 
+/** What an agent's model said or did itself: words, a thought, a call; never that the agent started. */
+const FIRST_SIGN = /^(?:agent_(?:text|thought|tool_call)|assistant_|thinking_|tool_)/;
+
 interface Running {
+  /** Its agent has given a first sign in this turn. */
+  answers?: true;
   /** What its model has written so far, in tokens. */
   written?: number;
   /** A member whose driver answered while another completion was being committed. */
@@ -3594,7 +3599,6 @@ export class DurableSessionHost implements SessionHost {
     s.interruptAfterCompaction = false;
     const running: Running = { origin, abort: new AbortController(), folds: new FoldChannel(), openCalls: new Map(), start: { ...first }, acks, taken: 0, startedSeq, ...(s.reply !== undefined ? { times: new TurnTimes(() => this.#clock.now()) } : {}) };
     s.running = running;
-    this.#titleFromFirst(s);
     delete s.mirrored;
     const pending = driver.canFold ? s.pending : [];
     if (keeps) running.notes = s.pending;
@@ -3732,8 +3736,9 @@ export class DurableSessionHost implements SessionHost {
     };
   }
 
-  /** A turn of a code session began, or ended with no title made meanwhile: one with no title is titled from its first message (fire and
-   *  forget). At its beginning, so a session has its name while its first turn works, however long that is or whatever it waits for. */
+  /** A code session's agent gave its first sign in a turn, or the turn ended with no title made meanwhile: one with no title is titled from its first
+   *  message (fire and forget). While its first turn works, so a session has its name however long that is or whatever it waits for; never before the
+   *  agent answers, or the title's own request would stand in the way of the answer the person waits for. */
   #titleFromFirst(s: Hosted): void {
     const titles = this.titles;
     if (titles === undefined || (s.meta.kind !== "coding" && s.meta.kind !== "agent") || s.meta.title !== undefined) return;
@@ -4499,6 +4504,10 @@ export class DurableSessionHost implements SessionHost {
         if (text !== undefined) this.#emitLive(s, { type: "reply_bubble", text, first });
         return;
       }
+    }
+    if (running.answers !== true && own && FIRST_SIGN.test(event.type)) {
+      running.answers = true;
+      this.#titleFromFirst(s);
     }
     if (TRANSIENT_EVENT_TYPES.has(event.type as never)) this.#emitLive(s, structuredClone(event));
     else if (CORE_ONLY_EVENT_TYPES.has(event.type)) this.#warn(`session ${s.meta.id}: its driver's ${event.type} event was dropped; only the core records those`);

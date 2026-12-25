@@ -223,6 +223,9 @@ export interface UiSettingsLike extends UiChoices, ThemeChoices {
   packs?: Readonly<Record<string, string>>;
 }
 
+/** A part of MOSS Code itself, drawn in its own layer. */
+const isOwn = (p: UiPlugin | undefined): p is UiPlugin => p !== undefined && p.source === "bundled" && p.topId === "moss" && p.layer === "moss";
+
 export class UiRuntime {
   private plugins: UiPlugin[] = [];
   private choices: UiSettingsLike = { ...NO_CHOICES };
@@ -1967,8 +1970,15 @@ export class UiRuntime {
 
   /** One of the app's own parts in the document `frame` (throws if the mount isn't in it): its window and plugin; undefined for any other plugin's. */
   ownPart(frame: FrameRef, mountId: string): { windowId: number; pluginId: string } | undefined {
-    const part = this.actInThisLayer(frame, mountId), p = part.plugin;
-    return p === undefined || p.source !== "bundled" || p.topId !== "moss" || p.layer !== "moss" ? undefined : { windowId: part.windowId, pluginId: p.id };
+    const part = this.actInThisLayer(frame, mountId);
+    return isOwn(part.plugin) ? { windowId: part.windowId, pluginId: part.plugin.id } : undefined;
+  }
+
+  /** The window of the app's own document `frame` (throws if it is none of the app's documents); undefined for any other plugin's. For what is said a moment
+   *  late: the part that says it may have left the page by then. */
+  ownDocument(frame: FrameRef): { windowId: number } | undefined {
+    const doc = this.requireDoc(frame);
+    return isOwn(doc.plugin) ? { windowId: doc.windowId } : undefined;
   }
 
   /** The composer entry the core mounted in the document `frame` (throws if the mount isn't in it), or undefined for a

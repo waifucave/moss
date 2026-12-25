@@ -123,6 +123,8 @@ export const S = {
   cloning: (repo: string, step: string | undefined, percent: number | undefined) =>
     `Cloning ${repo}${step === "connecting" ? ": connecting" : step === "unpacking" ? ": unpacking" : percent !== undefined ? `: ${percent}%` : ""}`,
   stopCloning: "Stop",
+  makingWorktree: "Making the worktree",
+  startingSession: "Starting the session",
   unsent: (why: string) => `The session started, but your message didn't go: ${why} Send it again, or open the session.`,
   openSession: "Open the session",
   // The Projects page.
