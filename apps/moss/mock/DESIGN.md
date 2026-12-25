@@ -358,7 +358,8 @@ Every file that was sent, by any bot, no longer the open bot's alone ("library a
 |---|---|
 | Top | the newest as a grid of two full rows, as many in a row as fit (the owner, 2026-12-25): three on the iPhone and in a sidebar, about six on an iPad and in the Mac's full window; squares (corner 20; in the sidebar 16), a picture whole over the square, any other file its kind's sign in red on pale red; under each its name without its type and the bot, grey |
 | "Earlier" | the others, each a block of its own (the owner, 2026-12-25; no longer rows of one card): two in a line on the iPad and the Mac, one on the iPhone and in the iPad's narrow sidebar (two there leave seven letters of a name). In it a square of 40 (Mac 36), the name, and "Juniper, PDF, 310 kB, 22 Nov" with dots between; in the Mac's sidebar only the bot and the day. Corner 20 (Mac 26 at superellipse 1.65), 10 apart |
-| Foot | the search, a glass pill ("Search files": names and bots), and beside it a round filter button with the system's menu: the kinds there are (Pictures, Documents, Tables, Other) and the bots that sent something. While it narrows, the button is filled and each choice stands over the files as a chip with a cross |
+| Tabs | over the files, as Routines has them (the owner, 2026-12-25; they took the filter button's place): All, Pictures, Documents, Tables, Other, of these the kinds there are. All is the grid and the blocks, Pictures a grid of all of them, the others blocks. Where they don't fit in a line (the iPhone) they move sideways |
+| Foot | the search, a glass pill ("Search files": names and bots), among what the picked tab shows. One bot's files alone: its name in the search |
 | Narrowed | blocks alone, so that names can be read; Pictures alone all as a grid; "Nothing found." |
 | A press | iPhone and iPad: the system's preview (in the iPad's sidebar, there); Mac: a tab in the top bar, written to the bot that sent it |
 

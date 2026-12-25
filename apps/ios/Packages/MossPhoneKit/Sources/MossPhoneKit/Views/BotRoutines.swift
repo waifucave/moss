@@ -39,7 +39,7 @@ struct BotRoutines: View {
         let cards = all.map { m in (model: m, rows: (m.routines ?? []).filter { (plain || shown == .all || stands($0) == shown) && finds($0, m.bot) }) }.filter { !$0.rows.isEmpty || ((plain || shown == .all) && (looked.isEmpty || $0.model.bot.name.localizedStandardContains(looked))) }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
-                if any, !plain { kinds }
+                if any, !plain { PageTabs(items: Shown.allCases.map { ($0, $0.rawValue) }, picked: $shown).padding(.top, 6) }
                 ForEach(cards, id: \.model.bot.id) { card($0.model, $0.rows) }
                 if !all.isEmpty, cards.isEmpty { EmptyLine(!looked.isEmpty ? "Nothing found." : shown == .active ? "None is active." : shown == .paused ? "None is paused." : "None is completed.").padding(.top, 40) }
                 if plain, models?.isEmpty == true, !failed { SideNone(more: "Ask a bot to do something every day or every week.") }
@@ -94,20 +94,6 @@ struct BotRoutines: View {
         guard !Task.isCancelled else { return }
         failed = !next.isEmpty && next.allSatisfy(\.failed)
         models = next
-    }
-
-    private var kinds: some View {
-        HStack(spacing: 4) {
-            ForEach(Shown.allCases, id: \.self) { kind in
-                Button { withAnimation(.snappy(duration: 0.2)) { shown = kind } } label: {
-                    Text(kind.rawValue).font(.body.weight(.medium)).foregroundStyle(shown == kind ? Color.primary : Theme.subtle)
-                        .padding(.horizontal, 16).frame(height: 40)
-                        .background(shown == kind ? Color(uiColor: .secondarySystemFill) : .clear, in: .capsule).contentShape(.capsule)
-                }
-                .buttonStyle(.plain).accessibilityAddTraits(shown == kind ? .isSelected : [])
-            }
-        }
-        .padding(.top, 6)
     }
 
     private func card(_ model: RoutinesModel, _ rows: [PhoneRoutine]) -> some View {

@@ -2,7 +2,7 @@ import QuickLook
 import SwiftUI
 
 /// The Library: every file that was sent, by any bot, the newest first. The latest stand in a grid at the top, the older ones as
-/// blocks under it; at the foot the search and, beside it, what to show (a kind of file, one bot's). On an iPhone and in the bar's tab a page,
+/// blocks under it; over them tabs for the kinds of file, at the foot the search. On an iPhone and in the bar's tab a page,
 /// in a wide window's strip one of its pages.
 struct LibraryPage: View {
     let client: any EngineClient
@@ -38,21 +38,19 @@ struct LibraryPage: View {
     @State private var failed = false
     @State private var words = ""
     @State private var kind: Kind?
-    @State private var from: String?
     @State private var shown: URL?
     @State private var fetching: String?
     @State private var lost = false
     @FocusState private var typing: Bool
 
     private var looked: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var narrowed: Bool { !looked.isEmpty || kind != nil || from != nil }
+    private var narrowed: Bool { !looked.isEmpty || kind != nil }
     private var found: [Item] {
         (items ?? []).filter { i in
-            (kind == nil || i.kind == kind) && (from == nil || i.bot.id == from)
+            (kind == nil || i.kind == kind)
                 && (looked.isEmpty || i.file.name.localizedStandardContains(looked) || i.bot.name.localizedStandardContains(looked))
         }
     }
-    private var bots: [Bot] { var seen = Set<String>(); return (items ?? []).map(\.bot).filter { seen.insert($0.id).inserted }.sorted { $0.name < $1.name } }
     private var kinds: [Kind] { Kind.allCases.filter { k in (items ?? []).contains { $0.kind == k } } }
 
     var body: some View {
@@ -60,7 +58,7 @@ struct LibraryPage: View {
         let found = self.found, tiles = kind == .pictures ? found : narrowed ? [] : Array(found.prefix(2 * columns)), rows = Array(found.dropFirst(tiles.count))
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if kind != nil || from != nil { chips.padding(.bottom, 14) }
+                if !kinds.isEmpty { PageTabs(items: [(nil, "All")] + kinds.map { ($0, $0.rawValue) }, picked: $kind, small: strip).padding(.bottom, 14) }
                 if !tiles.isEmpty {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: columns),
                               alignment: .leading, spacing: 16) { ForEach(tiles) { tile($0) } }
@@ -75,7 +73,7 @@ struct LibraryPage: View {
             .frame(maxWidth: strip ? .infinity : ReadingColumn.width)
             .onGeometryChange(for: Int.self, of: { max(3, Int(($0.size.width + 12) / 126)) }) { columns = $0 }
             .frame(maxWidth: .infinity)
-            .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 10).padding(.bottom, 20)
+            .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 6).padding(.bottom, 20)
             .animation(.smooth(duration: 0.25), value: narrowed)
         }
         .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
@@ -90,40 +88,7 @@ struct LibraryPage: View {
     // MARK: The foot
 
     private var bar: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                PageSearch(words: $words, prompt: "Search files", id: "library-search", typing: $typing)
-                Menu {
-                    Picker("Kind", selection: $kind) {
-                        Text("All kinds").tag(Kind?.none)
-                        ForEach(kinds) { Text($0.rawValue).tag(Kind?.some($0)) }
-                    }.pickerStyle(.inline)
-                    Picker("Bot", selection: $from) {
-                        Text("All bots").tag(String?.none)
-                        ForEach(bots) { Text($0.name).tag(String?.some($0.id)) }
-                    }.pickerStyle(.inline)
-                } label: {
-                    MossGlyph(.filterLines, size: 22).foregroundStyle(kind == nil && from == nil ? Color.primary : Color(uiColor: .systemBackground))
-                        .frame(width: 46, height: 46).background(kind == nil && from == nil ? Color.clear : Theme.inverse, in: .circle).contentShape(.circle)
-                }
-                .menuOrder(.fixed).glassEffect(.regular.interactive(), in: .circle)
-                .accessibilityLabel("Filter").accessibilityIdentifier("library-filter")
-            }
-        }
-    }
-    /// What it is narrowed to, each taken off by a press.
-    private var chips: some View {
-        HStack(spacing: 8) {
-            if let kind { chip(kind.rawValue) { self.kind = nil } }
-            if let from, let bot = bots.first(where: { $0.id == from }) { chip(bot.name) { self.from = nil } }
-        }
-    }
-    private func chip(_ name: String, off: @escaping () -> Void) -> some View {
-        Button(action: off) {
-            HStack(spacing: 6) { Text(name).font(.subheadline); MossGlyph(.close, size: 14).foregroundStyle(Theme.subtle) }
-                .padding(.leading, 14).padding(.trailing, 10).frame(height: 34).background(Theme.softButton, in: .capsule).contentShape(.capsule)
-        }
-        .buttonStyle(.plain).accessibilityLabel("\(name), remove")
+        PageSearch(words: $words, prompt: "Search files", id: "library-search", typing: $typing)
     }
 
     // MARK: The files
@@ -238,5 +203,30 @@ struct PageSearch: View {
         }
         .padding(.leading, 14).padding(.trailing, 8).frame(height: 46).contentShape(.capsule).onTapGesture { typing = true }
         .glassEffect(.regular.interactive(), in: .capsule)
+    }
+}
+
+/// The tabs over a page's cards: one word each, the picked one on a grey ground. Where they don't fit they are moved sideways.
+struct PageTabs<Choice: Hashable>: View {
+    let items: [(Choice, String)]
+    @Binding var picked: Choice
+    /// In the strip beside a page.
+    var small = false
+    var body: some View {
+        ScrollViewReader { at in
+            ScrollView(.horizontal) {
+                HStack(spacing: small ? 0 : 4) {
+                    ForEach(items, id: \.0) { choice, name in
+                        Button { withAnimation(.snappy(duration: 0.2)) { picked = choice; at.scrollTo(choice) } } label: {
+                            Text(name).font((small ? Font.subheadline : .body).weight(.medium)).foregroundStyle(picked == choice ? Color.primary : Theme.subtle)
+                                .padding(.horizontal, small ? 11 : 16).frame(height: small ? 34 : 40)
+                                .background(picked == choice ? Color(uiColor: .secondarySystemFill) : .clear, in: .capsule).contentShape(.capsule)
+                        }
+                        .buttonStyle(.plain).hoverEffect(.highlight).accessibilityAddTraits(picked == choice ? .isSelected : []).id(choice)
+                    }
+                }
+            }
+            .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal).scrollClipDisabled(!small)
+        }
     }
 }
