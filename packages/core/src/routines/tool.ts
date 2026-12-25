@@ -68,7 +68,7 @@ async function ownRoutines(doing: Exclude<(typeof DOING)[number], "create">, i: 
   const { routine, instructions } = routines.read(id, caller.bot);
   if (doing === "read") {
     const { runs, next } = routines.runs(id, { limit: 10 });
-    return yes([lineOf(routine, deps), `What each run is told:\n${instructions}`, runs.length === 0 ? "It hasn't run yet."
+    return yes([lineOf(routine, deps), `What each run is told:\n${instructions.trim()}`, runs.length === 0 ? (routines.running(id) ? "Its first run is going on now." : "It hasn't run yet.")
       : `Its runs, the latest first:\n${runs.map((r) => `- ${timeWords(r.startedAt)} · ${r.outcome} · session ${r.session}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n")}${next === undefined ? "" : "\n(older runs are not shown)"}`].join("\n\n"));
   }
   if (doing === "remove") {

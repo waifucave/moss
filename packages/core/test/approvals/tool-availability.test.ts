@@ -117,7 +117,8 @@ describe("off: in no model's list, and a call is refused", () => {
       expect(listed).toContain(`${ACME}__Render`);
       expect(listed).not.toContain(`${ACME}__Export`);
       const found = await agentGlossary(reach as never)("a1", { query: "Export" }, session);
-      expect(JSON.stringify(found)).not.toContain("Export");
+      // Nothing of it is found or loaded: only the word that was searched for comes back.
+      expect(found).toEqual({ results: [], loaded: [], note: 'No matches for "Export".' });
       // On again: it is back, in the same places.
       w.store.setAvailability(ACME, "Export", "on-demand");
       expect(Object.keys(w.loads("bot"))).toEqual(["Render", "Export"]);

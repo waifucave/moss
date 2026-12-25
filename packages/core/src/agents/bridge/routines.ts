@@ -105,7 +105,7 @@ export async function routinesCall(raw: unknown, o: {
     }
     const { routine, instructions, runs } = await o.ask("coderoutines.get", { computer, id }) as CodeRoutineOpened;
     if (doing === "read") {
-      return yes([line(routine), `What each run is told:\n${instructions}`, ...(runs.length === 0 ? ["It hasn't run yet."] : [`Its runs, the latest first:\n${runs.slice(0, 10).map((r) => `- ${timeWords(r.startedAt)} · ${r.outcome}${r.session === undefined ? "" : ` · session ${r.session}`}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n")}`])].join("\n\n"));
+      return yes([line(routine), `What each run is told:\n${instructions}`, ...(runs.length === 0 ? [routine.running === undefined ? "It hasn't run yet." : "Its first run is going on now."] : [`Its runs, the latest first:\n${runs.slice(0, 10).map((r) => `- ${timeWords(r.startedAt)} · ${r.outcome}${r.session === undefined ? "" : ` · session ${r.session}`}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n")}`])].join("\n\n"));
     }
     const patch: Record<string, unknown> = { ...given("name", "schedule", "instructions", "model", "effort"), ...(words("folder") === "" ? {} : { root: words("folder") }), ...(routine.state === "paused" ? { paused: false } : {}) };
     if (Object.keys(patch).length === 0) return no("Name what changes.");

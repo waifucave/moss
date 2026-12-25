@@ -8,6 +8,7 @@ import { BotOrder, CODING_METHODS, SettingValue, SESSIONS_METHODS, type BotRecor
 import { BY_HAND, type ByHand } from "./by-hand";
 import { z } from "zod";
 import type { ApprovalRequest } from "../contracts/approval-broker";
+import { isContractError } from "../contracts/common";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { SettingsList } from "./service";
 import type { RoutineEngine } from "../routines/engine";
@@ -396,7 +397,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
   const here = async (given?: string) => {
     const at = given === undefined ? undefined : (d.environments ?? PLAIN_ENVIRONMENTS).nameOf(given);
     if (at !== undefined && "refused" in at) throw new NoEnvironment(at.refused);
-    const c = (await d.list.list(app, at?.name)).find(x => at !== undefined || x.self);
+    const c = (await d.list.list(app, at?.name).catch((err: unknown) => { if (isContractError(err, "not_found")) return []; throw err; })).find(x => at !== undefined || x.self);
     if (c === undefined) throw new NoEnvironment(`There is no environment ${(given ?? "").slice(0, 80)}.`);
     return c;
   };

@@ -10,6 +10,7 @@ import { changePolicy } from "./change-policy";
 import type { FencedRunResult } from "../fence/spawn";
 import { nameInLine } from "../approvals/title-name";
 import { verbs } from "../approvals/verbs";
+import { isContractError } from "../contracts/common";
 
 const name = SecretName;
 const fields = z.strictObject({
@@ -132,7 +133,7 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
         } else if (p.action === "setting") {
           const at = p.environment_id === undefined ? undefined : (d.environments ?? PLAIN_ENVIRONMENTS).nameOf(p.environment_id);
           if (at !== undefined && "refused" in at) return no(at.refused);
-          const c = (await d.list.list({ kind: "app" }, at?.name)).find(x => at !== undefined || x.self);
+          const c = (await d.list.list({ kind: "app" }, at?.name).catch((err: unknown) => { if (isContractError(err, "not_found")) return []; throw err; })).find(x => at !== undefined || x.self);
           if (!c) return no("That environment can't be reached now. Nothing was changed.");
           if (!p.id || !c.entries.some(e => e.id === p.id && e.kind === "secret")) return no("There is no setting with that id that takes a secret: SettingsSearch finds them.");
           if (!d.granted()) return NOT_GRANTED;

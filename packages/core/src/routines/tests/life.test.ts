@@ -95,10 +95,14 @@ describe("the Routine tool and the engine on the bot side", () => {
     expect((await call({ do: "list" })).text).toContain(` · active · level ask-risky · next ${first}\n`);
     clock.advance(60_000);
     await flush();
+    const going = (await call({ do: "read", id })).text;
+    for (const said of [" · running now · ", "Its first run is going on now."]) expect(going).toContain(said);
+    b.drivers.for(b.host.list({ kind: "side-thread" })[0]!.id).end({ text: "Two new issues." });
+    await flush();
     const read = await call({ do: "read", id });
     expect(read.text).toContain(` · next ${second} · last ${first}, `);
     expect(read.text).toContain("What each run is told:\nLook at the issues.");
-    expect(read.text).toContain(`Its runs, the latest first:\n- ${first} · `);
+    expect(read.text).toContain(`Its runs, the latest first:\n- ${first} · done · session `);
     expect((await call({ do: "change", id, name: "Morning", instructions: "Look at the mail." })).text).toContain(`Changed.\n- ${id} · "Morning"`);
     expect((await call({ do: "read", id })).text).toContain("Look at the mail.");
     expect((await call({ do: "pause", id })).text).toContain(" · paused · ");
@@ -287,7 +291,7 @@ describe("webhook triggers where none can work (no active webhook trigger or ing
     });
     const r = await b.side.tools("b_alpha").find((t) => t.name === "Routine")!.run({ name: "Deploys", instructions: "Check the deploy.", webhook: true, schedule: "every 1h" });
     expect(r.isError).toBe(false);
-    expect(r.text).toMatch(/^Created the routine r_[a-z0-9]+ in home\/Studio\/\.moss\/routines\/alpha\/deploys\.md, run by Studio\. It has no webhook URL yet \(.*the forwarder is offline.*\); it runs on its schedule meanwhile\.$/);
+    expect(r.text).toMatch(/^Created the routine r_[a-z0-9]+ in home\/Studio\/\.moss\/routines\/alpha\/deploys\.md, run by Studio\. It runs next at \d{4}-\d\d-\d\d \d\d:\d\d [+-]\d\d:\d\d\. It has no webhook URL yet \(.*the forwarder is offline.*\); it runs on its schedule meanwhile\.$/);
     expect(r.text).not.toContain("Settings");
     expect(existsSync(routineFilePath(b.home, "alpha", "deploys"))).toBe(true);
     await b.shutdown();
