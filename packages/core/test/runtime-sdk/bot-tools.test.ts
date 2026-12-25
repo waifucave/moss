@@ -398,5 +398,10 @@ test.skipIf(process.platform === "win32")("a coding session's agent opens a term
   w.api.answer("outside-again", { call: tool, input: { do: "open", title: "Outside", command: out, outside: true } });
   await w.ask(id, "outside-again");
   await w.until("it ran", () => JSON.stringify(said("outside-again").at(-1) ?? "").includes("a-real-terminal"));
+  // Not asked to be outside, it runs all the same: the session has no sandbox at this level.
+  await turnOver(id);
+  w.api.answer("a-plain-tab", { call: tool, input: { do: "open", title: "Plain", command: "echo from-a-plain-tab" } });
+  await w.ask(id, "a-plain-tab");
+  await w.until("it ran too", () => JSON.stringify(said("a-plain-tab").at(-1) ?? "").includes("from-a-plain-tab\\n") || JSON.stringify(said("a-plain-tab").at(-1) ?? "").includes("ended with code 0"));
   expect((await app!.request("card.list", {})).cards).toHaveLength(0);
 });

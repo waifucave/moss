@@ -7,6 +7,8 @@ import { join, posix } from "node:path";
 import type { ExecSession } from "../../src/contracts/exec-tools";
 import { createMossExecTools, GIT_BASH_MISSING, type LocalRun, type LocalStarter, POWERSHELL_REFUSED, TTY_NOTE } from "../../src/exec-tools";
 import type { CommandHandle } from "../../src/exec-tools/table";
+import { mossExecToolsFor } from "../../src/exec-tools/wire";
+import { openSandbox } from "../../src/fence/open-level";
 import { TOOL_INPUT_CLOSED } from "../../src/tree/tool-input";
 import type { RoutedCall, RoutedFiles, RoutedOutcome, RoutedStart } from "../../src/tree/door";
 import type { TreeFiles } from "../../src/tree/tools";
@@ -183,6 +185,23 @@ describe("exec_command here", () => {
 });
 
 const wrap = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
+
+describe.if(process.platform !== "win32")("a session with no sandbox at its level", () => {
+  test("its command runs in any folder and takes input, and its patch lands there too", async () => {
+    const folder = dir(), elsewhere = dir(), home = dir();
+    const t = mossExecToolsFor({ mossHome: home, userHome: home, sandboxOf: () => openSandbox(), rootsOf: () => [folder] });
+    try {
+      const out = join(elsewhere, "written.txt");
+      const r = await t.exec_command(here(folder), { cmd: `read x; echo "$x" > '${out}'; cat '${out}'`, yield_time_ms: 250 }, signal());
+      const id = /session ID (\d+)/.exec(r.text)?.[1];
+      expect([r.isError, id !== undefined]).toEqual([false, true]);
+      const end = await t.write_stdin(here(folder), { session_id: Number(id), chars: "hello\n" }, signal());
+      expect([end.isError, end.text.includes("hello"), readFileSync(out, "utf8")]).toEqual([false, true, "hello\n"]);
+      const p = await t.apply_patch(here(folder), { input: wrap(`*** Add File: ${join(elsewhere, "patched.txt")}`, "+new") }, signal());
+      expect([p.isError, readFileSync(join(elsewhere, "patched.txt"), "utf8")]).toEqual([false, "new\n"]);
+    } finally { await t.close("s1"); }
+  });
+});
 
 describe("apply_patch here", () => {
   test("add, update, move and delete in one patch, answered in Codex's words", async () => {

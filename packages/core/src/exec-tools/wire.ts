@@ -12,6 +12,8 @@ import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Caller } from "@waifucave/moss-protocol";
 import type { MossExecTools } from "../contracts/exec-tools";
 import { findGitBash, gitBashSourcesFor, lookAtShells } from "../fence/git-bash";
+import { openEnv } from "../fence/open-env";
+import { isOpenSandbox } from "../fence/open-level";
 import type { FencedSpawner } from "../fence/spawn";
 import { fencedLocalStarter, runtimeLocalStarter, type LocalStarter } from "./local";
 import { createMossExecTools } from "./moss-exec-tools";
@@ -42,7 +44,8 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools & { /** How a ses
   };
   const env = (session: string): Record<string, string> => {
     const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(process.env)) if (v !== undefined) out[k] = v;
+    if (isOpenSandbox(w.sandboxOf(session))) Object.assign(out, openEnv());
+    else for (const [k, v] of Object.entries(process.env)) if (v !== undefined) out[k] = v;
     const tmp = tempOf(session);
     out["TMPDIR"] = tmp;
     if (process.platform === "win32") { out["TEMP"] = tmp; out["TMP"] = tmp; }
