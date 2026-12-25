@@ -59,7 +59,7 @@ public final class RoutinesModel {
         guard !name.isEmpty else { return false }
         busy = r.id; defer { busy = nil }
         let text = switch what { case "pause": "Please pause the routine named \(name)."; case "resume": "Please resume the routine named \(name)."; default: "Please run the routine named \(name) now." }
-        do { try await client.send(session: bot.mainSession, text: text, clientMessageId: UUID().uuidString); return true }
+        do { try await client.send(session: bot.mainSession, text: text, clientMessageId: UUID().uuidString); notes[r.id] = "Asked \(bot.name)."; return true }
         catch { notes[r.id] = "Couldn't send the request."; return false }
     }
 }

@@ -181,9 +181,11 @@ A bare web address of a known site shows as the site's sign and a short name in 
 
 New with it: web addresses in the person's own bubble open now too, on all three. The rules are twice: `knownSites.ts` and `KnownSite.swift`; another site is one line in each and a sign. Only MOSS's chats: MOSS Code's stay as they were. Android has none of it.
 
+A page's bar over the tab row (the Library's search, the message box) never stands higher than the row and its room (68): it kept the old height when the iPad was turned while another tab was open. `PhoneBar` is MOSS Code's too on the phones.
+
 ## Routines (all devices, the owner's word, 2026-12-25)
 
-Every bot's, a card for each bot in the bots' own order, as Agents: the bot's small face and name, then its routines, each a clock, its name and in grey when it runs; a paused one is grey and says so. A bot without any has no card. The three dots at a row's end: "Run now", "Pause" (or "Resume"), "Edit"; a press on the row edits it too (the Mac: under the row; the iPad and the iPhone: a sheet). The page on the iPhone and the iPad's bottom tab keep "Active, Paused, Completed" over the cards; the sidebars show all. A long name stands on one line. New for the engine: nothing, the list is asked for bot by bot.
+Every bot's, a card for each bot in the order they stand beside the chat, as Agents: the bot's small face and name, then its routines, each a clock, its name and in grey when it runs; a paused one is grey and says so. A bot without any has no card. The three dots at a row's end: "Run now", "Pause" (or "Resume"), "Edit"; a press on the row edits it too (the Mac: under the row; the iPad and the iPhone: a sheet). The page on the iPhone and the iPad's bottom tab keep "Active, Paused, Completed" over the cards and stand in the reading column on a wide iPad, fading into the page behind the tab row (Agents too); the sidebars show all. A long name stands on one line. New for the engine: nothing, the list is asked for bot by bot.
 
 ## Pictures and files the person sends (the owner's word, 2026-12-24)
 

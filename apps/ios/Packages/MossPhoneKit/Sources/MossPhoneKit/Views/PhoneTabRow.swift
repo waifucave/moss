@@ -376,26 +376,38 @@ extension EnvironmentValues {
     @Entry var phoneTabTop: CGFloat? = nil
 }
 
+/// The tab row and the most that stands under it.
+enum PhoneTabMetrics { static let row: CGFloat = 44, under: CGFloat = 24, room = row + under }
+
 /// A full-bleed transcript can extend through the outer safe area. Reserve only
 /// the part of its composer that would otherwise overlap the tab row.
 struct PhoneBar<Accessory: View>: View {
     @Environment(\.phoneTabTop) private var tabTop
-    @State private var overlap: CGFloat = 0
+    /// Where this ends in the window.
+    @State private var foot: CGFloat = 0
     @ViewBuilder let accessory: () -> Accessory
 
     var body: some View {
-        let top = tabTop
+        // Never more than the row and the room under it: a page that was away while the iPad was turned still has the old height.
         accessory()
             .frame(maxWidth: .infinity)
-            .padding(.bottom, top == nil ? 0 : overlap)
-            .onGeometryChange(for: CGFloat.self, of: { geo in
-                guard let top else { return 0 }
-                return max(0, geo.frame(in: .global).maxY - top)
-            }) { overlap = $0 }
+            .padding(.bottom, tabTop.map { min(PhoneTabMetrics.room, max(0, foot - $0)) } ?? 0)
+            .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { foot = $0 }
     }
 }
 
 extension View {
+    /// A page of cards without a bar of its own fades into its ground behind the tab row: the system draws its soft edge only
+    /// under a bar with something in it.
+    @ViewBuilder func fadesOverTabs(_ on: Bool = true) -> some View {
+        if on {
+            overlay(alignment: .bottom) {
+                LinearGradient(stops: [.init(color: Color.cardsPage.opacity(0), location: 0), .init(color: Color.cardsPage.opacity(0.85), location: 0.55), .init(color: Color.cardsPage, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: PhoneTabMetrics.room + 32).ignoresSafeArea(edges: .bottom).allowsHitTesting(false)
+            }
+        } else { self }
+    }
     func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, MossIcon)], shardChoice: T? = nil) -> some View {
         modifier(PhoneTabInset(selection: selection, items: items, shardChoice: shardChoice))
     }
@@ -414,7 +426,7 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
     func body(content: Content) -> some View {
         GeometryReader { page in
             let bottom = page.frame(in: .global).maxY
-            let clearance = bounds.isEmpty ? 0 : min(24, max(0, bottom - bounds.maxY))
+            let clearance = bounds.isEmpty ? 0 : min(PhoneTabMetrics.under, max(0, bottom - bounds.maxY))
             // The bar must participate in the page proposal. Giving the destination
             // the entire window height first would put the bar below the window.
             content
@@ -425,7 +437,7 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                                         shardChoice: shardChoice, bottom: clearance + 44)
                     }
                 }
-                .environment(\.phoneTabTop, keyboard ? nil : bottom - clearance - 44)
+                .environment(\.phoneTabTop, keyboard ? nil : bottom - clearance - PhoneTabMetrics.row)
                 // Reserve space without adding a scroll edge to the multiline
                 // Message field. Each destination owns its own scroll effects.
                 .safeAreaInset(edge: .bottom, spacing: 0) {

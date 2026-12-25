@@ -160,7 +160,7 @@ struct BotPlacePage: View {
             case .library: LibraryPage(client: client)
             case .computer:
                 if let settings { ComputersPage(model: settings) }
-            case .agents: SideAgents(client: client, cards: cards, hostID: hostID).padding(.horizontal, 20).background(Color.cardsPage)
+            case .agents: SideAgents(client: client, cards: cards, hostID: hostID).padding(.horizontal, 20).scrollEdgeEffectStyle(.soft, for: .vertical).fadesOverTabs().background(Color.cardsPage)
             case .screen:
                 BotScreenPage(bot: bot, client: client)
             }

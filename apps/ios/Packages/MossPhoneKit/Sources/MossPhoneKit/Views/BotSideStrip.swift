@@ -108,7 +108,7 @@ struct BotSideStrip: View {
         case .agents:
             SideAgents(client: client, cards: cards, hostID: hostID, strip: true).padding(.leading, -8)
         case .routines:
-            BotRoutines(bot: bot, client: client, plain: true, onChat: { full = false }).id(bot.id).padding(.leading, -20)
+            BotRoutines(bot: bot, client: client, plain: true, onChat: { full = false }).padding(.leading, -8)
         case .environment:
             SideComputers(model: settings) { openScreen?($0) }
         case .plugins:

@@ -1,8 +1,8 @@
 import QuickLook
 import SwiftUI
 
-/// The Library: every file that was sent, by any bot, the newest first. The latest stand in a grid at the top, the older ones as rows in a
-/// card under it; at the foot the search and, beside it, what to show (a kind of file, one bot's). On an iPhone and in the bar's tab a page,
+/// The Library: every file that was sent, by any bot, the newest first. The latest stand in a grid at the top, the older ones as
+/// blocks under it; at the foot the search and, beside it, what to show (a kind of file, one bot's). On an iPhone and in the bar's tab a page,
 /// in a wide window's strip one of its pages.
 struct LibraryPage: View {
     let client: any EngineClient
@@ -28,8 +28,9 @@ struct LibraryPage: View {
         var id: String { "\(bot.id)/\(message.id)#\(file.n)" }
         var kind: Kind { Kind.of(file) }
     }
-    /// So many stand in the grid, two rows of a phone's page.
-    private static let latest = 6
+    /// So many stand beside each other in the grid; it has two full rows of the latest.
+    @State private var columns = 3
+    private var gap: CGFloat { strip ? 10 : 12 }
     /// How many pages of each conversation are read for it.
     private static let pages = 6
 
@@ -56,22 +57,24 @@ struct LibraryPage: View {
 
     var body: some View {
         // Pictures alone are all a grid; a search or a filter gives rows, so that names can be read.
-        let found = self.found, tiles = kind == .pictures ? found : narrowed ? [] : Array(found.prefix(Self.latest)), rows = Array(found.dropFirst(tiles.count))
+        let found = self.found, tiles = kind == .pictures ? found : narrowed ? [] : Array(found.prefix(2 * columns)), rows = Array(found.dropFirst(tiles.count))
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if kind != nil || from != nil { chips.padding(.bottom, 14) }
                 if !tiles.isEmpty {
-                    LazyVGrid(columns: strip ? Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3) : [GridItem(.adaptive(minimum: 100, maximum: 170), spacing: 12, alignment: .top)],
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap, alignment: .top), count: columns),
                               alignment: .leading, spacing: 16) { ForEach(tiles) { tile($0) } }
                 }
                 if !rows.isEmpty {
                     if !tiles.isEmpty { Text("Earlier").font(.subheadline).foregroundStyle(Theme.subtle).padding(.leading, strip ? 4 : 18).padding(.top, 24).padding(.bottom, 8) }
-                    card(rows)
+                    blocks(rows)
                 }
                 if items == nil, !failed { ProgressView().frame(maxWidth: .infinity).padding(.top, 60) }
                 else if found.isEmpty { EmptyLine(failed ? "Your computer can’t be reached right now." : narrowed ? "Nothing found." : "What your bots send you shows up here.").padding(.top, 40) }
             }
-            .frame(maxWidth: strip ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity)
+            .frame(maxWidth: strip ? .infinity : ReadingColumn.width)
+            .onGeometryChange(for: Int.self, of: { max(3, Int(($0.size.width + 12) / 126)) }) { columns = $0 }
+            .frame(maxWidth: .infinity)
             .padding(.leading, strip ? 0 : CardList<EmptyView>.margin).padding(.trailing, strip ? 8 : CardList<EmptyView>.margin).padding(.top, 10).padding(.bottom, 20)
             .animation(.smooth(duration: 0.25), value: narrowed)
         }
@@ -151,12 +154,13 @@ struct LibraryPage: View {
         .accessibilityLabel("\(item.file.name), from \(item.bot.name)").accessibilityIdentifier("library-file")
     }
 
-    private func card(_ rows: [Item]) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-        return LazyVStack(spacing: 0) {
+    /// The older ones, each a block of its own: two beside each other, on a phone's page one.
+    private func blocks(_ rows: [Item]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous), many = strip || columns > 3 ? 2 : 1
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: many), spacing: strip ? 8 : 10) {
             ForEach(rows) { item in
                 Button { open(item) } label: {
-                    HStack(spacing: 12) {
+                    HStack(spacing: strip ? 10 : 12) {
                         Color.clear.frame(width: 40, height: 40).overlay { Preview(item: item.file, sign: 22) }
                             .clipShape(.rect(cornerRadius: 11, style: .continuous))
                         VStack(alignment: .leading, spacing: 2) {
@@ -166,16 +170,18 @@ struct LibraryPage: View {
                         Spacer(minLength: 0)
                         if fetching == item.id { ProgressView() }
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 9).frame(minHeight: 60).contentShape(.rect).hoverEffect(.highlight)
+                    .padding(.horizontal, strip ? 10 : 12).padding(.vertical, 9).frame(minHeight: 60)
+                    .background(strip ? Color(uiColor: .secondarySystemGroupedBackground) : Theme.botBubble, in: shape).cardRim(20).contentShape(shape)
+                    .contentShape(.hoverEffect, shape).hoverEffect(.highlight)
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("library-file")
-                if item.id != rows.last?.id { BubbleRim.colour.frame(height: 0.5).padding(.leading, 66) }
             }
         }
-        .background(strip ? Color(uiColor: .secondarySystemGroupedBackground) : Theme.botBubble, in: shape).clipShape(shape).cardRim(24)
     }
     private func line(_ item: Item) -> String {
         let day = Date(timeIntervalSince1970: Double(item.message.at) / 1000).formatted(.dateTime.day().month(.abbreviated))
+        // Two in a sidebar leave room for the bot and the day alone.
+        if strip, columns == 3 { return "\(item.bot.name) · \(day)" }
         return [item.bot.name, FileSign.kind(item.file.name), strip ? nil : item.file.size.map { $0.formatted(.byteCount(style: .file)) }, day].compactMap { $0 }.joined(separator: " · ")
     }
 

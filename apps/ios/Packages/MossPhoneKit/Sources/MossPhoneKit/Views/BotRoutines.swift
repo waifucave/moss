@@ -1,21 +1,22 @@
 import SwiftUI
 
-/// A bot's routines: when each runs and how it stands, and what the person does with it.
+/// Every bot's routines, a card for each bot: when each runs and how it stands, and what the person does with it.
 struct BotRoutines: View {
+    /// The bot whose conversation is open.
     let bot: Bot
+    let client: any EngineClient
     let onChat: () -> Void
     /// In the strip beside the page, which has the name and the buttons itself.
     let plain: Bool
     /// With a navigation stack of its own; none where the page it is on has one.
     let own: Bool
-    @State private var model: RoutinesModel
+    @State private var models: [RoutinesModel]?
+    @State private var failed = false
     @State private var editing: RoutineEditModel?
-    @Environment(\.botControls) private var controls
     @Environment(\.settingsOpensAt) private var opensAt
 
     init(bot: Bot, client: any EngineClient, plain: Bool = false, own: Bool = true, onChat: @escaping () -> Void) {
-        self.bot = bot; self.onChat = onChat; self.plain = plain; self.own = own
-        _model = State(initialValue: RoutinesModel(bot: bot, client: client))
+        self.bot = bot; self.client = client; self.onChat = onChat; self.plain = plain; self.own = own
     }
 
     /// Which of them are shown, by how they stand.
@@ -27,39 +28,58 @@ struct BotRoutines: View {
         if own { NavigationStack { page }.tint(Theme.accent) } else { page }
     }
     private var page: some View {
-            PhoneList(clear: plain) {
-                if let routines = model.routines, !routines.isEmpty {
-                    if !plain { kinds(routines) }
-                    ForEach(plain ? routines : routines.filter { stands($0) == shown }) { row($0) }
-                }
+        let all = models ?? [], any = all.contains { $0.routines?.isEmpty == false }
+        let cards = all.map { m in (model: m, rows: (m.routines ?? []).filter { plain || stands($0) == shown }) }.filter { !$0.rows.isEmpty }
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                if any, !plain { kinds }
+                ForEach(cards, id: \.model.bot.id) { card($0.model, $0.rows) }
+                if any, cards.isEmpty { EmptyLine(shown == .active ? "None is active." : shown == .paused ? "None is paused." : "None is completed.").padding(.top, 40) }
+                if plain, models != nil, !failed, !any { SideNone(more: "Ask a bot to do something every day or every week.") }
             }
-            .overlay {
-                if model.failed {
-                    ContentUnavailableView {
-                        Label("Couldn’t load routines", moss: .calendar)
-                    } actions: { Button("Try again") { Task { await model.load() } } }
-                } else if model.routines == nil { DaybreakConnecting(loading: "Opening routines", compact: true, retry: { await model.load() }) }
-                else if model.routines?.isEmpty == true, plain {
-                    SideNone(more: "Ask \(bot.name) to make one.").frame(maxHeight: .infinity, alignment: .top)
-                } else if model.routines?.isEmpty == true {
-                    EmptyLine("Ask \(bot.name) to make one.")
-                }
-            }
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
-            .navigationTitle("Routines")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(plain ? .hidden : .automatic, for: .navigationBar)
-            .containerBackground(plain ? Color.clear : Color(uiColor: .systemBackground), for: .navigation)
-            .toolbar { if !plain { ToolbarItem(placement: .topBarTrailing) { Button(action: onChat) { MossGlyph(.plus, size: 22) }.accessibilityLabel("Ask \(bot.name) for a routine") } } }
-            .task(id: bot.id) {
-                await model.load()
-                if opensAt == "routine-edit", editing == nil, let first = model.routines?.first { editing = RoutineEditModel(first, in: model) }
-            }
-            .refreshable { await model.load() }
-            .sheet(item: $editing) { RoutineEditor(model: $0, bot: bot) { editing = nil } }
+            .frame(maxWidth: plain ? .infinity : ReadingColumn.width).frame(maxWidth: .infinity)
+            .padding(.top, plain ? 8 : 0).padding(.bottom, 24).padding(.horizontal, plain ? 0 : 20)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .overlay {
+            if failed {
+                ContentUnavailableView {
+                    Label("Couldn’t load routines", moss: .calendar)
+                } actions: { Button("Try again") { Task { await load() } } }
+            } else if models == nil { DaybreakConnecting(loading: "Opening routines", compact: true, retry: { await load() }) }
+            else if !any, !plain { EmptyLine("Ask a bot to do something every day or every week.") }
+        }
+        .background { if !plain { Color.cardsPage.ignoresSafeArea() } }
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
+        .fadesOverTabs(!plain)
+        .navigationTitle("Routines")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(plain ? .hidden : .automatic, for: .navigationBar)
+        .toolbar { if !plain { ToolbarItem(placement: .topBarTrailing) { Button(action: onChat) { MossGlyph(.plus, size: 22) }.accessibilityLabel("Ask \(bot.name) for a routine") } } }
+        .task {
+            await load()
+            if opensAt == "routine-edit", editing == nil, let m = models?.first(where: { $0.bot.id == bot.id }), let first = m.routines?.first { editing = RoutineEditModel(first, in: m) }
+        }
+        .refreshable { await load() }
+        .sheet(item: $editing) { e in RoutineEditor(model: e, bot: models?.first { $0.bot.id == e.routine.bot }?.bot ?? bot) { editing = nil } }
     }
 
-    private func kinds(_ all: [PhoneRoutine]) -> some View {
+    /// The bots as the person has them beside the chat; one that is there already keeps its rows while they are read again.
+    private func load() async {
+        failed = false
+        async let summaries = try? client.botSummaries(), order = try? client.botOrder()
+        guard let all = try? await client.bots() else { failed = models == nil; return }
+        let said = await summaries ?? [], now = (await order ?? nil ?? BotOrder()).arrange(all.map { b in BotRow(bot: b, summary: said.first { $0.id == b.id }) })
+        let bots = (now.pinned + now.others).map(\.bot)
+        let next = bots.map { b in models?.first { $0.bot == b } ?? RoutinesModel(bot: b, client: client) }
+        await withTaskGroup(of: Void.self) { all in for m in next { all.addTask { await m.load() } } }
+        guard !Task.isCancelled else { return }
+        failed = !next.isEmpty && next.allSatisfy(\.failed)
+        models = next
+    }
+
+    private var kinds: some View {
         HStack(spacing: 4) {
             ForEach(Shown.allCases, id: \.self) { kind in
                 Button { withAnimation(.snappy(duration: 0.2)) { shown = kind } } label: {
@@ -70,16 +90,35 @@ struct BotRoutines: View {
                 .buttonStyle(.plain).accessibilityAddTraits(shown == kind ? .isSelected : [])
             }
         }
-        .padding(.vertical, 6)
+        .padding(.top, 6)
     }
 
-    private func row(_ r: PhoneRoutine) -> some View {
-        HStack(alignment: .center, spacing: 14) {
-            MossGlyph(r.schedule != nil ? .clock : .bolt, size: 24).foregroundStyle(r.state == "active" ? Color.primary : Theme.subtle)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(Sealed.visible(r.name)).font(.body).fadesWhenLong(wrapLines: 2)
-                Text(([r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", ")] + (r.state == "active" ? [] : [state(r.state)])).filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.subheadline).foregroundStyle(Theme.subtle)
+    private func card(_ model: RoutinesModel, _ rows: [PhoneRoutine]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous), bot = model.bot
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                BotFaceView(name: bot.name, face: bot.face, mood: (bot.state ?? .idle).faceMood, size: 28).frame(width: 32)
+                Text(bot.name).font(.body.weight(.semibold)).lineLimit(1)
+            }
+            .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 6)
+            .accessibilityElement(children: .ignore).accessibilityLabel(bot.name).accessibilityAddTraits(.isHeader)
+            ForEach(rows) { r in
+                row(r, model)
+                if r.id != rows.last?.id { BubbleRim.colour.frame(height: 0.5).padding(.leading, 58) }
+            }
+        }
+        .padding(.bottom, 6)
+        .background(plain ? Color(uiColor: .secondarySystemGroupedBackground) : Theme.botBubble, in: shape).clipShape(shape).cardRim(24)
+    }
+
+    private func row(_ r: PhoneRoutine, _ model: RoutinesModel) -> some View {
+        let bot = model.bot, on = r.state == "active"
+        return HStack(spacing: 12) {
+            MossGlyph(r.schedule != nil ? .clock : .bolt, size: 22).foregroundStyle(on ? Color.primary : Theme.subtle).frame(width: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Sealed.visible(r.name)).font(plain ? .subheadline : .body).foregroundStyle(on ? Color.primary : Theme.subtle).fadesWhenLong(wrapLines: 2)
+                Text(([r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", ")] + (on ? [] : [state(r.state)])).filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.footnote).foregroundStyle(Theme.subtle)
                 if let why = r.pausedWhy { Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle) }
                 if let note = model.notes[r.id] { Text(note).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-note-\(r.id)") }
             }
@@ -90,29 +129,30 @@ struct BotRoutines: View {
             .accessibilityAddTraits(r.editable && !model.asks ? .isButton : [])
             Menu {
                 if model.asks {
-                    Button("Ask \(bot.name) to run it now") { ask(r, "run") }
-                    if r.state == "active" { Button("Ask \(bot.name) to pause it") { ask(r, "pause") } }
-                    if r.state == "paused" { Button("Ask \(bot.name) to resume it") { ask(r, "resume") } }
+                    Button("Ask \(bot.name) to run it now") { ask(r, "run", model) }
+                    if on { Button("Ask \(bot.name) to pause it") { ask(r, "pause", model) } }
+                    if r.state == "paused" { Button("Ask \(bot.name) to resume it") { ask(r, "resume", model) } }
                 } else {
-                    if r.state == "active" { Button("Run now") { Task { await model.run(r) } } }
-                    if r.state == "active" || r.state == "waiting-for-ok" { Button("Pause") { Task { await model.pause(r, true) } } }
+                    if on { Button("Run now") { Task { await model.run(r) } } }
+                    if on || r.state == "waiting-for-ok" { Button("Pause") { Task { await model.pause(r, true) } } }
                     if r.state == "paused" { Button("Resume") { Task { await model.pause(r, false) } } }
                     if r.editable { Button("Edit") { editing = RoutineEditModel(r, in: model) } }
-                    else { Button("Ask \(bot.name) about it") { onChat() } }
+                    else if bot.id == self.bot.id { Button("Ask \(bot.name) about it") { onChat() } }
                 }
             } label: {
                 // Its room is the label's own: the menu and the button the system draws in it are then one element with one name.
-                MossGlyph(.more, size: 22).foregroundStyle(Color.primary).frame(width: 44, height: 44).contentShape(.rect)
+                MossGlyph(.more, size: 22).foregroundStyle(Theme.subtle).frame(width: 44, height: 44).contentShape(.rect)
             }
             .buttonStyle(.plain)
             .disabled(model.busy != nil)
             .accessibilityLabel("Options for \(Sealed.visible(r.name))")
         }
-        .padding(.leading, 18).padding(.trailing, 8).padding(.vertical, 12)
-        .background(Theme.botBubble, in: .rect(cornerRadius: 24, style: .continuous)).cardRim(24)
+        .multilineTextAlignment(.leading)
+        .padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 8).frame(minHeight: 60)
     }
 
-    private func ask(_ r: PhoneRoutine, _ what: String) { Task { if await model.ask(r, what) { onChat() } } }
+    /// The open bot is asked in the conversation behind this page; another one's row says that it was asked.
+    private func ask(_ r: PhoneRoutine, _ what: String, _ model: RoutinesModel) { Task { if await model.ask(r, what), model.bot.id == bot.id { onChat() } } }
     private func moment(_ ms: Int64) -> String { Date(timeIntervalSince1970: Double(ms) / 1000).formatted(date: .abbreviated, time: .shortened) }
     private func state(_ value: String) -> String {
         switch value {
