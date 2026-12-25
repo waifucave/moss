@@ -182,7 +182,7 @@ private fun LibraryPreview(model: LibraryModel, item: LibraryItem, sign: android
     val away = model.away(item)
     val picture = pictureOf(model, item)
     Box(modifier.background(if (away) c.softButton else c.fileGround), contentAlignment = Alignment.Center) {
-        if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (picture != null) Image(picture, null, Modifier.fillMaxSize().testTag("library-small"), contentScale = ContentScale.Crop)
         else Icon(FileKind.sign(item.name).vector, null, Modifier.size(sign), tint = if (away) c.quiet else c.fileInk)
         model.kept.coming[model.key(item)]?.let { FetchRing(it) }
     }

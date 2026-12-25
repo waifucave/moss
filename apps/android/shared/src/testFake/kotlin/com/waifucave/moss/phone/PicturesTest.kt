@@ -744,6 +744,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             }
             compose.waitForIdle()
         }
+        // The small pictures are read off the page's own thread, which idle doesn't wait for: five of them stand on the first screen.
+        if (picture.name == "moss-library") compose.waitUntil(10_000) { compose.onAllNodesWithTag("library-small", useUnmergedTree = true).fetchSemanticsNodes().size >= 5 }
         if (picture.name == "moss-place-screen-live") compose.waitUntil(10_000) { compose.onAllNodesWithText("Live").fetchSemanticsNodes().isNotEmpty() }
         if (picture.name in setOf("moss-search-typed", "moss-search-keyboard", "moss-search-chats-typed")) { compose.onNodeWithTag("panel-search").performTextInput("the"); compose.waitForIdle() }
         if (picture.name == "moss-search-keyboard") {
