@@ -14,7 +14,7 @@ import { Canvas, type CanvasProps, type View } from "./Canvas";
 import type { Point } from "./layout";
 import { NewSessionPage, type StartChosen } from "./NewSessionPage";
 import { ProjectDialog } from "./ProjectDialog";
-import { projectSource } from "./project-source";
+import { projectFor, projectSource } from "./project-source";
 import { ProjectsPage, type ProjectsPageProps } from "./ProjectsPage";
 import { routineSource } from "./routine-source";
 import { RoutinesPage } from "./RoutinesPage";
@@ -223,8 +223,8 @@ const coreCall = (core: { current: ReturnType<typeof useCore> }) => (method: str
 
 export interface ProjectsStartProps {
   route?: string;
-  /** `new`: the dialog for a new one stands open; `edit`: the one of that project. */
-  params?: { new?: string; edit?: string };
+  /** `new`: the dialog for a new one stands open (`join`: the session that goes into it); `edit`: the one of that project. */
+  params?: { new?: string; join?: string; edit?: string };
   navigate?: (route: ShellRoute) => void;
   /** The gallery's pictures only. */
   now?: number;
@@ -246,7 +246,8 @@ export function ProjectsStart({ props }: { props: ProjectsStartProps }) {
   const coreRef = useRef(core);
   coreRef.current = core;
   const source = useMemo(() => startSource(coreCall(coreRef)), []);
-  const calls = useMemo(() => projectSource(coreCall(coreRef)), []);
+  const join = props.params?.new === undefined ? undefined : props.params.join;
+  const calls = useMemo(() => { const own = projectSource(coreCall(coreRef)); return join === undefined ? own : projectFor(join, own); }, [join]);
   const projects = useProjects();
   const { here, clock } = useHereAndNow(source);
   const go = (params: Record<string, string>) => props.navigate?.({ route: "projects", params });

@@ -460,6 +460,8 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(api.computers?.list === undefined ? {} : { isOut: async (computer: string) => { const all: readonly ComputerView[] = await api.computers!.list!(); return all.length > 0 && !all.some((c) => c.name === computer || c.aliases?.includes(computer) === true); } }), onFolder: (id: string, program?: string) => ask("session.folderOpen", { id, ...(program === undefined ? {} : { program }) }),
       programs: () => (core.call as (m: string, p: unknown) => Promise<{ programs: { id: string; name: string }[] }>)("session.programs", {}).then((r) => r.programs) } : {}),
     ...(core ? { onMove: (id: string, title: string, to: string) => { const s = sessions.find((x) => x.id === id); move.open(id, title, to, s?.project !== undefined ? "project" : s?.chat !== undefined); }, onExport: (id: string) => ask("session.export", { id }), onAwake: (id: string, on: boolean) => ask("session.keepAwake", { id, on }) } : {}),
+
+    ...(core && known !== undefined ? { onNewProject: (id: string) => props.navigate({ route: "projects", params: { new: "1", join: id } }) } : {}),
     ...(core && (known ?? []).length > 0 ? {
       projects: (known ?? []).filter((p) => p.finishedAt === undefined).map((p) => ({ id: p.id, name: p.name })),
       onProject: (session: string, project: string) => {

@@ -125,6 +125,7 @@ export const S = {
   // The Projects page.
   projects: "Projects",
   newProject: "New project",
+  madeNotJoined: (why: string) => `The project is there. The session couldn't go into it: ${why}`,
   editProject: "Edit project",
   createProject: "Create project",
   save: "Save",
