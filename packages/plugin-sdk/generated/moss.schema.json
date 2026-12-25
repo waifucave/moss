@@ -1468,8 +1468,13 @@
               "enum": [
                 "anthropic-console",
                 "anthropic-console-oauth",
-                "xai-device"
+                "xai-device",
+                "moss-account"
               ]
+            },
+            "help": {
+              "type": "string",
+              "maxLength": 2000
             },
             "placement": {
               "$ref": "#/$defs/__schema34"

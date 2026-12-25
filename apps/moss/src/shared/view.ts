@@ -211,7 +211,7 @@ export interface ProviderRow {
   /** A local server's plugin: whether it answers now, and how many models it lists that can chat. */
   local?: { running: boolean; models: number };
   terms?: { link: true } | { text: string };
-  auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; help?: string }[];
+  auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; help?: string; reason?: string }[];
 }
 
 export type BotHomeView = { entries: { name: string; folder: boolean }[] } | { text: string } | { why: string };
@@ -413,7 +413,7 @@ export interface PluginRow {
 export interface SettingsView {
   account: { signedIn: boolean; name?: string; email?: string } | "waiting";
   /** The keys and sign-ins of the plugins that have any (models, voices): their state, never a key. */
-  signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; /** The secret it fills, when the plugin has several sign-ins. */ secret?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
+  signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; /** Why it isn't on, in the engine's words. */ reason?: string; /** The secret it fills, when the plugin has several sign-ins. */ secret?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] | "waiting";
   /** The approval level of each computer (this one first). */
   computers: { name: string; level: string; /** This computer: its own screen is not watched from itself. */ self?: true; screenUnavailable?: "Offline" | "No display" }[] | "waiting";
   devices: { id: string; name: string; kind: string; apps?: ("moss" | "code")[]; here?: boolean; main?: boolean; online?: boolean; lastSeen?: number; since?: number }[] | "waiting";

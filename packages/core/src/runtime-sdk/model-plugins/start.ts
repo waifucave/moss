@@ -64,6 +64,7 @@ export interface StartModelPluginsOptions {
   settleGraceMs?: number;
   /** This computer's waifucave account tokens, read at each call (`net.fetch` with `auth: "waifucave"`). */
   accountTokens?: ModelPluginApiOptions["accountTokens"];
+  accountUse?: ModelPluginApiOptions["accountUse"];
   /** Where the account token may go, when not production's waifucave.com hosts (a development profile's emulators). */
   waifucaveTarget?: ModelPluginApiOptions["waifucaveTarget"];
   /** The secret store that holds the registry's signing key: the catalog build kept across starts is signed with it
@@ -118,6 +119,7 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
     ...(opts.log !== undefined ? { log: opts.log } : {}),
     ...(opts.userEndpoint !== undefined ? { userEndpoint: opts.userEndpoint } : {}),
     ...(opts.accountTokens !== undefined ? { accountTokens: opts.accountTokens } : {}),
+    ...(opts.accountUse !== undefined ? { accountUse: opts.accountUse } : {}),
     ...(opts.waifucaveTarget !== undefined ? { waifucaveTarget: opts.waifucaveTarget } : {}),
   }));
   const serve = removeHandlers !== undefined && opts.serveCodeAdapters !== false;

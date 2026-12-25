@@ -26,6 +26,7 @@ import { noDefaultModelReason } from "../../default-model";
 import { fillOf } from "../../sessions/context-kept";
 import { WAITING_NOTE, WAITING_TEXT } from "../../local-model/offline";
 import { isLocalModel, localAddress, localModelGone, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
+import { ALLOWANCE_NOTE, ledBy, type AllowanceWait } from "../../allowance-wait";
 import { DATA_RETENTION_TEXT, isDataRetentionRefusal, type RetentionOffer } from "../../model-retention";
 import { alreadySaid, endedRefusalText, isModelRefusal, MODEL_ENDED_NOTE, movedOn, movedText, saidEnded, type EndedModelDeps } from "../../model-ended";
 import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driver";
@@ -154,6 +155,8 @@ export interface MossCodeDeps {
   defaultEffort?(): string | undefined;
   /** The default model refused for want of data retention: whether the message waits for the person's answer to the card (`model-retention.ts`). */
   retention?: Pick<RetentionOffer, "waits">;
+  /** The free allowance of a provider reached with the person's account is used up: the message waits (`allowance-wait.ts`). */
+  allowance?: AllowanceWait;
   /** A model that has ended: the session goes on with the one that takes its place (`model-ended.ts`). */
   ended?: EndedModelDeps;
   /** The model MOSS runs itself (`local-model/`): what answers a session on it, and one whose own provider can't be reached. */
@@ -439,7 +442,19 @@ export class MossCodeBackend implements AgentBackend {
           // A session set to it is set to the other from now on; one on the default follows the default.
           if (!alreadySaid(ended.history(spec.sessionId), text)) for (const fn of listeners) fn({ type: "notice", warning: MODEL_ENDED_NOTE, text, ...(model === undefined ? {} : { moved: { model: to.model, ...(to.effort === undefined ? {} : { effort: to.effort }) } }) });
         }
-        const end = await current.prompt(turn);
+        const wait = this.#deps.allowance, asks = to?.model ?? model ?? this.#deps.defaultModel(), free = wait?.applies(asks) === true;
+        /** The provider's free allowance is used up: the message waits, and the conversation says so once. */
+        const waits = (worked: boolean): Awaited<ReturnType<AcpAgentSession["prompt"]>> => {
+          const text = wait!.hold(spec.sessionId, () => model ?? this.#deps.defaultModel(), worked);
+          if (text !== undefined) for (const fn of listeners) fn({ type: "notice", warning: ALLOWANCE_NOTE, text });
+          return { stopReason: "cancelled", text: "", held: true };
+        };
+        if (free && wait!.usedUp(asks)) return waits(false);
+        const led = ledBy(turn, wait?.goesOn(spec.sessionId));
+        let worked = led !== turn;
+        const heard = free ? current.onEvent((e) => { if (e.type === "text" || e.type === "tool_call") worked = true; }) : undefined;
+        const end = await current.prompt(led).finally(() => heard?.());
+        if (free && end.stopReason === "error" && wait!.heard(asks, end.text)) return waits(worked);
         if (ended !== undefined && end.stopReason === "error" && isModelRefusal(end.text)) {
           const asked = to?.model ?? model ?? this.#deps.defaultModel();
           const why = endedRefusalText(ended.catalog(), asked, to?.from ?? saidEnded(ended, spec.sessionId, asked), "session");

@@ -598,6 +598,19 @@
         "typescript": "5.9.3",
       },
     },
+    "plugins/moss/plugins/model-moss-cloud": {
+      "name": "@waifucave/moss-plugin-model-moss-cloud",
+      "version": "0.0.0",
+      "dependencies": {
+        "@waifucave/clover-provider-catalog": "0.0.144",
+        "@waifucave/clover-provider-runtime": "0.0.144",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.4",
+        "typescript": "5.9.3",
+      },
+    },
     "plugins/moss/plugins/model-openai": {
       "name": "@waifucave/moss-plugin-model-openai",
       "version": "0.0.0",
@@ -1180,6 +1193,19 @@
         "@types/node": "26.6.5",
         "@waifucave/moss-core": "workspace:*",
         "@waifucave/moss-test-harness": "workspace:*",
+        "typescript": "5.9.3",
+        "vitest": "4.1.12",
+        "wrangler": "4.153.0",
+      },
+    },
+    "services/cloud": {
+      "name": "@waifucave/moss-service-cloud",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@cloudflare/vitest-plugin": "1.4.8",
+        "@cloudflare/workers-types": "5.20261023.1",
+        "@types/bun": "1.4.4",
+        "@types/node": "26.6.5",
         "typescript": "5.9.3",
         "vitest": "4.1.12",
         "wrangler": "4.153.0",
@@ -1782,6 +1808,8 @@
 
     "@waifucave/moss-plugin-model-google": ["@waifucave/moss-plugin-model-google@workspace:plugins/moss/plugins/model-google"],
 
+    "@waifucave/moss-plugin-model-moss-cloud": ["@waifucave/moss-plugin-model-moss-cloud@workspace:plugins/moss/plugins/model-moss-cloud"],
+
     "@waifucave/moss-plugin-model-openai": ["@waifucave/moss-plugin-model-openai@workspace:plugins/moss/plugins/model-openai"],
 
     "@waifucave/moss-plugin-model-openrouter": ["@waifucave/moss-plugin-model-openrouter@workspace:plugins/moss/plugins/model-openrouter"],
@@ -1867,6 +1895,8 @@
     "@waifucave/moss-protocol": ["@waifucave/moss-protocol@workspace:packages/protocol"],
 
     "@waifucave/moss-service-accounts": ["@waifucave/moss-service-accounts@workspace:services/accounts"],
+
+    "@waifucave/moss-service-cloud": ["@waifucave/moss-service-cloud@workspace:services/cloud"],
 
     "@waifucave/moss-service-forwarder": ["@waifucave/moss-service-forwarder@workspace:services/forwarder"],
 

@@ -63,7 +63,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
 
   // The welcome setup guide (§3.3)
   "moss.core.welcome.title": "Welcome to MOSS Code",
-  "moss.core.welcome.intro": "Use your provider. Eligible keys and supported sign-ins sync to paired environments.",
+  "moss.core.welcome.intro": "Use your provider. Keys and sign-ins you add here also work on your other environments.",
   "moss.core.welcome.loading": "Looking for model providers…",
   "moss.core.welcome.search": "Search providers",
   "moss.core.welcome.no-match": "No provider matches that.",
@@ -71,6 +71,10 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   "moss.core.welcome.how-sign-in": "Sign in",
   "moss.core.welcome.how-api-key": "API key",
   "moss.core.welcome.how-none": "No key needed",
+  "moss.core.welcome.how-account": "Free with a MOSS account",
+  "moss.core.welcome.use-provider": "Use {provider}",
+  "moss.core.welcome.account-discord": "Sign in with Discord",
+  "moss.core.welcome.account-google": "Sign in with Google",
   "moss.core.welcome.signed-in": "Signed in",
   "moss.core.welcome.sign-in": "Sign in",
   "moss.core.welcome.added-on": "Added on {environment} · {when}",

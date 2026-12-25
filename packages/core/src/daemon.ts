@@ -286,6 +286,8 @@ import { SessionMessaging } from "./agent/session-messaging";
 import { McpAppsService } from "./mcp-apps/service";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
+import { AllowanceWait, withAllowanceWait } from "./allowance-wait";
+import { compactionPolicyFor } from "./sessions/compaction";
 import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-retention";
 import { endedName, movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
@@ -429,6 +431,7 @@ import { credentialDisplayNameFor, evictSessionsForCredential, evictSessionsForM
 import { activeCatalog, installedModelPlugins, modelProviderKey, onModelCatalogChange } from "./runtime-sdk/model-plugins";
 import { isLocalServerProvider, localModelOffer, localRecommendation, localServerEndpoints, localServers, LocalServers, setLocalServers } from "./runtime-sdk/model-plugins/local-servers";
 import { catalogModelListings, contributedProviders, installAccountTiers, listModels, modelOffer, modelsMethods, type ModelsListDeps } from "./runtime-sdk/models-list";
+import { accountProviders, accountUseOn } from "./runtime-sdk/account-use";
 import { AccountTierLists, accountListedProviders } from "./runtime-sdk/model-plugins/account-tiers";
 import { catalogApiEndpointFor, catalogApiEndpointRawFor, internalAdapterFor } from "./providers/internal-adapters";
 import { internalCredentialAccountFor } from "./providers/internal-provider";
@@ -1770,6 +1773,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     return signInGate.renewAccount(account, (a) => codexGrant(a));
   }
   let internalView: InternalProviderView | undefined;
+  /** What is reached with the person's MOSS account and on now, once the plugins' sign-ins can be read. */
+  let byAccountOn: (() => Promise<ReadonlySet<string>>) | undefined;
   let internalRouter: InternalRouter | null = null;
   if (opts.agentProvider === null) {
     internalRouter = null;
@@ -1778,7 +1783,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     internalView = staticInternalProviderView(presentProviders);
     internalRouter = staticInternalRouter({ view: internalView, provider: opts.agentProvider.provider, model: opts.agentProvider.model });
   } else if (settings) {
-    internalView = createInternalProviderView({ secrets, seed: presentProviders });
+    internalView = createInternalProviderView({ secrets, seed: presentProviders, byAccount: async () => (await byAccountOn?.()) ?? new Set() });
     // N-2 (review): ONE probe at boot, not two. `presentProviders` is `credentialPresenceFrom`'s own
     // result from a few hundred lines up, and the ONLY thing that can have moved it since is
     // `migrateLegacyCredentialMaterial` just above — which reports, per provider, whether it actually
@@ -4002,6 +4007,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     stillWaits: (session) => { const host = offlineParts?.side()?.host; return host === undefined || (host.get(session) !== undefined && (host.waiting(session) > 0 || host.turnOrigin(session) !== undefined)); },
     log: (line) => console.error(`[setup] ${line}`),
   });
+  // The free allowance of a provider reached with the person's MOSS account is used up: what is asked of it waits until it is new.
+  const allowance = new AllowanceWait({
+    name: (provider) => activeCatalog().providers.find((p) => p.id === provider)?.displayName ?? provider,
+    local: () => localModel() !== undefined,
+    resume: () => offlineParts?.side()?.host.resume(),
+    stillWaits: (session) => { const host = offlineParts?.side()?.host; return host === undefined || (host.get(session) !== undefined && (host.waiting(session) > 0 || host.turnOrigin(session) !== undefined)); },
+    history: (session) => offlineParts?.side()?.host.history(session) ?? [],
+  });
   const routineEndpoint = (bot: string, model: string | undefined): string | undefined => endpointOfModel(model ?? offlineParts?.side()?.bots.effective(bot).model ?? "");
   const internetForRoutines: NonNullable<BotSideOptions["offline"]>["routines"] = {
     rule: () => routinesOfflineFrom(settings),
@@ -5387,6 +5400,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       broker: pluginsBroker, stopping: () => partsStopping, computer: () => daemonParts?.node?.registry.self().name,
       log: (line) => console.error(`[plugins] ${line}`),
       onOkApproved: (id) => okTicks.approved(id),
+      ...(devCopyNoIsland(process.env, resolveMossProfile(), DIST_BUILD) ? { tryServices: true } : {}),
       indexes: {
         cacheDir: join(mossHome, "plugins-state", "index-cache"),
         // A test build only (compiled out of a real one), or a test's own seam: the indexes and npm reach the acceptance
@@ -5747,6 +5761,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // A provider the user pointed at an endpoint of their own: its plugin reaches that origin alone, read live.
         userEndpoint: (id) => userEndpointOf(host.registry.get(id), settings),
         accountTokens: () => accountTokenSource(daemonLinks?.account, partsClock),
+        accountUse: (id) => accountUseOn(contractSecrets, id),
         log: (line) => console.error(line),
       }).then(
         (started) => {
@@ -5755,6 +5770,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             modelPlugins = started;
             // The plugins' providers can be read in full now: the setup's read is complete from here on.
             void setup.refresh();
+            // And what is reached with the person's account, for the internal jobs: no slot of theirs says it.
+            if (accountProviders().size > 0) void internalRouter?.view.refresh();
           }
         },
         (err: unknown) => {
@@ -5773,6 +5790,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         signIns: connectorSignIns,
         servers: (id) => Object.entries((opened.registry.get(id)?.manifest as { contributes?: { mcpServers?: Record<string, { type?: unknown }> } } | undefined)?.contributes?.mcpServers ?? {}).filter(([, s]) => s.type === "http").map(([name]) => name),
       },
+      account: async () => {
+        if (daemonLinks === undefined) return opts.links === false ? { signedIn: false } : undefined;
+        const who = await daemonLinks.account?.status();
+        return who?.signedIn === true ? { signedIn: true, ...(who.user?.email === undefined ? {} : { name: who.user.email }) } : { signedIn: false };
+      },
       changed: async (id, auth) => {
         // The bots' view first, as `credentialChanged` does: a turn started on the event, or once the sign-in's call
         // returns, already sees it.
@@ -5784,6 +5806,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The person signed out: a default model on what the sign-in covered is replaced or taken away (setup-state.ts).
       signedOut: async (providers) => { for (const p of providers) await setup.providerRemoved(p); },
       credentialChanged: async (provider) => {
+        // Another account's allowance, or none asked for any more.
+        allowance.forget(provider);
         // The bots' view of the stored keys first, so the next bot turn runs on the key just added or removed.
         await botKeys?.refresh();
         await evictSessionsForCredential({
@@ -5798,6 +5822,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       },
       log: (line) => console.error(line),
     }), { openCard: brokerCardOpener(pluginsBroker), nameOf: (id) => { const n = opened.registry.get(id)?.name; return typeof n === "string" ? n : undefined; }, bundled: (id) => { const r = opened.registry.get(id); return r !== undefined && isBundledMoss(r); }, emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line) })));
+    byAccountOn = () => pluginAuth!.accountProvidersOn();
     // Lead L12's key sync: where a key came from, or which computer renews a sign-in, moved. Each sign-in that moved is announced as
     // `plugin_auth_changed` (the event the apps' sign-in rows already read again on), once a moment later, so a
     // catch-up burst of hundreds of records sends one event per sign-in, not hundreds.
@@ -6180,6 +6205,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       assetUrl: (pluginId, path) => `/_t/${encodeURIComponent(pluginId)}/${path.split("/").map(encodeURIComponent).join("/")}`,
       // The tools only other computers have, for an attached agent session's attach answer (`tree/run-tool.ts`).
       otherTools: (kind, bot) => pluginMcp?.remoteOnly(kind, undefined, bot) ?? [],
+      // Before the bot side is up (its own start reads this too), the usual numbers.
+      compaction: (view) => { const bots = daemonParts?.bots?.bots; return compactionPolicyFor(view.bot !== undefined && bots?.has(view.bot) === true ? bots.effective(view.bot).model : undefined); },
       drivers: ({ side, node, main, broker, fence, agents, attachments, phones }) => {
         offlineParts = { side, ...(broker === undefined ? {} : { broker }) };
         attachedPhone = (session) => attachedPhoneName(attachments, phones?.() ?? [], session);
@@ -6867,7 +6894,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         // The model MOSS runs itself: a bot on it, or one whose provider can't be reached, is answered by the small driver.
         const makeDriver = withEndedModels(withRetentionOffer(withLocalModel({
-          own: botDriverFactory({ ...botDeps, kept: (ctx) => keptConversation(side()?.host.history(ctx.sessionId) ?? []) }),
+          own: withAllowanceWait(botDriverFactory({ ...botDeps, kept: (ctx) => keptConversation(side()?.host.history(ctx.sessionId) ?? []) }), allowance, (id) => (side()?.routines?.offlineRule(id) ?? routinesOfflineFrom(settings)) === "skip"),
           small: botDriverFactory({ ...botDeps, small: smallSession({ home: mossHome, os: hostOs(), records: (id) => side()?.host.history(id) ?? [] }) }),
           local: localModel,
           endpointOf: endpointOfModel,
@@ -7113,7 +7140,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     });
     daemonLinks = started;
     void phoneAlerts.sweep().catch(() => {});
-    started.account?.watch(() => { void phoneAlerts.sweep().catch(() => {}); });
+    // Until now what is reached with the account counted as had; signed out meanwhile, it isn't.
+    void started.account?.status().then((who) => (who.signedIn ? undefined : pluginAuth?.accountChanged())).catch(() => {});
+    started.account?.watch(() => { void phoneAlerts.sweep().catch(() => {}); void pluginAuth?.accountChanged().catch(() => {}); });
     console.error(`[parts] the links part is up (${started.links ? "with links" : "local-only"}); waiting for the plugin registry`);
     if (partsStopping) return void (await closeStarted());
     if (!started.links) {
@@ -7318,12 +7347,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         ...(p.approvals ? { approvals: p.approvals } : {}),
         // The bots' running turns keep an update's restart waiting.
         updateGate,
-        offline: { mayStart: (id) => offline.mayStart(id) && retention.mayStart(id), routines: internetForRoutines },
+        offline: { mayStart: (id) => offline.mayStart(id) && retention.mayStart(id) && allowance.mayStart(id), routines: internetForRoutines },
         // Lane K's agents on the embedded runtime, over the bot side's host.
         agents: p.agents === false ? false : {
           socketPath: dirs.socketPath, spawn: (options) => embeddedSessions.spawn(options), doors: agentDoors,
           defaultModel: p.agents?.defaultModel ?? turnModel,
           retention,
+          allowance,
           local: {
             now: localModel, meanwhile: (id) => keptMeanwhile(mossHome, id),
             withoutInternet: async (model, o) => (await offline.none(endpointOfModel(model)) ? offline.decide({ ...o, endpoint: () => endpointOfModel(model) }) : undefined),
@@ -7669,6 +7699,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       if (localServers() === localServerProbe) setLocalServers(undefined);
       installAccountTiers(undefined);
       offline.close();
+      allowance.close();
       const localModelGone = tracked("the local model", localModels.close()); // its process ended with this one
       modelPlugins?.stop(); // A-M2: the compiled catalog back, the registry watch let go
       // The app is told to quit (`app.quit`, written now; no wait for it), and the pair starts nothing

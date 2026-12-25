@@ -206,6 +206,7 @@ export function UsageView(props: UsageViewProps): ReactElement {
                 <span style={{ width: `${row.fraction * 100}%` }} />
               </span>
               {row.detail ? <span className="cl-usage__muted">{row.detail}</span> : null}
+              {row.note ? <span className="cl-usage__muted" data-plan-note>{row.note}</span> : null}
             </div>
           ))}
         </div>

@@ -141,7 +141,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
   }
   if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.slice(0, 500), at };
   // No internet: the model MOSS runs itself answered, or the message waits.
-  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
+  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "waiting_for_allowance" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: "The turn ended with an error.", at, failed: true };
   // A routine's raw result, shown only when its bot could not write its notification up (§7): a note naming the
@@ -1555,11 +1555,11 @@ export class MossEngine {
     if (plugins !== undefined) {
       const rows: Exclude<SettingsView["signIns"], "waiting"> = [];
       for (const p of plugins.plugins.filter((x) => x.enabled)) {
-        const r = await this.client?.request<{ auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; secret?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] }>("plugin.auth.list", { id: p.id }, 5_000).catch(() => undefined);
+        const r = await this.client?.request<{ auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; reason?: string; secret?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }[] }>("plugin.auth.list", { id: p.id }, 5_000).catch(() => undefined);
         // A plugin with several sign-ins (Conversation's live-source keys) names each row by its
         // secret, or every row would read alike and none could be found by its source's name.
         const several = (r?.auth ?? []).length > 1;
-        for (const a of r?.auth ?? []) rows.push({ pluginId: p.id, name: several && a.secret ? `${textOf(p.name)} · ${a.secret.replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase())}` : textOf(p.name), index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(several && a.secret ? { secret: a.secret } : {}), ...(a.from !== undefined ? { from: a.from } : {}), ...(a.renewsOn !== undefined ? { renewsOn: a.renewsOn } : {}) });
+        for (const a of r?.auth ?? []) rows.push({ pluginId: p.id, name: several && a.secret ? `${textOf(p.name)} · ${a.secret.replaceAll("-", " ").replace(/^./, (c) => c.toUpperCase())}` : textOf(p.name), index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.method === "core" && a.reason !== undefined ? { reason: a.reason } : {}), ...(several && a.secret ? { secret: a.secret } : {}), ...(a.from !== undefined ? { from: a.from } : {}), ...(a.renewsOn !== undefined ? { renewsOn: a.renewsOn } : {}) });
       }
       signIns = rows;
     }
@@ -1769,7 +1769,10 @@ export class MossEngine {
     try {
       return await client.request<{ state: string; authorizeUrl?: string }>("plugin.auth.signIn", { id: pluginId, index, ...(key !== undefined ? { key } : {}) }, 30_000);
     } catch (err) {
-      return { ok: false, why: notServed(err) ? "Signing in isn't served by this engine yet." : "The engine didn't take the sign-in." };
+      if (notServed(err)) return { ok: false, why: "Signing in isn't served by this engine yet." };
+      // A refusal in the engine's own words ("MOSS Cloud isn't open to this account yet."); never one that comes with a key typed.
+      const said = key === undefined && err instanceof RpcCallError && err.code !== CLIENT_ERR.TIMEOUT && err.code !== CLIENT_ERR.CLOSED ? err.message.replace(/^[a-z]+\.[a-zA-Z.]+: /, "").trim().slice(0, 300) : "";
+      return { ok: false, why: said === "" ? "The engine didn't take the sign-in." : said };
     }
   }
 
@@ -2149,7 +2152,7 @@ export class MossEngine {
         ...(providers.length > 0 ? { providers } : {}),
         ...(auth?.local !== undefined ? { local: { running: auth.local.running === true, models: Number(auth.local.models) || 0 } } : {}),
         ...(terms !== undefined ? { terms } : {}),
-        auth: (auth?.auth ?? []).map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
+        auth: (auth?.auth ?? []).map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(a.method === "core" && a.reason !== undefined ? { reason: a.reason } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
       };
     }));
     // The order both apps' guides share: added first, then the sign-ins and the big API-key providers, then by name.

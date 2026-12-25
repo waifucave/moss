@@ -97,7 +97,7 @@ public final class HostSettingsModel {
                     group.addTask {
                         guard let signIns = try? await client.host(HostRequest.signIns(p.id)) else { return [] }
                         return signIns.filter { !$0.stored }.map { s in
-                            KeylessProvider(plugin: p.id, index: s.index, name: signIns.count > 1 && s.secret != nil ? "\(p.name) · \(s.secret!)" : p.name)
+                            KeylessProvider(plugin: p.id, index: s.index, name: signIns.count > 1 && s.secret != nil ? "\(p.name) · \(s.secret!)" : p.name, onComputer: s.onComputer)
                         }
                     }
                 }

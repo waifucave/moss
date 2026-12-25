@@ -7,7 +7,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, test } from "vitest";
 
 import type { AccountDO } from "../src/account-do";
-import { deletionUnavailable, ERASE_DEVICE } from "../src/deletion";
+import { deletionUnavailable, ERASE_DEVICE, runDeletionStep, stepsOf } from "../src/deletion";
 import { deleteStatement, leaveStatement, LIMITS, mintStatement } from "../src/wire";
 import { call, mintFor, newDevice, register, registration, signIn, type Session, type TestDevice } from "./helpers";
 
@@ -88,6 +88,17 @@ describe("deleting the account", () => {
     expect(deletionUnavailable(noKey)).toBeDefined();
     expect(deletionUnavailable({ ...ok, AUTH_URL: "" })).toBeDefined();
     expect(deletionUnavailable({ ...ok, AUDIENCES: "hooks.example.test" })).toBeDefined();
+  });
+
+  test("MOSS Cloud is told too where its address is the fourth audience, before the sign-in goes; where it isn't, no deletion waits for it", async () => {
+    const three = "hooks.example.test,push.example.test,handshake.example.test";
+    expect(stepsOf({ AUDIENCES: three })).toEqual(["hooks", "push", "handshake", "sign-in"]);
+    expect(stepsOf({ AUDIENCES: `${three}, cloud.example.test` })).toEqual(["hooks", "push", "handshake", "cloud", "sign-in"]);
+    const before = (await erases()).length;
+    expect(await runDeletionStep({ ...env, AUDIENCES: `${three},cloud.example.test`, CLOUD_URL: "https://cloud.test" }, "somebody", "cloud")).toBe(true);
+    const [sent, ...more] = (await erases()).slice(before);
+    expect(more).toEqual([]);
+    expect(sent).toMatchObject({ method: "DELETE", host: "cloud.test", path: "/v1/account", claims: { aud: "cloud.example.test", sub: "somebody", dev: ERASE_DEVICE, erase: true } });
   });
 
   test("an ordinary mint never carries the erase claim", async () => {

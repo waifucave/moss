@@ -4,6 +4,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { memoryUsage } from "./fake";
 import { NOW, SAMPLE_PLANS, sampleRows } from "./fixtures";
+import type { PlanReading } from "./model/usage";
 import { UsageView } from "./ui/UsageView";
 
 export interface UsageStory {
@@ -16,6 +17,11 @@ export interface UsageStory {
   ready?: () => Promise<void>;
 }
 
+const CLOUD = { source: "moss-cloud", computer: "Studio", plan: "Free", readAt: NOW - 60_000 };
+const CLOUD_PLANS: PlanReading[] = [
+  { ...CLOUD, window: "other@1440", usedPercent: 62, resetsAt: NOW + 8.5 * 3_600_000, note: "Today’s share is smaller because many people use MOSS Cloud." },
+  { ...CLOUD, window: "other:everyone, this month", usedPercent: 81, resetsAt: NOW + 9 * 86_400_000 },
+];
 const ROWS = sampleRows();
 const now = () => NOW;
 /** The reads are promises: a few frames for them to answer and the view to draw. */
@@ -67,6 +73,19 @@ export const USAGE_STORIES: UsageStory[] = [
     render: () => (
       <SettingsPage>
         <UsageView api={memoryUsage(ROWS, SAMPLE_PLANS)} now={now} range="month" by="bot" />
+      </SettingsPage>
+    ),
+  },
+  {
+    id: "usage/settings-moss-cloud-light",
+    title: "Settings → Usage: MOSS Cloud's day, smaller because many use it, and everybody's month for whoever runs it",
+    width: 720,
+    height: 420,
+    theme: "base-light",
+    ready: loaded,
+    render: () => (
+      <SettingsPage>
+        <UsageView api={memoryUsage([], CLOUD_PLANS)} now={now} />
       </SettingsPage>
     ),
   },

@@ -43,6 +43,8 @@ export interface OpenRegistryOptions {
   hostNetworkHeld?: boolean;
   /** This computer's platform for plugins' `platforms` (default `thisPlatform()`; a test names another). */
   platform?: string;
+  /** The dev copy: plugins that wait only for their service to be live are there, to try it. */
+  tryServices?: boolean;
   /** Whether plugin processes here run in the plugin fence, which the OK says when they don't (#406's review). Default:
    *  the fence is there (`pluginFenceAvailable`). */
   sandboxed?: boolean;
@@ -148,6 +150,7 @@ export async function openPluginRegistry(o: OpenRegistryOptions): Promise<Opened
     onOk: (id, hash) => folders?.okGiven(id, hash),
     // A plugin whose `platforms` leave this computer out is off here, saying why.
     platform: o.platform ?? thisPlatform(),
+    ...(o.tryServices === true ? { tryServices: true } : {}),
   }));
   folders = blocking("registry: open: the folders", () => new PluginFolders({
     core: registry, store, pluginsDir: join(o.mossHome, "plugins"),
