@@ -546,7 +546,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   for (const p of (state.tools ?? parts.tools ?? []).slice(0, 64)) {
     const values = new Set(p.tools.map((t) => t.permission));
     put({
-      id: `tools:${p.pluginId}`, section: "tools", title: cut(p.name || p.pluginId, 200), help: "What every tool of this plugin may do. Ask follows the environment's level.", apps: BOTH, kind: "choice",
+      id: `tools:${p.pluginId}`, section: "tools", title: cut(p.name || p.pluginId, 200), help: "What every tool of this plugin may do. Ask follows the environment's level; a connector's tool asks on a card at every level below fully automatic.", apps: BOTH, kind: "choice",
       choices: [{ value: "allow", title: "Always allow" }, { value: "ask", title: "Ask" }, { value: "deny", title: "Always block" }],
       // Tools set apart read as none of the three.
       value: values.size === 1 ? [...values][0]! : null, belongs: "person", rule: "open",

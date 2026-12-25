@@ -29,6 +29,7 @@ import { BundledStageStopped, buildDevBundledPlugins, devBundledSource, stageBun
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
 import { DeviceLineTold } from "./sessions/device-line";
 import { replyFilesDepsFor } from "./sessions/reply-files-deps";
+import { openSandbox, opensAt } from "./fence/open-level";
 import { botSandboxLookOffLoop, botSandboxSettings, runLaterByName, sweepRemoteReads, type BotSandboxOptions } from "./fence/sandbox-settings";
 import type { SandboxPolicy } from "./contracts/fence";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
@@ -118,7 +119,9 @@ import { MossFence } from "./fence/fence";
 import { sessionSockets } from "./fence/socket-table";
 import { grantFiles, pluginGrantMethods, PluginGrants } from "./fence/plugin-grants";
 import { closeAllPiecedWrites, dropPluginPiecedWrites, usePiecedRecord } from "./files-pieced/pieced";
-import { dropPluginServers, migrateBrowserPermission, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
+import { toolPermissionTools } from "./settings-list/tool-change";
+import { dropPluginServers, migrateBrowserPermission, noteFirstListing, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
+import { connectorsWithoutTools, permissionOf } from "./approvals/connector-tools";
 import { EngineToolSettings, LoadsForgotten } from "./approvals/tool-settings";
 import { createMossServer, isCodeWindow, laneMethodHandlers, MossRpcError, personMethods, type MossHandler, type MossServer } from "./ipc/moss";
 import { placeWindow } from "./ipc/program-opener";
@@ -288,6 +291,10 @@ import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
 import { SessionMessaging } from "./agent/session-messaging";
 import { McpAppsService } from "./mcp-apps/service";
+import { pageResult, type PageResult } from "./mcp-apps/bridge";
+import { KeptPages, secretParts } from "./mcp-apps/kept";
+import type { UiResourceContent } from "./mcp-apps/resource";
+import { loggedCall } from "./agents/page-again";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { AllowanceWait, withAllowanceWait } from "./allowance-wait";
@@ -333,7 +340,7 @@ import { defaultPlace, ReleaseService, releaseHandlers } from "./update/release-
 import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
-import { AGENTS_METHODS, BROWSER_METHODS, SCREEN_METHODS, SESSIONS_METHODS, APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE, PRIVATE_CHATS_FEATURE } from "@waifucave/moss-protocol";
+import { AGENTS_METHODS, BROWSER_METHODS, SCREEN_METHODS, SESSIONS_METHODS, APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_SECRET_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE, PRIVATE_CHATS_FEATURE } from "@waifucave/moss-protocol";
 import { SecretPrompts } from "./settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
@@ -419,7 +426,7 @@ import { ContractError } from "./contracts/common";
 import { agentHookSource, pluginHooks, type TurnHooks } from "./runtime-sdk/turn-loop/hooks";
 import { pluginHookSpawner } from "./runtime-sdk/turn-loop/plugin-hook-spawn";
 import { MCP_FIRST_LISTING_WAIT_MS, MCP_RELIST_DEBOUNCE_MS, PluginMcp, hostServersOf, localMcpRunner, serversNamingSetting } from "./runtime-sdk/turn-loop/plugin-mcp";
-import { agentBackendOf, agentToolJudge, lateAgentPlugins, type AgentPluginReachDeps } from "./agents/plugin-reach";
+import { agentBackendOf, agentPageAgain, agentToolJudge, lateAgentPlugins, type AgentPluginReachDeps } from "./agents/plugin-reach";
 import { NET_FETCH_CROSSES_PLUGIN_HOST, NET_FETCH_GAP } from "./contracts/plugin-host";
 import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
 import { HttpMcpOpener } from "./computers/http-mcp";
@@ -483,7 +490,7 @@ import { makeDaemonRoutineRunner } from "./routines/runner";
 import { makeRoutineScheduler } from "./routines/scheduler";
 import type { AgentBackendOptions, AgentBackendView, Caller, Level, NewSessionEvent, PluginProvenance, TurnOrigin } from "@waifucave/moss-protocol";
 import type { TurnInput } from "./contracts/session-host";
-import { AppRenderResult, BUNDLED_ROOT_PLUGIN, topPluginIdOf, dataKindOfSession } from "@waifucave/moss-protocol";
+import { APP_METHODS, AppRenderResult, BUNDLED_ROOT_PLUGIN, topPluginIdOf, dataKindOfSession } from "@waifucave/moss-protocol";
 import { CORE_VERSION } from "./version";
 import { applyLoginShellPath, describeLoginShellPath, loginShellPathDisabled, profileDigest, profileStamps, startLoginShellRefresh, type LoginShellPathDeps } from "./login-shell-path";
 import { zshenvZdotdir } from "./fence/run-later";
@@ -2935,6 +2942,23 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       await host.deliver(sid, { from: "plugin", pluginId: m.pluginId, text: m.text, app: { callId: m.callId } });
     },
     log: (line) => console.error(`mcp-apps: ${line}`),
+    kept: new KeptPages({
+      home: mossHome,
+      may: (sid) => { const v = daemonParts?.bots?.host.get(sid); return v?.kind === "coding" && v.private !== true; },
+      secrets: async (plugin) => {
+        const items = (await Promise.all([...new Set([plugin, topPluginIdOf(plugin)])].map((pluginId) => contractSecrets.list({ kind: "plugin", pluginId })))).flat();
+        return (await Promise.all(items.map((m) => contractSecrets.get(m.ref)))).flatMap((v) => (v === null ? [] : secretParts(v.value.reveal())));
+      },
+      log: (line) => console.error(`mcp-apps: ${line}`),
+    }),
+    // A page of a coding session's tool, made again after a start of MOSS (a bot's conversation shows its result's text).
+    again: async (sid, callId, kept) => {
+      const reach = agentReach, facts = daemonParts?.agents?.manager.pageFacts(sid);
+      if (reach === undefined || facts === undefined) return undefined;
+      if (kept !== undefined) return agentPageAgain(reach, facts, { ...kept, result: kept.result as PageResult });
+      const call = loggedCall(daemonParts?.bots?.host.history(sid) ?? [], callId);
+      return call === undefined ? undefined : agentPageAgain(reach, facts, { title: call.title, input: call.input, resourceUri: call.resourceUri, result: pageResult(call.text === "" ? [] : [{ type: "text", text: call.text }], false) });
+    },
   });
   // Linux: a session's one private network namespace for its shell commands' loopback (`fence/session-network.ts`): a bot's own sessions
   // and a coding session's, from the first agent runtime that can join one. A computer without bubblewrap or `nsenter` gets none, and
@@ -4363,7 +4387,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return (pluginMcp?.toolListing() ?? []).filter((l) => l.tools.length > 0).slice(0, 64).map((l) => {
         const name = partsRegistry?.registry.get(l.plugin)?.name;
         return { pluginId: l.plugin, name: typeof name === "string" ? name : l.plugin, server: l.server,
-          tools: l.tools.map((t) => ({ permission: table[l.server]?.[t.name] ?? "ask" })) };
+          tools: l.tools.map((t) => ({ permission: permissionOf(table[l.server]?.[t.name], l.connector, t.readOnly) })) };
       });
     },
     apps: () => appAccess.settingRows(), setApp: (row, answer) => appAccess.setRow(row, answer),
@@ -4441,7 +4465,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         return typeof n === "string" ? n.trim() || undefined : n?.en;
       },
       ...(environmentsNow === undefined ? {} : { environments: environmentsNow }),
-      list: settingsListWire.list, changed: listChanged, window: windowSettings, step: async () => ({ ok: false }), dispatch: async () => { throw new Error("not from here"); },
+      list: settingsListWire.list, changed: listChanged, window: windowSettings, step: async () => ({ ok: false }),
+      // Of everything `SettingsAction` reaches, what a connector's tools may do alone: read, and changed after the card's yes (`tool-change.ts`).
+      dispatch: async (method, params) => {
+        if ((method !== "tool.permissions" && method !== "tool.setPermission") || mossServer === undefined) throw new Error("not from here");
+        return mossServer.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" });
+      },
       request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
     };
   };
@@ -4742,6 +4771,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   }
   Object.assign(mossLaneHandlers, laneMethodHandlers(toolPermissionMethods({
     listing: () => pluginMcp?.toolListing() ?? [],
+    unconnected: () => connectorsWithoutTools(partsRegistry?.registry.list() ?? [], pluginMcp?.toolListing() ?? []),
     toolSettings,
     pluginName: (id) => { const n = partsRegistry?.registry.get(id)?.name; return typeof n === "string" ? n : undefined; },
     loadSettings: () => loadSettings(dirs.settingsPath),
@@ -4817,7 +4847,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   Object.assign(mossLaneHandlers, laneMethodHandlers(proposalMethods(proposals, (device) => mayStartSessions(ownDevices?.get(device)))));
   Object.assign(mossLaneHandlers, laneMethodHandlers(projectMethods(() => daemonParts?.projects)));
   Object.assign(mossLaneHandlers, laneMethodHandlers(codeRoutineMethods(() => daemonParts?.codeRoutines)));
-  Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
+  Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps, async ({ server, tool, uri }) => {
+    if (pluginMcp === undefined) throw new ContractError("not_found", "the connectors aren't running here yet");
+    return pluginMcp.readUi(server, tool, uri, { kind: "user", client: "app" });
+  }));
   Object.assign(mossLaneHandlers, cardMethods(() => daemonParts?.cards ?? daemonParts?.broker, (pluginId) => grantsInForce(partsRegistry?.registry.get(pluginId)), {
     log: (line) => console.error(`[approvals] ${line}`),
     press: (conn, id) => (mossServer === undefined ? "MOSS isn't taking answers yet" : cardPressGate(mossServer.surfaces, conn.connId, id)),
@@ -4831,7 +4864,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     failed: { [SESSIONS_METHODS.sessionInterrupt.name]: ({ params }) => atWork.stopped(String(params["id"]), false) }, listed: (id) => daemonParts?.bots?.host.get(id) !== undefined, along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }), [BROWSER_METHODS.browserStream.name]: viewersLink, [SCREEN_METHODS.screenWatch.name]: viewersLink }, there: () => daemonParts?.there, library: () => daemonParts?.keptFiles?.keeper(), environment: (word) => (word === ownDevices?.self().id ? undefined : ownDevices?.get(word)?.computer), routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
     routines: { read: () => readJsonFile(join(mossHome, "devices", "routines-there.json")), write: (lists) => writeJsonFile(join(mossHome, "devices", "routines-there.json"), lists) }, log: (line) => console.error(line), phoneMay: (device) => mayStartSessions(ownDevices?.get(device)) });
   mossServer = createMossServer({
-    handlers: mossLaneHandlers, door: (method, params, caller, here) => oneDoor.through(method, params, caller, here),
+    handlers: mossLaneHandlers, door: (method, params, caller, here, more) => oneDoor.through(method, params, caller, here, more),
     // lane HS: a code window mounts the screen too only while no background host owns it.
     hostOwnsScreen: () => hostOwnsScreen(hostSupervision?.supervisor.status().state),
     // The dev copy (dev-copy.ts) draws no island: its window shows the cards, as for a host the engine gave up on.
@@ -4844,7 +4877,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     processes: sessionProcesses,
     serverVersion: CORE_VERSION,
     // What the engine serves that a client asks about before relying on it (`app.unsavedHold`): an older engine lists none.
-    features: [UNSAVED_HOLD_FEATURE, SETTINGS_LIST_FEATURE, PRIVATE_CHATS_FEATURE],
+    features: [UNSAVED_HOLD_FEATURE, SETTINGS_LIST_FEATURE, SETTINGS_SECRET_FEATURE, PRIVATE_CHATS_FEATURE],
     // `app.openIn` to a program that isn't running (lane CA, spec revision 20, §9.5): the way the engine already starts an app (the
     // home's app records, through the OS). A test's engine passes its own (`opts.launchProgram`: the acceptance run's leaves a marker
     // and starts its own app from source); a test never starts a real app.
@@ -5910,17 +5943,20 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     point("plugins: plugin MCP made next");
     const pruneListed = () => {
       try {
-        const next = pruneDroppedTools(loadSettings(dirs.settingsPath), pluginMcp?.toolListing() ?? []);
+        const now = loadSettings(dirs.settingsPath), listing = pluginMcp?.toolListing() ?? [];
+        const pruned = pruneDroppedTools(now, listing);
+        const next = noteFirstListing(pruned ?? now, listing) ?? pruned;
         if (next !== undefined) { saveSettings(dirs.settingsPath, next); connectorPermissions.noteWritten(next); toolSettings.noteWritten(next); }
       } catch (err) { console.error(`tool permissions: couldn't drop values for tools no longer listed: ${(err as Error).message}`); }
     };
     pluginMcp = new PluginMcp({
       // The user's tool setting: the one input to what a model is offered and to whether a call to a tool runs.
       availability: (server, tool) => toolSettings.availabilityOf(server, tool),
-      // A listing that no longer names a tool drops the user's value and "seen" mark for it, so the tool, listed again, is new at Ask.
+      // A listing that no longer names a tool drops the user's value and "seen" mark for it, so the tool, listed again, is new and starts by
+      // the rule; and what a connector lists the first time is kept, so what it adds later is new.
       onListed: pruneListed,
       prepareListed: async () => {
-        // Only a possible deletion needs the validated, uninterrupted read-modify-write. Never save the async snapshot.
+        // Only a possible deletion (or a connector's first listing) needs the validated, uninterrupted read-modify-write. Never save the async snapshot.
         const revision = authorityRevision(dirs.settingsPath);
         const homeRevision = authorityRevision(mossHome);
         const text = await readSettingsFile(dirs.settingsPath, "utf8");
@@ -5928,7 +5964,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         return () => {
           if (snapshot?.schemaVersion !== 3 || revision !== authorityRevision(dirs.settingsPath) || homeRevision !== authorityRevision(mossHome)) return pruneListed();
           try {
-            if (pruneDroppedTools(snapshot, pluginMcp?.toolListing() ?? []) === undefined) return;
+            const listing = pluginMcp?.toolListing() ?? [];
+            if (pruneDroppedTools(snapshot, listing) === undefined && noteFirstListing(snapshot, listing) === undefined) return;
           } catch { /* malformed input goes through the normal settings reader */ }
           pruneListed();
         };
@@ -6327,7 +6364,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // puts the value here and `sandboxOf` takes it (and passes it into the draw), so the draw the look was made
         // for reads no link and gets exactly the settings computed. A draw with nothing handed over looks itself.
         const handedHeldLinks = new Map<string, readonly string[]>();
-        const sandboxOf = (ctx: BotSessionContext) => {
+        /** Whether the session works with no sandbox at its level now (`fence/open-level.ts`). */
+        const openSession = (ctx: BotSessionContext): boolean => opensAt(levelOfSession(ctx), hostOs());
+        const sandboxOf = (ctx: BotSessionContext) => (openSession(ctx) ? openSandbox() : drawnSandboxOf(ctx));
+        const drawnSandboxOf = (ctx: BotSessionContext) => {
           const [policy, o] = drawArgsOf(ctx);
           const heldLinks = handedHeldLinks.get(ctx.sessionId);
           handedHeldLinks.delete(ctx.sessionId);
@@ -6338,6 +6378,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const sandboxLookOf = async (ctx: BotSessionContext): Promise<void> => {
           // Never a throw, synchronous or not: what waits on it goes on, and the draw after it answers as it did before.
           try {
+            if (openSession(ctx)) return;
             const [policy, o] = drawArgsOf(ctx);
             const heldLinks = await botSandboxLookOffLoop(policy, o);
             handedHeldLinks.delete(ctx.sessionId);
@@ -6388,7 +6429,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const approvedReach = (job: { sessionId: string; bot: string | undefined }) => {
           const ctx = approvedCtxOf(job);
           const ff = winFileFence(ctx);
-          return botSandbox(withBotKeyReads(withSecretReads(sandboxOf(ctx), ff), ff), { ...(ff.userHome === undefined ? {} : { userHome: ff.userHome }), ...(ff.os === undefined ? {} : { os: ff.os }) });
+          return botSandbox(withBotKeyReads(withSecretReads(drawnSandboxOf(ctx), ff), ff), { ...(ff.userHome === undefined ? {} : { userHome: ff.userHome }), ...(ff.os === undefined ? {} : { os: ff.os }) });
         };
         const commandSpawner: import("./bots/approved-run").ApprovedRunnerOptions["spawner"] = async (job) => {
           await sandboxLookOf(approvedCtxOf(job));
@@ -6488,6 +6529,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // On Windows (lane WS8) only when the fence's Windows leg can run there (`moss-core sandbox setup` was run): its
           // tool refuses every command otherwise, and a command no sandbox holds is never judged as contained.
           commandsSandboxed: winSpawner === undefined || winSpawner.available,
+          open: openSession,
           // Windows (lane WS9): a read-only command of the fenced Bash runs with no card once the fence is set up, as the
           // runtime's own Bash does on macOS and Linux; asked at each call, so a fence removed meanwhile stops it.
           ...(winSpawner === undefined ? {} : { fencedReadOnlyCommands: () => winSpawner.available }),
@@ -6608,6 +6650,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // Whether the conversation's shell can already write `folder`: inside its drawn write roots now (at accept edits
         // the home's ordinary top-level folders), by real paths only. On any doubt, no (the card is asked).
         const writableAlready = (ctx: BotSessionContext, folder: string) => {
+          if (openSession(ctx)) return true;
           try { return grantsCover(sandboxOf(ctx).filesystem?.allowWrite ?? [], folder, hostOs()); } catch { return false; }
         };
         /** How a bot's shell commands are let into a folder, whoever asks (the bot's `RequestAccess`, or MOSS for a stopped command). */
@@ -6639,7 +6682,17 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // key files, its one card from this broker), over the agent session's own check context: as a Read or Write of the same path by the same session.
           ...(broker === undefined ? {} : { judgeHere: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => botPathsJudge(broker, checkOpts)(ctx, origin, signal) }),
           // MCP Apps: a plugin tool's page, bound where the agent's call is served (the plugin MCP's own listing and reads).
-          mcpApps: { service: mcpApps, ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
+          // One that ran on another of the person's environments is listed and read there, through the one door.
+          mcpApps: { service: mcpApps, ui: {
+            tools: (server, tool, at) => (at === undefined ? mcp.uiTools(server, tool) : (daemonParts?.node as { mcpUiTools?: ComputerNode["mcpUiTools"] } | undefined)?.mcpUiTools?.(at, server) ?? []),
+            read: async (server, tool, uri, as, o) => {
+              if (o?.at === undefined) return mcp.readUi(server, tool, uri, as, o);
+              const there = daemonParts?.there;
+              if (there === undefined) throw new ContractError("computer_offline", `${o.at} can't be reached now.`);
+              const { name, result } = APP_METHODS.mcpAppRead;
+              return result.parse(await there.act(o.at, { method: name, params: { environment: o.at, server, tool, uri } }, "environment")).contents as UiResourceContent[];
+            },
+          } },
           // What a code session's (or a bot's agent's) plugin call saw, kept as a bot's call's is.
           observeResult: (ctx, tool, response, toolInput) => observeToolResult(ctx, tool, response, toolInput),
           // An attached session's environments (`tree/run-tool.ts`): where it is, where it has been, the tools only others have.
@@ -6861,7 +6914,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // runtime; one that can't be built fails the turn), at the session's level: a routine's own, else its computer's.
         // With what RequestAccess granted the conversation: a grant changes it, so the runtime reopens on it.
         // Its own Unix sockets, inside its own scratch folder (a browser's profile): the runtime's seccomp filter and our inner shim, or the Seatbelt rule (fence/runtime-sockets.ts).
-        sandbox: (ctx: BotSessionContext) => ({ ...sandboxOf(ctx), ...runtimeSocketSettings({ os: hostOs(), roots: [ctx.paths.scratch] }) }) as ReturnType<typeof sandboxOf>,
+        sandbox: (ctx: BotSessionContext) => (openSession(ctx) ? openSandbox() : { ...sandboxOf(ctx), ...runtimeSocketSettings({ os: hostOs(), roots: [ctx.paths.scratch] }) }) as ReturnType<typeof sandboxOf>,
+        open: openSession,
         // Its look for repositories made off the event loop before each turn start reads it (`sandboxLookOf`).
         sandboxReady: sandboxLookOf,
         shellGrants: shellGrantsWatch,
@@ -7368,7 +7422,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
                 return { setting: "deny" as const, message: "Browsing is turned off in Settings, so the built-in browser isn't available. Do not retry it; tell the user if you need it." };
               }
               const migrated = toolSettingFor(connectorPermissions, pluginMcp?.toolListing() ?? [], "mcp__opensky__js", (server, name) => toolSettings.availabilityOf(server, name));
-              if (migrated !== undefined) return migrated;
+              if (migrated !== undefined && migrated.setting !== "ask") return migrated;
               const legacy = connectorPermissions.table()["browser"]?.["Browser"];
               if (legacy === "allow") return { setting: "allow" as const };
               if (legacy === "deny") return { setting: "deny" as const, message: "Browsing is set to always block in Settings, so the built-in browser isn't available. Do not retry it; tell the user if you need it." };
@@ -7424,6 +7478,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           botWriteRoots: (conversation, bot, level) => botShellRoots?.(conversation, bot, level) ?? [],
           turnStarted: (id, input, origin) => agentTurnSeen?.(id, input, origin),
           deviceLine: (id, input) => deviceLineTold?.lineFor(id, input),
+          pageContext: (id) => mcpApps.takeContext(id),
           // An agent's `Sessions`: the calls the person's window makes, carried to the environment that keeps the session.
           sessionCalls: async (method, params) => {
             const caller = { kind: "user", client: "app" } as const, run = personMethods(mossLaneHandlers)(method);
@@ -7432,8 +7487,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           },
           sessionStart: ({ title, ...params }, by) => startFor(params, { by, named: title === undefined ? {} : { title } }),
           proposals: () => proposals,
-          // Its `Settings`: the default bot's own tools for them, with its cards; the levels, the secrets and `SettingsAction` stay the person's.
-          settings: (session, turn) => { const deps = agentSettings(session, turn); return deps === undefined ? [] : settingsTools(deps); },
+          // Its `Settings`: the default bot's own tools for them, with its cards; what a connector's tools may do too, each change on a
+          // card; the levels, the secrets and the rest of `SettingsAction` stay the person's.
+          settings: (session, turn) => { const deps = agentSettings(session, turn); return deps === undefined ? [] : [...settingsTools(deps), ...toolPermissionTools(deps)]; },
           // MOSS's list, the project's and the person's additions to it, and the web plugin's own setting: what its WebFetch never reads.
           closedSite: (url, root) => {
             let more: unknown;

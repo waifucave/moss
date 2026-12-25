@@ -56,6 +56,8 @@ export interface BridgeCallContext {
   origin: TurnOrigin;
   /** Withdrawn with the agent's turn. */
   signal?: AbortSignal;
+  /** The person sits at a window of MOSS Code in this turn, which can show a tool's page (`mcp-apps/window-words.ts`); absent: nobody known does. */
+  inWindow?: true;
   /** The session as the manager knows it (its kind, backend and folder). */
   session?: AgentSessionFacts;
 }

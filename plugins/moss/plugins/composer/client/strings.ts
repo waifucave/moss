@@ -102,7 +102,7 @@ export const S = {
     ask: { label: "Ask before every action", detail: "" },
     "ask-risky": { label: "Ask before risky actions", detail: "" },
     "accept-edits": { label: "Ask before risky actions, edits allowed", detail: "Edits files freely, asks for the rest" },
-    automatic: { label: "Fully automatic", detail: "Works without asking. MOSS's own agent can't open your secrets." },
+    automatic: { label: "Fully automatic", detail: "Works without asking, as you would yourself." },
   } as const,
   levelPlan: { label: "Plan", detail: "Looks around and writes a plan; nothing changes until you start it" },
   /** The same levels in a chat (`CHAT_LEVEL_WORDS` has their names). */

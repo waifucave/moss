@@ -19,6 +19,7 @@
     "./choice-menu": "./src/ui/choice-menu/index.ts",
     "./page": "./src/ui/page/index.ts",
     "./window-over": "./src/ui/window-over/index.ts",
+    "./tool-groups": "./src/ui/tool-groups/index.ts",
     "./move": "./src/ui/move/index.ts",
     "./preview-urls": "./src/ui/preview-urls.ts",
     "./carried": "./src/ui/carried.ts",

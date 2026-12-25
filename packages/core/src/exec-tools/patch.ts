@@ -15,7 +15,7 @@ import type { TreeFiles } from "../tree/tools";
 
 export interface PatchDeps {
   /** The sandbox settings the session's commands run under here: a patch's writes keep inside the same write roots and denies. */
-  sandbox?(session: ExecSession): { filesystem?: { allowWrite?: string[]; denyWrite?: string[]; denyRead?: string[] } } | undefined;
+  sandbox?(session: ExecSession): { enabled?: boolean; filesystem?: { allowWrite?: string[]; denyWrite?: string[]; denyRead?: string[] } } | undefined;
   /** MOSS's own look at a path of this computer for a session (its fence, the key files): why it is refused, or undefined. */
   checkPath?(session: string, path: string, access: "read" | "write"): string | undefined;
   /** A folder this call's scratch files may use (the runtime's file writer wants one). */
@@ -91,7 +91,7 @@ export async function applyPatchFor(session: ExecSession, patch: string, signal:
       readState: { lookup: () => undefined, recordRead: () => {} },
       emitFrame: () => {}, permissions: { probeReadAccess: () => "silent" as const },
       tempDir: d.tempDir(session.id),
-      sandboxSettings: { filesystem: { enforceWriteRootsInFileTools: true, allowWrite: [...(fs?.allowWrite ?? [])], denyWrite: [...(fs?.denyWrite ?? [])], denyRead: [...(fs?.denyRead ?? [])] } },
+      sandboxSettings: settings?.enabled === false ? { enabled: false } : { filesystem: { enforceWriteRootsInFileTools: true, allowWrite: [...(fs?.allowWrite ?? [])], denyWrite: [...(fs?.denyWrite ?? [])], denyRead: [...(fs?.denyRead ?? [])] } },
       session: { setCwd() {}, addBoundedRoot() {}, removeBoundedRoot() {}, setPermissionMode() {}, getBoundedRoots: () => [base, ...(fs?.allowWrite ?? [])], getPermissionMode: () => "default", getSessionRoot: () => base, setSessionRoot() {} },
     };
     const local = localPatchIo(ctx as unknown as Parameters<typeof localPatchIo>[0]);

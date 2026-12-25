@@ -21,9 +21,9 @@ const CAPABILITIES = new Set<string>((JSON.parse(readFileSync(join(import.meta.d
 
 describe("what the Plugins page holds", () => {
   // F2: the page's calls at the app's door are its capabilities' (plugins.manage for what the user does to plugins, logs.read
-  // for a plugin's log, computers.read for the computers to tick), never its id; no approvals, no plugins.install.
-  test("plugins.watch for its events, plugins.manage, logs.read and computers.read for its calls; nothing else", () => {
-    expect(manifest.capabilities).toEqual(["plugins.watch", "plugins.manage", "logs.read", "computers.read"]);
+  // for a plugin's log, computers.read for the computers to tick, tools.permissions for what an opened plugin's tools may do), never its id; no approvals, no plugins.install.
+  test("plugins.watch for its events; plugins.manage, logs.read, computers.read and tools.permissions for its calls; nothing else", () => {
+    expect(manifest.capabilities).toEqual(["plugins.watch", "plugins.manage", "logs.read", "computers.read", "tools.permissions"]);
   });
 });
 

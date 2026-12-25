@@ -95,6 +95,8 @@ export interface AgentDriverOptions {
   /** A turn starts, from this input and origin (before the agent is started or asked anything): what the conversation
    *  saw, as a bot's turn reports it (the addresses the user gave, the fetch budget's reset). */
   turnStarted?(input: TurnInput, origin: TurnOrigin | undefined): void;
+  /** An input joined the running turn (`steer`). */
+  turnJoined?(input: TurnInput): void;
   /** A turn has ended, whatever way (the session is idle again unless another begins): a raise of the approval level that waited for
    *  this moment takes effect. */
   turnEnded?(): void;
@@ -559,6 +561,7 @@ export class AgentDriver implements SessionDriver {
     let prompt: Awaited<ReturnType<AgentDriverOptions["promptOf"]>>;
     try { prompt = await this.#opts.promptOf(input); } catch { return "refused"; }
     if (!this.canSteer() || this.#session !== session) return "refused";
+    try { this.#opts.turnJoined?.(input); } catch { /* an observer never stops a message */ }
     return await session.steer(prompt).catch((): SteerOutcome => "unclear");
   }
 

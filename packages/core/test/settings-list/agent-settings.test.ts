@@ -58,7 +58,7 @@ test("in a turn the person didn't start, every change is a card that says who wa
   expect(w.asked[0]!.bot).toBeUndefined();
   const r = world({ readOnly: true });
   expect([(await r.call({ do: "set", id: APP, value: "refuse" })).isError, r.box.app, (await r.call({ do: "search" })).isError]).toEqual([true, "ask", false]);
-  expect((await r.call({ do: "action", action: "home.erase" })).text).toBe("Settings takes do: search, get, set.");
+  expect((await r.call({ do: "action", action: "home.erase" })).text).toBe("Settings takes do: search, get, set, tools, set_tools.");
 });
 
 test("its card is the session's own, and names no bot", async () => {

@@ -67,10 +67,10 @@ export function connectCard(o: { row: string; name: string; does: string; before
   };
 }
 
-/** The small card for a service the person sets up by hand, once: its yes opens the steps on this computer and turns nothing on. The line in view
- *  says where they are, since on a phone nothing opens. */
+/** The small card for a service the person sets up by hand, once: its yes opens the steps, on this computer or on the phone it was given on, and
+ *  turns nothing on. The line in view says where they are, for a device that opens nothing. */
 export function setUpCard(o: { row: string; name: string; about: string; asks: string; computer: string }, wish: Wish | undefined): MossApprovalRequest {
-  const card = connectCard({ row: o.row, name: o.name, does: `use ${o.name}`, before: `The steps are on ${o.computer}: MOSS, Settings, Plugins, ${o.name}.`, more: `${o.about} ${o.asks}` }, wish, o.computer);
+  const card = connectCard({ row: o.row, name: o.name, does: `use ${o.name}`, before: `The steps are in Settings, Plugins, ${o.name}, on ${o.computer}.`, more: `${o.about} ${o.asks}` }, wish, o.computer);
   const title = `Set up ${o.name}?`;
   return {
     ...card, options: verbs("Set up", "Not now"), access: { ...card.access!, title },

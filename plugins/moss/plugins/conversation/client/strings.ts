@@ -118,6 +118,9 @@ export const S = {
   /** In the row of a call whose agent works on in the background. */
   agentAtWork: "Working",
   toolReviewing: "Safety check",
+  larger: "Larger",
+  pageLarger: (name: string) => `Show ${name} larger`,
+  pageBack: "Back to the conversation",
   toolOnComputer: (computer: string) => `on ${computer}`,
   toolNoOutput: "No output",
   /** A finished call's result, counted, beside its title in a card (a theme shows it: `.cl-conv-tools__meta`). */

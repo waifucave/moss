@@ -201,17 +201,16 @@ process.stdin.on("data", (d) => { rest += d; for (let i; (i = rest.indexOf("\\n"
     await thereAndBack(ofList(id), () => say("SettingsSet", { id, value: 7 }), () => say("SettingsSet", { id, value: 3 }), () => value(id), 7);
   }, 120_000);
 
-  test("a tool's permission: always block at once; always allow after the person's one yes", async () => {
+  test("a tool's permission: every change waits for the person's one yes, Ask and Always block too", async () => {
     const now = async () => ((await app.request("tool.permissions")) as { plugins: { pluginId: string; server: string; tools: { name: string; permission: string }[] }[] }).plugins.find((x) => x.pluginId === "notes");
     const server = (await until("the plugin's tool", now)).server;
     const set = (permission: string) => () => say("SettingsAction", { action: "tool.setPermission", params: { server, tool: "Look", permission } });
     const is = async () => (await now())!.tools.find((t) => t.name === "Look")!.permission;
-    await thereAndBack((e) => e.type === "tool_settings_changed", set("deny"), set("ask"), is, "deny");
-    const allowing = set("allow")();
-    await yes("Always allow these tools?");
-    await allowing;
+    const allowed = (permission: string, title: string) => async () => { const going = set(permission)(); await yes(title); return going; };
+    await thereAndBack((e) => e.type === "tool_settings_changed", allowed("deny", "Never allow these tools?"), allowed("ask", "Ask before these tools?"), is, "deny");
+    await allowed("allow", "Always allow these tools?")();
     expect(await is()).toBe("allow");
-    await set("ask")();
+    await allowed("ask", "Ask before these tools?")();
     expect(await is()).toBe("ask");
   }, 120_000);
 

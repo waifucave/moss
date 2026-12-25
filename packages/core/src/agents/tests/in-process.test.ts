@@ -27,6 +27,9 @@ const MODEL = "winter-test/calls";
 // refusal itself is pinned in remote-in-process.test.ts.
 const SANDBOX_READY = () => true;
 
+/** The widest level that still has a sandbox, the bot holding its agent's folder: a command runs in it with no card. */
+const SANDBOXED: WorldOptions = { level: "accept-edits", childCommandsHeld: () => true };
+
 function make(spawn: Parameters<Parameters<typeof describeWithEmbeddedRuntime>[1]>[0], o: WorldOptions = {}): World {
   let w!: World;
   w = new World({
@@ -111,7 +114,7 @@ describeWithEmbeddedRuntime("the in-process subagents, as the core registers the
   });
 
   test("the MOSS home is out of reach: a direct Read, a Read through a link from the root, Bash cat and searches", async () => {
-    const w = make(spawn);
+    const w = make(spawn, SANDBOXED);
     const MARK = "the-bot-remembers-a-secret";
     const files = [
       join(w.mossHome, "bots", "alpha", "memory", "MEMORY.md"),

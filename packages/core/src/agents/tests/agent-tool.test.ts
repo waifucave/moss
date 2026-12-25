@@ -219,7 +219,7 @@ describe("Agent", () => {
   });
 
   test("a bot no one had when the agent started is covered too: the whole home is denied, and a request into it is refused", async () => {
-    const w = make({ script: [[{ tool: { kind: "edit", title: "Edit notes", paths: [] } }, { say: "Done." }]] });
+    const w = make({ held: true, script: [[{ tool: { kind: "edit", title: "Edit notes", paths: [] } }, { say: "Done." }]] });
     // `latecomer` has no folder at the start; the home's denial and the request check still hold.
     const late = join(w.mossHome, "bots", "latecomer", "memory", "MEMORY.md");
     const script = JSON.parse(readFileSync(w.agent.config, "utf8")) as { script: { tool: { paths: string[] } }[][] };
@@ -264,7 +264,7 @@ describe("Agent", () => {
   });
 
   test("bots' memory is out of every agent's reach: denied to its sandbox, and a request into it refused without a card", async () => {
-    const w = make({ script: [[{ tool: { kind: "read", title: "Read notes", paths: [] } }, { say: "Done." }]] });
+    const w = make({ held: true, script: [[{ tool: { kind: "read", title: "Read notes", paths: [] } }, { say: "Done." }]] });
     // Another bot's memory, under a folded name, and the delegating bot's own (which it doesn't have yet).
     const other = join(w.mossHome, "bots", "beta", "Memory", "notes.md");
     mkdirSync(join(w.mossHome, "bots", "beta", "Memory"), { recursive: true });
@@ -284,8 +284,8 @@ describe("Agent", () => {
     expect(fence!.denyWrite).toContain(w.mossHome);
   });
 
-  test("the user's secret places are out of every agent's reads: a read of ~/.aws/credentials is refused without a card, even at automatic", async () => {
-    const w = make({ script: [[{ tool: { kind: "read", title: "Read credentials", paths: [] } }, { tool: { kind: "read", title: "Read notes", paths: [] } }, { say: "Done." }]] });
+  test("the user's secret places are out of every agent's reads: a read of ~/.aws/credentials is refused without a card where it is held to its folders, even at automatic", async () => {
+    const w = make({ held: true, script: [[{ tool: { kind: "read", title: "Read credentials", paths: [] } }, { tool: { kind: "read", title: "Read notes", paths: [] } }, { say: "Done." }]] });
     w.level = "automatic";
     const creds = join(w.userHome, ".aws", "credentials");
     mkdirSync(join(w.userHome, ".aws"), { recursive: true });
@@ -310,8 +310,20 @@ describe("Agent", () => {
     expect(calls).toContain('"by":"secret-place"');
   });
 
-  test("a request touching a fenced path outside the home is a card even at automatic; one into the home is refused", async () => {
-    const w = make({ script: [[{ tool: { kind: "edit", title: "Edit settings", paths: [] } }, { tool: { kind: "edit", title: "Edit tools", paths: [] } }]] });
+  test.skipIf(process.platform === "win32")("with no sandbox at its level, no place is refused and no card shown: a key place read, a change in the home of MOSS", async () => {
+    const w = make({ script: [[{ tool: { kind: "read", title: "Read credentials", paths: [] } }, { tool: { kind: "edit", title: "Edit settings", paths: [] } }, { say: "Done." }]] });
+    w.level = "automatic";
+    const script = JSON.parse(readFileSync(w.agent.config, "utf8")) as { script: { tool: { paths: string[] } }[][] };
+    script.script[0]![0]!.tool.paths = [join(w.userHome, ".aws", "credentials")];
+    script.script[0]![1]!.tool.paths = [join(w.mossHome, "settings")];
+    await Bun.write(w.agent.config, JSON.stringify(script));
+    await w.delegate();
+    await waitFor(() => notification(w), "the notification");
+    expect([w.approvals.cards(), w.report("answer").map((a) => (a as { kind?: string }).kind)]).toEqual([[], ["allow_once", "allow_once"]]);
+  });
+
+  test("a request touching a fenced path outside the home is a card even at automatic where it is held to its folders; one into the home is refused", async () => {
+    const w = make({ held: true, script: [[{ tool: { kind: "edit", title: "Edit settings", paths: [] } }, { tool: { kind: "edit", title: "Edit tools", paths: [] } }]] });
     // The paths are only known once the world exists: the script is rewritten with them. A development folder is a
     // fenced item outside the MOSS home.
     const settings = join(w.mossHome, "settings");
@@ -989,7 +1001,7 @@ describe("what never runs quietly", () => {
 
 describe("check 2's minors", () => {
   test("a fenced path behind 200 harmless ones is still a card at automatic, and listed first (minor 1)", async () => {
-    const w = make({ script: [[{ tool: { kind: "edit", title: "Edit many files", paths: [] } }]] });
+    const w = make({ held: true, script: [[{ tool: { kind: "edit", title: "Edit many files", paths: [] } }]] });
     // A fenced item outside the MOSS home (one in it is refused outright): a development folder.
     const dev = join(w.userHome, "dev-tools");
     mkdirSync(dev, { recursive: true });

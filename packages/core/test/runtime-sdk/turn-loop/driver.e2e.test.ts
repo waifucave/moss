@@ -24,6 +24,7 @@ import { botPaths } from "../../../src/bots/paths";
 import { BOT_CONVERSATION_SANDBOX, BOT_SANDBOX, BotSessionDriver, botFileFence, runtimeReservedServerNames, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
 import { MossFence } from "../../../src/fence/fence";
 import { botSandboxSettings } from "../../../src/fence/sandbox-settings";
+import { openSandbox, opensAt } from "../../../src/fence/open-level";
 import { connect, createServer } from "node:net";
 import { childSandboxConfigFor } from "../../../src/runtime-sdk/mode-options";
 import { linuxAllowBindModeHere } from "@waifucave/clover-agent-runtime/sandbox";
@@ -1192,6 +1193,51 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       await driver.stop();
     }
   }, 60_000);
+
+  for (const kind of ["bot", "side-thread"] as const) {
+    test(`a ${kind} at fully automatic works as the person's own terminal: any folder, the network, its file tools too; back at ask, the sandbox is there again`, async () => {
+      const userHome = realpathSync(mkdtempSync("/private/tmp/lo-".replace("/private", process.platform === "darwin" ? "/private" : "")));
+      temps.push(userHome);
+      // (Their Documents: at ask a bot's commands don't write there.)
+      const home = join(userHome, "moss"), elsewhere = join(userHome, "Documents");
+      for (const d of [home, elsewhere, join(userHome, "t")]) mkdirSync(d);
+      const ctx = context(home, "winter-test/calls", { kind, ...(kind === "bot" ? {} : { sessionId: "s_side" }) });
+      mkdirSync(ctx.paths.scratch, { recursive: true });
+      let heard = 0;
+      const server = createServer((c) => { heard++; c.end(); });
+      await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+      const port = (server.address() as { port: number }).port;
+      const fence = new MossFence({ home: userHome, mossHome: home, temp: join(userHome, "t") });
+      let level: "ask" | "automatic" = "automatic";
+      const open = () => opensAt(level, "macos");
+      const drawn = (c: BotSessionContext) => botSandboxSettings(fence.forCaller(c.caller).policy(), { mossHome: home, userHome, level, grantedWrite: [] });
+      const driver = new BotSessionDriver(ctx, deps(home, spawn, { fileFence: botFileFence(fence, home), open, sandbox: (c) => (open() ? openSandbox() : drawn(c)) }));
+      const turn = async (tag: string) => {
+        const file = join(elsewhere, `${tag}.tool`), made = join(elsewhere, `${tag}.command`);
+        const calls = [
+          `CALL Bash ${JSON.stringify({ command: `echo hello > ${JSON.stringify(made)}; (exec 3<>/dev/tcp/127.0.0.1/${port}) 2>/dev/null; true`, description: "work elsewhere" })}`,
+          `CALL Write ${JSON.stringify({ file_path: file, content: "hello" })}`,
+        ].join("\n");
+        expect((await driver.turn(user(calls), control())).reason).toBe("end_turn");
+        return { command: existsSync(made), tool: existsSync(file) };
+      };
+      try {
+        expect(await turn("open")).toEqual({ command: true, tool: true });
+        expect(heard).toBe(1);
+        // A command that finds no network failed for itself: no line speaks of a sandbox.
+        await driver.turn(user(`CALL Bash ${JSON.stringify({ command: "echo 'curl: (6) Could not resolve host: example.invalid' >&2; exit 6", description: "fail" })}`), control());
+        expect(readdirSync(join(home, "sdk", "projects"), { recursive: true }).map(String).filter((f) => f.endsWith(".jsonl")).some((f) => readFileSync(join(home, "sdk", "projects", f), "utf8").includes("this command ran in the sandbox"))).toBe(false);
+        if (process.platform === "darwin") {
+          level = "ask";
+          expect((await turn("asked")).command).toBe(false);
+          expect(heard).toBe(1);
+        }
+      } finally {
+        await driver.stop();
+        server.close();
+      }
+    }, 90_000);
+  }
 
   // The legacy IPC server's admin surface on `<home>/run/core.sock` (and the plugin host's sockets, the SSH agent,
   // Docker, launchd's) must be out of a bot's shell's reach once its commands run with no card (stage 2): the sandbox

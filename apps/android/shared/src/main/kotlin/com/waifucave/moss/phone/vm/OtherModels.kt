@@ -564,6 +564,7 @@ class SettingsModel(
 
     private fun resetHostSettings() {
         host.reset()
+        listFailed = false
         environments = emptyList()
         selectedEnvironment = ""
         olderMoss = false
@@ -579,6 +580,7 @@ class SettingsModel(
         try {
             val list = client.settingsList(null)
             olderMoss = false
+            listFailed = false
             environments = list
             if (selectedEnvironment.isEmpty() || list.none { it.computer == selectedEnvironment }) {
                 selectedEnvironment = list.firstOrNull { it.isSelf }?.computer ?: list.firstOrNull()?.computer ?: ""
@@ -590,6 +592,7 @@ class SettingsModel(
             throw e
         } catch (e: Exception) {
             // Keep the last list shown if a refresh fails while offline or reconnecting.
+            listFailed = true
         }
         loadedSettings = true
         hostRevision++
@@ -770,17 +773,51 @@ class SettingsModel(
         sendSet(entry, value = SettingValue.Text(text), confirmed = false)
     }
 
-    /** Sends a secret directly to the environment (or `null` to remove it). Never keeps the secret string in this model. */
-    suspend fun setSecret(entry: SettingsEntry, value: String?) {
-        if (!canEdit(entry) || entry.knownKind != SettingKind.secret) return
-        val payload = if (value != null) {
-            val trimmed = value.trim()
-            if (trimmed.isEmpty()) return
-            SettingValue.Text(trimmed)
-        } else {
-            SettingValue.Null
+    /** Sends a key once to the environment's secret store (or `null` to remove it), the way of an entry card's answer. Neither this model nor a line it
+     *  leaves ever holds it. */
+    suspend fun setSecret(entry: SettingsEntry, value: String?): Boolean {
+        if (!canEdit(entry) || entry.knownKind != SettingKind.secret) return false
+        val env = selectedList?.computer ?: return false
+        val key = rowKey(env, entry.id)
+        val typed = value?.trim()
+        if (key in savingKeys || typed?.isEmpty() == true) return false
+        savingKeys = savingKeys + key
+        rowErrors = rowErrors - key
+        try {
+            replace(client.saveSettingKey(env, entry.id, typed), env)
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: KeyNeedsUpdate) {
+            rowErrors = rowErrors + (key to "Update MOSS on $env first: it is too old to take a key from this phone.")
+        } catch (_: Exception) {
+            rowErrors = rowErrors + (key to if (typed == null) "It wasn't removed. Try again." else "It wasn't saved. Try again.")
+        } finally {
+            savingKeys = savingKeys - key
         }
-        sendSet(entry, value = payload, confirmed = false)
+        return false
+    }
+    private var savingKeys by mutableStateOf(emptySet<String>())
+    /** Whether a key of this row is on its way. */
+    fun saving(entry: SettingsEntry) = selectedList?.let { rowKey(it.computer, entry.id) in savingKeys } == true
+
+    // Before the environment has answered
+
+    /** Why Settings has nothing of the environment yet. */
+    enum class Waiting { loading, away, failed }
+    private var listFailed by mutableStateOf(false)
+    /** Null once the environment's tabs are there, or when there is nothing to wait for. */
+    val waiting: Waiting? get() = when {
+        olderMoss || (loadedSettings && computer == null) || (environments.isNotEmpty() && tabsReady) -> null
+        connection is ConnectionState.Unreachable && computer != null -> Waiting.away
+        environments.isEmpty() && loadedSettings && listFailed -> Waiting.failed
+        else -> Waiting.loading
+    }
+    val waitingText: String? get() = when (waiting) {
+        null -> null
+        Waiting.loading -> "Loading ${computer?.name?.let { "$it's" } ?: "your environment's"} settings"
+        Waiting.away -> "${computer?.name ?: "Your environment"} is off or can't be reached. Its settings show here once it's back."
+        Waiting.failed -> "${computer?.name ?: "Your environment"}'s settings didn't load."
     }
 
     private suspend fun sendSet(
@@ -802,9 +839,7 @@ class SettingsModel(
             replace(updated, env)
             if (editingBot != null && updated.id == entry.id && env == selectedList?.computer &&
                 updated.belongs == SettingBelongs.Bot(editingBot.id)) savedLook(updated)
-            if (entry.knownKind != SettingKind.secret) {
-                drafts = drafts - key
-            }
+            drafts = drafts - key
         } catch (e: SettingsRefused) {
             rowErrors = rowErrors + (key to e.words)
         } catch (e: CancellationException) {
