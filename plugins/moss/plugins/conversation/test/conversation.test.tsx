@@ -1655,7 +1655,8 @@ describe("following the bottom around a waiting card", () => {
         rerenderWith({ items, goTo: { seq: 1, ask: 1 } });
         // Not at the end yet as it was looked at; it comes to stand there without a word (the box beside it got smaller).
         m.top = 1000;
-        await act(() => new Promise((r) => setTimeout(r, 450)));
+        // (The message gone to is held in its place for a second.)
+        await act(() => new Promise((r) => setTimeout(r, 1_050)));
         const column = container.querySelector(".cl-conv__column") as HTMLElement;
         let height = 2000;
         Object.defineProperty(column, "offsetHeight", { configurable: true, get: () => height });
@@ -1688,7 +1689,8 @@ describe("following the bottom around a waiting card", () => {
         const { viewport, m } = scrolled(container);
         rerenderWith({ items, goTo: { seq: 1, ask: 1 } });
         m.top = stands;
-        await act(() => new Promise((r) => setTimeout(r, 450)));
+        // (The message gone to is held in its place for a second.)
+        await act(() => new Promise((r) => setTimeout(r, 1_050)));
         // What is sent next is drawn below: 200 points more.
         Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => 2200 });
         Object.defineProperty(viewport, "scrollTop", { configurable: true, get: () => m.top, set: (v: number) => { m.top = Math.min(v, 1800); } });
