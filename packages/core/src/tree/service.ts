@@ -68,7 +68,8 @@ export const TREE_PEER_PARAMS = {
   "tree.watch": z.object({ ...Via, path: TreePath }),
   "tree.unwatch": z.object({ watchId: z.string().min(1).max(128), ...Fence }),
   // `images: "inline"` (optional; an older computer never sends it): an MCP result's pictures come back as pictures too.
-  "tool.run": M.toolRun.params.extend(Fence).extend({ images: z.literal("inline").optional() }),
+  // `pages`: who asked can be shown a tool's page, so its server is told (`mcp-apps/window-words.ts`).
+  "tool.run": M.toolRun.params.extend(Fence).extend({ images: z.literal("inline").optional(), pages: z.literal(true).optional() }),
   "tool.input": M.toolInput.params.extend(Fence),
   "tool.cancel": M.toolCancel.params.extend({ session: SessionId.optional(), ...Fence }),
 } as const;
@@ -145,7 +146,7 @@ export interface TreeServiceOptions {
   /** The per-computer bulk slots, shared with the direct path's transfers (`transfer.ts`). */
   bulk?: BulkSlots;
   /** Another computer's MCP call on this computer's host (`tool.run` with an `mcp__` tool; `McpRouter.serveHere`). */
-  mcp?: (call: { tool: string; input: unknown; as: Caller; session: string; callId: string; signal: AbortSignal; images?: "inline" }) => Promise<{ output: unknown; isError: boolean }>;
+  mcp?: (call: { tool: string; input: unknown; as: Caller; session: string; callId: string; signal: AbortSignal; images?: "inline"; pages?: true }) => Promise<{ output: unknown; isError: boolean }>;
   /** The person's choice for an MCP tool on THIS computer (Settings, Tools), for another computer's call of it (`run_tool`, a tool
    *  that follows an attached session) as for this computer's own: Always block refuses it, Always allow runs it with no card, and
    *  a connector's Ask needs the person's answer with no reviewer first. */
@@ -484,7 +485,7 @@ export class TreeService {
     const abort = new AbortController();
     this.#running.set(key, { device: from, session: p.session, callId: p.callId, abort });
     try {
-      return await mcp({ tool: p.tool, input: p.input, as: call.as, session: p.session, callId: p.callId, signal: abort.signal, ...(p.images === undefined ? {} : { images: p.images }) });
+      return await mcp({ tool: p.tool, input: p.input, as: call.as, session: p.session, callId: p.callId, signal: abort.signal, ...(p.images === undefined ? {} : { images: p.images }), ...(p.pages === undefined ? {} : { pages: p.pages }) });
     } finally {
       this.#running.delete(key);
     }

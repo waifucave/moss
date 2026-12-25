@@ -290,6 +290,10 @@ import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
 import { SessionMessaging } from "./agent/session-messaging";
 import { McpAppsService } from "./mcp-apps/service";
+import { pageResult, type PageResult } from "./mcp-apps/bridge";
+import { KeptPages, secretParts } from "./mcp-apps/kept";
+import type { UiResourceContent } from "./mcp-apps/resource";
+import { loggedCall } from "./agents/page-again";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { AllowanceWait, withAllowanceWait } from "./allowance-wait";
@@ -421,7 +425,7 @@ import { ContractError } from "./contracts/common";
 import { agentHookSource, pluginHooks, type TurnHooks } from "./runtime-sdk/turn-loop/hooks";
 import { pluginHookSpawner } from "./runtime-sdk/turn-loop/plugin-hook-spawn";
 import { MCP_FIRST_LISTING_WAIT_MS, MCP_RELIST_DEBOUNCE_MS, PluginMcp, hostServersOf, localMcpRunner, serversNamingSetting } from "./runtime-sdk/turn-loop/plugin-mcp";
-import { agentBackendOf, agentToolJudge, lateAgentPlugins, type AgentPluginReachDeps } from "./agents/plugin-reach";
+import { agentBackendOf, agentPageAgain, agentToolJudge, lateAgentPlugins, type AgentPluginReachDeps } from "./agents/plugin-reach";
 import { NET_FETCH_CROSSES_PLUGIN_HOST, NET_FETCH_GAP } from "./contracts/plugin-host";
 import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
 import { HttpMcpOpener } from "./computers/http-mcp";
@@ -485,7 +489,7 @@ import { makeDaemonRoutineRunner } from "./routines/runner";
 import { makeRoutineScheduler } from "./routines/scheduler";
 import type { AgentBackendOptions, AgentBackendView, Caller, Level, NewSessionEvent, PluginProvenance, TurnOrigin } from "@waifucave/moss-protocol";
 import type { TurnInput } from "./contracts/session-host";
-import { AppRenderResult, BUNDLED_ROOT_PLUGIN, topPluginIdOf, dataKindOfSession } from "@waifucave/moss-protocol";
+import { APP_METHODS, AppRenderResult, BUNDLED_ROOT_PLUGIN, topPluginIdOf, dataKindOfSession } from "@waifucave/moss-protocol";
 import { CORE_VERSION } from "./version";
 import { applyLoginShellPath, describeLoginShellPath, loginShellPathDisabled, profileDigest, profileStamps, startLoginShellRefresh, type LoginShellPathDeps } from "./login-shell-path";
 import { zshenvZdotdir } from "./fence/run-later";
@@ -2937,6 +2941,23 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       await host.deliver(sid, { from: "plugin", pluginId: m.pluginId, text: m.text, app: { callId: m.callId } });
     },
     log: (line) => console.error(`mcp-apps: ${line}`),
+    kept: new KeptPages({
+      home: mossHome,
+      may: (sid) => { const v = daemonParts?.bots?.host.get(sid); return v?.kind === "coding" && v.private !== true; },
+      secrets: async (plugin) => {
+        const items = (await Promise.all([...new Set([plugin, topPluginIdOf(plugin)])].map((pluginId) => contractSecrets.list({ kind: "plugin", pluginId })))).flat();
+        return (await Promise.all(items.map((m) => contractSecrets.get(m.ref)))).flatMap((v) => (v === null ? [] : secretParts(v.value.reveal())));
+      },
+      log: (line) => console.error(`mcp-apps: ${line}`),
+    }),
+    // A page of a coding session's tool, made again after a start of MOSS (a bot's conversation shows its result's text).
+    again: async (sid, callId, kept) => {
+      const reach = agentReach, facts = daemonParts?.agents?.manager.pageFacts(sid);
+      if (reach === undefined || facts === undefined) return undefined;
+      if (kept !== undefined) return agentPageAgain(reach, facts, { ...kept, result: kept.result as PageResult });
+      const call = loggedCall(daemonParts?.bots?.host.history(sid) ?? [], callId);
+      return call === undefined ? undefined : agentPageAgain(reach, facts, { title: call.title, input: call.input, resourceUri: call.resourceUri, result: pageResult(call.text === "" ? [] : [{ type: "text", text: call.text }], false) });
+    },
   });
   // Linux: a session's one private network namespace for its shell commands' loopback (`fence/session-network.ts`): a bot's own sessions
   // and a coding session's, from the first agent runtime that can join one. A computer without bubblewrap or `nsenter` gets none, and
@@ -4825,7 +4846,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   Object.assign(mossLaneHandlers, laneMethodHandlers(proposalMethods(proposals, (device) => mayStartSessions(ownDevices?.get(device)))));
   Object.assign(mossLaneHandlers, laneMethodHandlers(projectMethods(() => daemonParts?.projects)));
   Object.assign(mossLaneHandlers, laneMethodHandlers(codeRoutineMethods(() => daemonParts?.codeRoutines)));
-  Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
+  Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps, async ({ server, tool, uri }) => {
+    if (pluginMcp === undefined) throw new ContractError("not_found", "the connectors aren't running here yet");
+    return pluginMcp.readUi(server, tool, uri, { kind: "user", client: "app" });
+  }));
   Object.assign(mossLaneHandlers, cardMethods(() => daemonParts?.cards ?? daemonParts?.broker, (pluginId) => grantsInForce(partsRegistry?.registry.get(pluginId)), {
     log: (line) => console.error(`[approvals] ${line}`),
     press: (conn, id) => (mossServer === undefined ? "MOSS isn't taking answers yet" : cardPressGate(mossServer.surfaces, conn.connId, id)),
@@ -4839,7 +4863,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     failed: { [SESSIONS_METHODS.sessionInterrupt.name]: ({ params }) => atWork.stopped(String(params["id"]), false) }, listed: (id) => daemonParts?.bots?.host.get(id) !== undefined, along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }), [BROWSER_METHODS.browserStream.name]: viewersLink, [SCREEN_METHODS.screenWatch.name]: viewersLink }, there: () => daemonParts?.there, library: () => daemonParts?.keptFiles?.keeper(), environment: (word) => (word === ownDevices?.self().id ? undefined : ownDevices?.get(word)?.computer), routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
     routines: { read: () => readJsonFile(join(mossHome, "devices", "routines-there.json")), write: (lists) => writeJsonFile(join(mossHome, "devices", "routines-there.json"), lists) }, log: (line) => console.error(line), phoneMay: (device) => mayStartSessions(ownDevices?.get(device)) });
   mossServer = createMossServer({
-    handlers: mossLaneHandlers, door: (method, params, caller, here) => oneDoor.through(method, params, caller, here),
+    handlers: mossLaneHandlers, door: (method, params, caller, here, more) => oneDoor.through(method, params, caller, here, more),
     // lane HS: a code window mounts the screen too only while no background host owns it.
     hostOwnsScreen: () => hostOwnsScreen(hostSupervision?.supervisor.status().state),
     // The dev copy (dev-copy.ts) draws no island: its window shows the cards, as for a host the engine gave up on.
@@ -6651,7 +6675,17 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // key files, its one card from this broker), over the agent session's own check context: as a Read or Write of the same path by the same session.
           ...(broker === undefined ? {} : { judgeHere: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => botPathsJudge(broker, checkOpts)(ctx, origin, signal) }),
           // MCP Apps: a plugin tool's page, bound where the agent's call is served (the plugin MCP's own listing and reads).
-          mcpApps: { service: mcpApps, ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
+          // One that ran on another of the person's environments is listed and read there, through the one door.
+          mcpApps: { service: mcpApps, ui: {
+            tools: (server, tool, at) => (at === undefined ? mcp.uiTools(server, tool) : (daemonParts?.node as { mcpUiTools?: ComputerNode["mcpUiTools"] } | undefined)?.mcpUiTools?.(at, server) ?? []),
+            read: async (server, tool, uri, as, o) => {
+              if (o?.at === undefined) return mcp.readUi(server, tool, uri, as, o);
+              const there = daemonParts?.there;
+              if (there === undefined) throw new ContractError("computer_offline", `${o.at} can't be reached now.`);
+              const { name, result } = APP_METHODS.mcpAppRead;
+              return result.parse(await there.act(o.at, { method: name, params: { environment: o.at, server, tool, uri } }, "environment")).contents as UiResourceContent[];
+            },
+          } },
           // What a code session's (or a bot's agent's) plugin call saw, kept as a bot's call's is.
           observeResult: (ctx, tool, response, toolInput) => observeToolResult(ctx, tool, response, toolInput),
           // An attached session's environments (`tree/run-tool.ts`): where it is, where it has been, the tools only others have.
@@ -7436,6 +7470,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           botWriteRoots: (conversation, bot, level) => botShellRoots?.(conversation, bot, level) ?? [],
           turnStarted: (id, input, origin) => agentTurnSeen?.(id, input, origin),
           deviceLine: (id, input) => deviceLineTold?.lineFor(id, input),
+          pageContext: (id) => mcpApps.takeContext(id),
           // An agent's `Sessions`: the calls the person's window makes, carried to the environment that keeps the session.
           sessionCalls: async (method, params) => {
             const caller = { kind: "user", client: "app" } as const, run = personMethods(mossLaneHandlers)(method);

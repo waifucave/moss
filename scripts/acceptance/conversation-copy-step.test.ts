@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { capabilityOkText } from "../../packages/plugin-sdk/src/catalogs/capabilities";
+import { CLIENT_BARE_IMPORTS } from "../../packages/plugin-sdk/src/manifest/schema";
 import { validateManifest } from "../../packages/plugin-sdk/src/manifest/validate";
 import { COPY_ID, COPY_OK_LINES, buildCopy, copyManifest } from "./conversation-copy-step";
 
@@ -35,6 +36,6 @@ describe("the copy the conversation clause installs", () => {
     const host = await Bun.build({ entrypoints: [join(dir, manifest.host.entry)], target: "bun", external: ["@waifucave/moss-plugin-sdk"], throw: false, ...{ macros: false } });
     expect(host.logs.map(String)).toEqual([]);
     const bare = [...js.matchAll(/^(?:import|export)\b[^;\n]*?\bfrom\s*"([^"./][^"]*)"/gm)].map((m) => m[1]!);
-    for (const spec of bare) expect(["react", "react/jsx-runtime", "@waifucave/moss-plugin-sdk/ui"].some((a) => spec === a || spec.startsWith(`${a}/`))).toBe(true);
+    for (const spec of bare) expect(CLIENT_BARE_IMPORTS as readonly string[]).toContain(spec);
   }, 60_000);
 });

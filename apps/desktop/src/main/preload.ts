@@ -142,7 +142,7 @@ if (isRoot && location.pathname === "/menu.html") {
     terminalInput: (mount, terminalId, input) => ask("moss:terminal-input", { mount, terminalId, input }),
     dragOffer: (mount, offer) => ask("moss:drag-offer", { mount, offer }),
     dragClaim: (mount, token) => ask("moss:drag-claim", { mount, token }),
-    appView: (mount, call, rect, gone) => ask("moss:app-view", { mount, session: call.session, callId: call.callId, rect, ...(gone === true ? { gone } : {}) }),
+    appView: (mount, call, rect, gone, larger) => ask("moss:app-view", { mount, session: call.session, callId: call.callId, rect, ...(gone === true ? { gone } : {}), ...(larger !== undefined ? { larger } : {}) }),
     sealedFrame: (mount, cardId, element, look, tokens) => ask("moss:sealed-frame", { mount, cardId, element, ...(look !== undefined ? { look } : {}), ...(tokens !== undefined ? { tokens } : {}) }),
     cardKey: (mount, cardId) => ask("moss:card-key", { mount, cardId }),
     cardNote: (mount, cardId, text) => ask("moss:card-note", { mount, cardId, text }),

@@ -33,6 +33,7 @@
 //   it (`peerAgents`, made when that computer opened it) vouches for it, to that computer only.
 // * Every delivery carries the sender's id for it (`deliveryId`), the same on each try: the receiver's host takes it once.
 // * Computers are named by their tree name (`DeviceRecord.computer`), as lane D's main computer names them.
+import { windowWords } from "../mcp-apps/window-words";
 import { DEVICES_METHODS, LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SAID, reachRefusal, SESSIONS_METHODS, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
 import { mainSessionIdFor, SESSION_ID_PREFIX } from "../sessions/ids";
 import { ContractError, type Unsubscribe } from "../contracts/common";
@@ -158,7 +159,7 @@ function relayParams(session: string, p: UserRelayParams): RelayParams {
 async function sendOn(link: Pick<Link, "request">, self: string, params: RelayParams, timeoutMs: number): Promise<{ seq: number }> {
   const { id, message, ...sent } = params, began = performance.now(), door = DEVICES_METHODS.linkAgentPlace.name;
   try {
-    return (await link.request<{ result: { seq: number } }>(door, { computer: self, call: "session.act", params: { method: SESSIONS_METHODS.sessionSend.name, params: { id, message }, sent } }, { timeoutMs })).result;
+    return (await link.request<{ result: { seq: number } }>(door, { computer: self, call: "session.act", params: { method: SESSIONS_METHODS.sessionSend.name, params: { id, message }, sent, ...(windowWords.has(message.clientMessageId) ? { window: true } : {}) } }, { timeoutMs })).result;
   } catch (err) {
     if (!servesNo(err, door) && !(err instanceof ContractError && err.code === "invalid" && (err.message.endsWith(NOT_ASKED) || err.message.endsWith(NOT_CARRIED)))) throw err;
     const left = Math.floor(timeoutMs - (performance.now() - began));
