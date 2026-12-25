@@ -537,15 +537,22 @@ async function answerCard(rpc: MossClient, cdp: Cdp, card: CardRow, kind: "appro
   const option = card.options.find((o) => o.kind === kind && o.remember !== "always");
   if (option === undefined) { say(`card ${card.id} (${card.kind}): it has no ${kind}`); return false; }
   const prefix = `moss-sealed://card/${encodeURIComponent(card.id)}/`;
-  const frames = (await cdp.documents()).filter((x) => x.url.startsWith(prefix));
-  for (const d of frames) {
-    const at = await cdp.centerOf(d.session, `button[data-option=${J(option.id)}]`).catch(() => undefined);
-    if (at === undefined) continue;
-    await cdp.click(d.session, at.x, at.y).catch((e: unknown) => say(`card ${card.id}: the press failed (${why(e)})`));
-    const ok = await until(`card ${card.id} answered`, 8_000, async () => ((await gone()) ? true : undefined), 400).catch(() => false);
-    if (ok) { say(`card ${card.id} (${card.kind}): ${option.id} pressed where it is drawn`); return true; }
+  // A card that was only just drawn there takes no press yet and says "press again": it is pressed again, as a person does.
+  let places = 0;
+  for (let tries = 0; tries < 3; tries++) {
+    if (tries > 0) await sleep(2_000);
+    const frames = (await cdp.documents()).filter((x) => x.url.startsWith(prefix));
+    places = frames.length;
+    for (const d of frames) {
+      const at = await cdp.centerOf(d.session, `button[data-option=${J(option.id)}]`).catch(() => undefined);
+      if (at === undefined) continue;
+      await cdp.click(d.session, at.x, at.y).catch((e: unknown) => say(`card ${card.id}: the press failed (${why(e)})`));
+      const ok = await until(`card ${card.id} answered`, 4_000, async () => ((await gone()) ? true : undefined), 400).catch(() => false);
+      if (ok) { say(`card ${card.id} (${card.kind}): ${option.id} pressed where it is drawn`); return true; }
+    }
+    if (places === 0) break;
   }
-  say(`card ${card.id} (${card.kind}): not answered; it is drawn in ${frames.length} place(s)`);
+  say(`card ${card.id} (${card.kind}): not answered; it is drawn in ${places} place(s)`);
   return false;
 }
 
