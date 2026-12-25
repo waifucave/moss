@@ -1577,7 +1577,9 @@
                           "instructions",
                           "connector",
                           "rule",
-                          "skill"
+                          "skill",
+                          "command",
+                          "agent"
                         ]
                       },
                       "name": {
@@ -1680,7 +1682,7 @@
       }
     },
     "others.take": {
-      "doc": "Takes over the things with these ids, as `others.look` gave them. A connector and a skill each wait for a yes on a card of their own.",
+      "doc": "Takes over the things with these ids, as `others.look` gave them. A connector, a skill, a command and an agent each wait for a yes on a card of their own.",
       "owner": "J",
       "direction": "to-daemon",
       "roles": [

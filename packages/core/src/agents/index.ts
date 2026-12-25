@@ -326,6 +326,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(c.bundled && c.id in place ? { place: place[c.id as keyof typeof place] } : {}),
     ...(c.file.readOnlyMode ? { readOnlyMode: c.file.readOnlyMode } : {}),
     ...(c.modelList ? { modelList: c.modelList } : {}),
+    ...(c.savedSessions ? { savedSessions: c.savedSessions } : {}),
     ...(c.adapter ? { adapter: c.adapter, adapters, runtime: () => pluginBunForStart(o.home) } : {}),
   });
   const cache = new ContributedBackendCache(build);

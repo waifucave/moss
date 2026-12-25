@@ -159,7 +159,7 @@ describe("the Coding agent page", () => {
 
   test("what other agents have set up here is looked for at the press alone; the page names the files first; only what is ticked is taken", async () => {
     const found = [{ agent: "claude-code", items: [
-      { id: "i1", kind: "instructions", name: "Instructions, 3 lines" }, { id: "c1", kind: "connector", name: "issues", about: "https://mcp.example.com/mcp", asksForKey: true }, { id: "s1", kind: "skill", name: "notes", here: true },
+      { id: "i1", kind: "instructions", name: "Instructions, 3 lines" }, { id: "c1", kind: "connector", name: "issues", about: "https://mcp.example.com/mcp", asksForKey: true }, { id: "s1", kind: "skill", name: "notes", here: true }, { id: "p1", kind: "command", name: "/release" }, { id: "g1", kind: "agent", name: "reviewer" },
     ], not: [{ kind: "deny", what: "Bash(rm *)", why: "No such rules here." }, { kind: "other", what: "calendar", why: "It holds a key." }], mode: { was: "Accept edits" } }];
     const { of, calls } = mount("coding", { answers: { "others.look": () => ({ found }), "others.take": ({ ids }) => ({ done: ids.map((id: string) => ({ id, ok: true, ...(id === "c1" ? { card: "card_abcdef" } : {}) })) }) } });
     await settle();
@@ -170,9 +170,9 @@ describe("the Coding agent page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Look for them" }));
     await settle();
     const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
-    expect(boxes.map((b) => [b.getAttribute("aria-label"), b.checked])).toEqual([["Instructions, 3 lines", false], ["issues", false]]);
+    expect(boxes.map((b) => [b.getAttribute("aria-label"), b.checked])).toEqual([["Instructions, 3 lines", false], ["issues", false], ["/release", false], ["reviewer", false]]);
     const words = document.querySelector("[aria-label='Claude Code']")!.textContent!;
-    expect(words).toContain("asks for its key");
+    for (const part of ["asks for its key", "Command, as a skill", "Agent"]) expect(words).toContain(part);
     expect(words.indexOf("Refuses: Bash(rm *)")).toBeGreaterThan(words.indexOf("Not taken over"));
     expect(words.indexOf("Refuses: Bash(rm *)")).toBeLessThan(words.indexOf("calendar"));
     expect(words).toContain("Connectors of single projects stay with Claude Code.");
@@ -182,7 +182,7 @@ describe("the Coding agent page", () => {
     await settle();
     expect(of("others.take")).toEqual([{ ids: ["c1"] }]);
     expect(screen.getByRole("group", { name: "issues" }).textContent).toContain("Look for the card to confirm.");
-    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(3);
   });
 
   test("with nothing set up in another agent there is nothing to take over, only to look again", async () => {

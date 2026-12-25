@@ -199,6 +199,8 @@ export const MoveState = z.discriminatedUnion("state", [
     /** Bytes: the folder's, and the room there is there. */
     size: z.number().int().nonnegative(), free: z.number().int().nonnegative(),
     things: z.array(MoveThing).max(1_000),
+    /** What its agent's own program keeps apart from the conversation and can't go along, in words. */
+    left: z.array(utf16(400, 1)).max(20).optional(),
     /** A project, which goes whole: how many sessions go with the main one, those that stay (`elsewhere`: they run on another environment;
      *  `program`: that agent, `agent`, keeps its memory in its own program; `folder`: theirs isn't there any more), and its further folders, which stay. */
     project: z.object({
