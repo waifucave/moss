@@ -30,10 +30,25 @@ export interface HarmlessScope {
 interface Word { text: string; dynamic: boolean; glob: boolean }
 interface Simple { words: Word[]; redirects: { op: string; to: Word }[] }
 
-/** The simple commands of a line, in order; undefined for anything it doesn't read (a compound command, a here-document, an unfinished quote). */
+/** The simple commands of a line, in order, a loop's and a condition's among them with their word in front (`do ls`); undefined for anything it doesn't read (a group,
+ *  an unfinished quote, a here-document whose text would run something). */
 export function simpleCommands(line: string): Simple[] | undefined {
   const out: Simple[] = [], inner: Simple[] = [];
   let cur: Simple = { words: [], redirects: [] }, word: Word | undefined, redirect: string | undefined, i = 0;
+  /** Here-documents named on this line: their text starts behind its end. */
+  const heres: { end: string; literal: boolean; tabs: boolean }[] = [];
+  const skipHeres = (): boolean => {
+    for (const h of heres.splice(0)) {
+      for (;;) {
+        if (i >= line.length) return false;
+        const nl = line.indexOf("\n", i), text = line.slice(i, nl === -1 ? line.length : nl);
+        i = nl === -1 ? line.length : nl + 1;
+        if ((h.tabs ? text.replace(/^\t+/, "") : text) === h.end) break;
+        if (!h.literal && /`|\$\(/.test(text)) return false;
+      }
+    }
+    return true;
+  };
   const open = (): Word => (word ??= { text: "", dynamic: false, glob: false });
   const endWord = (): void => {
     if (word === undefined) return;
@@ -104,12 +119,20 @@ export function simpleCommands(line: string): Simple[] | undefined {
       const end = line.indexOf("\n", i);
       i = end === -1 ? line.length : end;
     } else if (c === " " || c === "\t") { endWord(); i++; }
-    else if (c === "\n" || c === ";") { if (line[i + 1] === ";") return undefined; if (!endCommand()) return undefined; i++; }
+    else if (c === "\n" || c === ";") { if (c === ";" && line[i + 1] === ";") return undefined; if (!endCommand()) return undefined; i++; if (c === "\n" && !skipHeres()) return undefined; }
     else if (c === "&") {
       if (line[i + 1] === ">") { endWord(); const op = line[i + 2] === ">" ? "&>>" : "&>"; redirect = op; i += op.length; }
       else { if (!endCommand()) return undefined; i += line[i + 1] === "&" ? 2 : 1; }
     } else if (c === "|") { if (!endCommand()) return undefined; i += line[i + 1] === "|" || line[i + 1] === "&" ? 2 : 1; }
     else if (c === ">" || c === "<") {
+      const here = /^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n$`\\]+)"|([A-Za-z0-9_.]+))(?=[\s;|&<>)]|$)/.exec(line.slice(i));
+      if (here !== null && line[i + 2] !== "<") {
+        endWord();
+        if (redirect !== undefined) return undefined;
+        heres.push({ end: (here[2] ?? here[3] ?? here[4])!, literal: here[4] === undefined, tabs: here[1] === "-" });
+        i += here[0].length;
+        continue;
+      }
       const m = /^(?:>\||>>|>&|>|<<<|<<|<&|<\(|<>|<)/.exec(line.slice(i))![0];
       if (m === "<<" || m === "<(" || m === "<>" || (c === ">" && line[i + 1] === "(")) return undefined;
       // `2>`: the number before it belongs to it.
@@ -121,13 +144,15 @@ export function simpleCommands(line: string): Simple[] | undefined {
       open().text += c; i++;
     }
   }
-  if (!endCommand()) return undefined;
+  if (!endCommand() || heres.length > 0) return undefined;
   return [...inner, ...out];
 }
 
 const words = (s: string): ReadonlySet<string> => new Set(s.split(/\s+/).filter(Boolean));
 /** Shell words that begin or shape what is not read here. */
-const SHAPES = words("if then else elif fi for while until do done case esac function select ! [[ ]] coproc eval exec source . trap alias unalias");
+const SHAPES = words("case esac function select [[ ]] coproc eval exec source . trap alias unalias");
+/** Words a command of a loop or a condition stands behind. */
+const AHEAD = words("if then else elif while until do !");
 /** Only look, whatever they are given. */
 const LOOKS = words(`ls cat head tail less more wc nl tac rev cut paste tr uniq comm join column fold expand diff cmp stat file du df tree pwd echo printf true false : test [ basename dirname
   realpath readlink which whereis type hash date cal uptime uname hostname whoami id groups ps lsof sw_vers arch nproc sleep seq md5 md5sum shasum sha1sum sha256sum cksum strings od xxd hexdump
@@ -162,7 +187,7 @@ const GH: Readonly<Record<string, ReadonlySet<string>>> = {
 class Judge {
   #cwd: string | undefined;
   readonly #home: string;
-  constructor(readonly o: HarmlessScope) { this.#cwd = o.cwd; this.#home = o.home ?? homedir(); }
+  constructor(readonly o: Omit<HarmlessScope, "cwd"> & { cwd?: string | undefined }) { this.#cwd = o.cwd; this.#home = o.home ?? homedir(); }
 
   /** A word as a full path; undefined when the place isn't known. */
   #path(w: Word): string | undefined {
@@ -195,6 +220,10 @@ class Judge {
       if (!this.#writes(r.to)) return false;
     }
     let ws = c.words;
+    while (ws.length > 0 && AHEAD.has(ws[0]!.text)) ws = ws.slice(1);
+    // The names a loop goes over are only words; what is done with them is judged where it is done.
+    if (ws[0]?.text === "for") return ws.length > 2 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(ws[1]!.text) && ws[2]!.text === "in";
+    if (ws.length === 1 && (ws[0]!.text === "done" || ws[0]!.text === "fi")) return true;
     while (ws.length > 0 && /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[0]!.text)) {
       // A variable for the line itself is only a name; one a program reads can change what it does.
       if (ws.length > 1 && !ENV_OK.test(ws[0]!.text.slice(0, ws[0]!.text.indexOf("=")))) return false;
@@ -205,7 +234,7 @@ class Judge {
 
   #command(ws: Word[]): boolean {
     const first = ws[0]!;
-    if (first.dynamic || first.glob) return false;
+    if (first.dynamic || (first.glob && first.text !== "[")) return false;
     const args = ws.slice(1), texts = args.map((a) => a.text);
     if (args.some((a) => this.#key(a))) return false;
     let name = first.text;
@@ -369,7 +398,10 @@ export function harmlessCommand(command: string, scope: HarmlessScope): boolean 
   let parts: Simple[] | undefined;
   try { parts = simpleCommands(command); } catch { return false; }
   if (parts === undefined || parts.length === 0 || parts.length > 64) return false;
-  const judge = new Judge(scope);
+  // A loop whose body moves elsewhere starts its next round there: from where is not followed.
+  const heads = parts.flatMap((p) => p.words.slice(0, 2).map((w) => w.text));
+  const wanders = heads.some((w) => w === "for" || w === "while" || w === "until") && heads.some((w) => w === "cd" || w === "pushd" || w === "popd");
+  const judge = new Judge(wanders ? { ...scope, cwd: undefined } : scope);
   return parts.every((p) => judge.harmless(p));
 }
 
