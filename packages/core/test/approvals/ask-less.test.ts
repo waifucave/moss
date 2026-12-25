@@ -262,7 +262,7 @@ describe("the broker at ask for risky actions", () => {
     for (const level of ["ask-risky", "accept-edits"] as const) {
       for (const path of ["/Users/k/code/proj/.git/hooks/pre-commit", "/Users/k/bin/ls"]) {
         let reviewed = 0;
-        const b = brokerAt(level, async () => { reviewed++; return "safe"; }, { opensOn: () => "windows" });
+        const b = brokerAt(level, async () => { reviewed++; return "safe"; }, { opensOn: () => "none" });
         const card = answerNext(b, "approve");
         expect(await b.request(editOf([path], { ruleKey: `builtin:Write(${path})` }))).toMatchObject({ allowed: true, by: "card" });
         const shown = await card;
@@ -271,7 +271,7 @@ describe("the broker at ask for risky actions", () => {
       }
     }
     // A rule saved for that key (before this, or by hand) answers nothing: the card comes again.
-    const b = brokerAt("ask-risky", undefined, { opensOn: () => "windows" });
+    const b = brokerAt("ask-risky", undefined, { opensOn: () => "none" });
     const first = answerNext(b, "always");
     expect(await b.request(editOf(["/Users/k/Downloads/a.md"], { effect: "execute", ruleKey: "builtin:Write(/Users/k/bin/ls)" }))).toMatchObject({ allowed: true, remembered: true });
     await first;

@@ -99,7 +99,8 @@ test("ask if risky, accept edits and fully automatic open an environment, none o
     expect(LEVELS.filter((l) => opensAt(l, os))).toEqual(["ask-risky", "accept-edits", "automatic"]);
     expect(LEVELS.filter((l) => judgesAt(l, os))).toEqual(["ask-risky", "accept-edits"]);
   }
-  expect(LEVELS.filter((l) => opensAt(l, "windows"))).toEqual([]);
+  expect(LEVELS.filter((l) => opensAt(l, "windows"))).toEqual(["ask-risky", "accept-edits", "automatic"]);
+  expect(LEVELS.filter((l) => opensAt(l, "none"))).toEqual([]);
   expect(opensAt(undefined, "macos")).toBe(false);
 });
 

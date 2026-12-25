@@ -898,7 +898,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             const spawner = agentSpawner;
             return {
               sandboxReady: () => spawner.available,
-              windowsShell: (s: { sessionId: string; root: string; sandbox: () => SandboxSettingsConfig; served: boolean; bot?: string }) => agentShellTools({
+              windowsShell: (s: { sessionId: string; root: string; sandbox: () => SandboxSettingsConfig; served: boolean; bot?: string; open?: boolean }) => agentShellTools({
+                ...(s.open === true ? { open: true } : {}),
                 // A bot-child agent's commands carry its bot, so "its bot was removed" ends them directly.
                 spawner, caller: { kind: "session", sessionId: s.sessionId, sessionKind: "agent", ...(s.bot === undefined ? {} : { bot: s.bot }) } as Extract<Caller, { kind: "session" }>,
                 cwd: () => s.root, sandbox: s.sandbox, userHome: input.userHome, temp: fence.temp, mossHome: input.mossHome,

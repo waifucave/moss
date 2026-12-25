@@ -24,7 +24,7 @@ const FILE_PATH_KEYS = ["file_path", "path", "notebook_path"] as const;
 export function judgedAsk(raw: unknown, session: string, root: string): { hookSpecificOutput: { hookEventName: "PreToolUse"; permissionDecision: "ask"; permissionDecisionReason: string } } | undefined {
   const call = raw as { tool_name?: unknown; tool_input?: unknown; tool_use_id?: unknown; tool_cwd?: unknown };
   const answer = { hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "ask" as const, permissionDecisionReason: "MOSS looks at this before it runs." } };
-  if (call.tool_name === "Bash" || call.tool_name === "Monitor") {
+  if (call.tool_name === "Bash" || call.tool_name === "PowerShell" || call.tool_name === "Monitor") {
     noteCommandStart(session, typeof call.tool_use_id === "string" ? call.tool_use_id : undefined, call.tool_cwd);
     return answer;
   }

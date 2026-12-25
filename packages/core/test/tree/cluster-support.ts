@@ -186,7 +186,7 @@ export class Cluster {
     const fence = opts.fence?.(name, home, mossHome) ?? posixFence(new FakeFence({ os: hostOs(), home: posix(home), mossHome: posix(mossHome) }));
     const phones = opts.phones?.(name, this.net.endpoint(device), () => [...this.computers.values()].map((c) => c.device).filter((d) => d !== device));
     const node = startComputerNode({
-      ...(opts.held === true ? { opensOn: () => "windows" as const } : {}),
+      ...(opts.held === true ? { opensOn: () => "none" as const } : {}),
       clock,
       transport: this.net.endpoint(device),
       self: { name, device, os: hostOs() },

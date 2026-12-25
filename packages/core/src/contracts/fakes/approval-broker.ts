@@ -1,7 +1,7 @@
 // FakeApprovalBroker: the broker's rules on an injected clock, levels and fence, with cards answered by tests. Its
 // default reviewer is unavailable, so "ask for risky actions" asks, as the real broker does when no model can run, and
 // its default verifier refuses every device answer: a test that answers by device passes `deviceProofVerifier`.
-import { judgesAt, opensAt } from "../../fence/open-level";
+import { judgesAt, opensAt, type OpensOn } from "../../fence/open-level";
 import { createHash, randomBytes } from "node:crypto";
 import {
   type Card, type CardMeta, type CardOption, type CardOutcome, type Level, type Os,
@@ -25,7 +25,7 @@ export interface FakeApprovalBrokerOptions {
   /** This environment's name: where given, a level that opens it (`fence/open-level.ts`) lets a bot's and an agent's acts here through, as the broker does. */
   localComputer?: string;
   /** The system whose levels open it. Default: this one. */
-  opensOn?: () => Os;
+  opensOn?: () => OpensOn;
   /** Each computer's fence, for rule 3; the fake checks every computer the request names. */
   fence?: (computer: string) => Pick<Fence, "touches"> | undefined;
   reviewer?: Reviewer;
@@ -63,7 +63,7 @@ export class FakeApprovalBroker implements ApprovalBroker {
   readonly #clock: Clock;
   readonly #levels: (computer: string) => Level;
   readonly #localComputer: string | undefined;
-  readonly #opensOn: (() => Os) | undefined;
+  readonly #opensOn: (() => OpensOn) | undefined;
   readonly #fence: FakeApprovalBrokerOptions["fence"];
   readonly #reviewer: Reviewer;
   readonly #verify: ProofVerifier;

@@ -6360,7 +6360,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const winShellTools = (ctx: BotSessionContext) => winSpawner === undefined ? [] : windowsShellTools({
           spawner: winSpawner, caller: ctx.caller, kind: ctx.kind, cwd: () => ctx.paths.scratch,
           sandboxReady: () => sandboxLookOf(ctx),
+          open: openSession(ctx),
           sandbox: () => {
+            if (openSession(ctx)) return openSandbox();
             const ff = winFileFence(ctx);
             const floored = botSandbox(withBotKeyReads(withSecretReads(sandboxOf(ctx), ff), ff), { ...(ff.userHome === undefined ? {} : { userHome: ff.userHome }), ...(ff.os === undefined ? {} : { os: ff.os }) });
             return floored;

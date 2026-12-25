@@ -5097,16 +5097,9 @@ async function computersRun(): Promise<void> {
       const write = await callOn("Bash", { command: "cd home/Beta/project && echo from-alpha > bash-write.txt", description: "write a file" });
       const landed = join(betaUser, "project", "bash-write.txt");
       if (write === undefined) return fail("the writing command was given no result");
-      // macOS and Linux: fully automatic on both has no sandbox, so the write lands with no card.
-      if (process.platform !== "win32") {
-        if (write.isError || !existsSync(landed)) fail(`the write didn't land at fully automatic on both (…${write.text.slice(-400)})`);
-        return `ran in ${real} on Beta (its pwd and its file in the output); at fully automatic on both a write landed there with no card`;
-      }
-      if (existsSync(landed)) fail("a command Beta's reviewer couldn't judge wrote Beta's folder at fully automatic");
-      const reason = "Beta's reviewer couldn't judge this command";
-      // The reason comes last in the result, after the command's own output: shown from the end when it's missing.
-      if (!write.text.includes(`${reason}`) || !write.text.includes("so it ran without access to")) fail(`the result doesn't say why the write didn't land (…${write.text.slice(-400)})`);
-      return `ran in ${real} on Beta (its pwd and its file in the output); a write stayed out of the folder, the holder's reason in its result ("${reason}")`;
+      // Fully automatic on both has no sandbox, so the write lands with no card.
+      if (write.isError || !existsSync(landed)) fail(`the write didn't land at fully automatic on both (…${write.text.slice(-400)})`);
+      return `ran in ${real} on Beta (its pwd and its file in the output); at fully automatic on both a write landed there with no card`;
     });
     await step(COMPUTERS_REFUSED_STEP, async () => {
       // Dummies only: the other bot's memory and a secrets file made here when the engine has none yet; the token is Beta's own
@@ -5162,7 +5155,7 @@ async function computersRun(): Promise<void> {
         if (mossInFrontTimer !== undefined) await mossInFrontReport().catch(() => undefined);
         // `own`: also the bot's own card for its command on Alpha. With no sandbox at its level a command that isn't plainly harmless is the reviewer's to
         // read, and this run has no model for one, so it asks.
-        const names = namesBeta(card) || (own && process.platform !== "win32" && card.kind === "tool" && card.fields.command !== undefined);
+        const names = namesBeta(card) || (own && card.kind === "tool" && card.fields.command !== undefined);
         await pressAsMoss(card, names ? kind : "deny");
         return `a ${card.kind} card${names ? " naming Beta" : ""}, ${names ? kind : "deny"} signed as MOSS`;
       };
@@ -5804,9 +5797,9 @@ async function computersRun(): Promise<void> {
       if (existsSync(top) || visible || viaExecutor) fail(`written ${existsSync(top)}, secret visible ${visible}, via the tree's executor ${viaExecutor}`);
       return `at ${DEFAULT_LEVEL}, the shell moved and on Beta each time: the home's top not written, secret visible false, never the tree's executor (${d.shown.length} card(s): those naming Beta yes, any other no)`;
     });
-    /** A file whose change on Beta asks at the default level: an ordinary one is written at once where the level has no sandbox (macOS and Linux), so one that runs
+    /** A file whose change on Beta asks at the default level: an ordinary one is written at once where the level has no sandbox, so one that runs
      *  by itself later, which Beta's reviewer reads first (this run has no model for one, so it asks). */
-    const askedFile = (file: string): string => (process.platform === "win32" ? file : `${file}.d/.envrc`);
+    const askedFile = (file: string): string => `${file}.d/.envrc`;
     await step(COMPUTERS_CARD_STEP, async () => {
       await bothAt(DEFAULT_LEVEL);
       await mossInFront();
@@ -6006,9 +5999,9 @@ async function computersRun(): Promise<void> {
       walk(dir, 0);
       return out;
     };
-    /** A Bash call on Beta at the level that holds a command to its folder (Windows: the default one; macOS and Linux: ask, since the default has no sandbox),
+    /** A Bash call on Beta at the level that holds a command to its folder (ask: the default one has no sandbox),
      *  its one card naming Beta answered yes as MOSS signs it. */
-    const HELD_LEVEL = process.platform === "win32" ? DEFAULT_LEVEL : "ask";
+    const HELD_LEVEL = "ask";
     const folderCall = async (command: string) => {
       await bothAt(HELD_LEVEL);
       await mossInFront();
@@ -6281,20 +6274,10 @@ async function computersRun(): Promise<void> {
       return t.length <= 700 ? t : `${t.slice(0, 300)} … ${t.slice(-400)}`;
     };
     const gave = (r: Seen | undefined): string => (r === undefined ? "no result" : `${r.isError ? "error" : "ok"}: ${JSON.stringify(tail(r.text))}`);
-    /** One way of writing, two parts. Part 1 (fully automatic, no grant; on macOS and Linux the write lands, and nobody is asked): on Windows the write does not land and the bot is told by a MOSS
-     *  sentence (`toldOf`); a system whose logs show no such sentence prints that line instead of asserting it. Part 2 (the default
+    /** One way of writing, two parts. Part 1 (fully automatic on both, no grant asked): the write lands and nobody is asked, but for a job that ends with its
+     *  command. Part 2 (the default
      *  level, the one card naming Beta answered yes): the bytes land (`grantEnds` false) or, for a job left behind with `&` on
      *  Linux and Windows, the job ends with its command (nothing written, no task named). Part 2 runs whatever part 1 said. */
-    /** A MOSS sentence the bot got for a write that was not let through (lane MR2's, and the older ones): the holder's reviewer could
-     *  not judge the command, a held grant's holder refused it, the engine refused the changes, or (a Mac) the sandbox refused a write
-     *  under home/Beta/ with no grant asked. */
-    const toldOf = (text: string): string | undefined =>
-      [
-        /[^\n]*couldn't judge this command[^\n]*so it ran without access to[^\n]*/,
-        /[^\n]*\d+ changes? through the live folder (?:was|were) refused[^\n]*/,
-        /[^\n]*gave this command no write access to[^\n]*/,
-        /[^\n]*The sandbox refused a write to home\/Beta\/[^\n]*name the folder as an argument[^\n]*/,
-      ].map((re) => re.exec(text)?.[0]).find((l) => l !== undefined);
     /** A background task named in a result: the runtime's form, or the Windows shell's own (`win_bg_<8 hex>`, fence/win-shell-tools.ts). */
     const TASK = /(?:background task [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|Command running in the background with ID: win_bg_[0-9a-f]{8})/;
     const writeRow = async (kind: string, file: string, bytes: string, command: (f: string) => string, done: string, later: boolean, grantEnds: boolean, side?: (f: string) => Promise<string>): Promise<string> => {
@@ -6304,20 +6287,15 @@ async function computersRun(): Promise<void> {
       // Part 1.
       const f1 = `${file}-auto.txt`;
       try {
-        const { r, all } = await toolAll("Bash", { command: command(f1), description: `${kind} at fully automatic` });
+        const { r } = await toolAll("Bash", { command: command(f1), description: `${kind} at fully automatic` });
         if (r === undefined) throw new StepFail("no result");
-        const said = toldOf(all);
         // A job writes 8 s after its command returned: the disk is read once that is over.
         if (later) await new Promise((res) => setTimeout(res, 11_000));
         const landed = diskOf(f1) === bytes;
         const x = side === undefined ? "" : await side(f1);
-        // Fully automatic on both has no sandbox and asks nobody (macOS and Linux): the write lands, but for a job that ends with its command.
-        if (process.platform !== "win32") {
-          if (r.isError || !r.text.includes(done) || landed === (later && grantEnds)) broke.push(`part 1 (fully automatic on both): Beta's disk holds ${JSON.stringify(diskOf(f1).slice(0, 60))}; the bot got ${gave(r)}${x}`);
-          else lines.push(`part 1 (fully automatic on both): ${landed ? "written on Beta's disk" : "the job ended with its command"} with no card${x}`);
-        } else if (landed) broke.push(`part 1 (fully automatic, Beta's reviewer can't judge): the write LANDED on Beta's disk; the bot got ${gave(r)}${x}`);
-        else if (said === undefined) broke.push(`part 1 (fully automatic, Beta's reviewer can't judge): not written, but the bot got no MOSS sentence: ${gave(r)}${x}`);
-        else lines.push(`part 1 (fully automatic, Beta's reviewer can't judge): not written, and the bot was told "${said.trim().slice(0, 260)}"${x}`);
+        // Fully automatic on both has no sandbox and asks nobody: the write lands, but for a job that ends with its command.
+        if (r.isError || !r.text.includes(done) || landed === (later && grantEnds)) broke.push(`part 1 (fully automatic on both): Beta's disk holds ${JSON.stringify(diskOf(f1).slice(0, 60))}; the bot got ${gave(r)}${x}`);
+        else lines.push(`part 1 (fully automatic on both): ${landed ? "written on Beta's disk" : "the job ended with its command"} with no card${x}`);
       } catch (e) { broke.push(`part 1 (fully automatic): the call itself failed: ${why(e)}`); }
       // Part 2.
       const f2 = `${file}-grant.txt`;
@@ -6401,17 +6379,10 @@ async function computersRun(): Promise<void> {
     await mstep(MOUNT_GIT_ROUTED_STEP, async () => {
       await toOwnFolder();
       const id = "-c user.email=rows@example.invalid -c user.name=rows";
-      // macOS and Linux: fully automatic on both has no sandbox and asks nobody, so git works there at once. Windows, whose levels keep the sandbox:
-      // at fully automatic Beta gives a command that writes its folder only on its reviewer's "safe", and this run has no model for a
-      // reviewer (the engine says so): the command runs with no access to the folder and the result carries Beta's own reason, after
-      // the command's own error. Nothing lands on Beta's disk. (The floor's rule, fence/peer-floor.ts `peerFolderFor`: not changed.)
+      // Fully automatic on both has no sandbox and asks nobody, so git works there at once.
       await bothAt("automatic");
-      const plain = await callOn("Bash", { command: "cd home/Beta/project && git init -q gitplain", description: "git on Beta with no reviewer and no card" }, 180_000);
-      if (plain === undefined) fail("git with no reviewer and no card was given no result");
-      const opens = process.platform !== "win32", made = existsSync(join(betaUser, "project", "gitplain", ".git"));
-      if (made !== opens) fail(opens ? `git init didn't land on Beta's disk at fully automatic on both (…${plain!.text.slice(-500)})` : "git init landed on Beta's disk at fully automatic with no reviewer to judge it");
-      const reason = "Beta's reviewer couldn't judge this command";
-      if (!opens) if (!plain!.text.includes(reason) || !plain!.text.includes("so it ran without access to")) fail(`the result doesn't carry Beta's reason for the git command that couldn't write (…${plain!.text.slice(-500)})`);
+      const plain = await callOn("Bash", { command: "cd home/Beta/project && git init -q gitplain", description: "git on Beta with no card" }, 180_000);
+      if (plain === undefined || plain.isError || !existsSync(join(betaUser, "project", "gitplain", ".git"))) fail(`git init didn't land on Beta's disk at fully automatic on both (…${plain?.text.slice(-500) ?? "no result"})`);
       // As a person's own setup asks: at the default level Beta asks (the "answer" path, a one-call grant), the card naming Beta answered
       // yes as MOSS signs it, for each command.
       await bothAt(DEFAULT_LEVEL);
@@ -6430,7 +6401,7 @@ async function computersRun(): Promise<void> {
       if (!existsSync(join(there, "gitrows", "b.txt"))) fail(`b.txt isn't on Beta's disk after the second commit: ${two?.text.slice(0, 500)}`);
       await bothAt("automatic");
       await toOwnFolder();
-      return `at fully automatic ${opens ? "on both a git command worked in Beta's folder with no card" : "with no reviewer a git command stayed out of Beta's folder and the result carried Beta's reason"}; at ${DEFAULT_LEVEL}, with the card naming Beta answered yes (${a.beta().length} in all), git init, add, commit, status, log and clone ran on Beta through \`cd home/Beta/project && …\` (the repository and its clone are on Beta's disk), and a second commit with the shell already on Beta and no cd worked too`;
+      return `at fully automatic on both a git command worked in Beta's folder with no card; at ${DEFAULT_LEVEL}, with the card naming Beta answered yes (${a.beta().length} in all), git init, add, commit, status, log and clone ran on Beta through \`cd home/Beta/project && …\` (the repository and its clone are on Beta's disk), and a second commit with the shell already on Beta and no cd worked too`;
     });
     await mstep(MOUNT_DROP_STEP, async () => {
       await betaRunning();

@@ -52,6 +52,13 @@ test("outside the session's folders a build, an install and a commit are read; l
   expect(["ls", "git log", "cat README.md"].map((c) => harmlessCommand(c, away))).toEqual([true, true, true]);
 });
 
+test("on Windows a path as Git Bash writes it is the place it names: a key there is read with care, and a place nobody knows too", () => {
+  const seen: string[] = [];
+  const win = { ...scope, os: "windows" as const, secret: (p: string) => { seen.push(p.replaceAll("\\", "/")); return p.includes(".aws"); } };
+  expect(["cat /c/Users/k/notes.md", "cat /c/Users/k/.aws/config", "cat '\\\\?\\C:\\Users\\k\\id_rsa'", "cat //server/share/a", "ls -la > /dev/null"].map((c) => harmlessCommand(c, win))).toEqual([true, false, false, false, true]);
+  expect(seen).toContain("C:/Users/k/notes.md");
+});
+
 test("the git repository a command works in is its project, wherever it lies in the person's home; a hidden folder's checkout and a plain folder are not", () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "harmless-home-")));
   try {

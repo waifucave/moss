@@ -36,7 +36,7 @@ function world(onCard?: (card: Card, answer: (optionId: string) => void) => void
   } as unknown as BotSessionContext;
   const s = { level: "ask-risky" as Level, draws: 0, grants: [] as string[] };
   const folderClass = (paths: readonly string[]) => pathsClassOnDisk(paths, { home: user, os, mossHome: moss, pathFolders: [] });
-  const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => s.level, localComputer: "Studio", opensOn: () => "windows", pathClass: folderClass, reviewer: async () => "safe" });
+  const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => s.level, localComputer: "Studio", opensOn: () => "none", pathClass: folderClass, reviewer: async () => "safe" });
   const cards: Card[] = [];
   broker.watch((e) => {
     if (e.type !== "requested") return;

@@ -2,6 +2,7 @@
 // this computer's holder and the service that serves it to the others, the tree that routes every call to the
 // computer holding its files, and the tool layer the runtime calls. The daemon builds one of these once it has a
 // link (lane H's `LinkTransport`); tests build several on the fake link, each on its own temp home.
+import type { OpensOn } from "../fence/open-level";
 import { READ_RULES_NOTICE } from "../mount/invalidators";
 import type { Unsubscribe } from "../contracts/common";
 import type { Level } from "@waifucave/moss-protocol";
@@ -88,7 +89,7 @@ export interface ComputerNodeOptions {
   /** The write roots a bot's shell has here at a level with no card (`levelShellRoots`): the holder lets another computer's file write through at accept edits only inside them. */
   peerEditRoots?: (level: Level) => readonly string[];
   /** Test seam: the system whose levels open it (`fence/open-level.ts`). */
-  opensOn?: () => Os;
+  opensOn?: () => OpensOn;
   /** MCP across computers (lanes B and D's host): where each server runs, the fields the session's prompt gave its
    *  tools, this computer's host, a session's scratch folder, and how a mirrored server installs here. */
   mcp?: {

@@ -67,6 +67,7 @@ import { BOT_READ_DENIED, fenceContextFor, secretReadPlaces } from "../contracts
 import type { MossFence } from "./fence";
 import { gitTemplateDir } from "./layout";
 import { ordinaryTopFolders } from "./sandbox-settings";
+import { currentUserSid } from "../platform/win-pipe";
 import { sddlOf, sidOfAccountName, processStartTime } from "../platform/win-acl";
 import { reposUnder, revertPlantedGitKeys, snapshotFiles } from "./fenced-process";
 import { runCommand, type FencedRun, type FencedRunResult, type FencedSpawner, type RunShell } from "./spawn";
@@ -2489,8 +2490,11 @@ export function winFencedSpawner(o: {
       if (scriptDir !== null) rmSync(scriptDir, { recursive: true, force: true });
       return { kind: "refused", reason: `the command is too long for Windows' command line and its script couldn't be written (${e instanceof Error ? e.message : String(e)}); nothing ran` };
     }
+    // The session's live folders admit the accounts the engine names: here the person's own, while the command runs.
+    const own = currentUserSid();
+    const mountLease = own === null ? null : await (deps.mountLease ?? windowsMountLease)(r.who.caller, own, r.command).catch(() => null);
     try { return await runCommand({ ...r, env }, { shell: shell === "powershell" ? "none" : "git-bash", argv }); }
-    finally { if (scriptDir !== null) rmSync(scriptDir, { recursive: true, force: true }); }
+    finally { await mountLease?.().catch(() => undefined); if (scriptDir !== null) rmSync(scriptDir, { recursive: true, force: true }); }
   }
 
   async function runOne(r: FencedRun): Promise<FencedRunResult> {

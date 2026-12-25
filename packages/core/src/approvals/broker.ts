@@ -11,7 +11,7 @@
 //   * resolved cards are kept for `card.get` for a day, at most 2,000 of them, then dropped oldest first;
 //   * its levels, its fence, the safety reviewer and the device-answer verifier are the daemon's (injected).
 // It runs B's conformance suite (`test/approvals/broker.test.ts`).
-import { judgesAt, opensAt } from "../fence/open-level";
+import { judgesAt, opensAt, type OpensOn } from "../fence/open-level";
 import { withWish } from "./wanted-by";
 import { createHash, randomBytes } from "node:crypto";
 
@@ -133,7 +133,7 @@ export interface MossApprovalBrokerOptions {
   /** This computer's name: a request with paths that names another computer has paths this one didn't resolve. */
   localComputer?: string;
   /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: this one. */
-  opensOn?: () => Os;
+  opensOn?: () => OpensOn;
   /** The class of a bot's edit's paths on this computer (`ordinary-paths.ts`, the controller's ruling R1): `ordinary`
    *  runs without asking at ask for risky actions; `review` goes to the reviewer, then a card; `card` (a `.git`, a
    *  folder on the user's PATH) is a card at ask for risky actions and at accept edits, with no reviewer. Without it,
@@ -221,7 +221,7 @@ export class MossApprovalBroker implements ApprovalBroker {
   #botNames: ((id: string) => Text | undefined) | undefined;
   #isPrivate: ((id: string) => boolean) | undefined;
   readonly #localComputer: string | undefined;
-  readonly #opensOn: (() => Os) | undefined;
+  readonly #opensOn: (() => OpensOn) | undefined;
   readonly #pathClass: MossApprovalBrokerOptions["pathClass"];
   readonly #heldFolder: MossApprovalBrokerOptions["heldFolder"];
   readonly #pending = new Map<string, Pending>();

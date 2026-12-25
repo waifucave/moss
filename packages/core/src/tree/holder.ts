@@ -59,6 +59,7 @@ import { FolderWatches, type TreeWatchEvent } from "./watch";
 import { MountGrants } from "./mount-grants";
 import { judgePeer, SIGNED_ANSWER_MAX_AGE_MS } from "./judge";
 import { judgeOpenPeer, peerOpenLevel } from "./peer-open";
+import type { OpensOn } from "../fence/open-level";
 import { isHereJudge, type HereJudge } from "./here-judge";
 import { peerReadRefusal, peerWriteRefusal, type PeerFloorOptions } from "../fence/peer-floor";
 import { personReadDeniedMoving, personReadDenied, type PersonReadRules, type RuleIdentMemo } from "../fence/person-reads";
@@ -201,7 +202,7 @@ export interface LocalHolderOptions {
    *  disk folds where no fold here does can't reach a fenced item. */
   mossHome?: string;
   /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: `os`. */
-  opensOn?: () => Os;
+  opensOn?: () => OpensOn;
   /** This computer's level, which a peer's change is judged at. */
   level?: () => Level;
   /** The secret a file's `id` is keyed by (`FileStat.id`, tree 1.2), from this computer's secret store so an id is

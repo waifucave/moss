@@ -3,13 +3,13 @@
 // Fully automatic on both asks nobody. At ask if risky and accept edits a plainly harmless command runs at once, this environment's reviewer reads the rest, and
 // what it doesn't pass needs the person's signed answer, on the card every such call has had (`judge.ts`). Nothing in a call is new: this side decides, from the
 // level, the command and the folder the call says. Only a session's call is opened (a bot's or a coding session's; the link stamps the device, never the caller).
-import { DEFAULT_LEVEL, type Caller, type Level, type Os } from "@waifucave/moss-protocol";
+import { DEFAULT_LEVEL, type Caller, type Level } from "@waifucave/moss-protocol";
 import { strictestLevel } from "../contracts/approval-broker";
-import { opensAt } from "../fence/open-level";
+import { opensAt, type OpensOn } from "../fence/open-level";
 import { judgePeer, type PeerPass } from "./judge";
 
 /** The level a session's call from another environment is taken at here, when that level has no sandbox; undefined: held as before. */
-export function peerOpenLevel(as: Caller, ownLevel: Level | undefined, callLevel: Level | undefined, os: Os): Level | undefined {
+export function peerOpenLevel(as: Caller, ownLevel: Level | undefined, callLevel: Level | undefined, os: OpensOn): Level | undefined {
   if (as.kind !== "peer" || as.sessionId === undefined || callLevel === undefined) return undefined;
   const level = strictestLevel([ownLevel ?? DEFAULT_LEVEL, callLevel])!;
   return opensAt(level, os) ? level : undefined;

@@ -336,20 +336,20 @@ export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
       };
       const scratch = scratchOf(job.bot);
       if (scratch !== undefined) { try { mkdirNoLinks(scratch); } catch { /* TMPDIR falls back to the cwd's own */ } }
-      const open = o.os !== "windows" && o.open?.(job) === true;
+      const open = o.open?.(job) === true;
       const env: Record<string, string> = {
         ...(open ? openEnv() : { PATH: fencedPath(o.os), LANG: "en_US.UTF-8" }), HOME: o.userHome, TERM: "dumb", ...(scratch === undefined ? {} : { TMPDIR: scratch }),
       };
       let seen = false;
       try {
         // Made first (on Linux its read-deny patterns are looked for on the disk), and never started once stopped.
-        const made = open ? OPEN_SPAWNER : await o.spawner(job);
+        const made = open && o.os !== "windows" ? OPEN_SPAWNER : await o.spawner(job);
         const { spawner, note: fenceNote } = "run" in made ? { spawner: made, note: undefined } : made;
         if (job.signal.aborted) return { kind: "refused", reason: "it was stopped before it started", output: "" };
         const r = await spawner.run({
           command: job.command, cwd: job.cwd, env, timeoutMs: job.timeoutMs, signal: job.signal,
           who: { caller: o.caller(job) },
-          ...(o.os === "windows" ? { shell: job.tool === "PowerShell" ? "powershell" as const : "bash" as const, ...(o.windows?.(job) ?? {}) } : {}),
+          ...(o.os === "windows" ? { shell: job.tool === "PowerShell" ? "powershell" as const : "bash" as const, ...(open ? { network: true } : o.windows?.(job) ?? {}) } : {}),
           onOutput: (text) => { seen = true; put(text); },
         });
         if (r.kind === "refused") return { kind: "refused", reason: r.reason, output: "" };

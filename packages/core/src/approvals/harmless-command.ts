@@ -18,6 +18,8 @@ export interface HarmlessScope {
   /** The folders the session works in (its project and added folders, the bot's own, its temp): what is written there is its own work. */
   roots: readonly string[];
   home?: string;
+  /** Windows: the paths of Git Bash (`/c/Users/…`, `/tmp`) stand for Windows' own; any other from `/` is nowhere this knows. */
+  os?: Os;
   /** Whether a path holds a key or a sign-in (`fence/secret-reads.ts`). */
   secret?: (path: string) => boolean;
   /** Whether a file at the path is run by itself later (`runLaterByName`). */
@@ -194,6 +196,11 @@ class Judge {
     if (w.dynamic) return undefined;
     const t = w.text === "~" ? this.#home : w.text.startsWith("~/") ? join(this.#home, w.text.slice(2)) : w.text.replaceAll("~HOME~", this.#home);
     if (t.startsWith("~")) return undefined;
+    if (this.o.os === "windows" && t.startsWith("/")) {
+      const drive = /^\/([A-Za-z])(\/.*|$)/.exec(t);
+      if (drive !== null) return normalize(`${drive[1]!.toUpperCase()}:${drive[2] === "" ? "/" : drive[2]!}`);
+      return /^\/tmp(?:\/|$)/.test(t) ? normalize(join(tmpdir(), t.slice(4))) : undefined;
+    }
     return isAbsolute(t) ? normalize(t) : this.#cwd === undefined ? undefined : normalize(join(this.#cwd, t));
   }
   #inside(p: string, o: { self?: boolean } = {}): boolean {
@@ -202,13 +209,15 @@ class Judge {
   }
   #key(w: Word): boolean {
     const p = this.#path(w);
-    return KEY_NAME.test(w.text) || (p !== undefined && this.o.secret?.(p) === true);
+    // (On Windows a place this doesn't know may be anywhere, so it is read with care.)
+    if (this.o.os === "windows" && p === undefined && !w.dynamic && w.text.startsWith("/") && w.text !== "/dev/null") return true;
+    return KEY_NAME.test(w.text.replaceAll("\\", "/")) || (p !== undefined && this.o.secret?.(p) === true);
   }
   /** A place this session may write without a second look: inside its folders, not git's own, not a file that runs by itself later. */
   #writes(w: Word): boolean {
     const p = this.#path(w);
     if (p === undefined || w.glob || !this.#inside(p)) return false;
-    return !p.split("/").includes(".git") && !this.#key(w) && this.o.runsLater?.(p) !== true;
+    return !p.split(/[\\/]/).includes(".git") && !this.#key(w) && this.o.runsLater?.(p) !== true;
   }
   #working(): boolean { return this.#cwd !== undefined && this.#inside(this.#cwd, { self: true }); }
 
@@ -301,7 +310,7 @@ class Judge {
   }
 
   /** The folder a session works in itself, as where something is put. */
-  #root(w: Word): boolean { const p = this.#path(w); return p !== undefined && this.#inside(p, { self: true }) && !p.split("/").includes(".git"); }
+  #root(w: Word): boolean { const p = this.#path(w); return p !== undefined && this.#inside(p, { self: true }) && !p.split(/[\\/]/).includes(".git"); }
   #tool(args: Word[]): boolean { return args.every((a) => !SHIPS.test(a.text.split("/").length > 1 ? "" : a.text) && !remote(a.text) && !/^--(?:config|plugin|require|rulesdir|global-setup)=?\//.test(a.text)); }
 
   #remove(args: Word[]): boolean {
@@ -411,7 +420,7 @@ const projects = new Map<string, { at: number; root: string | undefined }>();
  *  checkout) or a place outside the home. */
 export function projectOf(folder: string, home: string, now = Date.now()): string | undefined {
   const at = normalize(folder), rel = relative(home, at);
-  if (rel === "" || rel.startsWith("..") || isAbsolute(rel) || rel.split("/").some((s) => s.startsWith("."))) return undefined;
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel) || rel.split(/[\\/]/).some((s) => s.startsWith("."))) return undefined;
   const kept = projects.get(at);
   if (kept !== undefined && now - kept.at < PROJECT_KEPT_MS) return kept.root;
   let root: string | undefined;
@@ -427,7 +436,7 @@ const real = (p: string): string => { try { return realpathSync(p); } catch { re
 export function harmlessHere(command: string, o: { cwd: string | undefined; roots: readonly string[]; userHome: string; mossHome: string; os: Os; /** Default: the system's. */ temps?: readonly string[] }): boolean {
   const roots = [...new Set([...o.roots, ...(o.temps ?? [tmpdir(), "/tmp"])].flatMap((r) => [r, real(r)]))];
   return harmlessCommand(command, {
-    ...(o.cwd === undefined ? {} : { cwd: o.cwd }), roots, home: o.userHome,
+    ...(o.cwd === undefined ? {} : { cwd: o.cwd }), roots, home: o.userHome, os: o.os,
     secret: (p) => secretPlaceOf(p, { userHome: o.userHome, os: o.os, cwd: o.cwd ?? o.userHome }) !== undefined,
     runsLater: (p) => runLaterByName(p, { userHome: o.userHome, mossHome: o.mossHome, os: o.os }),
     project: (f) => projectOf(f, o.userHome),

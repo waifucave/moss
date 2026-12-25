@@ -34,7 +34,7 @@
 // conversation (§9.3), and only into another session of the same bot.
 import { takeCommandStart } from "../approvals/command-start";
 import { harmlessHere } from "../approvals/harmless-command";
-import { opensAt, openSandbox } from "../fence/open-level";
+import { opensAt, openSandbox, type OpensOn } from "../fence/open-level";
 import { stageSessionImage, type StageImageMediaType } from "../agent/stage-image";
 import type { BotQuestions, PlanAnswer } from "../bots/questions";
 import { chatFolderOf, sentRootOf } from "../bots/staged-files";
@@ -270,7 +270,7 @@ export interface AgentManagerOptions {
    *  stage 2's review: a child is never wider than its bot). Asked at each command. */
   childCommandsHeld?: (child: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => boolean;
   /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: this one. */
-  opensOn?: () => Os;
+  opensOn?: () => OpensOn;
   /** Test seam: the PATH folders a bot's agent's exec sandbox holds by name (`execSandboxOf`). Default: this machine's, read at each draw
    *  (agents/bot-child.ts `hostShellHeldFolders`). */
   pathFolders?: () => readonly string[];

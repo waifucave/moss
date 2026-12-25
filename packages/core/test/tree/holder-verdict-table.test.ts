@@ -173,7 +173,7 @@ function world(name: string, o: { linkedHome?: boolean; many?: boolean } = {}): 
   } as World;
   w.h = new LocalHolder({
     clock: { now: () => NOW }, name: () => "Studio", home: u, os: host, mossHome: moss, botsRoot: join(moss, "bots"),
-    runsBot: (bot) => bot === "luna" || bot === "sol", fence, level: () => w.level, opensOn: () => "windows", fileIdKey: new Uint8Array(32).fill(7),
+    runsBot: (bot) => bot === "luna" || bot === "sol", fence, level: () => w.level, opensOn: () => "none", fileIdKey: new Uint8Array(32).fill(7),
     personReads: () => rules, reviewer: (c) => w.reviewer(c),
   });
   w.grant = w.h.mountGrants.add({ device: "dev_a", session: "s_a", real: realpathSync.native(U("work")), folder: `${T}/work`, level: "automatic" }).id;

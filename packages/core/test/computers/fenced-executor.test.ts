@@ -73,6 +73,13 @@ describe("fencedExecutor over a spawner", () => {
     expect([...EXECUTOR_CALLERS]).toEqual(["peer"]);
   });
 
+  test("where the level has no sandbox, a Windows environment runs another's command as the person; no fence for a peer is asked", async () => {
+    const s = fake(() => ({ kind: "exited", code: 0, stdout: "", stderr: "", shell: "sh" })), peer = fake(() => ({ kind: "refused", reason: "not this one" }));
+    const exec = fencedExecutor({ spawner: s, home: "/Users/me", temp: temp("lane-j-exec-open-"), os: "windows", peerSpawner: () => peer });
+    expect((await exec.run("Bash", { command: "Get-Date", shell: "powershell" }, ctx({ as: PEER, open: true }))).isError).toBe(false);
+    expect([s.runs.map((r) => [r.network, r.shell, r.cwd]), peer.runs.length]).toEqual([[[true, "powershell", "/somewhere/real"]], 0]);
+  });
+
   test("a peer gets its own fresh folder as TMPDIR, gone after the call", async () => {
     const moss = join(temp("lane-j-exec-scratch-"), ".moss");
     const shared = temp("lane-j-exec-temp-");

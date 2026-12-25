@@ -151,7 +151,7 @@ describe("a peer's file calls through the tree (LocalHolder): the same floor", (
     const w = world();
     const h = new LocalHolder({
       clock: { now: () => Date.now() }, name: () => "Beta", home: w.home, mossHome: w.moss, os: hostOs(),
-      fence: new MossFence({ os: hostOs(), home: w.home, mossHome: w.moss, temp: w.tmp }), level: () => "automatic", opensOn: () => "windows",
+      fence: new MossFence({ os: hostOs(), home: w.home, mossHome: w.moss, temp: w.tmp }), level: () => "automatic", opensOn: () => "none",
     });
     return { ...w, h };
   }
@@ -200,7 +200,7 @@ describe("a peer's reads in this environment's MOSS home", () => {
   test("through the tree: the token and the secrets file refused; what a bot here may read, readable", async () => {
     const { home, moss, tmp, files } = homeWorld();
     const fence = new MossFence({ os: hostOs(), home, mossHome: moss, temp: tmp });
-    const h = new LocalHolder({ clock: { now: () => Date.now() }, name: () => "Beta", home, mossHome: moss, os: hostOs(), fence, level: () => "automatic", opensOn: () => "windows" });
+    const h = new LocalHolder({ clock: { now: () => Date.now() }, name: () => "Beta", home, mossHome: moss, os: hostOs(), fence, level: () => "automatic", opensOn: () => "none" });
     const bot: Caller = { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" };
     const read = async (as: Caller, p: string) => h.read(`home/Beta/${p.slice(home.length + 1)}`, { as, level: "automatic", encoding: "utf8" }).then(() => "read", (e: { code?: string }) => e.code ?? "error");
     const seen: Record<string, [string, string]> = {};

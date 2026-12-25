@@ -468,6 +468,18 @@ describe("a bot's Bash and PowerShell on Windows (the core's tools)", () => {
     for (const kind of ["bot", "side-thread"] as const) { await tools(kind, spawner).Bash!.run({ command: "x" }); expect(runs.at(-1)!.env).toEqual({ TMPDIR: "C:\\h\\.moss\\scratch\\luna" }); }
   });
 
+  test("at a level with no sandbox every command runs as the person, an agent's and one left running too, and the tools say so", async () => {
+    const { runs, spawner } = spy();
+    const mossHome = mkdtempSync(join(tmpdir(), "win-open-"));
+    const t = Object.fromEntries(agentShellTools({ spawner, caller: { kind: "session", sessionId: "s_open", sessionKind: "agent" } as typeof BOT, cwd: () => "D:\\work", userHome: "C:\\h", temp: "C:\\t", mossHome, open: true,
+      sandbox: () => ({ enabled: false }), wake: async () => {} }).map((x) => [x.name, x]));
+    await t.Bash!.run({ command: "x" });
+    await t.PowerShell!.run({ command: "x" });
+    await t.Bash!.run({ command: "x", run_in_background: true });
+    expect(runs.map((r) => [r.shell, r.network])).toEqual([["bash", true], ["powershell", true], ["bash", true]]);
+    expect([t.Bash!.description.includes("It runs as the user"), t.Bash!.description.includes("inside MOSS's sandbox")]).toEqual([true, false]);
+  });
+
   test("a background command is refused with the reason; a side thread's command never leaves the sandbox", async () => {
     const { runs, spawner } = spy();
     expect((await tools("bot", spawner).Bash!.run({ command: "sleep 9", run_in_background: true })).isError).toBe(true);
