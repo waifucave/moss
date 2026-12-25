@@ -22,7 +22,7 @@ test("it asks to set the service up, says where the steps are, and tells a yes o
   expect(await w.c.card("moss/google")).toBe("card_1");
   const { access, fields, options, words } = w.shown();
   expect([access?.title, access?.row, words?.title]).toEqual(["Set up Google?", "connector:google", "Set up Google?"]);
-  expect(fields.reason).toEqual({ type: "text", text: "The steps are on Studio: MOSS, Settings, Plugins, Google." });
+  expect(fields.reason).toEqual({ type: "text", text: "The steps are in Settings, Plugins, Google, on Studio." });
   expect(options?.map((o) => o.label)).toEqual(["Set up", "Not now"]);
   w.answer(true); await w.end;
   expect(w.ends).toEqual([["moss/google", { yes: true, here: true }]]);

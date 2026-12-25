@@ -1,6 +1,6 @@
 // A service that takes only an app or a token of the person's own (`registry/connector-list.ts`' `SET_UP`: Google, GitHub, Slack), proposed by a bot or a
 // session: one small card, "Set up Google?". Its yes turns nothing on and opens the service's page in Settings, where the steps are
-// (`app.show`). A yes on a phone opens nothing: the card says where the steps are. Whoever proposed it is told once the service is really connected (`Suggestions.ready`).
+// (`app.show`); a phone the yes was given on opens it itself. Whoever proposed it is told once the service is really connected (`Suggestions.ready`).
 import { ContractError } from "../contracts/common";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import type { MossApprovalRequest } from "../approvals/broker";

@@ -56,11 +56,13 @@ this engine an environment that is off is known again once it was on.
 `plugins/moss/plugins/google` reaches Gmail, Google Calendar and Google Drive with a Google app the person makes for themselves, on Google's one page for it
 (https://developers.google.com/workspace/guides/configure-mcp-servers, "Quick setup for personal use"). Its own page in MOSS has the steps and the two fields. A bot that needs it proposes it with a
 small card, "Set up Google?", whose yes opens that page in Settings, in the app the conversation is in, and turns nothing on; the bot is told once a sign-in is made (GitHub: once it
-runs with the token). A no is kept until the person names the service themselves. On a phone the card says where the steps are: a sign-in has to come back to the computer MOSS runs on,
-so none is begun there. **Nobody has tried it with Google yet**; the sign-in with a fixed app id is tested against a made-up service.
+runs with the token). A no is kept until the person names the service themselves. On a phone the yes opens the same page there; a sign-in has to come back to the computer MOSS runs on,
+so none is begun on a phone. **Nobody has tried it with Google yet**; the sign-in with a fixed app id is tested against a made-up service.
 Not known until somebody does: whether Google takes the runtime's way back (`http://127.0.0.1:<port>/callback`) and its `resource` parameter.
 
-A yes given on another device opens nothing: the bot is told that the steps are on the computer, and says so. `Glossary` finds these services by name like any other that isn't connected.
+The page on a phone has the steps, the button to the maker's page and the fields. A key goes once over the paired link into the environment's key store (`settings.set` with `secretOnly`, in
+the phone core one of the private calls, like an entry card's answer) and is never shown again: its field says "Saved", with Replace and Remove. A sign-in is still made at the computer, and
+the page and the bot say so, as the page of one of the person's own apps says that macOS asks there. `plugin.list` carries the steps (`setUp`) and `macAsks` for it. `Glossary` finds these services by name like any other that isn't connected.
 
 **A command's own sign-in stays closed.** A bot's command that needs one (`gh` reading `~/.config/gh`) is refused as before. Its result then says in one line whose sign-in it is and names
 MOSS's own connector for that service, to propose with `Suggest`; where MOSS has none, that the person can run the command (`runtime-sdk/turn-loop/closed-sign-ins.ts`). A page of such a

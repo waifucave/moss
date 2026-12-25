@@ -63,7 +63,7 @@ describe("connecting one of the person's own apps", () => {
       expect([text(c.fields.reason)!.length < 60, text(c.fields.detail)!.startsWith(p.about), text(c.fields.detail)!.includes("MOSS Connect"), text(c.fields.detail)!.endsWith("This is on Studio.")]).toEqual([true, true, true, true]);
     }
     const c = partCard("moss/mac-calendar", "Studio", { by: "The bot Luna", why: "To find an evening when you are free.", session: "s_1", bot: "luna" });
-    expect([c.session, c.bot, text(c.fields.reason), c.words?.described, c.words?.by]).toEqual(["s_1", "luna", "macOS asks next. Choose Allow Full Access.", { text: "To find an evening when you are free." }, undefined]);
+    expect([c.session, c.bot, text(c.fields.reason), c.words?.described, c.words?.by]).toEqual(["s_1", "luna", "macOS asks next, on Studio. Choose Allow Full Access.", { text: "To find an evening when you are free." }, undefined]);
     // Words that make no sentence after "Luna wants to" aren't the card's.
     expect(partCard("moss/mac-calendar", "Studio", { by: "The bot Luna", why: "Your calendar. I need it.", bot: "luna" }).words?.described).toBeUndefined();
     // Full Disk Access reaches further than the messages, and the card says so before the press.

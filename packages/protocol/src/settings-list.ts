@@ -23,6 +23,8 @@ import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
 /** The hello feature an engine that serves the list names (`protocol.hello`'s result `features`). */
 export const SETTINGS_LIST_FEATURE = "settings.list";
+/** The hello feature an engine names whose `settings.set` knows `secretOnly`. A phone that doesn't hear it sends no key for a setting: that MOSS is updated first. */
+export const SETTINGS_SECRET_FEATURE = "settings.secret";
 /** The link feature an engine names in its `peer.hello` when it takes `settings.set` and `settings.choices` over the link. */
 export const LINK_FEATURE_SETTINGS = "settings-1";
 /** The link feature an engine names when it serves `settings.icon` over the link: an older one shows no icon. */
