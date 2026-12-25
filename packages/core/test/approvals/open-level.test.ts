@@ -2,11 +2,11 @@
 // place, no command and no kind of turn is held back, and no card is raised. What stays is the person's own word on a tool. Below that level all is as it was.
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { LEVELS, type Level } from "@waifucave/moss-protocol";
+import { LEVELS, type Level, type TurnOrigin } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import { botApprovalCheck } from "../../src/approvals/bot-check";
 import type { BotSessionContext } from "../../src/bots/service";
-import type { ApprovalRequest, TurnOrigin } from "../../src/contracts/approval-broker";
+import type { ApprovalRequest } from "../../src/contracts/approval-broker";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { opensAt } from "../../src/fence/open-level";
 
