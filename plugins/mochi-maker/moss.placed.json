@@ -1,0 +1,4 @@
+{
+  "$comment": "The folders of this plugin its build stages (moss.build.json) that MOSS uses where its copy of the build keeps them (packages/core/src/registry/placed.ts). None: the host half reads the editor's index.html beside its own code (host/index.ts, editorEntry), so its small build (under 2 MB) is copied with the plugin.",
+  "placed": []
+}

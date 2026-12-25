@@ -72,7 +72,6 @@
 // to a sibling folder: on 2026-11-13 the inside home turned rows 48, 50 and 55 red on three product bugs a sibling home
 // had hidden (a bot's Write into its scratch refused as a project's `.moss`; a pasted `bun -e` server refused by the
 // load guard under a dot-folder; a wrapped skill folder missing from Glossary), the last two in a shipped build.
-import { PLACED_EDITORS, placeEditors } from "./placed-editors";
 import { bundledFailure } from "./bundled-failed";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash, createPublicKey, generateKeyPairSync, type KeyObject, randomBytes, randomUUID, sign } from "node:crypto";
@@ -493,7 +492,6 @@ const answerKeyFile = answerKeyFileFor(keychain);
 const stubBin = join(root, "bin", "moss-core-stub");
 for (const d of [home, userHome, logs, dirname(keychain), dirname(stubBin)]) mkdirSync(d, { recursive: true, mode: 0o700 });
 // Editor builds that are not released yet (placed-editors.ts), in the picture-craft job alone.
-for (const name of placeEditors(process.env[PLACED_EDITORS], home)) console.log(`acceptance: ${name} is in the home as if it had been fetched`);
 const service = (copyUpgrade ? undefined : kept?.service) ?? `com.waifucave.moss.core.test.acceptance-${randomBytes(4).toString("hex")}`;
 const dummyKey = kept?.key ?? `sk-ant-acceptance-dummy-${randomBytes(12).toString("hex")}`;
 // An upgrade writes a file of its own: the old run's is already there.
@@ -1210,17 +1208,16 @@ async function buildBundledPlugins(): Promise<void> {
     const { parseBuildFile, stagePluginArtifacts } = await import(${JSON.stringify(join(REPO, "scripts/release/plugin-staging.ts"))});
     const { hostShipTarget } = await import(${JSON.stringify(join(REPO, "packages/core/src/registry/ship.ts"))});
     const stagedFolders = {};
-    // Another plugin's placed folders (its moss.placed.json) that CI already filled in the checkout (scripts/ci/stage-source-builds.ts:
-    // the Office plugin's Sheets web build) are staged as they are, so the build copies them and MOSS uses them in place, as a release would.
+    // The folders another plugin's build file pins for every system that CI already filled in the checkout (scripts/ci/stage-source-builds.ts:
+    // the editors' web builds) are staged as they are, so the build copies them, and MOSS uses the placed ones in place, as a release would.
     const { readFileSync } = await import("node:fs");
     for (const id of ids) {
       if (!existsSync(join(sources, id, "moss.build.json"))) continue;
       if (id !== "vscode") {
-        const list = join(sources, id, "moss.placed.json");
-        const placed = existsSync(list) ? (JSON.parse(readFileSync(list, "utf8")).placed ?? []) : [];
-        const filled = placed.filter((f) => existsSync(join(sources, id, ...f.split("/"))));
+        const pins = parseBuildFile(readFileSync(join(sources, id, "moss.build.json"), "utf8"), id);
+        const filled = [...(pins.fetch.all ?? []), ...(pins.ci.all ?? [])].map((d) => d.into).filter((f) => existsSync(join(sources, id, ...f.split("/"))));
         // The plugin's own programs for this system (the PDF panel's reader on a Mac), which the same CI step built.
-        const built = [...new Set((parseBuildFile(readFileSync(join(sources, id, "moss.build.json"), "utf8"), id).program[hostShipTarget()] ?? []).map((p) => p.out.split("/").slice(0, -1).join("/")))]
+        const built = [...new Set((pins.program[hostShipTarget()] ?? []).map((p) => p.out.split("/").slice(0, -1).join("/")))]
           .filter((f) => existsSync(join(sources, id, ...f.split("/"))));
         // A helper app a bundled plugin brings inside itself (OpenSky's, in the versions before it became a part of MOSS Screen), once built.
         const inside = existsSync(join(sources, id, "plugins")) ? readdirSync(join(sources, id, "plugins")).map((k) => "plugins/" + k) : [];
@@ -7293,7 +7290,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CONVERSATION_COPY_STEP, () => conversationCopyStep(ctx, session)],
     // A copy of the stage (the character part) under another id, behind its OK card, takes the bundled one's place: it draws a bot's figure and its report answers (F6).
     [STAGE_COPY_STEP, () => stageCopyStep(ctx, session)],
-    // Mochi Maker: its panel drawn in a coding session, the editor booted from its download, one bot tool call changing the open model and a second reading it back.
+    // Mochi Maker: its panel drawn in a coding session, the editor booted from the build that comes with MOSS, one bot tool call changing the open model and a second reading it back.
     [MOCHI_MAKER_STEP, () => mochiMakerStep(ctx)],
     // A plugin's own server (host.outside.servers, outside.serve) framed by its sidebar page.
     [OUTSIDE_SERVERS_STEP, () => outsideServersStep(ctx)],

@@ -1,7 +1,6 @@
 // The three editors the Office panels run, one per panel: Documents (WordCraft), Sheets (GridCraft), Slides (DeckCraft).
-// Documents and Slides are MOSS's own web builds from the moss-craft releases (the manifest's `downloads`, fetched by the
-// engine on the person's press). Sheets is MOSS's own build of GridCraft (vendor/craft), shipped inside the plugin
-// (`bundled`), drawn in MOSS's look. What each one's files are called inside its download, the canvas id and global its page host mode looks up,
+// All three are MOSS's own web builds (vendor/craft, from the moss-craft releases), shipped inside the plugin (`bundled`) and
+// drawn in MOSS's look. What each one's files are called inside its build, the canvas id and global its page host mode looks up,
 // and which formats it opens and writes.
 
 export type AppId = "wordcraft" | "gridcraft" | "deckcraft";
@@ -63,6 +62,7 @@ export const APPS: readonly OfficeApp[] = [
     native: "docx", writes: ["docx", "odt"], importOnly: ["doc"], exports: ["pdf", "png", "md", "txt", "html", "rtf"],
     copies: ["docx", "odt", "rtf", "html", "md", "txt", "pdf"],
     mediaTypes: [MEDIA.docx, MEDIA.doc, MEDIA.odt], untitled: "Document",
+    bundled: "editors/wordcraft-web",
   },
   {
     id: "gridcraft", panel: "sheets", title: "Sheets", editor: "GridCraft", kind: "a spreadsheet editor",
@@ -80,6 +80,7 @@ export const APPS: readonly OfficeApp[] = [
     native: "pptx", writes: ["pptx"], importOnly: ["ppt", "pot", "pps"], exports: ["pdf", "png", "jpg", "gif", "deckcraft"],
     copies: ["pptx"],
     mediaTypes: [MEDIA.pptx, MEDIA.ppt], untitled: "Presentation",
+    bundled: "editors/deckcraft-web",
   },
 ];
 
@@ -148,9 +149,9 @@ export function aboutSize(bytes: number): string {
   return `about ${Math.round(bytes / 1_000_000)} MB`;
 }
 
-/** The credit line under the panel's first card, and in the about line of a bundled editor. */
+/** The credit line under the panel's first card, and in the editor's about line. */
 export function creditOf(app: OfficeApp): string {
-  return app.bundled !== undefined
+  return app.id === "gridcraft"
     ? `Based on ${app.editor} by the ArtCraft team (MIT or Apache-2.0), built by MOSS from its ${app.version} source with MOSS's changes. Cells are drawn in Carlito by tyPoland Łukasz Dziedzic (SIL Open Font License 1.1, OFL-Carlito.txt).`
     : `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), in MOSS's own build of it.`;
 }

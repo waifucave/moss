@@ -42,6 +42,8 @@ const CARRIES_INERT = /\bUSAGE_INERT_ENV\b|\bUSAGE_INERT\b|\busage\s*:\s*\{[^}]*
 /** …or is one of these, each for its reason. A NEW script naming the daemon fails until it is one or the other, so a
  *  spawn shape the call scan below does not know is still caught. */
 const NO_DAEMON_OF_ITS_OWN: Record<string, string> = {
+  "scripts/release/installer-sizes.ts": "measures files: moss-core is the name of one of an app's pieces, and nothing is started",
+  "scripts/release/installer-sizes.test.ts": "measures files of its own: moss-core is the name of one of an app's pieces, and nothing is started",
   "scripts/dev-local-model.test.ts": "rows for the local model's engine in a dev copy: names a made-up `moss-core` file only for the folder beside it, starts no daemon",
   "scripts/internal-entries.ts": "starts a compiled moss-core's internal entries once each, isolated from every Keychain and in a throwaway home, never a daemon",
   "scripts/release/internal-entries-check.ts": "starts a compiled moss-core's internal entries once each (scripts/internal-entries.ts), in a throwaway home, never a daemon",
