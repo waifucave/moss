@@ -22,6 +22,8 @@
 // * **The hooks** join the base options' with lane A's `mergedHooks`: the pause and the fence's check first, the
 //   base's (never allowing), then the pause and the fence's check again, last. The provider fill is lane A's
 //   `fillProvider`, which may set only the model's own keys.
+import { openEnv } from "../../fence/open-env";
+import { opensAt, openSandbox } from "../../fence/open-level";
 import { noDefaultModelReason } from "../../default-model";
 import { fillOf } from "../../sessions/context-kept";
 import { WAITING_NOTE, WAITING_TEXT } from "../../local-model/offline";
@@ -64,7 +66,8 @@ import { botSandbox, isUnknownTask } from "../../runtime-sdk/turn-loop/driver";
 import { ownSocketSandbox, runtimeSessionTemp } from "../../fence/runtime-sockets";
 import { hostOsOf } from "../../runtime-sdk/turn-loop/home-deny";
 import { MISPLACED_SANDBOX_FLAG_REFUSAL, fencedReadOnlyCommand, misplacedSandboxFlag, outsideSandboxFlagOf, realFileWriteInput, windowsFileToolInput } from "../../approvals/bot-check";
-import { botChildSandboxOf, botChildWriteRefusal, type BotChildSandbox } from "../../runtime-sdk/turn-loop/subagent-backend";
+import type { Level } from "@waifucave/moss-protocol";
+import { botChildSandboxOf, botChildWriteRefusal, inProcessToolKind, LEVEL_DROPPED, type BotChildSandbox } from "../../runtime-sdk/turn-loop/subagent-backend";
 import { fillProvider } from "../../runtime-sdk/turn-loop/embedded-session";
 import { EditWatch } from "../edits";
 import { mergedHooks } from "../../runtime-sdk/turn-loop/hook-merge";
@@ -315,6 +318,9 @@ function isDirectory(path: string): boolean {
 }
 const PAUSE_POLL_MS = 1_000;
 
+/** The runtime's tools that run or change something by themselves (a read, a search and the session's own lists do not). */
+const acts = (tool: unknown): boolean => typeof tool === "string" && ["execute", "edit"].includes(inProcessToolKind(tool, undefined));
+
 /** Waits while the gate says no; false when the call should not go on (the turn was cancelled or the agent stopped). */
 async function holdWhilePaused(gate: AgentPauseGate | undefined, signal: AbortSignal): Promise<boolean> {
   if (gate === undefined || gate.mayAct()) return true;
@@ -375,7 +381,6 @@ export class MossCodeBackend implements AgentBackend {
   async start(spec: AcpStartSpec): Promise<AcpAgentSession> {
     const readRules = this.#deps.readRules;
     const own = this.#deps.local;
-    if (readRules === undefined && this.#deps.execTool === undefined && own === undefined && this.#deps.ended === undefined && this.#deps.home === undefined) return this.#startOnce(spec);
     // The person's model for this session (none: the default), and what answers now: that model, or the one MOSS runs
     // itself, which has a short prompt and few tools and so is another runtime with a conversation of its own.
     let model = spec.model;
@@ -384,7 +389,10 @@ export class MossCodeBackend implements AgentBackend {
     const goesTo = (picked: string): string => this.#moved(picked, undefined)?.model ?? picked;
     // The signature before the start: rules that change between the two make one restart too many, never one too few.
     // The instruction files' text too: one the person or the agent changed counts from the next message.
-    const currentSignature = async () => JSON.stringify([readRules?.()?.signature, this.#deps.execTool?.(spec.bot) === true, moved()?.model, await this.#instructionFiles(spec)]);
+    let level = spec.level;
+    /** The spec with the level as it is now: whether there is a sandbox goes by it (`fence/open-level.ts`). */
+    const nowSpec = (): AcpStartSpec => ({ ...spec, ...(level === undefined ? {} : { level }), levelNow: () => level } as AcpStartSpec);
+    const currentSignature = async () => JSON.stringify([opensAt(level), readRules?.()?.signature, this.#deps.execTool?.(spec.bot) === true, moved()?.model, await this.#instructionFiles(spec)]);
     let signature = await currentSignature();
     const isLocal = () => own !== undefined && isLocalModel(model ?? this.#deps.defaultModel());
     let on: "own" | "local" = isLocal() ? "local" : "own";
@@ -398,8 +406,8 @@ export class MossCodeBackend implements AgentBackend {
     /** The person's stop while a turn isn't at the runtime yet (its files read, the runtime started again): the turn ends there. */
     let stopped = false;
     const { instructions: _first, reattach: _again, model: _model, effort: _effort, ...plain } = spec;
-    const startLocal = () => this.#startOnce({ ...plain, model: own!.now()?.model ?? LOCAL_PROVIDER_ID } as AcpStartSpec);
-    let current = on === "local" ? await startLocal() : await this.#startOnce(spec);
+    const startLocal = () => this.#startOnce({ ...plain, ...(level === undefined ? {} : { level }), levelNow: () => level, model: own!.now()?.model ?? LOCAL_PROVIDER_ID } as AcpStartSpec);
+    let current = on === "local" ? await startLocal() : await this.#startOnce(nowSpec());
     const reportedId = ownId ?? current.agentSessionId;
     if (on === "own") ownId = current.agentSessionId;
     // What the host did to the session since it started (the level, the read-only switch, an option), kept so a restart
@@ -417,8 +425,8 @@ export class MossCodeBackend implements AgentBackend {
       await current.stop();
       // Resuming: the transcript is the runtime's own; the system prompt, with the instructions, is given again.
       const next = to === "local" ? await startLocal()
-        : ownId !== undefined ? await this.#startOnce({ ...spec, ...(model === undefined ? {} : { model }), reattach: { agentSessionId: ownId } })
-          : await this.#startOnce({ ...spec, ...(model === undefined ? {} : { model }) });
+        : ownId !== undefined ? await this.#startOnce({ ...nowSpec(), ...(model === undefined ? {} : { model }), reattach: { agentSessionId: ownId } })
+          : await this.#startOnce({ ...nowSpec(), ...(model === undefined ? {} : { model }) });
       current = next;
       on = to;
       full = false;
@@ -453,7 +461,7 @@ export class MossCodeBackend implements AgentBackend {
       const to = own !== undefined && (away || isLocal()) ? "local" : "own";
       if (idle && (to !== on || (to === "local" && full))) await restart(to, to === "own" ? "on its own model" : full ? "on the local model, its small context being full" : "on the local model");
       else if (idle && refused && on === "own") await restart("own", "on the default model as it is now");
-      else if (idle && now !== signature) await restart(on, "for changed read rules, tool type or instruction files");
+      else if (idle && now !== signature) await restart(on, "for changed read rules, level, tool type or instruction files");
       if (idle) signature = now;
       refused = false;
       /** A turn on its own model, with a refusal for want of data retention said in plain words, or offered another model when it only runs on the default. */
@@ -508,6 +516,7 @@ export class MossCodeBackend implements AgentBackend {
       if (away && end.stopReason === "end_turn") kept.add({ asked: input.text, answered: end.text });
       return end;
     };
+    const setLevel = (to: Level): void => { level = to; };
     return new Proxy(current, {
       get(_target, prop) {
         if (prop === "prompt") return prompt;
@@ -522,7 +531,7 @@ export class MossCodeBackend implements AgentBackend {
             return () => { listeners.delete(fn); off.get(fn)?.(); off.delete(fn); };
           };
         }
-        if (prop === "setLevel") return (level: Parameters<AcpAgentSession["setLevel"]>[0]) => { remember("level", () => current.setLevel(level)); return current.setLevel(level); };
+        if (prop === "setLevel") return (level: Parameters<AcpAgentSession["setLevel"]>[0]) => { setLevel(level); remember("level", () => current.setLevel(level)); return current.setLevel(level); };
         if (prop === "setReadOnly") return (on: boolean) => { remember("readOnly", () => current.setReadOnly(on)); return current.setReadOnly(on); };
         if (prop === "setPlanning") return (on: boolean) => { remember("planning", () => current.setPlanning(on)); return current.setPlanning(on); };
         if (prop === "setOption") return (id: string, value: string) => { remember(`option:${id}`, () => current.setOption(id, value)); return current.setOption(id, value); };
@@ -752,7 +761,10 @@ export class MossCodeBackend implements AgentBackend {
     let chatTemp: string | undefined;
     // Each file tool's path as it really is: the deny rules match a path as written, so a link from the root into a
     // denied folder (the MOSS home) would pass them. A chat's may lead to its own places alone.
-    const refusalOf = (call: { tool_name?: unknown; tool_input?: unknown }): string | undefined => fileToolRefusal(call, fence, spec.root, spec.memory)
+    // At a level that opens this environment the person's session is as their own terminal (`fence/open-level.ts`); a chat stays in its folder.
+    const open = chat === undefined && opensAt(spec.level);
+    const levelNow = (spec as { levelNow?: () => Level | undefined }).levelNow;
+    const refusalOf = (call: { tool_name?: unknown; tool_input?: unknown }): string | undefined => (open ? undefined : fileToolRefusal(call, fence, spec.root, spec.memory))
       ?? (chat === undefined ? undefined : chatFileRefusal(call, [...chatRoots(chat), ...(chatTemp === undefined ? [] : [chatTemp])], spec.root));
     const fenceHook: HookCallbackMatcher[] = [{
       failClosed: true,
@@ -762,6 +774,7 @@ export class MossCodeBackend implements AgentBackend {
         // runtime's read-before-edit check (`windowsFileToolInput`); judged in that very spelling, the one opened.
         const respelled = typeof call.tool_name === "string" ? windowsFileToolInput(call.tool_name, call.tool_input, spec.root) : undefined;
         // Both spellings judged: the one written and the one opened; either refused is refused.
+        if (open && levelNow !== undefined && !opensAt(levelNow()) && acts(call.tool_name)) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: LEVEL_DROPPED } };
         const why = refusalOf(call) ?? (respelled === undefined ? undefined : refusalOf({ tool_name: call.tool_name, tool_input: respelled }));
         if (why !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
         return respelled === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: respelled } };
@@ -824,7 +837,7 @@ export class MossCodeBackend implements AgentBackend {
     const escapeHook: HookCallbackMatcher[] = [{
       failClosed: true,
       hooks: [async (input) => {
-        const why = outsideSandboxRefusal(input as { tool_name?: unknown; tool_input?: unknown });
+        const why = open ? undefined : outsideSandboxRefusal(input as { tool_name?: unknown; tool_input?: unknown });
         return why === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
       }],
     }];
@@ -872,7 +885,7 @@ export class MossCodeBackend implements AgentBackend {
     // tools obey it too, `withMemoryOpen`) and by the fence's check above.
     const memory = small ? undefined : spec.memory;
     const ruled = (list: readonly string[]) => runtimeDenyForms(deniesAround(list, fence.ownScratch).filter((d) => memory === undefined || !holdsMemory(d, memory)), { os: denyOs });
-    const denials = [...(base.permissions?.deny ?? []), ...fileToolDenials(ruled(fence.denyRead), ruled(fence.denyWrite))];
+    const denials = [...(base.permissions?.deny ?? []), ...(open ? [] : fileToolDenials(ruled(fence.denyRead), ruled(fence.denyWrite)))];
     // Windows (lane WS8): the core's fenced Bash and PowerShell in place of the runtime's (`windowsShell`), on the
     // session's sandbox as drawn below; served by an in-process server under their plain names.
     let sessionSandbox: NonNullable<Options["sandbox"]> | undefined;
@@ -914,13 +927,15 @@ export class MossCodeBackend implements AgentBackend {
       // floor for bots and in-process agents, set last so nothing here overrides it; and the runtime's file tools held to
       // these write roots (`botSandbox`, agent SDK 0.0.77).
       // A bot's child: the bot's own builder (`botChildSandboxOf`), never wider than its bot.
-      sandbox: spec.bot !== undefined ? botSandbox(botChildSandboxOf(spec as unknown as AcpStartSpec, deps.botChild, [])) : codeSessionSandbox(fence, spec.root),
+      ...(open ? { sandboxFromHost: true } : {}),
+      sandbox: open ? openSandbox() : spec.bot !== undefined ? botSandbox(botChildSandboxOf(spec as unknown as AcpStartSpec, deps.botChild, [])) : codeSessionSandbox(fence, spec.root),
       // The sandbox holds Bash; the file tools get the same denials as deny rules (the fenced set and bots' memory).
       ...(denials.length === 0 && base.permissions === undefined ? {} : { permissions: { ...(base.permissions ?? {}), deny: denials } }),
     };
     // MOSS's own shells on Windows keep the whole home closed: notes go through the file tools there.
     sessionSandbox = options.sandbox;
-    if (memory !== undefined) Object.assign(options, { sandbox: withMemoryOpen(options.sandbox!, memory), sandboxFromHost: true });
+    if (memory !== undefined && !open) Object.assign(options, { sandbox: withMemoryOpen(options.sandbox!, memory), sandboxFromHost: true });
+    if (open) options.env = { ...openEnv(), ...options.env };
     const drawn = options.sandbox!;
     if (chat !== undefined) Object.assign(options, { sandboxFromHost: true, env: chatEnv(options.env ?? {}, chat) });
     await fillProvider(deps.fillProvider ? { provider: (m, o) => deps.fillProvider!(m, o) } : {}, options);
@@ -982,7 +997,7 @@ export class MossCodeBackend implements AgentBackend {
         // A file write is asked about, and runs, with its real path (agent SDK 0.0.77's write roots: `realFileWriteInput`).
         const input = realFileWriteInput(name, given as Record<string, unknown>, spec.root);
         // A bot's child never writes a run-later place: refused before any card, with the bot's own message.
-        const runLater = botChildWriteRefusal(spec as unknown as AcpStartSpec, deps.botChild, name, input as Record<string, unknown>);
+        const runLater = open ? undefined : botChildWriteRefusal(spec as unknown as AcpStartSpec, deps.botChild, name, input as Record<string, unknown>);
         if (runLater !== undefined) return { behavior: "deny", message: runLater };
         // Windows (lane WS9): a read-only command of MOSS's fenced Bash or PowerShell runs with no ACP request and no card,
         // as the runtime's own Bash does on macOS and Linux (its default-mode pre-approval, which a host tool of that name no

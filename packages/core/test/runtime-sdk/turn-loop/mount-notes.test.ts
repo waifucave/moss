@@ -10,6 +10,7 @@ import type { BotSessionContext, EffectiveBot } from "../../../src/bots/service"
 import { botPaths } from "../../../src/bots/paths";
 import type { SessionMounts } from "../../../src/mount/manager";
 import { BotSessionDriver, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
+import { openSandbox } from "../../../src/fence/open-level";
 import { runtimeGit } from "../../../src/platform/git-program";
 import { NO_HOOKS, type TurnHooks } from "../../../src/runtime-sdk/turn-loop/hooks";
 
@@ -216,6 +217,20 @@ test("a command run outside the sandbox that names a live folder's path: its res
   await h.preTool(bash("cat home/Studio/proj/a.txt", "t2"), "t2", new AbortController().signal);
   const quiet = await h.postTool({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "t2", tool_input: { command: "cat home/Studio/proj/a.txt" }, tool_response: "x\n[exit 0]" }, "t2", new AbortController().signal);
   expect(JSON.stringify(quiet)).not.toContain("outside the sandbox");
+});
+
+test("a session with no sandbox: a command that names a live folder's path is told in its own answer how to work there, whether it ended well or not", async () => {
+  const query = (() => { throw new Error("no runtime in this test"); }) as never;
+  const { d } = driver(fakeMounts({ folders: ["Studio"] }).m, undefined, { open: () => true, sandbox: () => openSandbox(), query, spawn: (() => ({})) as never });
+  await d.turn({ from: "user", text: "hi", device: "d_1", sentAt: Date.now(), clientMessageId: "m1" } as never, turnControl()).catch(() => {});
+  const h = d.treeHooksForTest(), command = "ls home/Studio/proj";
+  for (const [id, tool_response] of [["t1", "[exit 0]"], ["t2", "ls: home/Studio/proj: No such file or directory\n[exit 1]"]] as const) {
+    await h.preTool(bash(command, id), id, signalOf());
+    const out = JSON.stringify(await h.postTool({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: id, tool_input: { command }, tool_response }, id, signalOf()));
+    expect(out).toContain("Studio's live folder may be empty or read-only to this command. `cd home/Studio/…` runs a command on Studio");
+    expect(out).not.toContain("sandbox");
+  }
+  await d.stop();
 });
 
 // A command that exits nonzero is a failed tool call to the runtime since 0.0.115 (`PostToolUseFailure`, its text still ending

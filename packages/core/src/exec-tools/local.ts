@@ -71,8 +71,8 @@ export function runtimeLocalStarter(d: RuntimeStarterDeps): LocalStarter {
     } catch {
       throw new Error("this environment's sandbox for a command isn't installed (agent runtime 0.0.117 or later)");
     }
-    if (process.platform === "linux" && !e.linuxSandboxReady()) throw new Error(e.sandboxUnavailableMessage());
     const settings = d.settings(run.session);
+    if (process.platform === "linux" && settings?.enabled !== false && !e.linuxSandboxReady()) throw new Error(e.sandboxUnavailableMessage());
     if (settings === undefined) throw new Error("this session has no sandbox in this environment (it has ended)");
     const inputs = e.buildHostSandboxRunInputs({
       cwd: run.cwd, env: { ...d.env(run.session) }, settings, writableRoots: [...(settings.filesystem?.allowWrite ?? []), ...(d.writable?.(run.session) ?? [])], home: d.home,

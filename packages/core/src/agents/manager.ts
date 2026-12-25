@@ -32,6 +32,7 @@
 // The bridge's server name is `moss_` and a random suffix, new for each session (review 14), so no MCP server of
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
+import { opensAt, openSandbox } from "../fence/open-level";
 import { stageSessionImage, type StageImageMediaType } from "../agent/stage-image";
 import type { BotQuestions, PlanAnswer } from "../bots/questions";
 import { chatFolderOf, sentRootOf } from "../bots/staged-files";
@@ -70,7 +71,7 @@ import { toTrash } from "./trash";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
 import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type ProjectDetails, type SealedValue, type SessionContextFill, type SessionView, type TurnOrigin, type ToolDisplay } from "@waifucave/moss-protocol";
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession, SessionFork } from "../contracts/agent-backend";
-import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
+import { WRITE_EFFECTS, type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
 import { ContractError, isContractError } from "../contracts/common";
@@ -105,7 +106,7 @@ import { formatPageContext, formatSessionMessage, formatTurnInput, PAGE_MESSAGE_
 import { agentPaths, namesUnlistedPaths } from "./paths";
 import { chatChangedSince, chatCopyWords, chatDeletes, chatFoldersLine, chatInstructions, chatPolicy, chatVersionWords, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
 import { agentPolicyOf, allInMemory, homeReach, reachesInside, realPathOf, withHomeDenied, withSecretsDenied } from "./memory";
-import { inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
+import { inLiveFolders, inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
 import type { StartLook, StartPlace } from "./start-check";
 import { withPersonLiterals } from "../fence/person-fence";
 import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
@@ -269,6 +270,8 @@ export interface AgentManagerOptions {
    *  Otherwise, and without this, every command a bot's agent asks to run asks on a card (the coordinator's ruling on
    *  stage 2's review: a child is never wider than its bot). Asked at each command. */
   childCommandsHeld?: (child: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => boolean;
+  /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: this one. */
+  opensOn?: () => Os;
   /** Test seam: the PATH folders a bot's agent's exec sandbox holds by name (`execSandboxOf`). Default: this machine's, read at each draw
    *  (agents/bot-child.ts `hostShellHeldFolders`). */
   pathFolders?: () => readonly string[];
@@ -2772,7 +2775,12 @@ export class AgentManager {
     // But for its root, when that is its bot's own work folder: `resolved.paths` holds each path as written and as it really is, and
     // both must be in it.
     const work = this.#ownRoot(e.rootPath, e.bot);
-    if (resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined))) {
+    // (Where the level opens this environment, `fence/open-level.ts`, neither this nor the next holds: the agent works as the person does.)
+    const open = opensAt(this.#levelOf(e), this.#o.opensOn?.());
+    // What holds at every level: the folders where other environments' appear in its bot's work folder.
+    const realHome = e.bot === undefined ? undefined : realOf(() => realpathSync.native(this.#o.home));
+    const misplaced = realHome !== undefined && WRITE_EFFECTS.includes(effectOf(raw.toolKind)) && resolved.paths.some((p) => inLiveFolders(p, realHome, e.bot!, hostOsOf()));
+    if (misplaced || (!open && resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined)))) {
       e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by: "moss-home" });
       const reject = raw.options.find((o) => o.kind === "reject_once");
       return reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };
@@ -2781,7 +2789,7 @@ export class AgentManager {
     // sign-ins, shell history), by the place each path really reaches: refused without a card at every level, as a
     // bot's own is.
     const askEffect = effectOf(raw.toolKind);
-    if (this.#o.userHome !== undefined && (askEffect === "read" || askEffect === "search" || askEffect === "edit" || askEffect === "move" || askEffect === "delete")
+    if (!open && this.#o.userHome !== undefined && (askEffect === "read" || askEffect === "search" || askEffect === "edit" || askEffect === "move" || askEffect === "delete")
       && resolved.paths.some((p) => secretPlaceOf(p, { userHome: this.#o.userHome!, os: hostOsOf(), cwd: e.rootPath }) !== undefined)) {
       e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by: "secret-place" });
       const reject = raw.options.find((o) => o.kind === "reject_once");
@@ -2954,6 +2962,7 @@ export class AgentManager {
    *  the bot's builder (`drawsBotChildSandbox`), and only while the bot holds its root. False on any doubt. */
   async #childCommandsHeld(e: Entry): Promise<boolean> {
     if (e.bot === undefined) return false;
+    if (opensAt(this.#levelOf(e), this.#o.opensOn?.())) return true;
     if ((e.backend as { drawsBotChildSandbox?: boolean }).drawsBotChildSandbox !== true) return false;
     try {
       // The root still leads where it led at the start: its real path recorded then is still a real path, and the
@@ -2969,6 +2978,7 @@ export class AgentManager {
   /** Whether a bot's agent's change of `path` is a run-later place: the names always (`runLaterByName`), and the
    *  child's drawn denies and the path classes when `childRunsLater` is given. True on any doubt. */
   #childRunsLater(e: Entry, path: string): boolean {
+    if (opensAt(this.#levelOf(e), this.#o.opensOn?.())) return false;
     try {
       if (this.#o.userHome !== undefined && runLaterByName(path, { os: hostOsOf(), userHome: this.#o.userHome, mossHome: this.#o.home })) return true;
       if (this.#o.childRunsLater === undefined || e.bot === undefined) return false;
@@ -3815,6 +3825,7 @@ export class AgentManager {
     const e = this.#entries.get(sessionId);
     // (A chat's commands are its own runtime's: `agents/chat.ts`.)
     if (e === undefined || e.peer !== undefined || e.chat === true) return undefined;
+    if (opensAt(this.#levelOf(e), this.#o.opensOn?.())) return openSandbox();
     const fence = this.#fenceOf(e);
     if (e.bot === undefined) {
       // Its notes' folder is open to it as to its Bash (which on Windows keeps the whole home closed, and never opens it to the local model).

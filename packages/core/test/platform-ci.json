@@ -89,6 +89,8 @@
     "test/parity/linux/": "lead L13's Linux rows: no core · linux shard runs it (those shards lift the AppArmor restriction): parity.yml's own Linux job does (runs in parity.yml | Parity rows)"
   },
   "darwinGateAllowed": {
+    "src/agents/tests/agent-tool.test.ts": "names the host's system for the fence; its one gate skips Windows, whose levels keep the sandbox",
+    "src/agents/tests/bot-agent-start.test.ts": "names the host's system for the fence; its one gate skips Windows",
     "src/agents/tests/units.test.ts": "\"darwin\" is spawnPlan's platform argument, not a gate; its one gate skips on win32 only",
     "src/registry/tests/remove-busy.test.ts": "\"darwin\" is the platform argument of the retry and removal functions (which errno codes count as busy per OS), not a gate; its gates skip on win32 only",
     "src/agents/tests/sandbox-writers.test.ts": "\"darwin\" picks the OS each rendering is written for (`OS`), not a gate; its gates skip on win32 only",
