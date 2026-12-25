@@ -1416,27 +1416,34 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
       expect([answers, grew]).toEqual([answers, answers ? 1 : 0]);
     }
   }, 30_000);
-  test.skipIf(process.platform === "win32")("rule 8c's baseline is the grant in force: a place that appeared before the command but that the grant doesn't hold yet (its refresh failed) ends it", async () => {
-    const m = machine();
-    const dir = mkdtempSync(join(tmpdir(), "ws7-8c-"));
-    const launcher = join(dir, "sleepy-srt.sh");
-    writeFileSync(launcher, "#!/bin/sh\n/bin/sleep 2\nexit 0\n");
-    chmodSync(launcher, 0o755);
-    let grants = 0;
-    const exec = m.deps.exec;
-    const deps: WinFencedDeps = { ...m.deps, launcher, fenceWatchMs: 50, exec: (argv, o) => {
-      if (argv[1] === "profile" && argv[2] === "grant" && ++grants > 1) return Promise.resolve({ code: 24, stdout: "", stderr: "" }); // the refresh fails
-      return exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, o);
-    } };
-    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
-    await s.run({ ...runOf(m.home), timeoutMs: 10_000 }); // the grant, made with what exists now
-    mkdirSync(profileExcludeCandidates(m.fence).find((p) => !existsSync(p))!, { recursive: true });
-    m.files["moss-sb-aaaaaa-1.used"] = ""; m.files["moss-sb-aaaaaa-2.used"] = "";
-    let grew = 0;
-    const r = await s.run({ ...runOf(m.home), timeoutMs: 10_000, onFenceGrew: () => { grew++; } });
-    expect(r).not.toMatchObject({ kind: "refused" });
-    expect(grants).toBeGreaterThan(1); // the refresh was tried, and failed
-    expect(grew).toBe(1);
+  test.skipIf(process.platform === "win32")("rule 8c: a place that appeared before the command and that the grant couldn't take in yet is shut to it by its own stamp, and it runs on; once another stands in that place, it is ended", async () => {
+    for (const replaced of [false, true]) {
+      const m = machine();
+      const dir = mkdtempSync(join(tmpdir(), "ws7-8c-"));
+      const launcher = join(dir, "sleepy-srt.sh");
+      writeFileSync(launcher, "#!/bin/sh\n/bin/sleep 2\nexit 0\n");
+      chmodSync(launcher, 0o755);
+      let grants = 0;
+      const stamps: string[] = [];
+      const exec = m.deps.exec;
+      const deps: WinFencedDeps = { ...m.deps, launcher, fenceWatchMs: 50, exec: (argv, o) => {
+        if (argv[1] === "profile" && argv[2] === "grant" && ++grants > 1) return Promise.resolve({ code: 24, stdout: "", stderr: "" }); // the refresh fails
+        if (argv[1] === "acl" && argv[2] === "stamp") stamps.push(...(JSON.parse(o?.stdin ?? "{}") as { denyRead?: string[] }).denyRead ?? []);
+        return exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, o);
+      } };
+      const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+      await s.run({ ...runOf(m.home), timeoutMs: 10_000 }); // the grant, made with what exists now
+      const place = profileExcludeCandidates(m.fence).find((p) => !existsSync(p))!;
+      mkdirSync(place, { recursive: true });
+      m.files["moss-sb-aaaaaa-1.used"] = ""; m.files["moss-sb-aaaaaa-2.used"] = "";
+      stamps.length = 0;
+      let grew = 0;
+      const run = s.run({ ...runOf(m.home), timeoutMs: 10_000, onFenceGrew: () => { grew++; } });
+      if (replaced) { await Bun.sleep(700); renameSync(place, `${place}-before`); mkdirSync(place, { recursive: true }); }
+      expect(await run).not.toMatchObject({ kind: "refused" });
+      expect(grants).toBeGreaterThan(1); // the refresh was tried, and failed
+      expect([replaced, stamps.some((d) => place === d || place.startsWith(`${d}\\`)), grew]).toEqual([replaced, true, replaced ? 1 : 0]);
+    }
   }, 30_000);
   test.skipIf(process.platform === "win32")("another engine's Repair: this engine's next command reads the home again", async () => {
     const m = machine();
