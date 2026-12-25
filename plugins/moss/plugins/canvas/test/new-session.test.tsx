@@ -506,3 +506,16 @@ describe("the new session page", () => {
     noSend();
   });
 });
+
+test("the files that stood in the box come back by their names, and what stands there is told only once they are here", async () => {
+  const told: string[][] = [];
+  let give: (v: { id: string; file: { name: string; data: Uint8Array } }[]) => void = () => undefined;
+  const files = { came: () => new Promise<{ id: string; file: { name: string; data: Uint8Array } }[]>((r) => { give = r; }), lies: async () => "place-2", now: (at: readonly string[]) => { told.push([...at]); } };
+  show(door(), { files }, "A new idea");
+  await act(async () => { await Promise.resolve(); });
+  expect(told).toEqual([]);
+  await act(async () => { give([{ id: "f1", file: { name: "orders.csv", data: new Uint8Array([97]) } }]); await Promise.resolve(); });
+  expect(await screen.findByText("orders.csv")).toBeTruthy();
+  expect(told.at(-1)).toEqual(["f1"]);
+});
+

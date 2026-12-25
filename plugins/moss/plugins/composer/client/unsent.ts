@@ -1,5 +1,6 @@
 // What the person wrote and attached and has not sent, by session: it stays with its session while the window goes to another one, or to another page, and
-// comes back with it. In this document's memory only; a document that replaces this one is handed it (`useCarried`).
+// comes back with it. In this document's memory; a document that replaces this one is handed it (`useCarried`), and a window that opens later has it from what
+// the app keeps on this computer (`useKeptHere`, the composer's entry).
 import type { PictureMediaType } from "./entry";
 
 /** A file held in the box. */
@@ -13,6 +14,10 @@ export interface HeldFile {
   bytes: Promise<Uint8Array>;
   /** The same, once they are read. */
   data?: Uint8Array;
+  /** The app's word for where it lies on this computer, by which it is there again in a window that opens later; none for a picture that was pasted. */
+  at?: string;
+  /** The same, on its way. */
+  lies?: Promise<string | undefined>;
   /** A part of a page: the page it is of, and what the page says there, a file of its own that goes along with the picture. */
   place?: string;
   words?: { name: string; data: Uint8Array };
@@ -39,10 +44,10 @@ export function keepUnsent(session: string, next: Partial<Unsent>): void {
 export const nextFileId = (): string => `attached-${++last}`;
 
 /** Another document's, as data: the bytes that were read by then. */
-export type CarriedUnsent = { session: string; draft: string; files: Omit<HeldFile, "bytes" | "previewUrl">[] }[];
+export type CarriedUnsent = { session: string; draft: string; files: Omit<HeldFile, "bytes" | "previewUrl" | "lies">[] }[];
 
 export const carryUnsent = (): CarriedUnsent => [...all].map(([session, u]) => ({
-  session, draft: u.draft, files: u.files.flatMap(({ bytes: _, previewUrl: __, ...f }) => (f.data === undefined ? [] : [f])),
+  session, draft: u.draft, files: u.files.flatMap(({ bytes: _, previewUrl: __, lies: ___, ...f }) => (f.data === undefined ? [] : [f])),
 }));
 
 /** What the document before this one held; what is here already stays. */
@@ -54,6 +59,24 @@ export function takeUnsent(came: CarriedUnsent): void {
       ...(f.mediaType !== undefined ? { previewUrl: URL.createObjectURL(new Blob([f.data as Uint8Array<ArrayBuffer>], { type: f.mediaType })) } : {}),
     })) });
   }
+}
+
+/** What stood in a session's box when its window closed or the app went; words that are there already stay. */
+export function bringBack(session: string, words: string | undefined): void {
+  if (words !== undefined && words !== "" && !all.has(session)) keepUnsent(session, { draft: words });
+}
+
+/** The files that stood there, read again where they lie: before any that were attached meanwhile, each once. */
+export function bringFiles(session: string, came: readonly { id: string; file: { name: string; data: Uint8Array } }[], typeOf: (name: string) => PictureMediaType | undefined): void {
+  const has = unsentOf(session).files, news = came.filter((c) => !has.some((f) => f.at === c.id));
+  if (news.length === 0) return;
+  keepUnsent(session, { files: [...news.map(({ id, file }): HeldFile => {
+    const mediaType = typeOf(file.name);
+    return {
+      id: nextFileId(), name: file.name, at: id, data: file.data, bytes: Promise.resolve(file.data),
+      ...(mediaType !== undefined ? { mediaType, previewUrl: URL.createObjectURL(new Blob([file.data as Uint8Array<ArrayBuffer>], { type: mediaType })) } : {}),
+    };
+  }), ...has] });
 }
 
 /** Nothing is held any more (tests: one document stands for many windows). */

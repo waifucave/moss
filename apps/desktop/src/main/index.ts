@@ -122,6 +122,7 @@ import { WebViews, isWebViewContents, webSpec } from "./ui/web-views";
 import type { Os } from "./ui/spots";
 import { CardReplacer } from "./card-replace";
 import { FallbackNet } from "./fallback-net";
+import { KeptWindows, MAIN } from "./kept-windows";
 import { cleanAsk, dropDecision, MAX_SESSION_WINDOWS, newWindowBounds, restorePlan, SessionWindowBook, SESSION_WINDOW_MIN, sessionWindowTitle } from "./session-windows";
 import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFront, FrontWatcher, islandMayDraw, ownChangeMayDraw, placeFromEngine, PlacementBook, PresenceReporter, pressMayBeTaken, pressRefusal, placeLine, showingOf, listCardsUntilRead, windowShowsCard, pressWindowIsOpen, netMove, type CardPlace, type PressSource } from "./card-place";
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
@@ -670,6 +671,13 @@ async function ready(): Promise<void> {
       if (mainWindow !== undefined && !mainWindow.isDestroyed() && id === mainWindow.id && presence.showingChanged(showingOf(state))) void reportPresence();
     },
     sessionWindow: (id, ask) => sessionWindowAsk(id, ask),
+    kept: {
+      here: (id) => keptWindows().here(keptNameOf(id)),
+      window: (id, state) => keptWindows().keepWindow(keptNameOf(id), state),
+      box: (box, words, files) => keptWindows().keepBox(box, words, files),
+      file: (at) => { const path = "path" in at ? at.path : fileGrants.get(at.pluginId, at.token)?.path; return path === undefined ? undefined : keptWindows().placed(path); },
+      files: (box) => keptWindows().files(box),
+    },
     rootCommand: (_id, name) => {
       if (name === "join-computer") runtime.command(_id, "open-settings", { section: "devices", item: "setup-join" });
       if (name === "retry-engine") pair.retryNow();
@@ -2317,6 +2325,7 @@ function makePair(): Pair {
       if (typeof id === "string") {
         if (waiting.gone(id)) tellBell();
         floatNow?.sessionRemoved(id);
+        keptWindows().forget(id);
       }
     }
     if (type === "card_requested") {
@@ -3623,6 +3632,11 @@ if (process.type === "browser") setInterval(() => void reportPresence(), PRESENC
 
 /** The choices this computer keeps across restarts (the surfaces put away). */
 const prefsFile = (): string => join(app.getPath("userData"), "prefs.json");
+/** What the windows had open and the words not sent (kept-windows.ts): read as the first window asks, written once more as the app goes. */
+let keptNow: KeptWindows | undefined;
+const keptWindows = (): KeptWindows => (keptNow ??= new KeptWindows({ file: join(app.getPath("userData"), "windows.json"), now: () => Date.now(), log }));
+const keptNameOf = (windowId: number): string => runtime.sessionOfWindow(windowId) ?? MAIN;
+app.on?.("will-quit", () => keptNow?.flush());
 let prefs: AppPrefs = process.type === "browser" ? readPrefs(prefsFile()) : { ...DEFAULT_PREFS };
 let trayState: TrayState | undefined;
 

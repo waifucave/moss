@@ -531,6 +531,9 @@ describe("the composer spot's mount record", () => {
     // The window's shell is only the part in `app.root` (what the window shows, where it is, its drag): never a composer, a
     // tab or any other part, whatever capabilities its plugin holds (F2's fix round).
     expect(s.rt.mainShell(child, comp.mount)).toBeUndefined();
+    // What a window had open and what stood in its boxes is for the app's own parts alone.
+    expect(s.rt.ownPart(shell.shellFrame, shell.info.mount)).toEqual({ windowId: WIN, pluginId: "moss/shell" });
+    expect(s.rt.ownPart(child, comp.mount)).toBeUndefined();
     expect(s.rt.mainShell(shell.shellFrame, tab.mount)).toBeUndefined();
   });
 });

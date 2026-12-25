@@ -24,7 +24,7 @@ import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream,
 import type { SealedLook, UserSendMessage,
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
-import { CALLBACK_KEY, NOT_YET_ERROR, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk, type WaitingSession } from "./bridge";
+import { CALLBACK_KEY, NOT_YET_ERROR, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk, type WaitingSession, type KeptHere } from "./bridge";
 import { EMPTY_STRINGS, translate } from "./strings";
 import type { BotFaceProps } from "./marks";
 export { AgentMark, SessionIdentity } from "./SessionIdentity";
@@ -1838,6 +1838,51 @@ export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; els
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
   return { ask, elsewhere, notices, floating, ...(waiting !== undefined ? { waiting } : {}) };
+}
+
+/** How long after the last change what a window keeps is told: not at each key. */
+const KEEP_LATE_MS = 800;
+const keepLater = new Map<string, () => void>();
+let keepTimer: ReturnType<typeof setTimeout> | undefined;
+let keepsAtTheEnd = false;
+function keepNow(): void {
+  if (keepTimer !== undefined) clearTimeout(keepTimer);
+  keepTimer = undefined;
+  const all = [...keepLater.values()];
+  keepLater.clear();
+  for (const say of all) say();
+}
+function keepLate(name: string, say: () => void): void {
+  // The window goes, or the person turns to something else: what waits is told at once.
+  if (!keepsAtTheEnd && typeof addEventListener === "function") { keepsAtTheEnd = true; addEventListener("pagehide", keepNow); addEventListener("blur", keepNow); }
+  keepLater.set(name, say);
+  keepTimer ??= setTimeout(keepNow, KEEP_LATE_MS);
+}
+
+/** The app's own parts only (main takes it from no other): what this window had open, and the words and files that stand in its boxes and were not sent, kept on this
+ *  computer for the next time a window opens. A box is a session's by its id, or `new`. Where nothing is kept (a test, an older app) it reads as nothing. */
+export function useKeptHere(): {
+  /** What is kept now, with what this document said last. */
+  read(): KeptHere;
+  window(state: unknown): void;
+  box(name: string, words: string, files: readonly string[]): void;
+  /** The word for a file the person attached (the file itself, or its grant's token); none where it lies nowhere (a pasted picture). */
+  file(file: File | string): Promise<string | undefined>;
+  files(box: string): Promise<{ id: string; file: { name: string; data: Uint8Array } }[]>;
+} {
+  const part = useContext(PartContext);
+  const mount = part?.mount;
+  return useMemo(() => {
+    const bridge = mount === undefined ? undefined : runtime?.bridge;
+    const nothing = Promise.resolve(undefined);
+    return {
+      read: () => { keepNow(); try { return bridge?.kept?.(mount!) ?? { boxes: {} }; } catch { return { boxes: {} }; } },
+      window: (state) => { if (bridge?.keep !== undefined) keepLate("window", () => bridge.keep!(mount!, { window: state })); },
+      box: (name, words, files) => { if (bridge?.keep !== undefined) keepLate(`box:${name}`, () => bridge.keep!(mount!, { box: name, words, files: [...files] })); },
+      file: (file) => bridge?.keepFile?.(mount!, file).catch(() => undefined) ?? nothing,
+      files: (name) => bridge?.keptFiles?.(mount!, name).catch(() => []) ?? Promise.resolve([]),
+    };
+  }, [mount]);
 }
 
 /** The user's own words, sent from inside the key press or click that sends them (lane B's `useUserSend`; the

@@ -28,7 +28,7 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { CHAT_LEVEL_WORDS, effortName, LEVEL_WORDS, modelName, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { MoveHere, useMoveSession } from "@waifucave/moss-plugin-sdk/move";
 import { useCarried } from "@waifucave/moss-plugin-sdk/carried";
-import { Spot, useApprovals, useComposerHost, useDrawing, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useFill, useWordsAtCursor, useCore, useOpenLink, placeWords } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useApprovals, useComposerHost, useDrawing, useKept, useKeptHere, usePluginApi, useSpotEntries, useTokens, useUserSend, useFill, useWordsAtCursor, useCore, useOpenLink, placeWords } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Composer } from "./Composer";
@@ -42,7 +42,7 @@ import { useHint, type HintId } from "./hints";
 import { S } from "./strings";
 import { useOwn } from "./own";
 import { useTalkHere } from "./talk-now";
-import { carryUnsent, keepUnsent, nextFileId, takeUnsent, unsentOf, type CarriedUnsent, type HeldFile } from "./unsent";
+import { bringBack, bringFiles, carryUnsent, keepUnsent, nextFileId, takeUnsent, unsentOf, type CarriedUnsent, type HeldFile } from "./unsent";
 import type { ComposerActionId, ComposerBranches, ComposerFolders, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting, ContextFill } from "./types";
 
 /** An environment's folders as one-use tokens and names (`agent.folders`): inside one, or its home with the ones used last. */
@@ -330,6 +330,14 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // (installing or turning on a plugin with its own layer loads it again).
   const came = useCarried<CarriedUnsent>(`composer.unsent:${id}`, carryUnsent);
   useState(() => { if (came !== undefined) takeUnsent(came); });
+  // A window that opens later has them too: from what the app kept on this computer, there before the box is first drawn.
+  const stands = useKeptHere();
+  const broughtTo = useRef<{ id: string; files: number } | undefined>(undefined);
+  if (broughtTo.current?.id !== id) {
+    const box = stands.read().boxes[id];
+    broughtTo.current = { id, files: unsentOf(id).files.length > 0 ? 0 : box?.files ?? 0 };
+    bringBack(id, box?.words);
+  }
   const [draft, keepDraft] = useKept<string>(`composer.draft:${id}`, () => unsentOf(id).draft);
   const drawnFor = useRef<string | undefined>(undefined);
   if (drawnFor.current !== id) { drawnFor.current = id; if (unsentOf(id).draft !== draft) keepUnsent(id, { draft }); }
@@ -360,6 +368,26 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const heldFiles = held.current;
   useEffect(() => { for (const f of heldFiles) if (f.data === undefined) void f.bytes.then((b) => { f.data = b; }, () => undefined); }, [heldFiles]);
   const takesFiles = kind === "coding";
+  // The files that stood there come a moment after the words; until they are here nothing is said of the box, or they would be forgotten.
+  const [coming, setComing] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if ((broughtTo.current?.files ?? 0) === 0) return;
+    let on = true;
+    setComing(id);
+    void stands.files(id).then((came) => { bringFiles(id, came, (name) => pictureMediaType(name)); if (on) drawFiles(); }).finally(() => { if (on) setComing(undefined); });
+    return () => { on = false; };
+  }, [id, stands]);
+  // What stands in the box, for the next window: gone once it is sent or emptied, and never a private chat's.
+  const leavesNothing = session === undefined || (session as { private?: boolean }).private === true;
+  useEffect(() => {
+    if (leavesNothing || coming === id) return;
+    let on = true;
+    const say = () => { if (on) stands.box(id, draft, heldFiles.flatMap((f) => f.at ?? [])); };
+    say();
+    const later = heldFiles.filter((f) => f.lies !== undefined && f.at === undefined);
+    if (later.length > 0) void Promise.all(later.map((f) => f.lies!.then((at) => { if (at !== undefined) f.at = at; }))).then(say);
+    return () => { on = false; };
+  }, [id, draft, heldFiles, leavesNothing, coming, stands]);
   const [sending, setSending] = useOwn(id, false, { keep: true });
   const drop = useCallback((gone: (f: HeldFile) => boolean): void => {
     held.current = held.current.filter((f) => !gone(f));
@@ -368,7 +396,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // reads the dropped files' paths in main and tells the page). The same picture arriving by both doors within a
   // moment is one picture.
   const handedOver = useRef(new Map<string, number>());
-  const take = useCallback((items: { name: string; mediaType?: string; size?: number; previewUrl?: string; bytes: Promise<Uint8Array> }[]): void => {
+  const take = useCallback((items: { name: string; mediaType?: string; size?: number; previewUrl?: string; bytes: Promise<Uint8Array>; lies?: Promise<string | undefined> }[]): void => {
     const said: string[] = [];
     const say = (line: string): void => { if (!said.includes(line)) said.push(line); };
     const pictures = held.current.filter((f) => f.mediaType !== undefined).length;
@@ -384,7 +412,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         if (fileRoom <= 0) { say(S.attachTooManyFiles); continue; }
         fileRoom--;
         const id = nextFileId();
-        keep.push({ id, name: item.name, bytes: item.bytes });
+        keep.push({ id, name: item.name, bytes: item.bytes, ...(item.lies !== undefined ? { lies: item.lies } : {}) });
         // A folder dropped on the box looks like a file until it is read.
         item.bytes.then((b) => b.length > 0, () => false).then((ok) => {
           if (ok || !held.current.some((f) => f.id === id)) return;
@@ -396,7 +424,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       if (item.size !== undefined && item.size > MAX_PICTURE_BYTES) { say(S.attachPictureTooBig); continue; }
       if (room <= 0) { say(S.attachTooManyPictures); continue; }
       room--;
-      keep.push({ id: nextFileId(), name: item.name, mediaType, ...(item.previewUrl !== undefined ? { previewUrl: item.previewUrl } : {}), bytes: item.bytes });
+      keep.push({ id: nextFileId(), name: item.name, mediaType, ...(item.previewUrl !== undefined ? { previewUrl: item.previewUrl } : {}), bytes: item.bytes, ...(item.lies !== undefined ? { lies: item.lies } : {}) });
     }
     if (keep.length > 0) held.current = [...held.current, ...keep];
     if (said.length > 0) setNotice(said.join(" "));
@@ -407,9 +435,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     take(files.map((f) => {
       let previewUrl: string | undefined;
       if (pictureMediaType(f.name, f.type) !== undefined) try { previewUrl = URL.createObjectURL(f); } catch { previewUrl = undefined; }
-      return { name: f.name, mediaType: f.type, size: f.size, ...(previewUrl !== undefined ? { previewUrl } : {}), bytes: f.arrayBuffer().then((b) => new Uint8Array(b)) };
+      return { name: f.name, mediaType: f.type, size: f.size, ...(previewUrl !== undefined ? { previewUrl } : {}), bytes: f.arrayBuffer().then((b) => new Uint8Array(b)), lies: stands.file(f) };
     }));
-  }, [take]);
+  }, [stands, take]);
   // A part of a page: one picture in the box, its words beside it as a file. It waits for the person's own Send.
   const takePart = useCallback((part: HandedPart): boolean => {
     const pictures = held.current.filter((f) => f.mediaType !== undefined).length;
@@ -430,7 +458,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   useEffect(() => onHanded?.(takePart), [onHanded, takePart]);
   const addGrants = useCallback((grants: readonly unknown[]): void => {
     const now = Date.now();
-    const items: { name: string; size?: number; previewUrl?: string; bytes: Promise<Uint8Array> }[] = [];
+    const items: { name: string; size?: number; previewUrl?: string; bytes: Promise<Uint8Array>; lies: Promise<string | undefined> }[] = [];
     for (const g of grants) {
       const grant = g as { token?: unknown; name?: unknown; kind?: unknown; size?: unknown };
       if (typeof grant.token !== "string" || typeof grant.name !== "string") continue;
@@ -443,10 +471,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       let url: string | undefined;
       try { url = api.files?.url?.(grant.token); } catch { url = undefined; }
       if (url === undefined) continue;
-      items.push({ name: grant.name, ...(size !== undefined ? { size } : {}), previewUrl: url, bytes: fetch(url).then((r) => { if (!r.ok) throw new Error("the file couldn't be read"); return r.arrayBuffer(); }).then((b) => new Uint8Array(b)) });
+      items.push({ name: grant.name, ...(size !== undefined ? { size } : {}), previewUrl: url, lies: stands.file(grant.token), bytes: fetch(url).then((r) => { if (!r.ok) throw new Error("the file couldn't be read"); return r.arrayBuffer(); }).then((b) => new Uint8Array(b)) });
     }
     if (items.length > 0) take(items);
-  }, [api, setNotice, take, takesFiles]);
+  }, [api, stands, setNotice, take, takesFiles]);
   // Files dropped on the page arrive as grants too (above): take those the composer's own drop didn't already bring.
   useEffect(() => api.files?.onDrop?.((grants) => addGrants(grants)), [api, addGrants]);
   const attach = useCallback((): void => {

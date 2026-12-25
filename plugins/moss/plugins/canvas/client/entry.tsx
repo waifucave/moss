@@ -7,7 +7,7 @@
 // * + asks for the last start and the recent folders (`agent.recent`, `ui.pick` with `recent`), the agent's models and
 //   efforts (`agent.options`), the folder dialog (`ui.pick`) and starts the session (`agent.start`), then opens its tab.
 // Until lanes CA and CG serve them, the calls that aren't served yet fail soft: the agent's own default, the dialog.
-import { MossIcon, SessionShard, Spot, useCodeRoutines, useDrawing, useProjects, useKept, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, SessionShard, Spot, useCodeRoutines, useDrawing, useProjects, useKept, useKeptHere, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { barLink, useBar, type BarLink } from "./bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, type CanvasProps, type View } from "./Canvas";
@@ -178,7 +178,15 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   const coreRef = useRef(core);
   coreRef.current = core;
   const send = useUserSend();
-  const [kept, setKept] = useKept<string>("new.draft", "");
+  // What stood in the box and was not sent is there in a window that opens later too (kept on this computer).
+  const here = useKeptHere();
+  const [kept, setKept] = useKept<string>("new.draft", () => here.read().boxes["new"]?.words ?? "");
+  const files = useRef<readonly string[] | undefined>(undefined);
+  const words = useRef(kept);
+  words.current = kept;
+  // (Said once its files are known: a box said without them would lose them.)
+  useEffect(() => { if (files.current !== undefined) here.box("new", kept, files.current); }, [here, kept]);
+  const stands = useMemo(() => ({ came: () => here.files("new"), lies: (f: File) => here.file(f), now: (at: readonly string[]) => { files.current = at; here.box("new", words.current, at); } }), [here]);
   const [chosen, setChosen] = useKept<StartChosen | undefined>("new.chosen", undefined);
   // In the search window the words are the window's; the page keeps them too (closing the search then loses nothing), unless words of its own wait there.
   const empty = useRef(kept === "");
@@ -198,6 +206,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   return (
     <div className="cv-project-room">
     <NewSessionPage
+      files={stands}
       onProject={setGoal} onNews={news}
       {...(mics.length > 0
         ? { mic: (insert: (words: string) => void) => mics.map((e) => <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ insert }} />) }

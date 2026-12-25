@@ -1965,6 +1965,12 @@ export class UiRuntime {
     return { windowId: part.windowId };
   }
 
+  /** One of the app's own parts in the document `frame` (throws if the mount isn't in it): its window and plugin; undefined for any other plugin's. */
+  ownPart(frame: FrameRef, mountId: string): { windowId: number; pluginId: string } | undefined {
+    const part = this.actInThisLayer(frame, mountId), p = part.plugin;
+    return p === undefined || p.source !== "bundled" || p.topId !== "moss" || p.layer !== "moss" ? undefined : { windowId: part.windowId, pluginId: p.id };
+  }
+
   /** The composer entry the core mounted in the document `frame` (throws if the mount isn't in it), or undefined for a
    *  mount that isn't in the `composer` spot. The session and bot are the props the declaring document gave the core
    *  for this mount, never anything the page says. */

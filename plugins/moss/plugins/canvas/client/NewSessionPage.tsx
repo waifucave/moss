@@ -21,6 +21,8 @@ const MAX_PICTURE_BYTES = 5.8 * 1024 * 1024;
 const MAX_FILES = 8;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const PICTURE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+/** A picture's type by its name; undefined for any other file. */
+const pictureOf = (name: string): string | undefined => { const end = /\.(png|jpe?g|webp)$/i.exec(name)?.[1]?.toLowerCase(); return end === undefined ? undefined : `image/${end === "jpg" ? "jpeg" : end}`; };
 const MAX_FIELD_HEIGHT = 240;
 /** The most rows a searched list shows at once. */
 const FOUND = 60;
@@ -32,6 +34,7 @@ export interface NewSessionPageProps {
   /** The words in the box: the window's to keep, so they are there after a look elsewhere. */
   draft: string;
   onDraft: (text: string) => void;
+  files?: StartFiles;
   /** The session is about a file of the person's library: it starts in the folder that file lies in. */
   library?: boolean;
   /** The microphone (a voice plugin's button), given what puts its words where the cursor is; it takes no room while there is none. */
@@ -74,7 +77,16 @@ export interface NewSessionPageProps {
 export interface StartChosen { computer?: string; folder?: StartFolder; agent?: string; pick?: ModelPick; worktree?: { base?: string } }
 
 /** A picture (it has a media type and is drawn as itself) or any other file (by its name). */
-interface Attached { id: string; name: string; data: Uint8Array; mediaType?: string; preview?: string }
+interface Attached { id: string; name: string; data: Uint8Array; mediaType?: string; preview?: string; /** The app's word for where it lies. */ at?: string }
+/** The files that stood in the box and were not sent, kept on this computer for the next window. */
+export interface StartFiles {
+  /** Those of the last time, each with the word for where it lies; the ones that are gone aren't among them. */
+  came(): Promise<readonly { id: string; file: { name: string; data: Uint8Array } }[]>;
+  /** The word for one just attached; none for a pasted picture. */
+  lies(file: File): Promise<string | undefined>;
+  /** Those that stand there now. */
+  now(at: readonly string[]): void;
+}
 
 const plain = (n: unknown): string => (typeof n === "string" ? n : typeof (n as { en?: unknown } | undefined)?.en === "string" ? (n as { en: string }).en : "");
 const has = (text: string, word: string) => text.toLowerCase().includes(word.trim().toLowerCase());
@@ -127,6 +139,22 @@ export function NewSessionPage(p: NewSessionPageProps) {
   useEffect(() => { if (compose) field.current?.setSelectionRange(field.current.value.length, field.current.value.length); }, [compose]);
   const insert = useWordsAtCursor(field, draft, onDraft);
   const files = useRef<HTMLInputElement>(null);
+  // Those of the last time first; nothing is said of the box before they are here.
+  const [asked, setAsked] = useState(p.files === undefined);
+  const { files: keeps } = p;
+  useEffect(() => {
+    if (keeps === undefined) return;
+    let on = true;
+    void keeps.came().then((came) => {
+      if (!on) return;
+      setAttached((was) => [...came.filter((c) => !was.some((a) => a.at === c.id)).map(({ id, file }): Attached => {
+        const mediaType = pictureOf(file.name);
+        return { id: `kept-${id}`, name: file.name, data: file.data, at: id, ...(mediaType !== undefined ? { mediaType, preview: URL.createObjectURL(new Blob([file.data as Uint8Array<ArrayBuffer>], { type: mediaType })) } : {}) };
+      }), ...was]);
+    }, () => undefined).finally(() => { if (on) setAsked(true); });
+    return () => { on = false; };
+  }, [keeps]);
+  useEffect(() => { if (asked) keeps?.now(attached.flatMap((a) => a.at ?? [])); }, [asked, attached, keeps]);
   const pills = { add: useRef<HTMLButtonElement>(null), folder: useRef<HTMLButtonElement>(null), where: useRef<HTMLButtonElement>(null), environment: useRef<HTMLButtonElement>(null), agent: useRef<HTMLButtonElement>(null), model: useRef<HTMLButtonElement>(null) } satisfies Record<StartMenu, RefObject<HTMLButtonElement | null>>;
   const wide = source.wide();
   const wanted = useRef(p.at ?? (came.current?.computer !== undefined ? { computer: came.current.computer } : undefined));
@@ -369,8 +397,8 @@ export function NewSessionPage(p: NewSessionPageProps) {
       if (f.size === 0) { no(S.unread(f.name)); continue; }
       if (f.size > (picture ? MAX_PICTURE_BYTES : MAX_FILE_BYTES)) { no(picture ? S.pictureTooBig : S.fileTooBig); continue; }
       if ((picture ? pictures-- : others--) <= 0) { no(picture ? S.tooManyPictures : S.tooManyFiles); continue; }
-      f.arrayBuffer().then((b) => {
-        setAttached((was) => [...was, { id: `${Date.now()}-${was.length}-${f.name}`, name: f.name, data: new Uint8Array(b), ...(picture ? { mediaType: f.type, preview: URL.createObjectURL(f) } : {}) }]);
+      Promise.all([f.arrayBuffer(), p.files?.lies(f)]).then(([b, at]) => {
+        setAttached((was) => [...was, { id: `${Date.now()}-${was.length}-${f.name}`, name: f.name, data: new Uint8Array(b), ...(at !== undefined ? { at } : {}), ...(picture ? { mediaType: f.type, preview: URL.createObjectURL(f) } : {}) }]);
       }).catch(() => no(S.unread(f.name))); // a dropped folder looks like a file until it is read
     }
   };
