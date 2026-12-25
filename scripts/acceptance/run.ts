@@ -9081,7 +9081,9 @@ async function reopenSteps(app: { exe: string; args: string[] }): Promise<void> 
           await until("the turn to be running (the fake asked)", 60_000, () => (fake!.requests.slice(asked).some((r) => r.lastUserText.includes(tag)) ? true : undefined), 200);
           let heldCall: string | undefined;
           if (toolCall) {
-            if (fake!.requests.slice(asked).some((r) => r.lastUserText.includes(tag) && r.answered === "text")) block("the bot has no Echo tool (the fixture plugin isn't installed: step 4)");
+            // (The safety reviewer reads the same words before the call runs, and has no such tool: its request, answered in text, says nothing of the turn's.)
+            const answers = fake!.requests.slice(asked).filter((r) => r.lastUserText.includes(tag)).map((r) => r.answered);
+            if (answers.length > 0 && answers.every((a) => a === "text")) block("the bot has no Echo tool (the fixture plugin isn't installed: step 4)");
             // The call running: its card (if any) answered as the app would, its tool_call in the log with no result.
             // The call's tool_call event comes BEFORE its approval card (the call waits in the approval, "in: the approval (a card waits
             // here for an answer)", until the card is answered): a call counted as running the moment its event shows can be one still
