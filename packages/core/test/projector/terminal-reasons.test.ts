@@ -81,6 +81,6 @@ describe("projector: the runtime's own terminal reasons are visible (WS-23)", ()
 
   test("an empty refusal still says what happened, with no dangling separator", () => {
     const err = agentErrorOf(endTurnWith({ is_error: true, result: "", terminal_reason: "refusal" }));
-    expect(err).toMatchObject({ code: "refusal", message: CLASS_MESSAGE.refusal });
+    expect(err).toMatchObject({ code: "refusal", message: "The model declined to answer this. Ask in another way, or choose another model.", detail: CLASS_MESSAGE.refusal });
   });
 });
