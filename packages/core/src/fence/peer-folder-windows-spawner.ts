@@ -11,6 +11,7 @@
 // volume, or records more than the cap; its record can't be written. System tools run by their System32 path with argv,
 // never through a shell; every path the engine acts on is lstat'ed and never followed.
 import { win32 } from "node:path";
+import { answerOf } from "../platform/program-answer";
 import type { Caller } from "@waifucave/moss-protocol";
 import { fenceContextFor, type Fence, type FenceContext } from "../contracts/fence";
 import { ffiLib, ffiPtr } from "../platform/ffi";
@@ -34,10 +35,7 @@ export const runTool: ToolExec = async (argv, o = {}) => {
   try {
     const p = Bun.spawn([...argv], { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true, env: { ...minimalChildEnv(), ...(o.env ?? {}) } });
     const timer = setTimeout(() => { try { p.kill(); } catch { /* gone */ } }, o.timeoutMs ?? 60_000);
-    const [stdout, stderr] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-    const code = await p.exited;
-    clearTimeout(timer);
-    return { code, stdout, stderr };
+    try { return await answerOf(p, win32.basename(argv[0]!)); } finally { clearTimeout(timer); }
   } catch (e) { return { code: 1, stdout: "", stderr: e instanceof Error ? e.message : String(e) }; }
 };
 

@@ -1,6 +1,9 @@
 import { iconComponent, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 
 export const IconChevronDown = iconComponent("chevron-down", 14, "cl-window-icon");
+/** The Return key's sign. Drawn on Windows, where the text sign comes from a font of its own: the first time a computer needs that font, the window stood still for
+ *  up to 21 s. (The composer draws its own the same.) */
+export const returnSign = (windows = typeof navigator !== "undefined" && /win/i.test(navigator.platform)) => (windows ? <svg className="cl-search__sign" width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8.6 1.8v2.4a1.6 1.6 0 0 1-1.6 1.6H1.6M3.7 3.6 1.5 5.8l2.2 2.2" /></svg> : "\u21b5");
 
 // The bar's toggles and the panel headers.
 export const IconSession = iconComponent("panel", 18, "cl-panel-icon");

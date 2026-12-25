@@ -34,10 +34,10 @@ describe("the stage document", () => {
       st = r.state;
     }
     expect(st.pinned[0]).toEqual({ id: "p0", text: "item 0 with controls", at: expect.any(Number) });
-    expect(applyStage(st, { kind: "pin", text: "one more" }, o)).toMatchObject({ ok: false, said: expect.stringContaining("unpin one first") });
+    expect(applyStage(st, { kind: "pin", text: "one more" }, o)).toMatchObject({ ok: false, said: expect.stringContaining('unpin one first: p0 "item 0 with controls", p1 ') });
     expect(applyStage(st, { kind: "unpin", id: "p3" }, o)).toMatchObject({ ok: true });
     expect(applyStage(st, { kind: "unpin", id: "p3" }, o)).toMatchObject({ said: "Unpinned: item 3 with controls", shown: { kind: "unpin", handle: "p3" } });
-    expect(applyStage(st, { kind: "unpin", id: "zz" }, o)).toMatchObject({ ok: false, said: expect.stringContaining('their handles: "p0", "p1"') });
+    expect(applyStage(st, { kind: "unpin", id: "zz" }, o)).toMatchObject({ ok: false, said: expect.stringContaining('Pinned are p0 "item 0 with controls", p1 ') });
     expect(applyStage(st, { kind: "clearPins" }, o)).toMatchObject({ ok: true, state: { pinned: [] } });
     const party = applyStage(s, { kind: "celebrate" }, o);
     expect(party).toMatchObject({ ok: true, state: { mood: "joy", activity: { kind: "celebrate" }, nonce: 1, celebrations: 1 } });

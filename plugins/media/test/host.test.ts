@@ -175,14 +175,18 @@ describe("the media tools", () => {
 });
 
 describe("a long answer", () => {
-  test("a JSON answer over the limit is a JSON note, never JSON cut in the middle", async () => {
-    const { text, ANSWER_MAX } = await import("../host/tools");
-    const long = JSON.stringify({ rows: "x".repeat(ANSWER_MAX + 10) });
-    const r = JSON.parse((text(long).content[0] as { text: string }).text);
-    expect(r).toMatchObject({ tooLong: true, characters: long.length });
-    expect(r.start.length).toBe(4000);
-    const plain = (text("y".repeat(ANSWER_MAX + 5)).content[0] as { text: string }).text;
-    expect(plain).toContain("cut at");
+  test("300,000 characters come whole; past what can be handed over, whole items with the count, still readable", async () => {
+    const answer = async (n: number) => {
+      const frames = new Frames();
+      const items = Array.from({ length: n }, (_, i) => ({ id: i, name: "x".repeat(60) }));
+      await panel(frames, { answer: (m) => (m.op === "call" ? { result: { items, last: "end" } } : undefined) });
+      return textOf(await runTool(deps(frames), "MediaInspect", { app: "video", what: "clips" }));
+    };
+    expect(JSON.parse((await answer(3_000)).split("\n").slice(1).join("\n"))).toMatchObject({ last: "end" });
+    const [doc, said, ...rest] = (await answer(20_000)).split("\n");
+    const v = JSON.parse(rest.join("\n")) as { items: unknown[]; last: string };
+    expect([doc, v.last]).toEqual(["In a project with no file yet (the Video panel):", "end"]);
+    expect(said).toBe(`Too long to hand over whole. Here is items: the first ${v.items.length.toLocaleString("en-US")} of 20,000 items. Ask for less with what: clips, media, exports or sequence.`);
   });
 });
 
@@ -271,6 +275,30 @@ describe("which project, and what is there already", () => {
       expect([tool, (await w.one(tool, args)).split("\n")[0]]).toEqual([tool, "In A.fcproj (the Video panel of session s_2):"]);
     }
     expect(await w.one("MediaSave")).toBe("Saved A.fcproj to home/S/A.fcproj (the Video panel of session s_2).");
+  });
+
+  test("a session with no panel: another session's keeps its project unless the call says show: true; with unsaved work there it is refused", async () => {
+    const w = await two();
+    w.files.store.set("home/S/clip.mov", new Uint8Array([4]));
+    expect(await w.one("MediaOpen", { path: "home/S/B.fcproj" })).toBe("B.fcproj wasn't opened: this session has no Video panel of its own, and the Video panel of session s_2 shows A.fcproj. Pass show: true to open it there in place of A.fcproj, or ask the person to open the Video panel in this session.");
+    expect(await w.one("MediaOpen", { path: "home/S/clip.mov", app: "video" })).toContain("clip.mov wasn't imported: this session has no Video panel of its own");
+    expect(w.p.asked).toEqual([]);
+    expect(await w.one("MediaOpen", { path: "home/S/B.fcproj", show: true })).toBe("Opened B.fcproj in the Video panel of session s_2.");
+    expect(await w.own("MediaOpen", { path: "home/S/B.fcproj" })).toBe("Opened B.fcproj in Video.");
+    expect(w.p.asked.map((m) => m.op)).toEqual(["open", "open"]);
+    const frames = new Frames(), files = fakeFiles({ "home/S/B.fcproj": PROJECT });
+    const theirs = await panel(frames, { session: "s_2", state: { name: "A.fcproj", target: "home/S/A.fcproj", dirty: true }, answer: (m) => (m.op === "open" ? { opened: false, reason: "A.fcproj has unsaved changes", unsaved: true } : undefined) });
+    expect(textOf(await runTool(deps(frames, files, { caller: async () => "s_1" }), "MediaOpen", { path: "home/S/B.fcproj", show: true }))).toBe("A.fcproj has unsaved changes. Save it first, or pass discard: true");
+    expect(theirs.asked.map((m) => m.op)).toEqual(["open"]);
+  });
+
+  test("a project that waits for a session's panel is handed to its own, or to one with nothing open, never over another session's project", async () => {
+    const frames = new Frames(), files = fakeFiles({ "home/S/B.fcproj": PROJECT });
+    expect(textOf(await runTool(deps(frames, files, { caller: async () => "s_1" }), "MediaOpen", { path: "home/S/B.fcproj" }))).toContain("B.fcproj will open in Video when its panel opens.");
+    const theirs = await panel(frames, { session: "s_2", state: { name: "A.fcproj", target: "home/S/A.fcproj" } });
+    const own = await panel(frames, { session: "s_1" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect([theirs.asked.length, own.asked.map((m) => m.op)]).toEqual([0, ["open"]]);
   });
 
   test("a copy or an export over a file that is there is refused without replace: true, and never goes over a project that is open", async () => {
@@ -438,7 +466,7 @@ describe("two panels: which editor a call goes to, and what each answer says", (
     expect(textOf(await runTool(d, "MediaExport", { format: "gif", path: "home/S/a.gif" }))).toContain("both open");
   });
 
-  test("MediaExport's resolution reaches Motion's panel and no other", async () => {
+  test("MediaExport's resolution is Motion's: in Video the export is refused with why, and nothing is asked of the editor", async () => {
     const files = fakeFiles();
     const f = new Frames();
     const answer = (m: ToPanel) => (m.op === "export" ? new TextEncoder().encode("GIF89a-x") : undefined);
@@ -446,9 +474,9 @@ describe("two panels: which editor a call goes to, and what each answer says", (
     const m = await panel(f, { app: "effectcraft", answer });
     const d = { ...deps(f, files), downloads: downloads({ filmcraft: "ready", effectcraft: "ready" }) };
     await runTool(d, "MediaExport", { app: "motion", format: "gif", path: "home/S/m.gif", resolution: "quarter" });
-    await runTool(d, "MediaExport", { app: "video", format: "gif", path: "home/S/v.gif", resolution: "quarter" });
+    expect(textOf(await runTool(d, "MediaExport", { app: "video", format: "gif", path: "home/S/v.gif", resolution: "quarter" }))).toBe("Video exports at the sequence's own size, so nothing was exported: leave out resolution (it is Motion's).");
     expect(m.asked).toEqual([{ op: "export", format: "gif", resolution: "quarter" }]);
-    expect(v.asked).toEqual([{ op: "export", format: "gif" }]);
+    expect(v.asked).toEqual([]);
   });
 });
 

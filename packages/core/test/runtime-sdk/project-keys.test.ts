@@ -377,3 +377,11 @@ describe("a slow or failing thread", () => {
     expect(errors.filter((l) => l.includes("no-such-worker.ts") && l.includes("a build fault")).length).toBe(1);
   }, 30_000);
 });
+
+describe("the thread that works the keys out", () => {
+  test("loads little: not the model catalog, nor the runtime's host (18 MB of code at every start of a session before 2026-12-25)", async () => {
+    const built = await Bun.build({ entrypoints: [join(import.meta.dir, "../../src/runtime-sdk/project-keys-worker.ts")], target: "bun", ...{ macros: false } });
+    expect(built.success).toBe(true);
+    expect(built.outputs[0]!.size).toBeLessThan(2_000_000);
+  });
+});

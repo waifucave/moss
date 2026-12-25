@@ -1,5 +1,6 @@
 import { hookReadsStdinAsScript } from "@waifucave/moss-plugin-sdk";
 import { noteSpawned } from "../auth/moss-caller";
+import { outputOf } from "../platform/program-answer";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -77,7 +78,8 @@ export const STDERR_CAP = 1024;
 /** INTERNAL: exported only so the tests can measure the cap on a stream of their own; nothing else calls it. */
 export async function readCapped(stream: ReadableStream<Uint8Array> | null, cap: number, deadlineMs: number): Promise<string> {
   if (!stream) return "";
-  const reader = stream.getReader();
+  // (Its program has ended: once nothing more comes, a pipe something else holds isn't waited for to the deadline.)
+  const chunks = outputOf({ exited: Promise.resolve() }, stream, "a hook");
   let out = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -86,10 +88,9 @@ export async function readCapped(stream: ReadableStream<Uint8Array> | null, cap:
   const readLoop = (async () => {
     const decoder = new TextDecoder(); // UTF-8; {stream:true} keeps multibyte sequences intact across chunks
     try {
-      while (out.length < cap) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) out += decoder.decode(value, { stream: true });
+      for await (const value of chunks) {
+        out += decoder.decode(value, { stream: true });
+        if (out.length >= cap) break;
       }
     } catch {
       /* stream errored mid-read — keep whatever we already decoded */
@@ -104,12 +105,9 @@ export async function readCapped(stream: ReadableStream<Uint8Array> | null, cap:
   }
   if (timer !== undefined) clearTimeout(timer); // don't keep the event loop alive on the fast path
 
-  // Whether we hit the cap, hit EOF, or hit the deadline: cancel to release our read end. Do NOT
-  // await cancel() (on the grandchild-held path the underlying read is stuck; awaiting could re-hang)
-  // and swallow its rejection. readLoop may still be pending (its read() is stuck) — attach a catch so
-  // it can never surface as an unhandled rejection, and let it resolve on its own once cancel lands.
+  // At the cap and at the end `outputOf` has let our read end go. At the deadline a read may still be stuck: it lets go itself within
+  // its own bound (`MOST_LOOKS`), and is never awaited here.
   readLoop.catch(() => {});
-  void reader.cancel().catch(() => {});
   return out.slice(0, cap);
 }
 

@@ -2,10 +2,10 @@
 // speaks HTTP, so a database or a debugger's port isn't offered as a page. Read only when the person asks: nothing watches.
 //
 // Where a program works is its current folder (Linux: /proc; macOS: lsof). Windows doesn't tell another program's, so there it is one whose command line names the folder.
-import { execFile } from "node:child_process";
 import { readdir, readFile, readlink, realpath } from "node:fs/promises";
 import { connect as tcp } from "node:net";
 import { basename, sep } from "node:path";
+import { programAnswerLater } from "../../platform/program-answer";
 import { connect as tls } from "node:tls";
 
 export interface Listening {
@@ -35,9 +35,11 @@ const ANSWER_MS = 1_500;
 const ASKED_MAX = 40;
 
 /** What a command printed, also when it ended with an error (lsof does when one of the programs asked for is gone). */
-const run: Run = (cmd, args) => new Promise((done, fail) => {
-  execFile(cmd, [...args], { timeout: LOOK_MS, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout) => (err !== null && stdout === "" ? fail(err) : done(stdout)));
-});
+const run: Run = async (cmd, args) => {
+  const { code, stdout } = await programAnswerLater(cmd, args, { limitMs: LOOK_MS });
+  if (code !== 0 && stdout === "") throw new Error(`${cmd} gave no answer`);
+  return stdout;
+};
 
 /** `lsof -F pcn` over listeners: `p<pid>`, `c<program>`, then `n<address>:<port>` for each. */
 export function listenersOfLsof(text: string): Listening[] {

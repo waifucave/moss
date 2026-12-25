@@ -11,7 +11,7 @@ import { ChoiceMenu, type MenuItem, type WindowAction } from "@waifucave/moss-pl
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { chatOf, oneOfEach, sharesPlace } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { documentIcon, IconAction, IconClose, IconFindSession, IconGear, IconMore, IconProject, IconRoutine } from "./icons";
+import { documentIcon, IconAction, IconClose, IconFindSession, IconGear, IconMore, IconProject, IconRoutine, returnSign } from "./icons";
 import { fit, filtersOf, groupsOf, projectThings, sessionThings, TABS, tileStep, when, wordsOf, type Filter, type FoundKind, type SaidHit, type Thing } from "./find";
 import { Preview, usePreviews } from "./preview";
 import { onMac } from "./panel-keys";
@@ -265,7 +265,7 @@ export function SearchWindow(p: SearchProps) {
   useEffect(() => { if (hadMenu.current && menu === undefined) field.current?.focus(); hadMenu.current = menu !== undefined; }, [menu]);
 
   const key = (word: string, keys: readonly string[], act?: () => void) => {
-    const inner = <>{word}<span className="cl-search__caps">{keys.map((k) => <kbd key={k}>{k}</kbd>)}</span></>;
+    const inner = <>{word}<span className="cl-search__caps">{keys.map((k) => <kbd key={k}>{k === "↵" ? returnSign() : k}</kbd>)}</span></>;
     return act === undefined ? <span className="cl-search__key">{inner}</span> : <button type="button" tabIndex={-1} className="cl-search__key" onMouseDown={(e) => e.preventDefault()} onClick={act}>{inner}</button>;
   };
   const alt = onMac() ? "⌥" : "Alt";
@@ -312,7 +312,7 @@ export function SearchWindow(p: SearchProps) {
                     // eslint-disable-next-line jsx-a11y/click-events-have-key-events -- the keys are the field's
                     <div key={f.id} id={`${id}${i}`} role="option" aria-selected={i === at} className="cl-search__row" onMouseMove={() => { if (i !== at) setMarked(i); }} onMouseDown={(e) => e.preventDefault()} onClick={() => addFilter(f)}>
                       <span className="cl-search__words"><span className="cl-search__line"><span className="cl-search__title">{f.label}</span></span></span>
-                      {i === at && <span className="cl-search__return" aria-hidden="true">↵</span>}
+                      {i === at && <span className="cl-search__return" aria-hidden="true">{returnSign()}</span>}
                     </div>
                   );
                 })}
@@ -354,7 +354,7 @@ export function SearchWindow(p: SearchProps) {
                     {on && (t.more?.length ?? 0) > 0 && (
                       <button ref={dots} type="button" tabIndex={-1} className="cl-search__dots" aria-haspopup="menu" aria-expanded={menu === t.id} aria-label={S.rowActions(t.title)} title={S.keyActions} onClick={(e) => { e.stopPropagation(); openMenu(); }}><IconMore /></button>
                     )}
-                    {on && <span className="cl-search__return" aria-hidden="true">↵</span>}
+                    {on && <span className="cl-search__return" aria-hidden="true">{returnSign()}</span>}
                   </div>
                 );
               })}

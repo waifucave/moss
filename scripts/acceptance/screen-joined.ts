@@ -856,6 +856,8 @@ async function main(): Promise<void> {
 
     // Each press's two halves: to the card (its own clock when the click came), and from there to the picture that shows it.
     const presses: number[] = [], inward: number[] = [], outward: number[] = [];
+    // Where the panel's buttons are under its picture meanwhile: what runs beside them changes each second, and a button that moves is missed.
+    await cdp.evaluate(page, `(() => { const seen = window.__stop = new Set(), look = () => { const b = document.querySelector("[data-screen-stop]")?.getBoundingClientRect(), v = document.querySelector("[data-screen-view]")?.getBoundingClientRect(); if (b && v) { seen.add(Math.round(b.left) + "," + Math.round(b.top - v.bottom)); requestAnimationFrame(look); } }; look(); return true; })()`);
     // Several presses a second for as long as a person would work: one that doesn't show is looked into, never let go by.
     const PRESSES = RELAY ? 20 : 120;
     // What the block looked like last, from any picture: the first picture after a press may already show the change.
@@ -917,6 +919,8 @@ async function main(): Promise<void> {
     const said = await numbersOf(page);
     row("control_panel_says", said);
     check("panel_says_the_delay", / ms · /.test(said));
+    const places = (await cdp.evaluate(page, "[...window.__stop]")) as string[];
+    check("the_buttons_stay_where_they_are", places.length === 1, places.join(" "));
 
     await press("Stop watching", "[data-screen-stop]");
     await until("the watch ended on Beta", 10_000, () => /\[screen\] watch sc_\S+ ended/.test(logOf("Beta")));

@@ -1,7 +1,8 @@
 // The Office tools a bot calls (`mcp__office__*`): each one is relayed to the panel frame of the editor it names, over
 // that frame's channel, and answered with what the editor said, or plainly with why it couldn't be (no panel open, the
 // panel not showing, the editor not downloaded or not started). A save is reported only once it was written.
-import { changedText, hashOf } from "../shared/last-saved";
+import { fitted, fittedCells } from "../shared/fit";
+import { changedText, hashOf, IN_A_PANEL } from "../shared/last-saved";
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { APPS, appForFile, appNamed, baseName, extOf, samePath, type OfficeApp } from "../shared/apps";
 import { copyFormat, looksLike } from "../shared/save";
@@ -33,8 +34,6 @@ export interface ToolDeps {
   saveTimeoutMs?: number;
 }
 
-/** The longest text a tool answers with. */
-export const ANSWER_MAX = 100_000;
 /** How long OfficeSave waits for the panel: above its worst case, every step of which is bounded (the editor's save and
  *  a fallback copy, EDITOR_SAVE_MAX_MS 74 s, then its write, WRITE_MS 40 s), so the panel always answers first. */
 export const SAVE_RELAY_MS = 150_000;
@@ -45,14 +44,15 @@ export const STATUS_ASK_MS = 3_000;
 
 const APP_PARAM = { type: "string", description: "The editor: documents, sheets or slides (wordcraft, gridcraft, deckcraft also work)." };
 const DOC_PARAM = { type: "string", description: "The file this is about. With the panel showing, another file than the one open there is refused. Without the panel it is opened if it isn't already." };
+const SHOW_PARAM = { type: "boolean", description: "Open it in the panel the person has in view, when this session has none of its own." };
 const REPLACE_PARAM = { type: "boolean", description: "Write over a file that is already at `path` and isn't the open document, or over the document's own file when it was changed since." };
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false });
 
 export const TOOLS: readonly ToolDef[] = [
   { name: "OfficeStatus", description: "Which Office editors (Documents, Sheets, Slides) are downloaded, which panels are open and showing, and each one's open file and unsaved state.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
-  { name: "OfficeOpen", description: "Opens a .docx/.odt/.doc, .xlsx/.xls/.ods or .pptx/.ppt file. With the editor's panel showing: in the panel. With no panel showing: the editor's command-line program works on a copy (OfficeExecute, OfficeSave); a file held by a panel that isn't showing is refused.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a document with unsaved changes (they are lost)." } }, ["path"]) },
+  { name: "OfficeOpen", description: "Opens a .docx/.odt/.doc, .xlsx/.xls/.ods or .pptx/.ppt file. In this session's own panel when it has one. Without one: a copy of the session's own, which the editor's command-line program works on (OfficeExecute, OfficeSave), or, with show: true, the panel the person has in view. The answer says which. A file held by a panel that isn't showing is refused.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a document with unsaved changes (they are lost)." }, show: SHOW_PARAM }, ["path"]) },
   { name: "OfficeCommands", description: "The editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with OfficeExecute.", inputSchema: obj({ app: APP_PARAM, search: { type: "string" }, path: DOC_PARAM }, ["app"]), annotations: { readOnlyHint: true } },
-  { name: "OfficeInspect", description: "The open document's structure (`what: \"document\"`, the default) or the editor's interface state (`\"ui\"`), as JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["document", "ui"] }, params: { type: "object" }, path: DOC_PARAM }, ["app"]), annotations: { readOnlyHint: true } },
+  { name: "OfficeInspect", description: "The open document's structure (`what: \"document\"`, the default), a sheet's cells (`\"cells\"`, Sheets only) or the editor's interface state (`\"ui\"`), as JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["document", "cells", "ui"] }, params: { type: "object", description: "With cells: range (\"A1:D10\"; without it the used range), sheet (its name; without it the one shown), formulas: true for formulas, formatted: true for the text as shown." }, path: DOC_PARAM }, ["app"]), annotations: { readOnlyHint: true } },
   { name: "OfficeExecute", description: "Runs one of the editor's commands (from OfficeCommands) on the open document, with its parameters. The answer starts with the document it changed.", inputSchema: obj({ app: APP_PARAM, command: { type: "string" }, params: { type: "object" }, path: DOC_PARAM }, ["app", "command"]) },
   { name: "OfficeRequest", description: "Calls any method of the editor's control channel (e.g. Sheets' sheet.read or cell.get, Documents' ui.render) and answers its result.", inputSchema: obj({ app: APP_PARAM, method: { type: "string" }, params: { type: "object" } }, ["app", "method"]) },
   { name: "OfficeScreenshot", description: "A picture of the editor as it is drawn now.", inputSchema: obj({ app: APP_PARAM }, ["app"]), annotations: { readOnlyHint: true } },
@@ -61,7 +61,7 @@ export const TOOLS: readonly ToolDef[] = [
 
 export const READ_ONLY_TOOLS = TOOLS.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
 
-const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t.length > ANSWER_MAX ? `${t.slice(0, ANSWER_MAX)}\n… (cut at ${ANSWER_MAX} characters)` : t }], ...(isError ? { isError: true } : {}) });
+const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError: true } : {}) });
 const json = (v: unknown): string => {
   try {
     return JSON.stringify(v ?? null, null, 1);
@@ -70,6 +70,13 @@ const json = (v: unknown): string => {
   }
 };
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** What a read of cells may name, for `sheet.read`: a query, whatever else the call carries. */
+function cellsOf(app: OfficeApp, params: unknown): Record<string, unknown> {
+  if (app.id !== "gridcraft") refuse(`cells are read in Sheets; ${app.title} has none: use what: "document"`);
+  const p = (params !== null && typeof params === "object" ? params : {}) as Record<string, unknown>;
+  return Object.fromEntries(["range", "sheet", "formulas", "formatted"].filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
+}
 
 class Refusal extends Error {}
 const refuse = (m: string): never => {
@@ -90,8 +97,8 @@ const notThere = (app: OfficeApp): string =>
     : `${app.title}'s editor isn't downloaded yet. Ask the person to press "Get the editor" in the ${app.title} panel`;
 
 /** The frame a call goes to, ready to answer: or why there isn't one. */
-async function readyFrame(d: ToolDeps, app: OfficeApp, chosen?: Frame): Promise<Frame> {
-  const frame = chosen ?? (await d.frames.choose(app.id));
+async function readyFrame(d: Served, app: OfficeApp, at?: Frame): Promise<Frame> {
+  const frame = at ?? (await chosen(d, app));
   if (frame === undefined) return refuse(`the ${app.title} panel isn't open. Ask the person to open it (${button(app)}).`);
   const s = frame.state;
   if (s === undefined || s.fetched !== "ready") {
@@ -116,6 +123,12 @@ const panelOf = (d: Served, app: OfficeApp, f: Frame): string => `the ${app.titl
 const lineOf = (d: Served, app: OfficeApp, f: Frame): string => `In ${fileOf(f)} (${panelOf(d, app, f)}):`;
 const given = (path: unknown): string | undefined => (typeof path === "string" && path !== "" ? path : undefined);
 
+/** The panel a call goes to: the calling session's own (one in view first, then the one used last), else the one `Frames.choose` finds. */
+async function chosen(d: Served, app: OfficeApp): Promise<Frame | undefined> {
+  const own = d.me === undefined ? [] : d.frames.list(app.id).filter((f) => sessionOf(f) === d.me);
+  return own.sort((a, b) => Number(a.state?.hidden === true) - Number(b.state?.hidden === true) || (b.state?.activeAt ?? 0) - (a.state?.activeAt ?? 0))[0] ?? d.frames.choose(app.id);
+}
+
 /** The panel that holds the file at `path`. */
 async function holderOf(d: ToolDeps, app: OfficeApp, path: string): Promise<Frame | undefined> {
   const holds: Frame[] = [];
@@ -139,7 +152,7 @@ async function free(d: Served, app: OfficeApp, c: Copy | undefined, discard = fa
 }
 
 /** Where a call works: in a panel (its frame), or on a copy without one. A path means that file and no other: the panel that holds it, or the
- *  caller's copy of it; while a panel shows another file it is refused, with that file named. Without a path it is the caller's own panel or the
+ *  caller's copy of it; while the caller's own panel shows another file it is refused, with that file named. Without a path it is the caller's own panel or the
  *  copy it used last (both at once: refused, naming both; `either` lets a call that touches neither pass), then the panel used last. */
 async function place(d: Served, app: OfficeApp, path: string | undefined, either = false): Promise<Frame | "copy"> {
   const h = d.headless, me = d.me ?? "";
@@ -155,8 +168,10 @@ async function place(d: Served, app: OfficeApp, path: string | undefined, either
     const waits = d.frames.pending(app.id)?.path;
     if (h !== undefined && (holder !== undefined || (waits !== undefined && samePath(waits, path)))) return refuse(notShowing(app, path));
   }
-  const frame = await d.frames.choose(app.id);
+  const frame = await chosen(d, app);
   if (!showing(frame)) return h === undefined ? readyFrame(d, app, frame) : "copy";
+  // Another session's panel is not in the way of a file of the caller's own: it is worked on as a copy.
+  if (path !== undefined && h !== undefined && !mine(d, frame)) return "copy";
   if (path !== undefined) return refuse(`${baseName(path)} isn't the document in ${panelOf(d, app, frame)}: that is ${fileOf(frame)}. Nothing was done. Leave out path to work on ${fileOf(frame)}, or OfficeOpen ${baseName(path)} first.`);
   if (copy === undefined || (either && mine(d, frame))) return frame;
   if (!mine(d, frame)) return "copy";
@@ -169,7 +184,7 @@ async function shownPanel(d: Served, app: OfficeApp, what: string, path?: string
     const at = await place(d, app, path);
     return at === "copy" ? refuse(NO_PANEL(app, what)) : at;
   }
-  const frame = await d.frames.choose(app.id);
+  const frame = await chosen(d, app);
   return d.headless !== undefined && !showing(frame) ? refuse(NO_PANEL(app, what)) : readyFrame(d, app, frame);
 }
 
@@ -190,7 +205,7 @@ async function relay(d: ToolDeps, frame: Frame, msg: ToPanel, timeoutMs = d.time
   } catch (e) {
     const m = message(e);
     if ((e as { code?: unknown }).code === "timeout") {
-      if (msg.op === "save" || msg.op === "copy") refuse(`the panel didn't finish saving in ${Math.round(timeoutMs / 1000)} s, so it isn't known whether the file was written. Check with OfficeStatus (an unsaved document still shows as unsaved) before saving again.`);
+      if (msg.op === "save" || msg.op === "copy") refuse(`the panel didn't finish saving in ${Math.round(timeoutMs / 1000)} s, so it isn't known whether the file was written. Check with OfficeStatus (an unsaved document still shows as unsaved, and lastSave names the last file written) before saving again.`);
       refuse(`the editor didn't answer in ${Math.round(timeoutMs / 1000)} s (answers come while the panel shows). A command that timed out may still apply later: inspect before trying it again.`);
     }
     return refuse(m);
@@ -212,11 +227,22 @@ export async function runTool(deps: ToolDeps, name: string, raw: unknown): Promi
         const app = typeof args.app === "string" && args.app !== "" ? appOf(args) : appForFile(path) ?? refuse(`${baseName(path)}: no Office editor opens .${extOf(path) || "(no extension)"} files`);
         const h = d.headless, by = me ?? "", discard = args.discard === true;
         if (h === undefined) return text(await open(d, args));
-        const own = await h.copyAt(app.id, by, path);
-        if (!d.frames.list(app.id).some(showing)) {
+        const own = await h.copyAt(app.id, by, path), show = args.show === true;
+        const frames = d.frames.list(app.id), inView = frames.find(showing), holder = await holderOf(d, app, path);
+        // Another session's panel is the person's to look at: an open lands in it only when the call says it is to be seen.
+        const alone = d.me !== undefined && !frames.some((f) => mine(d, f));
+        if (inView === undefined || (alone && !show)) {
           const waits = d.frames.pending(app.id)?.path;
-          if ((await holderOf(d, app, path)) !== undefined || (waits !== undefined && samePath(waits, path))) refuse(notShowing(app, path));
-          return text(await h.open(app, path, discard, true, by));
+          if (showing(holder)) {
+            await free(d, app, own, discard);
+            h.leave(app.id, by);
+            return text(`${baseName(path)} is open already in ${panelOf(d, app, holder)}, so no copy was made: a call with its path works there, in front of the person.`);
+          }
+          if (holder !== undefined || (waits !== undefined && samePath(waits, path))) refuse(notShowing(app, path));
+          if (!(show && inView === undefined && alone)) {
+            const said = await h.open(app, path, discard, true, by);
+            return text(`${said}${inView !== undefined ? ` The person doesn't see it: OfficeOpen with show: true opens it in ${panelOf(d, app, inView)}, in place of ${fileOf(inView)}.` : ""}`);
+          }
         }
         if (own?.dirty === true && !discard) refuse(`${app.title} has changes made without the panel to ${baseName(path)} that aren't saved: OfficeSave first, so the panel doesn't open an older file; discard: true drops them.`);
         const said = await open(d, args);
@@ -232,15 +258,17 @@ export async function runTool(deps: ToolDeps, name: string, raw: unknown): Promi
         const list = commandList(result(await relay(d, await readyFrame(d, app, at), { op: "call", method: "commands", args: [] })));
         const q = typeof args.search === "string" ? args.search.trim().toLowerCase() : "";
         const found = q === "" ? list : list.filter((c) => JSON.stringify(c).toLowerCase().includes(q));
-        return text(`${found.length} of ${list.length} commands${q !== "" ? ` matching "${q}"` : ""}:\n${json(found)}`);
+        return text(`${found.length} of ${list.length} commands${q !== "" ? ` matching "${q}"` : ""}:\n${fitted(found, "Find one with search.")}`);
       }
       case "OfficeInspect": {
         const app = appOf(args);
         const at = args.what === "ui" ? await shownPanel(d, app, "The editor's interface state", given(args.path)) : await place(d, app, given(args.path));
-        if (at === "copy") return text(await d.headless!.inspect(app, args.path, me));
+        const cells = args.what === "cells" ? cellsOf(app, args.params) : undefined;
+        if (at === "copy") return text(await d.headless!.inspect(app, args.path, me, cells));
         const method = args.what === "ui" ? "uiInspect" : "docInspect";
         const frame = await readyFrame(d, app, at);
-        return text(`${lineOf(d, app, frame)}\n${json(result(await relay(d, frame, { op: "call", method, args: args.params === undefined ? [] : [args.params] })))}`);
+        if (cells !== undefined) return text(`${lineOf(d, app, frame)}\n${fittedCells(result(await relay(d, frame, { op: "call", method: "request", args: ["sheet.read", cells] })))}`);
+        return text(`${lineOf(d, app, frame)}\n${fitted(result(await relay(d, frame, { op: "call", method, args: args.params === undefined ? [] : [args.params] })))}`);
       }
       case "OfficeExecute": {
         const app = appOf(args);
@@ -249,14 +277,14 @@ export async function runTool(deps: ToolDeps, name: string, raw: unknown): Promi
         if (at === "copy") return text(await d.headless!.execute(app, args.command as string, args.params, args.path, me));
         const frame = await readyFrame(d, app, at);
         const line = lineOf(d, app, frame);
-        return text(`${line}\n${json(result(await relay(d, frame, { op: "call", method: "execute", args: [args.command, args.params ?? {}] })))}`);
+        return text(`${line}\n${fitted(result(await relay(d, frame, { op: "call", method: "execute", args: [args.command, args.params ?? {}] })))}`);
       }
       case "OfficeRequest": {
         const app = appOf(args);
         if (typeof args.method !== "string" || args.method === "") refuse("OfficeRequest needs a method");
         const frame = await shownPanel(d, app, "OfficeRequest");
         const line = lineOf(d, app, frame);
-        return text(`${line}\n${json(result(await relay(d, frame, { op: "call", method: "request", args: [args.method, args.params ?? {}] })))}`);
+        return text(`${line}\n${fitted(result(await relay(d, frame, { op: "call", method: "request", args: [args.method, args.params ?? {}] })))}`);
       }
       case "OfficeScreenshot": {
         const app = appOf(args);
@@ -305,6 +333,9 @@ async function askedName(d: ToolDeps, f: Frame): Promise<string | null> {
 /** What was said at open about the file a panel's document saves to. */
 const noted = (d: ToolDeps, f: Frame): string[] => d.guards.notes(f.state?.target);
 
+/** "40 s", "3 min", "2 h": how long ago, for a call that wonders whether its own save landed. */
+const agoOf = (ms: number): string => (ms < 120_000 ? `${Math.max(0, Math.round(ms / 1000))} s` : ms < 7_200_000 ? `${Math.round(ms / 60_000)} min` : `${Math.round(ms / 3_600_000)} h`);
+
 export async function status(d: Served): Promise<unknown> {
   const out: Record<string, unknown> = {};
   for (const app of APPS) {
@@ -330,11 +361,11 @@ export async function status(d: Served): Promise<unknown> {
   }
   if (d.headless !== undefined) out.withoutPanel = await d.headless.status(d.me);
   const w = lastWrite();
-  if (w !== undefined) out.lastSave = { wrote: `${w.bytes} bytes by the pieced write` };
+  if (w !== undefined) out.lastSave = { file: w.path.startsWith("grant:") ? "a file the person picked" : w.path, bytes: w.bytes, by: w.by === IN_A_PANEL ? "a panel" : w.by === d.me ? "this session" : `session ${w.by}`, ago: agoOf(Date.now() - w.at) };
   return out;
 }
 
-async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string> {
+async function open(d: Served, args: Record<string, unknown>): Promise<string> {
   const path = typeof args.path === "string" ? args.path : refuse("OfficeOpen needs a path");
   const app = typeof args.app === "string" && args.app !== "" ? appOf(args) : appForFile(path) ?? refuse(`${baseName(path)}: no Office editor opens .${extOf(path) || "(no extension)"} files`);
   if (![...app.writes, ...app.importOnly].includes(extOf(path))) refuse(`${app.title} doesn't open .${extOf(path) || "(no extension)"} files`);
@@ -343,15 +374,15 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   // refused open leaves the open document's own baseline alone).
   const prep = await d.guards.prepare(path, bytes);
   const { notes: found, blocked } = prep.opened;
-  const frame = await d.frames.choose(app.id);
-  const r = await d.frames.open(app, { name: baseName(path), path, bytes, ...(found.length > 0 ? { notes: found } : {}), ...(blocked !== undefined ? { blocked } : {}), guard: { id: prep.id, accept: prep.accept } }, frame, args.discard === true);
+  const frame = await chosen(d, app);
+  const r = await d.frames.open(app, { name: baseName(path), path, bytes, ...(d.me !== undefined && args.show !== true ? { by: d.me } : {}), ...(found.length > 0 ? { notes: found } : {}), ...(blocked !== undefined ? { blocked } : {}), guard: { id: prep.id, accept: prep.accept } }, frame, args.discard === true);
   const notes = `${app.importOnly.includes(extOf(path)) ? ` ${app.title} can't write .${extOf(path)}: saving it needs OfficeSave with a path ending .${app.native}.` : ""}${found.length > 0 ? ` ${found.join(" ")}` : ""}`;
   if (r.delivered) {
     // The panel round-trips the opened document through the editor, unchanged, to see what it fails to take in: said here once it has.
     const waiting = d.guards.has(path) && !(await d.guards.settled(path, d.checkWaitMs ?? CHECK_WAIT_MS));
     const said = d.guards.notes(path);
     const late = said.filter((n) => !found.includes(n));
-    return `Opened ${baseName(path)} in ${app.title}.${notes}${late.length > 0 ? ` ${late.join(" ")}` : ""}${waiting ? ` ${app.title} is still checking what the editor keeps of it; OfficeStatus lists what it found.` : ""}`;
+    return `Opened ${baseName(path)} in ${mine(d, r.frame) ? app.title : panelOf(d, app, r.frame)}.${notes}${late.length > 0 ? ` ${late.join(" ")}` : ""}${waiting ? ` ${app.title} is still checking what the editor keeps of it; OfficeStatus lists what it found.` : ""}`;
   }
   if ("refused" in r) return refuse(`${baseName(path)} wasn't opened: ${r.refused}. Save it first, or pass discard: true to replace it.`);
   // The editor didn't show the file as a document of its own: the panel's open document and its save target are as they were.

@@ -85,13 +85,25 @@ final class BotTopUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Select Text"].exists)
     }
 
-    /// The app is busy for 200 ms just after the finger went down: the way the finger went meanwhile counts.
-    func testASwipeAnswersWhenTheAppIsBusyJustAfterTheTouch() {
-        let app = launch(["-scrollTop", "-holdAfterTouch", "200"])
-        let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
-        XCTAssertTrue(bubble.waitForExistence(timeout: 30))
-        bubble.swipeLeft()
-        XCTAssertTrue(element(app, "reply-thread").waitForExistence(timeout: 10))
+    /// The app is busy for longer than a hold takes, just after the finger went down: what the finger did meanwhile counts, by its own time. A swipe
+    /// answers or opens the side panel, a drag scrolls, and none of them is a hold.
+    func testAQuickFingerIsUnderstoodWhenTheAppIsBusyJustAfterTheTouch() {
+        for way in [CGVector(dx: -120, dy: 0), CGVector(dx: 120, dy: 0), CGVector(dx: 0, dy: -160)] {
+            let app = launch(["-scenario", "quiet", "-scrollTop", "-holdAfterTouch", "600"])
+            let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
+            XCTAssertTrue(bubble.waitForExistence(timeout: 30))
+            AuditRunner.settle(app, name: "swipe", size: nil)
+            let before = bubble.frame.minY, from = bubble.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            from.press(forDuration: 0.01, thenDragTo: from.withOffset(way), withVelocity: .fast, thenHoldForDuration: 0)
+            if way.dx < 0 { XCTAssertTrue(element(app, "reply-thread").waitForExistence(timeout: 10), "a swipe to the left answers") }
+            if way.dx > 0 { XCTAssertTrue(app.buttons["Close the side panel"].waitForExistence(timeout: 10), "one to the right opens the panel") }
+            if way.dx == 0 {
+                AuditRunner.settle(app, name: "swipe", size: nil)
+                XCTAssertTrue(!bubble.exists || bubble.frame.minY < before - 60, "a drag scrolls")
+            }
+            XCTAssertFalse(app.buttons["Copy"].exists, "no hold")
+            app.terminate()
+        }
     }
 
     /// A drag that goes mostly up is the list's, however far it also goes to the left.
@@ -115,7 +127,8 @@ final class BotTopUITests: XCTestCase {
             let from = window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5))
             from.press(forDuration: 0.01, thenDragTo: from.withOffset(way), withVelocity: .fast, thenHoldForDuration: 0)
         }
-        drag(from: 0.4, by: CGVector(dx: 80, dy: -160))
+        // (From the bare page beside the messages.)
+        drag(from: 0.75, by: CGVector(dx: 80, dy: -160))
         XCTAssertFalse(close.waitForExistence(timeout: 3))
         drag(from: 0.3, by: CGVector(dx: 140, dy: 0))
         XCTAssertTrue(close.waitForExistence(timeout: 10))
