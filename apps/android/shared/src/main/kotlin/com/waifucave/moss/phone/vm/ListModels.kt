@@ -300,10 +300,18 @@ class SessionsListModel(private val client: EngineClient) {
     val loadFailed: Boolean get() = errorText != null
     private val listener = Listener()
 
-    /** Groups ordered by their newest session; sessions inside newest first. Archived sessions and bots' own threads stay out. */
+    /** What the lists show: the person's sessions, and one a bot started when one of theirs stands under it. */
+    val inLists: List<SessionRow>
+        get() {
+            val open = rows.filter { it.archived != true }
+            val over = open.filter { it.isListed && !it.pinned }.mapNotNullTo(mutableSetOf()) { it.standsUnder }
+            return open.filter { it.isListed || it.isBots && it.id in over }
+        }
+
+    /** Groups ordered by their newest session; sessions inside newest first. Archived sessions and bots' own threads stay out ([inLists]). */
     val groups: List<SessionGroup>
         get() {
-            val visible = rows.filter { it.archived != true && it.isListed }
+            val visible = inLists
             return visible.groupBy { it.project }
                 .map { (k, v) -> SessionGroup(k.ifEmpty { "No folder" }, v.sortedByDescending { it.updatedAt }) }
                 .sortedWith(compareByDescending<SessionGroup> { it.sessions.firstOrNull()?.updatedAt ?: 0 }.thenBy { it.project })

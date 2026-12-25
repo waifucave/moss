@@ -1562,6 +1562,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     }
     if (agents && node && links) {
       const { manager, backends } = agents;
+      if (everywhere) closers.push(manager.followCards(everywhere));
       const computers = node.registry;
       const self = () => computers.self().name;
       const fileDoor = () => ({

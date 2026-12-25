@@ -58,12 +58,18 @@ public final class SessionsListModel {
 
     public init(client: EngineClient) { self.client = client }
 
-    /// Groups ordered by their newest session; sessions inside newest first. Archived sessions and bots' own threads stay out.
+    /// Groups ordered by their newest session; sessions inside newest first. Archived sessions and bots' own threads stay out (`inLists`).
     public var groups: [SessionGroup] {
-        let visible = rows.filter { $0.archived != true && $0.isListed }
+        let visible = inLists
         let grouped = Dictionary(grouping: visible, by: \.project)
         return grouped.map { SessionGroup(project: $0.key.isEmpty ? "No folder" : $0.key, sessions: $0.value.sorted { $0.updatedAt > $1.updatedAt }) }
             .sorted { ($0.sessions.first?.updatedAt ?? 0, $1.project) > ($1.sessions.first?.updatedAt ?? 0, $0.project) }
+    }
+    /// What the lists show: the person's sessions, and one a bot started when one of theirs stands under it.
+    var inLists: [SessionRow] {
+        let open = rows.filter { $0.archived != true }
+        let over = Set(open.filter { $0.isListed && $0.pinned != true }.compactMap(\.standsUnder))
+        return open.filter { $0.isListed || ($0.isBots && over.contains($0.id)) }
     }
     /// The sessions another one started, by that one's id, newest first (a project's own members stand in their project).
     var started: [String: [SessionRow]] {

@@ -533,6 +533,8 @@ export interface IpcHooks {
   openKey?(target: KeyTarget): Promise<boolean>;
   /** Opens the setup guide again (`app.openSetup`, the person's press in Settings). */
   openGuide?(): Promise<void>;
+  /** Brings MOSS Code forward at a session: this process's window, or the program the engine starts for its host. */
+  showSession?(session: string): Promise<void>;
   /** What the last update changed (`app.news`). */
   news?: { page(): string | undefined; looked(): void };
   /** Main's own native question before Settings raises an environment's level to Fully automatic (`settings.set`). */
@@ -926,6 +928,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       ...(hooks.pickFiles ? { saveAs: async (w: number, suggestedName: string, filters: readonly { name: string; extensions: string[] }[]) => (await hooks.pickFiles!(w, { kind: "save", multiple: false, forWriting: true, suggestedName, filters: filters.map((f) => ({ name: f.name, extensions: [...f.extensions] })) }))[0] } : {}),
       ...(hooks.openKey ? { openKey: (target: KeyTarget) => hooks.openKey!(target) } : {}),
       ...(hooks.openGuide ? { openGuide: () => hooks.openGuide!() } : {}),
+      ...(hooks.showSession ? { showSession: (session: string) => hooks.showSession!(session) } : {}),
       ...(hooks.news ? { news: hooks.news } : {}),
       ...(hooks.confirmFullyAutomatic ? { confirmFullyAutomatic: (w: number, q: { environment: string; self: boolean; choice: string }) => hooks.confirmFullyAutomatic!(w, q) } : {}),
       ...(hooks.openLink ? { openLink: (url: string) => hooks.openLink!(pluginId, url) } : {}),
