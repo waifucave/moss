@@ -48,14 +48,17 @@ export async function pageThereStep(d: MoveSessionDeps): Promise<string> {
     await start();
     if ((await ask("ui/set-view-state", { state: { title: "Kept on Beta" } })).error !== undefined) d.fail("the page's own state wasn't kept on Beta");
     // Its button: nothing runs until the yes, which is given where the session is.
-    let ran = false;
-    const call = ask("tools/call", { name: "Refresh", arguments: {} }).finally(() => { ran = true; });
-    call.catch(() => undefined);
-    await d.until("the page's call answered with a yes on Beta", 60_000, async () => {
-      if (ran || app.refreshes() !== 0) d.fail("the page's call ran before its card was answered");
-      return d.approve("Beta", (c) => c.session === id);
-    });
-    if (!JSON.stringify(await call).includes("acc-refresh-done") || app.refreshes() !== 1) d.fail(`after the yes the page's call ran ${app.refreshes()} time(s)`);
+    const button = async (times: number) => {
+      let ran = false;
+      const call = ask("tools/call", { name: "Refresh", arguments: {} }).finally(() => { ran = true; });
+      call.catch(() => undefined);
+      await d.until("the page's call answered with a yes on Beta", 60_000, async () => {
+        if (ran || app.refreshes() !== times - 1) d.fail("the page's call ran before its card was answered");
+        return d.approve("Beta", (c) => c.session === id);
+      });
+      if (!JSON.stringify(await call).includes("acc-refresh-done") || app.refreshes() !== times) d.fail(`after the yes the page's calls ran ${app.refreshes()} time(s), not ${times}`);
+    };
+    await button(1);
     // By its address, as a session on Alpha reads the page of a connector that runs on Beta.
     const server = (await d.request<{ servers: { server: string; plugin?: string; tools: { name: string }[] }[] }>("Beta", "tool.permissions", {})).servers.find((s) => s.tools.some((t) => t.name === "Issue"))?.server;
     if (server === undefined) d.fail("Beta doesn't list the connector's tools");
@@ -68,7 +71,8 @@ export async function pageThereStep(d: MoveSessionDeps): Promise<string> {
     const again = await d.until("the page again after Beta's start", 120_000, () => start().catch(() => undefined), 2_000);
     if (JSON.stringify(again.viewState) !== JSON.stringify({ title: "Kept on Beta" })) d.fail(`after Beta's start the page was given back ${JSON.stringify(again.viewState)}`);
     if (app.seen.filter((m) => m === "tools/call:Issue").length !== calls) d.fail("its tool was called again after Beta's start");
-    return "asked for on Alpha, the form came on Beta and nothing was written; Alpha opened the page and it answered through Beta, its button ran once after the yes there; read by its address too; after Beta's start it opened again with its own state and no new call";
+    await button(2);
+    return "asked for on Alpha, the form came on Beta and nothing was written; Alpha opened the page and it answered through Beta, its button ran once after the yes there; read by its address too; after Beta's start it opened again with its own state and no new call, and its button ran again after a yes";
   } finally {
     if (plugin !== undefined) {
       const rm = await d.request<{ card?: string }>("Beta", "plugin.remove", { id: plugin }).catch(() => undefined);

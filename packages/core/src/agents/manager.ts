@@ -1986,7 +1986,7 @@ export class AgentManager {
         // The person wrote on: a plan that still waits is out of date.
         if (entry.bot === undefined && this.#o.host.get(id)?.planning !== undefined) this.#o.plans?.()?.endPlans(id);
         entry.began = input;
-        entry.inWindow = entry.bot === undefined && origin === "user" && windowWords.from(input);
+        entry.inWindow = entry.bot === undefined && windowWords.from(input);
         entry.toldNotOpened = entry.notOpened === true;
         entry.notOpened = false;
         this.#o.turnStarted?.(id, input, origin);
@@ -3661,7 +3661,7 @@ export class AgentManager {
           computer: e.computer, origin: e.driver.currentOrigin() ?? "agent",
           ...(e.bot === undefined ? {} : { bot: e.bot }), ...(this.#routineLevelOf(e) === undefined ? {} : { level: this.#routineLevelOf(e)! }), ...(signal ? { signal } : {}),
           session: this.#facts(e),
-          ...(e.inWindow === true && e.driver.currentOrigin() === "user" ? { inWindow: true } : {}),
+          ...(e.inWindow === true ? { inWindow: true } : {}),
         });
         // What its result shows stays in MOSS, for the conversation; the agent gets the content.
         if (r.display !== undefined && !r.isError) e.shows.put(c.tool, c.input, r.display);

@@ -23,8 +23,9 @@ export class WindowWords {
 
   has(clientMessageId: string): boolean { return this.#ids.has(clientMessageId); }
 
-  /** Whether a turn, or what joins one, is the person's own words from there. */
-  from(input: TurnInput): boolean { return input.from === "user" && (input.relayed === undefined || input.relayed.signed) && this.has(input.clientMessageId); }
+  /** Whether a turn, or what joins one, is the person's own words from there. One another of their environments passed on counts too, signed or not: that
+   *  environment's engine heard it in its window and says so with it (`KeptAct.window`), and it decides only whether a page may stand for the work. */
+  from(input: TurnInput): boolean { return input.from === "user" && this.has(input.clientMessageId); }
 }
 
 /** This engine's one record of them. */

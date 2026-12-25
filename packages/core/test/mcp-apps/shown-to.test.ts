@@ -109,7 +109,8 @@ test("a message counts as written in the window only where the engine heard it f
   words.heard("from-window");
   expect(words.from(said("from-window"))).toBe(true);
   expect(words.from(said("from-window", { relayed: { by: "studio", signed: true } }))).toBe(true);
-  expect(words.from(said("from-window", { relayed: { by: "studio", signed: false } }))).toBe(false);
+  expect(words.from(said("from-window", { relayed: { by: "studio", signed: false } }))).toBe(true);
+  expect(words.from(said("from-elsewhere", { relayed: { by: "studio", signed: true } }))).toBe(false);
   expect(words.from(said("from-phone"))).toBe(false);
   expect(words.from({ from: "routine", routine: "r", name: "Nightly", sideThread: "t", text: "go" })).toBe(false);
   expect(words.from({ from: "session", session: "s_two", text: "open an issue" })).toBe(false);
