@@ -9,6 +9,7 @@
 // `peerSessionMethods` is the receiving side of `peer.session.send` (devices.ts), for a computer that runs a bot the
 // user messaged from another device: the sending device's signature decides whether the turn is the user's (N3).
 import type { AgentOffers } from "../agents/manager";
+import { MANY_REFUSED } from "../agents/many-agents";
 import type { RoutineEngine } from "../routines/engine";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
@@ -93,6 +94,8 @@ export interface SessionsMethodsDeps {
   changeAgentFolder?(id: string, folder: string): Promise<void>;
   /** `session.setStyle`. */
   setAgentStyle?(id: string, style: string): Promise<void>;
+  /** `session.setManyAgents`. */
+  setAgentMany?(id: string, on: boolean): Promise<void>;
   /** `session.setCompactAt`. */
   setAgentCompactAt?(id: string, size: number | null): Promise<void>;
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
@@ -842,6 +845,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session has an answer style");
       if (deps.setAgentStyle === undefined) throw new ContractError("refused", "this session has no answer style");
       await deps.setAgentStyle(id, style);
+      return { ok: true as const };
+    }),
+    [M.sessionSetManyAgents.name]: handler(M.sessionSetManyAgents, async ({ id, on }, ctx) => {
+      requireUser(ctx, "let a session work with many agents at once");
+      if (view(id).kind !== "coding" || deps.setAgentMany === undefined) throw new ContractError("refused", MANY_REFUSED);
+      await deps.setAgentMany(id, on);
       return { ok: true as const };
     }),
     [M.sessionSetCompactAt.name]: handler(M.sessionSetCompactAt, async ({ id, size }, ctx) => {

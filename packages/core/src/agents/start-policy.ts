@@ -19,7 +19,7 @@
 //   other origin is refused at once, no card: no one asked for it, and a bot can bring those turns about itself);
 //   MOSS's own from the user's turn, an agent's report (`task-notification`) or a routine's run, never from a
 //   plugin's, a peer's, another bot's or an agent's message.
-// * **How many agents a bot may have** (the owner's word, 2026-12-22): one number, "Agents per bot" (settings.ts
+// * **How many agents a bot may have** (the owner's word, 2026-12-22): one number, "Agents at once" (settings.ts
 //   `agentsPerBotFrom`, read at each start), counts for a bot's agents running at once, for its starts in one turn and for a
 //   routine's whole run; between two of the user's messages it is four times that, across the bot's conversation and every turn
 //   its agents' reports start (one count per root conversation, reset only by a turn the user's message starts, as `SeenUrls`). A
@@ -51,7 +51,7 @@ import { AGENTS_PER_BOT_DEFAULT, AGENTS_PER_BOT_TITLE } from "../settings";
 
 /** How many of the user's messages' worth of starts a conversation has between two of them. */
 export const STARTS_PER_MESSAGE_FACTOR = 4;
-/** The limits "Agents per bot" sets. */
+/** The limits "Agents at once" sets. */
 export const agentLimits = (perBot: number): { running: number; turn: number; routineRun: number; userMessage: number } =>
   ({ running: perBot, turn: perBot, routineRun: perBot, userMessage: perBot * STARTS_PER_MESSAGE_FACTOR });
 export { AGENT_TASK_CARD_MAX } from "../approvals/bot-check";
@@ -74,7 +74,7 @@ export class AgentStarts {
   readonly #rootOf: (sessionId: string) => string | undefined;
 
   /** `rootOf`: the conversation a session's starts are charged to (`budgetRootOf`, as `SeenUrls`); undefined when it
-   *  can't be known, and then nothing starts. `perBot`: the "Agents per bot" setting now. */
+   *  can't be known, and then nothing starts. `perBot`: the "Agents at once" setting now. */
   constructor(o: { rootOf?: (sessionId: string) => string | undefined; perBot?: () => number } = {}) {
     this.#rootOf = o.rootOf ?? ((id) => id);
     this.#perBot = o.perBot ?? (() => AGENTS_PER_BOT_DEFAULT);

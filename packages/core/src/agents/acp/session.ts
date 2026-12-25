@@ -255,6 +255,8 @@ export class AcpAgentSession implements AgentSession {
   readonly #mcpCallOf: OpenOptions["mcpCallOf"];
   readonly #scripts: OpenOptions["scripts"];
   readonly #away = new Set<string>();
+  /** Agents in the background whose question waits for its place (`MAX_OPEN_ASKS`). */
+  readonly #askNext: (() => void)[] = [];
   readonly #editsOf: OpenOptions["editsOf"];
   readonly #linesOf: OpenOptions["linesOf"];
   readonly #root: string;
@@ -974,9 +976,20 @@ export class AcpAgentSession implements AgentSession {
     return answer.outcome === "selected" && answer.optionId === "allow";
   }
 
+  #askPlace(signal: AbortSignal): Promise<void> {
+    return new Promise((next) => {
+      const over = () => { const at = this.#askNext.indexOf(go); if (at >= 0) this.#askNext.splice(at, 1); next(); };
+      const go = () => { signal.removeEventListener("abort", over); next(); };
+      this.#askNext.push(go);
+      signal.addEventListener("abort", over, { once: true });
+    });
+  }
+
   async #decide(ask: AgentPermissionAsk, signal: AbortSignal | undefined, child = false): Promise<AgentPermissionAnswer> {
     const { options } = ask;
     let answer: AgentPermissionAnswer = { outcome: "cancelled" };
+    // An agent in the background waits for its place among the open questions: many of them ask at once, and none of that is a flood.
+    while (child && this.#asking >= MAX_OPEN_ASKS && signal?.aborted === false) await this.#askPlace(signal);
     if (this.#asking >= MAX_OPEN_ASKS) {
       // A flood: refused without a card (review 12).
       const reject = options.find((o) => o.kind === "reject_once");
@@ -991,6 +1004,7 @@ export class AcpAgentSession implements AgentSession {
         answer = await Promise.race([request.catch((): AgentPermissionAnswer => ({ outcome: "cancelled" })), cancelled]);
       } finally {
         this.#asking--;
+        this.#askNext.shift()?.();
         // The stall window starts again from the answer: the wait was the user's, not the agent's.
         this.#lastProgress = this.#clock.now();
       }

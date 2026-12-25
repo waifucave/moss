@@ -1713,6 +1713,7 @@ export class DurableSessionHost implements SessionHost {
   taskStarted(id: string, task: string, info?: TaskInfo): void {
     // An agent run here for another computer has no session of its own here: its tasks are kept for that computer to ask about.
     this.tasks.started(id, task, info);
+    if (this.tasks.ofMany(id, task)) return this.#manyMoved(id);
     if (this.graph.has(id)) this.graph.taskStarted(id, task);
   }
 
@@ -1725,7 +1726,14 @@ export class DurableSessionHost implements SessionHost {
   taskEnded(id: string, task: string, failed = false): void {
     this.#agentEnded(id, task, failed);
     this.tasks.ended(id, task, failed);
+    if (this.tasks.ofMany(id, task)) return this.#manyMoved(id);
     if (this.graph.has(id)) this.graph.taskEnded(id, task);
+  }
+
+  /** One of many agents began or ended: the count its session's view shows. */
+  #manyMoved(id: string): void {
+    const s = this.#sessions.get(id);
+    if (s !== undefined && this.graph.has(id)) this.#emitView(s);
   }
 
   /** The task was an agent in the background: its row ends with it. */
@@ -4756,7 +4764,7 @@ export class DurableSessionHost implements SessionHost {
   #viewOf(s: Hosted): SessionView {
     const graph = this.graph.has(s.meta.id) ? this.graph.fields(s.meta.id) : {};
     // The icon is the store's, never what a copied view carried: the one place every list, get and `session_changed` is built.
-    const { icon: _copied, turnTokens: _then, ...was } = structuredClone(s.view);
+    const { icon: _copied, turnTokens: _then, manyAgents: _many, ...was } = structuredClone(s.view);
     const listed = s.meta.kept?.listed;
     const view = listed === undefined ? was : { ...was, status: listed.status, updatedAt: listed.at, listed: true as const };
     // So are a project's name and its main session's pin; a finished one's sessions stand alone, their copies here too.
@@ -4770,7 +4778,7 @@ export class DurableSessionHost implements SessionHost {
     const waits = s.meta.kind === "coding" ? s.queue.filter((q) => q.input.from === "user").length : 0;
     const shows = this.#shows.get(s.meta.id);
     const terminals = this.#terminals.get(s.meta.id);
-    return { ...view, ...(shows === undefined ? {} : { shows }), ...(terminals === undefined ? {} : { terminals }), ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: listed?.needsYou ?? { cards: s.cards, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...graph, ...(icon === undefined ? {} : { icon }) };
+    return { ...view, ...(shows === undefined ? {} : { shows }), ...(terminals === undefined ? {} : { terminals }), ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: listed?.needsYou ?? { cards: s.cards, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...((many) => (many === undefined ? {} : { manyAgents: many }))(this.tasks.manyOf(s.meta.id)), ...graph, ...(icon === undefined ? {} : { icon }) };
   }
 
   #emitView(s: Hosted): void {

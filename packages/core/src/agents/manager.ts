@@ -61,6 +61,7 @@ import { mkdir, realpath, readFile, rm, stat, mkdtemp } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { botSandbox, ownedFolderChain, saveBackgroundReport } from "../runtime-sdk/turn-loop/driver";
+import { MANY_REFUSED } from "./many-agents";
 import { chosenPlace, compactPlaces, sizeOfShare, thresholdOf, usualPlace, type CompactPlace } from "./compact-size";
 import { AgentBackground } from "./background";
 import { botChildSandboxSettings } from "./bot-child";
@@ -308,7 +309,7 @@ const DEFAULT_STYLE = "default";
 const FOLDERS_MAX = 20;
 
 /** What an agent takes from the person, as `session.offers` tells it. */
-export interface AgentOffers { joins: boolean; compacts: boolean; plans?: true; sideChats?: true; folders?: string[]; changesFolder?: true; style?: { now: string; list: { name: string; description: string }[] }; compactAt?: { size: number | null; auto: CompactPlace; sizes: CompactPlace[] }; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
+export interface AgentOffers { joins: boolean; compacts: boolean; plans?: true; sideChats?: true; folders?: string[]; changesFolder?: true; style?: { now: string; list: { name: string; description: string }[] }; manyAgents?: { on: boolean; atOnce: number; helpers?: true }; compactAt?: { size: number | null; auto: CompactPlace; sizes: CompactPlace[] }; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
 
 /** How often a held agent looks at the switch when the gate can't say it moved. */
 const PAUSE_POLL_MS = 1_000;
@@ -327,6 +328,8 @@ export interface AgentSessionHooks {
   changeAgentFolder(id: string, folder: string): Promise<void>;
   /** `session.setStyle`. */
   setAgentStyle(id: string, style: string): Promise<void>;
+  /** `session.setManyAgents`. */
+  setAgentMany?(id: string, on: boolean): Promise<void>;
   /** `session.setCompactAt`. */
   setAgentCompactAt(id: string, size: number | null): Promise<void>;
   /** `session.setLevel`: the session's own approval level; says when it applies. */
@@ -526,6 +529,7 @@ export interface RemoteAgentEntry extends ReadState {
     /** Answers all the folders it has now. */
     setFolder(folder: string, on: boolean): Promise<string[]>;
     setStyle(style: string): Promise<void>;
+    setManyAgents(on: boolean): Promise<void>;
     setCompactAt(at: number | null): Promise<void>;
   };
   promptOf(input: TurnInput): Promise<{ text: string; images?: PromptPicture[] }>;
@@ -1454,7 +1458,7 @@ export class AgentManager {
       ...(o.level === undefined ? {} : { level: o.level }), ...(o.chosen === undefined ? {} : { chosen: o.chosen }),
       // (A computer from before the mark doesn't say: such a session begins afresh when it can't be opened, as it did.)
       ...(o.reattach === undefined ? {} : { agentSessionId: o.reattach, heard: o.heard === true }),
-      ...(o.visual === true ? { visual: true as const } : {}), ...(o.folders === undefined ? {} : { folders: o.folders }), ...(o.style === undefined ? {} : { style: o.style }), ...(o.compactAt === undefined ? {} : { compactAt: o.compactAt }), ...(o.compactSize === undefined ? {} : { compactSize: o.compactSize }),
+      ...(o.visual === true ? { visual: true as const } : {}), ...(o.folders === undefined ? {} : { folders: o.folders }), ...(o.style === undefined ? {} : { style: o.style }), ...(o.manyAgents === true ? { manyAgents: true as const } : {}), ...(o.compactAt === undefined ? {} : { compactAt: o.compactAt }), ...(o.compactSize === undefined ? {} : { compactSize: o.compactSize }),
     };
     const record: AgentRecordFile = {
       v: 1, sessionId: o.id, backend: backend.id, computer: this.#o.computer, root: o.root, startedAt: daemon.startedAt, ...who,
@@ -2535,6 +2539,7 @@ export class AgentManager {
       // (A chat's added folders go with its own rules: `#chatPlaces`.)
       ...(e.daemon.folders === undefined || e.chat === true ? {} : { folders: this.#foldersOf(e) }),
       ...this.#compactShareOf(e),
+      ...(this.#manyOf(e)?.on === true ? { manyAgents: true as const } : {}),
       ...(e.model === undefined ? {} : { model: e.model }),
       ...(e.effort === undefined ? {} : { effort: e.effort }),
       // The essentials, and for a session the person opened in a graphical client the visual answers section after them: the
@@ -2996,6 +3001,7 @@ export class AgentManager {
       setAgentFolder: (id, folder, on) => this.setFolder(id, folder, on),
       changeAgentFolder: (id, folder) => this.changeFolder(id, folder),
       setAgentStyle: (id, style) => this.setStyle(id, style),
+      setAgentMany: (id, on) => this.setManyAgents(id, on),
       setAgentCompactAt: (id, size) => this.setCompactAt(id, size),
       setAgentLevel: (id, level, planning) => this.setLevel(id, level, planning),
       startAgentPlan: (id) => this.startPlan(id),
@@ -3033,7 +3039,7 @@ export class AgentManager {
       const rest = this.#sized(sessionId);
       if (rest !== undefined) {
         const last = this.#offered.get(rest.backend.id);
-        return { commands: [...(last?.commands ?? [])], joins: last?.joins ?? rest.backend.compacts === true, compacts: rest.backend.compacts === true, ...(this.#canPlan({ ...rest, id: sessionId }) ? { plans: true as const } : {}), ...this.#placesOf(rest) };
+        return { commands: [...(last?.commands ?? [])], joins: last?.joins ?? rest.backend.compacts === true, compacts: rest.backend.compacts === true, ...(this.#canPlan({ ...rest, id: sessionId }) ? { plans: true as const } : {}), ...((many) => (many === undefined ? {} : { manyAgents: many }))(this.#manyOf(rest)), ...this.#placesOf(rest) };
       }
       return { ...(there ?? { commands: [] }), joins: false, compacts: false };
     }
@@ -3046,7 +3052,7 @@ export class AgentManager {
     const reported = said.commands.map((c) => ({ ...c, kind: isSkill(c.name) ? "skill" as const : "command" as const }));
     if (own !== undefined || joins !== undefined) this.#offered.set(e.backend.id, { joins: said.joins, commands: reported });
     const skills = reported.some((c) => c.kind === "skill") ? [] : (await this.#skillsOf(e)).map((s) => ({ name: s.name, description: s.description.replace(/\s+/g, " ").trim().slice(0, 500), kind: "skill" as const }));
-    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#canPlan(e) ? { plans: true as const } : {}), ...(this.#takesFolders(e) && besideOf(e.backend).sideChats === true ? { sideChats: true as const } : {}), ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...(this.#changesFolder(e) ? { changesFolder: true as const } : {}), ...this.#stylesOf(e), ...this.#placesOf(e), commands: [...skills, ...reported].slice(0, 1_000) };
+    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#canPlan(e) ? { plans: true as const } : {}), ...(this.#takesFolders(e) && besideOf(e.backend).sideChats === true ? { sideChats: true as const } : {}), ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...(this.#changesFolder(e) ? { changesFolder: true as const } : {}), ...this.#stylesOf(e), ...((many) => (many === undefined ? {} : { manyAgents: many }))(this.#manyOf(e)), ...this.#placesOf(e), commands: [...skills, ...reported].slice(0, 1_000) };
   }
 
   /** The person's own session, run here: the one kind that is given more folders and an answer style. */
@@ -3208,6 +3214,31 @@ export class AgentManager {
     if (r === undefined || usual === undefined || window === undefined) return undefined;
     const size = r.daemon.compactSize ?? (r.daemon.compactAt === undefined ? undefined : sizeOfShare(window, r.daemon.compactAt));
     return size === undefined ? usualPlace(window, usual) : chosenPlace(window, size);
+  }
+
+  /** Whether it may split a big task among many agents: the person's own session, never a chat or a side chat. */
+  #manyOf(e: AtRest): AgentOffers["manyAgents"] {
+    if (!this.#takesFolders(e) || e.daemon.chat === true || this.#o.host.get(e.id)?.sideOf !== undefined) return undefined;
+    const can = e.backend.manyAgents?.(this.#modelOf(e));
+    return can === undefined ? undefined : { on: e.daemon.manyAgents === true, ...can };
+  }
+
+  /** `session.setManyAgents`: the agent is opened again with it, or without, at its next turn. */
+  async setManyAgents(sessionId: string, on: boolean): Promise<void> {
+    const kept = (d: AtRest["daemon"]) => { const { manyAgents: _was, ...rest } = d; return { ...rest, ...(on ? { manyAgents: true as const } : {}) }; };
+    const r = this.#remote.get(sessionId);
+    if (r) {
+      await r.driver.setManyAgents(on);
+      return this.#keepOf(r, kept(r.daemon));
+    }
+    const e = this.#sized(sessionId);
+    if (!e) throw new ContractError("not_found", `no session ${sessionId} runs on this environment`);
+    const now = this.#manyOf(e);
+    if (now === undefined && on) throw new ContractError("refused", MANY_REFUSED);
+    if (on === (e.daemon.manyAgents === true)) return;
+    this.#keep(e, kept(e.daemon));
+    const running = this.#entries.get(sessionId);
+    if (running?.session !== undefined) running.toolsRestart = true;
   }
 
   /** `session.setCompactAt`: the agent is opened again with it at its next turn. */

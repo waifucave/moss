@@ -142,7 +142,7 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
         "has is enough (\"acme/ember\"). A model's faster modes, where its provider offers them, are lines of their own",
         "(\"moss-code/anthropic/claude-opus-5-5-fast\"). Leave root out unless the task is about a certain folder: the agent",
         "then works in your own work folder. A refusal says what to do instead; nobody was asked for it. How many agents you",
-        "may have at once is the person's setting \"Agents per bot\": change it only when they ask you to.",
+        "may have at once is the person's setting \"Agents at once\": change it only when they ask you to.",
       ].join(" "),
       inputSchema: {
         type: "object",

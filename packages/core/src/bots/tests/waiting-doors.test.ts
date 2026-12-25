@@ -84,9 +84,9 @@ test("a session another environment keeps is asked there", async () => {
   expect(s.there).toEqual([["Laptop", { method: "session.offers", params: { id } }]]);
   // Its folders and its answer style too, and the environment that keeps it takes each of these.
   s.there.length = 0;
-  for (const [spec, more] of [[M.sessionAddFolder, { folder: "home/Laptop/site" }], [M.sessionRemoveFolder, { folder: "home/Laptop/site" }], [M.sessionChangeFolder, { folder: "home/Laptop/site" }], [M.sessionUnlinkPr, { url: "https://github.com/acme/tools/pull/13" }], [M.sessionSetStyle, { style: "default" }], [M.sessionSetCompactAt, { size: 500_000 }]] as const) await s.call(spec, { id, ...more }).catch(() => undefined);
-  expect(s.there.map((x) => (x as [string, { method: string }])[1].method)).toEqual(["session.addFolder", "session.removeFolder", "session.changeFolder", "session.unlinkPr", "session.setStyle", "session.setCompactAt"]);
-  for (const name of ["session.offers", "session.addFolder", "session.removeFolder", "session.changeFolder", "session.unlinkPr", "session.setStyle", "session.setCompactAt", "session.takeBack", "session.sendWaiting"]) expect(carried(name)?.key).toBe("id");
+  for (const [spec, more] of [[M.sessionAddFolder, { folder: "home/Laptop/site" }], [M.sessionRemoveFolder, { folder: "home/Laptop/site" }], [M.sessionChangeFolder, { folder: "home/Laptop/site" }], [M.sessionUnlinkPr, { url: "https://github.com/acme/tools/pull/13" }], [M.sessionSetStyle, { style: "default" }], [M.sessionSetManyAgents, { on: true }], [M.sessionSetCompactAt, { size: 500_000 }]] as const) await s.call(spec, { id, ...more }).catch(() => undefined);
+  expect(s.there.map((x) => (x as [string, { method: string }])[1].method)).toEqual(["session.addFolder", "session.removeFolder", "session.changeFolder", "session.unlinkPr", "session.setStyle", "session.setManyAgents", "session.setCompactAt"]);
+  for (const name of ["session.offers", "session.addFolder", "session.removeFolder", "session.changeFolder", "session.unlinkPr", "session.setStyle", "session.setManyAgents", "session.setCompactAt", "session.takeBack", "session.sendWaiting"]) expect(carried(name)?.key).toBe("id");
   await s.b.shutdown();
 });
 
