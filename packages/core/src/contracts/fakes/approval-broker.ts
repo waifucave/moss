@@ -4,7 +4,7 @@
 import { opensAt } from "../../fence/open-level";
 import { createHash, randomBytes } from "node:crypto";
 import {
-  type Card, type CardMeta, type CardOption, type CardOutcome, type Level,
+  type Card, type CardMeta, type CardOption, type CardOutcome, type Level, type Os,
   type TreeTransferParams, DEFAULT_LEVEL, TREE_TRANSFER, UNATTENDED_CARD_TIMEOUT_MS, answerTimeOk, callBindingInput, cardHashInput,
 } from "@waifucave/moss-protocol";
 import {
@@ -24,6 +24,8 @@ export interface FakeApprovalBrokerOptions {
   levels?: (computer: string) => Level;
   /** This environment's name: where given, a level that opens it (`fence/open-level.ts`) lets a bot's and an agent's acts here through, as the broker does. */
   localComputer?: string;
+  /** The system whose levels open it. Default: this one. */
+  opensOn?: () => Os;
   /** Each computer's fence, for rule 3; the fake checks every computer the request names. */
   fence?: (computer: string) => Pick<Fence, "touches"> | undefined;
   reviewer?: Reviewer;
@@ -61,6 +63,7 @@ export class FakeApprovalBroker implements ApprovalBroker {
   readonly #clock: Clock;
   readonly #levels: (computer: string) => Level;
   readonly #localComputer: string | undefined;
+  readonly #opensOn: (() => Os) | undefined;
   readonly #fence: FakeApprovalBrokerOptions["fence"];
   readonly #reviewer: Reviewer;
   readonly #verify: ProofVerifier;
@@ -76,6 +79,7 @@ export class FakeApprovalBroker implements ApprovalBroker {
     this.#clock = opts.clock;
     this.#levels = opts.levels ?? (() => DEFAULT_LEVEL);
     this.#localComputer = opts.localComputer;
+    this.#opensOn = opts.opensOn;
     this.#fence = opts.fence;
     this.#reviewer = opts.reviewer ?? (async () => "unavailable");
     this.#verify = opts.verify ?? (() => false);
@@ -183,7 +187,7 @@ export class FakeApprovalBroker implements ApprovalBroker {
     if (level === "read-only" && levelDecision(level, req.effect) !== "allow") return { allowed: false, by: "level", level };
     if (level === "read-only" && !bound) return { allowed: true, by: "level", level };
     const here = this.#localComputer !== undefined && req.computers.length > 0 && req.computers.every((c) => c === this.#localComputer);
-    if (!bound && here && opensAt(level) && (req.kind === "tool" || req.kind === "agent-permission") && (req as { cardAlways?: boolean }).cardAlways !== true) return { allowed: true, by: "level", level };
+    if (!bound && here && opensAt(level, this.#opensOn?.()) && (req.kind === "tool" || req.kind === "agent-permission") && (req as { cardAlways?: boolean }).cardAlways !== true) return { allowed: true, by: "level", level };
     // Rule 3: a write where a file runs later is refused; any other fenced path is a card.
     if (writesRunLater(req, this.#fence)) return { allowed: false, by: "fence" };
     // Rule 9: a bound call is a card, whatever a rule, the level or the reviewer would say.

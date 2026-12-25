@@ -267,6 +267,8 @@ export interface AgentManagerOptions {
    *  Otherwise, and without this, every command a bot's agent asks to run asks on a card (the coordinator's ruling on
    *  stage 2's review: a child is never wider than its bot). Asked at each command. */
   childCommandsHeld?: (child: { bot: string; parent?: string; rootPath: string; level: Level | undefined }) => boolean;
+  /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: this one. */
+  opensOn?: () => Os;
   /** Test seam: the PATH folders a bot's agent's exec sandbox holds by name (`execSandboxOf`). Default: this machine's, read at each draw
    *  (agents/bot-child.ts `hostShellHeldFolders`). */
   pathFolders?: () => readonly string[];
@@ -2756,7 +2758,7 @@ export class AgentManager {
     // both must be in it.
     const work = this.#ownRoot(e.rootPath, e.bot);
     // (Where the level opens this environment, `fence/open-level.ts`, neither this nor the next holds: the agent works as the person does.)
-    const open = opensAt(this.#levelOf(e));
+    const open = opensAt(this.#levelOf(e), this.#o.opensOn?.());
     // What holds at every level: the folders where other environments' appear in its bot's work folder.
     const realHome = e.bot === undefined ? undefined : realOf(() => realpathSync.native(this.#o.home));
     const misplaced = realHome !== undefined && WRITE_EFFECTS.includes(effectOf(raw.toolKind)) && resolved.paths.some((p) => inLiveFolders(p, realHome, e.bot!, hostOsOf()));
@@ -2942,7 +2944,7 @@ export class AgentManager {
    *  the bot's builder (`drawsBotChildSandbox`), and only while the bot holds its root. False on any doubt. */
   async #childCommandsHeld(e: Entry): Promise<boolean> {
     if (e.bot === undefined) return false;
-    if (opensAt(this.#levelOf(e))) return true;
+    if (opensAt(this.#levelOf(e), this.#o.opensOn?.())) return true;
     if ((e.backend as { drawsBotChildSandbox?: boolean }).drawsBotChildSandbox !== true) return false;
     try {
       // The root still leads where it led at the start: its real path recorded then is still a real path, and the
@@ -2958,7 +2960,7 @@ export class AgentManager {
   /** Whether a bot's agent's change of `path` is a run-later place: the names always (`runLaterByName`), and the
    *  child's drawn denies and the path classes when `childRunsLater` is given. True on any doubt. */
   #childRunsLater(e: Entry, path: string): boolean {
-    if (opensAt(this.#levelOf(e))) return false;
+    if (opensAt(this.#levelOf(e), this.#o.opensOn?.())) return false;
     try {
       if (this.#o.userHome !== undefined && runLaterByName(path, { os: hostOsOf(), userHome: this.#o.userHome, mossHome: this.#o.home })) return true;
       if (this.#o.childRunsLater === undefined || e.bot === undefined) return false;
@@ -3804,7 +3806,7 @@ export class AgentManager {
     const e = this.#entries.get(sessionId);
     // (A chat's commands are its own runtime's: `agents/chat.ts`.)
     if (e === undefined || e.peer !== undefined || e.chat === true) return undefined;
-    if (opensAt(this.#levelOf(e))) return openSandbox();
+    if (opensAt(this.#levelOf(e), this.#o.opensOn?.())) return openSandbox();
     const fence = this.#fenceOf(e);
     if (e.bot === undefined) {
       // Its notes' folder is open to it as to its Bash (which on Windows keeps the whole home closed, and never opens it to the local model).
