@@ -563,21 +563,18 @@
 
 /* The language chooser: a search box, then three columns of languages, each named in itself and in the
    app's language. */
-.cl-languages .cl-over__head {
-  padding-top: 21px;
-}
-
 .cl-languages .cl-over__body {
-  gap: 17px;
-  padding-top: 40px;
+  gap: 15px;
+  padding-top: 37px;
   padding-bottom: 0;
   overflow: hidden;
 }
 
 .cl-languages__search {
   height: 30px;
+  padding: 0 13px;
   /* A step lighter than the window in the dark, darker in the light. */
-  background: color-mix(in srgb, var(--moss-color-text) 5%, transparent);
+  background: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
 }
 
 .cl-languages__grid {
@@ -593,13 +590,17 @@
 .cl-languages__option {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
   align-items: center;
+  row-gap: 2px;
   min-height: 53px;
   padding: 6px 8px 6px var(--moss-space-m);
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
   color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
+  line-height: var(--moss-font-line-tight);
   text-align: left;
   cursor: pointer;
 }
@@ -624,7 +625,7 @@
 
 .cl-languages__name {
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-label);
 }
 
 .cl-languages__check {
@@ -1068,14 +1069,14 @@ li:first-child > .cl-settings__group {
 }
 
 /* MOSS Code's Settings (`data-code-settings`), measured from the owner's reference of 2026-12-22 (picture 114): a window over the darkened
-   app, its list with a thin line between the groups, one-line rows of 53, headings in semibold, small labels as filled chips, every choice in
+   app, its list with a thin line between the groups, one-line rows of 53, headings in medium, small labels as round filled chips, every choice in
    one filled track. MOSS has its own page and keeps the look above. */
 [data-code-settings] {
   position: relative;
 }
 
 [data-code-settings] .cl-settings__nav {
-  width: 219px;
+  width: 220px;
   overflow: visible;
 }
 
@@ -1095,8 +1096,8 @@ li:first-child > .cl-settings__group {
   content: "";
   display: block;
   height: var(--moss-line-width);
-  margin: var(--moss-space-m) 11px;
-  background: var(--moss-color-hairline);
+  margin: 11px 12px var(--moss-space-m);
+  background: light-dark(var(--moss-color-hairline), color-mix(in srgb, var(--moss-color-text) 8%, transparent));
 }
 
 [data-code-settings] .cl-settings__section > span {
@@ -1112,14 +1113,72 @@ li:first-child > .cl-settings__group {
 }
 
 [data-code-settings] .cl-settings__subhead {
-  margin: 36px 0 var(--moss-space-s);
-  font-weight: var(--moss-font-weight-semibold);
+  margin: 39px 0 15px;
+  font-weight: var(--moss-font-weight-medium);
   line-height: var(--moss-font-line-body);
 }
 
 [data-code-settings] .cl-settings__page > :first-child,
 [data-code-settings] .cl-settings__page > :first-child > .cl-settings__subhead:first-child {
   margin-top: 0;
+}
+
+/* The first heading is nearer its rows. */
+[data-code-settings] .cl-settings__page > .cl-settings__subhead:first-child,
+[data-code-settings] .cl-settings__page > :first-child > .cl-settings__subhead:first-child {
+  margin-bottom: 3px;
+}
+
+/* The window's name, its cross and the signs of its list, which are drawn 20 and so 16 high. */
+[data-code-settings] .cl-settings__title {
+  font-weight: var(--moss-font-weight-medium);
+}
+
+[data-code-settings] .cl-settings__close {
+  color: var(--moss-color-text);
+}
+
+[data-code-settings] .cl-settings__section {
+  padding: 0 8px;
+}
+
+[data-code-settings] .cl-settings__section > svg[data-moss-icon] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+[data-code-settings] .cl-settings__search {
+  gap: var(--moss-space-m);
+  padding: 0 8px;
+}
+
+[data-code-settings] .cl-settings__search > svg[data-moss-icon] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0 1px;
+}
+
+[data-code-settings] .cl-settings__button {
+  padding: 0 9px;
+}
+
+/* A choice fills its track, a good step lighter; every one of them in the text's colour. */
+[data-code-settings] .cl-settings__segmented {
+  gap: 0;
+  padding: 0 1px;
+}
+
+[data-code-settings] .cl-settings__segment {
+  min-height: 28px;
+  color: var(--moss-color-text);
+}
+
+[data-code-settings] .cl-settings__segment[aria-checked="true"] {
+  margin: 0 -1px;
+  padding: 0 13px;
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 15%, transparent), color-mix(in srgb, var(--moss-color-text) 21.5%, transparent));
 }
 
 [data-code-settings] .cl-settings__logs-head {
@@ -1132,6 +1191,7 @@ li:first-child > .cl-settings__group {
 
 [data-code-settings] .cl-settings__row {
   min-height: 53px;
+  border-bottom-color: light-dark(var(--moss-color-hairline), color-mix(in srgb, var(--moss-color-text) 5.5%, transparent));
 }
 
 /* A longer choice stands beside its label where it fits, and under it where it doesn't; its track ends with its last part. */
@@ -1160,6 +1220,15 @@ li:first-child > .cl-settings__group {
   }
 }
 
+/* A switch that is off, as everywhere in this window: a white knob, a track a fifth of the words' strength. */
+[data-code-settings] .cl-settings__switch:not([aria-checked="true"]) {
+  background: light-dark(var(--moss-color-hairline-raised), color-mix(in srgb, var(--moss-color-text) 21%, transparent));
+}
+
+[data-code-settings] .cl-settings__switch:not([aria-checked="true"]) > .cl-settings__knob {
+  background: light-dark(var(--moss-color-surface), var(--moss-color-text));
+}
+
 [data-code-settings] .cl-settings__app {
   width: 28px;
   height: 28px;
@@ -1173,16 +1242,19 @@ li:first-child > .cl-settings__group {
 }
 
 [data-code-settings] .cl-settings__state {
-  padding: 0 6px;
+  padding: 0 8px;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--moss-radius-round);
   background: var(--moss-color-control);
+  font-size: var(--moss-plugin-moss-size-meta);
+  font-weight: var(--moss-font-weight-medium);
+  line-height: 18px;
 }
 
 /* One kind of choice: the filled track, its chosen part one step lighter. */
 [data-code-settings] .cl-settings__three {
-  gap: 2px;
-  padding: 2px;
+  gap: 0;
+  padding: 0;
   border: none;
   border-radius: var(--moss-radius-medium);
   background: var(--moss-color-control);
@@ -1191,7 +1263,7 @@ li:first-child > .cl-settings__group {
 [data-code-settings] .cl-settings__three-option {
   display: inline-flex;
   align-items: center;
-  min-height: 24px;
+  min-height: 28px;
   padding: 0 var(--moss-space-m);
   border-radius: var(--cl-button-radius, 6px);
   font-size: var(--moss-font-size-control);
@@ -1203,6 +1275,7 @@ li:first-child > .cl-settings__group {
 
 [data-code-settings] .cl-settings__three-option[aria-checked="true"],
 [data-code-settings] .cl-settings__three-option[data-value="deny"][aria-checked="true"] {
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 15%, transparent), color-mix(in srgb, var(--moss-color-text) 21.5%, transparent));
   color: var(--moss-color-text);
   font-weight: var(--moss-font-weight-regular);
 }
