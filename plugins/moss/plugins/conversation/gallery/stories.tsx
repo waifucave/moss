@@ -216,6 +216,7 @@ const PLANS_OVER: QuestionItem[] = [
 const QUESTIONS_OVER: QuestionItem[] = [
   over("one", { questions: [TIME], answers: { [TIME.question]: "At two (Recommended)" }, answeredOn: "iPhone" }),
   over("several", { answers: { [ENVIRONMENTS.question]: "Studio, Laptop, the old one in the attic", [TIME.question]: "After the backup of the photos, and only on days when the laptop is at home. If the photos are not done by five, wait for the next night." } }),
+  over("two-lines", { questions: [ENVIRONMENTS], answers: { [ENVIRONMENTS.question]: "Laptop, Studio, the old one in the attic and the one the office lent us" } }),
   over("part", { answers: { [TIME.question]: "At four" } }),
   over("long", { questions: [TIME], answers: { [TIME.question]: `Not at a fixed hour. ${"First the photos, then the documents, and the rest only when both are done and nothing else runs. ".repeat(9)}` } }),
   over("skipped", { questions: [ENVIRONMENTS], state: "skipped" }),

@@ -1,5 +1,14 @@
 import SwiftUI
 
+/// How far a question that waits is answered: its picks and own words, the one that shows, and which have their answer. The card has it again when the
+/// person comes back from another session (`HostDraftStore`).
+struct QuestionWork: Equatable {
+    var draft: QuestionDraft
+    var at = 0
+    var ended: Set<Int> = []
+    var callId: String { draft.question.callId }
+}
+
 /// One call's questions being answered: which one shows, what is picked, and where an answer goes on to. The two question cards
 /// (`BotQuestionView`, `CodeQuestionView`) draw it.
 @MainActor @Observable
@@ -7,8 +16,8 @@ final class QuestionRun {
     /// The bot's question that stands in the conversation on the screen: Return in the empty message box presses its button.
     @ObservationIgnored static weak var open: QuestionRun?
     let question: AskQuestion
-    private(set) var draft: QuestionDraft
-    private(set) var at = 0
+    private(set) var draft: QuestionDraft { didSet { keep() } }
+    private(set) var at: Int { didSet { keep() } }
     private(set) var sending = false
     /// Answers the question that was drawn (the model refuses if another one has taken its place meanwhile).
     @ObservationIgnored private let onSubmit: (AskQuestion, [String: String]) async -> Bool
@@ -16,9 +25,17 @@ final class QuestionRun {
     @ObservationIgnored private let onSkip: ((AskQuestion) async -> Bool)?
     var canSkip: Bool { onSkip != nil }
 
-    init(_ question: AskQuestion, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: ((AskQuestion) async -> Bool)?) {
+    /// Hears each change of what is picked, written or shown.
+    @ObservationIgnored private var onKeep: ((QuestionWork) -> Void)?
+    private func keep() { onKeep?(QuestionWork(draft: draft, at: at, ended: ended)) }
+
+    init(_ question: AskQuestion, kept: QuestionWork? = nil, onKeep: ((QuestionWork) -> Void)? = nil,
+         onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: ((AskQuestion) async -> Bool)?) {
         self.question = question; self.onSubmit = onSubmit; self.onSkip = onSkip
-        draft = QuestionDraft(question)
+        draft = kept?.draft ?? QuestionDraft(question)
+        at = kept?.at ?? 0
+        ended = kept?.ended ?? []
+        self.onKeep = onKeep
     }
 
     var all: Int { question.questions.count }
@@ -33,7 +50,7 @@ final class QuestionRun {
     private(set) var writes = 0
     /// A bot's question stands as a card for each of its questions (`BotQuestionView`): a press answers one, and all go once each has its own.
     @ObservationIgnored var cards = false
-    private(set) var ended: Set<Int> = []
+    private(set) var ended: Set<Int> { didSet { keep() } }
     /// The first question without an answer: the keys are its.
     var turn: Int? { sending ? nil : question.questions.indices.first { !ended.contains($0) } }
     func press(_ i: Int, in p: Int) {

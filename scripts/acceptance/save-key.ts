@@ -62,6 +62,8 @@ export interface KeySaved {
   picks: string;
 }
 
+/** What a panel says when the picker was refused (vendor/craft/save-key.ts, `pickRefused`). */
+const TOO_LATE = "Not saved yet: use Save as";
 const sha = (file: string): string => new Bun.CryptoHasher("sha256").update(readFileSync(file)).digest("hex").slice(0, 16);
 
 export async function savedByKey(ctx: ExampleCtx, k: KeySaved): Promise<string> {
@@ -71,7 +73,18 @@ export async function savedByKey(ctx: ExampleCtx, k: KeySaved): Promise<string> 
     try {
       const key = await pressSaveKey(ctx, k.plugin, k.canvas, shift);
       if (picked) await k.asked?.();
-      await until(`${basename(to)} written after ${key}`, 60_000, async () => (existsSync(to) && sha(to) !== was ? true : undefined), async () => `the panel's note: ${(await k.note()) || "none"}`);
+      let again = false;
+      await until(`${basename(to)} written after ${key}`, 60_000, async () => {
+        if (existsSync(to) && sha(to) !== was) return true;
+        // MOSS opens its picker only just after a press, and a busy runner can take longer to ask: the panel then says what to do, and a person does it.
+        if (picked && !again && (await k.note()).startsWith(TOO_LATE)) {
+          again = true;
+          k.out(`save_key ${k.label} ${key} came too late for the picker; the panel said so, and Save as was pressed`);
+          await pressSaveKey(ctx, k.plugin, k.canvas, true);
+          await k.asked?.();
+        }
+        return undefined;
+      }, async () => `the panel's note: ${(await k.note()) || "none"}`);
       await until(`the unsaved dot gone after ${key}`, 45_000, async () => ((await k.dirty()) ? undefined : true));
       // The panel says it, and only then is it done: until then the tab may still be taking the file's name.
       await until(`the panel saying that it saved after ${key}`, 30_000, async () => ((await k.note()).startsWith("Saved") ? true : undefined), async () => `the panel's note: ${(await k.note()) || "none"}`);

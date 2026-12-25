@@ -553,6 +553,8 @@ export function ownCardPage(input: {
   const ticks = () => kids === null ? undefined : [...kids.querySelectorAll("input[data-id]")].filter((i) => i.checked).map((i) => i.dataset.id);
   const wireKids = () => {
     kids = document.querySelector(".kids:not(.kids-bad)");
+    // What the person ticks is kept while the card waits: the page is drawn anew each time the app's own card comes back.
+    kids?.addEventListener("change", (e) => { if (e.isTrusted) b.ticked?.(ticks()); });
     const bad = document.querySelector(".kids-bad");
     if (kids === null) { read = bad === null; return; }
     const list = kids.querySelector(".kids-list");
