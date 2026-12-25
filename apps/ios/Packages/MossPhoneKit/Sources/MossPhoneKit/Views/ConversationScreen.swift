@@ -1352,7 +1352,7 @@ struct AskedQuestionRow: View {
 
 
 /// A coding session's question that is over, where it was asked: a thin frame, the question in grey, and what the person gave in a filled
-/// row of its own under it, with a tick. Several choices are a row each, own words one more; without an answer the row says why in grey.
+/// row of its own under it, with a tick in its middle. Several choices and own words are one text; without an answer the row says why in grey.
 struct AnsweredQuestionRow: View {
     let question: AskedQuestion
     let given: [QuestionAnswer]
@@ -1362,18 +1362,18 @@ struct AnsweredQuestionRow: View {
 
     private var parts: [AskedQuestion.Part] { question.parts.isEmpty ? given.map { .init(text: $0.question, options: []) } : question.parts }
     private var ended: String { question.state.status?.title ?? "Closed" }
-    private func rows(_ part: AskedQuestion.Part) -> [String] {
-        given.first { $0.question == part.text && !$0.answer.isEmpty }.map { part.rows($0.answer) } ?? []
+    private func answer(_ part: AskedQuestion.Part) -> String? {
+        given.first { $0.question == part.text && !$0.answer.isEmpty }.map { part.given($0.answer) }
     }
     /// Why there is none: at each question left out of an answer, or once under the last.
     private func none(_ i: Int) -> String? {
-        if !rows(parts[i]).isEmpty { return nil }
+        if answer(parts[i]) != nil { return nil }
         if parts[i].plan != nil { return "Not started" }
-        if parts.contains(where: { !rows($0).isEmpty }) { return "Skipped" }
+        if parts.contains(where: { answer($0) != nil }) { return "Skipped" }
         return i == parts.count - 1 ? ended : nil
     }
     private var spoken: String {
-        parts.isEmpty ? ended : parts.indices.map { i in ([parts[i].text] + rows(parts[i]) + [none(i)].compactMap { $0 }).joined(separator: " ") }.joined(separator: " ")
+        parts.isEmpty ? ended : parts.indices.map { i in ([parts[i].text] + [answer(parts[i]), none(i)].compactMap { $0 }).joined(separator: " ") }.joined(separator: " ")
     }
 
     var body: some View {
@@ -1388,8 +1388,7 @@ struct AnsweredQuestionRow: View {
                         }
                     }
                     .padding(.horizontal, 10).padding(.bottom, 3)
-                    let answers = rows(parts[i])
-                    ForEach(answers.indices, id: \.self) { row(answers[$0], given: true) }
+                    if let said = answer(parts[i]) { row(said, given: true) }
                     if let why = none(i) { row(why, given: false) }
                 }
             }
@@ -1406,12 +1405,13 @@ struct AnsweredQuestionRow: View {
     }
 
     private func row(_ text: String, given: Bool) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(spacing: 12) {
             Text(verbatim: text).foregroundStyle(given ? Color.primary : Theme.subtle).modifier(Folded(open: whole, lines: 8))
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if given { MossGlyph(.check, size: 17).foregroundStyle(Theme.subtle).padding(.top, 1).accessibilityHidden(true) }
+            if given { MossGlyph(.check, size: 17).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
         }
-        .padding(EdgeInsets(top: 12, leading: 10, bottom: 12, trailing: 14))
+        // One line is 44 high, two are 52.
+        .padding(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 14)).frame(minHeight: 44)
         .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }

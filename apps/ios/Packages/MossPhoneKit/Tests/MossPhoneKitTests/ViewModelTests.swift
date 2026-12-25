@@ -594,7 +594,7 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(m.messages.first { $0.id == "q1" }?.question?.state, .skipped, "another conversation's event changes nothing here")
     }
 
-    /// A coding session's answer stands with its question, and several choices are apart.
+    /// A coding session's answer stands with its question: several choices are one text, in the order they were offered.
     func testACodingSessionsAnswerStandsWithItsQuestion() async {
         let m = ConversationModel(source: .bot(SampleData.bots[0]), client: fake())
         let sid = SampleData.bots[0].mainSession
@@ -602,9 +602,9 @@ final class ViewModelTests: XCTestCase {
         let part = AskedQuestion.Part(text: "Which parts?", options: ["Search", "Orders", "All (Recommended)"], multi: true)
         m.apply(.message(subject: sid, ChatMessage(id: "q1", role: .question, text: part.text, at: 1, question: AskedQuestion(callId: "ask_9", parts: [part]))))
         m.apply(.questionResolved(subject: sid, callId: "ask_9", state: .answered, given: [.init(question: part.text, answer: "Orders, Search, the footer, too")]))
-        XCTAssertEqual(m.messages.first { $0.id == "q1" }?.question?.given?.first.map { part.rows($0.answer) }, ["Orders", "Search", "the footer, too"])
-        XCTAssertEqual(part.rows("All (Recommended)"), ["All"])
-        XCTAssertEqual(part.rows("Search and Orders"), ["Search and Orders"], "own words that begin as a choice does")
+        XCTAssertEqual(m.messages.first { $0.id == "q1" }?.question?.given?.first.map { part.given($0.answer) }, "Search, Orders, the footer, too")
+        XCTAssertEqual(part.given("All (Recommended)"), "All")
+        XCTAssertEqual(part.given("Search and Orders"), "Search and Orders", "own words that begin as a choice does")
     }
 
     /// A bot deleted on the computer: its conversation says so and sends nothing more; lists drop deleted bots and sessions.

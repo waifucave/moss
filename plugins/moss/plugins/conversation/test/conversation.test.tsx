@@ -1459,7 +1459,7 @@ describe("a coding agent's question", () => {
   });
 
   test("several choices are a row each, the person's own words after them", () => {
-    expect(over({ questions: [parts], state: "answered", answers: { "Which parts first?": "Orders, Search, the footer, and its links" } })).toEqual([["Which parts first?", ["Orders", "Search", "the footer, and its links"]]]);
+    expect(over({ questions: [parts], state: "answered", answers: { "Which parts first?": "Orders, Search, the footer, and its links" } })).toEqual([["Which parts first?", ["Search, Orders, the footer, and its links"]]]);
     // Own words that begin as a choice does are theirs.
     expect(over({ questions: [parts], state: "answered", answers: { "Which parts first?": "Search and Orders" } })).toEqual([["Which parts first?", ["Search and Orders"]]]);
   });

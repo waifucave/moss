@@ -536,22 +536,23 @@ class ViewModelTest {
         assertEquals(7, m.messages.count { it.question != null })
     }
 
-    /** A coding session's answer stands with its question: every part keeps what was given for it, and several choices are apart. */
+    /** A coding session's answer stands with its question: every part keeps what was given for it, several choices as one text. */
     @Test fun aCodingSessionsAnswerStandsWithItsQuestion() = runTest {
         val rows = foldQuestions(SampleData.codeQuestionsOver).mapNotNull { it.question }
         assertEquals(6, rows.size)
         assertEquals(listOf(1, 2, 1, 0, 0, 1), rows.map { it.given!!.size })
         val (where, time) = rows[1].parts
-        assertEquals(listOf("Studio", "Laptop", "the old one in the attic"), where.rows(rows[1].given!![0].answer))
-        assertEquals(listOf("At two"), time.rows("At two (Recommended)"))
-        assertEquals("own words that begin as a choice does", listOf("Studio and Laptop"), where.rows("Studio and Laptop"))
+        assertEquals("Studio, Laptop, the old one in the attic", where.given(rows[1].given!![0].answer))
+        assertEquals("At two", time.given("At two (Recommended)"))
+        assertEquals("in the order they were offered", "Studio, Laptop, a third", where.given("Laptop, Studio, a third"))
+        assertEquals("own words that begin as a choice does", "Studio and Laptop", where.given("Studio and Laptop"))
     }
 
     /** A finished plan is answered as any question is, and says in a word what came of it. */
     @Test fun aPlanSaysWhatCameOfIt() {
         val part = requireNotNull(foldQuestions(SampleData.codePlan).mapNotNull { it.question }.single().parts.single())
         assertTrue(requireNotNull(part.plan).startsWith("## Dark mode"))
-        assertEquals(listOf("Started", "Kept planning", "Look at the charts too."), listOf("Start", "Keep planning", "Look at the charts too.").flatMap(part::rows))
+        assertEquals(listOf("Started", "Kept planning", "Look at the charts too."), listOf("Start", "Keep planning", "Look at the charts too.").map(part::given))
     }
 
     @Test fun listenerSeesTheSnapshotOfARunningTurn() = runTest {

@@ -96,21 +96,21 @@ public struct AskedQuestion: Hashable, Sendable {
         public var plan: String?
         public init(header: String? = nil, text: String, options: [String], multi: Bool = false, plan: String? = nil) { self.header = header; self.text = text; self.options = options; self.multi = multi; self.plan = plan }
 
-        /// What was given, one entry a row: several choices come as one text, joined with ", " and the person's own words last. A
-        /// choice's "(Recommended)" is the agent's mark while it asks, and no part of the answer.
-        public func rows(_ answer: String) -> [String] {
-            if plan != nil { return [answer == AskQuestion.start ? "Started" : answer == AskQuestion.keepPlanning ? "Kept planning" : answer] }
+        /// What was given, as it reads: several choices come as one text, joined with ", " and the person's own words last, and stand here in the
+        /// order they were offered. A choice's "(Recommended)" is the agent's mark while it asks, and no part of the answer.
+        public func given(_ answer: String) -> String {
+            if plan != nil { return answer == AskQuestion.start ? "Started" : answer == AskQuestion.keepPlanning ? "Kept planning" : answer }
             func shown(_ label: String) -> String { label.replacingOccurrences(of: #"\s*\(recommended\)\s*$"#, with: "", options: [.regularExpression, .caseInsensitive]) }
-            guard multi else { return [options.contains(answer) ? shown(answer) : answer] }
+            guard multi else { return options.contains(answer) ? shown(answer) : answer }
             var left = options.filter { !$0.isEmpty }.sorted { $0.count > $1.count }
-            var rows: [String] = [], rest = answer
+            var picked: Set<String> = [], own: [String] = [], rest = answer
             while !rest.isEmpty {
-                guard let i = left.firstIndex(where: { rest == $0 || rest.hasPrefix($0 + ", ") }) else { rows.append(rest); break }
+                guard let i = left.firstIndex(where: { rest == $0 || rest.hasPrefix($0 + ", ") }) else { own = [rest]; break }
                 let label = left.remove(at: i)
-                rows.append(shown(label))
+                picked.insert(label)
                 rest = String(rest.dropFirst(label.count + 2))
             }
-            return rows
+            return (options.filter { picked.contains($0) }.map(shown) + own).joined(separator: ", ")
         }
 
         /// The options an answer names; none when it is the person's own words.

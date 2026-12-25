@@ -1205,7 +1205,8 @@ button.cl-conv-working__beside:hover {
   background: var(--moss-color-hover);
 }
 
-/* A question that is over: its frame barely stands off the page, the answer in a filled row 5 inside it, 44 high for one line. */
+/* A question that is over: its frame barely stands off the page, the answer in a filled row 5 inside it, 44 high for one line and 52 for two,
+   the tick in the middle of it. */
 .cl-conv__column .cl-conv-answered {
   --cl-answer-ground: color-mix(in srgb, var(--moss-color-text) 6%, var(--moss-color-surface));
   box-sizing: border-box;
@@ -1237,12 +1238,12 @@ button.cl-conv-working__beside:hover {
 .cl-conv-answered__row {
   box-sizing: border-box;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
   min-height: 44px;
   margin: 0;
-  padding: 12px 16px 12px 10px;
-  border-radius: 10px;
+  padding: 6px 18px 6px 10px;
+  border-radius: 12px;
   background: var(--cl-answer-ground);
   color: var(--moss-color-text);
 }
@@ -1254,7 +1255,6 @@ button.cl-conv-working__beside:hover {
 
 .cl-conv-answered__row > .cl-conv-icon {
   flex: none;
-  margin-top: 2px;
 }
 
 .cl-conv-answered__words {
