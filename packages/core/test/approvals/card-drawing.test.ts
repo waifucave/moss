@@ -5,6 +5,7 @@
 // here until it is in the file, and once in the file it is held against both phones.
 //
 // To bring the file up to date: MOSS_UPDATE_CARDS=1 scripts/pinned-bun test test/approvals/card-drawing.test.ts (from packages/core).
+import { partCard } from "../../src/plugin-host/part-connect";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -125,6 +126,10 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   // A connector an agent proposed, as its install raises it.
   add("registry/ok-cards.ts", raised(await okCard("https://mcp.linear.app/mcp", { by: "The session Fix the login", why: "To read the issue you named" })));
   add("registry/ok-cards.ts", raised(await okCard("https://mcp.linear.app/mcp")));
+  add("registry/ok-cards.ts", raised(await okCard("https://mcp.tracker.example/mcp", { by: "The session Fix the login", why: "To read the issue you named", about: ["MOSS hasn't checked this one. The official MCP registry lists it, published by the domain tracker.example."] })));
+  // The person's own apps on a Mac, one a bot proposed.
+  add("plugin-host/part-connect.ts", raised(partCard("moss/mac-calendar", "Beta", { by: "The bot Cook", why: "To find an evening when you are free.", session: "s_cook", bot: "cook" })));
+  add("plugin-host/part-connect.ts", raised(partCard("moss/mac-message-history", "Beta", undefined)));
   const old = mkdtempSync(join(tmpdir(), "cards-old-")), fresh = mkdtempSync(join(tmpdir(), "cards-new-"));
   mkdirSync(join(old, "bots"));
   markFresh(fresh, 1);
@@ -239,7 +244,7 @@ describe("the engine's cards, as every screen draws them", () => {
       expect(say.ask).not.toBe("");
       expect(Object.keys(say.labels).sort()).toEqual(Object.keys(card.fields).sort());
       // One line for "always": the saved rule's, or on a card about an app how far that answer reaches.
-      expect(say.always !== undefined).toBe((card as { access?: string }).access !== undefined || (card.options.some((o) => (o as { remember?: string }).remember === "always") && card.fields.rule !== undefined));
+      expect(say.always !== undefined).toBe(((card as { access?: string }).access !== undefined && (card as { kind?: string }).kind !== "plugin-ok") || (card.options.some((o) => (o as { remember?: string }).remember === "always") && card.fields.rule !== undefined));
       // No sentence speaks the machine's language.
       expect(`${say.ask} ${say.always ?? ""}`).not.toMatch(/\bkind\b|\btarget\b|agent-start:|builtin:|undefined|\[object/);
     }
@@ -266,7 +271,7 @@ describe("a card in two lines: a short question, and who wants what", () => {
   test("a command says what the bot says it is for, and that these are its words; the command stands under it", async () => {
     const say = async (tool: string, input: Record<string, unknown>) => (await called(tool, input) as unknown as Card).say!;
     expect(await say("Bash", { command: "rm -rf build", description: "Delete the old build folder." })).toMatchObject({
-      title: "Run a command?", line: "Cook wants to delete the old build folder.", acts: ["command"], words: "The sentence is Cook's own description.", ask: "Cook wants to run a command on Beta",
+      title: "Run a command?", line: "Cook wants to delete the old build folder.", acts: ["command"], words: "Cook wrote the reason above.", ask: "Cook wants to run a command on Beta",
     });
     // None, or one that isn't what is done, that holds a path, a key or more than one sentence, or is long: the engine's own sentence.
     for (const description of [undefined, 7, "", "The build folder", "Cleaning up", "Delete ~/Documents/build", "Open https://example.com", "Delete it. It is safe", "Send token=abc123", "Clean\u202Eup", `Delete ${"x".repeat(200)}`]) {
@@ -287,11 +292,11 @@ describe("a card in two lines: a short question, and who wants what", () => {
   });
   test("an agent it starts: what the bot wants of it, with its model in view; the whole task where the bot said nothing", async () => {
     const start = (input: Record<string, unknown>) => called("Agent", input, { hostTools: () => ["Agent"], agentStart: async () => ({ kind: "card", backend: "opencode", name: "OpenCode", model: { id: "acme/nova-ember-2" }, text: "Write a poem about pasta." }) }) as unknown as Promise<Card>;
-    expect((await start({ description: "Write a poem about pasta" })).say).toMatchObject({ title: "Start OpenCode?", line: "Cook wants it to write a poem about pasta. It runs with acme/nova-ember-2.", acts: ["command"], words: "The first sentence is Cook's own description." });
+    expect((await start({ description: "Write a poem about pasta" })).say).toMatchObject({ title: "Start OpenCode?", line: "Cook wants it to write a poem about pasta. It runs with acme/nova-ember-2.", acts: ["command"], words: "Cook wrote the reason above." });
     expect((await start({})).say).toMatchObject({ line: "Cook wants to start OpenCode with acme/nova-ember-2.", acts: ["command", "detail"] });
     // The model and the key by their plain names, which no field repeats: the engine says them after the bot's sentence.
     const named = called("Agent", { description: "Write a poem about pasta" }, { hostTools: () => ["Agent"], agentStart: async () => ({ kind: "card", backend: "moss-code", name: "MOSS Code", model: { id: "acme/nova-ember-2", name: "Nova Ember 2", key: { provider: "acme", name: "Acme" } }, text: "Write a poem about pasta." }) }) as unknown as Promise<Card>;
-    expect((await named).say).toMatchObject({ line: "Cook wants it to write a poem about pasta. It runs with Nova Ember 2, with your Acme key.", words: "The first sentence is Cook's own description." });
+    expect((await named).say).toMatchObject({ line: "Cook wants it to write a poem about pasta. It runs with Nova Ember 2, with your Acme key.", words: "Cook wrote the reason above." });
   });
   test("every question our own settings card asks has a short one, a sentence and a yes that is an act", () => {
     const asks = Object.values(ACTION_ASKS).flatMap((a) => typeof a === "function" ? [{}, { pinned: true }, { order: 1 }, { text: null }, { note: "x" }, { enabled: true }, { permission: "allow" }, { permission: "deny" }, { muted: true }, { on: true }].map((p) => a(p)) : a === "reads" || a === "engine" ? [] : [a]);

@@ -50,6 +50,11 @@ public struct AppLaunch {
             case "inventedCard": l.scenario = .inventedCard
             case "wantedBy": l.scenario = .wantedBy
             case "proposal": l.scenario = .proposal
+            case "connect": l.scenario = .connect
+            case "connectHistory": l.scenario = .connectHistory
+            case "connectService": l.scenario = .connectService
+            case "connectSetUp": l.scenario = .connectSetUp
+            case "connectAll": l.scenario = .connectAll
             case "appAccess": l.scenario = .appAccess
             case "appAccessAll": l.scenario = .appAccessAll
             case "browserAsks": l.scenario = .browserAsks
@@ -793,7 +798,7 @@ public struct MossCodeRoot: View {
                         }
                         .safeAreaBar(edge: .bottom, spacing: 0) {
                             PhoneBar {
-                                CodeHome(model: newSession, sessions: sessions, client: client, host: paired, onOpen: openCreated, browsing: true)
+                                CodeHome(model: newSession, sessions: sessions, client: client, host: paired, onOpen: openCreated, browsing: true, compact: true)
                             }
                         }
                         .scrollEdgeEffectStyle(.soft, for: .bottom)

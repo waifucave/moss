@@ -21,7 +21,7 @@ struct ProjectMembers: View {
         if controls.row.isProjectLead {
             let rows = members
             if rows.isEmpty {
-                Text("Ask the main agent to delegate work.")
+                Text("No sessions yet. Ask for some work and it shows here.")
                     .font(.subheadline).foregroundStyle(Theme.subtle).padding(.vertical, 8)
             } else {
                 ScrollView(.horizontal) {

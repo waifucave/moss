@@ -34,7 +34,7 @@ export function writeFailure(err: unknown, path = ""): Error {
   const d = (err as { detail?: { needsAnswer?: unknown; computer?: unknown } } | null)?.detail;
   if (d?.needsAnswer === true) {
     const name = typeof d.computer === "string" && d.computer !== "" ? d.computer : /^(?:home|computers)\/([^/]+)\//.exec(path)?.[1];
-    return new Error(`Saving to ${name ?? "that computer"} needs MOSS to ask you first: save it on this computer or raise the level.`);
+    return new Error(`Saving to ${name ?? "that environment"} needs your OK first, and it can't be asked for here. Save it on this environment, or change the permission mode.`);
   }
   return err instanceof Error ? err : new Error(text);
 }

@@ -439,6 +439,8 @@ export interface DaemonAgentsInput {
   local?: Omit<NonNullable<MossCodeDeps["local"]>, "earlier">;
   /** The default model refused for want of data retention (`MossCodeDeps.retention`). */
   retention?: MossCodeDeps["retention"];
+  /** The free allowance of a provider reached with the person's account is used up (`MossCodeDeps.allowance`). */
+  allowance?: MossCodeDeps["allowance"];
   /** The daemon's provider fill for a real model (lane A's `fillProvider`). */
   fillProvider?: (model: string, options: Options) => void | Promise<void>;
   /** The MOSS server's doors to the agents (`lateAgentDoors`), set once they're up. */
@@ -991,6 +993,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               questions: (id, inner) => side?.questions.canUseTool(id, inner),
               defaultModel: a.defaultModel, ...(a.defaultEffort ? { defaultEffort: a.defaultEffort } : {}), ...(a.fillProvider ? { fillProvider: a.fillProvider } : {}),
               ...(a.retention ? { retention: a.retention } : {}),
+              ...(a.allowance ? { allowance: a.allowance } : {}),
               ended: { catalog: activeCatalog, history: (id: string) => d.host.history(id) },
               ...(a.local ? { local: { ...a.local, earlier: (id: string) => earlierBlock(earlierMessages(d.host.history(id))), kept: (id: string) => keptConversation(d.host.history(id)) } } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.

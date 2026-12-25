@@ -1,4 +1,5 @@
 import { oneOfEach, type VersionOf } from "@waifucave/moss-plugin-sdk/chat-versions";
+import type { AtWorkRow } from "../../../packages/app-release/src/menu-work";
 import { readShard, shardBot } from "@waifucave/moss-plugin-sdk/ui/shards";
 
 export function codeShard(value?: string) {
@@ -6,11 +7,13 @@ export function codeShard(value?: string) {
 }
 
 export type CodeRow = { id: string; title: string; folder: string; state: "Working" | "Needs you" | "Done" | "Stopped" | "Failed" };
-export type CodeView = { sessions: CodeRow[]; design?: string };
+export type CodeView = { sessions: CodeRow[]; design?: string; atWork?: AtWorkRow[] };
 export type CodeMenuBridge = {
   read(): Promise<CodeView>;
   resize(height: number, reduced: boolean): void;
   open(id?: string): Promise<boolean>;
+  /** Stops one that uses this computer now. */
+  stop(session: string): Promise<boolean>;
 };
 
 type Session = { id: string; title?: string; root?: string; status: string; updatedAt?: number; archived?: boolean; sideOf?: string; chat?: VersionOf["chat"]; needsYou?: { cards: number; questions: number } };

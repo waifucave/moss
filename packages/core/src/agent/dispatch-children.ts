@@ -74,7 +74,7 @@
 // you (TaskStop)." (`manage_session stop` was the third door until ManageSession left Dispatch, 2026-10-02.)
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { COMPUTER_WAKE_CLIENT_NAME, DISPATCH_WAKE_CLIENT_NAME, type SessionEvent } from "@waifucave/moss-protocol";
+import { agentErrorText, COMPUTER_WAKE_CLIENT_NAME, DISPATCH_WAKE_CLIENT_NAME, type SessionEvent } from "@waifucave/moss-protocol";
 import { canonicalSessionCwd } from "../sessions/dirs";
 import { pathWithin } from "../fence/fold";
 import { hostOs } from "../tree/names";
@@ -573,7 +573,7 @@ export class DispatchChildren {
         if (main && c.turnOpen) c.callsSinceAssistant = (c.callsSinceAssistant ?? 0) + 1;
         return;
       case "agent_error":
-        if (main && c.turnOpen) { c.sawError = true; c.lastError = e.message; }
+        if (main && c.turnOpen) { c.sawError = true; c.lastError = agentErrorText(e); }
         return;
       case "turn_completed":
         if (main && c.turnOpen && e.stopReason === "aborted") c.aborted = true;

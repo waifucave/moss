@@ -73,7 +73,7 @@ class CardDrawingTest {
                 },
                 children = o.optJSONArray("children")?.objects().orEmpty().map { CardChild(it.getString("id"), words(it.opt("label")), it.optBoolean("checked")) },
                 say = say?.let { s -> CardSay(words(s.opt("ask")), labels?.keys()?.asSequence()?.associateWith { labels.getString(it) }.orEmpty(),
-                    s.optString("always").ifBlank { null }, s.optJSONArray("said")?.strings().orEmpty().toSet()) },
+                    s.optString("always").ifBlank { null }, s.optJSONArray("said")?.strings().orEmpty().toSet(), words(s.opt("line")).ifBlank { null }) },
                 access = o.optString("access").ifBlank { null }, accessRow = o.optString("accessRow").ifBlank { null },
             ) to e.getJSONArray("drawn").objects().associate { it.getString("name") to it.getString("label") }
         }
@@ -98,7 +98,8 @@ class CardDrawingTest {
             // A question about an app is the small card: its question and lines, and its other answers one press away.
             card.about()?.let { about ->
                 for (line in about.lines) assertTrue("$name $line", has(hasText(Sealed.visible(line))))
-                compose.onNodeWithTag("more-options").performSemanticsAction(SemanticsActions.OnClick)
+                // Where every answer stands in view there is nothing behind a press.
+                if (card.options.any { it.more }) compose.onNodeWithTag("more-options").performSemanticsAction(SemanticsActions.OnClick)
                 compose.waitForIdle()
                 settle()
                 for (option in card.options) {

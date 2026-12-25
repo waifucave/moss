@@ -17,7 +17,8 @@ final class PhoneTabRowUITests: XCTestCase {
         let edges = marker.label.split(separator: ",").compactMap { Double($0) }
         guard edges.count == 2 else { return XCTFail("Missing window safe area") }
         print("IW safe edges \(edges) controls \(leading.frame) \(trailing.frame) tab \(tab.frame)")
-        XCTAssertEqual(leading.frame.minY, CGFloat(edges[0]) + 4, accuracy: 3)
+        // A coding session's header stands where the system's bar has its buttons on the other pages.
+        XCTAssertEqual(leading.frame.minY, CGFloat(edges[0]) + (code ? 0 : 4), accuracy: code ? 1 : 3)
         XCTAssertEqual(leading.frame.midY, trailing.frame.midY, accuracy: 1)
         let safeBottom = CGFloat(edges[1])
         let target = max(safeBottom, app.windows.firstMatch.frame.maxY - 24)

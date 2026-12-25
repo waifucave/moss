@@ -4,7 +4,8 @@
      declares. No camera is required: without one the pairing code is pasted. The fake build (pictures and JVM tests) opens no
      camera. The activity also opens the pairing QR's link, https://moss.waifucave.com/pair/moss#<code>, when the phone's own Camera
      reads it (an App Link: the site's assetlinks.json names this app's signing certificate, and Android checks it once, at
-     install). Only this app's own path is claimed; the app reads nothing else from an Intent. Three more, for the keep-current
+     install). Only this app's own path is claimed; that activity reads nothing else from an Intent. What other apps share
+     (words, links, pictures, files) comes in by DoorActivity and waits in a message box, unsent; the icon's shortcuts use the same door. Three more, for the keep-current
      service (a foreground service of type remoteMessaging that keeps the link to the person's computer and their bots'
      conversations current for up to 10 minutes after the app leaves the front): the foreground service and its type, and the
      notification its line needs (asked for once; a refusal changes nothing else, the service runs). -->
@@ -35,12 +36,26 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/share_targets" />
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="moss.waifucave.com" android:path="/pair/moss" />
                 <data android:path="/pair/moss/" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name="com.waifucave.moss.phone.ui.DoorActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
         <service

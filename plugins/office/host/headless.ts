@@ -73,7 +73,7 @@ export const sizeText = (bytes: number): string => `${Math.round(bytes / 1_000_0
 
 /** The card's words. */
 export function cardText(app: OfficeApp, bytes: number): string {
-  return `${app.editor}'s command-line program, ${sizeText(bytes)} from github.com. Office would download it so a bot can work on ${app.kind === "a word processor" ? ".docx" : app.id === "gridcraft" ? ".xlsx" : ".pptx"} files while the ${app.title} panel isn't showing, and run it on this computer (no window opens). Download it now?`;
+  return `${app.editor}'s command-line program, ${sizeText(bytes)} from github.com. Office would download it so a bot can work on ${app.kind === "a word processor" ? ".docx" : app.id === "gridcraft" ? ".xlsx" : ".pptx"} files while the ${app.title} panel isn't showing, and run it on this environment (no window opens). Download it now?`;
 }
 
 class Refusal extends Error {}
@@ -155,7 +155,7 @@ export class Headless {
   /** The program's name among this computer's downloads. */
   async #nameOf(app: OfficeApp): Promise<string> {
     const name = (await this.d.downloads.list()).find((n) => n.startsWith(`${app.id}-cli`));
-    return name ?? refuse(`${app.editor}'s command-line program isn't offered for this computer, so ${app.title} needs its panel showing.`);
+    return name ?? refuse(`${app.editor}'s command-line program isn't offered for this environment, so ${app.title} needs its panel showing.`);
   }
 
   /** The program's file, asking the person (once, with a sealed card) before it is downloaded. */

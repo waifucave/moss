@@ -27,6 +27,9 @@ import type {
   AgentTurnEnd,
 } from "../../contracts/agent-backend";
 import { AGENT_CANCEL_WAIT_MS, UNCLASSIFIED_TOOL_KIND } from "../../contracts/agent-backend";
+import type { ResultFrame } from "../../projector/conversation";
+import { classifyResult } from "../../projector/errors";
+import { failureWords, providerOfInit, providerOfModel } from "../../projector/failure-words";
 import type { AgentPauseGate } from "../../agents/manager";
 import { embeddedSessionOptions, fillProvider, type EmbeddedSessionDeps } from "./embedded-session";
 import { readRulesBlock } from "./prompt";
@@ -211,6 +214,8 @@ class InProcessSession implements AgentSession {
   readonly #listeners = new Set<(e: AgentEvent) => void>();
   #progressAt = Date.now();
   #turn: RunningTurn | undefined;
+  /** Who the runtime asks, by provider id: a failed turn's sentence names them. */
+  #provider: string | undefined;
   /** What the runtime answered on its own after the last turn ended (its background task finished and it took the result
    *  up): carried into the next turn's end, so that turn's report has it. */
   #after: string[] = [];
@@ -506,6 +511,7 @@ class InProcessSession implements AgentSession {
     const model = spec.model ?? deps.defaultModel();
     // No model asked for and no default model (a fresh home before a provider is added): refused with the plain sentence.
     if (model === "") throw new ContractError("refused", noDefaultModelReason());
+    this.#provider = providerOfModel(model);
     this.#gate = (deps.pauseGateFor as InProcessBackendDeps["pauseGateFor"] | undefined)?.(spec) ?? CLOSED_GATE;
     const privateFolders = [...(deps.privateFoldersFor?.(spec) ?? [])].map((p) => p.replace(/\/+$/, "")).filter((p) => p !== "");
     const queue = createHostPromptQueue();
@@ -579,6 +585,7 @@ class InProcessSession implements AgentSession {
     const running = this.#turn;
     if (running?.cancelled === true && msg.type !== "result") this.#interrupt(running);
     if (typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "") return;
+    if (msg.type === "system" && msg.subtype === "init") this.#provider = providerOfInit(msg) ?? this.#provider;
     if (msg.type === "system" && typeof msg.task_id === "string") {
       // Every task but a foreground command (`is_backgrounded: false`), a running tool call the pause never cuts off; a
       // task whose start doesn't say (a WebSocket monitor) counts.
@@ -629,7 +636,10 @@ class InProcessSession implements AgentSession {
       const interrupted = msg.interrupted === true || this.#state === "cancelling";
       const stopReason: AgentTurnEnd["stopReason"] = interrupted ? "cancelled" : msg.terminal_reason === "refusal" ? "refusal" : msg.is_error === true || (typeof msg.subtype === "string" && msg.subtype.startsWith("error_")) ? "error" : "end_turn";
       if (this.#state !== "stopped") this.#state = "idle";
-      t.resolve({ stopReason, text, usage: u });
+      if (stopReason !== "error") return t.resolve({ stopReason, text, usage: u });
+      const failed = classifyResult(msg as unknown as ResultFrame);
+      this.deps.log?.(`in-process agent ${this.agentSessionId}: a turn failed (${failed.code}): ${failed.message}`);
+      t.resolve({ stopReason, text, said: failureWords(failed.code, msg.result, this.#provider), usage: u });
     }
   }
 
@@ -752,8 +762,10 @@ class InProcessSession implements AgentSession {
 
   async setConfig(option: "model" | "effort", value: string): Promise<void> {
     if (this.#query === undefined) return;
-    if (option === "model") await this.#query.setModel(value);
-    else await this.#query.setEffort(value as never);
+    if (option === "model") {
+      await this.#query.setModel(value);
+      this.#provider = providerOfModel(value) ?? this.#provider;
+    } else await this.#query.setEffort(value as never);
   }
 
   async stop(): Promise<void> {

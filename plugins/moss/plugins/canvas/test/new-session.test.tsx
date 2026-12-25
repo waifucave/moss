@@ -110,6 +110,41 @@ describe("the new session page", () => {
     expect(d.of("agent.start")[0]).toMatchObject({ root: "lib+", computer: "Studio", prompt: '"Budget.xlsx" add a total' });
   });
 
+  test("files dropped on the app's icon before there is a session lie in the box, unsent, and go with the first message; one too big is said", async () => {
+    let waiting: unknown[] = [{ name: "notes.txt", size: 2, data: new Uint8Array([1, 2]) }, { name: "sunset.png", size: 1, data: new Uint8Array([3]) }, { name: "film.mov", size: 90_000_000 }];
+    const d = door({ "files.handed": () => ({ files: waiting.splice(0) }) });
+    const { started } = show(d, { filesTold: 0 });
+    await pill(/^Folder: web-app/);
+    await waitFor(() => expect(document.body.textContent).toContain("notes.txt"));
+    expect(document.body.textContent).toContain("A file over 20 MB wasn't added.");
+    await pill(/^Agent:/);
+    await pill(/^Model:/);
+    expect(d.of("agent.start")).toEqual([]);
+    write("Read these");
+    press(box(), { key: "Enter" });
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(d.of("files.handed")).toEqual([{ start: true }]);
+    const first = d.of("agent.start")[0];
+    expect([first.files, first.images]).toEqual([[{ name: "notes.txt", data: new Uint8Array([1, 2]) }], [{ mediaType: "image/png", data: new Uint8Array([3]) }]]);
+  });
+
+  test("with a folder dropped on the app's icon it starts there; one that isn't held any more leaves the last folder", async () => {
+    const folders = (p: { at?: string; handed?: string }) => (p.handed === "1" ? { folder: { token: "given", name: "dropped" }, folders: [], more: false } : p.handed !== undefined ? { folders: [], more: false }
+      : p.at === undefined ? HOME : { folder: { token: `${p.at}+`, name: p.at === "given" ? "dropped" : "web-app" }, folders: [], more: false });
+    const d = door({ "agent.folders": folders });
+    const { started } = show(d, { handed: "1" }, "Look around");
+    await pill(/^Folder: dropped/);
+    await pill(/^Agent:/);
+    await pill(/^Model:/);
+    expect(d.of("agent.start")).toEqual([]);
+    press(box(), { key: "Enter" });
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(d.of("agent.start")[0]).toMatchObject({ root: "given+", computer: "Studio" });
+    cleanup();
+    show(door({ "agent.folders": folders }), { handed: "9" });
+    await pill(/^Folder: web-app/);
+  });
+
   test("a chat starts with MOSS's own agent and no folder; one the person picks goes along, and can be taken away again", async () => {
     const d = door();
     const { started } = show(d, { initialChat: true });

@@ -75,7 +75,7 @@ export function startCard(host: HTMLElement, product: Product, actions: Actions)
       if (phase === "starting") { down(); return; }
       const failed = phase === "failed";
       title.textContent = failed ? "Can’t reach " + (actions.environment?.() || "this environment") : "Still starting";
-      line.textContent = failed ? reason ?? `The local engine hasn’t started. Start ${product} again.` : "This is taking a little longer.";
+      line.textContent = failed ? reason ?? `${product} hasn’t started. Quit it and open it again.` : "This is taking a little longer.";
       const action = (label: string, run: () => void, className = "") => {
         const b = element("button", className, label);
         b.type = "button";

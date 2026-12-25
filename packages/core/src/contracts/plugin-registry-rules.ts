@@ -51,6 +51,8 @@ export interface RegistryRuleOptions {
   /** This computer's platform (`darwin-arm64`, …): a plugin whose `platforms` leaves it out is off here, with why.
    *  Absent: no plugin is held to its `platforms` (a test's rules). */
   platform?: string;
+  /** MOSS's own plugins that wait only for their service to be live (`SERVICE_NOT_LIVE`) are there all the same: the dev copy, which tries it. */
+  tryServices?: boolean;
   /** What a plugin brings, for the Plugins page's small labels (the plugin SDK's `contributionLabels`, over the plugin's
    *  manifest and its children's). Absent: the records carry none (a test's rules). */
   labels?: (manifests: readonly (Manifest | undefined)[]) => string[];
@@ -129,6 +131,13 @@ export function notYet(held: Pick<RegistryPlugin, "id" | "manifest" | "source">,
     && (parentOf(held.id) ?? held.id) === BUNDLED_ROOT_PLUGIN;
 }
 
+/** The `availability.reason` of a plugin that could run, once the service it speaks to is live. */
+export const SERVICE_NOT_LIVE = "service-not-live";
+/** Whether a not-yet mark holds here. */
+export function parkedHere(held: Pick<RegistryPlugin, "id" | "manifest" | "source">, top: Pick<RegistryPlugin, "source"> | undefined, o: Pick<RegistryRuleOptions, "tryServices">): boolean {
+  return notYet(held, top) && !(o.tryServices === true && (held.manifest as { availability?: { reason?: string } }).availability?.reason === SERVICE_NOT_LIVE);
+}
+
 export function computeRegistry(plugins: ReadonlyMap<string, RegistryPlugin>, opts: RegistryRuleOptions): RegistrySnapshot {
   const ids = [...plugins.keys()];
   const topOf = (id: string) => plugins.get(parentOf(id) ?? id);
@@ -147,7 +156,7 @@ export function computeRegistry(plugins: ReadonlyMap<string, RegistryPlugin>, op
     // MOSS's own plugin this build can't run yet (`availability`): listed, off, never started, whatever its switch and
     // OK say (both kept as they are). It counts only in a tree installed as MOSS's own (its install source, beside the
     // validator's rule on the top id), so no other plugin can read as one of MOSS's.
-    else if (notYet(held, top)) offReason.set(id, { state: "off", reason: notYetReason(held.manifest) });
+    else if (parkedHere(held, top, opts)) offReason.set(id, { state: "off", reason: notYetReason(held.manifest) });
     else if (held.refused || (top?.refused ?? false)) offReason.set(id, { state: "refused" });
     else if (!held.approved || !(top?.approved ?? true)) offReason.set(id, { state: "found", reason: "waiting for your OK" });
     // Its `platforms` leave this computer out: off here, after its OK (installing it still asks, as any install).
