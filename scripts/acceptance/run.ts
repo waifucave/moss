@@ -5406,11 +5406,11 @@ async function computersRun(): Promise<void> {
         if (ms > 0) writeFileSync(betaSlowFile, String(ms));
         const alphaFrom = readLog(alpha.log).length;
         const betaFrom = beta === undefined ? 0 : readLog(beta.log).length;
-        const t0 = Date.now();
+        let t0 = Date.now();
         let r: Seen | undefined;
         try {
           // The shell's own `time` (Git Bash) for each copy, so the read and the write have a figure of their own.
-          r = await callOn("Bash", { command: `true && { export TIMEFORMAT='%R'; echo read-secs; time cp home/Beta/project/${down} ./${down} && echo write-secs && time cp ./${up} home/Beta/project/${up} && echo copied-${mib}; } 2>&1`, description: `${mib} MiB both ways`, timeout: 600_000 }, 700_000, a.answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          r = await onceAllowed((yes) => callOn("Bash", { command: `true && { export TIMEFORMAT='%R'; echo read-secs; time cp home/Beta/project/${down} ./${down} && echo write-secs && time cp ./${up} home/Beta/project/${up} && echo copied-${mib}; } 2>&1`, description: `${mib} MiB both ways`, timeout: 600_000 }, 700_000, yes), a.answer, () => { t0 = Date.now(); }).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
         } finally {
           rmSync(betaSlowFile, { force: true });
           await bothAt("automatic");
@@ -5428,7 +5428,7 @@ async function computersRun(): Promise<void> {
         const gotDown = existsSync(join(own!, down)) ? readFileSync(join(own!, down)) : undefined;
         const gotUp = existsSync(onBeta(up)) ? readFileSync(onBeta(up)) : undefined;
         const bad = [
-          r === undefined || r.isError ? `the command: ${r === undefined ? "no result" : `an error: ${r.text.slice(-400)}`}` : undefined,
+          r === undefined || r.isError || !r.text.includes(`copied-${mib}`) ? `the command: ${r === undefined ? "no result" : `${r.isError ? "an error" : "it said"}: ${r.text.slice(-400)}`}` : undefined,
           gotDown === undefined || gotDown.length !== fromBeta.length || sha(gotDown) !== sha(fromBeta) ? `the read: ${gotDown?.length ?? "no"} bytes in the bot's folder, not Beta's ${fromBeta.length} as they are` : undefined,
           gotUp === undefined || gotUp.length !== fromAlpha.length || sha(gotUp) !== sha(fromAlpha) ? `the write: ${gotUp?.length ?? "no"} bytes on Beta's disk, not the ${fromAlpha.length} written` : undefined,
         ].filter((x): x is string => x !== undefined);
