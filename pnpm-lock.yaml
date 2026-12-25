@@ -1020,11 +1020,11 @@ importers:
   plugins/moss/plugins/model-moss-cloud:
     dependencies:
       '@waifucave/clover-provider-catalog':
-        specifier: 0.0.142
-        version: 0.0.142
+        specifier: 0.0.143
+        version: 0.0.143
       '@waifucave/clover-provider-runtime':
-        specifier: 0.0.142
-        version: 0.0.142
+        specifier: 0.0.143
+        version: 0.0.143
       '@waifucave/moss-plugin-sdk':
         specifier: workspace:*
         version: link:../../../../packages/plugin-sdk
