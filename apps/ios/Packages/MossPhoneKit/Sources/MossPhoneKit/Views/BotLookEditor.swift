@@ -257,7 +257,7 @@ private struct BotInstructionsForm: View {
         CardList {
             Section {
                 if model.saved != nil {
-                    TextField("What should \(name) do?", text: $model.draft, axis: .vertical).lineLimit(6...20)
+                    TextField("What should \(name) do?", text: $model.draft, prompt: Text("What should \(name) do?").foregroundStyle(Theme.subtle), axis: .vertical).lineLimit(6...20).padding(.vertical, 8)
                         .accessibilityLabel("What should \(name) do?").accessibilityIdentifier("bot-instructions")
                         .disabled(model.saving)
                 } else if model.note == nil {

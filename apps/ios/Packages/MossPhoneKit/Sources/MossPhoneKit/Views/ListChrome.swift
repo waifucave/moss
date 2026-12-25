@@ -99,10 +99,10 @@ struct NewBotSheet: View {
         NavigationStack {
             CardList {
                 Section {
-                    TextField("Name", text: $model.name).focused($nameFocused).textInputAutocapitalization(.words).submitLabel(.done)
+                    TextField("Name", text: $model.name, prompt: Text("Name").foregroundStyle(Theme.subtle)).focused($nameFocused).textInputAutocapitalization(.words).submitLabel(.done)
                 } footer: { Text("The bot is made on \(computer ?? "your computer") and its conversation opens here.").foregroundStyle(Theme.subtle).cardNote() }
                 Section {
-                    TextField("What should it do?", text: $model.task, axis: .vertical).lineLimit(3...8)
+                    TextField("What should it do?", text: $model.task, prompt: Text("What should it do?").foregroundStyle(Theme.subtle), axis: .vertical).lineLimit(3...8).padding(.vertical, 8)
                         .accessibilityLabel("What should it do?").accessibilityIdentifier("new-bot-task")
                 } footer: { Text("Optional. You can change it later in its settings.").foregroundStyle(Theme.subtle).cardNote() }
                 Section {

@@ -147,7 +147,7 @@ struct RoutineEditor: View {
                     Section { TextField("Name", text: $model.name).accessibilityIdentifier("routine-name") } header: { FormHeader("Name") }
                     if model.routine.schedule != nil { when } else { Section { ForEach(model.routine.triggers.indices, id: \.self) { Text(Sealed.visible(model.routine.triggers[$0].words)) } } header: { FormHeader("When") } }
                     Section {
-                        TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).accessibilityIdentifier("routine-instructions")
+                        TextField("What it does", text: $model.instructions, axis: .vertical).lineLimit(4...).padding(.vertical, 8).accessibilityIdentifier("routine-instructions")
                     } header: { FormHeader("What it does") }
                     modelSection
                     if let why = model.why { note(why) }
@@ -182,7 +182,7 @@ struct RoutineEditor: View {
             switch model.form {
             case .at:
                 DatePicker("Time", selection: time, displayedComponents: .hourAndMinute)
-                HStack(spacing: 6) { ForEach(order, id: \.self) { day($0) } }
+                HStack(spacing: 6) { ForEach(order, id: \.self) { day($0) } }.padding(.vertical, 5)
             case .every:
                 Stepper(value: $model.count, in: 1...999) { Text("Every \(model.unit.words(model.count))") }
                 Picker("Unit", selection: $model.unit) {
