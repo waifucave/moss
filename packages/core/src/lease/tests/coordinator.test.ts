@@ -265,6 +265,47 @@ describe("the main environment", () => {
     expect(await twoActing(w, names)).toBe(0);
   }, 30_000);
 
+  // The bots are let go before the chosen environment has taken them. Another one reads the record just then, and hasn't heard of the choice: it has no
+  // link to the chosen one.
+  for (const another of ["takes itself for the main one", "is asked to take them by a third that hasn't heard either"] as const) {
+    test(`the bots on their way to the environment the person chose go to it, also when another ${another}`, async () => {
+      let between: (() => Promise<void>) | undefined;
+      const w = await computers(["Studio", "Laptop", "Server", "Mini"], (name, scope) => name !== "Laptop" ? scope : {
+        ...scope,
+        op: async (op, epoch, ttl) => {
+          const r = await scope.op(op, epoch, ttl);
+          if (op === "release") await between?.();
+          return r;
+        },
+      }, [["Studio", "Laptop"], ["Laptop", "Server"], ["Server", "Mini"]], undefined, { nudgeWaitMs: 1_000 });
+      await w.n("Laptop").mc.coordinator.chooseSelf();
+      await waitFor(() => w.holder() === "Laptop" && w.n("Laptop").mc.lease.canAct());
+      if (another === "takes itself for the main one") await w.n("Server").mc.choice.chooseSelf(clock.now());
+      let looked = 0;
+      between = async () => {
+        looked++;
+        if (another !== "takes itself for the main one") await (await w.c.devices.get("Mini")!.transport.connect(w.id("Server"))).notify("link.lease.take", {});
+        await w.n("Server").mc.lease.refresh();
+        await Bun.sleep(60); // (a request to the service may take 150 ms here)
+      };
+      const since = w.service.log.length;
+      await w.n("Studio").mc.coordinator.chooseSelf();
+      await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
+      expect(looked).toBe(1);
+      expect(w.service.log.slice(since).filter((l) => !l.endsWith(" renew"))).toEqual([`${w.id("Laptop")} release`, `${w.id("Studio")} acquire`]);
+    }, 20_000);
+  }
+
+  test("bots that were let go and that nobody took go to the main environment after a moment", async () => {
+    const w = await computers(["Studio", "Laptop"]);
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Laptop").mc.choice.current() === w.id("Studio"));
+    const epoch = w.service.record.epoch;
+    await w.n("Studio").mc.lease.release();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
+    expect(w.service.record.epoch).toBe(epoch + 1);
+  }, 20_000);
+
   test("L5b: an environment that read the new epoch from the service before the taker's word reached it passes it on (check 5)", async () => {
     let slow = false;
     const w = await computers(["Studio", "Laptop", "Server"], (name, scope) => name !== "Server" ? scope : {
