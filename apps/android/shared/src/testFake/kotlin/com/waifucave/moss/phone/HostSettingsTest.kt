@@ -5,7 +5,6 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
@@ -23,6 +22,7 @@ import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.HostSettingsModel
 import com.waifucave.moss.phone.vm.NewBotModel
 import com.waifucave.moss.phone.vm.SettingsModel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Rule
@@ -415,6 +415,21 @@ class HostSettingsTest {
         assertEquals(listOf(PluginSetUp.Step("One"), PluginSetUp.Step("Two", "https://example.com/new")), rows.single().setUp?.steps)
     }
 
+    /** The card leaves the screen as it is answered, and what it had begun ends with it: the connector's page is still found, once. A no opens none. */
+    @Test fun aYesToSetUpFindsItsPageThoughTheCardWentAway() = runTest {
+        for (yes in listOf(true, false)) {
+            val c = FakeEngineClient(FakeEngineClient.Scenario.connectToken)
+            val m = CardsModel(c, PhoneApp.moss, { SampleData.now }, steppingClock())
+            m.load()
+            val card = m.cards.single()
+            val screen = kotlinx.coroutines.Job()
+            c.beforeAnswer = { m.apply(EngineEvent.CardResolved(card.id)); screen.cancel(); kotlinx.coroutines.yield() }
+            kotlinx.coroutines.CoroutineScope(coroutineContext + screen).launch { m.answerShown(card, card.options.first { (it.kind == CardOption.Kind.deny) != yes }) }.join()
+            assertEquals(if (yes) "moss/github" else null, m.setUpPage())
+            assertNull("only once", m.setUpPage())
+        }
+    }
+
     /** "Set up GitHub?": the yes opens its page, the token is entered there once and never shown again, and the switch goes on. */
     @Test fun aYesToSetUpOpensThePageWhereTheTokenIsEnteredOnce() {
         val client = FakeEngineClient(Scenario.connectToken)
@@ -428,14 +443,7 @@ class HostSettingsTest {
         compose.mainClock.advanceTimeBy(2_000)
         compose.waitUntil(10_000) { (System.nanoTime() - shown) / 1_000_000 >= 2 * com.waifucave.moss.phone.vm.ARM_MS }
         compose.onNodeWithText("Set up").assertIsEnabled().performClick()
-        try { compose.waitUntil(10_000) { compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isNotEmpty() } }
-        catch (e: ComposeTimeoutException) {
-            val words = compose.onAllNodes(isRoot()).fetchSemanticsNodes().flatMap { root ->
-                fun all(n: androidx.compose.ui.semantics.SemanticsNode): List<String> = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().map { it.text } + n.children.flatMap(::all)
-                all(root)
-            }
-            throw AssertionError("the page didn't open; answered ${client.answered}; asked ${client.hostCalls.map { it.first }}; on screen: ${words.takeLast(14)}", e)
-        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("settings-set-up-page").assertExists()
         compose.onNodeWithTag("settings-key-plugin:moss/github.token").performScrollTo()
         val value = "made-up-" + UUID.randomUUID()

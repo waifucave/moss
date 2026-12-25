@@ -286,7 +286,7 @@ fun MossApp(
                 val bots = remember { BotsListModel(client, pinStore) }
                 val privateRequests = remember { PrivateRequests(client) }
                 LaunchedEffect(privateRequests, foreground.inFront) { if (foreground.inFront) privateRequests.run() }
-                val cards = remember { CardsModel(client, PhoneApp.moss) { sample?.now ?: System.currentTimeMillis() } }
+                val cards = remember { CardsModel(client, PhoneApp.moss, now = { sample?.now ?: System.currentTimeMillis() }) }
                 val settings = remember { SettingsModel(client, appVersion(context), PhoneApp.moss, built = appBuilt(context)).also { it.confirmingUnpair = launch.confirmUnpair } }
                 val newBot = remember { NewBotModel(client).also { it.name = launch.newBotName ?: "" } }
                 val notices = remember { NoticesModel(client) }
