@@ -2755,7 +2755,9 @@ export class AgentManager {
     // But for its root, when that is its bot's own work folder: `resolved.paths` holds each path as written and as it really is, and
     // both must be in it.
     const work = this.#ownRoot(e.rootPath, e.bot);
-    if (resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined))) {
+    // (Where the level opens this environment, `fence/open-level.ts`, neither this nor the next holds: the agent works as the person does.)
+    const open = opensAt(this.#levelOf(e));
+    if (!open && resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined))) {
       e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by: "moss-home" });
       const reject = raw.options.find((o) => o.kind === "reject_once");
       return reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };
@@ -2764,7 +2766,7 @@ export class AgentManager {
     // sign-ins, shell history), by the place each path really reaches: refused without a card at every level, as a
     // bot's own is.
     const askEffect = effectOf(raw.toolKind);
-    if (this.#o.userHome !== undefined && (askEffect === "read" || askEffect === "search" || askEffect === "edit" || askEffect === "move" || askEffect === "delete")
+    if (!open && this.#o.userHome !== undefined && (askEffect === "read" || askEffect === "search" || askEffect === "edit" || askEffect === "move" || askEffect === "delete")
       && resolved.paths.some((p) => secretPlaceOf(p, { userHome: this.#o.userHome!, os: hostOsOf(), cwd: e.rootPath }) !== undefined)) {
       e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by: "secret-place" });
       const reject = raw.options.find((o) => o.kind === "reject_once");

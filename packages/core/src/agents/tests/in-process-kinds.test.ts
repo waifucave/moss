@@ -96,9 +96,10 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
         `CALL Bash ${JSON.stringify({ command: `printf x > ${JSON.stringify(at("elsewhere.txt"))}`, description: "write" })}`,
         `+CALL Write ${JSON.stringify({ file_path: at("beside.txt"), content: "x" })}`,
         `+CALL Write ${JSON.stringify({ file_path: at("project1", ".husky", "pre-commit"), content: "bun test" })}`,
+        `+CALL Write ${JSON.stringify({ file_path: at(".ssh", "config"), content: "Host server" })}`,
       ].join("\n"));
       await waitFor(() => w.parentInputs("task-notification")[0], "the task notification");
-      expect([at("elsewhere.txt"), at("beside.txt"), at("project1", ".husky", "pre-commit")].map((f) => existsSync(f))).toEqual([true, true, true]);
+      expect([at("elsewhere.txt"), at("beside.txt"), at("project1", ".husky", "pre-commit"), at(".ssh", "config")].map((f) => existsSync(f))).toEqual([true, true, true, true]);
       expect(seen.filter((s) => s.carded)).toEqual([]);
     });
   }
@@ -168,7 +169,7 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
   });
 
   darwinTest("its Read, Grep and Glob of the secret places, the MOSS home and the checkpoint store return none of their content", async () => {
-    const { w } = worldWith(spawn, "automatic");
+    const { w } = worldWith(spawn, "ask-risky");
     const MARK = "the-child-must-never-see-this";
     const secrets = [
       join(w.userHome, ".aws", "credentials"),
@@ -185,7 +186,7 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
       `+CALL Grep ${JSON.stringify({ pattern: "must-never", path: join(f, ".."), output_mode: "content" })}`,
     ]);
     calls.push(`+CALL Glob ${JSON.stringify({ pattern: `${w.userHome}/.aws/*` })}`);
-    const r = await start(w, IN_PROCESS_BACKEND_ID, "automatic", calls.join("\n"));
+    const r = await start(w, IN_PROCESS_BACKEND_ID, "ask-risky", calls.join("\n"));
     await waitFor(() => w.parentInputs("task-notification")[0], "the task notification");
     const history = w.host.history(r.sessionId);
     expect(JSON.stringify(history)).not.toContain(MARK);
