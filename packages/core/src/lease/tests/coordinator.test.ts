@@ -296,6 +296,23 @@ describe("the main environment", () => {
     }, 20_000);
   }
 
+  test("the person chooses another environment while the bots are on their way back to the one chosen before: they go to the new one at once", async () => {
+    let asked = false;
+    const w = await computers(["Studio", "Laptop", "Server"], (name, scope) => name !== "Server" ? scope : {
+      ...scope, read: async () => { if (asked) await Bun.sleep(1_000); return scope.read(); }, // (asked whether it can take them, it reads the record first)
+    }, undefined, undefined, { ttlMs: 9_000, ttlSec: 9 });
+    await w.n("Laptop").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Laptop" && w.n("Laptop").mc.lease.canAct() && ["Studio", "Server"].every((n) => w.n(n).mc.choice.current() === w.id("Laptop")));
+    asked = true;
+    // The Server is the main one now, and the Laptop asks it whether it can take them.
+    await w.n("Server").mc.choice.chooseSelf(clock.now());
+    (await w.c.devices.get("Server")!.transport.connect(w.id("Laptop"))).notify("link.lease.main", { at: w.n("Server").mc.choice.record()!.at });
+    await waitFor(() => w.n("Laptop").mc.choice.current() === w.id("Server"));
+    await Bun.sleep(20);
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct(), 4_000);
+  }, 20_000);
+
   test("bots that were let go and that nobody took go to the main environment after a moment", async () => {
     const w = await computers(["Studio", "Laptop"]);
     await w.n("Studio").mc.coordinator.chooseSelf();
@@ -526,6 +543,21 @@ describe("the main environment", () => {
     unread = false;
     expect(await w.n("Studio").mc.coordinator.handOver()).toEqual({ to: w.id("Laptop") });
     await waitFor(() => w.holder() === "Laptop", 2_000);
+  }, 20_000);
+
+  test("a hand-over, and right after its word a third environment's: the one it went to still takes the bots at once", async () => {
+    let slow = false;
+    const w = await computers(["Studio", "Laptop", "Server"], (_name, scope) => ({ ...scope, read: async () => { if (slow) await Bun.sleep(300); return scope.read(); } }),
+      undefined, undefined, { ttlMs: 9_000, ttlSec: 9, nudgeWaitMs: 5_000, takeoverDelayMs: 5_000 });
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct() && ["Laptop", "Server"].every((n) => w.n(n).mc.choice.current() === w.id("Studio") && w.n(n).mc.lease.lastHolder() === w.id("Studio")));
+    slow = true;
+    const { to } = await w.n("Studio").mc.coordinator.handOver();
+    const third = ["Laptop", "Server"].find((n) => w.id(n) !== to)!;
+    await Bun.sleep(100); // (the one it went to reads the record)
+    (await w.c.devices.get(third)!.transport.connect(to!)).notify("link.lease.take", {});
+    await waitFor(() => w.holder() !== null, 3_000);
+    expect(w.id(w.holder()!)).toBe(to!);
   }, 20_000);
 
   test("with no other environment on, a hand-over keeps the bots here", async () => {
