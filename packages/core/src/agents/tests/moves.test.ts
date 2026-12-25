@@ -612,7 +612,7 @@ describe("a session moved", () => {
       expect([w.there.host.refusedSuggestions(id), w.there.host.suggestion(id)]).toEqual([["https://mcp.linear.app/mcp"], undefined]);
     });
 
-    test("what goes with a session is all there as it arrives, before anything is told: its label, its pins and how far it was seen among it", async () => {
+    test("what goes with a session is all there as it arrives, before anything is told: its label, its pins, that it plans and how far it was seen among it", async () => {
       expect(Object.keys(Handed.shape.meta.shape).sort()).toEqual([...HANDED_META].sort());
       const w = world();
       const id = await session(w);
@@ -621,6 +621,7 @@ describe("a session moved", () => {
       await w.press("session.pin", { id, seq: answer.seq, on: true });
       await w.press("session.read", { id, upTo: answer.seq });
       w.host.organize(id, { label: "Later" });
+      w.host.update(id, { level: "read-only", planning: { then: "ask" } });
       const arrived: unknown[] = [];
       w.there.host.watch((v) => { if (v.id === id && arrived.length === 0 && w.there.host.keptHere(id)) arrived.push({ label: v.label, seen: v.seen, pins: w.there.host.pins(id).map((p) => p.seq) }); });
       w.moves.start(id, "Laptop", false);
@@ -629,6 +630,7 @@ describe("a session moved", () => {
       w.moves.go(id, []);
       await settled(w, id, "done", "failed", "waiting");
       expect([arrived, seen! >= answer.seq!]).toEqual([[{ label: "Later", seen, pins: [answer.seq] }], true]);
+      expect([w.there.host.get(id)!.level, w.there.host.get(id)!.planning]).toEqual(["read-only", { then: "ask" }]);
     });
 
     test("how far the person has read goes along and is told to the other, from whichever environment read further", async () => {
