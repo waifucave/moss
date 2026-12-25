@@ -18,7 +18,7 @@ public struct ScreenDisplaysScreen: View {
     }
 
     public var body: some View {
-        Form {
+        CardList {
             switch model.state {
             case .loading:
                 DaybreakConnecting(loading: "Opening displays", compact: true, retry: { await model.load() })
@@ -32,7 +32,7 @@ public struct ScreenDisplaysScreen: View {
                     }
                 } footer: {
                     Text("You see the screen live and can control it with touches and the keyboard. Anyone at \(computerName) sees what you do.")
-                        .foregroundStyle(Theme.subtle)
+                        .foregroundStyle(Theme.subtle).cardNote()
                 }
             case .empty(let words), .failed(let words):
                 Text(words).foregroundStyle(Theme.subtle)

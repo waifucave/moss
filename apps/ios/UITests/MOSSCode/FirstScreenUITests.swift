@@ -26,6 +26,24 @@ final class FirstScreenCodeUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'list-row' AND label BEGINSWITH %@", title)).firstMatch
     }
 
+    /// A finger that swipes presses nothing: the sessions come in over the card it began on, and the card's details stay closed. A press still opens them.
+    func testASwipeThatBeginsOnACardDoesNotPressIt() {
+        let app = launch(["-screen", "session", "-open", "c2"])
+        let details = app.descendants(matching: .any)["details"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 30))
+        XCTAssertEqual(details.value as? String, "Closed")
+        let from = details.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 130, dy: 0)))
+        let session = row(app, "Move the settings page")
+        XCTAssertTrue(session.waitForExistence(timeout: 10))
+        session.tap()
+        XCTAssertTrue(details.waitForExistence(timeout: 10))
+        XCTAssertEqual(details.value as? String, "Closed", "the swipe pressed the card too")
+        details.tap()
+        let opened = expectation(for: NSPredicate(format: "value == 'Open'"), evaluatedWith: details)
+        XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 10), .completed)
+    }
+
     func testRenamePinArchiveAndRestore() {
         let app = launch(["-screen", "session", "-scenario", "codeLayout", "-open", "c1"])
         let more = app.buttons["session-more"]

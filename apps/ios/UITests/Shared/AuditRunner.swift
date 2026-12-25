@@ -46,8 +46,6 @@ enum AuditRunner {
               reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
         .init(app: "com.waifucave.moss.ios", screen: "manyPaths", element: "Done",
               reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
-        .init(app: "com.waifucave.moss.code.ios", screen: "cards", element: "Done",
-              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
         .init(app: "com.waifucave.moss.code.ios", screen: "settings", element: "Done",
               reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
         .init(app: "com.waifucave.moss.code.ios", screen: "newSession", element: "Cancel",
