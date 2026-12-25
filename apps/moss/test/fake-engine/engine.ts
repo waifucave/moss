@@ -1009,7 +1009,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     placements: () => router.list(),
     setActing: (acting) => { actingNow = acting; },
     setCardSet: (set) => {
+      const was = connecting;
       connecting = set === "connect" || set === "connected" ? set : undefined;
+      // As the engine says it when a plugin came, went or was turned on: what is open reads it again.
+      if (was !== connecting) event("plugins", { type: "plugin_changed", id: "moss/google", state: connecting === "connected" ? "running" : "off" });
       const want = new Map((set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "connect" || set === "connected" ? connectCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
       // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
       for (const [base, id] of [...cardNow]) {

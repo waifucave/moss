@@ -683,7 +683,7 @@ function PluginsPage({ props }: { props: SettingsModalProps }) {
     <>
       {byHand.length > 0 ? <Subhead title={S.setUpOnce} /> : null}
       {byHand.map(({ s, p }) => (
-        <Row key={p.id} label={s.name} detail={s.about} mark={marks(props.item, p.id)} {...(s.picture !== undefined ? { icon: <img className="cl-settings__app" alt="" src={`data:image/png;base64,${s.picture}`} /> } : {})}>
+        <Row key={p.id} label={s.name} detail={s.about} mark={marks(props.item, p.id)} icon={s.picture !== undefined ? <img className="cl-settings__app" alt="" src={`data:image/png;base64,${s.picture}`} /> : <span className="cl-settings__app" data-tile aria-hidden="true">{s.name.charAt(0)}</span>}>
           <button type="button" className="cl-settings__button" aria-label={p.enabled ? S.pluginSettingsFor(s.name) : S.setUpFor(s.name)} data-plugin-settings={p.id} onClick={() => setOpened(p.id)}>{p.enabled ? S.pluginSettings : S.setUp}</button>
         </Row>
       ))}
