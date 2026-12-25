@@ -7,6 +7,8 @@
 import { gitProgram } from "../../platform/git-program";
 
 const GIT_TIMEOUT_MS = 15_000;
+/** A read that takes this long is said in the engine's log: which command, and whether git itself was slow or its output stayed open after it. */
+const SLOW_READ_MS = 3_000;
 const SAID_MAX = 16_000;
 
 const LINE_ENDS_MS = 30_000;
@@ -55,7 +57,10 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
   env.GIT_CONFIG_GLOBAL = "/dev/null";
   env.GIT_TERMINAL_PROMPT = "0";
   env.LC_ALL = "C";
+  const asked = performance.now();
   const own = await lineEnds(dir);
+  const begun = performance.now();
+  let ended: number | undefined;
   let proc: ReturnType<typeof Bun.spawn>;
   try {
     proc = Bun.spawn([gitProgram(), "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.attributesFile=/dev/null", ...own, ...args], { cwd: dir, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
@@ -63,6 +68,7 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
     return undefined;
   }
   const timer = setTimeout(() => proc.kill(), GIT_TIMEOUT_MS);
+  void proc.exited.then(() => { ended = performance.now(); }, () => {});
   try {
     const chunks: Uint8Array[] = [];
     let size = 0;
@@ -86,6 +92,8 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
     return undefined;
   } finally {
     clearTimeout(timer);
+    const over = performance.now();
+    if (over - asked >= SLOW_READ_MS) console.error(`[git] a read (${args[0]}) took ${Math.round(over - asked)} ms: the line ends ${Math.round(begun - asked)}, git ${ended === undefined ? "not ended" : Math.round(ended - begun)}, its output after it ${ended === undefined ? "-" : Math.max(0, Math.round(over - ended))}`);
   }
 }
 
