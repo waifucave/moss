@@ -149,7 +149,9 @@ describe("a large file", () => {
   });
 
   test("the panel says that it is saving before the editor makes the file, which holds the page", async () => {
-    for (const [w, held] of [[await large(), true], [await start(), undefined]] as const) {
+    // One after the other: two panels at once would share the page.
+    for (const [make, held] of [[large, true], [start, undefined]] as const) {
+      const w = await make();
       await w.tool("CreativeOpen", { path: PSD });
       await invert(w);
       const save = w.editor.save.bind(w.editor);
