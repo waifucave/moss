@@ -430,7 +430,8 @@ struct ModelEffortSheet: View {
                                 Text("Model")
                                 Spacer()
                                 Text(group?.title ?? "").fadesWhenLong()
-                                ChoiceArrows()
+                                // In line with the system's own on the rows under this one.
+                                ChoiceArrows().padding(.trailing, 1.6)
                             }
                             .foregroundStyle(Color.primary)
                         }

@@ -125,9 +125,16 @@ struct MossGlyph: View {
     var body: some View {
         let ratio = side / MossIcon.gridSize
         let drawing = icon.outline.applying(CGAffineTransform(scaleX: ratio, y: ratio))
-        drawing.stroke(style: StrokeStyle(lineWidth: MossIcon.stroke * ratio * weight, lineCap: .round, lineJoin: .round))
-            .background { if icon == .stop || icon == .more && weight > 1 { drawing.fill() } }
-            .frame(width: side, height: side)
-            .flipsForRightToLeftLayoutDirection(icon.mirrored)
+        let pen = StrokeStyle(lineWidth: MossIcon.stroke * ratio * weight, lineCap: .round, lineJoin: .round)
+        Group {
+            if icon == .more && weight > 1 {
+                // A dot and its rim are one shape: on glass a fill laid behind the rim comes out darker than it.
+                drawing.strokedPath(pen).union(drawing).fill()
+            } else {
+                drawing.stroke(style: pen).background { if icon == .stop { drawing.fill() } }
+            }
+        }
+        .frame(width: side, height: side)
+        .flipsForRightToLeftLayoutDirection(icon.mirrored)
     }
 }
