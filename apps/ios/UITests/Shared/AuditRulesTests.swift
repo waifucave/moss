@@ -62,6 +62,30 @@ final class AuditRulesTests: XCTestCase {
         }
     }
 
+    // MARK: A sliver of a text
+
+    /// A chat of which one text ends just above the screen's top, or begins just below its end: only a sliver of the room around it is in sight, and the
+    /// system's check never ends. A text of which a line of pixels is in sight itself is no such one, nor one further out.
+    func testASliverIsFoundAtEitherEdge() throws {
+        func chat(_ y: CGFloat) -> Node {
+            Node(.other, "", CGRect(x: 0, y: 0, width: 402, height: 874), [Node(.scrollView, "", CGRect(x: 0, y: 0, width: 402, height: 874), [
+                Node(.staticText, "Plain", CGRect(x: 24, y: 300, width: 200, height: 60)), Node(.staticText, "Cut", CGRect(x: 24, y: y, width: 181, height: 60)),
+            ])])
+        }
+        for (y, start) in [(-61.33, true), (875.33, false)] {
+            let found = try XCTUnwrap(AuditRunner.sliver(in: chat(y)), "\(y)")
+            XCTAssertEqual(found.element.label, "Cut")
+            XCTAssertEqual(found.atStart, start)
+        }
+        for y in [-63.0, -59.33, -20, 400, 873, 877] { XCTAssertNil(AuditRunner.sliver(in: chat(y)), "\(y)") }
+        // The finger that moves it comes down near the page's middle, and not in a box inside it.
+        let page = CGRect(x: 0, y: 0, width: 402, height: 700), code = CGRect(x: 0, y: 300, width: 402, height: 100)
+        let free = try XCTUnwrap(AuditRunner.middle(of: .init(frame: page, inner: []))), beside = try XCTUnwrap(AuditRunner.middle(of: .init(frame: page, inner: [code])))
+        XCTAssertEqual(free.y, 350, accuracy: 8)
+        XCTAssertFalse(code.contains(beside))
+        XCTAssertEqual(beside.y, 350, accuracy: 62)
+    }
+
     // MARK: A text its scrolling box cuts off
 
     /// A question's box at the largest size, 300 to 783, with its question scrolling in a box of its own; the option ends below the edge.
