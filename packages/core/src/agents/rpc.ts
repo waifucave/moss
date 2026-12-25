@@ -18,6 +18,7 @@ import type { AgentManager, AgentRequest } from "./manager";
 import { startedId } from "./started-id";
 import { MOSS_CODE_ID } from "./moss-code/backend";
 import { agentTaskText, type AgentDefinitionView } from "./tools";
+import { checkHeldStart } from "./held-tools";
 import type { BackendLook } from "./backend-look";
 import type { AgentStartOptions } from "../contracts/agent-start";
 import type { AnyPlace, Worktree } from "./places";
@@ -235,6 +236,8 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     if (root === undefined) throw new ContractError("invalid", "Choose a folder for the session.", { about: "folder" });
     const def = p.definition === undefined ? undefined : o.definition?.(p.definition, p.backend);
     if (p.definition !== undefined && def === undefined) throw new ContractError("not_found", `no agent definition ${p.definition.slice(0, 120)} reaches a code session on ${p.backend.slice(0, 64)} (Glossary lists them as <plugin>:<id>)`);
+    // Said before a worktree is made for it.
+    checkHeldStart(def?.held, { backend: p.backend, ...(p.computer === o.computer ? {} : { elsewhere: p.computer }) });
     if (p.worktree !== undefined && p.projectName !== undefined) throw new ContractError("refused", "A project works in its folder itself, not in a worktree.", { about: "worktree" });
     if (p.worktree !== undefined && ctx.from !== undefined) place().makes();
     const brief = p.prompt ?? "";
@@ -275,7 +278,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: once ?? randomUUID() }, ...(id === undefined ? {} : { id }),
       backend: p.backend, computer: p.computer, root: tree?.root ?? root, prompt,
       ...(p.projectName === undefined ? {} : { projectName: p.projectName.trim(), title: p.projectName.trim(), ...(project === undefined ? {} : { project }) }),
-      ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
+      ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, ...(def.held === undefined ? {} : { held: def.held }), title: def.name }),
       ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }),
       ...(by === undefined ? {} : { by }), ...(named === undefined ? {} : { title: named }),
       // Both native phone clients draw the same coding catalogue as the desktop.

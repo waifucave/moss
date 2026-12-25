@@ -1553,7 +1553,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const moving = moves = new SessionMoves({
         host: side!.host, ask: (computer, call, params) => p.ask(computer, call, params), unusedFor: (computer) => { const d = deviceOfComputer(links.registry, computer); return d === undefined ? Infinity : links.transport.unusedFor(d); }, out: (computer) => outOfDevices(links.registry, computer), log: (line) => log(line), switchTo: (id, to) => manager.moveSession(id, to),
         self, record: manager, fork: async (sid) => (await mossSessions(input.mossHome).forkSession(sid)).sessionId,
-        agent: (id) => { const a = manager.movable(id); const others = a !== undefined && a.backend !== MOSS_CODE_ID && savedOf(a.backend) !== undefined; return a === undefined ? undefined : { movable: others || a.backend === MOSS_CODE_ID, ...(others ? { saved: a.backend } : {}), name: a.name, ...(a.folders === undefined ? {} : { folders: a.folders }), ...(a.agentSession === undefined ? {} : { agentSession: a.agentSession }) }; },
+        agent: (id) => { const a = manager.movable(id); const others = a !== undefined && a.backend !== MOSS_CODE_ID && savedOf(a.backend) !== undefined; return a === undefined ? undefined : { movable: others || a.backend === MOSS_CODE_ID, ...(others ? { saved: a.backend } : {}), ...(a.held === true ? { held: true as const } : {}), name: a.name, ...(a.folders === undefined ? {} : { folders: a.folders }), ...(a.agentSession === undefined ? {} : { agentSession: a.agentSession }) }; },
       });
       // What waited for another environment's word, or to tell its agent, when the engine stopped; and whenever one is back.
       const named = (device: string) => links.registry.get(device)?.computer;

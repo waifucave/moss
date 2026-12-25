@@ -3,6 +3,7 @@
 // (lane A, with lane D for the bot's session). `SendMessage` and `ListAgents` are the bot's own tools (lane D's
 // bots/tools.ts, the controller's ruling: one `ListAgents`): `SendMessage` reaches an agent through the
 // session host, as it reaches any session, and `ListAgents` lists the agents from `AgentManager.sessionHooks().agents`.
+import type { HeldTools } from "./held-tools";
 import { callRefusal, checkAgentStart, listedAs, modelName, modelsMeant, splitWorker, storedKeyOf, type CheckedStart } from "./start-check";
 import { ContractError, isContractError } from "../contracts/common";
 import type { AgentBackendOptions, BackendModelOption, Level, TurnOrigin } from "@waifucave/moss-protocol";
@@ -52,9 +53,9 @@ export interface AgentToolOptions {
    *  choose or allow for the bot asks the user first, and a no refuses the call. Asked only of a start that uses a key MOSS
    *  holds (`storedKeyOf`), and not where the start's own card said so (`keyShown`). */
   checkModel?: (model: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
-  /** A plugin's agent definition by the name Glossary gives it (`<plugin>:<id>`). It brings words only (the
-   *  controller's ruling): its instructions go before the bot's brief, and nothing else of it is taken; the backend,
-   *  the model, the effort, the folder, the computer and the tools are the bot's alone. */
+  /** A plugin's agent definition by the name Glossary gives it (`<plugin>:<id>`). It brings its
+   *  words, which go before the bot's brief, and the list of tools it is held to, which only narrows; the backend,
+   *  the model, the effort, the folder and the computer are the bot's alone. */
   definition?: (name: string) => AgentDefinitionView | undefined;
   /** The bot's own model now: MOSS's own agents (`moss`, `moss-code`) run on it when the bot names none, rather
    *  than on the user's default, which may be a provider the bot doesn't use. */
@@ -116,6 +117,8 @@ export interface AgentDefinitionView {
   backend?: string;
   model?: string;
   effort?: string;
+  /** The tools it is held to (held-tools.ts): only MOSS's own coding agent keeps a session to them. */
+  held?: HeldTools;
 }
 
 /** The task an agent started from a definition gets: the definition's instructions, then the bot's brief. The same text
@@ -155,7 +158,7 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
           root: { type: "string", description: "The folder it works in: home/<Environment>/ and its path under that environment's home folder (home/Studio/Projects/site, never home/Studio/Users/…). Left out: your own work folder on the environment it runs on." },
           effort: { type: "string", description: "The agent's effort level, where its model offers one (AgentModels lists them)." },
           environment_id: { type: "string", description: "The environment to run on, by its environment_id or name; left out, the one holding the root, or yours without one." },
-          ...(opts.definition === undefined ? {} : { agent: { type: "string", description: "A plugin's agent definition to start from, by the name Glossary lists (<plugin>:<id>): its instructions go before your brief. It brings words only: the worker, the folder and the rest stay yours to give." } }),
+          ...(opts.definition === undefined ? {} : { agent: { type: "string", description: "A plugin's agent definition to start from, by the name Glossary lists (<plugin>:<id>): its instructions go before your brief. It brings its words, and its list of tools where it has one (then the worker is moss-code, on this environment); the worker, the folder and the rest stay yours to give." } }),
         },
         required: ["prompt", "worker"],
         additionalProperties: false,
@@ -206,7 +209,7 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
           }
           r = await manager.start({
             caller: { kind: "bot", bot: caller.bot, session: caller.session, origin: caller.origin, ...(caller.level === undefined ? {} : { level: caller.level }) },
-            backend, prompt, root: place.root, ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id } }),
+            backend, prompt, root: place.root, ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, ...(def.held === undefined ? {} : { held: def.held }) }),
             ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(place.computer !== "" ? { computer: place.computer } : {}), ...(title ? { title } : {}),
           });
         } catch (err) {

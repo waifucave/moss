@@ -26,6 +26,7 @@ import type { BotMcpServer, CoreToolDef } from "./servers";
 import { pluginText, textsWithLoad } from "./plugin-texts";
 import { RUN_TOOL_NAME } from "../../tree/run-tool-call";
 import { SUGGEST_NAME } from "../../registry/suggest";
+import { heldIn, heldWords, type HeldTools } from "../../agents/held-tools";
 
 export const GLOSSARY_TOOL_NAME = "Glossary";
 
@@ -143,6 +144,8 @@ export interface AgentDefinition {
   backend?: string;
   model?: string;
   effort?: string;
+  /** The tools its file holds it to (agents/held-tools.ts). */
+  held?: HeldTools;
 }
 
 /** A definition's display name: plain text on one line, no control or direction marks, at most 80 characters. */
@@ -157,6 +160,10 @@ const entryScopeOf = (v: unknown): unknown => (typeof v === "object" && v !== nu
 /** An effort level: a word, as the backends name theirs (low, medium, high, xhigh, max). */
 const EFFORT = /^[a-z][a-z0-9_-]{0,31}$/;
 
+const heldOf = (raw: string | undefined): { held?: HeldTools } => { const held = raw === undefined ? undefined : heldIn(raw); return held === undefined ? {} : { held }; };
+/** What a listing says of a definition's list. */
+const heldSaid = (raw: string | undefined): string => { const { held } = heldOf(raw); return held === undefined ? "" : ` Its tools: ${heldWords(held)} (start it with moss-code, on this environment).`; };
+
 /** The agent definition `name` names (`<plugin>:<id>`, as Glossary lists it), from a plugin whose entries reach this
  *  session; undefined for any other name. */
 export function agentDefinitionOf(reg: Pick<PluginRegistry, "entries" | "get">, name: string, serves: (pluginId: string, entryScope?: unknown) => boolean = () => true): AgentDefinition | undefined {
@@ -169,7 +176,7 @@ export function agentDefinitionOf(reg: Pick<PluginRegistry, "entries" | "get">, 
       if (raw === undefined) continue;
       const fm = parseFrontmatter(raw);
       const id = fm.name ?? c.value.split("/").pop()!.replace(/\.md$/i, "");
-      if (`${c.pluginId}:${id}` === name) return { pluginId: c.pluginId, id, name: plainName(id) || id, prompt: fm.body.trim().slice(0, 20_000) };
+      if (`${c.pluginId}:${id}` === name) return { pluginId: c.pluginId, id, name: plainName(id) || id, prompt: fm.body.trim().slice(0, 20_000), ...heldOf(raw) };
     } else if (c.value !== null && typeof c.value === "object") {
       const v = c.value as { id?: string; name?: unknown; backend?: unknown; model?: unknown; effort?: unknown; instructions?: string };
       const id = v.id ?? "agent";
@@ -177,7 +184,7 @@ export function agentDefinitionOf(reg: Pick<PluginRegistry, "entries" | "get">, 
       const text = v.instructions === undefined ? undefined : readInside(record.folder, v.instructions);
       const body = text === undefined ? "" : parseFrontmatter(text).body.trim();
       return {
-        pluginId: c.pluginId, id, name: plainName(textOf(v.name)) || id, prompt: body.slice(0, 20_000),
+        pluginId: c.pluginId, id, name: plainName(textOf(v.name)) || id, prompt: body.slice(0, 20_000), ...heldOf(text),
         ...(typeof v.backend === "string" && ID_TOKEN.test(v.backend) ? { backend: v.backend } : {}),
         ...(typeof v.model === "string" && ID_TOKEN.test(v.model) ? { model: v.model } : {}),
         ...(typeof v.effort === "string" && EFFORT.test(v.effort) ? { effort: v.effort } : {}),
@@ -236,14 +243,14 @@ export function glossaryIndex(deps: GlossaryDeps): GlossaryItem[] {
       if (raw === undefined) continue;
       const fm = parseFrontmatter(raw);
       const base = c.value.split("/").pop()!.replace(/\.md$/i, "");
-      items.push({ kind: "agent", name: `${c.pluginId}:${fm.name ?? base}`, description: (fm.description ?? "").slice(0, 300), body: `An agent definition for Agent (pass it as the agent).\n\n${fm.body.trim()}`, searchText: fm.body });
+      items.push({ kind: "agent", name: `${c.pluginId}:${fm.name ?? base}`, description: (fm.description ?? "").slice(0, 300), body: `An agent definition for Agent (pass it as the agent).${heldSaid(raw)}\n\n${fm.body.trim()}`, searchText: fm.body });
     } else if (c.value !== null && typeof c.value === "object") {
       const v = c.value as { id?: string; name?: unknown; backend?: string; model?: string; effort?: string; instructions?: string };
       const instructions = v.instructions === undefined ? undefined : readInside(record.folder, v.instructions);
       const facts = [v.backend && `backend ${v.backend}`, v.model && `model ${v.model}`, v.effort && `effort ${v.effort}`].filter(Boolean).join(", ");
       items.push({
         kind: "agent", name: `${c.pluginId}:${v.id ?? "agent"}`, description: `${textOf(v.name)}${facts ? ` (${facts})` : ""}`.slice(0, 300),
-        body: `An agent definition for Agent (pass it as the agent): ${textOf(v.name)}${facts ? `, ${facts}` : ""}.${instructions === undefined ? "" : `\n\n${instructions.trim()}`}`,
+        body: `An agent definition for Agent (pass it as the agent): ${textOf(v.name)}${facts ? `, ${facts}` : ""}.${heldSaid(instructions)}${instructions === undefined ? "" : `\n\n${instructions.trim()}`}`,
         ...(instructions === undefined ? {} : { searchText: instructions }),
       });
     }

@@ -111,6 +111,7 @@ import { OutsideHistory, type OutsideSession } from "./acp/outside";
 import { FolderPoints } from "../sessions/work/points";
 import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, noteAgentSession, noteOpener, removeAgentRecord, removeBegan, writeAgentRecord, markMoving, settleMoving, unmarkMoving, type HandedRecord } from "./records";
 import { aboutSession, PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
+import { checkHeldStart, forClaudeCode, mayHave, type HeldTools } from "./held-tools";
 import { redactDeep, AgentTranscript, thereIn, type AgentRecordFile } from "./transcript";
 import type { StartAgentThere } from "./hand-over";
 import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remote";
@@ -380,6 +381,8 @@ export interface AgentRequest {
   /** The plugin agent definition it starts from, as the core read it from the registry (never the bot's words): its
    *  start record and its session row name it (`SessionView.definition`, `<plugin>:<id>`). */
   definition?: { pluginId: string; id: string };
+  /** The tools that definition holds its agent to (held-tools.ts). */
+  held?: HeldTools;
   /** Another session's agent starts it, by the person's own call: it counts as that one's (`startedBy`). */
   by?: StartedFor;
   /** A person started a coding session from a desktop or phone that draws OpenUI Lang.
@@ -657,7 +660,7 @@ export class AgentManager {
     const off = this.#o.host.pluginsOff?.(e.id) ?? [], model = this.#modelOf(e);
     return {
       ...(model === undefined ? {} : { model }),
-      ...(off.length === 0 ? {} : { off }),
+      ...(off.length === 0 ? {} : { off }), ...(e.daemon.held === undefined ? {} : { held: e.daemon.held }),
       id: e.id, kind: e.bot === undefined ? "coding" : "agent", backend: e.backend.id, ...(e.bot === undefined ? {} : { bot: e.bot }), computer: e.computer, root: e.rootPath,
       exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(), told: (e.told ??= new Set<string>()), onDemand: this.#onDemand(e),
     };
@@ -667,6 +670,11 @@ export class AgentManager {
   async pluginsSwitched(): Promise<void> {
     await this.placePartsAgain();
     await this.refreshBridgeTools();
+  }
+
+  /** The plugins' parts as this session's agent is given them: no hook, and each agent definition with what its list means on the session's bridge. */
+  #partsFor(e: Entry, parts: PluginParts): PluginParts {
+    return { ...parts, hooks: [], agents: e.backend.id === MOSS_CODE_ID ? parts.agents : parts.agents.map((a) => ({ ...a, markdown: forClaudeCode(a.markdown, e.serverName) })) };
   }
 
   /** The plugins' skills and agent definitions for each running session, read again and placed again where its backend
@@ -679,7 +687,9 @@ export class AgentManager {
       if (e.peer || e.session === undefined || e.gone.signal.aborted) continue;
       const parts = await source.parts(e.id, this.#facts(e)).catch(() => undefined);
       if (parts === undefined || e.gone.signal.aborted) continue;
-      e.parts = { ...parts, hooks: [] };
+      // MOSS's own agent has them as helpers from its start: other ones, and it is opened again before its next turn.
+      if (e.backend.id === MOSS_CODE_ID && e.bot === undefined && JSON.stringify(parts.agents) !== JSON.stringify(e.parts?.agents ?? [])) e.toolsRestart = true;
+      e.parts = this.#partsFor(e, parts);
       try {
         (e.backend as { placeAgain?: (sessionId: string, parts: PluginParts, dir: string) => void }).placeAgain?.(e.id, e.parts, this.setupDir(e.id));
       } catch (err) {
@@ -1170,6 +1180,9 @@ export class AgentManager {
       throw new ContractError("refused", "Start a project on the environment that holds its folder.");
     }
     // On another computer, that computer's backends, root, fence and level apply (remote.ts).
+    // (Read here too: one that another environment asks for names its definition alone.)
+    const held = req.held ?? (req.definition === undefined ? undefined : this.#o.pluginParts?.heldOf?.(req.definition));
+    checkHeldStart(held, { backend: req.backend, ...(computer === this.#o.computer ? {} : { elsewhere: computer }) });
     if (computer !== this.#o.computer) return this.#startRemote(req, computer);
     const backend = this.#o.backends().find((b) => b.id === req.backend);
     if (!backend) throw new ContractError("not_installed", `no agent backend named ${req.backend}`);
@@ -1209,7 +1222,7 @@ export class AgentManager {
     const who = { ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }) };
     const definition = definitionOf(req);
     const visual = req.visual === true && req.caller.kind === "user" ? { visual: true as const } : {};
-    const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: backend.id, pluginId: backend.pluginId, computer, root: req.root, startedAt, ...who, ...(level === undefined ? {} : { level }), ...definition, ...visual, ...chat };
+    const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: backend.id, pluginId: backend.pluginId, computer, root: req.root, startedAt, ...who, ...(level === undefined ? {} : { level }), ...definition, ...(held === undefined ? {} : { held }), ...visual, ...chat };
     if (!openMember) writeAgentRecord(this.#o.home, daemon);
     const record: AgentRecordFile = {
       v: 1, sessionId: id, backend: backend.id, computer, root: req.root, startedAt, ...who,
@@ -1467,11 +1480,11 @@ export class AgentManager {
   }
 
   /** What a move needs to know of a coding session's agent: its own session's id, its backend. Undefined for one with no record. */
-  movable(id: string): { backend: string; name: string; agentSession?: string; folders?: readonly string[] } | undefined {
+  movable(id: string): { backend: string; name: string; held?: true; agentSession?: string; folders?: readonly string[] } | undefined {
     const view = this.#o.host.get(id);
     const read = view === undefined ? undefined : readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
     if (view?.backend === undefined || read?.kind !== "ok") return undefined;
-    return { backend: view.backend, name: (this.#o.backends().find((b) => b.id === view.backend) as { name?: string } | undefined)?.name ?? view.backend, ...(read.record.folders === undefined ? {} : { folders: read.record.folders }), ...(read.record.agentSessionId === undefined ? {} : { agentSession: read.record.agentSessionId }) };
+    return { backend: view.backend, name: (this.#o.backends().find((b) => b.id === view.backend) as { name?: string } | undefined)?.name ?? view.backend, ...(read.record.held === undefined ? {} : { held: true as const }), ...(read.record.folders === undefined ? {} : { folders: read.record.folders }), ...(read.record.agentSessionId === undefined ? {} : { agentSession: read.record.agentSessionId }) };
   }
 
   /** The switch of a move (moves.ts), once everything lies on the other side: the idle session's agent is stopped where it runs,
@@ -2510,7 +2523,7 @@ export class AgentManager {
     // the agent's reach and none of its plugin's limits, so none is placed until the shim runs it through that door.
     // Each one left out is logged; the skills and agent definitions are placed as before.
     if (parts.hooks.length > 0) this.#o.log?.(`[agents] ${e.id}: ${parts.hooks.length} plugin command hook(s) not placed (${parts.hooks.map((h) => `${h.pluginId}/${h.id}`).join(", ")}): a hook runs only under its plugin's fence, which an agent backend can't give it yet`);
-    e.parts = parts.hooks.length > 0 ? { ...parts, hooks: [] } : parts;
+    e.parts = this.#partsFor(e, parts);
     // The same list `bridge.tools` answers, so a session started now holds what a running one is told of (`refreshBridgeTools`).
     const view = await this.#bridgeView(e);
     t.mark("bridge-view");
@@ -2527,6 +2540,8 @@ export class AgentManager {
       // Only a bridge carrying plugin tools can start a background child.
       ...(e.background && view.tools.some((t) => !this.#ownTool(e, t.name) && !projectTools.includes(t)) ? { background: e.background } : {}),
       ...(coordinating ? { coordinating: true } : {}),
+      ...(e.daemon.held === undefined ? {} : { held: e.daemon.held }),
+      ...(e.backend.id !== MOSS_CODE_ID || e.bot !== undefined ? {} : { helpers: e.parts.agents, bridgeFull: Object.fromEntries(view.tools.flatMap((x) => (x.full === undefined ? [] : [[x.name, x.full]]))) }),
       ...(e.memory === undefined ? {} : { memory: e.memory }),
       ...(e.chat === true ? { chat: await this.#chatPlaces(e) } : {}),
       sessionId: e.id,
@@ -3469,6 +3484,7 @@ export class AgentManager {
           const why = err instanceof Error ? err.message : String(err);
           return { content: [{ type: "text", text: `Not run: ${why}.` }], isError: true };
         }
+        if (isBridgeOwnTool(c.tool) && !mayHave(e.daemon.held, c.tool, true)) return { content: [{ type: "text", text: `Not run: this agent isn't given ${c.tool}.` }], isError: true };
         if (c.tool === NOTIFY_PERSON.name && this.#mayTell(e)) {
           const message = (c.input as { message?: unknown } | null | undefined)?.message;
           if (typeof message !== "string" || message.trim() === "") return { content: [{ type: "text", text: "NotifyPerson needs a message." }], isError: true };
@@ -3642,7 +3658,8 @@ export class AgentManager {
   #turnOf(e: Entry): SessionTurn { return { origin: () => e.driver.currentOrigin() ?? "agent", ...(e.began === undefined ? {} : { started: e.began }) }; }
 
   #windowTools(e: Entry): readonly BridgeToolDef[] {
-    if (e.bot !== undefined || e.peer !== undefined || e.chat === true || projectLead(this.#o.host.get(e.id))) return [];
+    // (A held agent has none of these: each does what one of the tools it may not have would.)
+    if (e.bot !== undefined || e.peer !== undefined || e.chat === true || e.daemon.held !== undefined || projectLead(this.#o.host.get(e.id))) return [];
     return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE]), ...(this.#o.settings === undefined ? [] : [SETTINGS]), ...(this.#o.sessionCalls === undefined ? [] : [ROUTINES])];
   }
 
@@ -3652,7 +3669,7 @@ export class AgentManager {
   /** The bridge's own tools this session has on demand: `Suggest` and the window's. The one list of them: the session's facts carry it, so the
    *  bridge's list, its `Glossary` and the runtime's loading all go by it. */
   #onDemand(e: Entry): readonly BridgeToolDef[] {
-    return [...(this.#o.suggest !== undefined && this.#mayTell(e) && !projectLead(this.#o.host.get(e.id)) ? [SUGGEST] : []), ...this.#windowTools(e)];
+    return [...(this.#o.suggest !== undefined && this.#mayTell(e) && e.daemon.held === undefined && !projectLead(this.#o.host.get(e.id)) ? [SUGGEST] : []), ...this.#windowTools(e)];
   }
 
   /** What the bridge offers a session now: its own tools, the plugins' tools in its scope as they are this moment, and
@@ -3676,7 +3693,7 @@ export class AgentManager {
     const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX, window: e !== undefined && this.#windowTools(e).length > 0 });
     // A harness session recorded as attached is fed the one group beside the bridge's own tools (`bridge/group.ts`).
     const group = e === undefined ? undefined : this.#groupFor(e);
-    let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(facts?.onDemand ?? []).filter((t) => !waitsToLoad(t, facts)), ...(group?.defs() ?? []), ...plugin];
+    let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(facts?.onDemand ?? []).filter((t) => !waitsToLoad(t, facts)), ...(group?.defs() ?? []), ...plugin].filter((t) => mayHave(e?.daemon.held, t.full ?? t.name, true));
     let instructions = own ? `${essentials}\n\n${own}` : essentials;
     // A harness with no instruction door of its own is told what an attached session does in the group's own description: its
     // tools' descriptions and the server's instructions (`bridge/attached.ts`).
