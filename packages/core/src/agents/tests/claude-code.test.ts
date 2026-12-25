@@ -180,6 +180,7 @@ describe("a delegation to a backend that places parts", () => {
   test("the plugin folder is written in the fenced run folder, handed over at session/new, and removed at the end", async () => {
     const p = parts();
     const w = (world = new World({
+      level: "ask",
       script: [[{ wait: true }]],
       pluginParts: { parts: async () => p },
       place: (pp, ctx) => placeInClaudeCode(pp, { dir: ctx.dir, shim: hookShimCommand() }),

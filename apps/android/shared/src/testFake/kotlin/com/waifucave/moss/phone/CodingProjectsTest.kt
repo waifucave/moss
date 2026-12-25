@@ -75,7 +75,7 @@ class CodingProjectsTest {
         val member = sessions.sessions.first { it.id == "c2" }
         assertEquals("Approval needed", member.projectState(false))
         var tick = 0L
-        val cards = CardsModel(fake, PhoneApp.code, now = { SampleData.now }, tick = { tick })
+        val cards = CardsModel(fake, PhoneApp.code, now = { SampleData.now }, tick = com.waifucave.moss.phone.vm.SteadyClock { tick })
         cards.load()
         val card = cards.cards.single { it.session == member.id }
         sessions.finishProject("c5")

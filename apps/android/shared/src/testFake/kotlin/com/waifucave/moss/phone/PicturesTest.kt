@@ -103,6 +103,7 @@ val PICTURES = listOf(
     host("connector-waiting", "tab-plugins", "plugin-moss/slack"),
     // A connector set up by hand: nothing entered yet, from the start and at its field; its key kept; what is left for the environment; Settings before that has answered, and when it is off.
     setUp("empty", "plugin-moss/github"), setUp("empty-field", "plugin-moss/github", "key-plugin:moss/github.token").copy(show = true),
+    Picture("moss-set-up-there", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.connectThere, openID = "alpha").still(), press = "set-up"),
     setUp("saved", "plugin-moss/github", "key-plugin:moss/github.token", scenario = Scenario.connectTokenKept).copy(show = true),
     setUp("sign-in", "plugin-moss/slack", "sign-in-there").copy(show = true), setUp("mac-asks", "plugin-moss/mac-calendar"),
     moss("settings-loading", FakeLaunch.of(Screen.settings, scenario = Scenario.loading)), moss("settings-off", FakeLaunch.of(Screen.settings, scenario = Scenario.unreachable)),
@@ -681,6 +682,15 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 "finish-project" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
                     compose.onNodeWithText("Finish project").performClick()
+                }
+                "set-up" -> {
+                    // (A card takes no press in its first moment, by the clock its model reads.)
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Set up").fetchSemanticsNodes().isNotEmpty() }
+                    val shown = System.nanoTime()
+                    compose.mainClock.advanceTimeBy(2_000)
+                    compose.waitUntil(10_000) { (System.nanoTime() - shown) / 1_000_000 >= 2 * com.waifucave.moss.phone.vm.ARM_MS }
+                    compose.onNodeWithText("Set up").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Before it works").fetchSemanticsNodes().isNotEmpty() }
                 }
                 "tab-More" -> compose.onNodeWithTag(it).performClick()
                 "library" -> {

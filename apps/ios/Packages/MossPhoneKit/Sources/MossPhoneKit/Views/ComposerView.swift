@@ -334,7 +334,7 @@ struct ComposerView: View {
         }
         .sheet(isPresented: $showModelSheet) { ModelEffortSheet(model: model) }
         .sheet(isPresented: $showPermissionSheet) {
-            PermissionSheet(current: permission, chat: model.isChat, plans: model.offers?.plans == true,
+            PermissionSheet(current: permission, chat: model.isChat, plans: model.offers?.plans == true, notes: model.offers?.levelNotes ?? [:],
                             onPick: { level, confirmed in
                                 Task {
                                     await model.setPermission(level, confirmed: confirmed)

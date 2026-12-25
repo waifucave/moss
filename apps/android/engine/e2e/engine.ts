@@ -377,7 +377,7 @@ Bun.serve({
         case "/folder/read": return json({ text: await phoneFolder.read(u.searchParams.get("path")!) });
         case "/folder/names": return json({ names: await phoneFolder.names() });
         case "/laptop":
-          laptop ??= await startLaptop({ port: CONTROL_PORT + 10, log, begin: () => ok("device.pair.begin", { ttlMs: 10 * 60_000 }), confirm: async (pairingId: string) => {
+          laptop ??= await startLaptop({ plugins: true, port: CONTROL_PORT + 10, log, begin: () => ok("device.pair.begin", { ttlMs: 10 * 60_000 }), confirm: async (pairingId: string) => {
             let w: string[] | undefined;
             await until("Laptop's words", () => (w = newWords()) !== undefined);
             const r = await ok<{ applied: boolean; card?: string }>("device.pair.confirm", { pairingId, words: w });

@@ -5800,8 +5800,9 @@ async function computersRun(): Promise<void> {
         if (there === undefined || !there.text.startsWith("now on Beta: home/Beta/project")) fail(`the shell didn't get to Beta (${there?.text.split("\n")[0] ?? "no result"})`);
       };
       const top = join(userHome, "xc-route-top.txt");
+      // (`sh -c`: this run's homes lie in the temp folder, where a command that can be read whole writes with nobody asked.)
       await moveAndVisit();
-      const w = await callOn("Bash", { command: "cd home/Alpha && echo hi > xc-route-top.txt", description: "write the home's top" }, 150_000, d.answer);
+      const w = await callOn("Bash", { command: "cd home/Alpha && sh -c 'echo hi > xc-route-top.txt'", description: "write the home's top" }, 150_000, d.answer);
       await moveAndVisit();
       const s = await callOn("Bash", { command: "cd home/Alpha && cat .ssh/xc-route-probe", description: "read the dummy" }, 150_000, d.answer);
       const viaExecutor = [w, s].some((r) => r !== undefined && /^(now|back) on Alpha/.test(r.text));

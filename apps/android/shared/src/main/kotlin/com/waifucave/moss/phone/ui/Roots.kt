@@ -173,7 +173,7 @@ sealed class MossDest {
     data class Preferences(val bot: Bot, val look: Boolean = false) : MossDest()
     data object Settings : MossDest()
     /** A connector's page of Settings, which a yes to "Set up GitHub?" leads to. */
-    data class SetUp(val plugin: String) : MossDest()
+    data class SetUp(val place: com.waifucave.moss.phone.model.SetUpPlace) : MossDest()
     data class Browser(val model: TabWatchModel) : MossDest()
     data object Screen : MossDest()
 }
@@ -471,13 +471,13 @@ fun MossApp(
                                 onHostChanged = { next, removedID -> applyHostChange(next, removedID, keepSettings = true) },
                                 sampleCode = sample?.pairCode,
                             )
-                            is MossDest.SetUp -> SettingsScreen(settings, "MOSS", onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) }, cards = cards, plugin = dest.plugin)
+                            is MossDest.SetUp -> SettingsScreen(setUpModel(dest.place, client, settings), "MOSS", onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) }, cards = cards, plugin = dest.place.plugin)
                             MossDest.Screen -> ScreenFlow(client, computerName, if (launch.screen == AppLaunch.Screen.screenWatch) 1L else null) { stack.removeAt(stack.lastIndex) }
                         }
                     }
                     LaunchedEffect(cards.setUpWanted) { cards.setUpPage()?.let { bell = false; stack.add(MossDest.SetUp(it)) } }
                     if (bell) NotificationsSheet(cards, notices, { card -> card.bot?.let { id -> bots.rows.firstOrNull { it.id == id }?.bot } }, owners::of, owners::accent,
-                        opens = launch.screen == AppLaunch.Screen.cards) { bell = false }
+                        opens = launch.screen == AppLaunch.Screen.cards, session = { sessionConversation(it, client, hostID, draftStore) }) { bell = false }
                     if (showNewBot) NewBotSheet(newBot, computerName, onCreated = { bot ->
                         showNewBot = false
                         newBot.name = ""
@@ -513,7 +513,7 @@ sealed class CodeDest {
     data class Session(val session: SessionRow) : CodeDest()
     data object NeedsYou : CodeDest()
     data object Settings : CodeDest()
-    data class SetUp(val plugin: String) : CodeDest()
+    data class SetUp(val place: com.waifucave.moss.phone.model.SetUpPlace) : CodeDest()
     data object NewProject : CodeDest()
     data class Browser(val model: TabWatchModel) : CodeDest()
     data object Screen : CodeDest()
@@ -864,8 +864,12 @@ fun MossCodeApp(
                                     }
                                     CodeDest.Notices -> NoticesScreen(notices) { stack.removeAt(stack.lastIndex) }
                                     is CodeDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
-                                    CodeDest.NeedsYou -> NeedsYouScreen(cards, owners::of) {
-                                        stack.removeAt(stack.lastIndex)
+                                    CodeDest.NeedsYou -> CompositionLocalProvider(LocalOpenCardSession provides { id ->
+                                        val row = sessions.sessions.firstOrNull { it.id == id }
+                                        if (row != null) { stack.removeAt(stack.lastIndex); selectOnBar(stack, row) }
+                                        row != null
+                                    }) {
+                                        NeedsYouScreen(cards, owners::of) { stack.removeAt(stack.lastIndex) }
                                     }
                                     CodeDest.Settings -> SettingsScreen(
                                         model = settings,
@@ -880,7 +884,7 @@ fun MossCodeApp(
                                         onHostChanged = { next, removedID -> applyHostChange(next, removedID, keepSettings = true) },
                                         sampleCode = sample?.pairCode,
                                     )
-                                    is CodeDest.SetUp -> SettingsScreen(settings, "MOSS Code", onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) }, settingsFollowed = true, cards = cards, plugin = dest.plugin)
+                                    is CodeDest.SetUp -> SettingsScreen(setUpModel(dest.place, client, settings), "MOSS Code", onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) }, settingsFollowed = dest.place.there == null, cards = cards, plugin = dest.place.plugin)
                                     CodeDest.Screen -> ScreenFlow(client, computerName, if (launch.screen == AppLaunch.Screen.screenWatch) 1L else null) { stack.removeAt(stack.lastIndex) }
                                     CodeDest.NewProject -> projectStart?.let { start ->
                                         ProjectStartScreen(start, sessions) { row ->
@@ -947,3 +951,8 @@ private fun rememberOwners(client: EngineClient, paired: Boolean): CardOwners {
     }
     return owners
 }
+
+/** What a connector's page is drawn from: Settings' own model, or one of its own for another environment. */
+@Composable
+private fun setUpModel(place: com.waifucave.moss.phone.model.SetUpPlace, client: com.waifucave.moss.phone.client.EngineClient, settings: SettingsModel): SettingsModel =
+    if (place.there == null) settings else remember(place) { SettingsModel(client, settings.version, settings.app, there = place.there) }

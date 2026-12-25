@@ -5041,8 +5041,11 @@ async function smoke(): Promise<void> {
     const others = new Set(layers.filter((f) => f.origin !== "moss-plugin://moss").map((f) => f.origin));
     webFacts = await probeWeb();
     const texts = [...[...frames, ...surfaceFacts.flatMap((x) => x.frames)].map((f) => f.text), ...webFacts.map((w) => w.text)];
-    // `MOSS_SMOKE_WAIT_PARTS=1`: until each plugin's frame has told its height too (the shell's own fills the window and tells none).
-    const drawn = (process.env.MOSS_SMOKE_WAIT_PARTS !== "1" || frames.every((f) => f.parts.every((p) => p.told || p.layer === "moss"))) && shell?.shell === true && shell.composer && others.size >= wanted && layers.every((f) => f.rendered);
+    // `MOSS_SMOKE_WAIT_PARTS=1`: until each plugin's frame has told its height too (the shell's own fills the window and tells none); `tall`: and stands at one.
+    const parts = process.env.MOSS_SMOKE_WAIT_PARTS;
+    // A look counts only with the window's own document in it: one that didn't answer in time is left out of `frames`, and the facts below are the last look's.
+    const drawn = frames.some((f) => f.origin === "moss-core://app")
+      && (parts === undefined || frames.every((f) => f.parts.every((p) => p.layer === "moss" || (p.told && (parts !== "tall" || p.height > 0))))) && shell?.shell === true && shell.composer && others.size >= wanted && layers.every((f) => f.rendered);
     // The compositor case (`MOSS_SMOKE_UNRESPONSIVE=1`): the main window is said to be unresponsive while every
     // document in it answers.
     if (drawn && !hung && process.env.MOSS_SMOKE_UNRESPONSIVE === "1") {

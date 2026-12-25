@@ -127,6 +127,7 @@ class MossEndToEndTest {
         Runner.text("/laptop")
         eventually("Laptop among the environments") { client.codeDirectory().environments.any { it.name == "Laptop" && it.state == "online" } }
         eventually("Laptop's agents") { runCatching { client.backends("Laptop") }.getOrDefault(emptyList()).any { it.id == "moss-code" } }
+        connectorThere(client)
         val there = client.startSession(StartRequest("moss-code", "Laptop", "", chat = true))
         eventually("a chat begun on Laptop") { row(there)?.computer == "Laptop" }
 
@@ -139,6 +140,25 @@ class MossEndToEndTest {
         assertTrue("$moved", "First question" in moved && "Second question, said better" in moved)
         say("And on Laptop", version)
         Log.i(TAG, "the chat went to Laptop with what was said, and goes on there")
+    }
+
+    /** A connector of Laptop, set up from a phone that is linked to Studio: its steps, a made-up key kept there, never given back, and taken away. */
+    private suspend fun connectorThere(client: com.waifucave.moss.phone.client.EngineClient) {
+        val id = "plugin:moss/render.key"
+        suspend fun key(on: String) = client.settingsList(null).firstOrNull { it.computer == on }?.entries?.firstOrNull { it.id == id }
+        eventually("Render and its field on Laptop") {
+            runCatching { client.host(com.waifucave.moss.phone.model.HostCalls.plugins("Laptop")) }.getOrDefault(emptyList()).any { it.setUp?.connector == "render" && !it.enabled } && key("Laptop") != null
+        }
+        val on = com.waifucave.moss.phone.model.HostCalls.setPlugin("moss/render", true, "Laptop")
+        val refused = runCatching { client.host(on) }.exceptionOrNull()
+        assertTrue("its field comes first: $refused", refused is com.waifucave.moss.phone.model.SettingsRefused && "first" in refused.message.orEmpty())
+        val madeUp = "made-up-" + java.util.UUID.randomUUID()
+        val kept = client.saveSettingKey("Laptop", id, madeUp)
+        assertEquals(true to null, kept.set to kept.value)
+        assertFalse("never given back", madeUp in client.settingsList(null).toString())
+        assertEquals(false, client.saveSettingKey("Laptop", id, null).set)
+        assertTrue("no environment of that name", runCatching { client.host(com.waifucave.moss.phone.model.HostCalls.plugins("Attic")) }.isFailure)
+        Log.i(TAG, "a made-up key was kept on Laptop and removed, by way of Studio")
     }
 
     /** The MOSS folder of this very app: empty after a start, shown to the phone's Files app as one place; the engine puts a file in it and reads
