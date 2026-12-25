@@ -5,8 +5,8 @@
 // window grows again, the kept width returns.
 //
 // Limits: the panel is at least 320 px wide; in the column it is at most 60% of the area right of the sidebar, and the
-// conversation keeps at least 360 px. Under 720 px wide the window shows the panel as an overlay drawer (it covers the
-// conversation), whose limits are 320 px up to 92% of the window; where that leaves no room to move (a window under about 350 px),
+// conversation keeps at least 360 px. Where the two don't fit beside the sidebar, and under 720 px whatever stands there, the window shows
+// the panel as an overlay drawer (it covers the conversation), whose limits are 320 px up to 92% of the window; where that leaves no room to move (a window under about 350 px),
 // the handle is not drawn.
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Divider, DIVIDER_STEP, DIVIDER_STEP_BIG } from "./Divider";
@@ -23,7 +23,8 @@ export const PANEL_STEP_BIG = DIVIDER_STEP_BIG;
 /** The conversation never goes below this, and the panel never takes more than this share of the area right of the sidebar. */
 export const CONVERSATION_MIN = 360;
 export const PANEL_MAX_SHARE = 0.6;
-/** Under this window width the panel is an overlay drawer, which may take up to this share of the window. */
+/** Under this window width the panel is an overlay drawer, which may take up to this share of the window. It is one too where the sidebar leaves less
+ *  than the conversation's least and its own: beside each other neither could be used. */
 export const NARROW_WINDOW = 720;
 export const DRAWER_MAX_SHARE = 0.92;
 
@@ -118,7 +119,7 @@ export function usePanelResize({ shapePanel, asideShown, kept, onKeep, root, sid
     onKeep?.(px === undefined ? undefined : Math.min(PANEL_STORE_MAX, px));
   };
 
-  const narrow = geo.win > 0 && geo.win < NARROW_WINDOW;
+  const narrow = geo.win > 0 && (geo.win < NARROW_WINDOW || geo.win - geo.side < CONVERSATION_MIN + PANEL_MIN);
   const mode: PanelMode = narrow && shapePanel === "column" ? "drawer" : shapePanel;
   const room = geo.win > 0 && mode !== "sheet" && asideShown ? panelLimits(geo.win, geo.side, mode !== "column") : undefined;
   // No room to move (a window about as narrow as the panel's least): no handle, and the width is the drawn default.
