@@ -32,7 +32,7 @@ import { loadAgainMessage, toolOffMessage, type LoadsForgotten } from "../approv
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { LISTED_LEAD, NOT_LOADED_LEAD, PLUGIN_TEXT_RULE, pluginLine, pluginLines, textInPrompt, textsWithLoad } from "../runtime-sdk/turn-loop/plugin-texts";
 import { addsToolsAtEnd } from "../runtime-sdk/search-loads";
-import { glossaryIndex, LOAD_HINT, moreLine, noMatches, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, startingLine, stillAfterWait, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
+import { glossaryIndex, moreLine, noMatches, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, startingLine, stillAfterWait, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
 import { partsServe } from "../runtime-sdk/turn-loop/only-backends";
 import { toolDisplay } from "../runtime-sdk/tool-display";
@@ -740,7 +740,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     d.loads?.loaded(session.id, load.flatMap((n) => { const full = names.toEngine(n); return full === undefined ? [] : [full]; }));
     // (Its findings are JSON: what a search says beside them goes after.)
     const beside = asked.searches.flatMap((s) => (s.items.length === 0 ? [noMatches(s.query, items)] : s.more > 0 ? [`${JSON.stringify(s.query)}: ${moreLine(s)}`] : []));
-    if (asked.toLoad) beside.push(LOAD_HINT);
+    if (asked.hint !== undefined) beside.push(asked.hint);
     const given = new Set(asked.loads.flatMap((l) => (l.item?.kind === "plugin" ? [l.item.name] : [])));
     const texts = textsWithLoad(servers, (server, tool) => { const name = names.toBridge(`mcp__${server}__${tool}`); return name !== undefined && load.includes(name); }, session.told ?? new Set(), given);
     return { results, loaded, ...(beside.length > 0 ? { note: beside.join("\n") } : {}), ...(load.length > 0 ? { load } : {}), ...(texts.length > 0 ? { texts } : {}), ...((line) => (line === undefined ? {} : { starting: line }))(startingLine(still)) };

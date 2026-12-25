@@ -186,6 +186,20 @@ describe("Glossary: a search loads what plainly fits", () => {
     expect((await glossaryTool({ tools: () => [{ name: "Read", description: "Read a file" }], searchLoads: () => false }).run({ query: "read" })).text).not.toContain("loaded nothing");
   });
 
+  test("a tool on another environment: its search brings run_tool where a search loads; where it only lists, it says to load run_tool; loading the tool by its name brings run_tool everywhere", async () => {
+    const build = { name: "mcp__forge__build", description: "on Laptop, run with run_tool: Build the app", body: "mcp__forge__build on Laptop (run with run_tool)", searchText: "build the app" };
+    const run = held("run_tool", "Runs a tool that only another of your environments has");
+    const tool = (searchLoads: boolean, more: ReturnType<typeof held>[] = [run]) => glossaryTool({ tools: () => more, others: () => [build], searchLoads: () => searchLoads });
+    expect(loads(await tool(true).run({ query: "build" }))).toEqual(["run_tool"]);
+    const listed = await tool(false).run({ query: "build" });
+    expect(loads(listed)).toBeUndefined();
+    expect(listed.text).toEndWith("\n\nThis search loaded nothing: load run_tool, then call it with the tool, its environment and its arguments.");
+    expect(loads(await tool(false).run({ load: "mcp__forge__build" }))).toEqual(["run_tool"]);
+    // One here and one there; and nothing to load where run_tool is there from the start.
+    expect((await tool(false, [run, held("mcp__here__build", "Build here")]).run({ query: "build" })).text).toEndWith("load the one you want by its name, then call it. For a tool on another environment, that one is run_tool.");
+    expect((await tool(false, []).run({ query: "build" })).text).not.toContain("loaded nothing");
+  });
+
   test("which models take a loaded tool at the conversation's end: by the catalog's row, and none it doesn't know", () => {
     const rows = loadCatalog().models, one = (at: boolean) => rows.find((m) => (m.deferredToolLoading?.value === true || m.clientToolSearch?.value === true) === at)!.key;
     expect([one(true), "anthropic/claude-sonnet-5-5", one(false), "acme/none", undefined].map((m) => addsToolsAtEnd(m))).toEqual([true, true, false, false, false]);
