@@ -924,7 +924,10 @@ export class LeaseCoordinator {
     // lapsed record from anyone else, the last holder may still be acting, cut off from the handshake: the usual checks run first (check 4, L4).
     const k = lease.known();
     const letGo = k.holderRaw === null && k.epoch > 0;
-    const asked = takeNow && ((takeFrom !== undefined && takeFrom === lease.lastHolder()) || (k.holderRaw === null && !letGo));
+    // The holder is known from the record it was read in, or it is the main one the person chose: that one only ever asks another to take what it let go,
+    // and may have held it too shortly to be read here.
+    const fromHolder = takeFrom !== undefined && (takeFrom === lease.lastHolder() || (letGo && this.choice.chosen() && takeFrom === this.choice.current()));
+    const asked = takeNow && (fromHolder || (k.holderRaw === null && !letGo));
     if (this.#yieldedAt !== undefined) {
       // Handed over: the bots went to another computer. Only if none took them in two leases' time does this one.
       if (this.#o.clock.monotonic() - this.#yieldedAt < 2 * lease.ttlMs) {
