@@ -613,7 +613,7 @@ describe("what holds the child to its bot", () => {
   });
 
   test("a bot's agent's commands write temp alone, never the user's home its folder is in", async () => {
-    const w = make({ script: [[{ wait: true }]] });
+    const w = make({ level: "ask", script: [[{ wait: true }]] });
     const r = await w.delegate();
     await waitFor(() => w.report("blocked").length > 0, "the agent to block");
     const policy = JSON.parse(readFileSync(join(w.mossHome, "run", "agents", r.sessionId, "policy.json"), "utf8")) as { allowWrite: string[] };

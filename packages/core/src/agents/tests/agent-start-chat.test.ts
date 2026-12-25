@@ -403,8 +403,8 @@ describe("the bot's own work folder", () => {
     expect(running(w)[0]!.root).toBe("home/Studio/.moss/scratch/alpha");
     await waitFor(() => w.report("blocked").some((r) => r["on"] === "wait"), "its four edits to be answered");
     expect(w.report("session")[0]!["cwd"]).toBe(own);
-    // (At fully automatic whatever it asks is a yes.)
-    expect(w.report("answer").map((r) => r["kind"])).toEqual(["allow_once", "allow_once", "allow_once", "allow_once"]);
+    // At this level its own folder is written, and its bot's other places too; the live folders are refused with no card.
+    expect(w.report("answer").map((r) => r["kind"])).toEqual(["allow_once", "allow_once", "allow_once", "reject_once"]);
     expect(w.approvals.cards()).toEqual([]);
   });
 

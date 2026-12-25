@@ -109,7 +109,7 @@ import { answeredWith, cardQuestions, formContent, type AgentForm, type AgentPag
 import type { AcpAgentSession } from "./acp/session";
 import { chatChangedSince, chatCopyWords, chatDeletes, chatFoldersLine, chatInstructions, chatPolicy, chatVersionWords, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
 import { agentPolicyOf, allInMemory, homeReach, reachesInside, realPathOf, withHomeDenied, withSecretsDenied } from "./memory";
-import { inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
+import { inLiveFolders, inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
 import type { StartLook, StartPlace } from "./start-check";
 import { withPersonLiterals } from "../fence/person-fence";
 import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
@@ -2790,6 +2790,11 @@ export class AgentManager {
     // But for its root, when that is its bot's own work folder: `resolved.paths` holds each path as written and as it really is, and
     // both must be in it.
     const work = this.#ownRoot(e.rootPath, e.bot);
+    // What holds at every level: the folders where other environments' appear in its bot's work folder, which only MOSS makes.
+    const realHome = e.bot === undefined ? undefined : realOf(() => realpathSync.native(this.#o.home));
+    if (realHome !== undefined && WRITE_EFFECTS.includes(effectOf(raw.toolKind)) && resolved.paths.some((p) => inLiveFolders(p, realHome, e.bot!, hostOsOf()))) {
+      return refused("live-folders", "that is where the folders of other environments appear, and only MOSS makes entries there");
+    }
     const askEffect = effectOf(raw.toolKind);
     const writes = WRITE_EFFECTS.includes(askEffect);
     const special = resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined))
