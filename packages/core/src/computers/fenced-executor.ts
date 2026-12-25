@@ -1,8 +1,9 @@
 // The computer node's Bash (the controller's wiring ruling, item 3; C-M2 part 2): a tool call on this computer's tree
 // runs through lane C's fenced process (`fencedSpawner`): Seatbelt on macOS, bubblewrap on Linux, and the Windows fence
-// (`win-fenced.ts`) on Windows, where every call is refused with the reason until that fence is set up. Never
-// unsandboxed: there is no fallback to a plain shell, and a spawner that can't start a fenced process here refuses
-// each call. The daemon's parts build it over their one MossFence (lane XC).
+// (`win-fenced.ts`) on Windows, where every call is refused with the reason until that fence is set up.
+// There is no fallback to a plain shell, and a spawner that can't start a fenced process here refuses
+// each call. The daemon's parts build it over their one MossFence (lane XC). The one exception is a call the tree service
+// says has no sandbox at the level here (`ctx.open`, `tree/peer-open.ts`; macOS and Linux): it runs as a bot's own command here.
 //
 // The run is the caller's (`who`): a bot's own session gets its bot's reach, a coding session its own. Another
 // computer's call (a peer) gets never more than a bot here (fence/peer-floor.ts): a fresh temp folder of its own for
@@ -26,7 +27,8 @@ import { fenceContextFor, ownFoldersOf } from "../contracts/fence";
 import { mkdirNoLinks } from "../fence/fenced-process";
 import { pathWithin } from "../fence/fold";
 import { peerFolderDenies, peerFolderFor, peerFolderLookOffLoop, type PeerFloorOptions, type PeerOutsideDeps, type PeerWriteFolder } from "../fence/peer-floor";
-import type { EndProblems, FencedRunResult, FencedSpawner } from "../fence/spawn";
+import { openEnv } from "../fence/open-env";
+import { OPEN_SPAWNER, type EndProblems, type FencedRunResult, type FencedSpawner } from "../fence/spawn";
 import type { ToolExecutor, ToolRunContext } from "../tree/service";
 
 /** How long a Bash call runs when it doesn't say (Claude Code's default). */
@@ -206,6 +208,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       // this computer's runs its commands in its own shell under the runtime's sandbox, never here, where the level and
       // the secret places don't apply (lane XC's C). Any other caller is refused, fail closed.
       if (!EXECUTOR_CALLERS.has(ctx.as.kind)) return { output: { error: `refused: this environment's executor runs only another environment's commands, not a ${ctx.as.kind} caller's` }, isError: true };
+      if (ctx.open === true && o.os !== "windows") return runOnce(tool, input, ctx, undefined);
       const wants = ctx.as.kind === "peer" && ctx.write !== undefined && "folder" in ctx.write ? ctx.write.folder : undefined;
       if (wants !== undefined) return oneAtATime(realOr(wants), () => runOnce(tool, input, ctx, wants));
       return runOnce(tool, input, ctx, undefined);
@@ -239,7 +242,10 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
       try {
         let spawner = o.spawner;
         let tmp: string | undefined;
-        if (ctx.as.kind === "peer") {
+        // No sandbox at the level here (`tree/peer-open.ts`): as a bot's own command here, with what the person's signed-in tools are found by.
+        const open = ctx.open === true && o.os !== "windows";
+        if (open) spawner = OPEN_SPAWNER;
+        else if (ctx.as.kind === "peer") {
           if (o.peerSpawner === undefined || o.temp === undefined) return { output: { error: "refused: this environment runs no commands for other environments" }, isError: true };
           const parent = peerFolderParent(o.temp, o.mossHome);
           blocking("peer command: check temp parent", () => mkdirNoLinks(parent));
@@ -254,7 +260,7 @@ export function fencedExecutor(o: FencedExecutorOptions): ToolExecutor {
           spawner = folder === undefined ? o.peerSpawner(peerRoot) : o.peerSpawner(peerRoot, folder);
           tmp = peerRoot;
         } else tmp = tempFor(ctx.as);
-        const env = { ...base, ...(tmp === undefined ? {} : { TMPDIR: tmp }) };
+        const env = open ? { ...openEnv(), HOME: o.home, TERM: "dumb" } : { ...base, ...(tmp === undefined ? {} : { TMPDIR: tmp }) };
         r = await spawner.run({
           command: i.command, cwd: ctx.cwd, env, timeoutMs, signal: ctx.signal, who: { caller: ctx.as }, ...(shell === undefined ? {} : { shell }),
           ...(ctx.stdin === undefined ? {} : { stdinPort: ctx.stdin }),

@@ -35,7 +35,7 @@ export function answerFresh(answer: Pick<SignedCardAnswer, "at">, now: number): 
 /** The reviewer for a peer's call at `ask-risky` (lane C's): `safe` runs; `risky`, or `unavailable` (no model can run),
  *  needs the user's answer. A peer's command gets its effect too; a tree change is B-M1's `TreeReviewer`, which any
  *  `PeerReviewer` also is. */
-export type PeerReviewer = (call: { computer: string; method: string; params: unknown; as: Caller; effect?: ActionEffect }) => Promise<"safe" | "risky" | "unavailable">;
+export type PeerReviewer = (call: { computer: string; method: string; params: unknown; as: Caller; effect?: ActionEffect; /** No sandbox under it here (`peer-open.ts`): judged by its harm; `cwd`: the folder a command starts in. */ open?: { cwd?: string } }) => Promise<"safe" | "risky" | "unavailable">;
 
 export interface Answers {
   devices: AnswerDevices;

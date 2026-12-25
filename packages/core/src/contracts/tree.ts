@@ -104,7 +104,7 @@ export type TreeWatchEvent = { type: "changed"; paths: string[] } | { type: "res
 
 /** The holder's safety reviewer, as it judges a peer's change at "ask for risky actions" (ruling R1). `unavailable`
  *  (no model can run) counts as risky. */
-export type TreeReviewer = (change: TreeChange & { computer: string; as: Caller }) => Promise<"safe" | "risky" | "unavailable">;
+export type TreeReviewer = (change: TreeChange & { computer: string; as: Caller; /** No sandbox under it at the level here (`tree/peer-open.ts`). */ open?: { cwd?: string } }) => Promise<"safe" | "risky" | "unavailable">;
 
 /** What a signed answer for a peer's tree change on one computer binds (review N2): the method and its params as the
  *  caller sent them, with no `session`, `level` or `answer` (an answer can't bind itself). Keys left out stay out. A

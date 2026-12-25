@@ -94,9 +94,14 @@ const who = (as: Caller) => (as.kind === "peer" ? `another of the user's environ
 /** What the reviewer is shown for one call: a Bash command as a command, another tool as an external call (its name
  *  and a slice of its input), and a change to the folder tree as a write target (its paths and size, never its
  *  content). */
-export function reviewInputFor(call: Parameters<PeerReviewer>[0]): ReviewInput {
+export function reviewInputFor(call: Parameters<PeerReviewer>[0], rules: readonly string[] = []): ReviewInput {
   const p = (call.params ?? {}) as Record<string, unknown>;
   const why = `Asked of ${call.computer} by ${who(call.as)}.`;
+  // No sandbox under it here (`tree/peer-open.ts`): judged by its harm, with the folder it starts in and what the person's rules keep bots from reading.
+  const openCommand = call.open === undefined ? undefined : call.method === "tree.grant" ? str(p.command) : call.method === "tool.run" && str(p.tool) === "Bash" ? str((p.input as { command?: unknown } | undefined)?.command) : undefined;
+  if (openCommand !== undefined) {
+    return { class: "bash", command: openCommand, justification: why, open: true, ...(call.open?.cwd === undefined ? {} : { cwd: call.open.cwd }), ...(rules.length > 0 ? { rules } : {}) };
+  }
   if (call.method === "tool.run") {
     const tool = str(p.tool) ?? "unknown";
     const input = (p.input ?? {}) as Record<string, unknown>;
@@ -107,17 +112,21 @@ export function reviewInputFor(call: Parameters<PeerReviewer>[0]): ReviewInput {
     .flatMap((k) => (str(p[k]) !== undefined ? [`${k}: ${str(p[k])}`] : typeof p[k] === "object" && p[k] && str((p[k] as { path?: unknown }).path) ? [`${k}: ${(p[k] as { path: string }).path}`] : []));
   const data = p.data as { text?: unknown; base64?: unknown } | undefined;
   const size = typeof data?.text === "string" ? `, ${data.text.length} characters` : typeof data?.base64 === "string" ? `, ${Math.floor((data.base64.length * 3) / 4)} bytes` : "";
-  return { class: "fs", precis: cut(`${call.method} ${paths.join(", ")}${size} (${why})`) };
+  return { class: "fs", precis: cut(`${call.method} ${paths.join(", ")}${size} (${why})`), ...(call.open === undefined ? {} : { open: true }) };
 }
 
 /** The node's reviewer for another computer's calls at "ask for risky actions": `safe` only on the reviewer's own
  *  safe verdict; `risky` on unsafe; `unavailable` (the user's answer, then) with no reviewer, no runnable model, or any
  *  failure: it fails closed. */
-export function peerReviewer(reviewer: SafetyReviewer | undefined, log?: (line: string) => void): PeerReviewer {
+export function peerReviewer(reviewer: SafetyReviewer | undefined, log?: (line: string) => void, rules: () => readonly string[] = () => []): PeerReviewer {
   return async (call) => {
     if (!reviewer) return "unavailable";
     try {
-      const v = await reviewer.review(reviewInputFor(call));
+      let kept: readonly string[] = [];
+      try { kept = rules(); } catch { /* the review goes on without them */ }
+      const from = performance.now();
+      const v = await reviewer.review(reviewInputFor(call, kept));
+      if (call.open !== undefined) log?.(`the reviewer read another environment's ${call.method} in ${Math.round(performance.now() - from)} ms: ${v.verdict}`);
       return v.verdict === "safe" ? "safe" : "risky";
     } catch (e) {
       log?.(`the safety reviewer couldn't judge ${call.method} from another environment, so it needs the user's answer: ${e instanceof Error ? e.message : String(e)}`);
@@ -133,6 +142,8 @@ export function nodeParts(o: {
   computer: () => string;
   approvals?: Pick<ApprovalBroker, "request" | "get">;
   reviewer?: SafetyReviewer;
+  /** What the person's read rules here keep from bots, for that reviewer. */
+  readRules?: () => readonly string[];
   /** Lane C's fenced process on this computer (`fencedSpawner({ fence })`) and the user's home: the node's Bash. */
   bash?: { spawner: FencedSpawner; home: string; temp?: string; mossHome?: string; os?: Os;
     /** Another computer's command: the fenced process for its own write root (`peerFence`); none, refused. */
@@ -162,7 +173,7 @@ export function nodeParts(o: {
     ...(o.bash ? { executor: fencedExecutor({ spawner: o.bash.spawner, home: o.bash.home, ...(o.bash.temp === undefined ? {} : { temp: o.bash.temp }), ...(o.bash.mossHome === undefined ? {} : { mossHome: o.bash.mossHome }), ...(o.bash.peerSpawner === undefined ? {} : { peerSpawner: o.bash.peerSpawner }), ...(o.bash.peerFloor === undefined ? {} : { peerFloor: o.bash.peerFloor }), ...(o.bash.computerName === undefined ? {} : { computerName: o.bash.computerName }), ...(holderNotice === undefined ? {} : { holderNotice }), ...(o.log === undefined ? {} : { log: o.log }), os: o.bash.os ?? hostOs() }) } : {}),
     ...(o.bash?.peerFloor === undefined ? {} : { peerEditRoots: (level: Level) => levelShellRoots(level, { ...o.bash!.peerFloor!, pathFolders: o.bash!.peerFloor!.pathFolders() }) }),
     terminals: approvals ? { confirmPaste: confirmPasteVia(approvals, o.computer) } : {},
-    reviewer: peerReviewer(o.reviewer, o.log),
+    reviewer: peerReviewer(o.reviewer, o.log, o.readRules),
     // A broker (or a late-bound proxy for one) without `get` finds no card: a clean "no such card", not a TypeError.
     cardRecord: (id) => (typeof approvals?.get === "function" ? approvals.get(id) : undefined),
   };

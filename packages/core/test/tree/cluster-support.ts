@@ -115,6 +115,8 @@ export class ClusterDevices implements DeviceRegistry {
 }
 
 export interface ClusterOptions {
+  /** It holds other environments' calls to their folders whatever the level, as a system whose levels open nothing (`fence/open-level.ts`). */
+  held?: boolean;
   /** A device list of the test's own, with the device ids it gives (`deviceIds`). */
   devices?: (name: string) => DeviceRegistry | undefined;
   answers?: (name: string) => { devices: AnswerDevices; ledger: AnswerLedger; render: CallCardRenderer } | undefined;
@@ -184,6 +186,7 @@ export class Cluster {
     const fence = opts.fence?.(name, home, mossHome) ?? posixFence(new FakeFence({ os: hostOs(), home: posix(home), mossHome: posix(mossHome) }));
     const phones = opts.phones?.(name, this.net.endpoint(device), () => [...this.computers.values()].map((c) => c.device).filter((d) => d !== device));
     const node = startComputerNode({
+      ...(opts.held === true ? { opensOn: () => "windows" as const } : {}),
       clock,
       transport: this.net.endpoint(device),
       self: { name, device, os: hostOs() },

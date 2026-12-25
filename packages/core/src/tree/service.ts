@@ -14,6 +14,7 @@
 // Bulk calls (reads, writes, glob, grep, and the direct path's transfers) run at most `BULK_PER_DEVICE` at once per
 // calling computer, with a short queue behind them, so one computer's burst can't fill this one's memory or disk
 // (review minor 5, check 2's N3); one write carries at most `TREE_IO_MAX`. A running call is known by its device, session and call id (minor 7).
+import { realpathSync } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import { z } from "zod";
@@ -30,6 +31,8 @@ import { checkNoFollow } from "../contracts/tree";
 import { TREE_IO_MAX, type HolderCall, type LocalHolder } from "./holder";
 import type { TreeChangedNotice } from "./remote";
 import { judgePeer, needsAnswer, type PeerPass, type PeerReviewer } from "./judge";
+import { judgeOpenPeer } from "./peer-open";
+import { harmlessHere } from "../approvals/harmless-command";
 import { fencedReadOnlyCommand } from "../approvals/bot-check";
 import { pathKey } from "../fence/fold";
 import type { PeerFolderDecision, PeerPassBy } from "../fence/peer-floor";
@@ -100,6 +103,8 @@ export interface ToolRunContext {
   write?: { folder: string } | { why?: string };
   /** The level the call was let through at (the stricter of both computers'): what the folder it runs in holds of a `.git` follows it. */
   level?: Level;
+  /** That level has no sandbox here (`peer-open.ts`): the command runs as the person's own. */
+  open?: boolean;
 }
 
 /** What runs a tool call on this computer. In the daemon it is the runtime's own Bash under this computer's sandbox
@@ -436,9 +441,10 @@ export class TreeService {
     // The bot check's own read-only rule (a local bot's `ls` asks nothing at ask for risky actions): on the command
     // alone and the shell it runs in (PowerShell's own rule for `shell: "powershell"`, else Bash's), never on anything
     // else the caller sent.
-    const readOnly = fencedReadOnlyCommand(input.data.shell === "powershell" ? "PowerShell" : "Bash", { command: input.data.command });
-    const pass = await this.#judge(p, call, readOnly);
-    const write = await this.#folder(p, call, pass, cwd, readOnly, tools);
+    const open = tools.peerFolder === undefined ? undefined : this.#o.holder.openLevel(call);
+    const readOnly = open === undefined && fencedReadOnlyCommand(input.data.shell === "powershell" ? "PowerShell" : "Bash", { command: input.data.command });
+    const pass = open === undefined ? await this.#judge(p, call, readOnly) : await this.#judgeOpen(open, call, "tool.run", toolCallBinding(p.tool, p.input), input.data.command, cwd);
+    const write = open === undefined ? await this.#folder(p, call, pass, cwd, readOnly, tools) : undefined;
     const key = runKey(from, p.session, p.callId);
     if (this.#running.has(key)) throw new ContractError("conflict", `the call ${p.callId} is already running`);
     const abort = new AbortController();
@@ -453,7 +459,7 @@ export class TreeService {
         ...(write === undefined ? {} : { write }),
         ...(pipe === undefined ? {} : { stdin: pipe }),
         ...(input.data.background === true ? { background: true } : {}),
-        level: pass.level,
+        level: pass.level, ...(open === undefined ? {} : { open: true }),
         output: (chunk, stream) => {
           const send = (l: NonNullable<typeof link>) => l.notify("tool_output", { session: p.session, callId: p.callId, chunk, stream }, { priority: "tokens" });
           if (link) send(link);
@@ -500,6 +506,19 @@ export class TreeService {
     });
   }
 
+  /** A session's command where the level here has no sandbox (`peer-open.ts`). */
+  #judgeOpen(level: Level, call: HolderCall, method: string, params: unknown, command: string, cwd?: string): Promise<PeerPass> {
+    const { userHome, mossHome, os } = this.#o.holder.peerFloor;
+    const real = (p: string) => { try { return realpathSync.native(p); } catch { return p; } };
+    const review = this.#o.reviewer;
+    const harmless = level !== "automatic" && cwd !== undefined && harmlessHere(command, { cwd, roots: [], userHome: real(userHome), mossHome: real(mossHome), os });
+    return judgeOpenPeer(level, harmless, {
+      computer: this.#o.holder.name, method, params, as: call.as, now: this.#o.clock.now(),
+      ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.answers ? { answers: this.#o.answers } : {}),
+      ...(review === undefined ? {} : { reviewer: (c) => review({ ...c, open: cwd === undefined ? {} : { cwd } }) }),
+    });
+  }
+
   /** A mount's write grants (`mount-grants.ts`, tree 1.3): one command's folders on this computer judged ONCE together
    *  (one card naming them all, one answer), as this command running in each folder here would be (`tool.run` at the
    *  stricter level, then `peerFolderFor` on each folder), each grant bound to the caller's device and session. A folder
@@ -530,20 +549,21 @@ export class TreeService {
     }
     const params = { folders: folders, command: command };
     point(call.answer ? "live folder grant: checking answer" : "live folder grant: judging request");
-    const pass = await judgePeer({
+    const open = this.#o.holder.openLevel(call);
+    const pass = open !== undefined ? await this.#judgeOpen(open, call, "tree.grant", params, command) : await judgePeer({
       computer: holder, ownLevel: this.#o.level?.(), callLevel: p.level, effect: "execute",
       method: "tree.grant", params, as: call.as, now: this.#o.clock.now(),
       ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.reviewer ? { reviewer: this.#o.reviewer } : {}),
       ...(this.#o.answers ? { answers: this.#o.answers } : {}),
     });
     let verdict: "safe" | "risky" | "unavailable" | undefined;
-    if (pass.by === "level") {
+    if (pass.by === "level" && open === undefined) {
       try {
         verdict = this.#o.reviewer ? await this.#o.reviewer({ computer: holder, method: "tree.grant", params, as: call.as, effect: "execute" }) : "unavailable";
       } catch { verdict = "unavailable"; }
     }
     point("live folder grant: checking folder policy");
-    const ds = reals.map((real) => tools.peerFolder!({ holder, folder: real, by: pass.by, level: pass.level, readOnly: false, ...(verdict === undefined ? {} : { verdict }) }));
+    const ds: PeerFolderDecision[] = reals.map((real) => open !== undefined ? { folder: real } : tools.peerFolder!({ holder, folder: real, by: pass.by, level: pass.level, readOnly: false, ...(verdict === undefined ? {} : { verdict }) }));
     // One folder that needs the person: the one card, naming every folder, and their one answer for them all.
     const ask = ds.find((d) => "ask" in d);
     if (ask !== undefined && "ask" in ask) throw needsAnswer(holder, "tree.grant", params, this.#o.answers?.render, ask.ask);

@@ -58,8 +58,9 @@ import { fdRealPath, isReparsePoint } from "./nofollow";
 import { FolderWatches, type TreeWatchEvent } from "./watch";
 import { MountGrants } from "./mount-grants";
 import { judgePeer, SIGNED_ANSWER_MAX_AGE_MS } from "./judge";
+import { judgeOpenPeer, peerOpenLevel } from "./peer-open";
 import { isHereJudge, type HereJudge } from "./here-judge";
-import { peerReadRefusal, peerWriteRefusal } from "../fence/peer-floor";
+import { peerReadRefusal, peerWriteRefusal, type PeerFloorOptions } from "../fence/peer-floor";
 import { personReadDeniedMoving, personReadDenied, type PersonReadRules, type RuleIdentMemo } from "../fence/person-reads";
 import { mountTrace, mountTraceOn } from "../mount/trace";
 import { botFolders } from "../fence/layout";
@@ -199,6 +200,8 @@ export interface LocalHolderOptions {
   /** The MOSS home, where a fenced caller may make no name that isn't ASCII (B-M1's contract review): a name the
    *  disk folds where no fold here does can't reach a fenced item. */
   mossHome?: string;
+  /** Test seam: the system whose levels open it (`fence/open-level.ts`). Default: `os`. */
+  opensOn?: () => Os;
   /** This computer's level, which a peer's change is judged at. */
   level?: () => Level;
   /** The secret a file's `id` is keyed by (`FileStat.id`, tree 1.2), from this computer's secret store so an id is
@@ -515,6 +518,20 @@ export class LocalHolder implements Holder {
     await this.#mkdirs(entry.root, dirname(entry.real), path);
   }
 
+  /** The level `call` is taken at here when that level has no sandbox (`peer-open.ts`): its paths then meet no folder that is closed to other environments. */
+  openLevel(call: HolderCall | undefined): Level | undefined {
+    return call === undefined ? undefined : peerOpenLevel(call.as, this.#o.level?.(), call.level, this.#o.opensOn?.() ?? this.os);
+  }
+
+  /** The folders a peer's path is judged against here. */
+  get peerFloor(): PeerFloorOptions { return { userHome: this.#o.home, mossHome: this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME), os: this.os }; }
+
+  /** Whether such a call's `op` meets no closed folder: anything at fully automatic; below it a change (`#judge` has it read more carefully), and a read as before. */
+  #pathsOpen(op: FenceOp, call: HolderCall | undefined): boolean {
+    const level = this.openLevel(call);
+    return level === "automatic" || (level !== undefined && (op.op === "write" || op.op === "delete" || op.op === "move"));
+  }
+
   /** Throws unless `call` may write the real path `real` here (an entry a transfer is about to land): the same
    *  refusals a write of that path through the tree meets (`#fenced`: the memory rule, the peer floor, the fence). */
   mayLand(real: string, call: HolderCall): void {
@@ -561,7 +578,7 @@ export class LocalHolder implements Holder {
   changeable(real: string, call: HolderCall): boolean {
     this.#caller(call);
     if (call.as.kind === "user" || call.as.kind === "core") return this.#readDenied(real) === undefined;
-    return this.#memoryOk(real, call.as, true) && this.#check({ op: "delete", path: real }, call.as).allowed;
+    return this.#memoryOk(real, call.as, true) && this.#check({ op: "delete", path: real }, call.as, call).allowed;
   }
 
   /** Judges a whole operation once, with one binding (the direct path's move or copy; review S1). */
@@ -569,7 +586,7 @@ export class LocalHolder implements Holder {
     // `treePaths`: the paths of THIS computer the operation changes, resolved here to their real paths for the accept-edits rule (`peerEditRoots`).
     const reals: string[] = [];
     // A mount's grant judges the change alone (as before): no real paths are asked of the disk for it. The source end of a move is only looked up, never made.
-    if (call.as.kind === "peer" && call.grant === undefined && this.#o.peerEditRoots !== undefined) {
+    if (call.as.kind === "peer" && call.grant === undefined && (this.#o.peerEditRoots !== undefined || this.openLevel(call) !== undefined)) {
       for (const p of treePaths) reals.push((await this.#resolve(p, call, create ? { follow: false, create: true } : { follow: false })).real);
     }
     await this.#judge(call, change, effect, reals.length > 0 ? reals : undefined);
@@ -1944,12 +1961,12 @@ export class LocalHolder implements Holder {
       if (why !== undefined) throw new ContractError("fenced", why, { computer: this.#o.name(), reason: "person-read-rule" });
     }
     if (laps !== undefined) t = laps.part("fPerson", t);
-    if (as.kind === "peer") {
+    if (as.kind === "peer" && !this.#pathsOpen(op, call)) {
       const floor = { userHome: this.#o.home, mossHome: this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME), os: this.os };
       const writes = op.op === "write" || op.op === "delete" || op.op === "move";
       for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) {
         const why = writes ? peerWriteRefusal(p, floor) : peerReadRefusal(p, floor);
-        if (why !== undefined) throw new ContractError("fenced", `${why}: ${p}`, { computer: this.#o.name(), reason: "peer-floor" });
+        if (why !== undefined) throw new ContractError("fenced", `${why}: ${p}${!writes && this.openLevel(call) !== undefined ? ". A command there reads it once the reviewer has passed it" : ""}`, { computer: this.#o.name(), reason: "peer-floor" });
       }
     }
     if (laps !== undefined) t = laps.part("fFloor", t);
@@ -2071,7 +2088,8 @@ export class LocalHolder implements Holder {
     let t = laps === undefined ? 0 : performance.now();
     // Another computer's call: never more than a bot here (fence/peer-floor.ts, the same rule its Bash is held to): no
     // write, removal or move onto a place that runs later, and none of the user's secret places, read or written.
-    if (as.kind === "peer" && !floorAsked) {
+    const open = as.kind === "peer" && this.#pathsOpen(op, call);
+    if (as.kind === "peer" && !floorAsked && !open) {
       const floor = { userHome: this.#o.home, mossHome: this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME), os: this.os };
       const writes = op.op === "write" || op.op === "delete" || op.op === "move";
       for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) {
@@ -2086,6 +2104,11 @@ export class LocalHolder implements Holder {
     if (laps !== undefined) t = laps.part("cPerson", t);
     const fence = this.#o.fence;
     if (!fence) return { allowed: true };
+    // Open at the level here: only what is no one's through the tree stays closed (the engine's own secrets file and run folder, `#readDenied`).
+    if (open) {
+      for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) if (this.#readDenied(p) !== undefined) return { allowed: false, path: p, reason: "moss-home" };
+      return { allowed: true };
+    }
     // The caller's reach for the pattern items (`bot-memory`, `sessions-runtime`), as `Fence.forCaller` binds it, and
     // what only this computer's fence knows of it (a bot's workshop: the plugins it built, from this computer's records).
     let ctx = fence.contextFor?.(as) ?? fenceContextFor(as);
@@ -2132,6 +2155,18 @@ export class LocalHolder implements Holder {
     // reviewer or a card; the fence and the peer floor have judged the paths already.
     if (call.grant !== undefined) return this.mountGrants.check(call.grant, call.as, reals ?? [], effect, this.#o.level?.(), call.level);
     if (call.level === undefined) throw new ContractError("invalid", "a peer's change says its level");
+    const open = this.openLevel(call);
+    if (open !== undefined) {
+      // As a bot's own file tools here: an ordinary file at once, a delete and a place that keeps keys or runs later once the reviewer has read it.
+      const floor = this.peerFloor, at = reals ?? [];
+      const careful = effect === "delete" || at.length === 0 || at.some((p) => peerWriteRefusal(p, floor) !== undefined || this.#o.fence?.check({ op: "write", path: p }, this.#o.fence.contextFor?.(call.as) ?? fenceContextFor(call.as)).allowed === false);
+      await judgeOpenPeer(open, !careful, {
+        computer: this.#o.name(), method: change.method, params: change.params, as: call.as, now: this.#o.clock.now(), answers: this.#answers,
+        ...(call.answer ? { answer: call.answer } : {}),
+        ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => this.#reviewed(call, change, () => this.#o.reviewer!({ ...change, computer: c.computer, as: c.as, open: {} })) } : {}),
+      });
+      return;
+    }
     // At accept edits the level lets an edit through only inside the folders a bot's own shell writes here with no card (the same rule as a local bot's file
     // tools); outside them it is judged as one that always asks (the user's signed answer, bound to this call), as it is at ask.
     let judged = effect;

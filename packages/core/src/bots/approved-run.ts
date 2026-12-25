@@ -26,7 +26,7 @@ import { GLOB_MASK_CAP } from "../fence/linux-bwrap";
 import { withPersonReads } from "../fence/person-fence";
 import type { PersonReadRules } from "../fence/person-reads";
 import { openEnv } from "../fence/open-env";
-import { runCommand, type FencedRun, type FencedSpawner } from "../fence/spawn";
+import { OPEN_SPAWNER, type FencedRun, type FencedSpawner } from "../fence/spawn";
 import { WIN_SHELL_BACKGROUND_MAX_MS } from "../fence/win-shell-tools";
 import { sessionFileStem } from "../sessions/ids";
 import { botPaths } from "./paths";
@@ -277,8 +277,6 @@ function cutOutput(head: string, tail: string, total: number): string {
   return `${head.slice(0, CUT_HALF)}\n… (${total - 2 * CUT_HALF} characters left out here) …\n${tail.slice(-CUT_HALF)}`;
 }
 
-/** A command with no sandbox: its own process group, its limit and its output as the fenced one's. */
-const OPEN_SPAWNER: FencedSpawner = { available: true, run: (r) => runCommand(r, { shell: "sh", argv: ["/bin/bash", "-c", r.command] }) };
 
 export function approvedRunner(o: ApprovedRunnerOptions): ApprovedRunner {
   const logOf = (job: Pick<ApprovedRunJob, "sessionId" | "taskId">): string => join(o.mossHome, "logs", "approved", sessionFileStem(job.sessionId), `${job.taskId}.log`);

@@ -1,0 +1,130 @@
+// What a session of one of the person's environments does on another (tree/peer-open.ts): at the stricter of the two levels, and where that level has no
+// sandbox its command runs there as the person's own. Two environments over the in-memory link; the command really runs, in a throwaway home.
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Level, Os } from "@waifucave/moss-protocol";
+import { fencedExecutor } from "../../src/computers/fenced-executor";
+import { peerOpenLevel } from "../../src/tree/peer-open";
+import { reviewInputFor } from "../../src/computers/node-parts";
+import type { PeerReviewer } from "../../src/tree/judge";
+import { Cluster } from "../tree/cluster-support";
+import { answersFor, makePhone } from "../tree/answer-support";
+
+const posixTest = test.skipIf(process.platform === "win32");
+const os: Os = process.platform === "darwin" ? "macos" : "linux";
+let cluster: Cluster | undefined;
+afterEach(() => { cluster?.close(); cluster = undefined; });
+
+async function pair(o: { studio?: Level; beta: Level; verdict?: "safe" | "risky"; deny?: boolean }) {
+  const phone = await makePhone();
+  if (o.deny) phone.deny = true;
+  cluster = new Cluster();
+  const read: Parameters<PeerReviewer>[0][] = [];
+  const studio = await cluster.add("Studio", { answers: () => answersFor(phone), askUser: () => phone.ask });
+  const beta = await cluster.add("Beta", {
+    answers: () => answersFor(phone), askUser: () => phone.ask, reviewer: () => async (c) => { read.push(c); return o.verdict ?? "risky"; },
+    executor: (_n, home) => {
+      const moss = join(home, ".moss"), temp = join(home, "tmp");
+      mkdirSync(temp, { recursive: true });
+      // A held call would say so: nothing here starts a fenced process.
+      const held = { available: true, run: async () => ({ kind: "refused" as const, reason: "held to its folder" }) };
+      return fencedExecutor({ spawner: held, home, temp, mossHome: moss, os, peerSpawner: () => held, peerFloor: { userHome: home, mossHome: moss, os, pathFolders: () => [] } });
+    },
+  });
+  await studio.node.registry.setLevel("Studio", o.studio ?? "automatic", { via: "terminal" });
+  await beta.node.registry.setLevel("Beta", o.beta, { via: "terminal" });
+  await cluster.join();
+  const project = join(beta.home, "Projects", "app");
+  mkdirSync(join(project, ".git"), { recursive: true });
+  let n = 0;
+  const run = async (command: string, level: Level = o.studio ?? "automatic") => {
+    const r = await studio.node.tools.run("Bash", { command: `cd home/Beta/Projects/app && ${command}` }, { session: "s_alpha", sessionKind: "bot", cwd: "home/Studio", callId: `c${++n}`, level });
+    return { isError: r.isError, text: JSON.stringify(r.output) };
+  };
+  const BOT = { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } as const;
+  return { phone, read, run, project, home: realpathSync.native(beta.home), studio, tree: studio.node.tree, BOT };
+}
+
+describe("a command on another environment", () => {
+  posixTest("fully automatic on both: it runs as the person's own, writes outside its folder, and nobody is asked", async () => {
+    const w = await pair({ beta: "automatic" });
+    const r = await w.run('printf made > ../../elsewhere.txt && printf "%s" "$HOME" > home.txt');
+    expect([r.isError, readFileSync(join(w.home, "elsewhere.txt"), "utf8"), readFileSync(join(w.project, "home.txt"), "utf8").endsWith("/Beta/home")]).toEqual([false, "made", true]);
+    expect([w.read.length, w.phone.shown.length]).toEqual([0, 0]);
+  });
+
+  posixTest("ask if risky: a harmless command at once; the reviewer reads another with its folder, and what it passes runs with no card", async () => {
+    const w = await pair({ beta: "ask-risky", verdict: "safe" });
+    expect((await w.run("ls && git log -1; printf a > a.txt")).text).not.toContain("held to its folder");
+    expect([existsSync(join(w.project, "a.txt")), w.read.length]).toEqual([true, 0]);
+    await w.run("sh -c 'printf b > ../../b.txt'");
+    expect([existsSync(join(w.home, "b.txt")), w.read.map((c) => [c.method, c.open?.cwd]), w.phone.shown.length]).toEqual([true, [["tool.run", realpathSync.native(w.project)]], 0]);
+  });
+
+  posixTest("accept edits: what the reviewer finds risky asks on the holder's card; a no runs nothing, a yes runs it", async () => {
+    for (const deny of [true, false]) {
+      const w = await pair({ beta: "accept-edits", verdict: "risky", deny });
+      await w.run("sh -c 'printf b > ../../b.txt'").catch(() => undefined);
+      expect([deny, w.phone.shown.map((s) => [s.computer, s.method]), existsSync(join(w.home, "b.txt"))]).toEqual([deny, [["Beta", "tool.run"]], !deny]);
+      cluster?.close();
+      cluster = undefined;
+    }
+  });
+
+  posixTest("the stricter level counts: ask on either side asks and stays held, read only refuses", async () => {
+    const strict = await pair({ beta: "ask" });
+    expect((await strict.run("printf x > x.txt")).text).toContain("held to its folder");
+    expect(strict.phone.shown.length).toBe(1);
+    const caller = await pair({ studio: "ask", beta: "automatic" });
+    expect((await caller.run("printf x > x.txt")).text).toContain("held to its folder");
+    expect(caller.phone.shown.length).toBe(1);
+    const looks = await pair({ beta: "read-only" });
+    const r = await looks.run("printf x > x.txt").then((x) => x.text, (e: Error) => e.message);
+    expect([existsSync(join(looks.project, "x.txt")), looks.phone.shown.length]).toEqual([false, 0]);
+    expect(r).toContain("level");
+  });
+
+  test("only a session's call is opened, and not on Windows", () => {
+    const device = "desk0000000000000001";
+    expect([
+      peerOpenLevel({ kind: "peer", device, sessionId: "s_1" }, "automatic", "ask-risky", "macos"),
+      peerOpenLevel({ kind: "peer", device, sessionId: "s_1" }, "ask", "automatic", "macos"),
+      peerOpenLevel({ kind: "peer", device, sessionId: "s_1" }, "automatic", undefined, "linux"),
+      peerOpenLevel({ kind: "peer", device }, "automatic", "automatic", "macos"),
+      peerOpenLevel({ kind: "plugin", pluginId: "tarot" }, "automatic", "automatic", "macos"),
+      peerOpenLevel({ kind: "peer", device, sessionId: "s_1" }, "automatic", "automatic", "windows"),
+    ]).toEqual(["ask-risky", undefined, undefined, undefined, undefined, undefined]);
+  });
+
+  test("the reviewer is told there is no sandbox, the folder and the person's rules", () => {
+    const as = { kind: "peer", device: "desk0000000000000001", sessionId: "s_1" } as const;
+    expect(reviewInputFor({ computer: "Beta", method: "tool.run", params: { tool: "Bash", input: { command: "make" } }, as, open: { cwd: "/w" } }, ["~/private"]))
+      .toMatchObject({ class: "bash", command: "make", open: true, cwd: "/w", rules: ["~/private"] });
+    expect(reviewInputFor({ computer: "Beta", method: "tree.write", params: { path: "home/Beta/.zshrc" }, as, open: {} })).toMatchObject({ class: "fs", open: true });
+  });
+});
+
+describe("a file on another environment", () => {
+  const write = (w: Awaited<ReturnType<typeof pair>>, path: string, level: Level) =>
+    w.tree.write(path, { encoding: "utf8", text: "new" }, { as: w.BOT, level }).then(() => "ok", (e: { code?: string }) => e.code ?? "error");
+  const read = (w: Awaited<ReturnType<typeof pair>>, path: string, level: Level) =>
+    w.tree.read(path, { as: w.BOT, level, encoding: "utf8" }).then(() => "ok", (e: { code?: string }) => e.code ?? "error");
+
+  posixTest("fully automatic on both: no folder and no key place is refused, and nobody is asked", async () => {
+    const w = await pair({ beta: "automatic" });
+    mkdirSync(join(w.home, ".ssh"));
+    writeFileSync(join(w.home, ".ssh", "id_dummy"), "dummy");
+    expect([await write(w, "home/Beta/.zshrc", "automatic"), await write(w, "home/Beta/Projects/app/.git/config", "automatic"), await read(w, "home/Beta/.ssh/id_dummy", "automatic")]).toEqual(["ok", "ok", "ok"]);
+    expect([w.read.length, w.phone.shown.length]).toEqual([0, 0]);
+  });
+
+  posixTest("ask if risky: an ordinary file at once; a place that runs later once the reviewer passed it, else on a card", async () => {
+    const w = await pair({ beta: "ask-risky", verdict: "safe" });
+    expect([await write(w, "home/Beta/notes.md", "automatic"), w.read.length]).toEqual(["ok", 0]);
+    expect([await write(w, "home/Beta/.zshrc", "automatic"), w.read.length, w.phone.shown.length]).toEqual(["ok", 1, 0]);
+    const no = await pair({ beta: "ask-risky", verdict: "risky", deny: true });
+    await write(no, "home/Beta/.zshrc", "automatic");
+    expect([no.phone.shown.length, existsSync(join(no.home, ".zshrc"))]).toEqual([1, false]);
+  });
+});

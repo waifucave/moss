@@ -87,6 +87,8 @@ export interface ComputerNodeOptions {
   reviewer?: PeerReviewer;
   /** The write roots a bot's shell has here at a level with no card (`levelShellRoots`): the holder lets another computer's file write through at accept edits only inside them. */
   peerEditRoots?: (level: Level) => readonly string[];
+  /** Test seam: the system whose levels open it (`fence/open-level.ts`). */
+  opensOn?: () => Os;
   /** MCP across computers (lanes B and D's host): where each server runs, the fields the session's prompt gave its
    *  tools, this computer's host, a session's scratch folder, and how a mirrored server installs here. */
   mcp?: {
@@ -384,6 +386,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     os,
     level: () => registry.self().level,
     ...(o.peerEditRoots ? { peerEditRoots: o.peerEditRoots } : {}),
+    ...(o.opensOn ? { opensOn: o.opensOn } : {}),
     watches: new FolderWatches(),
     ...(o.reviewer ? { reviewer: o.reviewer } : {}),
     ...(o.memoryChanged ? { memoryChanged: o.memoryChanged } : {}),

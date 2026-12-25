@@ -713,7 +713,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         computer: () => node?.registry.self().name ?? nodeLinks.self.name,
         // The broker below, bound late: it needs the node's own registry for each computer's level.
         approvals: input.approvals ?? lateApprovals,
-        ...(input.reviewer ? { reviewer: input.reviewer } : {}),
+        ...(input.reviewer ? { reviewer: input.reviewer, readRules: () => personReads().held.map((r) => r.rule) } : {}),
         // `temp`: the one fence's temp folder, which the fence lets every runner write: TMPDIR for every Bash run here
         // except a bot's own, which gets its scratch folder instead (`fencedExecutor`, from `mossHome`).
         // Another computer's command runs on a view of the same fence whose one write root is the call's own temp folder

@@ -290,6 +290,8 @@ async function pair(o: { level: Level; reviewer?: PeerReviewer; deny?: boolean; 
   const reviewer: PeerReviewer | undefined = o.reviewer && (async (c) => { reviewed.push(JSON.stringify(c.params)); return o.reviewer!(c); });
   const studio = await cluster.add("Studio", { answers: () => answersFor(phone), askUser: () => phone.ask });
   const beta = await cluster.add("Beta", {
+    // Held to its folders whatever the level (`peer-open.test.ts` has the levels with no sandbox).
+    held: true,
     answers: () => answersFor(phone), askUser: () => phone.ask, ...(reviewer ? { reviewer: () => reviewer } : {}),
     executor: (_name, home) => {
       if (o.executor) return o.executor(home);
