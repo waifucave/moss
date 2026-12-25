@@ -821,9 +821,31 @@ button.cl-conv-working__beside:hover {
   padding-inline: var(--cl-text-inset);
 }
 
+/* What another agent wrote, opened: over the whole width, its lines a little further apart, its marks nearer their words (the owner's picture 140). */
+.cl-conv__column .cl-conv-folded__body .cl-conv-md {
+  line-height: 1.5;
+}
+
+.cl-conv__column .cl-conv-folded__body .cl-conv-md > :is(p, ul, ol, blockquote, h1, h2, h3, h4) {
+  max-width: none;
+}
+
+.cl-conv__column .cl-conv-folded__body .cl-conv-md :is(ul, ol) {
+  padding-left: 34px;
+}
+
+.cl-conv__column .cl-conv-folded__body .cl-conv-md li {
+  padding-left: 4px;
+}
+
 .cl-conv__column .cl-conv-cut__foot .cl-conv-link-button {
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
+}
+
+.cl-conv__column .cl-conv-folded__body .cl-conv-cut__foot .cl-conv-link-button {
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-caption);
 }
 
 .cl-conv__column .cl-conv-cut__foot .cl-conv-link-button:hover {

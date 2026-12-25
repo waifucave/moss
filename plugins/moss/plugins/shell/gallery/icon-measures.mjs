@@ -65,7 +65,7 @@ export function measureIcons(sheet) {
 // Inspect the controls in each app's own stylesheet. A selector on an ancestor SVG must not change the
 // actual line width, and a flex row must not squeeze the drawing. Only count controls that are on screen.
 // In MOSS Code's window a sign keeps its line whatever its size, as strong as the words beside it (the owner's reference of 2026-12-23 and 24): the
-// pen is heavier where the drawing is smaller, so what is drawn is 1 to 1.36 points wide. Three dots are dots, not a line: any pen.
+// pen is heavier where the drawing is smaller, so what is drawn is 1 to 1.36 points wide; a picture of 24 and more keeps the drawing's own. Three dots are dots, not a line: any pen.
 export function inspectIconControls({ required, art }) {
   const seen = new Set();
   for (const svg of document.querySelectorAll("svg[data-moss-icon]")) {
@@ -74,7 +74,7 @@ export function inspectIconControls({ required, art }) {
     const name = svg.dataset.mossIcon;
     const paths = [...svg.querySelectorAll("path")];
     const inCode = svg.closest(".cl-window") !== null;
-    const drawn = (pen) => inCode ? name === "more" || (pen * r.width / art.grid >= 0.99 && pen * r.width / art.grid <= 1.36) : pen === art.stroke;
+    const drawn = (pen) => inCode && r.width < 24 ? name === "more" || (pen * r.width / art.grid >= 0.99 && pen * r.width / art.grid <= 1.36) : pen === art.stroke;
     const changed = [...svg.querySelectorAll("path, line")].some(path => {
       const ink = getComputedStyle(path);
       return !drawn(parseFloat(ink.strokeWidth)) || ink.stroke !== ink.color || ink.fill !== "none" ||

@@ -346,6 +346,13 @@ test("the transcript has the look reference's measures: 11 between passages, an 
   expect([signs.gap, signs.margin]).toEqual(["0", "8px 0 0 -2px"]);
 });
 
+test("another agent's message, opened: over the whole width in lines of 22.5, its marks 34 and 4 before their words, Show more in the text's colour", () => {
+  expect(said(".cl-conv__column .cl-conv-folded__body .cl-conv-md")["line-height"]).toBe("1.5");
+  expect(said(".cl-conv__column .cl-conv-folded__body .cl-conv-md > :is(p, ul, ol, blockquote, h1, h2, h3, h4)")["max-width"]).toBe("none");
+  expect([said(".cl-conv__column .cl-conv-folded__body .cl-conv-md :is(ul, ol)")["padding-left"], said(".cl-conv__column .cl-conv-folded__body .cl-conv-md li")["padding-left"]]).toEqual(["34px", "4px"]);
+  expect(said(".cl-conv__column .cl-conv-folded__body .cl-conv-cut__foot .cl-conv-link-button")).toEqual({ color: "var(--moss-color-text)", "font-size": "var(--moss-font-size-caption)" });
+});
+
 test("the line that waits for the person: a ringed dot, small medium words in a tag of 22, the count well apart", () => {
   const tag = said(".cl-conv-needs");
   expect([tag.padding, tag["font-size"], tag["font-weight"], tag["line-height"], tag.margin]).toEqual(["3px 8px", "var(--moss-font-size-caption)", "var(--moss-font-weight-medium)", "16px", "0 6px 0 -3px"]);

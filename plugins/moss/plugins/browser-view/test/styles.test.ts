@@ -44,6 +44,11 @@ describe("the browser view's stylesheet", () => {
     expect(positioned.filter((p) => p.escapes)).toEqual([]);
   });
 
+  test("the empty page says its name in 14 and what to do in 13, under a sign of 31", () => {
+    const of = (selector: string, property: string) => parseCss(css).filter((r) => r.prelude === selector).flatMap((r) => r.declarations).filter((d) => d.property === property).pop()?.value;
+    expect([of(".cl-browser__placeholder > svg[data-moss-icon]", "width"), of(".cl-browser__placeholder-title", "font-size"), of(".cl-browser__placeholder-text", "font-size"), of(".cl-browser__address", "height")]).toEqual(["31px", "var(--moss-font-size-control)", "var(--moss-font-size-label)", "30px"]);
+  });
+
   test("animations stop for reduced motion", () => {
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
   });
