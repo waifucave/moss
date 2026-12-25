@@ -9,9 +9,11 @@ import { parseBuildFile, type CiArtifactDecl } from "../release/plugin-staging";
 /** The editors, by the plugin that ships each. */
 const plugins = {
   figcraft: "creative", gridcraft: "office", vectorcraft: "creative", pdfcraft: "creative", lightcraft: "creative",
-  wordcraft: "office", deckcraft: "office", filmcraft: "media", effectcraft: "media",
+  wordcraft: "office", deckcraft: "office", filmcraft: "media", effectcraft: "media", photocraft: "creative",
 } as const;
 type Editor = keyof typeof plugins;
+/** The editors with no release yet: their plugin's build file has no entry of theirs, so the picture run adds one. */
+const unreleased: readonly Editor[] = ["photocraft"];
 
 export function pictureRuns(input: string): Map<Editor, number> {
   const result = new Map<Editor, number>();
@@ -39,6 +41,7 @@ export function previewFile(text: string, editor: Editor, run: number, logs: str
   const into = `editors/${editor}-web`;
   const decl: CiArtifactDecl = { source: "ci-artifact", workflow: "craft-build.yml", run, artifact: `craft-${editor}-web`, files, into };
   const manifest = JSON.parse(text) as { fetch: { all: { into: string }[] } };
+  if (unreleased.includes(editor) && !manifest.fetch.all.some(item => item.into === into)) manifest.fetch.all.push({ into });
   const dest = manifest.fetch.all.filter(item => item.into === into);
   if (dest.length !== 1) throw new Error(`Couldn't identify the ${editor} web entry`);
   manifest.fetch.all = manifest.fetch.all.map(item => item.into === into ? decl : item);

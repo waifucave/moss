@@ -345,7 +345,7 @@
         "0006-quiet.patch": "014b5dd2e3463e8b41c80c7c3a6e15d764729ac849c5237ac7d0097e900a0d31",
         "0007-names-out.patch": "83cff2b8d9e053c965c9b3727f1340dbeb60a0ac9fda68d0740a0b5279b7edb3",
         "0008-quiet-mends.patch": "4771fb5b7af1dceb95fd70b0c7d99db3dc6a880bae2d6d095219d4decc863b49",
-        "0009-quiet-details.patch": "2cda36c3bd1e834f7abedd1c49a3bd1c80537bc31c09dbfe48767def67b7d485"
+        "0009-quiet-details.patch": "da0ee05c1b42dbd27a3c05463b1bda9a3b37da9c9bcf62f47c0d4bc767d5ebee"
       }
     }
   },

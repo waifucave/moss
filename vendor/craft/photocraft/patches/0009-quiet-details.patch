@@ -263,7 +263,7 @@ index 75a183e..da61760 100644
  
  /// The colour of what is painted next, with the one behind it: opens the colours.
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
-index 980fd69..cf10d7c 100644
+index 980fd69..5fc4faa 100644
 --- a/crates/ui-egui/src/quiet_tests.rs
 +++ b/crates/ui-egui/src/quiet_tests.rs
 @@ -3,6 +3,7 @@
@@ -316,7 +316,7 @@ index 980fd69..cf10d7c 100644
              assert_eq!(crate::i18n::t(written), shown);
          }
 +        // A command's name too, as its menu shows it.
-+        for (command, shown) in [("layer.mergeVisible", "Merge visible"), ("layer.quickExportAsPng", "Quick export as PNG"), ("layer.removeBackground", "Remove background")] {
++        for (command, shown) in [("layer.mergeVisible", "Merge visible"), ("layer.quickExportAsPng", "Quick export as PNG"), ("layer.new.groupFromLayers", "Group from layers…")] {
 +            assert_eq!(craft::ui::runtime::commands::resolve(&h.ctx, craft::keymap::CommandRef::new(command)).label.as_ref(), shown);
 +        }
      });

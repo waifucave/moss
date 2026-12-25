@@ -22,7 +22,7 @@ import { callTurn, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import { richDocx, richXlsx, titledPptx } from "./craft-fixtures";
-import { designRestJson, onePagePdf, smallSvg, solidPng } from "./creative-step";
+import { designRestJson, onePagePdf, paintedPng, smallSvg, solidPng } from "./creative-step";
 import { smallPng } from "./media-step";
 import { pluginDownloadsFolder } from "../../packages/core/src/plugin-downloads/paths";
 import { thisPlatform } from "../../packages/core/src/registry/core";
@@ -50,7 +50,15 @@ const say = (line: string): void => console.error(`craft-pictures ${line.replace
 
 // ---- the files the editors open ----
 
-const DOCS = { documents: "Report.docx", sheets: "Budget.xlsx", slides: "Deck.pptx", vector: "Logo.svg", pdf: "Plan.pdf", design: "Design.json", photoA: "Photo-orange.png", photoB: "Photo-blue.png", clip: "Clip.png" } as const;
+const DOCS = { documents: "Report.docx", sheets: "Budget.xlsx", slides: "Deck.pptx", vector: "Logo.svg", pdf: "Plan.pdf", design: "Design.json", photoA: "Photo-orange.png", photoB: "Photo-blue.png", photo: "Hill at dawn.png", clip: "Clip.png" } as const;
+
+/** A sun over a hill, 1040 x 586: a picture a person could have. */
+const hillAtDawn = (): Uint8Array => paintedPng(1040, 586, (x, y) => {
+  if (y > 366 + ((x - 500) / 500) ** 2 * 62) return [112, 129, 108];
+  if (Math.hypot(x - 749, y - 238) < 63) return [255, 239, 219];
+  const low = Math.min(1, Math.max(0, (y - 270) / 80));
+  return [168 + low * 62, 193 + low * 20, 220 - low * 32];
+});
 
 /** The small real documents, generated here (no file of the repository's): written into the coding session's folder. */
 function fixtures(): Record<string, Uint8Array> {
@@ -63,6 +71,7 @@ function fixtures(): Record<string, Uint8Array> {
     [DOCS.design]: designRestJson("Design"),
     [DOCS.photoA]: solidPng(96, 64, [210, 122, 44]),
     [DOCS.photoB]: solidPng(96, 64, [44, 95, 210]),
+    [DOCS.photo]: hillAtDawn(),
     [DOCS.clip]: smallPng([200, 40, 60], 160, 90),
   };
 }
@@ -315,7 +324,7 @@ async function codingTab(ctx: ExampleCtx): Promise<Run> {
 /** The file each opening editor shows: the name its header says once the document is in. */
 /** Design's own format: the pictures show the imported .json saved as this and opened. */
 const DESIGN_NATIVE = "Design.figcraft";
-const FILE_OF: Record<string, string> = { documents: DOCS.documents, sheets: DOCS.sheets, slides: DOCS.slides, vector: DOCS.vector, pdf: DOCS.pdf, design: DOCS.design };
+const FILE_OF: Record<string, string> = { documents: DOCS.documents, sheets: DOCS.sheets, slides: DOCS.slides, vector: DOCS.vector, pdf: DOCS.pdf, design: DOCS.design, photo: DOCS.photo };
 
 /** What the panel's header names now. */
 const nameIn = async (ctx: ExampleCtx, e: EditorSpec): Promise<string> => (await inLayer<string>(ctx, e.plugin, `(document.querySelector(${JSON.stringify(`${selectorsOf(e).root} ${selectorsOf(e).name}`)}) || {}).textContent || ''`)) ?? "";
@@ -353,6 +362,26 @@ async function drawnPage(ctx: ExampleCtx, png: Uint8Array, pngWidth: number, inn
   return boxColours(png, { x: left * k, y: (top + below) * k, w: w * k, h: Math.max(0, h - below) * k }, [], 1).top[0]?.[0];
 }
 
+/** Photo with the real editor: a changed picture saves as a .psd beside it, the picture's own bytes stay, the .psd opens again and
+ *  its copy as a PNG has the change. Throws where one of these is not so. */
+async function keepsThePicture(ctx: ExampleCtx, run: Run): Promise<string> {
+  const at = (name: string) => join(run.folder, name);
+  const before = readFileSync(at(DOCS.photoA));
+  const psd = DOCS.photoA.replace(/\.png$/, ".psd"), copy = "Photo-inverted.png";
+  await tool(ctx, run, "CreativeOpen", { path: await treePath(ctx, DOCS.photoA), app: "photo", discard: true });
+  await tool(ctx, run, "CreativeExecute", { app: "photo", command: "image.adjustments.invert", params: {} });
+  const saved = await tool(ctx, run, "CreativeSave", { app: "photo" });
+  if (!saved.text.startsWith(`Saved ${psd}`)) fail(`CreativeSave of a changed picture: ${saved.text.slice(0, 200)}`);
+  if (!readFileSync(at(DOCS.photoA)).equals(before)) fail(`${DOCS.photoA} was changed by a save`);
+  if (readFileSync(at(psd)).toString("latin1", 0, 4) !== "8BPS") fail(`${psd} is no .psd`);
+  await tool(ctx, run, "CreativeOpen", { path: await treePath(ctx, psd), app: "photo", discard: true });
+  await tool(ctx, run, "CreativeSave", { app: "photo", path: await treePath(ctx, copy) });
+  // The picture was one colour, (210, 122, 44): inverted it is (45, 133, 211).
+  const colour = commonestOpaque(readFileSync(at(copy)));
+  if (colour !== "#2D85D3") fail(`${psd} opened again and copied as a PNG is ${colour}, not #2D85D3`);
+  return `${DOCS.photoA} stayed as it was; ${psd} was written beside it, opened again and copied as a PNG in the changed colour ${colour}`;
+}
+
 /** Opens the editor's small document through the coding session's own tool (as a bot does), and says what the panel then shows. */
 async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: string[]): Promise<string> {
   switch (e.open) {
@@ -362,6 +391,7 @@ async function openDocument(ctx: ExampleCtx, run: Run, e: EditorSpec, facts: str
       break;
     }
     case "creative": {
+      if (e.key === "photo") facts.push(await keepsThePicture(ctx, run));
       const opened = await tool(ctx, run, "CreativeOpen", { path: await treePath(ctx, FILE_OF[e.key]!), app: e.key, discard: true });
       if (!opened.text.startsWith("Opened")) fail(`CreativeOpen: ${opened.text.slice(0, 200)}`);
       if (e.key === "design") {
@@ -941,7 +971,7 @@ async function setFiles(ctx: ExampleCtx, open: boolean): Promise<void> {
 
 /** The manifest's pinned download title for a panel (`WordCraft 0.21.0 (word processor)`); for a plugin with none, its own version. */
 function pinnedTitle(e: EditorSpec): string {
-  if (e.key === "design" || e.key === "sheets") {
+  if (e.key === "design" || e.key === "sheets" || e.key === "photo") {
     const build = JSON.parse(readFileSync(join(REPO, "plugins", e.plugin, "editors", `${e.app}-web`, "moss-editor.json"), "utf8"));
     return `${e.title} ${build.version}`;
   }

@@ -55,13 +55,19 @@ export const OTHER_PANELS: readonly EditorSpec[] = [
 /** Every panel the job knows: the nine Craft editors, then the others. */
 export const ALL_PANELS: readonly EditorSpec[] = [...EDITORS, ...OTHER_PANELS];
 
+/** An editor with no released build yet: pictured only when it is named, over a craft-build run of the same commit (`web_builds`). */
+export const UNRELEASED: readonly EditorSpec[] = [
+  { key: "photo", plugin: "creative", title: "Photo", panelKey: "photo", app: "photocraft", open: "creative", ready: "craft" },
+];
+
 /** The `editors` input: a comma list of keys, empty or `all` for every panel. Throws on a word that is no panel. */
 export function parseEditors(input: string | undefined): EditorSpec[] {
   const words = (input ?? "").split(",").map((w) => w.trim().toLowerCase()).filter((w) => w !== "");
   if (words.length === 0 || words.includes("all")) return [...ALL_PANELS];
-  const bad = words.filter((w) => !ALL_PANELS.some((e) => e.key === w));
-  if (bad.length > 0) throw new Error(`no panel named ${bad.join(", ")} (the panels are ${ALL_PANELS.map((e) => e.key).join(", ")})`);
-  return ALL_PANELS.filter((e) => words.includes(e.key));
+  const known = [...ALL_PANELS, ...UNRELEASED];
+  const bad = words.filter((w) => !known.some((e) => e.key === w));
+  if (bad.length > 0) throw new Error(`no panel named ${bad.join(", ")} (the panels are ${known.map((e) => e.key).join(", ")})`);
+  return known.filter((e) => words.includes(e.key));
 }
 
 /** The selectors of an editor panel: its view in the window, and its root, state, button and name in the plugin's frame. */

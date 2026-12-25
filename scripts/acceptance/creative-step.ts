@@ -1255,10 +1255,13 @@ const crc32 = (b: Uint8Array): number => { let c = 0xffffffff; for (const x of b
 
 /** A true RGB PNG of one colour, `w` x `h`. */
 export function solidPng(w: number, h: number, rgb: [number, number, number]): Uint8Array {
-  const row = new Uint8Array(1 + w * 3);
-  for (let x = 0; x < w; x++) row.set(rgb, 1 + x * 3);
-  const raw = new Uint8Array(row.length * h);
-  for (let y = 0; y < h; y++) raw.set(row, y * row.length);
+  return paintedPng(w, h, () => rgb);
+}
+
+/** A true RGB PNG, `w` x `h`, whose pixel at (x, y) is `pixel(x, y)`. */
+export function paintedPng(w: number, h: number, pixel: (x: number, y: number) => readonly [number, number, number]): Uint8Array {
+  const raw = new Uint8Array((1 + w * 3) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw.set(pixel(x, y), y * (1 + w * 3) + 1 + x * 3);
   const chunk = (type: string, data: Uint8Array): Uint8Array => {
     const out = new Uint8Array(12 + data.length);
     const v = new DataView(out.buffer);

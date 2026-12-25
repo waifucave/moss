@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       editors:
-        description: "Which panels: a comma list of documents, sheets, slides, vector, pdf, design, photos, video, motion, mochi, vscode, scene, preview; empty or all is every one"
+        description: "Which panels: a comma list of documents, sheets, slides, vector, pdf, design, photos, video, motion, mochi, vscode, scene, preview, and photo (no release yet: only with web_builds); empty or all is every one but photo"
         type: string
         default: ""
       os:

@@ -28,6 +28,17 @@ test("previewing the web editor keeps the Sheets desktop binaries and verifies t
   expect(() => previewFile(text, "gridcraft", 456, log.replace("b".repeat(64), "short"))).toThrow();
 });
 
+test("an editor with no release gets an entry of its own, and the others stay", () => {
+  const files = { "moss-editor.json": "a".repeat(64), "editor.wasm": "b".repeat(64) };
+  const text = readFileSync(join(import.meta.dir, "../../plugins/creative/moss.build.json"), "utf8");
+  const before = JSON.parse(text).fetch.all as { into: string }[];
+  const made = JSON.parse(previewFile(text, "photocraft", 9, `2026-01-01T10:00:00.000Z MOSS-DIGESTS ${JSON.stringify(files)}\n`)).fetch.all as { into: string }[];
+  expect(made.filter((row) => row.into !== "editors/photocraft-web")).toEqual(before.filter((row) => row.into !== "editors/photocraft-web"));
+  expect(made.filter((row) => row.into === "editors/photocraft-web")).toEqual([{
+    source: "ci-artifact", workflow: "craft-build.yml", run: 9, artifact: "craft-photocraft-web", files, into: "editors/photocraft-web",
+  } as { into: string }]);
+});
+
 test("a preview of each editor changes only its own entry in its plugin's build file", () => {
   const files = { "moss-editor.json": "a".repeat(64), "editor.wasm": "b".repeat(64) };
   const log = `2026-01-01T10:00:00.000Z MOSS-DIGESTS ${JSON.stringify(files)}\n`;
