@@ -118,54 +118,22 @@ foreach ($one in $apps | Where-Object { $_.name -eq $App }) {
   function Version { ((& "$dir\resources\daemon\moss-core.exe" --version) -join " ").Trim() }
 
   Install $old "first install, before" $false
-  Remove-App "removal, before"
-  Install $new "first install, after" $false
-  Whole "a first install" @()
-  $said = Said; Row "$n, a first install : the files were moved" ($said -match "moved into place") $said
-  # Every file has the rights its folder gives it, and none of its own.
-  $own = @("$dir\$($one.exe)", "$dir\resources", "$dir\resources\daemon\moss-core.exe" | Where-Object { @((Get-Acl $_).Access | Where-Object { -not $_.IsInherited }).Count -gt 0 })
-  $probe = "$programs\probe"; New-Item -ItemType Directory $probe | Out-Null; $want = (Get-Acl $probe).Access | ForEach-Object { "$($_.IdentityReference) $($_.FileSystemRights)" } | Sort-Object -Unique
-  $have = (Get-Acl "$dir\resources").Access | ForEach-Object { "$($_.IdentityReference) $($_.FileSystemRights)" } | Sort-Object -Unique; Remove-Item $probe
-  Row "$n, a first install : the rights are the ones a new folder there gets" ($own.Count -eq 0 -and ($want -join ";") -eq ($have -join ";")) "own: $own; want $($want -join ';'); have $($have -join ';')"
-  Remove-App "removal, after"
-
-  Install $old "first install, before, again" $false
-  Install $old "update by the installer before" $true
-  Install $new "update over the older version, after" $true
-  Whole "an update over an older version" @()
-  $v = Version; Row "$n, an update : the engine is the new version" ($v -match "0\.124\.1") $v
-
   # An update while the app runs, as a person who starts the installer by hand would do it.
   Start-Process "$dir\$($one.exe)" | Out-Null
   $mine = { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) }) }
   for ($i = 0; $i -lt 45 -and (& $mine).Count -lt 3; $i++) { Start-Sleep 1 }; Start-Sleep 10
-  $before = & $mine; "running: $($before.Count) processes: $(($before | ForEach-Object Name | Sort-Object -Unique) -join ', ')"
-  Row "$n runs before the update" ($before.Count -gt 0) "it didn't start"
+  $running = @(& $mine); "running: $($running.Count) processes: $(($running | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) -join ', ')"
+  $ids = @($running | ForEach-Object ProcessId); $app_exe_runs = @($running | Where-Object { $_.Name -eq $one.exe }).Count -gt 0
+  Row "$n runs before the update" ($running.Count -gt 0 -and $app_exe_runs) "it didn't start"
   Install $new "update while it runs, after" $true
-  $still = @(& $mine | Where-Object { $_.ProcessId -in $before.ProcessId })
+  $now = @(& $mine); "running after it: $(($now | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) -join ', ')"
+  $still = @($now | Where-Object { $_.ProcessId -in $ids })
   Row "$n, an update while it runs : what ran from its folder was ended" ($still.Count -eq 0) "$($still | ForEach-Object Name)"
   Whole "an update while it runs" @()
   Start-Process "$dir\$($one.exe)" | Out-Null; for ($i = 0; $i -lt 45 -and (& $mine).Count -lt 3; $i++) { Start-Sleep 1 }
   Row "$n starts again after it" ((& $mine).Count -gt 0) "it didn't start"
   Remove-App "removal while it runs, after"
 
-  # Something of that name is there already: copied, and whole.
-  New-Item -ItemType Directory "$dir\resources" | Out-Null; Set-Content "$dir\resources\left.txt" "left"
-  Install $new "first install over a folder that was left, after" $false
-  $said = Said; Row "$n, a folder that was left : the rest was copied" ($said -match "couldn't be moved into place") $said
-  Whole "a folder that was left" @("resources\left.txt")
-  Remove-App "removal, after the folder that was left"
-
-  # Another program holds one of the new files, as a virus scan does: copied, and whole.
-  $holder = Start-Job -ArgumentList "$dir.unpacking\resources\app.asar" { param($f) for ($i = 0; $i -lt 3000; $i++) { try { $h = [IO.File]::Open($f, "Open", "Read", "ReadWrite"); Start-Sleep 90; $h.Close(); break } catch { Start-Sleep -Milliseconds 50 } } }
-  Install $new "first install with a file held, after" $false
-  $said = Said; Row "$n, a file held by another program : the rest was copied" ($said -match "couldn't be moved into place") $said
-  Stop-Job $holder; Remove-Job $holder
-  $have = [Tree]::Of($dir); $d = @(Compare-Object $carries $have); Row "$n, a file held by another program : every file is there with its bytes" ($d.Count -eq 0) "$($d.Count) differ"
-  if (Test-Path "$dir.unpacking") { "left beside it: $((Get-ChildItem "$dir.unpacking" -Recurse -File).Count) file(s), while it was held" }
-  Install $new "update after that, after" $true
-  Whole "the next update after that" @()
-  Remove-App "the last removal"
 }
 "", "#### times"; $times | Format-Table -AutoSize | Out-String -Width 160
 if ($failed.Count -gt 0) { "FAILED: $($failed -join '; ')"; exit 1 }

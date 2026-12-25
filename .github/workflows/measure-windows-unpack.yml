@@ -9,7 +9,7 @@ on:
 
 permissions:
   contents: read
-  packages: read
+  actions: read
 
 env:
   RUST_TOOLCHAIN: 1.99.1
@@ -25,61 +25,9 @@ jobs:
       - shell: pwsh
         run: scripts/ci/prove-installer.ps1 -Try
 
-  build:
-    name: build · ${{ matrix.name }}
-    needs: try
-    runs-on: windows-latest
-    timeout-minutes: 45
-    strategy:
-      matrix:
-        include:
-          - { name: before, ref: c5ec1ca7db, version: "" }
-          - { name: after, ref: ae2f9feeaedb8bc3d9c6ec2445ce7aee40668bba, version: 0.124.1 }
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ matrix.name == 'before' && 'lane-int/moss' || matrix.ref }}
-          fetch-depth: ${{ matrix.name == 'before' && 50 || 1 }}
-      - name: The commit named here
-        shell: bash
-        env: { REF: "${{ matrix.ref }}" }
-        run: git checkout -q "$REF" && git log -1 --format='%H %s'
-      - shell: pwsh
-        run: scripts/ci/win-modules.ps1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-      - name: Install dependencies
-        shell: bash
-        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build the installers (unsigned)
-        shell: bash
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TO: ${{ matrix.version }}
-        run: |
-          if [ -n "$TO" ]; then
-            bun scripts/bump-version.ts --to "$TO"
-            # A release builds from a clean checkout: this commit lives on this runner only.
-            git -c user.name=Winterrks -c user.email=160774215+Winterrks@users.noreply.github.com commit -qam "$TO, for the proof"
-          fi
-          bun scripts/release/build.ts --channel latest
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: installers-${{ matrix.name }}
-          path: apps/desktop/out/dist/MOSS*-Setup-*.exe
-          compression-level: 0
-          retention-days: 3
-          if-no-files-found: error
-
   prove:
     name: ${{ matrix.app }} · the scan ${{ matrix.scan }}
-    needs: build
+    needs: try
     runs-on: windows-latest
     timeout-minutes: 45
     strategy:
@@ -94,6 +42,8 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: installers
+          run-id: 51748979599
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: The proof
         shell: pwsh
         run: scripts/ci/prove-installer.ps1 -Before installers/installers-before -After installers/installers-after -App "${{ matrix.app }}" -Scan "${{ matrix.scan }}"
