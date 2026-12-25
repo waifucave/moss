@@ -9,14 +9,15 @@ declare const __MOSS_TEST_BUILD__: boolean | string | undefined;
  *  when there is nothing to compact, and a live spoken conversation (`openConversation`, the list `CONVERSATION_MODELS`), which nothing here uses yet. */
 /** Bumped to 0.0.137 (2026-12-23; 0.0.136 was not taken here): the model is told what an MCP server the engine connects to says about using it, as that server's own words
  *  (`mcpServerInstructions: false` leaves it out; a plugin's server runs in MOSS, which tells its text itself), and Google's Gemini Live 1 as a conversation. */
-/** Bumped to 0.0.145 (2026-12-25): the host has a word before each agent of a workflow and says how many work at once (`workflowAgents`,
+/** Bumped to 0.0.147 (2026-12-25): on Linux a command leaves none of the folders its sandbox mounts on in the project; on Windows a session's own engine is no
+ *  longer taken for another process; its tools are loaded once; git's answers come by a file. With 0.0.145: the host has a word before each agent of a workflow and says how many work at once (`workflowAgents`,
  *  `agents/many-agents.ts`). With 0.0.144: a request that has to be sent again is told when it happens. With 0.0.143: a sign-in to an MCP server that takes only `localhost` comes back there (`oauth.callbackHost`), and an app that registers itself is
  *  named MOSS. With 0.0.142: MOSS names the git the runtime runs for its own questions (`gitProgram`, `platform/git-program.ts`). With 0.0.141: on Linux, a project stays writable when a protected file is missing in a folder above it. With 0.0.140: on Linux,
  *  a project inside a folder too full to look through keeps its shell. With 0.0.139: a session whose
  *  writer was stopped opens again whoever has its process number now, a runtime that ends before its first word says why
  *  (`CLIConnectionError.reason`), and a deleted session leaves nothing behind. With 0.0.138: a live spoken conversation as the handlers a
  *  plugin exports, and more voices. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.145";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.147";
 /** The first agent runtime whose Linux sandbox CAN run a session's commands in one network namespace the host holds (`launcher.networkNamespace: "joined"`,
  *  0.0.104). The real-sandbox rows that drive the feature need only this: they build the session's namespace themselves, so they run on the pin. */
 export const NETWORK_NAMESPACE_RUNTIME_MIN = "0.0.104";
