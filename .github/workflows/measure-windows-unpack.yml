@@ -1,83 +1,57 @@
 name: measure-windows-unpack
 
-# A measurement, on a branch that never joins: what a person waits for when MOSS's installer unpacks on Windows. The same program and
-# the same data are unpacked as many files and as few, whole and halved, with Windows' real-time scan on (as a person has it) and as the
-# runner's image sets it. It says whether fewer files or less data is worth more for the slim Word and Slides programs.
+# A measurement, on a branch that never joins: which step of MOSS Code's Windows installer takes the time a person waits.
 on:
   push:
     branches: [lane/ctl-windows-unpack]
 
 permissions:
   contents: read
+  packages: read
+
+env:
+  RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
 
 jobs:
-  unpack:
-    name: unpack · windows
+  installer:
+    name: the installer's steps · windows
     runs-on: windows-latest
     timeout-minutes: 45
-    defaults:
-      run:
-        shell: pwsh
     steps:
-      - name: The Word program at MOSS's own pin
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The image's PowerShell toolkits off the module folders (this runner only)
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
+      - name: The watching works
+        shell: pwsh
+        run: scripts/ci/time-installer.ps1 -Try
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build the installers (unsigned)
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun scripts/release/build.ts --channel latest
+      # Kept for a few days, so that a further question about it needs no new build.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: moss-code-setup-unsigned
+          path: apps/desktop/out/dist/MOSS-Code-Setup-*.exe
+          compression-level: 0
+          retention-days: 3
+      - name: The installer's steps, timed
+        shell: pwsh
         run: |
-          $ErrorActionPreference = "Stop"
-          $zip = "$env:RUNNER_TEMP\word.zip"
-          curl.exe -fsSL --retry 5 -o $zip https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-0.21.0-windows-x64-portable.zip
-          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne "84a967c288c661a6ed08575501e33608cc975da788725a1a3fce170a714b66e0") { throw "not the pinned file" }
-          7z x $zip "-o$env:RUNNER_TEMP\word" -y | Out-Null
-          Get-ChildItem "$env:RUNNER_TEMP\word" -Recurse -File | Group-Object Extension | Sort-Object Count -Descending |
-            ForEach-Object { "{0,-10} {1,6} files {2,10:N1} MB" -f $_.Name, $_.Count, (($_.Group | Measure-Object Length -Sum).Sum / 1MB) }
-
-      - name: The trees
-        run: |
-          $ErrorActionPreference = "Stop"
-          $t = "$env:RUNNER_TEMP\trees"; New-Item -ItemType Directory $t | Out-Null
-          $word = "$env:RUNNER_TEMP\word"
-          $all = Get-ChildItem $word -Recurse -File
-          Copy-Item $word "$t\program" -Recurse
-          # The program's own bytes in equal parts: 400 MB or 200 MB, 4,000 files or 400.
-          $all400 = New-Object IO.MemoryStream
-          while ($all400.Length -lt 400MB) { foreach ($f in $all) { if ($all400.Length -ge 400MB) { break }; $b = [IO.File]::ReadAllBytes($f.FullName); $all400.Write($b, 0, $b.Length) } }
-          $bytes = $all400.GetBuffer()
-          foreach ($mb in 400, 200) { foreach ($n in 4000, 400) {
-            $dir = "$t\$mb MB in $n files"; $part = [int][math]::Floor($mb * 1MB / $n)
-            for ($i = 0; $i -lt $n; $i++) {
-              $d = "$dir\{0:d2}" -f [int][math]::Floor($i / 200); if (-not (Test-Path $d)) { New-Item -ItemType Directory $d | Out-Null }
-              $o = [IO.File]::Create("$d\$i.dat"); $o.Write($bytes, $i * $part, $part); $o.Close()
-            }
-          } }
-          foreach ($dir in Get-ChildItem $t -Directory) { 7z a -t7z -mx=5 "$t\$($dir.Name).7z" "$($dir.FullName)\*" | Out-Null }
-
-      - name: The times
-        run: |
-          $ErrorActionPreference = "Stop"
-          $t = "$env:RUNNER_TEMP\trees"
-          function State { $s = Get-MpComputerStatus; $p = Get-MpPreference; "real-time scan on: $($s.RealTimeProtectionEnabled); folders left out: $(@($p.ExclusionPath) -join ', ')" }
-          $rows = @()
-          foreach ($scan in "as the runner has it", "on, no folder left out") {
-            if ($scan -like "on*") {
-              foreach ($p in @((Get-MpPreference).ExclusionPath)) { if ($p) { Remove-MpPreference -ExclusionPath $p } }
-              Set-MpPreference -DisableRealtimeMonitoring $false
-              for ($i = 0; $i -lt 30 -and -not (Get-MpComputerStatus).RealTimeProtectionEnabled; $i++) { Start-Sleep 2 }
-            }
-            $state = State; "== $scan ==  $state"
-            $times = @{}
-            foreach ($cores in "all", "1") { foreach ($round in 1..5) {
-              foreach ($a in Get-ChildItem "$t\*.7z" | Sort-Object { Get-Random }) {
-                $out = "$env:RUNNER_TEMP\out-$([guid]::NewGuid().ToString('n'))"
-                $ms = (Measure-Command { if ($cores -eq "1") { 7z x $a.FullName "-o$out" -y -mmt=1 | Out-Null } else { 7z x $a.FullName "-o$out" -y | Out-Null } }).TotalSeconds
-                if ($LASTEXITCODE -ne 0) { throw "7z: $LASTEXITCODE" }
-                $key = "$($a.BaseName)|$cores"
-                $times[$key] = @($times[$key]) + $ms | Where-Object { $null -ne $_ }
-                Remove-Item $out -Recurse -Force
-              }
-            } }
-            foreach ($key in $times.Keys | Sort-Object) {
-              $name, $cores = $key -split "\|"
-              $files = Get-ChildItem "$t\$name" -Recurse -File; $v = @($times[$key] | Sort-Object)
-              $rows += [pscustomobject]@{ scan = $scan; tree = $name; cores = $cores; files = $files.Count; MB = [math]::Round(($files | Measure-Object Length -Sum).Sum / 1MB); packedMB = [math]::Round((Get-Item "$t\$name.7z").Length / 1MB); median = [math]::Round($v[2], 2); least = [math]::Round($v[0], 2); most = [math]::Round($v[4], 2) }
-            }
-          }
-          $rows | Format-Table -AutoSize | Out-String -Width 200
-          "MEASURED " + ($rows | ConvertTo-Json -Compress)
+          $folder = bun -e 'import { windowsInstallFolder } from "./scripts/release/install-check.ts"; console.log(windowsInstallFolder("code"))'
+          $setup = (Get-ChildItem apps/desktop/out/dist -Filter "MOSS-Code-Setup-*.exe" | Select-Object -First 1).FullName
+          scripts/ci/time-installer.ps1 -Setup $setup -Folder $folder
