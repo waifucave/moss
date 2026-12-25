@@ -85,7 +85,7 @@ export function selectorsOf(e: EditorSpec): { view: string; root: string; stateA
 export type Scheme = "light" | "dark";
 export const SCHEMES: readonly Scheme[] = ["light", "dark"];
 
-/** The panel layouts. `full` is the panel alone at the window's full height (the Files panel closed). `drawer` is the drawer's default (shell styles.css `.cl-window[data-panel-mode="drawer"] .cl-window__panel`, 460 px);
+/** The panel layouts. `full` is the panel at its full size, by its own button (the Files panel closed). `drawer` is the drawer's default (shell styles.css `.cl-window[data-panel-mode="drawer"] .cl-window__panel`, 460 px);
  *  `column` is whatever the column layout gives at the window's width (`minmax(360px, 2fr) minmax(0, 3fr)`). */
 export type Width = "drawer" | "column" | "full";
 export const DRAWER_WIDTH = 460;
@@ -229,7 +229,7 @@ export function indexMarkdown(o: { when: string; ref: string; os?: string; measu
   const out: string[] = [];
   out.push("# Craft editor pictures", "");
   out.push(`Taken ${o.when} from ${o.ref}. The window is ${o.windowSize} (content size); each picture is the whole MOSS window, captured by the app's own capture, with the Files panel and the editor's panel open.`);
-  out.push("Widths: `460` is the drawer's default panel width; `column` is the column layout's width at the window's full size, the Files panel and the panel one above the other; `full` is the panel alone at the window's full height (the Files panel closed). Appearance is the app's own Theme setting (light or dark).", "");
+  out.push("Widths: `460` is the drawer's default panel width; `column` is the column layout's width at the window's full size, the Files panel and the panel one above the other; `full` is the panel at its full size, by its own button (the Files panel closed). Appearance is the app's own Theme setting (light or dark).", "");
   if (o.os !== undefined) out.push(`System: ${o.os}.`, "");
   if (o.measures !== undefined && o.measures.length > 0) out.push("## Measures", "", measuresMarkdown(o.measures), "");
   out.push("## Panels", "", "| key | panel | version | files from | note |", "|---|---|---|---|---|");

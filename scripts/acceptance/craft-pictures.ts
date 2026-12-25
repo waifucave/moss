@@ -818,6 +818,14 @@ async function workbenchIcons(ctx: ExampleCtx, scheme: Scheme, opening = false) 
   return { found, why };
 }
 
+/** The panel fills the room right of the sidebar, or stands beside the conversation again (MOSS's own button). */
+async function fillWindow(ctx: ExampleCtx, on: boolean): Promise<void> {
+  const is = () => inTreeHas(ctx, "[data-panel-full]");
+  if ((await is()) === on) return;
+  await pressInTree(ctx, "the button that fills the window with the panel", "[data-panel-expand]");
+  await until(`the panel ${on ? "at its full size" : "beside the conversation"}`, 10_000, async () => ((await is()) === on ? true : undefined));
+}
+
 /** One layout of one panel (an editor's or the Files panel alone), both appearances: the pictures saved, each checked, and read for lightness and accent. */
 async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec | undefined, name0: string, width: Width, version: string, into: Taken): Promise<Looks> {
   const shas: string[] = [];
@@ -1174,11 +1182,17 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       }
       await fitPanel(ctx, seams, DRAWER_WIDTH, WINDOW.width);
       await pictureWidth(ctx, o, e, e.key, "drawer", version, taken);
-      // The third layout: the panel alone, at the window's full height (the Files panel closed), in the full window.
+      // The third layout: the panel at its full size, by its own button, over the conversation (the Files panel closed).
       await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
       await setFiles(ctx, false);
       await openOwnPanel(ctx.cdp, e.title);
-      try { await pictureWidth(ctx, o, e, e.key, "full", version, taken); } finally { await setFiles(ctx, true); }
+      try {
+        await fillWindow(ctx, true);
+        await pictureWidth(ctx, o, e, e.key, "full", version, taken);
+      } finally {
+        await fillWindow(ctx, false);
+        await setFiles(ctx, true);
+      }
     } catch (err) {
       const why = `${e.key}: ${(err as Error).message.slice(0, 500)}`;
       say(`FAILED ${why}`);
