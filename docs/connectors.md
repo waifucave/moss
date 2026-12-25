@@ -51,14 +51,13 @@ registers the app is given the same name by the agent SDK (from 0.0.143).
 
 Every address, whether any app may sign in and what it costs was read on the maker's page (`docs` in the list), never in the public registry, which is full of strangers' servers under these
 names. Each sign-in was begun with nobody's account and ends on the maker's own login or consent page. Those whose page is drawn in a browser alone (Base44, RevenueCat, ElevenLabs, Netlify,
-PayPal, Trello) were seen only as far as that page's address: it could still say no there. Nobody has signed in through MOSS yet.
+PostHog, Replit, Trello, Tripo) were seen only as far as that page's address: it could still say no there, and the first real press decides. Nobody has signed in through MOSS yet.
 
 "Marks" is whether the server says of its tools which ones only read (`readOnlyHint`), as far as the maker's documentation or public source shows it without an account.
 
 | Service | Marks | Good to know |
 | :- | :- | :- |
 | Stripe | not shown | signs in again every 14 days; `stripe_api_read` and `stripe_api_write` do most of it |
-| PayPal | not shown | its page names `/http`, which answers "not found"; `/mcp` is the address its own sign-in service names |
 | RevenueCat | not shown (its page lists which tools read and which write) | |
 | AWS | yes (https://github.com/aws/mcp-proxy-for-aws, `--read-only`) | the person's AWS user needs the policy `AWSMCPSignInOAuthAccessPolicy`; the script tool can do everything |
 | Runpod | yes (https://github.com/runpod/runpod-mcp) | |
@@ -73,7 +72,7 @@ PayPal, Trello) were seen only as far as that page's address: it could still say
 | Tripo | not shown | personal accounts alone; its site turns scripts away, so its guide was read through a search and its install steps in https://github.com/Tripo-Developer/Tripo-Studio-MCP, which the guide names |
 | Replicate | not shown | its sign-in page asks for a token made at Replicate |
 | Resend | yes (https://github.com/resend/resend-mcp) | |
-| PostHog | yes (https://github.com/PostHog/posthog, `services/mcp`) | |
+| PostHog | yes (https://github.com/PostHog/posthog, `services/mcp`) | some apps are given one tool, `exec`, for everything: then nothing of it is marked |
 | Trello | not shown | works on every Trello plan |
 
 **Lovable** says that it takes an app by its own web address, and then refuses MOSS's ("Client not supported"). A program on the person's computer may register itself instead
@@ -98,7 +97,7 @@ new one opens filled in from an app manifest in its address (https://docs.slack.
 tools need. Its server takes only apps with a secret, and Slack's pages name `localhost` alone as a way back on one's own computer, which the agent SDK does from the version with
 `oauth.callbackHost`. Not tried with Slack yet.
 
-Read on 2026-12-25, and tried with nobody's app or key; each page's steps are its manifest's `guide`:
+Read on 2026-12-25. No sign-in of these was begun: that takes an app or a key of the person's own, and nobody has made one for it yet; each page's steps are its manifest's `guide`:
 
 * **Canva** (`moss/canva`, https://www.canva.dev/docs/apps/quickstart/, "Canva for AI assistants"): its server takes only an app with a secret, which anybody can make in its Developer Portal at once.
   An app that names itself by a web address is let in after a waitlist (https://www.canva.dev/blog/developers/canva-mcp-ga/). Whether an app that was never handed in for review signs in its own maker isn't said. Marks: not shown.
@@ -114,6 +113,7 @@ Read on 2026-12-25, and tried with nobody's app or key; each page's steps are it
 * **Slack**: https://docs.slack.dev/ai/slack-mcp-server/. Only apps in Slack's Marketplace and apps internal to one workspace may use the server; the Marketplace asks for at least 10 active workspaces and 20 people a month.
 * **GitHub, signed in to without a token**: https://github.com/github/github-mcp-server/blob/main/docs/host-integration.md. It takes a registered app; its device sign-in needs the public id alone.
 * **Calendly**: only apps whose way back is an https address (https://developer.calendly.com/calendly-mcp-server); beginning it from MOSS on 2026-12-24 was refused for that.
+* **PayPal** (2026-12-25): its page (https://developer.paypal.com/ai-tools/mcp-server) names `https://mcp.paypal.com/http`, which answers "not found". `https://mcp.paypal.com/mcp` works and leads to PayPal's own login, but only the description its sign-in service publishes names it, no page. Once a page does, the entry is offered.
 * **Zapier**: only the apps Zapier names sign in; any other needs a token from its page (https://docs.zapier.com/mcp/overview/how-connections-work). What is asked and answered passes through Zapier.
 * **Dropbox**: only the apps it names.
 

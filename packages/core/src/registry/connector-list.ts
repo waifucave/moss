@@ -26,7 +26,7 @@ const everyday = (id: string, name: string, address: string, about: string, docs
 
 
 /** What people build and create with (the owner, 2026-12-25). Read and begun as the everyday ones. Where one costs money or reaches the public, its `limit` says so. */
-const building = (id: string, name: string, address: string, about: string, docs: string, limit?: string, more: Pick<Entry, "registers"> = {}): Entry =>
+const building = (id: string, name: string, address: string, about: string, docs: string, limit?: string, more: Pick<Entry, "registers" | "heldBack"> = {}): Entry =>
   ({ ...signIn(id, name, address, about, docs, limit === undefined ? {} : { limit }), read: "2026-12-25", ...more });
 
 export const CONNECTORS: readonly Entry[] = [
@@ -69,7 +69,8 @@ export const CONNECTORS: readonly Entry[] = [
   building("stripe", "Stripe", "https://mcp.stripe.com", "Looks up and changes the payments, customers, invoices and refunds in your Stripe account.", "https://docs.stripe.com/mcp",
     "It works with real money: it can refund, charge and send. Stripe asks you to sign in again every 14 days."),
   building("paypal", "PayPal", "https://mcp.paypal.com/mcp", "Looks up payments and disputes, and writes invoices, orders and refunds in your PayPal account.", "https://developer.paypal.com/ai-tools/mcp-server",
-    "It works with real money: it can send invoices and refund payments."),
+    "It works with real money: it can send invoices and refund payments.",
+    { heldBack: "The address PayPal's page names answers \"not found\"; this one works, but only PayPal's sign-in service names it, no page of PayPal's." }),
   building("revenuecat", "RevenueCat", "https://mcp.revenuecat.ai/mcp", "Looks up your app's subscriptions, purchases and customers in RevenueCat, and changes its products and offers.", "https://www.revenuecat.com/docs/tools/mcp/setup",
     "What it changes reaches the people who pay for your app."),
   building("aws", "AWS", "https://aws-mcp.us-east-1.api.aws/mcp", "Looks after your servers, S3 storage and everything else you run on Amazon Web Services.",
@@ -89,7 +90,7 @@ export const CONNECTORS: readonly Entry[] = [
     "It needs a paid Higgsfield plan, and everything it makes uses your credits."),
   building("elevenlabs", "ElevenLabs", "https://api.elevenlabs.io/v1/mcp", "Makes speech, music, sound effects and pictures with ElevenLabs, and looks after your voice agents there.", "https://elevenlabs.io/docs/eleven-api/resources/mcp-server",
     "Everything it makes uses your ElevenLabs credits."),
-  building("tripo", "Tripo", "https://msapi.tripo3d.ai/mcp", "Makes 3D models from text or pictures in your Tripo Studio account, and remeshes, textures, rigs and animates them.", "https://www.tripo3d.ai/product-doc/studio/mcp/mcp-guide",
+  building("tripo", "Tripo", "https://msapi.tripo3d.ai/mcp", "Makes 3D models from text or pictures in your Tripo Studio account, and remeshes, textures, rigs and animates them.", "https://github.com/Tripo-Developer/Tripo-Studio-MCP/blob/main/INSTALL.md",
     "Everything it makes uses your Tripo Studio credits. It works with a personal account, not yet with a team's."),
   building("replicate", "Replicate", "https://mcp.replicate.com", "Runs AI models for pictures, video, sound and text on Replicate.", "https://replicate.com/docs/reference/mcp",
     "Each run costs money. Its sign-in page asks for a token you make at Replicate."),
@@ -158,7 +159,7 @@ const BY_BROWSER: readonly { name: string; words: readonly string[] }[] = [
   { name: "WhatsApp", words: ["whatsapp"] }, { name: "Telegram", words: ["telegram"] }, { name: "Discord", words: ["discord"] }, { name: "Spotify", words: ["spotify"] },
   { name: "Outlook", words: ["outlook", "hotmail"] }, { name: "Gmail", words: ["gmail"] }, { name: "Google", words: ["google"] }, { name: "Slack", words: ["slack"] }, { name: "iMessage", words: ["imessage"] },
   { name: "Unsplash", words: ["unsplash", "stock photo", "stock photos"] }, { name: "Instagram", words: ["instagram"] }, { name: "Facebook", words: ["facebook"] }, { name: "Figma", words: ["figma"] },
-  { name: "Shopify", words: ["shopify"] }, { name: "Asana", words: ["asana"] }, { name: "HubSpot", words: ["hubspot"] }, { name: "Box", words: ["box", "box.com"] }, { name: "Zoom", words: ["zoom"] },
+  { name: "Shopify", words: ["shopify"] }, { name: "PayPal", words: ["paypal"] }, { name: "Asana", words: ["asana"] }, { name: "HubSpot", words: ["hubspot"] }, { name: "Box", words: ["box", "box.com"] }, { name: "Zoom", words: ["zoom"] },
 ];
 /** One written as two words needs both. */
 export const byBrowser = (words: readonly string[]): string[] => BY_BROWSER.filter((b) => b.words.some((w) => w.split(" ").every((x) => words.includes(x)))).map((b) => b.name);

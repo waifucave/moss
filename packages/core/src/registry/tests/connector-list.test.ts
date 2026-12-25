@@ -20,7 +20,7 @@ describe("the connectors MOSS knows", () => {
   test("the makers' own are in it; one whose maker doesn't let MOSS in yet isn't offered", () => {
     expect(CONNECTORS).toHaveLength(47);
     const offered = connectorList([]).map((c) => c.id);
-    expect(CONNECTORS.filter((c) => !offered.includes(c.id)).map((c) => c.id)).toEqual(["calendly", "zapier", "dropbox"]);
+    expect(CONNECTORS.filter((c) => !offered.includes(c.id)).map((c) => c.id)).toEqual(["calendly", "zapier", "dropbox", "paypal"]);
     expect(JSON.stringify(connectorList([]))).not.toMatch(/heldBack|registers/);
   });
 
