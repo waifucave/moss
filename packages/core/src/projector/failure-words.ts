@@ -1,5 +1,6 @@
+import type { ResultFrame } from "./conversation";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
-import { NOT_OPENED_AGAIN, NOT_STARTED, readableFailureText, runtimeFailureClass, sanitizeDetail, vendorFrameMessage, type AgentErrorCode } from "./errors";
+import { classifyResult, NOT_OPENED_AGAIN, NOT_STARTED, readableFailureText, runtimeFailureClass, sanitizeDetail, vendorFrameMessage, type AgentErrorCode } from "./errors";
 
 /**
  * What the person reads when a turn failed: one sentence on what happened with what they can do, in MOSS, MOSS Code, the phones and the
@@ -140,14 +141,22 @@ export function failureWords(code: AgentErrorCode, raw?: unknown, provider?: str
   const kind = kindOf(code, raw);
   const who = providerNamed(provider);
   const said = FROM_PROVIDER.has(kind) ? providerSaid(raw) : undefined;
-  return `${SENTENCE[kind](who ?? { name: "The provider", local: false })}${said === undefined ? "" : ` ${who?.name ?? "It"} said: ${said}`}`;
+  return `${SENTENCE[kind](who ?? { name: "the provider", local: false }).replace(/^the /, "The ")}${said === undefined ? "" : ` ${who?.name ?? "It"} said: ${said}`}`;
 }
 
+/** How MOSS's own runtime words a provider's failure: the one text that names its class. */
+const RUNTIME_FAILURE = /^provider request failed(?: \([a-z_]+\))?: /;
+
 /**
- * The person's words for a failure another maker's agent put in its own (Codex, Claude Code, OpenCode …), which names no class. A sentence
- * stays as it is; a body in it never reaches the person: its message does, when it is a sentence.
+ * The person's words for a failure an agent hands over as text. MOSS's own runtime names the class in it, which gets its sentence
+ * (`provider`: whom it asked). Another maker's agent (Codex, Claude Code, OpenCode …) names none: a sentence stays as it is, and a body in
+ * it never reaches the person: its message does, when it is a sentence.
  */
-export function agentFailureWords(text: string): string {
+export function agentFailureWords(text: string, provider?: string): string {
+  if (RUNTIME_FAILURE.test(text)) {
+    const status = /^[^\n]*?: HTTP (\d{3})\b/.exec(text)?.[1];
+    return failureWords(classifyResult({ type: "result", subtype: "success", terminal_reason: "api_error", api_error_status: status === undefined ? null : Number(status), result: text } as ResultFrame).code, text, provider);
+  }
   const at = text.search(/[{[]\s*"|\[\s*\{|<!doctype|<html/i);
   if (at < 0) return text;
   const said = text[at] === "<" ? undefined : asSentence(messageIn(text.slice(at)));

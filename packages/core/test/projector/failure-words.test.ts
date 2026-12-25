@@ -83,6 +83,17 @@ test("every class has a sentence of its own: whole, with no word of the engine's
   }
 });
 
+describe("a failure an agent hands over as text", () => {
+  test("words of MOSS's own runtime get their class's sentence, with the provider that was asked", () => {
+    const none = "provider request failed (auth): no credential for the request: no key is stored for this model";
+    expect(agentFailureWords(none, "anthropic")).toBe("MOSS has no working key or sign-in for Anthropic. Add one in Settings, then try again.");
+    expect(agentFailureWords(none)).toBe("MOSS has no working key or sign-in for the provider. Add one in Settings, then try again.");
+    expect(agentFailureWords("provider request failed (network): fetch failed")).toBe("The provider can't be reached. Check your internet connection, then try again.");
+    expect(agentFailureWords(`provider request failed (server): HTTP 529 — ${body("Overloaded", "overloaded_error")}`, "anthropic")).toBe("Anthropic is busy or not working right now. Try again in a moment.");
+    expect(agentFailureWords(`provider request failed (billing): HTTP 400 — ${body("Your credit balance is too low.")}`, "anthropic")).toStartWith("Your account with Anthropic has no credit left");
+  });
+});
+
 describe("an agent of another maker, which names no class", () => {
   test("its own sentence stays; a body in it becomes its message", () => {
     expect(agentFailureWords("You've hit your usage limit. Try again at 3 PM.")).toBe("You've hit your usage limit. Try again at 3 PM.");
