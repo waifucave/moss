@@ -5158,7 +5158,7 @@ async function computersRun(): Promise<void> {
         if (mossInFrontTimer !== undefined) await mossInFrontReport().catch(() => undefined);
         // `own`: also the bot's own card for its command on Alpha. With no sandbox at its level a command that isn't plainly harmless is the reviewer's to
         // read, and this run has no model for one, so it asks.
-        const names = namesBeta(card) || (own && process.platform !== "win32" && card.kind === "tool" && card.fields.command !== undefined);
+        const names = namesBeta(card) || (own && process.platform !== "win32" && card.kind === "tool" && card.fields?.command !== undefined);
         await pressAsMoss(card, names ? kind : "deny");
         return `a ${card.kind} card${names ? " naming Beta" : ""}, ${names ? kind : "deny"} signed as MOSS`;
       };
