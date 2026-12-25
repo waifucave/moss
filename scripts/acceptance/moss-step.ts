@@ -36,6 +36,7 @@ export const MOSS_INSTRUCTIONS_STEP = "MOSS's Settings: MOSS's instructions show
 export const MOSS_MAKE_STEP = "MOSS: a bot made from the list's + (the person's bot.create, on a model chosen there from the ones the person has set up) opens on its own conversation and answers; that bot's MakeBot raises the person's OK card in MOSS naming the maker, and once pressed the new bot is listed, made by it";
 export const MOSS_EDITOR_STEP = "MOSS's Settings, a bot's own page (the bot editor, MOSS Code's old rows 14 and 15): its name, model and instructions edited there are kept: the engine's record has them, the list shows the new name, and the page opened again shows all three";
 export const MOSS_QUESTION_STEP = "MOSS: a bot's question (AskUserQuestion) is an open card that waits for no turn: it is drawn in her conversation with its words and a row for each option, the call returned at once with the fixed words and her turn ended, and the bot's \"Needs you\" shows in the list while her face asks above her name; it is still shown when the window's page is opened again; a press on an option answers it (session.answer, the person's own press), shows on the question itself and reaches her as the person's own message that starts a turn, and \"Needs you\" goes; a second question answered in the person's own words in the message box closes in its place, reaches her as their message, and nothing is open; a Write asked for next in the same conversation raises its card, is approved by a press and writes its file. NOT in this row: quitting and starting the engine with a card open and answering after (this unit has no engine-restart step); that is covered by host tests (restart, crash, answer recorded but not yet sent)";
+export const MOSS_QUESTION_KEPT_STEP = "MOSS: a bot's questions half answered: two choices picked and own words in the message box, another bot opened and this one again, and they stand; Send gives the bot exactly those; a question answered from elsewhere meanwhile stands answered, with nothing left of what was begun, there or in the next question";
 export const MOSS_TRY_AGAIN_STEP = "MOSS: a turn that fails in MOSS's conversation shows Try again; one press sends the same words once more (session.resend), the next turn completes, and the button goes";
 export const MOSS_ARCHIVE_STEP = "MOSS's Settings: a bot archived leaves the list and is listed under Archived bots; brought back, it is in the list again with its conversation whole";
 export const MOSS_LONG_STEP = "MOSS: a long conversation the home already holds (a bot whose one conversation has 20,000 events, as the upgrade's copy brings the owner's): it opens on its latest page, scrolling up with the wheel reads the pages before it from the engine with the message under the eye kept in place, and the oldest message is reached by scrolling; its first paint and its page loads are timed";
@@ -52,7 +53,7 @@ export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
-export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
+export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_SET_UP_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_QUESTION_KEPT_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
 
 /** The unit's daemon: the bots as engine data (lane MC1 makes it the default; until then the unit sets it). */
 export const MOSS_ENV: Readonly<Record<string, string>> = { MOSS_BOT_SOURCE: "records" };
@@ -158,6 +159,8 @@ export async function mossUnit(x: MossUnitCtx): Promise<void> {
     await row(MOSS_SET_UP_STEP, () => setUpRow(s));
     await row(MOSS_INSTRUCTIONS_STEP, () => instructionsRow(s));
     await row(MOSS_MAKE_STEP, () => makeRow(s));
+    // After it: a second bot to go to.
+    await row(MOSS_QUESTION_KEPT_STEP, () => questionKeptRow(s));
     await row(MOSS_EDITOR_STEP, () => editorRow(s));
     await row(MOSS_TRY_AGAIN_STEP, () => tryAgainRow(s));
     await row(MOSS_ARCHIVE_STEP, () => archiveRow(s));
@@ -1047,6 +1050,82 @@ async function makeRow(s: UnitState): Promise<string> {
   if (kid.madeBy.kind !== "bot" || kid.madeBy.id !== made.id) s.x.fail(`${child} says it was made by ${JSON.stringify(kid.madeBy)}, not ${made.id}`);
   await s.w.waitFor(`${child} in MOSS's list`, `!!document.querySelector(${JSON.stringify(`[data-bot-row="${kid.id}"]`)})`, 20_000);
   return `${name} made from the list's + (madeBy user), on ${picked}, its conversation opened and answered; its MakeBot raised a ${card.kind} card in MOSS naming ${name} and ${child}, pressed; ${child} listed, made by ${made.id}`;
+}
+
+/** What a person has begun on a bot's questions, while they look at another bot and the Plugins page (BotQuestionCard.tsx). */
+async function questionKeptRow(s: UnitState): Promise<string> {
+  const a = await alpha(s.c), other = (await records(s.c)).find((b) => b.id === s.made) ?? s.x.fail("the make row made no bot to go to");
+  const PARTS = ["Search", "Orders", "Receipts"], box = `textarea[aria-label="Message MOSS"]`;
+  const events = async () => (await s.c.request<{ events: Record<string, unknown>[] }>("bot.conversation", { id: "alpha", limit: 400 })).events;
+  const quiet = (what: string) => s.w.waitFor(what, `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 150_000);
+  /** The card of the question with `mark`: how it stands, the choices picked in it, and whether one can still be pressed. */
+  const cardOf = (mark: string) => s.w.eval<{ state: string; picked: string[]; open: boolean } | null>(`(() => { const q = [...document.querySelectorAll('.messages [data-question]')].find((e) => e.textContent.includes(${JSON.stringify(mark)})); return q === undefined ? null : {
+    state: q.dataset.questionState, picked: [...q.querySelectorAll('.ask__option')].filter((o) => (o.getAttribute('aria-checked') ?? o.getAttribute('aria-pressed')) === 'true').map((o) => o.querySelector('bdi').textContent), open: q.querySelector('.ask__option:not(:disabled)') !== null }; })()`);
+  const holds = async (what: string, mark: string, state: string, picked: readonly string[]): Promise<void> => {
+    await s.x.until(what, 30_000, async () => { const c = await cardOf(mark); return c !== null && c.state === state && JSON.stringify(c.picked) === JSON.stringify(picked) && c.open === (state === "pending") ? true : undefined; }, 250)
+      .catch(async (err) => s.x.fail(`${s.x.why(err)}: the card is ${JSON.stringify(await cardOf(mark))}, not ${state} with ${JSON.stringify(picked)}`));
+  };
+  /** The bot asks which parts, and with `second` one thing more; the questions by their words, and the call. */
+  const ask = async (mark: string, second = false): Promise<{ parts: string; when: string; callId: string }> => {
+    const parts = `Which parts first for ${mark}?`, when = `And when, for ${mark}?`;
+    await quiet("her turn before it ended");
+    await sendInMoss(s, "MOSS", callText("AskUserQuestion", { questions: [
+      { question: parts, header: "Parts", multiSelect: true, options: PARTS.map((label) => ({ label, description: label })) },
+      ...(second ? [{ question: when, header: "When", multiSelect: false, options: [{ label: "Today", description: "Now" }, { label: "Tomorrow", description: "Later" }] }] : []),
+    ] }));
+    await holds("the question in her conversation, waiting", mark, "pending", []);
+    await quiet("her turn ended with the question open");
+    const asked = (await events()).find((e) => e.type === "question_asked" && JSON.stringify(e.questions).includes(mark)) ?? s.x.fail("the engine's log has no question_asked for it");
+    return { parts, when, callId: String(asked.callId) };
+  };
+  const pick = (label: string) => s.w.click(`.messages [data-question-state=pending] .ask__option`, label);
+  const end = (callId: string) => s.x.until("the question's end in the engine's log", 60_000, async () => (await events()).find((e) => e.type === "question_resolved" && e.callId === callId), 300);
+
+  await openBot(s, "alpha", "MOSS");
+  // 1. Two choices of the first question and Done, own words for the second; another bot, the Plugins page, and back; Send.
+  const one = tag("KEPT"), words = "Whenever the tide is out", first = await ask(one, true);
+  await pick("Orders");
+  await pick("Search");
+  await holds("two choices picked", one, "pending", ["Search", "Orders"]);
+  await s.w.click(".messages [data-question-state=pending] .ask__send", "Done");
+  await s.w.type(box, words);
+  await openBot(s, other.id, nameOf(other.name));
+  if (await cardOf(one) !== null) s.x.fail("the other bot's conversation shows this one's question");
+  const theirs = await s.w.eval<string>(`document.querySelector('.composer textarea')?.value ?? ''`);
+  if (theirs !== "") s.x.fail(`the other bot's message box holds "${theirs}"`);
+  await openBot(s, "alpha", "MOSS");
+  await holds("the choices as they were left, back from the other bot", one, "pending", ["Search", "Orders"]);
+  await s.w.click(".list__bottom .nav-item", "Plugins");
+  await s.w.waitFor("the Plugins page in place of the conversation", `document.querySelector('main.conversation[aria-label="MOSS\'s conversation"]') === null ? 'there' : null`, 20_000);
+  await openBot(s, "alpha", "MOSS");
+  await holds("the choices as they were left, back from the Plugins page", one, "pending", ["Search", "Orders"]);
+  await s.w.waitFor("the own words in the message box again", `document.querySelector(${JSON.stringify(box)})?.value === ${JSON.stringify(words)} ? 'there' : null`, 20_000);
+  const from = s.x.fake.requests.length;
+  await s.w.click("button.send");
+  const got = await end(first.callId), want = { [first.parts]: "Search, Orders", [first.when]: words };
+  const sorted = (o: unknown) => JSON.stringify(Object.entries((o ?? {}) as Record<string, string>).sort());
+  if (got.by !== "user" || sorted(got.answers) !== sorted(want)) s.x.fail(`the engine has ${JSON.stringify(got.answers)} by ${String(got.by)}, not ${JSON.stringify(want)}`);
+  const told = await s.x.until("the bot's next request with the answers", 120_000, () => s.x.fake.requests.slice(from).find((r) => r.lastUserText.includes("My answers to your questions") && r.lastUserText.includes(one)));
+  for (const part of [`chose "Search", "Orders"`, `their own words: ${words}`]) if (!told.lastUserText.includes(part)) s.x.fail(`the bot was told ${JSON.stringify(told.lastUserText.slice(-500))}, without ${part}`);
+  await holds("the questions answered in their place", one, "answered", ["Search", "Orders"]);
+
+  // 2. Begun here, answered from another connection of the person's while the other bot is open.
+  const two = tag("KEPT"), second = await ask(two);
+  await pick("Search");
+  await pick("Receipts");
+  await holds("two other choices picked", two, "pending", ["Search", "Receipts"]);
+  await openBot(s, other.id, nameOf(other.name));
+  await s.c.request("session.answer", { id: a.mainSession, callId: second.callId, answers: { [second.parts]: "Orders" } }, 30_000);
+  await end(second.callId);
+  await openBot(s, "alpha", "MOSS");
+  await holds("the question as it was answered from elsewhere", two, "answered", ["Orders"]);
+
+  // 3. The next question begins with nothing.
+  const three = tag("KEPT"), third = await ask(three);
+  await s.c.request("session.answer", { id: a.mainSession, callId: third.callId, answers: { [third.parts]: "Orders" } }, 30_000);
+  await end(third.callId);
+  await quiet("her turn after the last answer ended");
+  return `two choices and own words stood after another bot and the Plugins page were open, and Send gave the bot ${JSON.stringify(want)}; a question answered from elsewhere stood answered with "Orders" when they came back, with nothing of the two choices begun, and the next one began empty`;
 }
 
 async function archiveRow(s: UnitState): Promise<string> {

@@ -183,6 +183,7 @@ import { SESSION_FILES_STEP, sessionFilesStep } from "./session-files-step";
 import { AGENT_TERMINAL_STEP, agentTerminalStep } from "./agent-terminal-step";
 import { CARD_WHILE_HELD_STEP, cardWhileHeldStep } from "./card-while-held-step";
 import { RUN_LINE_STEP, runLineStep } from "./run-line-step";
+import { QUESTION_KEPT_STEP, questionKeptStep } from "./question-kept-step";
 import { CHAT_STEP, chatStep } from "./chat-step";
 import { CODE_SETTINGS_STEP, codeSettingsStep } from "./code-settings-step";
 import { CARD_ANSWERS_STEP, cardAnswersStep } from "./card-answers-step";
@@ -7369,6 +7370,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [AGENT_TERMINAL_STEP, () => agentTerminalStep(ctx)],
     [CARD_WHILE_HELD_STEP, () => cardWhileHeldStep(ctx)],
     [RUN_LINE_STEP, () => runLineStep(ctx)],
+    // A question half answered while the person looks at another session.
+    [QUESTION_KEPT_STEP, () => questionKeptStep(ctx)],
   ] as const;
 }
 
