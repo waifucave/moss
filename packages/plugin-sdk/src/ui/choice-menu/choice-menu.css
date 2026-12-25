@@ -146,6 +146,11 @@
   font-size: var(--moss-font-size-label);
 }
 
+/* A row with nothing at its end keeps no room for it: the menu is as wide as its words. */
+.cl-menu__end:empty {
+  display: none;
+}
+
 /* An own sign is drawn 20 round the middle of its 16, an arrow 16 and a tick 20, each reaching a little past the values over it. */
 .cl-menu__icon {
   margin-left: -1px;

@@ -733,10 +733,6 @@
   --cl-menu-line: color-mix(in srgb, var(--moss-color-text) 16%, transparent);
 }
 
-.cl-sidebar__menu[data-row] .cl-menu__value + .cl-menu__end:empty {
-  display: none;
-}
-
 /* Nothing waits in the window: the menu may lie over a narrow one's drawer too. */
 .cl-sidebar__menu[data-over] {
   z-index: 5;

@@ -21,3 +21,7 @@ test("a line between two parts of a menu has 4 over and under it", () => {
 test("the row whose own menu is open is half as strong as the one under the pointer", () => {
   expect(rule('.cl-menu__item[aria-expanded="true"]:not(:hover, :focus-visible)')).toContain("7.5%");
 });
+
+test("a row with nothing at its end keeps no room for it, so a menu is as wide as its words", () => {
+  expect(rule(".cl-menu__end:empty")).toContain("display: none");
+});

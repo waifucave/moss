@@ -14,5 +14,7 @@ test("a page's button keeps 9 beside its words and an arrow of 16, a tile's name
   expect(css).toMatch(/button\.cl-page__button \{[^}]*gap: 4px;[^}]*padding: 0 9px;/);
   expect(css).toMatch(/__button > svg\[data-moss-icon="chevron-down"\] \{\s*width: 16px;/);
   expect(css).toMatch(/__head > \.cl-page__actions \{\s*gap: 4px;/);
+  // The hint is quiet: it does not take the colour of what is typed.
+  expect(css).toMatch(/__field::placeholder \{\s*color: var\(--cl-quiet-lifted/);
   expect(css).toMatch(/__make-name \{[^}]*font-size: var\(--moss-font-size-label\)/);
 });

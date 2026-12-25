@@ -1149,7 +1149,7 @@ button.cl-tab--start[data-selected] {
   overflow-y: auto;
 }
 
-/* (measured, 159: its words begin 28 from the panel's edge, its box 15, and the box ends level with the conversation's, whose row of choices it hasn't) */
+/* (measured, 159: its words begin 30 from the panel's edge, its box 15, and the box ends level with the conversation's, whose row of choices it hasn't) */
 .cl-tasks-one {
   --cl-conv-edge: 28px;
   --cl-composer-edge: 15px;
@@ -1160,13 +1160,17 @@ button.cl-tab--start[data-selected] {
   min-height: 0;
 }
 
+.cl-tasks-one .cl-conv__column {
+  padding-inline: 11px;
+}
+
 .cl-tasks-one__head {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 8px;
+  gap: 6px;
+  height: 36px;
+  padding: 0 6px 0 8px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   font-size: var(--moss-font-size-control);
 }

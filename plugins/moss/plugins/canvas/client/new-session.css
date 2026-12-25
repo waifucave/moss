@@ -485,18 +485,18 @@
   min-height: 172px;
   padding: 11px 6px 6px 11px;
   border-color: transparent;
-  border-radius: calc(var(--moss-radius-large) - 3px);
+  border-radius: 13px;
   background: color-mix(in srgb, var(--moss-color-text) 5%, transparent);
   box-shadow: none;
 }
 
 .cv-start[data-compose] .cv-start__field {
   flex: 1 1 auto;
-  padding: 0 6px;
+  padding: 0 5px;
 }
 
 .cv-start[data-compose] .cv-start__icon {
-  margin-left: -4px;
+  margin-left: -7px;
 }
 
 .cv-start__in {
