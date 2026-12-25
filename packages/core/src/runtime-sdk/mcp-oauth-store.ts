@@ -1,6 +1,7 @@
 import { createKeychainMcpOAuthStore, type McpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-auth";
 import { defaultSecretsBackend, MIGRATION_SHADOW_SUFFIX } from "../auth/secret-store";
-import { underTest } from "../auth/test-isolation";
+import { testHomeKeepsFile, underTest } from "../auth/test-isolation";
+import { resolveMossHome } from "../moss-dir";
 
 // WS-25: the daemon's ONE MCP OAuth token/registration store per keychain service. `refreshMcpOAuthToken`'s
 // single-flight is keyed on the store OBJECT, so every caller (the refresh handler, credential_resolve, the
@@ -10,7 +11,7 @@ const stores = new Map<string, McpOAuthStore>();
 export function daemonMcpOAuthStore(keychainService: string, home?: string, o: { file?: boolean } = {}): McpOAuthStore {
   let store = stores.get(keychainService);
   if (store === undefined) {
-    store = withShadowRemoval(process.platform === "darwin" || (underTest() && o.file !== true) ? createKeychainMcpOAuthStore(keychainService) : backendStore(keychainService, home, o.file === true));
+    store = withShadowRemoval(process.platform === "darwin" || (underTest() && o.file !== true && !testHomeKeepsFile(home ?? resolveMossHome())) ? createKeychainMcpOAuthStore(keychainService) : backendStore(keychainService, home, o.file === true));
     stores.set(keychainService, store);
   }
   return store;
@@ -34,7 +35,7 @@ export function withShadowRemoval(base: McpOAuthStore): McpOAuthStore {
 
 /** The sign-ins on Windows and Linux (spec §9.1): the SDK's own keychain store reads `Bun.secrets` itself, which there is
  *  the OS store; these go through the secrets file like every other item (`defaultSecretsBackend`). A process under a test
- *  keeps the SDK's store, which reads the isolated `Bun.secrets` (`auth/test-isolation.ts`). */
+ *  keeps the SDK's store, which reads the isolated `Bun.secrets`, unless its home keeps the file (`auth/test-isolation.ts`). */
 function backendStore(service: string, home?: string, file = false): McpOAuthStore {
   const backend = () => defaultSecretsBackend({ service, ...(home !== undefined ? { home } : {}), ...(file ? { file } : {}) });
   return {

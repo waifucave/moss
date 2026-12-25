@@ -6,12 +6,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { openKeychainFile } from "../../src/auth/keychain-ffi";
 import { setKeychainOpenersForTests, TEST_KEYCHAIN_PASSWORD } from "../../src/auth/login-keychain";
 import { defaultSecretsBackend } from "../../src/auth/secret-store";
 import {
-  isolatedTestBackend, osStoreIsolated, PRIVATE_SECRET_SERVICE_ENV, THROWAWAY_SERVICE_PREFIX, underTest, unisolatedSecretsMessage, type SecretsCalls,
+  isolatedTestBackend, osStoreIsolated, PRIVATE_SECRET_SERVICE_ENV, testHomeKeepsFile, TEST_SECRETS_FILE_ENV, THROWAWAY_SERVICE_PREFIX, underTest, unisolatedSecretsMessage, type SecretsCalls,
 } from "../../src/auth/test-isolation";
 import { startDaemon, type RunningDaemon } from "../../src/daemon";
 import { bunVault, openMossSecretStore } from "../../src/secrets/moss-secret-store";
@@ -68,6 +68,13 @@ describe("which stores a test may reach", () => {
     expect(osStoreIsolated(t, {}, "win32")).toBe(true);
     expect(osStoreIsolated(THROWAWAY_SERVICE_PREFIX, {}, "win32")).toBe(false);
     expect(osStoreIsolated(`${THROWAWAY_SERVICE_PREFIX}a/b`, {}, "win32")).toBe(false);
+  });
+
+  test("a home keeps its secrets in its file only inside a folder the run names, and never on a Mac", () => {
+    const run = join(tmpdir(), "run-a"), kept = join(tmpdir(), "kept"), env = { [TEST_SECRETS_FILE_ENV]: [run, kept].join(delimiter) };
+    const at = (h: string, e: Record<string, string> = env, p: NodeJS.Platform = "linux") => testHomeKeepsFile(h, e, p);
+    expect([at(join(run, "user", ".moss")), at(join(kept, "home")), at(join(run, "user", ".moss"), env, "win32")]).toEqual([true, true, true]);
+    expect([at(run), at(`${run}-b/.moss`), at(join(run, "..", "other")), at(join(run, "user"), {}), at(join(run, "user"), { [TEST_SECRETS_FILE_ENV]: "" }), at(join(run, "user"), env, "darwin")]).toEqual([false, false, false, false, false, false]);
   });
 
   test("the isolated backend: the real one only for an isolated call, this process's memory for the rest", async () => {
