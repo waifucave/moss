@@ -115,7 +115,7 @@ function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] |
 function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
   if (e.type === "user_message" && typeof e.text === "string") {
     const files = Array.isArray(e.files) ? (e.files as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const }] : []) : [];
-    const images = Array.isArray(e.images) ? (e.images as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const }] : []) : [];
+    const images = Array.isArray(e.images) ? (e.images as { n?: unknown; path?: unknown; width?: unknown; height?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const, ...(typeof f.n === "number" ? { sent: f.n } : {}), ...(typeof f.width === "number" && typeof f.height === "number" ? { width: f.width, height: f.height } : {}) }] : []) : [];
     const all = [...files, ...images];
     // The person's answer or skip of a bot's question: the bubble is drawn from the question's own record (the engine marks the message).
     const said = typeof e.answersQuestion === "string" ? bubbleOf?.(e) : undefined;
@@ -223,12 +223,24 @@ function seqsOf(v: unknown): number[] {
  *  a `message_delivery` of `taken` clear its Queued mark, `waiting` puts it back, `not_delivered` says why. The latest event
  *  (by its own seq) wins, whichever page of the log it was read with. */
 export class DeliveryLog {
+  /** The small pictures of what the person sent (`picture_preview`), by their message; made after it, so a message shown before them comes again. */
+  private pictures = new Map<number, Map<number, string>>();
   private said = new Map<number, { at: number; delivery: MessageDelivery | null }>();
   private shown = new Map<number, Message>();
 
   /** An event that may change how messages stand; the messages already shown whose mark changed, as they now read. */
   change(e: Record<string, unknown>): Message[] {
     const at = typeof e.seq === "number" ? e.seq : 0;
+    if (e.type === "picture_preview") {
+      if (typeof e.message !== "number" || typeof e.n !== "number" || typeof e.preview !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(e.preview)) return [];
+      const of = this.pictures.get(e.message) ?? new Map<number, string>();
+      of.set(e.n, `data:image/jpeg;base64,${e.preview}`);
+      this.pictures.delete(e.message);
+      this.pictures.set(e.message, of);
+      if (this.pictures.size > 200) this.pictures.delete(this.pictures.keys().next().value!);
+      const m = this.shown.get(e.message);
+      return m === undefined ? [] : [this.apply(m)];
+    }
     const state = e.state as Extract<MossSessionEvent, { type: "message_delivery" }>["state"] | undefined;
     let delivery: MessageDelivery | null;
     if (e.type === "turn_started") delivery = null;
@@ -258,7 +270,10 @@ export class DeliveryLog {
     if (m.seq === undefined) return m;
     const said = this.said.get(m.seq);
     const { delivery: _first, ...rest } = m;
-    const next: Message = said === undefined ? m : said.delivery === null ? rest : { ...rest, delivery: said.delivery };
+    const stands: Message = said === undefined ? m : said.delivery === null ? rest : { ...rest, delivery: said.delivery };
+    const small = this.pictures.get(m.seq);
+    const next: Message = small === undefined || m.from !== "user" || m.files === undefined ? stands
+      : { ...stands, files: m.files.map((f) => { const p = f.sent === undefined ? undefined : small.get(f.sent); return p === undefined ? f : { ...f, preview: p }; }) };
     this.shown.delete(m.seq);
     this.shown.set(m.seq, next);
     if (this.shown.size > 1_000) this.shown.delete(this.shown.keys().next().value!);
@@ -566,7 +581,8 @@ export class MossEngine {
       if (!this.sealed.isPending(c.id)) continue;
       const p = this.placements.get(c.id);
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
-      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && (c.change === "local-model" || c.change === "default-model") ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), ...(c.away !== undefined ? { away: c.away } : {}), place: p.kind });
+      const title = this.sealed.get(c.id)?.say?.title;
+      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(title !== undefined ? { title } : {}), ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && (c.change === "local-model" || c.change === "default-model") ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), ...(c.away !== undefined ? { away: c.away } : {}), place: p.kind });
     }
     const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}), ...(this.saidOfTalk !== undefined ? { said: this.saidOfTalk } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.

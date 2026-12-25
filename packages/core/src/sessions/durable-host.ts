@@ -95,7 +95,7 @@ import { TurnTimes } from "../bots/turn-times";
 import { endsAnswer, type LiveEvent } from "../sync/live-turns";
 import { CONTEXT_EVENT, keepContext } from "./context-kept";
 import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-lines";
-import { fileNameOf, pictureReadBy, smallPreview } from "./picture-previews";
+import { fileNameOf, pictureReadBy, shownSize, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { thereIn } from "../agents/transcript";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
@@ -1391,6 +1391,7 @@ export class DurableSessionHost implements SessionHost {
     // The library keeps what the person attached; what a client says of it doesn't count.
     const attach = (full.images ?? full.files) === undefined ? undefined : this.#replyFiles?.(s.meta)?.attach;
     for (const ref of [...(full.images ?? []), ...(full.files ?? [])]) { delete ref.file; const file = attach?.(ref.path); if (file !== undefined) ref.file = file; }
+    for (const ref of full.images ?? []) { delete ref.width; delete ref.height; Object.assign(ref, shownSize(ref.path)); }
     // A turn its agent doesn't have yet (the drive is still taking its start) is not cut off: what is said meanwhile waits behind it.
     if (s.running?.begun === true && s.meta.kind === "bot") {
       const during = s.running;
@@ -4482,7 +4483,7 @@ export class DurableSessionHost implements SessionHost {
     }
   }
 
-  /** The small previews of the pictures a person's message to a code session carries, each recorded once it is made
+  /** The small previews of the pictures a person's message carries, each recorded once it is made
    *  (`picture-previews.ts`). They are the person's own, checked when the message was sent. */
   #previewSent(s: Hosted, input: UserInput, seq: number): void {
     for (const image of input.images ?? []) this.#preview(s, image.path, { message: seq, n: image.n });
@@ -4507,7 +4508,8 @@ export class DurableSessionHost implements SessionHost {
   /** Makes one preview off the main loop and records it. `asSession`: the file is read as this session's own Read would (its read
    *  rules asked again), for a path that came from the agent. With no seam (a test host, a phone's engine) none are made. */
   #preview(s: Hosted, path: string, of: { message?: number; callId?: string; n: number }, asSession = false): void {
-    if (s.meta.kind !== "coding" && s.meta.kind !== "agent") return;
+    // Of a bot's conversation only what the person sent: what a bot looks at isn't shown there.
+    if (s.meta.kind !== "coding" && s.meta.kind !== "agent" && (s.meta.kind !== "bot" || of.message === undefined)) return;
     const deps = this.#replyFiles?.(s.meta);
     if (deps === undefined || !isPictureName(fileNameOf(path))) return;
     void (async () => {

@@ -43,6 +43,6 @@ describe("where a call's thing lives", () => {
         "work": 18,
       }
     `);
-    expect([...LIVES.keys()].filter((m) => carried(m) !== undefined).length).toBe(109);
+    expect([...LIVES.keys()].filter((m) => carried(m) !== undefined).length).toBe(110);
   });
 });

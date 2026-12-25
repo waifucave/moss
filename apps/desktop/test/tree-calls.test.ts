@@ -506,7 +506,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "library.list": { needs: ["sessions.read"], gesture: false },
   "library.own": { needs: ["sessions.read"], gesture: false },
   "library.place": { needs: ["sessions.work"], all: ["files"], gesture: false },
-  ...Object.fromEntries(["library.preview", "library.read"].map((m) => [m, { needs: ["sessions.read"], all: ["files"], gesture: false }])),
+  ...Object.fromEntries(["library.preview", "library.small", "library.read"].map((m) => [m, { needs: ["sessions.read"], all: ["files"], gesture: false }])),
   "library.open": { needs: ["sessions.work"], gesture: true },
   "library.space": { needs: ["sessions.read", "devices.read"], gesture: false },
   "library.remove": { needs: ["sessions.work"], gesture: true },
@@ -637,6 +637,7 @@ const WORST: Record<string, Worst> = {
   "library.place": "harmless change", // makes that folder and gives a new file a free name in it; nothing is written
   "library.preview": "read", // a small picture or the first lines of one of them
   "library.read": "read", // one of them, to show beside the list
+  "library.small": "read", // the small picture of one the person sent
   "library.space": "read", // how much space the kept files take, and how many are still being copied
   "library.remove": "user's permission press", // deletes files the library keeps: the originals stay
   "library.open": "user's permission press", // opens one of them in its usual app, as a double-click would; the engine checks the read rules again

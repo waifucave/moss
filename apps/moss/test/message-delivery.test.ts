@@ -50,6 +50,22 @@ describe("the refused agent start", () => {
 
 const shown = (log: DeliveryLog, k: { type: string; extra: Record<string, unknown> }, seq: number): Message => log.apply(messageOf(ev(k.type, seq, { ...k.extra, disposition: "queued" }))!);
 
+describe("the pictures the person sent", () => {
+  const sent = ev("user_message", 2, { text: "Look [Image #1] [Image #3]", images: [{ n: 1, path: "/a/one.png", width: 400, height: 300 }, { n: 3, path: "/a/two.png" }], files: [{ n: 1, path: "/a/notes.pdf" }] });
+  const small = (n: number, preview = "QUJD") => ev("picture_preview", 5 + n, { message: 2, n, name: "x.png", preview });
+  test("each small picture comes to its place when it is made, with the message already shown and on a page read later", () => {
+    const live = new DeliveryLog();
+    live.apply(messageOf(sent)!);
+    const [m] = live.change(small(3));
+    expect(m!.files).toEqual([{ name: "notes.pdf", kind: "file" }, { name: "one.png", kind: "image", sent: 1, width: 400, height: 300 }, { name: "two.png", kind: "image", sent: 3, preview: "data:image/jpeg;base64,QUJD" }]);
+    const later = new DeliveryLog();
+    expect([later.change(small(1)), later.change(small(3))]).toEqual([[], []]);
+    expect(later.apply(messageOf(sent)!).files!.map((f) => f.preview !== undefined)).toEqual([false, true, true]);
+    // What is no picture's bytes is no picture.
+    expect(later.change(small(1, "javascript:x"))).toEqual([]);
+  });
+});
+
 describe("what later events say", () => {
   for (const k of KINDS) {
     test(`${k.type}: a turn that starts with it clears the mark, and so does a delivery of taken`, () => {
