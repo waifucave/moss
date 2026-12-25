@@ -3031,6 +3031,7 @@ function exitApp(): void {
 /** Everything of leaving but the exit itself (an update's install quits the app its own way). */
 function leaveApp(): void {
   leaving = true;
+  keptNow?.flush(); // (`app.exit` tells nobody `will-quit`.)
   floatNow?.close();
   unsavedReport.stop();
   installs.stop();
