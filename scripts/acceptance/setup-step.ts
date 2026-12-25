@@ -124,6 +124,29 @@ export class Doc {
     await sleep(150);
   }
 
+  /** Waits until the page has the size it had before the pictures. A window that is never shown (Windows' runs, `Cdp.nudgeCaptures`) takes a new
+   *  size only with its next frame, and draws one only when a picture is asked for: it is asked for one there. A shown window draws by itself. */
+  private async ownSizeAgain(s: string, own: string): Promise<void> {
+    const from = Date.now(), seen: string[] = [];
+    let last = "", asked = from;
+    const note = (what: string) => { seen.push(`${what} after ${Date.now() - from} ms`); };
+    await this.x.until(`${this.name}'s window at its own size after the pictures`, 10_000, async () => {
+      const now = await this.eval<string>(PAGE_SIZE).catch(() => "no answer");
+      if (now !== last) note(last = now);
+      if (now === own) return true;
+      if (this.cdp.nudgeCaptures && Date.now() - asked >= this.cdp.nudgeEveryMs) {
+        asked = Date.now();
+        note("a frame asked for");
+        void this.cdp.send("Page.captureScreenshot", { format: "png" }, s).catch(() => undefined);
+      }
+      return undefined;
+    }, 100).catch((err: unknown) => {
+      if (err instanceof Error) err.message += ` (${own} before them; then ${seen.join(", ")})`;
+      throw err;
+    });
+    if (this.cdp.nudgeCaptures) console.error(`acceptance: setup pictures: ${this.name}'s window was ${own} before them; then ${seen.join(", ")}`);
+  }
+
   /** A picture of the window, for the owner (a render, never a check): one per scheme asked. */
   async picture(dir: string | undefined, name: string, schemes: readonly ("light" | "dark")[], before?: (scheme: "light" | "dark") => Promise<void> | void): Promise<string[]> {
     if (dir === undefined) return [];
@@ -159,7 +182,7 @@ export class Doc {
     for (const d of await this.cdp.documents()) await this.cdp.send("Emulation.setEmulatedMedia", { features: [] }, d.session).catch(() => undefined);
     await this.cdp.send("Emulation.clearDeviceMetricsOverride", {}, s).catch(() => undefined);
     // The page has its own size again, and has drawn it, before anything is pressed: a press aimed in between met nothing (run 51797299346).
-    await this.x.until(`${this.name}'s window at its own size after the pictures`, 10_000, async () => ((await this.eval<string>(PAGE_SIZE).catch(() => "")) === own ? true : undefined), 100);
+    await this.ownSizeAgain(s, own);
     await this.eval("new Promise((r) => { setTimeout(() => r(true), 1000); requestAnimationFrame(() => requestAnimationFrame(() => r(true))); })").catch(() => undefined);
     // Two schemes that came out byte for byte the same are one scheme drawn twice: said, so the pictures aren't trusted.
     if (out.length === 2 && readFileSync(out[0]!).equals(readFileSync(out[1]!))) console.error(`acceptance: setup pictures: ${name}'s light and dark pictures are the same bytes`);
