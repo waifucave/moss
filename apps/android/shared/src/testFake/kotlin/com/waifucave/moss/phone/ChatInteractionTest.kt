@@ -228,6 +228,8 @@ class ChatInteractionTest {
     @Test fun holdingAMessageShowsReplyAndCopyOnly() {
         chat()
         compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
+        // It comes over the page in a window of its own.
+        compose.waitForIdle(); compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle()
         compose.onNodeWithText("Copy").assertIsDisplayed()
         compose.onNodeWithText("Reply").assertIsDisplayed()
         compose.onNodeWithTag("message-menu").onChildren().assertCountEquals(2)

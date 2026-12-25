@@ -1328,15 +1328,17 @@ private fun TabLink(id: String, title: String, detail: String, /** What it is fo
         "bot" -> MossIcon.Smile.vector
         else -> MossIcon.Gear.vector
     }
+    // The largest letters leave no room for both on one line.
+    val below = under || largeText() && detail.isNotEmpty()
     Row(Modifier.fillMaxWidth().testTag("settings-tab-$id").clickable(role = Role.Button, onClick = open).heightIn(min = 54.dp).padding(start = 18.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(24.dp), tint = c.text)
         Spacer(Modifier.width(18.dp))
         Column(Modifier.weight(1f)) {
             FadingText(title, MossType.chat, c.text, maxLines = 2)
-            if (under) FadingText(detail, MossType.footnote, c.quiet)
+            if (below) FadingText(detail, MossType.footnote, c.quiet)
         }
-        if (!under && detail.isNotEmpty()) { Spacer(Modifier.width(12.dp)); FadingText(detail, MossType.chat, c.quiet, Modifier.widthIn(max = 150.dp)) }
+        if (!below && detail.isNotEmpty()) { Spacer(Modifier.width(12.dp)); FadingText(detail, MossType.chat, c.quiet, Modifier.widthIn(max = 150.dp)) }
         Spacer(Modifier.width(10.dp))
         Icon(MossIcon.ChevronRight.vector, null, Modifier.size(18.dp), tint = c.quiet)
     }

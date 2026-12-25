@@ -38,7 +38,7 @@ internal fun NotificationsSheet(cards: CardsModel, notices: NoticesModel, bot: (
     val sheet = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
     ModalBottomSheet(onDismissRequest = onDone, sheetState = sheet, containerColor = drawerColor()) {
-        NotificationsPage(cards, notices, bot, who, accent, opens, opened = { scope.launch { sheet.expand() } }) { scope.launch { sheet.hide() }.invokeOnCompletion { onDone() } }
+        NotificationsPage(cards, notices, bot, who, accent, opens, opened = { scope.launch { sheet.expand() } }) { onDone() }
     }
 }
 

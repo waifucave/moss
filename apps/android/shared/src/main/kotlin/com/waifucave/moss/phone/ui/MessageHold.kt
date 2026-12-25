@@ -179,8 +179,8 @@ private fun HeldOver(at: Offset, size: IntSize, outgoing: Boolean, kept: Boolean
                 .clickable(quiet, null, onClick = ::close).semantics { contentDescription = "Close" })
             Box(Modifier.offset { IntOffset(lerp(from.x, x, u).roundToInt(), lerp(from.y, y, u).roundToInt()) }
                 .graphicsLayer { transformOrigin = TransformOrigin(0f, 0f); scaleX = lerp(1f, scale, u); scaleY = scaleX; alpha = if (over) 0f else 1f }
-                // As large as it was, taller than the page too.
-                .layout { m, _ -> val p = m.measure(Constraints.fixed(size.width, size.height)); layout(minOf(p.width, wide), minOf(p.height, high)) { p.place(0, 0) } }
+                // As large as it was, taller than the page too; two pixels more in width, that rounding never breaks a line it had whole.
+                .layout { m, _ -> val p = m.measure(Constraints(size.width, size.width + 2, size.height, size.height)); layout(minOf(p.width, wide), minOf(p.height, high)) { p.place(0, 0) } }
                 .clearAndSetSemantics { }) {
                 CompositionLocalProvider(LocalHolding provides null) { piece() }
                 Box(Modifier.matchParentSize().clickable(quiet, null, onClick = ::close))
@@ -223,9 +223,11 @@ private fun HeldAction(words: String, icon: MossIcon, act: () -> Unit) {
 private fun Reactions(more: Boolean, chosen: String?, showMore: () -> Unit, react: (String) -> Unit, modifier: Modifier) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(25.dp)
+    // (An older phone hasn't the newest of them.)
+    val known = remember { val paint = android.graphics.Paint(); FIRST + MORE.filter(paint::hasGlyph) }
     val size = with(LocalDensity.current) { 27.dp.toSp() }
     FlowRow(modifier.width(308.dp).height(if (more) 218.dp else 50.dp).shadow(10.dp, shape).background(c.cardGround, shape).bubbleRim(shape).padding(horizontal = 7.dp, vertical = 4.dp).testTag("reactions"), maxItemsInEachRow = 7) {
-        for (e in if (more) FIRST + MORE else FIRST) Box(Modifier.size(42.dp).clip(CircleShape).background(if (chosen == e) c.text.copy(alpha = 0.14f) else Color.Transparent)
+        for (e in if (more) known else FIRST) Box(Modifier.size(42.dp).clip(CircleShape).background(if (chosen == e) c.text.copy(alpha = 0.14f) else Color.Transparent)
             .clickable(role = Role.Button) { react(e) }.semantics { contentDescription = "React with $e"; selected = chosen == e }, contentAlignment = Alignment.Center) {
             Text(e, fontSize = size, lineHeight = 30.sp, modifier = Modifier.clearAndSetSemantics { })
         }

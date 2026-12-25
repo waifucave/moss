@@ -779,7 +779,9 @@ private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> U
                                 drawRect(c.softButton)
                                 if (android.os.Build.VERSION.SDK_INT >= 31) { val r = 2.5.dp.toPx(); shine.renderEffect = androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) }
                                 shine.alpha = 0.42f
-                                shine.record { translate((size.width - BOT_FACE.toPx()) / 2, (BOT_CAPSULE_OVERLAP - BOT_FACE).toPx()) { drawLayer(face) } }
+                                // (Worked out before the block: in it the density asks itself, without an end.)
+                                val x = (size.width - BOT_FACE.toPx()) / 2; val y = (BOT_CAPSULE_OVERLAP - BOT_FACE).toPx()
+                                shine.record { translate(x, y) { drawLayer(face) } }
                                 drawLayer(shine)
                             }
                             .padding(start = 16.dp, end = 9.dp, top = 5.dp, bottom = 5.dp),

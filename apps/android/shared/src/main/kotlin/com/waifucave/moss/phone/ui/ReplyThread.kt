@@ -147,7 +147,10 @@ internal fun ThreadOver(model: ConversationModel, flight: ThreadFlight, speaker:
         flight.here = 1f
     }
     LaunchedEffect(ids) { if (ready && !model.threadCloses) { flight.inThread = ids.toSet(); flight.linesAway = ids.toSet() } }
-    LaunchedEffect(model.saidBeside) { if (model.saidBeside) model.closeThread() }
+    // Only what comes while it is open: the newest message may stand beside an older one's thread from the start.
+    val newest = model.messages.lastOrNull()?.id
+    val before = remember(model.openThread) { newest }
+    LaunchedEffect(newest) { if (newest != before && model.saidBeside) model.closeThread() }
     LaunchedEffect(model.threadCloses) {
         if (!model.threadCloses) return@LaunchedEffect
         flight.linesAway = emptySet()
