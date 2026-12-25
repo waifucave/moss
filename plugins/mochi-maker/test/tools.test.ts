@@ -167,6 +167,16 @@ describe("pictures", () => {
     expect(a.poseNow).toEqual({ ParamAngleX: 12, ParamMouth: 1 });
   });
 
+  test("a view with no room to draw in is said so, never handed over as a picture", async () => {
+    await openPanel(hub, "s1", a, { scaler: fakeScaler({ width: 1, height: 700 }) });
+    for (const [tool, args] of [["mochi_render", { pose: { ParamAngleX: 9 } }], ["mochi_sweep", { parameter: "ParamAngleX", values: [1, 2] }]] as const) {
+      const r = await callTool(hub, tool, args, "s1");
+      expect([tool, r.isError, r.content.some((c) => c.type === "image")]).toEqual([tool, true, false]);
+      expect(textOf(r)).toContain("The editor's view is 1 x 700 pixels, too small to show the model: ask the person to make the Mochi Maker panel wider.");
+    }
+    expect(a.poseNow).toEqual({ ParamAngleX: 0 });
+  });
+
   test("a render asked for smaller is smaller, and never larger than 1024", async () => {
     await openPanel(hub, "s1", a);
     const small = (await callTool(hub, "mochi_render", { maxSide: 256 }, "s1")).content.find((c) => c.type === "image")!;
@@ -255,6 +265,14 @@ describe("exports into the project's folder", () => {
     expect(body.dir).toBe("Hana/export");
     expect(body.files).toEqual([{ name: "frame-0001.png", size: 3 }, { name: "frame-0002.png", size: 3 }]);
     expect(a.calls.find((c) => c.method === "exportMovie")?.args[0]).toEqual({ motion: "idle", format: "png" });
+  });
+
+  test("a model with no folder of its own: both exports are refused before the editor works anything out", async () => {
+    await openPanel(hub, "s1", a, { deps: { about: () => ({ name: "New", folder: null }) } });
+    let exported = 0;
+    a.export = async () => { exported++; return { report: {} }; };
+    for (const [tool, args] of [["mochi_export", {}], ["mochi_export_movie", { motion: "idle" }]] as const) expect([tool, textOf(await callTool(hub, tool, args, "s1"))]).toEqual([tool, expect.stringContaining("Save the project to a folder first")]);
+    expect([exported, a.calls.filter((c) => c.method === "exportMovie").length]).toEqual([0, 0]);
   });
 
   test("a movie's range is the whole motion or its work area; seconds are refused, never dropped for the whole motion", async () => {

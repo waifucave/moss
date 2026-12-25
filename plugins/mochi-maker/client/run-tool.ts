@@ -93,6 +93,18 @@ async function posed<T>(mochi: MochiLike, body: (set: (values: Record<string, nu
   }
 }
 
+/** An export goes into a folder inside the project's own: without one it is refused before anything is worked out. */
+const noFolder = (d: RunDeps): ToolError | undefined => (d.about?.().folder === null ? { message: "Save the project to a folder first (File › Save): an export goes into a folder inside it.", category: "no_folder" } : undefined);
+
+/** The narrowest view a picture is taken of. */
+export const VIEW_MIN = 32;
+/** A picture of a view with no room to draw in shows nothing: said so, never handed over as a picture of the model. */
+async function drawn(shot: string, scaler: Scaler): Promise<string> {
+  const { width, height } = await scaler.size(shot);
+  if (Math.min(width, height) < VIEW_MIN) throw new Error(`The editor's view is ${width} x ${height} pixels, too small to show the model: ask the person to make the Mochi Maker panel wider.`);
+  return shot;
+}
+
 export async function runPanelTool(req: PanelRequest, d: RunDeps): Promise<PanelReply> {
   const { mochi } = d;
   const args = obj(req.args);
@@ -137,7 +149,7 @@ export async function runPanelTool(req: PanelRequest, d: RunDeps): Promise<Panel
       case "mochi_render": {
         const { shot, pose } = await posed(mochi, async (set) => {
           await set(obj(args.pose) as Record<string, number>);
-          return { shot: await mochi.screenshot(), pose: mochi.pose() };
+          return { shot: await drawn(await mochi.screenshot(), d.scaler), pose: mochi.pose() };
         });
         const image = await fitImage(shot, { maxSide: typeof args.maxSide === "number" ? args.maxSide : undefined, maxBytes: d.imageBytes }, d.scaler);
         return imageReply(image, { pose });
@@ -150,7 +162,7 @@ export async function runPanelTool(req: PanelRequest, d: RunDeps): Promise<Panel
           const out: string[] = [];
           for (const v of values) {
             await set({ [parameter]: v });
-            out.push(await mochi.screenshot());
+            out.push(await drawn(await mochi.screenshot(), d.scaler));
           }
           return out;
         });
@@ -158,7 +170,8 @@ export async function runPanelTool(req: PanelRequest, d: RunDeps): Promise<Panel
         return imageReply(await sheetOf(shots, columns, { maxBytes: d.imageBytes }, d.scaler), { parameter: args.parameter, values, columns });
       }
       case "mochi_export": {
-        const into = intoOf(args);
+        const into = intoOf(args), missing = noFolder(d);
+        if (missing !== undefined) return { ok: false, error: missing };
         const exported = (await mochi.export()) as { report?: unknown };
         const written = await d.exportViaEditor(args.motionsOnly === true ? "motions" : undefined, into);
         return { ok: true, value: { ...written, report: exported.report } };
@@ -167,6 +180,8 @@ export async function runPanelTool(req: PanelRequest, d: RunDeps): Promise<Panel
         const into = intoOf(args);
         if (typeof args.motion !== "string") return { ok: false, error: { message: "mochi_export_movie takes the motion's name.", category: "invalid_arguments" } };
         if (args.range !== undefined && args.range !== "scene" && args.range !== "workArea") return { ok: false, error: { message: "range is scene (the whole motion) or workArea; it can't be given in seconds. Nothing was exported.", category: "invalid_arguments" } };
+        const missing = noFolder(d);
+        if (missing !== undefined) return { ok: false, error: missing };
         const settings: Record<string, unknown> = { motion: args.motion };
         for (const k of ["format", "width", "height", "fps", "background", "range"]) if (args[k] !== undefined) settings[k] = args[k];
         const result = await mochi.exportMovie(settings);

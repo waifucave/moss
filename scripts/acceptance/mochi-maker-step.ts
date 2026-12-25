@@ -87,11 +87,13 @@ export async function mochiMakerStep(ctx: ExampleCtx): Promise<string> {
   const status = await callTurn(ctx, session, "mochi_status", {});
   if (status.result.isError || !/"name": "[^"]+"/.test(status.result.text) || !/"folder": null/.test(status.result.text)) fail(`${status.called} didn't name the model and say it has no folder: ${status.result.text.slice(0, 300)}`);
   const look = await callTurn(ctx, session, "mochi_render", { pose: { [PARAMETER]: 1 }, maxSide: 256 });
-  if (look.result.isError || look.cards.length > 0) fail(`${look.called} raised ${look.cards.length} cards and answered ${look.result.text.slice(0, 300)}`);
+  // A side panel too narrow for the editor's view gives no picture, and the tool says that.
+  const narrow = /The editor's view is \d+ x \d+ pixels, too small/.exec(look.result.text)?.[0];
+  if ((look.result.isError && narrow === undefined) || look.cards.length > 0) fail(`${look.called} raised ${look.cards.length} cards and answered ${look.result.text.slice(0, 300)}`);
   if ((await pose()) !== posed) fail(`${look.called} left the pose at ${await pose()}, it was ${posed}`);
   const out = await callTurn(ctx, session, "mochi_export", {});
   if (!out.result.isError || !/Save the project to a folder first/.test(out.result.text)) fail(`${out.called} of a model with no folder answered ${out.result.text.slice(0, 300)}`);
-  done.push(`${status.called} named the model and said it has no folder; ${look.called} drew it posed with no card and left the pose as it was; ${out.called} was refused until it has a folder`);
+  done.push(`${status.called} named the model and said it has no folder; ${look.called} ${narrow === undefined ? "drew it posed" : `said why it has no picture ("${narrow}")`} with no card and left the pose as it was; ${out.called} was refused until it has a folder`);
 
   await ctx.pictureOpenEditor?.("mochi");
 
