@@ -315,10 +315,12 @@ export class RemoteMcpListings {
   }
 
   /** The servers of plugins this computer doesn't know, by the device that lists them (that its hello still names): a paired,
-   *  not revoked computer that runs the engine (the fetch keeps nothing else, and a revoke drops them). */
+   *  not revoked computer that runs the engine (the fetch keeps nothing else, and a revoke drops them). One it knew at the fetch and has
+   *  switched off since is among them. */
   foreign(): { device: string; listing: McpListing }[] {
     const out: { device: string; listing: McpListing }[] = [];
     for (const [device, list] of this.#foreign) for (const l of list) if (this.#o.named(device).includes(l.server)) out.push({ device, listing: l });
+    for (const [device, list] of this.#listings) for (const l of list) if (this.#o.named(device).includes(l.server) && this.#o.known(l.plugin, l.name) === undefined) out.push({ device, listing: l });
     return out;
   }
 
