@@ -146,12 +146,13 @@ try {
   if (started.failed) throw new Error("no simulator to go on with");
   check("the list shows it as this session's", / · running · this session/.test((await use({ do: "list" })).text));
 
-  // The panel's picture runs beside the agent, as when a person watches.
   const udid = (await host.devices()).devices.find((d) => d.state === "Booted")!.udid;
-  check("the panel's picture opens beside it", (await host.open({ udid, owner: "watching" })).kind === "streaming");
-
   const opened = await use({ do: "open", value: app, then: "read" });
   check("it installs and opens the app and reads it as text", !opened.failed && opened.text.includes('button "Greet"') && opened.text.includes('text "Nobody yet"'), opened.text);
+  if (opened.failed) throw new Error("the app didn't open, and all that follows needs it");
+  // From here the panel's picture runs beside the agent, as when a person watches. Not before: the runner draws the video without a GPU, and an app's
+  // first start then took it up to two minutes.
+  check("the panel's picture opens beside it", (await host.open({ udid, owner: "watching" })).kind === "streaming");
   check("the status bar is left out", !/battery|Wi-Fi/.test(opened.text), opened.text);
   check("what is below the screen is left out", opened.text.includes('"Row 1"') && !opened.text.includes('"Row 40"'), opened.text);
   check("the button that is off says so", /button "Not now" .* disabled/.test(opened.text), opened.text);
