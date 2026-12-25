@@ -114,6 +114,7 @@ import {
   notarizeArgs, notarizeStep, parseChannel, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, signatureProblems, codesignDevArgs, teamRequirement,
   checkPluginBunFeed, checkPluginsFeed, writeCoreAssets, writePluginBunAssets, writePluginsAssets, writeServedCopies, type Channel,
 } from "./lib";
+import { readUnpackPart, unpackPartProblem } from "./windows-unpack";
 import { coreFeedFile, pluginBunFeedFile, pluginsFeedFile } from "../../packages/update-feed/src/index";
 
 export type BuildOs = "mac" | "win";
@@ -640,6 +641,11 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     const problems = oneVersionProblems(release, { [CODE_APP.dir]: versionOf(CODE_APP.dir), [MOSS_BOTS_APP.dir]: versionOf(MOSS_BOTS_APP.dir) });
     for (const p of problems) console.error(`release/build: ${p}`);
     if (problems.length > 0) return 2;
+  }
+  // Our installers replace one part of electron-builder's script: it must still be the one we replace.
+  if (a.os === "win" && !a.dryRun) {
+    const problem = unpackPartProblem(readUnpackPart(desktop));
+    if (problem !== undefined) { console.error(`release/build: ${problem}`); return 2; }
   }
   const target = DAEMON_TARGET[a.os];
   const exe = a.os === "win" ? ".exe" : "";
