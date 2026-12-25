@@ -29,10 +29,12 @@ struct CommandList: View {
                         .frame(maxWidth: .infinity, minHeight: row, alignment: .leading)
                         .contentShape(.rect)
                     }
-                    .buttonStyle(.plain).disabled(c.off != nil)
+                    .buttonStyle(.plain)
                     .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
                     .accessibilityLabel("/" + c.name).accessibilityValue(c.off ?? c.about)
                     .accessibilityIdentifier("command-" + c.name)
+                    // Last, so that it is said of the whole line, too.
+                    .disabled(c.off != nil)
                 }
             }
             .padding(.top, 8).padding(.bottom, more ? Self.fade : 8)

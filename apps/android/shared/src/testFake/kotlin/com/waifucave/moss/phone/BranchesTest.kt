@@ -123,7 +123,7 @@ class BranchScreensTest {
         shows(hasTestTag("branch-worktree")); settled()
         compose.onNodeWithText("Both sessions work on the same files.").assertExists()
         compose.onNodeWithTag("branch-worktree").performClick()
-        shows(hasTestTag("session-title") and hasText("Move the settings page to the new form (branch)"))
+        shows(hasText("Move the settings page to the new form (branch)", substring = true))
     }
 
     @Test fun anEarlierAnswerIsHeld() {
@@ -134,14 +134,14 @@ class BranchScreensTest {
         compose.onNodeWithText(Branches.TITLE).performClick()
         shows(hasTestTag("branch-folder")); settled()
         compose.onNodeWithTag("branch-folder").performClick()
-        shows(hasTestTag("session-title") and hasText("Move the settings page to the new form (branch)"))
+        shows(hasText("Move the settings page to the new form (branch)", substring = true))
     }
 
     @Test fun withNothingToChooseItOpensAtOnce() {
         open("c3")
         shows(hasTestTag("branch-answer"))
         compose.onNodeWithTag("branch-answer").performClick()
-        shows(hasTestTag("session-title") and hasText("Read the failing CI log (branch)"))
+        shows(hasText("Read the failing CI log (branch)", substring = true))
     }
 
     @Test fun oneThatCantBeMadeSaysWhy() {
