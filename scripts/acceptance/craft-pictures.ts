@@ -380,8 +380,9 @@ async function keepsThePicture(ctx: ExampleCtx, run: Run): Promise<string> {
   // The picture was one colour, (210, 122, 44): inverted it is (45, 133, 211).
   const colour = commonestOpaque(readFileSync(at(copy)));
   if (colour !== "#2D85D3") fail(`${psd} opened again and copied as a PNG is ${colour}, not #2D85D3`);
-  // The same file, read by the command-line program.
+  // The same file, read by the command-line program, once the panel shows another: one file is never in two editors.
   const read = "Photo-read.png";
+  await tool(ctx, run, "CreativeOpen", { path: await treePath(ctx, DOCS.photoB), app: "photo", discard: true });
   await tool(ctx, run, "PhotoOpen", { path: await treePath(ctx, psd), discard: true });
   await tool(ctx, run, "PhotoSave", { path: await treePath(ctx, read) });
   const second = commonestOpaque(readFileSync(at(read)));
