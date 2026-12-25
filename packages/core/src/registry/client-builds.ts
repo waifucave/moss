@@ -149,6 +149,8 @@ export function childRunner(o: { mossHome: string; userHome?: string; bun?: stri
         if (err.trim() !== "") o.log?.(`plugins: the client builder said: ${plainNote(err).slice(0, 300)}`);
         done({ ok: false, message: `the build stopped (exit ${code ?? "by a signal"})`, givenUp: true });
       });
+      // One that ends before it has read its job breaks the pipe: uncaught, that would end the engine. Its end says what happened.
+      child.stdin.on("error", () => {});
       child.stdin.end(JSON.stringify(job));
     });
   };
