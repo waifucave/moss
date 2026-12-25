@@ -120,6 +120,16 @@ export async function forgetPlaced(home: string, id: string, saved: readonly str
   return whole;
 }
 
+/** The folders in `top` that hold a `name`, asked 32 at a time. */
+async function holding(top: string, name: string): Promise<string[]> {
+  const dirs = (await names(top)).map((key) => join(top, key)), out: string[] = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: 32 }, async () => {
+    while (next < dirs.length) { const dir = dirs[next++]!; if (await there(join(dir, name))) out.push(dir); }
+  }));
+  return out;
+}
+
 /** Removes a saved session whole: every `<id>.*` and `<id>/` beside it in the store, and its temp folder. What Windows still holds is waited for
  *  (`held`). Throws when any of it is still there. */
 export async function removeSavedSession(home: string, id: string, held: HeldSteps = heldSteps()): Promise<void> {
@@ -127,16 +137,16 @@ export async function removeSavedSession(home: string, id: string, held: HeldSte
   const projects = join(storeHomeFor(home), "projects");
   const temp = runtimeSessionTemp({ cwd: home, sessionId: id, brand: buildCoreBrand(undefined, home) });
   const left: string[] = [];
-  for (const top of [projects, ...(temp === undefined ? [] : [dirname(dirname(temp))])]) {
-    for (const key of await names(top)) {
-      const dir = join(top, key);
-      const its = (await names(dir)).filter((n) => n === id || n.startsWith(`${id}.`)).map((n) => join(dir, n));
-      if (its.length === 0) continue;
-      for (const p of its) await runHeldAsync(held(p, () => { const code = removeOwnFolder(p); if (code !== undefined) throw Object.assign(new Error("still there"), { code }); })).catch(() => { /* seen below */ });
-      for (const p of its) if (await there(p)) left.push(p);
-      // The folder itself, once nothing is kept in it any more: its name is the path of the session's folder.
-      await rmdir(dir).catch(() => { /* others' sessions, or a project's memory */ });
-    }
+  // Every folder is asked: which one it is isn't known for sure (the session's folder may have been changed, which an environment its agent ran on doesn't
+  // hear). In the temp folder, which can hold thousands, each is asked for the session's own name alone.
+  const folders = [...(await names(projects)).map((key) => join(projects, key)), ...(temp === undefined ? [] : await holding(dirname(dirname(temp)), id))];
+  for (const dir of folders) {
+    const its = (await names(dir)).filter((n) => n === id || n.startsWith(`${id}.`)).map((n) => join(dir, n));
+    if (its.length === 0) continue;
+    for (const p of its) await runHeldAsync(held(p, () => { const code = removeOwnFolder(p); if (code !== undefined) throw Object.assign(new Error("still there"), { code }); })).catch(() => { /* seen below */ });
+    for (const p of its) if (await there(p)) left.push(p);
+    // The folder itself, once nothing is kept in it any more: its name is the path of the session's folder.
+    await rmdir(dir).catch(() => { /* others' sessions, or a project's memory */ });
   }
   if (left.length > 0) throw new Error(`${left.length} of a saved session's files couldn't be removed`);
 }
