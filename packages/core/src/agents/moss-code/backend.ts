@@ -635,7 +635,7 @@ export class MossCodeBackend implements AgentBackend {
     spec.began?.(session.agentSessionId);
     const own = session.waitingOnUser.bind(session);
     Object.defineProperty(session, "waitingOnUser", { value: () => own() || asking(), configurable: true });
-    session.serveInProcess({ onLate: (fn) => midTurn.onLate(fn), hasLate: () => midTurn.hasLate(), takeLate: () => midTurn.takeOwn(), canSteer: () => midTurn.can, steer: (text) => midTurn.steer(text), compact: (signal) => midTurn.compact(signal), contextUsage: async () => { const usage = await midTurn.contextUsage(); return usage === null ? null : fillOf(usage); } });
+    session.serveInProcess({ model: spec.model ?? deps.defaultModel(), onLate: (fn) => midTurn.onLate(fn), hasLate: () => midTurn.hasLate(), takeLate: () => midTurn.takeOwn(), canSteer: () => midTurn.can, steer: (text) => midTurn.steer(text), compact: (signal) => midTurn.compact(signal), contextUsage: async () => { const usage = await midTurn.contextUsage(); return usage === null ? null : fillOf(usage); } });
     return session;
   }
 
