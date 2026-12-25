@@ -34,12 +34,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.PairingModel
 import com.waifucave.moss.phone.vm.SettingsModel
 import com.waifucave.moss.phone.vm.SettingsSectionGroup
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Settings: paired hosts, every environment's settings from the engine's one settings list,
@@ -202,8 +205,8 @@ fun SettingsScreen(
                 if (q.isEmpty()) SettingsGroup {
                     TabLink("", "This phone", model.computer?.name ?: "Not paired") { page = "" }
                 } else SettingsGroup {
-                    listOf("Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version", "Built")
-                        .filter { it.contains(q, true) || "This phone".contains(q, true) }
+                    listOf("Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "MOSS folder", "Unpair", "About", "Version", "Built")
+                        .filter { (it.contains(q, true) || "This phone".contains(q, true)) && (it != "MOSS folder" || model.app == PhoneApp.moss) }
                         .forEach { label -> TabLink("", label, "This phone") { page = ""; focus = label } }
                 }
                 if (model.app == PhoneApp.code && "Shard".contains(q, true)) SettingsGroup {
@@ -432,6 +435,12 @@ fun SettingsScreen(
                         )
                     }
                     PhoneHelp("Screen", "Watch and control $envName’s screen from this phone.")
+                }
+
+                if (model.app == PhoneApp.moss) {
+                    PhoneTarget(focus, "MOSS folder")
+                    Spacer(Modifier.height(22.dp))
+                    MossFolderRows()
                 }
 
                 PhoneTarget(focus, "Unpair")
@@ -1317,6 +1326,31 @@ private fun TabLink(id: String, title: String, detail: String, open: () -> Unit)
         }
         Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary)
     }
+}
+
+/** The MOSS folder: what it holds, read again on the way back from Files, and the way there. */
+@Composable
+private fun MossFolderRows() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val here = inFront()
+    var holds by remember { mutableStateOf<MossFolder.Holds?>(null) }
+    LaunchedEffect(here) { if (here) holds = withContext(Dispatchers.IO) { MossFolder.holds(MossFolder.root(context)) } }
+    SettingsGroup {
+        Box(Modifier.testTag("settings-moss-folder")) { FadingDetailRow("MOSS folder", holds?.words(context) ?: " ") }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "Open in Files",
+            style = MossType.body,
+            color = MossTheme.colors.text,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings-moss-folder-open")
+                .clickable(role = Role.Button) { MossFolder.openInFiles(context) }
+                .heightIn(min = 52.dp)
+                .padding(horizontal = 16.dp, vertical = 15.dp),
+        )
+    }
+    PhoneHelp("MOSS folder", "Your bots and agents can read and change the files in this folder while MOSS is open. They see nothing else on this phone.")
 }
 
 @Composable

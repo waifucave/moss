@@ -62,5 +62,17 @@
             android:name="com.waifucave.moss.phone.ui.KeepCurrentService"
             android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
+        <!-- The MOSS folder as a place in the phone's Files app: the files the person's bots and agents may use. Only the system asks it
+             (MANAGE_DOCUMENTS is the system's own); another app gets the one document the person picks there. -->
+        <provider
+            android:name="com.waifucave.moss.phone.files.MossFolderProvider"
+            android:authorities="${applicationId}.folder"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
     </application>
 </manifest>

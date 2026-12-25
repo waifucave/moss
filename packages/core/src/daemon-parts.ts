@@ -28,7 +28,7 @@ import { PutAway } from "./deletion/put-away";
 import { refusedSessionRecords, tombstoneProblem } from "./deletion/tombstones";
 import type { HookSource } from "./runtime-sdk/turn-loop/hooks";
 import type { CanUseTool, Options, SandboxSettingsConfig, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
-import { LEVELS, SESSIONS_METHODS, type AgentDefView, type Caller, type Level, type TabInputEvent, type TabView } from "@waifucave/moss-protocol";
+import { LEVELS, SESSIONS_METHODS, type AgentDefView, type Caller, type Level, type TabInputEvent, type TabView, PHONE_FILES_FEATURE } from "@waifucave/moss-protocol";
 import { fencedSpawner } from "./fence/fenced-process";
 import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
 import { peerFence, type PeerWriteFolder } from "./fence/peer-floor";
@@ -76,6 +76,9 @@ import { requestReviewer } from "./approvals/request-reviewer";
 import { hostOs } from "./tree/names";
 import { AttachmentBook } from "./tree/computer-tools";
 import type { PhoneEnvironment } from "./tree/route";
+import { PhoneLink } from "./tree/phone-link";
+import { folderDevice, phonesHere } from "./tree/phones-here";
+import type { PhonePlace } from "./browser/phone";
 import { chatSendFile } from "./agents/chat";
 import { agentRouting } from "./agents/moss-code/routing";
 import { mossExecToolsFor } from "./exec-tools";
@@ -309,6 +312,8 @@ export interface DaemonPartsInput {
   programKeys?: ProgramAnswerVerifier;
   /** Whether the person answers approvals on their phones too (Settings); read at each card. */
   phonesAnswer?: () => boolean;
+  /** What a phone's app linked here now named in its hello (`features`); undefined while it isn't linked here. */
+  phoneFeatures?: (device: string) => readonly string[] | undefined;
   /** Lane RT: feeds the broker's cards to the router (`surfaces/routing.ts`); its undo. */
   cardRouting?: (broker: Pick<ApprovalBroker, "watch" | "cards" | "answerableBy">) => () => void;
   /** Lane C's fenced process on this computer: the computer node's Bash runs through it (`fencedExecutor`, lane J),
@@ -551,12 +556,31 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
   // The attached computer of each session, shared by the bots' drivers and the agents (a session started from another begins on its parent's).
   const attachments = new AttachmentBook();
   // The person's phones that serve their browser, as environments a session can attach to (browser-only), once the browser is up.
-  let phoneEnvironments: () => readonly PhoneEnvironment[] = () => [];
+  let phoneBrowsers: () => readonly PhonePlace[] = () => [];
   /** What an agent's `Workspace` reaches: each part is here once what it stands on is up. */
   const workspace: WorkspaceHere = {};
   let sessionWatches: SessionWatches | undefined;
   let openPage: ((session: string, page: { url: string; tab?: string }) => Promise<TabView>) | undefined;
-  const phones = (): readonly PhoneEnvironment[] => phoneEnvironments();
+  let nodeNow: () => ComputerNode | undefined = () => undefined;
+  const phones = (): readonly PhoneEnvironment[] => {
+    if (!links) return [];
+    const up = new Set(links.transport.links().filter((v) => v.up).map((v) => v.peer));
+    return phonesHere({ devices: links.registry.list(), browsers: phoneBrowsers(), up: (d) => up.has(d), computer: (name) => nodeNow()?.registry.get(name) !== undefined });
+  };
+  // The way to the MOSS folder on a phone (`tree/phone-link.ts`).
+  const phoneFolders = !links ? undefined : new PhoneLink({
+    transport: links.transport,
+    device: (name) => {
+      const at = phones().find((p) => p.name === name);
+      return at === undefined ? undefined : folderDevice(at.device, { family: (d) => links.registry.phoneFamily(d), get: (d) => links.registry.get(d) });
+    },
+    computers: () => (nodeNow()?.registry.list() ?? []).filter((c) => c.device !== links.key.id).map((c) => c.device),
+    ...(input.phoneFeatures === undefined ? {} : { serves: (device: string) => { const f = input.phoneFeatures!(device); return f === undefined ? undefined : f.includes(PHONE_FILES_FEATURE); } }),
+  });
+  if (links && phoneFolders !== undefined) {
+    const off = links.registry.watch((change) => { if (change.type === "revoked") phoneFolders.deviceGone(change.id); });
+    closers.push(() => { off(); phoneFolders.close(); });
+  }
   /** How every tool and message names an environment (`tree/environment-names.ts`). */
   const namesOf = (n: ComputerNode) => environmentNames({ directory: n.peers.directory(), names: () => n.registry.list().map((c) => c.name), phones });
   // What goes to a session another environment runs, once the bot side is made.
@@ -729,6 +753,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         fence,
         personReads,
         ...own,
+        ...(phoneFolders === undefined ? {} : { phones: { list: phones, link: phoneFolders } }),
         ...(input.node ?? {}),
         // A test's own shell launcher keeps the paste card.
         terminals: { ...own.terminals, ...(input.node ? input.node.terminals ?? {} : {}) },
@@ -772,6 +797,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         closers.push(() => panel.close());
       }
       node = n;
+      nodeNow = () => node;
       // Windows (should-fix c): this computer's level lowered, the write grants its commands were given are taken back
       // (every caller's next command draws and grants again what its level gives).
       if (input.spawner !== false && hostOs() === "windows") {
@@ -1436,7 +1462,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // The person's paired phones are places for the Browser tool's tabs (`browser.phone`, browser/phone.ts).
         // Only a phone that serves its browser (the iPhone app; Android has none) is a place, and an environment agents can attach to.
         br.service.servePhones({ transport: links.transport, devices: links.registry, list: () => links.registry.list().filter((d) => d.kind === "phone" && d.revokedAt === undefined && d.os !== "android").map((d) => ({ device: d.id, name: d.name, ...(d.os === "ios" ? { os: "ios" as const } : {}) })), log: (line) => log(line) });
-        phoneEnvironments = () => br.service.phoneEnvironments();
+        phoneBrowsers = () => br.service.phoneEnvironments();
         const take = new RemoteTake({ service: br.service, transport: live!.transport, ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
         closers.push(() => take.dispose());
         takeHandlers = laneMethodHandlers(browserTakeHandlers({ take, self: nameNow }));

@@ -39,6 +39,7 @@ use serde_json::{json, Value};
 use tokio::sync::{oneshot, watch, Mutex, Notify};
 
 pub use crate::cards::CardView;
+mod files_phone;
 mod screen_watch;
 mod tab_input;
 mod tab_phone;
@@ -554,6 +555,8 @@ struct Inner {
     cards: StdMutex<CardTable>,
     /// The phone's own browser: the computer's `browser.phone` stream, across reconnects (`tab_phone.rs`).
     phone: Arc<tab_phone::PhoneBridge>,
+    /// The MOSS folder this app serves (`files_phone.rs`).
+    folder: Option<Arc<crate::folder::PhoneFolder>>,
     /// Each bot's last known face and view, across reconnects: a `bot_changed` (no face) keeps the face its record has.
     faces: StdMutex<crate::engine::Faces>,
     /// A `bot.records` that failed is asked again once in the background; set while that is under way.
@@ -678,7 +681,7 @@ impl CardTable {
     }
 }
 
-pub(crate) fn start(endpoints: Arc<Endpoints>, storage: Arc<dyn SecretStorage>, identity: Arc<Identity>, computer: PairedComputer, options: ConnectOptions) -> Result<Arc<Connection>, CoreError> {
+pub(crate) fn start(endpoints: Arc<Endpoints>, storage: Arc<dyn SecretStorage>, identity: Arc<Identity>, computer: PairedComputer, options: ConnectOptions, folder: Option<Arc<crate::folder::PhoneFolder>>) -> Result<Arc<Connection>, CoreError> {
     let key: [u8; 32] = bytes::from_b64(&computer.public_key).and_then(|k| k.try_into().ok()).ok_or_else(|| CoreError::storage("the computer's key isn't 32 bytes"))?;
     let inner = Arc::new(Inner {
         target: StdMutex::new(Target { key, relay: computer.relay.clone(), addrs: computer.addrs.clone(), others: endpoints.relays() }),
@@ -700,6 +703,7 @@ pub(crate) fn start(endpoints: Arc<Endpoints>, storage: Arc<dyn SecretStorage>, 
         serial: SERIAL.fetch_add(1, Ordering::Relaxed),
         cards: StdMutex::new(CardTable::default()),
         phone: Arc::default(),
+        folder,
         faces: StdMutex::default(),
         faces_retry: AtomicBool::new(false),
     });
@@ -720,6 +724,15 @@ fn close_words(code: u32) -> &'static str {
 }
 
 impl Inner {
+    /// What this app says of itself in `protocol.hello`.
+    fn said_features(&self) -> Vec<&'static str> {
+        let mut said = vec![crate::engine::SIDE_CHATS_FEATURE];
+        if self.folder.is_some() {
+            said.push(files_phone::FILES_FEATURE);
+        }
+        said
+    }
+
     fn tracked_cards(&self) -> usize {
         self.cards.lock().unwrap_or_else(PoisonError::into_inner).len()
     }
@@ -1073,7 +1086,7 @@ impl Inner {
             let hello_res = s
                 .request(
                     "protocol.hello",
-                    json!({ "protocolVersion": MOSS_PROTOCOL_VERSION, "role": "remote", "clientName": self.options.client_name, "features": [crate::engine::SIDE_CHATS_FEATURE] }),
+                    json!({ "protocolVersion": MOSS_PROTOCOL_VERSION, "role": "remote", "clientName": self.options.client_name, "features": self.said_features() }),
                     timeout,
                 )
                 .await?;
@@ -1151,10 +1164,14 @@ impl Inner {
             // (`tab_watch.rs`), reset otherwise.
             Some("S") => {
                 let head = head.as_ref().expect("decoded above");
-                // The two streams a phone serves, each only as that feature asks (a watch it started, the computer's
-                // browser for the phone's own tabs); every other label is reset.
+                // The streams a phone serves, each only as that feature asks (a watch it started, the computer's
+                // browser for the phone's own tabs, its MOSS folder); every other label is reset.
                 if head.as_array().and_then(|a| a.get(1)).and_then(Cbor::as_str) == Some(tab_phone::PHONE_LABEL) {
                     return self.take_phone_stream(s, send, recv).await;
+                }
+                // The MOSS folder, where this app serves it (`files_phone.rs`).
+                if let (Some(files_phone::FILES_LABEL), Some(folder)) = (head.as_array().and_then(|a| a.get(1)).and_then(Cbor::as_str), &self.folder) {
+                    return files_phone::serve(folder.clone(), s, send, recv).await;
                 }
                 // A display this phone asked to watch (`screen_watch.rs`), taken as a tab's stream is.
                 if head.as_array().and_then(|a| a.get(1)).and_then(Cbor::as_str) == Some(screen_watch::SCREEN_STREAM_LABEL) {

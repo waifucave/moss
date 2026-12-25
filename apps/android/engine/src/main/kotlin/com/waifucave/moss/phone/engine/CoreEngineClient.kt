@@ -11,6 +11,7 @@ import com.waifucave.moss.phone.client.MessageBoxNotOffered
 import com.waifucave.moss.phone.client.MessagePage
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.PrefsBarStore
+import com.waifucave.moss.phone.files.MossFolder
 import com.waifucave.moss.phone.vm.PrefsPinStore
 import com.waifucave.moss.phonecore.AnswerKeyHolder
 import com.waifucave.moss.phonecore.CardView
@@ -22,6 +23,7 @@ import com.waifucave.moss.phonecore.CoreException
 import com.waifucave.moss.phonecore.GroupChange
 import com.waifucave.moss.phonecore.ItemKind
 import com.waifucave.moss.phonecore.LinkState
+import com.waifucave.moss.phonecore.PhoneFolder
 import com.waifucave.moss.phonecore.Reach
 import com.waifucave.moss.phonecore.environmentOfCode
 import com.waifucave.moss.phonecore.Pairing
@@ -224,7 +226,10 @@ class CoreEngineClient(
         PhoneCore(
             PrefixedSecretStorage(store, prefix),
             CoreConfig(config.deviceName, AnswerKeyHolder.KEYSTORE_WRAPPED, PhoneOs.ANDROID, config.relay, null),
-        )
+        ).also {
+            // The files on this phone the person's agents may use: one folder, the MOSS app's.
+            if (app == PhoneApp.moss) it.serveFolder(PhoneFolder(MossFolder.root(ctx).path, MossFolder.arriving(ctx).path, emptyList()))
+        }
     }
 
     /** Loads the encrypted host index from [store], transparently upgrading a single legacy pairing with zero user step. */

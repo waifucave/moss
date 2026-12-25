@@ -67,7 +67,11 @@ final class FileFetch: @unchecked Sendable {
                 taken = true
             } catch {}
         }
-        if taken, given.deletingLastPathComponent().resolvingSymlinksInPath().path == inbox.resolvingSymlinksInPath().path { try? files.removeItem(at: given) }
+        if taken, given.deletingLastPathComponent().resolvingSymlinksInPath().path == inbox.resolvingSymlinksInPath().path {
+            try? files.removeItem(at: given)
+            // The MOSS folder shows in Files (`MossFolder`): an empty Inbox isn't left in it. (`rmdir` takes an empty folder alone.)
+            rmdir(inbox.path)
+        }
         return taken
     }
 }

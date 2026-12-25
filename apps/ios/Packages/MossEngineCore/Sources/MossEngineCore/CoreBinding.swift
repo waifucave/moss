@@ -822,7 +822,10 @@ public enum MossEngine {
         var factory = CoreFactory(
             makeForPrefix: { prefix in
                 do {
-                    return CoreLinkImpl(try PhoneCore(storage: KeychainSecretStorage(items, prefix: prefix), config: CoreConfig(deviceName: name, holder: .keychain, os: .ios, relay: relays ? .default : .disabled, bindAddr: nil)), incoming: incoming, outgoing: outgoing)
+                    let core = try PhoneCore(storage: KeychainSecretStorage(items, prefix: prefix), config: CoreConfig(deviceName: name, holder: .keychain, os: .ios, relay: relays ? .default : .disabled, bindAddr: nil))
+                    // The files on this phone the person's agents may use: one folder, the MOSS app's.
+                    if app == .moss { core.serveFolder(folder: PhoneFolder(root: MossFolder.root.path(percentEncoded: false), uploads: MossFolder.arriving.path(percentEncoded: false), hidden: MossFolder.systems)) }
+                    return CoreLinkImpl(core, incoming: incoming, outgoing: outgoing)
                 } catch { throw linkError(error) }
             },
             wipePrefix: { prefix in

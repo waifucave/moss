@@ -89,3 +89,12 @@ On a Windows or Linux environment, holding ⌘ on a hardware keyboard sends Ctrl
 ## If you lose a phone
 
 On any of your environments, open MOSS → **Settings** → **Devices**. Press **Remove** beside the phone and answer the card. The phone is then out on all of your devices; one that is off cuts it off as soon as it is back and hears of it. To use the phone again, pair it again.
+
+## The MOSS folder on your phone
+
+Your bots and agents can read and change files in one folder on your phone, called MOSS. Ask for it in your own words: "put the packing list on my phone", or "read the notes I saved in the MOSS folder on my phone". They see nothing else on the phone: no photos, and no other app's files.
+
+- **On an iPhone** the folder is in Files, under **On My iPhone**. **On Android** it is a place of its own in the Files app.
+- In MOSS on the phone, **Settings, This phone** shows how much is in it, and **Open in Files** goes there.
+- It works while MOSS is open on the phone. When it is not, the bot tells you so and asks you to open it.
+- Your approval level holds as on a computer: below **Fully automatic**, a bot asks before it deletes a file there.
