@@ -33,6 +33,13 @@ final class ReplyThreadUITests: XCTestCase {
 
     func testEscapeClosesIt() {
         open()
+        // The search answers its key first: then the keys reach the app here, and what follows says something about Escape.
+        app.typeKey("k", modifierFlags: .command)
+        let search = app.descendants(matching: .any).matching(identifier: "search-tabs").firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "the keys reach the app")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(search.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(thread.exists)
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(thread.waitForNonExistence(timeout: 10))
     }
