@@ -24,6 +24,10 @@ name: pictures-code
 on:
   workflow_dispatch:
     inputs:
+      keep:
+        description: "true: a newer run of this workflow on the branch does not end this one"
+        type: boolean
+        default: false
       readme_only:
         description: "Take only the README's pictures"
         type: boolean
@@ -51,13 +55,14 @@ on:
         type: choice
         options: [macos, windows, linux]
         default: macos
+run-name: ${{ inputs.keep && 'pictures-code · kept' || '' }}
 
 permissions:
   contents: read
   packages: read
 
 concurrency:
-  group: pictures-code-${{ github.ref }}-${{ inputs.floating_only && 'floating' || inputs.glass_windows && 'windows' || inputs.walk_only && format('walk-{0}', inputs.walk_on) || 'mac' }}
+  group: pictures-code-${{ github.ref }}-${{ inputs.floating_only && 'floating' || inputs.glass_windows && 'windows' || inputs.walk_only && format('walk-{0}', inputs.walk_on) || 'mac' }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
