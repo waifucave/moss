@@ -120,6 +120,7 @@ final class CodeLayoutPictures: XCTestCase {
         clipboard.tap()
         let paste = app.buttons["Paste"].firstMatch
         try ready(paste)
+        XCTAssertGreaterThan(paste.frame.width, 80, "it is there to be pressed")
         try capture("screen-watch-clipboard", when: item("Copy"))
         app.buttons["Copy"].firstMatch.tap()
         // "Copied" goes sooner than a test on a slow machine looks: the paste below shows that it was.

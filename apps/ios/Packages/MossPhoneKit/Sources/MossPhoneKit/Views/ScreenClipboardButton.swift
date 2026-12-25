@@ -8,13 +8,18 @@ struct ScreenClipboardButton<Face: View>: View {
     let paste: (ScreenClip?) -> Void
     @ViewBuilder let face: Face
     @State private var open = false
+    /// The system's button has no width of its own: both have this one, whatever the letters' size.
+    @ScaledMetric private var letters = 118.0
+    @ScaledMetric private var line = 44.0
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         Button { open = true } label: { face }
             .popover(isPresented: $open) {
-                HStack(spacing: 10) {
+                let sides = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+                sides {
                     Button { open = false; copy() } label: {
-                        Label("Copy", moss: .copy).font(.body).frame(height: Self.height).padding(.horizontal, 16)
+                        Label("Copy", moss: .copy).font(.body).lineLimit(1).frame(width: width, height: height)
                             .background(Theme.quietButtonFill, in: Capsule()).contentShape(Capsule())
                     }
                     .buttonStyle(.plain).accessibilityIdentifier("screen-copy")
@@ -22,14 +27,15 @@ struct ScreenClipboardButton<Face: View>: View {
                         open = false
                         Task { @MainActor in paste(await ScreenClipboard.clip(from: given)) }
                     }
-                    .frame(height: Self.height).fixedSize().accessibilityIdentifier("screen-paste")
+                    .frame(width: width, height: height).accessibilityIdentifier("screen-paste")
                 }
                 .padding(14)
                 .presentationCompactAdaptation(.popover)
             }
     }
 
-    private static var height: CGFloat { 44 }
+    private var width: CGFloat { min(letters, 280) }
+    private var height: CGFloat { max(44, min(line, 76)) }
 }
 
 /// `UIPasteControl`, in the look of the button beside it.
@@ -38,9 +44,6 @@ private struct PasteControl: UIViewRepresentable {
 
     func makeUIView(context: Context) -> Holder { Holder() }
     func updateUIView(_ v: Holder, context: Context) { v.pasted = pasted }
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView v: Holder, context: Context) -> CGSize? {
-        CGSize(width: v.control.intrinsicContentSize.width, height: max(44, v.control.intrinsicContentSize.height))
-    }
 
     final class Holder: UIView {
         var pasted: ([NSItemProvider]) -> Void = { _ in }
