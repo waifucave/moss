@@ -273,7 +273,7 @@ export async function run(ctx: Ctx): Promise<void> {
     ] },
     { phrase: "Have two helpers check the texts and the pictures", rounds: [
       { text: "Two of them, at the same time.", calls: [{ tool: "Agent", input: { description: "Check the texts", prompt: "HELPER: check the texts of every page", subagent_type: "general-purpose" } }, { tool: "Agent", input: { description: "Check the pictures", prompt: "HELPER: check the pictures of every page", subagent_type: "general-purpose" } }] },
-      { text: "Both are back. The texts are fine; two pictures are larger than they need to be." },
+      { text: "Both are at work. I’ll say what they found when they are back." },
     ] },
     { phrase: "HELPER: check the texts of every page", rounds: (k) => k < 4 ? { text: `Reading page ${k + 1}.`, calls: [{ tool: "Read", input: { file_path: at(web, `src/pages/${parts[k]}.ts`) } }, bash("sleep 1", "Wait for the page")] } : { text: "All texts are fine." } },
     { phrase: "HELPER: check the pictures of every page", rounds: (k) => k < 6 ? { text: `Measuring picture ${k + 1}.`, calls: [bash("sleep 2; echo 320 KB", "Measure the picture")] } : { text: "Two pictures are too large: the cart's and the start page's." } },
@@ -438,7 +438,7 @@ export async function run(ctx: Ctx): Promise<void> {
     await station("helpers and a command beside the work", 240_000, async () => {
       await step("Two helpers", () => ask("Have two helpers check the texts and the pictures"), { film: 8, settle: 1200 });
       await idle(90_000);
-      await step("The helpers are back", async () => undefined, { quiet: true });
+      await step("The helpers at work", async () => undefined, { quiet: true });
       await step("A command left running", () => ask("Start the preview and leave it running"), { film: 4, settle: 1000 });
       await idle(60_000).catch((e: unknown) => finding("A background command", `the turn did not end while the command runs (${why(e)})`));
       await step("It runs beside the finished turn", async () => undefined, { quiet: true, settle: 2500 });
