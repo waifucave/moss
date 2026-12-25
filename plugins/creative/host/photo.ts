@@ -265,7 +265,17 @@ export class Photo extends Desks<Copy> {
     return `Opened ${baseName(path)} with PhotoCraft's command-line program (${programPath(this.#platform())}; no panel; ${layered ? "the file is changed only by PhotoSave" : `${baseName(path)} stays as it is: PhotoSave with no path writes a .psd beside it`}).${await this.notes(PHOTOS, by, path, "PhotoSave")}`;
   }
 
-  async execute(command: string, params: unknown, path: unknown, by = ""): Promise<string> {
+  /** The copy's layers, top first, as a refusal names them: a group's own follow it. */
+  async #layersOf(prog: string, c: Copy): Promise<string> {
+    type Listed = { id?: unknown; name?: unknown; children?: Listed[] };
+    const all: string[] = [];
+    const walk = (list: Listed[]): void => { for (const l of list) { all.push(`${String(l.id)} ${JSON.stringify(l.name)}`); walk(l.children ?? []); } };
+    walk((JSON.parse(await this.#exec(prog, ["info", c.file], c.dir)) as { layers?: Listed[] }).layers ?? []);
+    return all.length > 50 ? `${all.slice(0, 50).join(", ")} and ${all.length - 50} more (PhotoInspect lists them)` : all.join(", ");
+  }
+
+  /** One command on the copy. `layer` is selected before it in the same run of the program, which keeps no selection from one run to the next. */
+  async execute(command: string, params: unknown, path: unknown, by = "", layer?: string | number): Promise<string> {
     const c = await this.#copyFor(path, by);
     const prog = await this.program();
     const kind = extOf(c.file), as = (PHOTO.layered as readonly string[]).includes(kind) ? kind : PHOTO.own;
@@ -273,11 +283,15 @@ export class Photo extends Desks<Copy> {
     const p = params !== null && typeof params === "object" && Object.keys(params as object).length > 0 ? JSON.stringify(params) : undefined;
     let said: string;
     try {
-      said = await this.#exec(prog, ["run", c.file, "--cmd", command, ...(p !== undefined ? ["--params", p] : []), "--out", out], c.dir);
+      const first = layer === undefined ? [] : ["--cmd", "layer.select", "--params", JSON.stringify({ layer })];
+      said = await this.#exec(prog, ["run", c.file, ...first, "--cmd", command, ...(p !== undefined ? ["--params", p] : []), "--out", out], c.dir);
+      // A line for each command: the selection's own is not what was asked for.
+      if (layer !== undefined) said = said.split("\n").slice(1).join("\n").trim();
       renameSync(join(c.dir, out), join(c.dir, file));
     } catch (e) {
       // A run that failed, timed out or printed too much leaves the copy as it was.
       rmSync(join(c.dir, out), { force: true });
+      if (layer !== undefined && command !== "layer.select" && e instanceof Error && e.message.includes("`layer.select`:")) refuse(`${baseName(c.from)} has no layer ${JSON.stringify(layer)}, so nothing was changed. Its layers, top first: ${await this.#layersOf(prog, c)}.`);
       throw e;
     }
     if (c.file !== file) rmSync(join(c.dir, c.file), { force: true });

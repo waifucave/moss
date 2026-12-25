@@ -44,6 +44,7 @@ export const CREATIVE_LARGE_DESIGN_STEP = "creative: a design with a large pictu
 export const CREATIVE_PHOTO_ASK_STEP = "creative: with no Photo panel open, a bot's PhotoStatus, PhotoCommands and PhotoInspect never ask for PhotoCraft's command-line program (each says it isn't downloaded yet, with no card); its first PhotoOpen raises the plugin's own confirm card, answered no, the bot is told plainly and nothing is downloaded";
 export const CREATIVE_PHOTO_INVERT_STEP = "creative: the confirm card answered yes, the engine places PhotoCraft's command-line program (its path printed) and a bot's PhotoExecute image.adjustments.invert and PhotoSave leave the PNG that was opened as it is and write a .psd beside it, whose copy as a PNG has every pixel really inverted; no PhotoCraft application is running and no panel opened";
 export const CREATIVE_PHOTO_CONVERT_STEP = "creative: a bot's PhotoSave with a path makes a copy by the program's convert: a PNG saved as a .jpg starts FF D8 FF, and the PNG on disk is unchanged";
+export const CREATIVE_PHOTO_LOWER_STEP = "creative: PhotoExecute with `layer` works on that layer, by the real command-line program: of two new layers the stroke is on the lower one in the .psd and not on the top one; a layer that isn't there is refused with the names of those that are";
 export const CREATIVE_PHOTO_LAYERS_STEP = "creative: two PhotoExecute calls on a .png build on one another, by the real command-line program: the first makes a layer, the second paints on it; the .psd PhotoSave writes holds both layers, the stroke on the new one; an export as .png is one flat picture with the stroke in it, and the picture that was opened is unchanged";
 export const CREATIVE_PHOTO_OWN_STEP = "creative: two coding sessions with a picture each: each one's PhotoExecute and PhotoSave land in its own .psd, by the real command-line program; a save over the other's file, and over a .psd the other saved since, is refused; with one session's picture open and changed in the Photo panel, the other's CreativeOpen makes a copy of its own, is refused with show: true while that work isn't saved, and shows its picture there after";
 export const CREATIVE_LIBRARY_ADD_STEP = "creative: the Photo library panel's bundled editor starts with no press and no download, empty, and the once-only sentence about where the photos live is shown; a JPEG and a PNG added by the bot (LibraryAdd), an exposure edit (LibraryExecute): the originals on disk are byte-identical";
@@ -55,7 +56,7 @@ export const CREATIVE_LIBRARY_RESTART_STEP = "creative: the library survives an 
 export const CREATIVE_LIBRARY_BROKEN_STEP = "creative: a kept backup that is not a zip: after an app restart the Photo library panel says plainly that the library could not be brought back, LibraryStatus says the restore failed, and the backup file's bytes are unchanged";
 export const CREATIVE_VIEW_STEP = "creative: the library shows a .pdf and an .eps a session made beside its list, each in its editor and unchanged on disk";
 export const CREATIVE_LIBRARY_NAME_STEP = "creative: a .pdf of the person's own, open beside the library's list with a change that isn't saved, gets another name in its editor: the page, the list, the disk and a later opening go by it, the change stays and is saved there; a name that is taken is said and changes nothing";
-export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_VECTOR_FIT_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_LARGE_PDF_STEP, CREATIVE_LARGE_VECTOR_STEP, CREATIVE_LARGE_DESIGN_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_PHOTO_LAYERS_STEP, CREATIVE_PHOTO_OWN_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
+export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_VECTOR_FIT_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_LARGE_PDF_STEP, CREATIVE_LARGE_VECTOR_STEP, CREATIVE_LARGE_DESIGN_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_PHOTO_LAYERS_STEP, CREATIVE_PHOTO_LOWER_STEP, CREATIVE_PHOTO_OWN_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
 
 /** What a save of a REST .json opened in Design says (the plugin's `JSON_READ_ONLY`). */
 export const JSON_SENTENCE = "a .json is opened read-only; save as .figcraft";
@@ -1632,6 +1633,31 @@ export async function creativePhotoLayersStep(ctx: ExampleCtx): Promise<string> 
     if (!near(rgb(16, 15), [0, 255, 0]) || !near(rgb(20, 2), PHOTO_RGB)) fail(`the flat export shows ${rgb(16, 15).join(",")} in the stroke and ${rgb(20, 2).join(",")} beside it`);
     if (!same(bytesOf(at("Layers.png")), base)) fail("the picture that was opened changed on disk");
     return `creative ${osName()}: layer.new.layer and then paint.stroke in two PhotoExecute calls on Layers.png: Layers.psd holds ${said}; the flat export has the stroke (${rgb(16, 15).join(",")}) on the picture's own colour (${rgb(20, 2).join(",")}); Layers.png is byte-identical`;
+  })();
+}
+
+/** The layer a command names is the one it works on, though it isn't the top one. */
+export async function creativePhotoLowerStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("photo-lower", async () => {
+    const folder = need();
+    if (!photoPlaced(ctx)) fail("needs the rows before (PhotoCraft's command-line program isn't placed)");
+    writeFileSync(join(folder, "Lower.png"), solidPng(40, 30, PHOTO_RGB));
+    const path = await treePath(ctx, "Lower.png");
+    for (const name of ["Low", "High"]) await tool(ctx, "PhotoExecute", { command: "layer.new.layer", params: { name }, path });
+    const stroke = { command: "paint.stroke", params: { points: [[4, 15, 1], [30, 15, 1]], size: 6, hardness: 1, color: "#00ff00" } };
+    const none = await tool(ctx, "PhotoExecute", { ...stroke, layer: "Middle" }, true);
+    if (!none.isError || !/Lower\.png has no layer "Middle", so nothing was changed\. Its layers, top first: \d+ "High", \d+ "Low", /.test(none.text)) fail(`a layer that isn't there answered: ${none.text.slice(0, 300)}`);
+    const by = await tool(ctx, "PhotoExecute", { ...stroke, layer: "Low" });
+    if (by.text.includes("layer.select") || !by.text.includes("paint.stroke")) fail(`the answer isn't the stroke's own: ${by.text.slice(0, 300)}`);
+    const saved = await tool(ctx, "PhotoSave", {});
+    if (!saved.text.startsWith("Saved Lower.psd")) fail(`PhotoSave: ${saved.text.slice(0, 200)}`);
+    const layers = psdLayers(bytesOf(join(folder, "Lower.psd"))), said = layers.map((l) => `${l.name} ${l.width}x${l.height}`).join(", ");
+    out(`lower layers_in_the_psd=${said}`);
+    const [, low, high] = layers;
+    if (layers.length !== 3 || low?.name !== "Low" || high?.name !== "High") fail(`Lower.psd holds ${said}, not the picture, Low and High`);
+    if (low!.width < 20 || low!.height < 4 || (low!.width === 40 && low!.height === 30) || high!.width * high!.height !== 0) fail(`the stroke isn't on Low alone (${said})`);
+    return `creative ${osName()}: paint.stroke with layer "Low" under an empty layer High: Lower.psd holds ${said}; layer "Middle" was refused with the names of the layers there are`;
   })();
 }
 
