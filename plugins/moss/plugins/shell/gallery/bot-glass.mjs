@@ -27,6 +27,8 @@ const range = (row) => { const red = row.map(([r]) => r); return Math.max(...red
 
 export async function checkBotGlass(page, name) {
   await page.evaluate(() => { document.querySelector(".messages").scrollTop = 850; });
+  await page.waitForFunction(() => { const pane = document.querySelector(".messages").getBoundingClientRect(); return [".soft-edge--top", ".soft-edge--foot"].every((q) => Math.abs(document.querySelector(q).getBoundingClientRect().right - pane.right) < 0.6); }, undefined, { timeout: 20000 });
+  await page.waitForTimeout(500);
   const sheet = await page.addStyleTag({ content: "/* What passes under the glass */" });
   const paint = (css) => sheet.evaluate(async (el, text) => { el.textContent = text; await new Promise((r) => setTimeout(r, 350)); }, `
     .messages > *, .jump, .composer__box > *, .conversation__capsule > *, .conversation__actions svg { visibility: hidden !important }
@@ -94,6 +96,8 @@ async function trial(page, name, paint, at) {
     now: "", narrow: ".soft-edge > i:nth-child(2) { display: none }", wide: ".soft-edge > i:nth-child(1), .soft-edge::after { display: none }", nopale: ".soft-edge::after { display: none }",
     nobox: ".composer { display: none !important }", nojump: ".jump { display: none !important }", square: ".conversation, .soft-edge, .soft-edge > i, .soft-edge::after { border-radius: 0 !important }",
     nomask: ".soft-edge > i { mask-image: none !important }", full: ".soft-edge > i { opacity: 1 !important }", tall118: ".soft-edge--foot { height: 118px !important }",
+    deepwide: ".soft-edge--foot > i:nth-child(2) { bottom: -48px !important }", footpale: ".soft-edge--foot::after { opacity: 1 !important; background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--bg) 50%, transparent) calc(100% - 24px), var(--bg)) !important }",
+    wideonly: ".soft-edge--foot > i:nth-child(1) { display: none }", promoted: ".soft-edge--foot { will-change: transform }", even: ".soft-edge--foot { height: 120px !important; bottom: 0 !important }",
     beyond: ".soft-edge--foot { bottom: -64px !important } .soft-edge--foot > i, .soft-edge--foot::after { }", page: ".messages, .middle, .conversation { bottom: auto } .window { height: calc(100% - 60px) !important }",
   };
   for (const [way, css] of Object.entries(ways)) {
