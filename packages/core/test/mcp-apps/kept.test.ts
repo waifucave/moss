@@ -130,7 +130,7 @@ test("a page of a session kept here, asked for from the person's other environme
   const act = (method: string, params: Record<string, unknown>) => actHere({ host: { get: (id: string) => (id === "s_one" ? { id, kind: "coding" } : undefined), keptHere: (id: string) => id === "s_one" } as never, method: personMethods(methods) as never }, { method, params });
   expect(await act("mcpApp.open", { session: "s_one", callId: "t1" })).toMatchObject({ html: "<p>chart</p>" });
   const told = await act("mcpApp.request", { session: "s_one", callId: "t1", message: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "plot", arguments: {} } } });
-  expect(told).toMatchObject({ messages: [{ id: 1, result: { content: [] } }] });
+  expect(told).toMatchObject({ messages: [{ id: 1, result: { content: [{ type: "text", text: "" }] } }] });
   expect(e.ran).toEqual(["plot"]);
   await expect(act("mcpApp.open", { session: "s_two", callId: "t1" })).rejects.toThrow();
 });
