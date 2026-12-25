@@ -58,7 +58,7 @@
 .creative__sheet { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: var(--moss-space-xs, 4px) var(--moss-space-s, 8px); border-bottom: 1px solid rgba(127, 127, 127, 0.25); }
 .creative__sheet p { flex: 1 1 200px; margin: 0; }
 
-.creative__cover { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; background: var(--moss-color-bg, #fff); color: var(--moss-color-text-muted, #666); }
+.creative__cover { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; background: var(--moss-color-canvas, #fff); color: var(--moss-color-text-muted, #666); }
 
 /* The canvas and, in the Quiet style, the strip that rests on it (plugins/creative/client/quiet.tsx). */
 .creative__work { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
@@ -70,6 +70,6 @@
 .creative__ask button:hover:not(:disabled) { background: var(--moss-color-hover, #efefef); }
 .creative__ask button:disabled { opacity: 0.45; cursor: default; }
 .creative__ask button:focus-visible { outline: var(--moss-focus-ring-width, 1.5px) solid var(--moss-focus-ring-color, #7a7a7a); outline-offset: 1px; }
-.creative__ask button.creative__ask-main, .creative__ask button.creative__ask-main:hover:not(:disabled) { background: var(--moss-color-text, #0a0a0a); color: var(--moss-color-bg, #fff); font-weight: 600; }
+.creative__ask button.creative__ask-main, .creative__ask button.creative__ask-main:hover:not(:disabled) { background: var(--moss-color-text, #0a0a0a); color: var(--moss-color-text-inverse, #fff); font-weight: 600; }
 .creative__ask button.creative__ask-main:hover:not(:disabled) { opacity: 0.86; }
 .creative__work:has(.creative__ask) .moss-quiet__note { top: 110px; }

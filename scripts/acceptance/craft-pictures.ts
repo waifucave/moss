@@ -134,6 +134,25 @@ async function photosMade(ctx: ExampleCtx, plugin: string): Promise<void> {
     async () => `${asked ?? "nothing exported"}; the question: ${(await inLayer<string>(ctx, plugin, `(document.querySelector('${MADE}') || {}).textContent || ''`)) ?? "none"}`);
 }
 
+/** The contrast of the words on each of the question's buttons with what is behind them (WCAG's ratio): a main button whose
+ *  words can't be read in one of the two looks is a problem, as it was in dark with a colour name MOSS doesn't give. */
+async function photosMadeReadable(ctx: ExampleCtx, plugin: string): Promise<{ line: string; low: string[] }> {
+  const said = await inLayer<string>(ctx, plugin, `(() => {
+    const px = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const rgba = (c) => { px.clearRect(0, 0, 1, 1); px.fillStyle = c; px.fillRect(0, 0, 1, 1); return [...px.getImageData(0, 0, 1, 1).data]; };
+    const light = (c) => { const [r, g, b] = c.map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const card = document.querySelector('${MADE}');
+    if (card === null) return '[]';
+    return JSON.stringify([...card.querySelectorAll('p, button')].map((el) => {
+      const own = rgba(getComputedStyle(el).backgroundColor), ground = own[3] > 250 ? own : rgba(getComputedStyle(card).backgroundColor);
+      const a = light(rgba(getComputedStyle(el).color)), b = light(ground);
+      return [el.textContent, Math.round(10 * (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)) / 10];
+    }));
+  })()`);
+  const all = JSON.parse(said || "[]") as [string, number][];
+  return { line: all.map(([t, r]) => `"${t}" ${r}`).join(", ") || "no question", low: all.length === 0 ? ["no question"] : all.filter(([, r]) => r < 4.5).map(([t, r]) => `"${t}" ${r}`) };
+}
+
 /** Closing the panel meanwhile asks; kept open, the press on Save them… puts both into the folder picked, and the question is gone. */
 async function photosMadeSaved(ctx: ExampleCtx, e: EditorSpec): Promise<string> {
   const folder = join(ctx.userHome, "photos-made"), picks = join(ctx.root, UNIT_FILE_PICKS);
@@ -918,6 +937,11 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
         say(`${name} strip ${bar}`);
         const b = JSON.parse(bar);
         if (b.headers !== 1 || (strip.chrome !== undefined && b.chrome !== strip.chrome) || b.buttons !== strip.buttons || !b.fits || !b.fills || !b.undo) into.problems.push(`${name}: strip ${bar}`);
+      }
+      if (name0 === PHOTOS_MADE && plugin !== undefined) {
+        const { line, low } = await photosMadeReadable(ctx, plugin);
+        say(`${name} the question's contrast ${line}`);
+        if (low.length > 0) into.problems.push(`${name}: words of the question that can't be read well: ${low.join(", ")}`);
       }
       // Sheets' editor is told MOSS's look with each change (its theme message): the appearance it was last sent follows the switch.
       if (panel?.key === "sheets" && plugin !== undefined) {

@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateManifest } from "@waifucave/moss-plugin-sdk";
+import { TOKENS, cssVar } from "../../../packages/plugin-sdk/src/catalogs/tokens";
 import { APPS, PHOTO, PHOTO_SIZES } from "../shared/apps";
 import { LIBRARY, LIBRARY_OPENS } from "../shared/library";
 import { READ_ONLY_TOOLS, TOOLS } from "../host/tools";
@@ -131,5 +132,12 @@ describe("the Creative manifest", () => {
     expect(shown.replace(/\.(vectorcraft|figcraft)/g, "")).not.toMatch(/artcraft|vectorcraft|pdfcraft|figcraft/i);
     for (const app of [...APPS, { id: LIBRARY.id }]) for (const f of ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE"]) expect(readFileSync(join(ROOT, "LICENSES", app.id, f), "utf8").length).toBeGreaterThan(500);
     expect(readFileSync(join(ROOT, "README.md"), "utf8")).toContain("Vector, PDF, Design and Photo run VectorCraft, PdfCraft, FigCraft and PhotoCraft by the ArtCraft team (MIT or Apache-2.0), in MOSS’s own patched builds of them");
+  });
+
+  test("every colour its panels' styles name is one MOSS gives (an unknown name falls back to the light look's, also in dark)", () => {
+    const given = new Set(TOKENS.map((t) => cssVar(t.name)));
+    const named = [...readFileSync(join(ROOT, "client/styles.css"), "utf8").matchAll(/var\((--moss-color-[a-z0-9-]+)/g)].map((x) => `var(${x[1]})`);
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.filter((n) => !given.has(n))).toEqual([]);
   });
 });
