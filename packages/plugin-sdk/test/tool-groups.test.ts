@@ -20,8 +20,7 @@ test("a page has a tools part for what lists tools and for a connector that isn'
 });
 
 test("the question mark says a connector's rule on a connector's page, and the level's on any other plugin's", () => {
-  const { plugins } = connectorAnswer();
-  const own = { ...plugins[0]!, pluginId: "weather", connector: false };
-  const view = { plugins: [...plugins, own] };
+  const notes = { ...connectorAnswer().plugins[0]!, tools: [] };
+  const view = { plugins: [notes, { ...notes, pluginId: "weather", connector: false }] };
   expect(["mcp-notes", "weather"].map((id) => toolGroupsHelp(view, id))).toEqual([TOOL_WORDS.help, TOOL_WORDS.ownHelp]);
 });
