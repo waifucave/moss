@@ -466,6 +466,8 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
         options = listOf(CardOption("approve", CardOption.Kind.approve, "Set up"), CardOption("deny", CardOption.Kind.deny, "Not now")),
         say = CardSay("Set up GitHub?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), title = "Set up GitHub?", line = "Alpha wants to search your GitHub repository.", acts = listOf("reason"), words = "Alpha wrote the reason above."),
         access = "app", accessRow = "connector:github")
+    /** The same of a bot on Laptop, seen from a phone that is with Studio. */
+    val setUpThereCard = setUpTokenCard.let { it.copy(computer = "Laptop", fields = LinkedHashMap(it.fields + ("reason" to SealedValue.Text("The steps are in Settings, Plugins, GitHub, on Laptop.")))) }
     /** The fields of the connectors set up by hand. The keys are made up and never held: only whether one is kept. */
     fun setUpFields(token: Boolean) = listOf(
         SettingsEntry("plugin:moss/github.token", "plugin:moss/github", "Token", apps = listOf("moss", "moss-code"), kind = "secret", set = token, belongs = SettingBelongs.Person, change = SettingChange.yes),
