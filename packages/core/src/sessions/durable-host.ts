@@ -1477,8 +1477,8 @@ export class DurableSessionHost implements SessionHost {
     }
     // The user's message drops a cache-timed compaction, which is tried again later (§6.3).
     if (s.compacting?.reason === "cache") s.compacting.abort.abort("the user's message");
-    // To an agent that takes a message mid-turn (Codex's steering), it joins the running turn.
-    if (wait !== true && s.running && (s.meta.kind === "coding" || s.meta.kind === "agent") && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
+    // To an agent that takes a message mid-turn (Codex's steering), it joins the running turn; never one the person just stopped: it is the next one's.
+    if (wait !== true && s.running && s.running.stoppedByUser !== true && (s.meta.kind === "coding" || s.meta.kind === "agent") && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
       const steered = this.#steer(s, s.driver, full);
       await this.#kept(s);
       this.#previewSent(s, full, steered.seq);

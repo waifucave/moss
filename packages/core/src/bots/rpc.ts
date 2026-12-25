@@ -312,7 +312,9 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (images !== undefined && !bots.botsRunHere().includes(v.bot)) {
         throw new MethodError(ERR.INVALID_PARAMS, "images reach only a bot whose conversation runs on this environment", { code: IMAGE_REFERENCE_INVALID });
       }
-      const { seq } = await bots.sendUserTo(v.bot, input, message, true);
+      const saying = bots.sendUserTo(v.bot, input, message, true);
+      if (bots.botsRunHere().includes(v.bot)) ctx.stands?.();
+      const { seq } = await saying;
       attached.commit();
       return { seq };
     }
@@ -326,7 +328,10 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       attached.commit();
       return { seq };
     }
-    const { seq } = await host.sendUser(id, { ...input, ...(message.wait === true ? { wait: true as const } : {}) });
+    // (One that takes a stopped session up again stands once the session is open.)
+    const wakes = host.canResume(id), saying = host.sendUser(id, { ...input, ...(message.wait === true ? { wait: true as const } : {}) });
+    if (!wakes) ctx.stands?.();
+    const { seq } = await saying;
     attached.commit();
     return { seq };
   });
@@ -966,7 +971,7 @@ export interface PeerSessionMethodsDeps {
   /** The MOSS home, beside which a session's pictures are kept. Without it a relayed message carries none. */
   home?: string;
   bots: Pick<BotService, "has" | "botsRunHere" | "mainSession" | "computerFor">;
-  host: Pick<DurableSessionHost, "get" | "sendUser" | "deliver"> & Partial<Pick<DurableSessionHost, "botsThatWrote" | "runsElsewhere">>;
+  host: Pick<DurableSessionHost, "get" | "sendUser" | "deliver"> & Partial<Pick<DurableSessionHost, "botsThatWrote" | "runsElsewhere" | "canResume">>;
   clock: Pick<Clock, "now">;
   /** The paired devices (lane H): whose answer key signs a user's message. Without it, no relayed message is signed. */
   devices?: Pick<DeviceRegistry, "get" | "verifyAnswer">;
@@ -1037,7 +1042,7 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
         }
       }
       const signed = deps.devices === undefined ? false : await verifyUserMessage({ session: id, device, message }, { now: deps.clock.now(), sha256, devices: deps.devices });
-      const { seq } = await deps.host.sendUser(id, {
+      const wakes = deps.host.canResume?.(id) === true, saying = deps.host.sendUser(id, {
         text: message.text,
         device,
         sentAt: message.sentAt ?? sentAt,
@@ -1050,7 +1055,8 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
         ...(spoken === undefined ? {} : { spoken }),
         ...(message.wait === true && v.kind !== "bot" ? { wait: true as const } : {}),
       });
-      return { seq };
+      if (!wakes) ctx.stands?.();
+      return { seq: (await saying).seq };
     }),
   };
 }
@@ -1088,7 +1094,7 @@ export function contractErrorOf(err: unknown): unknown {
 export function sentThere(methods: Record<string, MethodHandler>): (raw: unknown, ctx: MethodContext) => Promise<unknown> {
   return async (raw, ctx) => {
     if (ctx.sent === undefined || ctx.from === undefined) throw new ContractError("invalid", "a message from another environment says which device it is from");
-    try { return await methods[DEVICES_METHODS.peerSessionDeliver.name]!({ ...(raw as object), ...ctx.sent }, { caller: { kind: "peer", device: ctx.from.device }, ...(ctx.person === undefined ? {} : { person: ctx.person }) }); } catch (err) { throw contractErrorOf(err); }
+    try { return await methods[DEVICES_METHODS.peerSessionDeliver.name]!({ ...(raw as object), ...ctx.sent }, { caller: { kind: "peer", device: ctx.from.device }, ...(ctx.person === undefined ? {} : { person: ctx.person }), ...(ctx.stands === undefined ? {} : { stands: ctx.stands }) }); } catch (err) { throw contractErrorOf(err); }
   };
 }
 

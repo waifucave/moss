@@ -57,6 +57,8 @@ export interface MethodContext {
   /** A message of the person's own: the environment that carried it here took it from them itself, never from a bot, a session or a plugin. Read from
    *  the one door alone (`KeptAct.person`), never from a connection here. */
   person?: true;
+  /** What was said stands in its conversation: the next call about that session may go (`links/in-order.ts`), before this one is answered. */
+  stands?: () => void;
 }
 
 /** What goes with a carried message beside the message itself (`peer.session.send`'s other params). */

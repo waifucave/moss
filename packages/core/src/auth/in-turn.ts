@@ -1,6 +1,9 @@
 // Windows' credential store loses changes made side by side: a removal it calls done can still be there, and a value just written can be gone
 // (counted on Windows Server 2025, 2026-12-24: 750 of 750 removals held one at a time, 658 of 750 beside another). So this process makes its
 // calls one after another, and a change counts only once a read shows it; one that doesn't hold is made again, and said when it never does.
+// Another process that writes to it at that moment is not in this line: then an item can be there again after a read said it was gone (two
+// processes, Windows Server 2025, 2026-12-25: 1 of 600; one process: none of 600). A release keeps only its secrets file's key there; that
+// file gave none back in 1,266 removals, 666 of them beside a second process that wrote to it.
 import { ContractError } from "../contracts/common";
 import type { SecretsCalls } from "./test-isolation";
 

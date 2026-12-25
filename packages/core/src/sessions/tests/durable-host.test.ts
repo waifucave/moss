@@ -2241,6 +2241,22 @@ describe("DurableSessionHost: the person's Stop (lead L10, M17)", () => {
     expect(host.get("b_alpha")?.status).toBe("idle");
   });
 
+  test("a message right after a Stop isn't said into the turn that is ending: it is the next turn's", async () => {
+    const { host } = durable();
+    class Steered extends FakeSessionDriver { steered: string[] = []; canSteer(): boolean { return true; } async steer(i: { text: string }): Promise<"refused"> { this.steered.push(i.text); return "refused"; } }
+    const d = new Steered();
+    host.open({ id: "s_one", kind: "coding", computer: "Studio", backend: "fake" }, d);
+    await host.sendUser("s_one", user("Run the tests"));
+    await flush();
+    const stop = host.interrupt("s_one", { by: "user" }), next = host.sendUser("s_one", user("Only the fast ones"));
+    await flush();
+    await Promise.all([stop, next]);
+    await flush();
+    expect(d.steered).toEqual([]);
+    expect(d.turns.map((t) => (t.input as { text: string }).text)).toEqual(["Run the tests", "Only the fast ones"]);
+    await host.close();
+  });
+
   test("an agent's report that started the stopped turn is delivered with the person's next message, once", async () => {
     const { home, clock, host } = durable();
     const d = new AckingDriver();

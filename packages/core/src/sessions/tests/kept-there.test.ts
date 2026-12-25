@@ -95,6 +95,19 @@ test("a bot's own conversation is stopped from another environment where it runs
   expect(await why(act("session.interrupt", "b_here0000", false))).toBe("That session isn't here.");
 });
 
+test("two changes that came from another environment in one breath are done here in the order they came", async () => {
+  let go!: () => void;
+  const slow = new Promise<void>((r) => { go = r; }), models: unknown[] = [];
+  const host = { get: () => ({ kind: "coding" }), keptHere: () => true } as never;
+  const act = (model: string) => actHere({ host, method: () => async (p) => { if (model === "one") await slow; models.push((p as { model: string }).model); return { ok: true }; } }, { method: "session.setModel", params: { id: "c_here", model } }, "laptop0000000000000a");
+  const both = [act("one"), act("two")];
+  await Bun.sleep(10);
+  expect(models).toEqual([]);
+  go();
+  expect(await Promise.all(both)).toEqual([{ ok: true }, { ok: true }]);
+  expect(models).toEqual(["one", "two"]);
+});
+
 test("an environment still starting as it is told what is kept here is told all of it once it says what it keeps itself, and each once", async () => {
   type Lists = ConstructorParameters<typeof SessionLists>[0];
   const heard: Record<string, string[]> = { Studio: [], Laptop: [] };

@@ -11,6 +11,7 @@ import { z } from "zod";
 import { carried, DeviceId, DEVICES_METHODS, LEVELS, MOSS_METHODS, phoneLacks, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
 import { awayError, awayWords, type OutOf } from "../links/away";
 import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
+import { InOrder, standing, type Goes } from "../links/in-order";
 import { MethodError, type MethodHandler } from "../rpc/handler";
 import type { DurableSessionHost, HandedMeta, ToldSession } from "./durable-host";
 import { Meta as HandedMetaShape } from "../agents/hand-over";
@@ -204,6 +205,9 @@ const DONE = new WeakMap<object, DoneOnce>();
 /** One of it for each environment's sessions. */
 const doneOnce = (host: object): DoneOnce => { let d = DONE.get(host); if (d === undefined) DONE.set(host, d = new DoneOnce()); return d; };
 
+const ORDER = new WeakMap<object, InOrder>();
+const orderOf = (host: object): InOrder => { let l = ORDER.get(host); if (l === undefined) ORDER.set(host, l = new InOrder()); return l; };
+
 /** The keeper's side: the act on this computer's own method. */
 export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere"> & Partial<Pick<DurableSessionHost, "runsNowHere">>; method(name: string): MethodHandler | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "publicKey" | "answerKey" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
   const { method, params, phone, by, once, startedBy, named, sent, window, person } = KeptAct.parse(raw);
@@ -228,10 +232,14 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   // (Still starting: asked again until it is up, `AnyPlace.ask`; an older one takes it as one that can't be reached yet.)
   if (run === undefined) throw new ContractError("computer_offline", "This environment isn't ready yet. Try again in a moment.", { reason: "starting" });
   try {
-    return await doneOnce(o.host).run(once, async () => run(params, {
+    // (In the order they came, as those pressed here: links/in-order.ts.)
+    const at = standing(method, params);
+    const act = (goes?: Goes): Promise<unknown> => doneOnce(o.host).run(once, async () => { const doing = run(params, {
       caller: as, ...(device === undefined ? {} : { from: { device, ...(phone === true ? { phone: true as const } : {}) } }),
       ...(startedBy === undefined ? {} : { by: startedBy }), ...(named === undefined ? {} : { named }), ...(once === undefined ? {} : { once }), ...(sent === undefined ? {} : { sent }), ...(window === undefined ? {} : { window }), ...(person === undefined ? {} : { person }),
-    }));
+      ...(goes === undefined || at?.says !== true ? {} : { stands: goes.stands }),
+    }); goes?.begun(); return doing; });
+    return await (at === undefined ? act() : orderOf(o.host).run(at, act));
   } catch (err) {
     if (!(err instanceof MethodError)) throw err;
     const code = err.data?.["code"], about = err.data?.["about"];
