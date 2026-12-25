@@ -505,6 +505,9 @@ export class FileDeviceRegistry implements DeviceRegistry {
     });
   }
 
+  /** Whether the entry goes on only because the key store hasn't said whether the list was sealed before: nothing is signed or passed on for it. */
+  unsure(id: string): boolean { return this.#unsure?.ids.has(id) === true; }
+
   /** Takes one of them out of the file. */
   forgetUnconfirmed(id: string): boolean {
     const had = this.#apart.length;
@@ -519,6 +522,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
 
   /** The device comes in now, by a way that counts: what stood in the file under its id is no more. */
   #comesIn(id: string): void {
+    this.#unsure?.ids.delete(id);
     if (!this.#apart.some((d) => d.id === id)) return;
     this.#apart = this.#apart.filter((d) => d.id !== id);
     delete this.#state.answerKeyGone[id];

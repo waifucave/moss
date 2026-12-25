@@ -90,6 +90,14 @@ describe("the device list", () => {
     }
   });
 
+  test("a sealed list without its seals lets nobody in", async () => {
+    const w = await world(), r = await w.start(), laptop = await w.device("Laptop");
+    await r.add(laptop.record, { via: "terminal" });
+    w.edit((f) => { delete f.seals; });
+    const again = await w.start();
+    expect([names(again), again.unconfirmed().map((d) => d.name)]).toEqual([["Studio"], ["Laptop"]]);
+  });
+
   test("one of them paired again is back like any other; taken out, it is gone from the file", async () => {
     const w = await world(), r = await w.start(), a = await w.device("Laptop"), b = await w.device("Unknown");
     await r.add((await w.device("Server")).record, { via: "terminal" });

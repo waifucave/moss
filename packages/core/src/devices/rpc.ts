@@ -512,10 +512,12 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
 
     [M.deviceRevoke.name]: handler(M.deviceRevoke, async (p, ctx): Promise<ChangeResult> => {
       requireUser(ctx, "revoke a device");
-      // One that is only named in the list (`unconfirmed`) has no link and no rights to lose: taken out of it at once.
-      if (registry.get(p.id) === undefined && registry.forgetUnconfirmed(p.id)) {
-        await registry.kept();
-        return { applied: true };
+      // One that is only named in the list (`unconfirmed`) has no link to cut and nothing at a service: taken out of it, asked as any other.
+      const odd = registry.get(p.id) === undefined ? registry.unconfirmed().find((x) => x.id === p.id) : undefined;
+      if (odd !== undefined) {
+        return confirmed(ctx, () => { registry.forgetUnconfirmed(odd.id); }, changeCard({ title: "Remove a device?", does: `take ${nameInLine(odd.name) ?? "this device"} out of the list of your devices`, acts: nameInLine(odd.name) === undefined ? ["detail"] : [], ...askedFrom(ctx) }, "device-revoke", verbs("Remove", "Keep"), "Remove a device?", "It isn't let in now", [
+          { label: "The device", value: odd.name, name: true }, { label: "What it is", value: deviceKindWords(odd.kind) },
+        ], undefined, ctx.caller.kind === "user" && ctx.caller.device !== undefined ? { askedBy: ctx.caller.device } : { thisOnly: true }));
       }
       const d = registry.get(p.id);
       if (!d || d.revokedAt !== undefined) throw new MethodError(ERR.NOT_FOUND, `no device ${p.id}`);
