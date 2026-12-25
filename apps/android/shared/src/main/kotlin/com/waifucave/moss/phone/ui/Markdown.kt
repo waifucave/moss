@@ -542,7 +542,8 @@ object MarkdownParser {
 @Composable
 fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graphics.Color = MossTheme.colors.code,
                  link: androidx.compose.ui.graphics.Color = MossTheme.colors.link, underline: Boolean = true,
-                 /** The text it goes into draws the known sites' signs ([LinkedWords]); else their names stand alone. */ signs: Boolean = false): AnnotatedString {
+                 /** The text it goes into draws the known sites' signs ([LinkedWords]); else their names stand alone. */ signs: Boolean = false,
+                 /** A bare address of a known site is said by its name; MOSS Code's answers keep the address, as on the iPhone. */ sites: Boolean = true): AnnotatedString {
     return buildAnnotatedString {
         for (r in runs) {
             val style = SpanStyle(
@@ -556,7 +557,7 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
             val target = r.link
             if (target != null) {
                 pushLink(LinkAnnotation.Url(target, TextLinkStyles(style.merge(SpanStyle(color = link, textDecoration = if (underline) TextDecoration.Underline else null)))))
-                val known = if (KnownSite.bare(r.text, target)) KnownSite.of(target) else null
+                val known = if (sites && KnownSite.bare(r.text, target)) KnownSite.of(target) else null
                 if (known == null) append(r.text) else {
                     if (signs) { appendInlineContent("site-" + known.site.name, known.site.name); append("\u00A0") }
                     append(known.name)
@@ -634,12 +635,12 @@ internal fun MarkdownBlockView(block: MdBlock, bubble: Boolean = false, across: 
     val c = MossTheme.colors
     val words = if (bubble) MossType.chat else MossType.body
     when (block) {
-        is MdBlock.Paragraph -> if (across) LinkedWords(markdownText(block.inlines, link = codeLink(), underline = false, signs = true), style = MossType.body.copy(color = c.text, lineHeight = 24.sp))
+        is MdBlock.Paragraph -> if (across) Text(markdownText(block.inlines, link = codeLink(), underline = false, sites = false), style = MossType.body.copy(color = c.text, lineHeight = 24.sp))
             else LinkedWords(markdownText(block.inlines, signs = true), style = words.copy(color = c.text))
         // In a bubble a heading doesn't shout: the words' own size, bold, whatever its level.
         is MdBlock.Heading -> if (bubble) LinkedWords(markdownText(block.inlines, signs = true), style = words.copy(color = c.text, fontWeight = FontWeight.Bold)) else {
             val size = when (block.level) { 1 -> 22.sp; 2 -> 20.sp; 3 -> 18.sp; else -> 16.sp }
-            LinkedWords(markdownText(block.inlines, signs = true), style = MossType.body.copy(color = c.text, fontSize = size, lineHeight = size * 1.25f, fontWeight = FontWeight.SemiBold))
+            LinkedWords(markdownText(block.inlines, signs = !across, sites = !across), style = MossType.body.copy(color = c.text, fontSize = size, lineHeight = size * 1.25f, fontWeight = FontWeight.SemiBold))
         }
         is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(c.tertiary, RoundedCornerShape(2.dp)))
