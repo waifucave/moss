@@ -13,6 +13,13 @@ on:
       skip_e2e:
         type: boolean
         default: false
+      # A lane's own run (scripts/ci-changes.ts, what it leaves to the merge queue and the all-day run): the two standard-user suites, and the arm64 job.
+      skip_users:
+        type: boolean
+        default: false
+      skip_arm64:
+        type: boolean
+        default: false
   push:
     branches: ["lane/ws-*"]
 
@@ -213,7 +220,7 @@ jobs:
   # PowerShell to look through the image's own toolkits (win-modules.ps1).
   standard-user:
     name: windows fence · a standard user's startup task (Session 0) · ${{ matrix.part }}
-    if: ${{ inputs.only != 'e2e' && inputs.only != 'unit' }}
+    if: ${{ inputs.skip_users != true && inputs.only != 'e2e' && inputs.only != 'unit' }}
     runs-on: windows-latest
     timeout-minutes: 150
     strategy:
@@ -240,7 +247,7 @@ jobs:
 
   standard-user-interactive:
     name: windows fence · a standard user's own session (fails closed) · ${{ matrix.part }}
-    if: ${{ inputs.only != 'e2e' && inputs.only != 'unit' }}
+    if: ${{ inputs.skip_users != true && inputs.only != 'e2e' && inputs.only != 'unit' }}
     runs-on: windows-latest
     timeout-minutes: 150
     strategy:
@@ -270,7 +277,7 @@ jobs:
   # has no arm64 Windows target yet); the fence's unit tests run.
   arm64:
     name: windows fence · arm64 (launcher, Bun, unit)
-    if: ${{ inputs.only != 'e2e' }}
+    if: ${{ inputs.skip_arm64 != true && inputs.only != 'e2e' }}
     runs-on: windows-11-arm
     timeout-minutes: 60
     defaults:
