@@ -142,7 +142,7 @@ describe("what is kept", () => {
       expect(statSync(join(pagesDir(home, "s_one"), files()[0]!)).mode & 0o777).toBe(0o600);
       expect(statSync(pagesDir(home, "s_one")).mode & 0o777).toBe(0o700);
     }
-    await expect(kept.write("s_one", "big", { ...page(0), input: { x: "y".repeat(1_400_000) } })).rejects.toThrow();
+    await expect(kept.write("s_one", "big", { ...page(0), input: { x: "é".repeat(600_000) } })).rejects.toThrow();
     expect(sessionSidePaths(home, { id: "s_one", kind: "coding" })).toContain(pagesDir(home, "s_one"));
   });
 });

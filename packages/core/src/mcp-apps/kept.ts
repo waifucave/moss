@@ -15,8 +15,8 @@ import { sessionFileStem } from "../sessions/ids";
 import { McpAppRefusal } from "./resource";
 
 export const KEPT_PAGES_MAX = 64;
-/** One file, in UTF-16 units: a result a page may take, with its input and state. */
-export const KEPT_PAGE_MAX = 1_300_000;
+/** One file, in bytes. */
+export const KEPT_PAGE_MAX = 1_000_000;
 /** A shorter value is too likely to be in a page by chance. */
 const SECRET_MIN = 4;
 
@@ -75,7 +75,7 @@ export class KeptPages {
   async write(session: string, callId: string, page: KeptPage): Promise<void> {
     if (!this.o.may(session)) throw new McpAppRefusal("unsupported", "nothing is kept of this conversation");
     const text = JSON.stringify(page);
-    if (text.length > KEPT_PAGE_MAX) throw new McpAppRefusal("too_large", "that is more than is kept of a page");
+    if (Buffer.byteLength(text) > KEPT_PAGE_MAX) throw new McpAppRefusal("too_large", "that is more than is kept of a page");
     const held = (await this.o.secrets(page.plugin)).filter((s) => s.length >= SECRET_MIN);
     // (As it stands in the file: a quote or a line break in it is written with a backslash there.)
     if (held.some((s) => text.includes(JSON.stringify(s).slice(1, -1)))) throw new McpAppRefusal("bad_message", "it holds a value that was given as a secret");

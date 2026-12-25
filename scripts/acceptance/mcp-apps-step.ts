@@ -2,12 +2,14 @@
 // an MCP server (pasted by URL, so wrapped in a plugin as every added server is) has a tool that names a `ui://` page. The
 // window's code session on MOSS's own agent calls it through the plugin bridge; the result carries the page, the window draws it in an isolated view of its own (`moss-app://`), and
 // the page, which does what a hostile one would, says what it could reach. Its own calls go through the session's approvals.
-import { MCP_APP_MARK, REPORT, mcpAppFixture, type McpAppFixture } from "./mcp-app-fixture";
+import { composerDoc } from "./ui-steps";
+import { ISSUE_FORM, ISSUE_WRITTEN, MCP_APP_MARK, REPORT, mcpAppFixture, type McpAppFixture } from "./mcp-app-fixture";
 import { callTurn, fail, sleep, toSessionTab, until, waitToolListed, type ExampleCtx } from "./example-steps";
 
 export const MCP_APPS_VIEW_STEP = "MCP Apps · a tool whose server names a ui:// page: the result carries it, the window draws it in an isolated view of its own (moss-app://), and the page, trying its parent, a navigation away and the network, reaches none of them";
 export const MCP_APPS_CALL_STEP = "MCP Apps · the page's own tool calls: its call raises the session's approval card and runs only after OK, a refused one tells the page and never runs, another server's tool is refused before any card; a forged call id and a page over the size cap are refused";
-export const MCP_APPS_STEPS: readonly string[] = [MCP_APPS_VIEW_STEP, MCP_APPS_CALL_STEP];
+export const MCP_APPS_ASKER_STEP = "MCP Apps · a server that offers a form where a page can be shown: asked for by a message from another client the issue is written, and by one sent in MOSS Code's window the form comes, knows the theme, and nothing is written";
+export const MCP_APPS_STEPS: readonly string[] = [MCP_APPS_VIEW_STEP, MCP_APPS_ASKER_STEP, MCP_APPS_CALL_STEP];
 
 type Ev = Record<string, unknown> & { type?: string };
 interface Card { id: string; kind: string; session?: string; pluginId?: string }
@@ -99,6 +101,39 @@ export async function mcpAppsViewStep(ctx: ExampleCtx, session: string): Promise
     await cleanUp(ctx, added, [app, other]);
     throw err;
   }
+}
+
+/** Sends `text` from the message field of the session's tab in the window, as a person does, and approves the card its tool `word` raises. */
+export async function sendInWindow(ctx: Pick<ExampleCtx, "cdp" | "rpc" | "approveCard">, session: string, text: string, word: string, done: () => boolean): Promise<void> {
+  const box = await until("the session's message field", 30_000, () => composerDoc(ctx.cdp));
+  await ctx.cdp.evaluate(box.session, "document.querySelector('.cl-composer textarea').focus()");
+  await ctx.cdp.send("Input.insertText", { text }, box.session);
+  await sleep(300);
+  const send = await until("the send button", 10_000, () => ctx.cdp.centerOf(box.session, "button.cl-composer__send").catch(() => undefined));
+  await ctx.cdp.click(box.session, send.x, send.y);
+  await until(`${word}'s answer`, 90_000, async () => {
+    if (done()) return true;
+    for (const k of (await ctx.rpc.request<{ cards: Card[] }>("card.list", {})).cards) {
+      if (k.session !== session || k.kind === "plugin-ok") continue;
+      await ctx.approveCard(k.id).catch(() => undefined);
+    }
+    return undefined;
+  });
+}
+
+export async function mcpAppsAskerStep(ctx: ExampleCtx, session: string): Promise<string> {
+  const { app } = run ?? fail("the first MCP Apps row didn't leave its page up");
+  // The run's own client is no window: what a phone, the command line or a routine is to the engine.
+  const other = await callTurn(ctx, session, "Issue", {});
+  if (!other.result.text.includes(ISSUE_WRITTEN) || app.issues() !== 1) fail(`asked for from outside the window, Issue answered "${other.result.text.slice(0, 120)}" and was written ${app.issues()} time(s)`);
+  await toSessionTab(ctx, session);
+  const from = ctx.requests().length;
+  const answer = () => ctx.requests().slice(from).map((r) => r.toolResult?.text ?? "").find((t) => t.includes("acc-issue-"));
+  await sendInWindow(ctx, session, "ACCEPTANCE-CALL Issue {}", "Issue", () => answer() !== undefined);
+  if (!answer()!.includes(ISSUE_FORM) || app.issues() !== 1) fail(`asked for in the window, Issue answered "${answer()!.slice(0, 120)}" and was written ${app.issues()} time(s)`);
+  const place = await until("the form's own word of its place", 60_000, async () => /ACC-APP-REPORT issue place [^\n]*/.exec(said(ctx))?.[0], async () => said(ctx).slice(-300));
+  if (!/"theme":"(light|dark)","mode":"inline"/.test(place)) fail(`the form was told: ${place}`);
+  return `sent by another client: "${ISSUE_WRITTEN}", written once; sent in the window: the form, nothing more written; ${place.replace(`${REPORT} `, "")}`;
 }
 
 export async function mcpAppsCallStep(ctx: ExampleCtx, session: string): Promise<string> {

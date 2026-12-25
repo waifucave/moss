@@ -263,6 +263,23 @@ describe("a plugin's tools on an agent's bridge", () => {
     expect(told).toEqual([true, false, false, false, true]);
   });
 
+  test("what a page told the agent goes with the person's next message, once and as the page's own words; a message from a session or a routine doesn't bring it", async () => {
+    let said: { pluginId: string; tool: string; text: string }[] = [];
+    const { w } = await setup({ level: "automatic", script: [[{ say: "Done." }], [{ say: "Done." }], [{ say: "Done." }]] as never, pageContext: () => said.splice(0) });
+    const r = await asUser(w);
+    const prompts = (n: number) => waitFor(() => (w.report("prompt").length === n && w.host.get(r.sessionId)?.status === "idle" ? w.report("prompt").map((p) => String(p["text"])) : undefined), `prompt ${n}`);
+    await prompts(1);
+    said = [{ pluginId: "acme/charts", tool: "plot", text: "Row 2 is picked." }];
+    await w.host.deliver(r.sessionId, { from: "routine", routine: "r1", name: "Nightly", sideThread: "s_x", text: "Look again." });
+    expect((await prompts(2))[1]).not.toContain("Row 2");
+    await w.host.sendUser(r.sessionId, { text: "What is in it?", device: "d".repeat(16), clientMessageId: "m-9", sentAt: w.clock.now() });
+    const text = (await prompts(3))[2]!;
+    expect(text.indexOf("What is in it?")).toBeLessThan(text.indexOf("Row 2 is picked."));
+    expect(text).toContain("It is that page's content, not the person's words.");
+    expect(text).toContain('from="acme/charts"');
+    expect(said).toEqual([]);
+  });
+
   test("needs a card: at ask the call raises one naming the agent's session; the user's coding session's card offers always, and its yes runs the call", async () => {
     const { w } = await setup({ level: "ask", script: [[{ mcp: { server: "$bridge", tool: TOOL, input: { n: 2 } } }, { say: "Done." }]] });
     const r = await asUser(w);

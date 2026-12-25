@@ -37,6 +37,11 @@ on:
         type: boolean
         default: false
 
+      page_only:
+        description: "Only a connector's page (MCP Apps) in the conversation, in a real window: light, dark, narrow, larger, after a restart"
+        type: boolean
+        default: false
+
       glass_windows:
         description: "Only the glass on Windows (acrylic)"
         type: boolean
@@ -62,7 +67,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: pictures-code-${{ github.ref }}-${{ inputs.floating_only && 'floating' || inputs.glass_windows && 'windows' || inputs.walk_only && format('walk-{0}', inputs.walk_on) || 'mac' }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
+  group: pictures-code-${{ github.ref }}-${{ inputs.floating_only && 'floating' || inputs.page_only && 'page' || inputs.glass_windows && 'windows' || inputs.walk_only && format('walk-{0}', inputs.walk_on) || 'mac' }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
@@ -101,7 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: ${{ inputs.readme_only && fromJSON('["readme"]') || fromJSON(inputs.glass_only && '["glass"]' || '["review","readme","glass"]') }}
+        mode: ${{ inputs.readme_only && fromJSON('["readme"]') || fromJSON(inputs.page_only && '["page"]' || inputs.glass_only && '["glass"]' || '["review","readme","glass"]') }}
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
@@ -173,9 +178,24 @@ jobs:
           mkdir -p "$TMPDIR"
           bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/glass-probe.ts
 
+      # A connector's page lies over the window in a view of its own, so only a photograph of the screen shows both.
+      - name: Photograph a connector's page (MOSS Code in a real window)
+        id: page
+        if: ${{ matrix.mode == 'page' }}
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          mkdir -p "$RUNNER_TEMP/pc-logs" "$RUNNER_TEMP/pc-out"
+          export PROBE_LOGS="$RUNNER_TEMP/pc-logs" PICTURES_OUT="$RUNNER_TEMP/pc-out" PROBE_REAL_WINDOW=1
+          export MOUSE_PRESS="$RUNNER_TEMP/mouse-press"
+          swiftc apps/desktop/scripts/mouse-press.swift -o "$MOUSE_PRESS"
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
+          mkdir -p "$TMPDIR"
+          bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/page-probe.ts
+
       - name: Take the pictures (MOSS Code offscreen over a real engine on a throwaway home)
         id: pictures
-        if: ${{ matrix.mode != 'glass' }}
+        if: ${{ matrix.mode != 'glass' && matrix.mode != 'page' }}
         continue-on-error: true
         timeout-minutes: 50
         run: |
@@ -236,10 +256,12 @@ jobs:
           TYPECHECK: ${{ steps.typecheck.outcome }}
           PICTURES: ${{ steps.pictures.outcome }}
           GLASS: ${{ steps.glass.outcome }}
+          PAGE: ${{ steps.page.outcome }}
         run: |
           bad=0
           [ "$TYPECHECK" != failure ] || { echo "::error::the step 'Typecheck the pictures probe (apps/desktop's tools)' failed"; bad=1; }
           [ "$GLASS" != failure ] || { echo "::error::the step 'Photograph the glass (MOSS Code in a real window)' failed"; bad=1; }
+          [ "$PAGE" != failure ] || { echo "::error::the step 'Photograph a connector's page (MOSS Code in a real window)' failed"; bad=1; }
           [ "$PICTURES" != failure ] || { echo "::error::the step 'Take the pictures (MOSS Code offscreen over a real engine on a throwaway home)' failed"; bad=1; }
           exit "$bad"
 

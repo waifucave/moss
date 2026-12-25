@@ -1,0 +1,166 @@
+// A connector's page (MCP Apps) in a conversation of MOSS Code, in a real window photographed off the runner's screen: the page lies over the window in a
+// view of its own, so no picture of the window alone has it. Run by `.github/workflows/pictures-code.yml` (page_only) through scripts/acceptance/ui-probe.ts
+// with PROBE_REAL_WINDOW=1, which only a GitHub-hosted Mac takes. The connector is the acceptance run's own (scripts/acceptance/mcp-app-fixture.ts).
+//
+// It fails when the page isn't where its place is, isn't told the theme or its larger place, when a press of the mouse in it isn't taken for one, or when
+// MOSS started again and the page or what was written in it is gone. All words are invented.
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { Cdp } from "../../../scripts/acceptance/cdp";
+import type { MossClient } from "../../../scripts/acceptance/client";
+import { mcpAppFixture } from "../../../scripts/acceptance/mcp-app-fixture";
+import { sendInWindow } from "../../../scripts/acceptance/mcp-apps-step";
+import { toCodingSession } from "../../../scripts/acceptance/ui-steps";
+
+const OUT = process.env.PICTURES_OUT ?? join(process.cwd(), ".pictures-out");
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const say = (line: string) => console.log(`page: ${line}`);
+interface Card { id: string; kind: string; hash: string; session?: string; options: { id: string; kind: string; remember?: string }[] }
+interface Again { crashEngine(): Promise<void>; startEngine(): Promise<MossClient>; closeApp(quit: (p: { kill(signal?: string): boolean }) => void): Promise<boolean>; openApp(): Promise<{ cdp: Cdp; rpc: MossClient }> }
+interface Box { x: number; y: number; w: number; h: number }
+
+async function until<T>(what: string, ms: number, probe: () => Promise<T | undefined>): Promise<T> {
+  for (const end = Date.now() + ms; ;) {
+    const v = await probe();
+    if (v !== undefined) return v;
+    if (Date.now() > end) throw new Error(`${what}: not within ${ms / 1000} s`);
+    await sleep(400);
+  }
+}
+
+export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyKey: string; fake: { requests: { toolResult?: { text: string } }[] }; again: Again }): Promise<void> {
+  let { cdp, rpc } = ctx;
+  mkdirSync(OUT, { recursive: true });
+  const problems: string[] = [];
+  const check = (ok: boolean, what: string) => { say(`${ok ? "yes" : "NO"}: ${what}`); if (!ok) problems.push(what); };
+  const app = mcpAppFixture({ name: "Tracker", tools: "app" });
+  try {
+    const doc = async (selector: string) => {
+      for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(selector)})`).catch(() => false)) === true) return d;
+      return undefined;
+    };
+    const press = async (what: string, selector: string, text?: string, ms = 20_000) => {
+      const at = await until(what, ms, async () => {
+        for (const d of await cdp.documents()) { const c = await cdp.centerOf(d.session, selector, text).catch(() => undefined); if (c !== undefined) return { d, c }; }
+        return undefined;
+      });
+      await cdp.click(at.d.session, at.c.x, at.c.y);
+      await sleep(400);
+    };
+    const approveCard = async (id: string): Promise<void> => {
+      const card = (await rpc.request<{ cards: Card[] }>("card.list", {})).cards.find((c) => c.id === id), option = card?.options.find((o) => o.kind === "approve" && o.remember !== "always");
+      if (card === undefined || option === undefined) return;
+      const frame = await rpc.request<{ channel: string }>("card.frame", { id });
+      await rpc.request("card.answer", { id, hash: card.hash, option: option.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
+    };
+    await until("the window", 120_000, () => doc(".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
+    if (await doc("[data-moss-welcome=skip]") !== undefined) await press("Skip for now", "[data-moss-welcome=skip]");
+    const plugin = "moss/model-anthropic";
+    const auth = await until("the provider's sign-ins", 90_000, async () => await rpc.request<{ auth: { index: number; method: string }[] }>("plugin.auth.list", { id: plugin }).catch(() => undefined));
+    await rpc.request("plugin.auth.signIn", { id: plugin, index: auth.auth.find((a) => a.method === "api-key")!.index, key: ctx.dummyKey });
+    const added = await rpc.request<{ id: string; card?: string }>("plugin.install", { source: { from: "wrap", kind: "mcp-url", value: app.url } }, 60_000);
+    const ok = await until("the connector's OK card", 30_000, async () => (await rpc.request<{ cards: Card[] }>("card.list", {})).cards.find((c) => c.kind === "plugin-ok"));
+    await approveCard(ok.id);
+    await until("the connector on", 60_000, async () => (["running", "enabled"].includes((await rpc.request<{ plugin?: { state?: string } }>("plugin.get", { id: added.id }).catch(() => undefined))?.plugin?.state ?? "") ? true : undefined));
+    await until("its tools listed", 60_000, async () => (app.seen.includes("tools/list") ? true : undefined));
+    const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]!.name;
+    mkdirSync(join(ctx.root, "user", "work"), { recursive: true });
+    const id = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/work`, model: "anthropic/claude-opus-5-5", prompt: "The list is empty after a search. Please write that up." }, 60_000)).session;
+    await sleep(6_000);
+    await toCodingSession(cdp, id, press);
+    const answer = () => ctx.fake.requests.map((r) => r.toolResult?.text ?? "").find((t) => t.includes("acc-issue-"));
+    await sendInWindow({ cdp, rpc, approveCard }, id, "ACCEPTANCE-CALL Issue {}", "Issue", () => answer() !== undefined);
+    check(answer()!.includes("acc-issue-form"), `asked for in the window, the connector offered its form ("${answer()!.slice(0, 60)}")`);
+
+    // The page's own document, and where the conversation gives it its place.
+    const form = () => until("the form", 60_000, async () => { for (const d of await cdp.documents()) if (d.url.startsWith("moss-app://") && (await cdp.evaluate(d.session, "!!document.querySelector('#title')").catch(() => false)) === true) return d; return undefined; });
+    const conversation = () => until("the conversation", 30_000, () => doc(".cl-conv__column"));
+    const box = async (selector: string, d?: { session: string }): Promise<Box | null> =>
+      (await cdp.evaluate((d ?? await conversation()).session, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; })()`)) as Box | null;
+    const at = async (d: { session: string }): Promise<Box> => (await cdp.evaluate(d.session, "({ x: window.screenX, y: window.screenY, w: innerWidth, h: innerHeight })")) as Box;
+    /** The view has the size of its place, and stands on it. */
+    const inPlace = async (name: string, selector: string) => {
+      const [place, view, window] = [await box(selector), await at(await form()), await at(await conversation())];
+      say(`${name}: place ${JSON.stringify(place)}, view ${JSON.stringify(view)}, window ${JSON.stringify(window)}`);
+      check(place !== null && Math.abs(place.w - view.w) <= 1 && Math.abs(place.h - view.h) <= 1, `${name}: the page has the size of its place`);
+    };
+    const photograph = async (name: string): Promise<void> => {
+      const p = Bun.spawn(["screencapture", "-x", "-t", "png", join(OUT, `${name}.png`)], { stdout: "ignore", stderr: "pipe" });
+      if ((await p.exited) !== 0) throw new Error("the screen couldn't be photographed");
+      say(`pictured ${name}`);
+    };
+    const reports = () => app.reports().filter((r) => r.startsWith("issue "));
+    const both = async (name: string): Promise<void> => {
+      for (const scheme of ["dark", "light"] as const) {
+        await rpc.request("ui.set", { patch: { appearance: scheme } });
+        await sleep(2_500);
+        const shows = await cdp.evaluate((await form()).session, "document.documentElement.style.colorScheme");
+        check(shows === scheme, `${name}: the page is ${scheme} with the window (it is ${String(shows)})`);
+        await photograph(`${name}-${scheme}`);
+      }
+    };
+    /** A press of the runner's own mouse on something in the page. */
+    const pressInPage = async (selector: string): Promise<void> => {
+      const window = await at(await conversation()), place = (await box(".cl-conv-page__place")) ?? (await box("[data-moss-app-view]"))!, b = (await box(selector, await form()))!;
+      const p = Bun.spawn([process.env.MOUSE_PRESS!, String(window.x + place.x + b.x + b.w / 2), String(window.y + place.y + b.y + b.h / 2)], { stdout: "pipe", stderr: "pipe" });
+      say(`mouse: ${(await new Response(p.stdout).text()).trim()}`);
+      await p.exited;
+      await sleep(1_500);
+    };
+    const size = async (width: number, height: number): Promise<void> => {
+      await cdp.evaluate((await conversation()).session, `(() => { window.top.resizeTo(${width}, ${height}); return true; })()`).catch((e: unknown) => say(`the window wasn't resized: ${e instanceof Error ? e.message : String(e)}`));
+      await sleep(2_000);
+      say(`window now ${JSON.stringify(await at(await conversation()))}`);
+    };
+
+    await sleep(3_000);
+    await inPlace("in the conversation", "[data-moss-app-view]");
+    await both("inline");
+    await cdp.evaluate((await form()).session, "(() => { const e = document.getElementById('title'); e.value = 'The list stays empty after a search'; e.dispatchEvent(new Event('change')); return true; })()");
+    await until("the draft kept", 20_000, async () => (reports().some((r) => r.includes("draft kept=true told=true")) ? true : undefined)).then(() => check(true, "the page kept its draft, and the agent will be told of it"), () => check(false, `the page kept its draft (${reports().at(-1) ?? "nothing said"})`));
+    await size(760, 720);
+    await inPlace("narrow", "[data-moss-app-view]");
+    await both("narrow");
+    await size(1280, 800);
+
+    await pressInPage("#more");
+    if (await box(".cl-conv-page") === null) { check(false, "a press of the mouse on the page's own button showed it larger"); await press("Show it larger", ".cl-conv-app__bar button"); await sleep(1_500); } else check(true, "a press of the mouse on the page's own button showed it larger");
+    await inPlace("larger", ".cl-conv-page__place");
+    check(reports().some((r) => r.includes('"mode":"fullscreen"')), "the page knows it is in its larger place");
+    await both("larger");
+    await pressInPage("#go");
+    const card = await until("the card of the page's call", 30_000, async () => (await rpc.request<{ cards: Card[] }>("card.list", {})).cards.find((c) => c.session === id)).catch(() => undefined);
+    check(card !== undefined, "the page's button raised a card");
+    if (card !== undefined) {
+      await sleep(2_000);
+      const stack = await box(".cl-conv__stack"), place = await box(".cl-conv-page__place");
+      check(stack !== null && place !== null && place.y + place.h <= stack.y + 1, `the page ends above the card (${JSON.stringify({ stack, place })})`);
+      await photograph("larger-card-light");
+      await approveCard(card.id);
+      await until("the page's word that it ran", 30_000, async () => (reports().some((r) => r.includes("created acc-refresh-done")) ? true : undefined)).then(() => check(true, "after the yes it ran, and the page was told"), () => check(false, "after the yes it ran, and the page was told"));
+    }
+    await press("back to the conversation", ".cl-conv-page__bar button");
+    await sleep(1_500);
+    await inPlace("back in the conversation", "[data-moss-app-view]");
+
+    // MOSS closed and opened again: nothing is left of the page but what was kept of it.
+    const calls = app.seen.filter((m) => m === "tools/call:Issue").length, said = app.reports().length;
+    await ctx.again.closeApp((p) => p.kill("SIGTERM"));
+    ({ cdp, rpc } = await ctx.again.openApp());
+    await until("the window again", 120_000, () => doc(".cl-window, .cl-sidebar"));
+    await sleep(4_000);
+    await toCodingSession(cdp, id, press);
+    const title = await form().then(async (d) => { await sleep(4_000); return cdp.evaluate(d.session, "document.getElementById('title').value"); }, () => undefined);
+    check(title === "The list stays empty after a search", `after MOSS started again the page shows, with what was written in it (${JSON.stringify(title)})`);
+    check(app.seen.filter((m) => m === "tools/call:Issue").length === calls, "and its tool wasn't called again");
+    say(`after the start it said: ${app.reports().slice(said).join(" | ").slice(0, 400)}`);
+    await photograph("again-light");
+  } catch (err) {
+    await Bun.spawn(["screencapture", "-x", "-t", "png", join(OUT, "zz-failed.png")]).exited;
+    say(`it said: ${app.reports().join(" | ").slice(-1_200)}; its server was asked ${app.seen.slice(-20).join(", ")}`);
+    throw err;
+  } finally {
+    app.stop();
+  }
+  if (problems.length > 0) throw new Error(problems.join("; "));
+}
