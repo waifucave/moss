@@ -51,7 +51,7 @@ type Said = { say: string } | { call: string; input: Record<string, unknown> };
 type Answer = Said | ((asked: Asked) => Said);
 
 /** Anthropic's address: each request that carries `mark` gets the next of its answers, in order; "ok" when they are used up. */
-function anthropic(): { url: string; asked: Asked[]; /** What the safety reviewer is answered, when it asks. */ verdict?: "safe" | "unsafe"; answer(mark: string, ...answers: Answer[]): void } {
+function anthropic(): { url: string; asked: Asked[]; /** What the safety reviewer is answered, when it asks. */ verdict?: "safe" | "unsafe"; answer(mark: string, ...answers: Answer[]): void; /** How many of its answers nothing has asked for yet. */ left(mark: string): number } {
   const asked: Asked[] = [];
   const scripts = new Map<string, Answer[]>();
   let n = 0;
@@ -76,7 +76,7 @@ function anthropic(): { url: string; asked: Asked[]; /** What the safety reviewe
       return new Response(events.map(([type, d]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
     },
   });
-  const stand: ReturnType<typeof anthropic> = { url: `http://127.0.0.1:${server.port}`, asked, answer: (mark, ...answers) => void scripts.set(mark, answers) };
+  const stand: ReturnType<typeof anthropic> = { url: `http://127.0.0.1:${server.port}`, asked, answer: (mark, ...answers) => void scripts.set(mark, answers), left: (mark) => scripts.get(mark)?.length ?? 0 };
   return stand;
 }
 
@@ -113,7 +113,9 @@ export async function engine() {
     api.answer(text, ...answers);
     const before = await turnEnds(id);
     await ask(id, text);
-    for (let i = 0; i < 400; i++) { if (await turnEnds(id) > before) return; await Bun.sleep(50); }
+    // (Its own turn's end: one that the end of an earlier job began may come first, and took none of the answers.)
+    const over = async () => await turnEnds(id) > before && api.left(text) === 0 && (await app!.request("session.get", { id })).session.status === "idle";
+    for (let i = 0; i < 400; i++) { if (await over()) return; await Bun.sleep(50); }
     throw new Error(`the turn of ${text} did not end`);
   };
   return { api, bot, ask, events, results, turn, until, home, secrets: contractSecrets, work: join(root!, "Studio-user", "work") };
