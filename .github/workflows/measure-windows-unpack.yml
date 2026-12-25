@@ -34,19 +34,8 @@ jobs:
           $ErrorActionPreference = "Stop"
           $t = "$env:RUNNER_TEMP\trees"; New-Item -ItemType Directory $t | Out-Null
           $word = "$env:RUNNER_TEMP\word"
-          $isFont = { $_.Extension -in ".ttf", ".otf", ".ttc", ".woff2", ".pfb" }
           $all = Get-ChildItem $word -Recurse -File
-          $fonts = @($all | Where-Object $isFont)
-          "fonts: $($fonts.Count) files"
-          # The program as it ships; the same with its fonts joined in one file; and without its fonts.
           Copy-Item $word "$t\program" -Recurse
-          foreach ($name in "program, fonts in one file", "program, no fonts") {
-            Copy-Item $word "$t\$name" -Recurse
-            Get-ChildItem "$t\$name" -Recurse -File | Where-Object $isFont | Remove-Item
-          }
-          $one = [IO.File]::Create("$t\program, fonts in one file\fonts.pack")
-          foreach ($f in $fonts) { $in = [IO.File]::OpenRead($f.FullName); $in.CopyTo($one); $in.Close() }
-          $one.Close()
           # The program's own bytes in equal parts: 400 MB or 200 MB, 4,000 files or 400.
           $all400 = New-Object IO.MemoryStream
           while ($all400.Length -lt 400MB) { foreach ($f in $all) { if ($all400.Length -ge 400MB) { break }; $b = [IO.File]::ReadAllBytes($f.FullName); $all400.Write($b, 0, $b.Length) } }
@@ -74,18 +63,20 @@ jobs:
             }
             $state = State; "== $scan ==  $state"
             $times = @{}
-            foreach ($round in 1..5) {
+            foreach ($cores in "all", "1") { foreach ($round in 1..5) {
               foreach ($a in Get-ChildItem "$t\*.7z" | Sort-Object { Get-Random }) {
                 $out = "$env:RUNNER_TEMP\out-$([guid]::NewGuid().ToString('n'))"
-                $ms = (Measure-Command { 7z x $a.FullName "-o$out" -y | Out-Null }).TotalSeconds
+                $ms = (Measure-Command { if ($cores -eq "1") { 7z x $a.FullName "-o$out" -y -mmt=1 | Out-Null } else { 7z x $a.FullName "-o$out" -y | Out-Null } }).TotalSeconds
                 if ($LASTEXITCODE -ne 0) { throw "7z: $LASTEXITCODE" }
-                $times[$a.BaseName] = @($times[$a.BaseName]) + $ms | Where-Object { $null -ne $_ }
+                $key = "$($a.BaseName)|$cores"
+                $times[$key] = @($times[$key]) + $ms | Where-Object { $null -ne $_ }
                 Remove-Item $out -Recurse -Force
               }
-            }
-            foreach ($name in $times.Keys | Sort-Object) {
-              $files = Get-ChildItem "$t\$name" -Recurse -File; $v = @($times[$name] | Sort-Object)
-              $rows += [pscustomobject]@{ scan = $scan; tree = $name; files = $files.Count; MB = [math]::Round(($files | Measure-Object Length -Sum).Sum / 1MB); packedMB = [math]::Round((Get-Item "$t\$name.7z").Length / 1MB); median = [math]::Round($v[2], 2); least = [math]::Round($v[0], 2); most = [math]::Round($v[4], 2) }
+            } }
+            foreach ($key in $times.Keys | Sort-Object) {
+              $name, $cores = $key -split "\|"
+              $files = Get-ChildItem "$t\$name" -Recurse -File; $v = @($times[$key] | Sort-Object)
+              $rows += [pscustomobject]@{ scan = $scan; tree = $name; cores = $cores; files = $files.Count; MB = [math]::Round(($files | Measure-Object Length -Sum).Sum / 1MB); packedMB = [math]::Round((Get-Item "$t\$name.7z").Length / 1MB); median = [math]::Round($v[2], 2); least = [math]::Round($v[0], 2); most = [math]::Round($v[4], 2) }
             }
           }
           $rows | Format-Table -AutoSize | Out-String -Width 200
