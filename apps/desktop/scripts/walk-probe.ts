@@ -479,6 +479,13 @@ export async function run(ctx: Ctx): Promise<void> {
       const kept = await start(web, "Remember when the shop is closed"); await sleep(1500); await openRow(kept).catch(() => undefined);
       await ended(kept, 90_000);
       await step("A note kept", async () => undefined, { quiet: true });
+      // What the tools answered, as the runtime wrote it down: a refusal is read there.
+      for (const p of [join(ctx.home, "sdk", "projects"), join(ctx.home, "projects")].filter((x) => existsSync(x))) for (const n of readdirSync(p).filter((x) => x.endsWith(`-${basename(web)}`))) {
+        for (const f of readdirSync(join(p, n)).filter((x) => x.endsWith(".jsonl"))) {
+          const lines = readFileSync(join(p, n, f), "utf8").split("\n");
+          if (lines.some((l) => l.includes("Remember when the shop is closed"))) for (const l of lines.filter((x) => x.includes("tool_result"))) say(`the note's tools: ${l.slice(Math.max(0, l.indexOf("tool_result") - 200), l.indexOf("tool_result") + 700)}`);
+        }
+      }
       const folder = memoryOf(web), file = folder === undefined ? undefined : join(folder, "MEMORY.md");
       say(`the project's memory folder: ${folder?.split(/[\\/]/).slice(-2).join("/") ?? "none"}`);
       if (file === undefined || !existsSync(file) || !readFileSync(file, "utf8").includes(NOTE)) throw new Error("the note isn't in the project's memory folder");
