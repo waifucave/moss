@@ -126,6 +126,22 @@ final class FirstScreenUITests: XCTestCase {
         XCTAssertEqual(chat.frame.minX - closed, 76, accuracy: 2)
     }
 
+    /// A finger that swipes presses nothing: the side panel opens over the card it began on, and the card's session stays closed. A press still opens it.
+    func testASwipeThatBeginsOnACardDoesNotPressIt() {
+        let app = launch(["-screen", "conversation"])
+        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Move the settings page")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 30))
+        let close = app.buttons["Close the side panel"], opened = app.buttons["Done"]
+        let from = card.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 130, dy: 0)))
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertFalse(opened.waitForExistence(timeout: 3), "the swipe pressed the card too")
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+        card.tap()
+        XCTAssertTrue(opened.waitForExistence(timeout: 15))
+    }
+
     func testSearchOpensTheMessageItFound() {
         let app = launch(["-screen", "home"])
         XCTAssertTrue(app.buttons["drawer-open"].waitForExistence(timeout: 30))
