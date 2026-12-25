@@ -18,6 +18,7 @@ import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { Desks, type CopyBase } from "../../office/shared/desks";
 import { fittedLines, fittedText } from "../../office/shared/fit";
 import { changedText, hashOf } from "../../office/shared/last-saved";
+import { isPicked, type Picked } from "../../office/shared/picked";
 import { baseName, extOf, PHOTO, PHOTO_SIZES, samePath, withExt } from "../shared/apps";
 import { changedSince, readWhole, writeDocument, type FileCalls } from "./files";
 
@@ -39,7 +40,7 @@ export interface PhotoDownloads {
 }
 
 /** A file a panel has: open (or about to be), or `kept`, the picture its document was opened from. */
-export interface Held { path: string; where: string; kept?: true }
+export interface Held { path: string; where: string; kept?: true; /** Known by its permission only (office/shared/picked.ts). */ picked?: Picked }
 
 export interface PhotoDeps {
   files: FileCalls;
@@ -224,7 +225,7 @@ export class Photo extends Desks<Copy> {
   async #notHeld(path: string, write = false): Promise<void> {
     for (const h of this.d.held?.() ?? []) {
       if (h.kept === true && !write) continue;
-      if (!(samePath(h.path, path) || (await sameFile(this.d.files, h.path, path)))) continue;
+      if (!(samePath(h.path, path) || (await sameFile(this.d.files, h.path, path)) || (await isPicked(this.d.files, h.picked, path)))) continue;
       if (h.kept === true) refuse(`Not saved: ${baseName(path)} is the picture that was opened in ${h.where}, and it stays as it is. Give another path.`);
       refuse(`${baseName(path)} is open in ${h.where}, so the command-line program won't touch it (two editors on one file). Work on it there with the Creative tools, or ask the person to close it.`);
     }

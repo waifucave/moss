@@ -7,6 +7,7 @@ import { copyFormat, inPlaceRefusal, looksLike, SVG_NOTE } from "../shared/save"
 import type { SaveAnswer, ToPanel } from "../shared/wire";
 import { fitted } from "../../office/shared/fit";
 import { changedText, hashOf, type Changed } from "../../office/shared/last-saved";
+import { isPicked } from "../../office/shared/picked";
 import { changedSince, readForPanel, writeDocument, type FileCalls } from "./files";
 import { RELAY_TIMEOUT_MS, sessionOf, type Frame, type Frames } from "./frames";
 import type { Photo } from "./photo";
@@ -111,11 +112,14 @@ async function chosen(d: Served, app: CreativeApp): Promise<Frame | undefined> {
   return mine.sort((a, b) => Number(a.state?.hidden === true) - Number(b.state?.hidden === true) || (b.state?.activeAt ?? 0) - (a.state?.activeAt ?? 0))[0] ?? d.frames.choose(app.id);
 }
 
+/** Whether `path` names the file a panel's document is. */
+const opened = async (d: ToolDeps, f: Frame, path: string): Promise<boolean> => (f.state?.target !== undefined && samePath(f.state.target, path)) || (await isPicked(d.files, f.state?.picked, path));
+
 /** A copy is never written over a file a panel has open or a picture it keeps, and over any other file that is there only when the call says so. */
 async function mayWrite(d: Served, path: string, replace: boolean): Promise<void> {
   for (const app of APPS) {
     for (const f of d.frames.list(app.id)) {
-      if (f.state?.target !== undefined && samePath(f.state.target, path)) refuse(`Not saved: ${baseName(path)} is open in ${panelOf(d, app, f)}, and a copy is never written over an open file. Give another path.`);
+      if (await opened(d, f, path)) refuse(`Not saved: ${baseName(path)} is open in ${panelOf(d, app, f)}, and a copy is never written over an open file. Give another path.`);
       if (f.state?.kept !== undefined && samePath(f.state.kept, path)) refuse(`Not saved: ${baseName(path)} is the picture that was opened in ${panelOf(d, app, f)}, and it stays as it is. Give another path.`);
     }
   }
@@ -301,7 +305,7 @@ async function open(d: Served, args: Record<string, unknown>): Promise<string> {
   const frames = d.frames.list(app.id), inView = frames.find((f) => f.state?.ready === true && !f.state.hidden);
   if (inView !== undefined && args.show !== true && !frames.some((f) => own(d, f))) {
     const name = baseName(path), there = panelOf(d, app, inView), shown = inView.state?.name || "a document with no file yet";
-    if (inView.state?.target !== undefined && samePath(inView.state.target, path)) return `${name} is open already in ${there}: the tools work there, in front of the person.`;
+    if (await opened(d, inView, path)) return `${name} is open already in ${there}: the tools work there, in front of the person.`;
     if (app.panel === "photo" && d.photo !== undefined) return `${await d.photo.open(path, args.discard === true, true, d.me)} Work on it with PhotoExecute, PhotoInspect and PhotoSave. The person doesn't see it: CreativeOpen with show: true opens it in ${there}, in place of ${shown}.`;
     return refuse(`${name} wasn't opened: this session has no ${app.title} panel of its own, and ${there} shows ${shown}. Pass show: true to open it there in place of ${shown}, or ask the person to open the ${app.title} panel in this session.`);
   }
@@ -340,7 +344,7 @@ async function save(d: Served, args: Record<string, unknown>): Promise<string> {
   const path = typeof args.path === "string" && args.path !== "" ? args.path : undefined;
   const target = frame.state?.target;
   // A path that is the open document's own file (canonical paths) is that document's save: gated, never an ungated copy.
-  const itself = path !== undefined && target !== undefined && samePath(path, target), replace = args.replace === true;
+  const itself = path !== undefined && (await opened(d, frame, path)), replace = args.replace === true;
   // A document opened from a file that is never written in place (a .fig, a .json) says so, word for word, whether the save
   // names that file or none: before anything is asked of the editor.
   const says = path === undefined ? (target !== undefined ? inPlaceRefusal(app, target) : undefined) : itself ? inPlaceRefusal(app, path) : undefined;

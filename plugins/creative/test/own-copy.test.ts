@@ -239,6 +239,22 @@ describe("what an answer says, and what a copy may write over", () => {
     expect(textOf(w.fs.store.get("home/S/Two.pdf"))).toContain("one");
   });
 
+  test("a file the person picked in Save as… is the open document's own: a bot's save to its path needs no replace, and names no other document", async () => {
+    const w = await world("vectorcraft", { "home/S/A.svg": svgFile("a") });
+    await w.tool("CreativeOpen", { path: "home/S/A.svg" }, "s1");
+    await w.tool("CreativeExecute", { app: "vector", command: "shape.rectangle", params: { x: 1 } }, "s1");
+    w.picks.save = { grants: [{ token: "grant:Mine", name: "Mine.svg", kind: "file", access: "write" }] };
+    const saving = w.ctl.saveAs();
+    for (let i = 0; i < 100 && w.ctl.view.sheet === undefined; i++) await new Promise((r) => setTimeout(r, 5));
+    w.ctl.answerSheet(true);
+    expect(await saving).toMatchObject({ saved: true, name: "Mine.svg" });
+    // The pick's place on the disk: the same file under its own path.
+    w.fs.store.set("home/S/Mine.svg", w.fs.store.get("grant:Mine")!);
+    await w.tool("CreativeExecute", { app: "vector", command: "shape.rectangle", params: { x: 2 } }, "s1");
+    expect((await w.tool("CreativeSave", { app: "vector", path: "home/S/Mine.svg" }, "s1")).text).toStartWith("Saved Mine.svg");
+    expect(textOf(w.fs.store.get("home/S/Mine.svg"))).toContain('<rect x="1"/><rect x="2"/>');
+  });
+
   test("a long answer comes whole: over 100,000 characters of a document, over 200 of Photo's commands", async () => {
     const w = await photos({ [A]: png("a") });
     await w.tool("CreativeOpen", { path: A }, "s1");

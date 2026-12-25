@@ -1,6 +1,7 @@
 // The Office tools a bot calls (`mcp__office__*`): each one is relayed to the panel frame of the editor it names, over
 // that frame's channel, and answered with what the editor said, or plainly with why it couldn't be (no panel open, the
 // panel not showing, the editor not downloaded or not started). A save is reported only once it was written.
+import { isPicked } from "../shared/picked";
 import { fitted, fittedCells } from "../shared/fit";
 import { changedText, hashOf, IN_A_PANEL } from "../shared/last-saved";
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
@@ -130,9 +131,12 @@ async function chosen(d: Served, app: OfficeApp): Promise<Frame | undefined> {
 }
 
 /** The panel that holds the file at `path`. */
+/** Whether `path` names the file a panel's document is. */
+const opened = async (d: ToolDeps, f: Frame, path: string): Promise<boolean> => (f.state?.target !== undefined && (samePath(f.state.target, path) || (await sameFile(d.files, f.state.target, path)))) || (await isPicked(d.files, f.state?.picked, path));
+
 async function holderOf(d: ToolDeps, app: OfficeApp, path: string): Promise<Frame | undefined> {
   const holds: Frame[] = [];
-  for (const f of d.frames.list(app.id)) if (f.state?.target !== undefined && (samePath(f.state.target, path) || (await sameFile(d.files, f.state.target, path)))) holds.push(f);
+  for (const f of d.frames.list(app.id)) if (await opened(d, f, path)) holds.push(f);
   return holds.find(showing) ?? holds[0];
 }
 
@@ -414,8 +418,7 @@ async function save(d: Served, args: Record<string, unknown>): Promise<string> {
   // A path that is the open document's own file (the same path spelled another way, or the same file by the files API's own
   // id: a link) is its Save, not a copy: checked against the document the editor shows, and by the guard, inside the panel's
   // one line of opens, saves and copies, so a refusal writes nothing and a pass writes once.
-  const target = frame.state?.target;
-  const own = typeof args.path === "string" && target !== undefined && (samePath(args.path, target) || await sameFile(d.files, target, args.path));
+  const own = typeof args.path === "string" && args.path !== "" && (await opened(d, frame, args.path));
   if (typeof args.path === "string" && args.path !== "" && !own) {
     const path = args.path;
     const f = copyFormat(app, path);

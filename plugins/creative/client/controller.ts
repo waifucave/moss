@@ -190,6 +190,7 @@ export class PanelController {
       ...(v.name !== undefined ? { name: v.name } : {}),
       ...(v.kept?.path !== undefined ? { kept: v.kept.path } : {}),
       ...(v.target !== undefined ? { target: v.target.kind === "path" ? v.target.path : v.target.path ?? `${v.target.name} (picked${v.target.writable ? "" : ", read-only"})` } : {}),
+      ...(v.target?.kind === "grant" && v.target.writable && v.target.path === undefined ? { picked: { token: v.target.token, name: v.target.name } } : {}),
       activeAt: this.#activeAt,
     };
   }

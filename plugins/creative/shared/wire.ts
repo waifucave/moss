@@ -1,6 +1,7 @@
 // What a panel frame and the host half say over their channel (`openChannel(api, CHANNEL, { app, session })`), and the
 // one `ui.send` event the host half sends while it serves a bot's tool call. Bytes travel as the channel message's own
 // bytes, never inside the JSON.
+import type { Picked } from "../../office/shared/picked";
 import type { AppId } from "./apps";
 import type { LibraryId, LibraryState } from "./library";
 import type { Changed } from "../../office/shared/last-saved";
@@ -21,6 +22,8 @@ export interface PanelState {
   hidden: boolean;
   name?: string;
   target?: string;
+  /** The document's own file, when the person picked it and its place isn't known (office/shared/picked.ts). */
+  picked?: Picked;
   /** The picture the document was opened from and that is kept as it is (`CreativeApp.beside`), where MOSS knows its place. */
   kept?: string;
   /** The shown document's own unsaved report. */

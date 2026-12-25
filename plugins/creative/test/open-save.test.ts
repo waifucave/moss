@@ -315,7 +315,7 @@ describe("vector: never saved in place, Save as to .svg only", () => {
     await w.tool("CreativeOpen", { path: S, app: "vector" });
     (w.craft as FakeVector).edit("+edit");
     // The picker names the file that was opened.
-    w.picks.save = { grants: [{ token: S, name: "A.svg", kind: "file", access: "write", path: S } as never] };
+    w.picks.save = { grants: [{ token: S, name: "A.svg", kind: "file", access: "write" }] };
     const p = w.ctl.saveAs();
     await tick();
     expect(w.ctl.view.sheet?.text).toBe(SVG_NOTE);

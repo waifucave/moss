@@ -194,7 +194,7 @@ export function heldBy(held: Frames): Held[] {
   const out: Held[] = [];
   for (const f of held.list()) {
     const where = `the ${titleOf(f.app)} panel${sessionOf(f) !== undefined ? ` of session ${sessionOf(f)}` : ""}`;
-    if (f.state?.target !== undefined) out.push({ path: f.state.target, where });
+    if (f.state?.target !== undefined) out.push({ path: f.state.target, where, ...(f.state.picked !== undefined ? { picked: f.state.picked } : {}) });
     if (f.state?.kept !== undefined && f.state.kept !== f.state.target) out.push({ path: f.state.kept, where, kept: true });
   }
   for (const x of APPS) {
