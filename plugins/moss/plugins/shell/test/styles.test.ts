@@ -475,6 +475,8 @@ describe("the sidebar hidden", () => {
     const tab = '.cl-window__content .cl-agent-tab[data-place="main"] > .cl-bot-tab:has(.cl-project)';
     expect([decl(tab, "--cl-composer-edge"), decl(tab, "--cl-prose-edge")]).toEqual(["26px", "10px"]);
     expect([decl(".cl-opening .cl-opening__day", "font-size"), decl(".cl-opening__day > svg", "color")]).toEqual(["var(--moss-font-size-label)", "var(--moss-color-hairline)"]);
+    // The waves take what room is left and ask for none: in a small window the welcome stays beside the panel.
+    expect([decl(".cl-opening", "grid-template-columns"), decl(".cl-opening__day > svg", "width")]).toEqual(["minmax(0, 1fr)", "0"]);
   });
 
   test("a small sign keeps a line of 1.2 points whatever its size", () => {
