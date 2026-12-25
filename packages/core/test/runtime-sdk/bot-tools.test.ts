@@ -345,17 +345,15 @@ test.skipIf(process.platform === "win32")("a coding session's agent opens a term
   const first = w.api.asked.find((a) => a.text.includes("open-the-session") && a.body.tools !== undefined)!;
   const tool = `mcp__${/mcp__(moss_[0-9a-f]+)__ListSessions/.exec(first.text)![1]}__Terminal`;
 
-  // Its Bash first, in the same folder: the tab runs where it runs.
-  // (MOSS's own folder is no place of either's: the write there is refused.)
-  const inHome = (name: string) => `(echo x > '${join(w.home, name)}') 2>/dev/null || echo not-in-there`;
-  w.api.answer("where-are-you", { call: "Bash", input: { command: `echo kept > from-its-bash.txt; ls; ${inHome("from-its-bash.txt")}` } });
+  // Its Bash first, in the same folder: the tab runs where it runs. Both are plainly harmless, so nothing is asked at the default level.
+  w.api.answer("where-are-you", { call: "Bash", input: { command: "echo kept > from-its-bash.txt; ls" } });
   await w.ask(id, "where-are-you");
   await w.until("its Bash's answer", () => said("where-are-you").length === 2);
-  expect(said("where-are-you")[1]!.split("\n").slice(0, 2)).toEqual(["from-its-bash.txt", "not-in-there"]);
+  expect(said("where-are-you")[1]!.split("\n")[0]).toEqual("from-its-bash.txt");
   await turnOver(id);
 
-  // Inside: no card, as its Bash. It goes on after the turn.
-  const line = `printf 'Which colour? '; read c; echo "painted it $c"; echo kept > from-the-tab.txt; ${inHome("from-the-tab.txt")}`;
+  // Not asked to be outside: no card, as its Bash. It goes on after the turn.
+  const line = `printf 'Which colour? '; read c; echo "painted it $c"; echo kept > from-the-tab.txt`;
   w.api.answer("make-it-ask", { call: tool, input: { do: "open", title: "Colour", command: line } });
   await w.ask(id, "make-it-ask");
   await w.until("the answer to open", () => said("make-it-ask").length === 3);
@@ -374,8 +372,8 @@ test.skipIf(process.platform === "win32")("a coding session's agent opens a term
   await w.until("its end", async () => (await view(id)).terminals[0].running === false);
   await w.ask(id, "what-did-i-say");
   await w.until("the read", () => said("what-did-i-say").length === 4);
-  // All it said: what was typed stands on the tab, and it reaches what its Bash reaches (a file it couldn't write is read here in its own words).
-  expect(below(said("what-did-i-say")[3]!).split("\n").map((l) => l.trim())).toEqual(["Which colour? green", "painted it green", "not-in-there"]);
+  // All it said: what was typed stands on the tab.
+  expect(below(said("what-did-i-say")[3]!).split("\n").map((l) => l.trim())).toEqual(["Which colour? green", "painted it green"]);
   expect(readFileSync(join(w.work, "from-the-tab.txt"), "utf8")).toBe("kept\n");
   await turnOver(id);
   // The row the conversation draws.

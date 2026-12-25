@@ -3577,7 +3577,7 @@ export class AgentManager {
         }
         const signal = e.driver.currentSignal();
         if (this.#windowTools(e).some((t) => t.name === c.tool)) {
-          const judged = async (call: { served: string; input: Record<string, unknown>; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[]; makesRoutine?: MakesRoutine }) => {
+          const judged = async (call: { served: string; input: Record<string, unknown>; cwd?: string; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[]; makesRoutine?: MakesRoutine }) => {
             const level = this.#routineLevelOf(e);
             return source.judge?.(this.#facts(e), {
               computer: e.computer, origin: e.driver.currentOrigin() ?? "agent", ...(level === undefined ? {} : { level }), ...(signal ? { signal } : {}), session: this.#facts(e),
@@ -3657,7 +3657,7 @@ export class AgentManager {
                 own: {
                   terminals: agentTabs, cwd: e.rootPath, ...(folder === undefined ? {} : { folder }),
                   // Its own shell command, judged as one; outside its sandbox, as one in the person's shell. With nothing to judge it, none runs.
-                  mayRun: async (command, outside) => (await judged({ served: hostOsOf() === "windows" ? "PowerShell" : "Bash", input: { command }, ...(outside ? { outsideTab: { cwd: e.rootPath } } : {}) }))
+                  mayRun: async (command, outside) => (await judged({ served: hostOsOf() === "windows" ? "PowerShell" : "Bash", input: { command }, cwd: e.rootPath, ...(outside ? { outsideTab: { cwd: e.rootPath } } : {}) }))
                     ?? { allowed: false as const, message: "The terminal was refused: this environment has no approvals to judge it." },
                   opened: (tab) => this.#o.panel?.show(e.id, { what: "terminal", tab }),
                 },

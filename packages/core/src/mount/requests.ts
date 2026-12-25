@@ -28,6 +28,8 @@ export interface MountRequestDeps {
    *  lease that opened its file (`as`, the security review's change 7); undefined: no command holds it now. A mount that
    *  names no leases (Linux and macOS now) leaves this out, and a change rides the narrowest grant of its sessions. */
   commandOfLease?(lease: string): string | undefined;
+  /** A mount made for one command (Linux): the key it took its grants under. A change then rides that command's own grants, never another running one's. */
+  command?: string;
   refused: RefusedChanges;
   /** Tests: the clock the kept attributes are aged by (ms). */
   now?: () => number;
@@ -97,7 +99,8 @@ export function mountRequests(d: MountRequestDeps): MountRequests {
       const key = d.commandOfLease(as);
       if (key === undefined) throw new MountError("EACCES", "the command that opened this isn't running");
       g = d.grants.forCommand(key, d.computer, paths.map(tree));
-    } else g = d.grants.forChange(d.sessions(), d.computer, paths.map(tree));
+    } else if (d.command !== undefined) g = d.grants.forCommand(d.command, d.computer, paths.map(tree));
+    else g = d.grants.forChange(d.sessions(), d.computer, paths.map(tree));
     if (g === undefined) {
       // A COURTESY, NEVER A BOUNDARY (the security review): the holder would take this change at a level that lets a
       // peer's edit there (its own rule for a peer's edit, lane MQ's shell roots), and must, since a hostile or older
