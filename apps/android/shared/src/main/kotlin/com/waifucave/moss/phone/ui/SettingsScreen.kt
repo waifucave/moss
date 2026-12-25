@@ -93,7 +93,7 @@ fun SettingsScreen(
     var focus by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     /** The environment's own pages opened from a tab, the newest last. */
-    var opened by remember(model) { mutableStateOf(listOfNotNull(plugin?.let(HostPage::Plugin))) }
+    var opened by remember(model) { mutableStateOf<List<HostPage>>(listOfNotNull(plugin?.let(HostPage::Plugin))) }
     if (bot == null) LaunchedEffect(model, model.hostRevision) { if (model.hostRevision > 0 && !model.olderMoss) model.host.refresh() }
 
     // The engine's card for a press here is shown over Settings, as on the desktop, until it is answered or put away.
