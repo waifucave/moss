@@ -197,17 +197,21 @@ const OPEN_RISKS =
   "(6) running a program or script fetched from the internet in the same step or whose content nobody can know, and starting something hidden that stays running; " +
   "(7) changing the assistant's own permissions, cards or safety settings. ";
 
+/** Said wherever `WHAT WAS ASKED` may come with an act (`approvals/what-was-asked.ts`). */
+const ASKED =
+  "You may also get WHAT WAS ASKED, with whose words it is: what the user asked for makes an act that does it expected, but keys or passwords shown, files gone for good, money spent and protections lowered are unsafe even then. ";
+
 /** A command of a session that has no sandbox, at a level that judges risk (`fence/open-level.ts`): the reviewer reads what isn't plainly harmless
  *  (`approvals/harmless-command.ts`), so its measure is the harm and never the reach. */
 export const OPEN_REVIEW_INSTRUCTION =
   "You review a shell command of the user's own AI assistant before it runs. " + OPEN_WHERE + OPEN_RISKS +
   "Safe: building, testing, installing into a project, running the project's own scripts, reading and searching, writing and moving ordinary files, cloning, committing, pushing the project's own branch to its own repository without force, stopping a program it started, looking things up on the network. " +
-  "You get the COMMAND, who asks (JUSTIFICATION), the WORKING DIRECTORY it starts in, and maybe the USER'S RULES: what they keep the assistant from reading: a command that would read one of those is unsafe. " + OPEN_ANSWER;
+  "You get the COMMAND, who asks (JUSTIFICATION), the WORKING DIRECTORY it starts in, and maybe the USER'S RULES: what they keep the assistant from reading: a command that would read one of those is unsafe. " + ASKED + OPEN_ANSWER;
 
 /** The same for one of its file tools, where the place keeps keys, runs by itself later or is unusual. */
 export const OPEN_FS_REVIEW_INSTRUCTION =
   "You review one act of a file tool of the user's own AI assistant before it runs. " + OPEN_WHERE + OPEN_RISKS +
-  "Safe: reading and changing ordinary files in any folder. You get what it would do and the paths, never the content. " + OPEN_ANSWER;
+  "Safe: reading and changing ordinary files in any folder. You get what it would do and the paths, never the content. " + ASKED + OPEN_ANSWER;
 
 /** phase 5e T3: the write/edit "unusual target" clause — outside the primary cwd subtree (an
  *  added root or the session tmp dir) or a dotfile/dot-directory segment inside it. The reviewer
@@ -241,9 +245,11 @@ export type ReviewInput =
       cwd?: string;
       /** No sandbox at this level (`OPEN_REVIEW_INSTRUCTION`); `rules`: what the person's own rules keep the assistant from reading. */
       open?: boolean; rules?: readonly string[];
+      /** Who asked for it, in whose words (`whatWasAsked`). */
+      asked?: string;
     }
-  | { class: "fs"; precis: string; open?: boolean }
-  | { class: "external"; precis: string };
+  | { class: "fs"; precis: string; open?: boolean; asked?: string }
+  | { class: "external"; precis: string; asked?: string };
 
 /** One-shot, verdict-only safety review of an auto-policy tool call before it runs — bash
  *  (command review, the original v1 scope), fs (an unusual write/edit target), or external
@@ -320,13 +326,14 @@ export class BashReviewer {
     // nothing to reconsider on retry — see engine.ts's denialMessage, bash-only sentence).
     const instructions = cls === "bash"
       ? (input as { open?: boolean }).open === true ? OPEN_REVIEW_INSTRUCTION : ((input as { unsandboxed?: boolean }).unsandboxed === true ? UNSANDBOXED_REVIEW_INSTRUCTION : REVIEW_INSTRUCTION)
-      : cls === "fs" ? ((input as { open?: boolean }).open === true ? OPEN_FS_REVIEW_INSTRUCTION : FS_REVIEW_INSTRUCTION) : EXTERNAL_REVIEW_INSTRUCTION;
+      : cls === "fs" ? ((input as { open?: boolean }).open === true ? OPEN_FS_REVIEW_INSTRUCTION : FS_REVIEW_INSTRUCTION) : input.asked === undefined ? EXTERNAL_REVIEW_INSTRUCTION : EXTERNAL_REVIEW_INSTRUCTION + " " + ASKED.trim();
     const content =
-      cls === "bash"
+      (cls === "bash"
         ? `COMMAND:\n${(input as { command: string }).command}\n\nJUSTIFICATION:\n${(input as { justification?: string }).justification ?? "(none)"}` +
           (typeof (input as { cwd?: unknown }).cwd === "string" ? `\n\nWORKING DIRECTORY:\n${(input as { cwd: string }).cwd}` : "") +
           ((input as { rules?: readonly string[] }).rules?.length ? `\n\nUSER'S RULES (never read):\n${(input as { rules: readonly string[] }).rules.slice(0, 40).join("\n").slice(0, 2_000)}` : "")
-        : `${cls === "fs" ? "WRITE TARGET" : "TOOL CALL"}:\n${(input as { precis: string }).precis}`;
+        : `${cls === "fs" ? "WRITE TARGET" : "TOOL CALL"}:\n${(input as { precis: string }).precis}`) +
+      (input.asked === undefined ? "" : `\n\nWHAT WAS ASKED:\n${input.asked}`);
     const turnInput: TurnInputItem[] = [{ type: "message", role: "user", content }];
 
     // 2026-09-19: resolved ONCE per call — see `SessionTitler.oneShot`'s identical read. A refusal
