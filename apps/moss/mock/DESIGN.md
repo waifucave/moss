@@ -348,7 +348,7 @@ Every file that was sent, by any bot, no longer the open bot's alone ("library a
 
 | What | How |
 |---|---|
-| Top | the six newest as a grid, three in a row: squares (corner 20; in the sidebar 16), a picture whole over the square, any other file its kind's sign in red on pale red; under each its name without its type and the bot, grey |
+| Top | the newest as a grid of two full rows, as many in a row as fit (the owner, 2026-12-25): three on the iPhone and in a sidebar, about six on an iPad and in the Mac's full window; squares (corner 20; in the sidebar 16), a picture whole over the square, any other file its kind's sign in red on pale red; under each its name without its type and the bot, grey |
 | "Earlier" | the others as rows of one card: a square of 40 (Mac 36), the name, and "Juniper, PDF, 310 kB, 22 Nov" with dots between (in the sidebar without the size) |
 | Foot | the search, a glass pill ("Search files": names and bots), and beside it a round filter button with the system's menu: the kinds there are (Pictures, Documents, Tables, Other) and the bots that sent something. While it narrows, the button is filled and each choice stands over the files as a chip with a cross |
 | Narrowed | rows alone, so that names can be read; Pictures alone all as a grid; "Nothing found." |

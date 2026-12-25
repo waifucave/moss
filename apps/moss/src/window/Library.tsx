@@ -17,9 +17,6 @@ const kindOf = (f: Attachment): Kind => {
   return /^(pdf|docx?|pages|md|txt|rtf|html?|pptx?|key)$/.test(end) ? "Documents" : /^(csv|tsv|xlsx?|numbers)$/.test(end) ? "Tables" : "Other";
 };
 interface Item { key: string; bot: BotRow; file: Attachment; at: number }
-/** So many stand in the grid: two rows. */
-const LATEST = 6;
-
 function Preview({ file, size }: { file: Attachment; size: number }) {
   return <span className="library__preview" data-kind={file.kind}>{file.preview !== undefined && file.kind === "image" ? <img src={file.preview} alt="" draggable={false} />
     : <span style={{ width: size, height: size }}>{documentIcon(file.name)}</span>}</span>;
@@ -31,7 +28,15 @@ export function Library({ bots, onFile }: { bots: readonly BotRow[]; onFile: (bo
   const [kind, setKind] = useState<Kind>();
   const [from, setFrom] = useState<string>();
   const [menu, setMenu] = useState(false);
-  const foot = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLDivElement>(null), scroll = useRef<HTMLDivElement>(null);
+  /** So many stand beside each other in the grid; it has two full rows of the latest. */
+  const [columns, setColumns] = useState(3);
+  useEffect(() => {
+    if (scroll.current === null) return;
+    const seen = new ResizeObserver(([e]) => { if (e !== undefined) setColumns(Math.max(3, Math.floor((e.contentRect.width + 10) / 118))); });
+    seen.observe(scroll.current);
+    return () => seen.disconnect();
+  }, []);
   useEffect(() => {
     let live = true;
     void (async () => {
@@ -64,18 +69,18 @@ export function Library({ bots, onFile }: { bots: readonly BotRow[]; onFile: (bo
   const q = query.trim().toLowerCase(), narrowed = q !== "" || kind !== undefined || from !== undefined;
   const found = (items ?? []).filter((i) => (kind === undefined || kindOf(i.file) === kind) && (from === undefined || i.bot.id === from) && (q === "" || i.file.name.toLowerCase().includes(q) || i.bot.name.toLowerCase().includes(q)));
   // Pictures alone are all a grid; a search or a filter gives rows, so that names can be read.
-  const tiles = kind === "Pictures" ? found : narrowed ? [] : found.slice(0, LATEST), rows = found.slice(tiles.length);
+  const tiles = kind === "Pictures" ? found : narrowed ? [] : found.slice(0, 2 * columns), rows = found.slice(tiles.length);
   const senders = bots.filter((b) => items?.some((i) => i.bot.id === b.id));
   const pick = (name: string, on: boolean, set: () => void) => <button key={name} type="button" role="menuitemradio" aria-checked={on} onClick={() => { set(); setMenu(false); }}><span>{on ? <MossIcon name="check" size={16} /> : null}</span>{name}</button>;
   const press = (i: Item) => ({ type: "button" as const, title: i.file.name, ...dragOf({ ...i.file, bot: i.bot.id }), onClick: () => onFile(i.bot.id, i.file) });
   return (
     <div className="library">
-      <div className="library__scroll">
+      <div ref={scroll} className="library__scroll">
         {kind !== undefined || from !== undefined ? <p className="library__chips">
           {kind !== undefined ? <button type="button" aria-label={`${kind}, remove`} onClick={() => setKind(undefined)}>{kind}<MossIcon name="close" size={14} /></button> : null}
           {from !== undefined ? <button type="button" aria-label={`${bots.find((b) => b.id === from)?.name}, remove`} onClick={() => setFrom(undefined)}>{bots.find((b) => b.id === from)?.name}<MossIcon name="close" size={14} /></button> : null}
         </p> : null}
-        {tiles.length > 0 ? <ul className="library__grid">{tiles.map((i) => <li key={i.key}><button {...press(i)}><Preview file={i.file} size={28} /><b>{shortName(i.file.name)}</b><small>{i.bot.name}</small></button></li>)}</ul> : null}
+        {tiles.length > 0 ? <ul className="library__grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>{tiles.map((i) => <li key={i.key}><button {...press(i)}><Preview file={i.file} size={28} /><b>{shortName(i.file.name)}</b><small>{i.bot.name}</small></button></li>)}</ul> : null}
         {rows.length > 0 ? <>{tiles.length > 0 ? <h3>Earlier</h3> : null}<ul className="library__rows">{rows.map((i) => <li key={i.key}><button {...press(i)}><Preview file={i.file} size={20} />
           <span className="side__words"><span>{shortName(i.file.name)}</span><small>{[i.bot.name, endOf(i.file.name).toUpperCase() || "File", shortTime(i.at)].join(" · ")}</small></span></button></li>)}</ul></> : null}
         {items !== undefined && found.length === 0 ? <p className="side__none">{narrowed ? "Nothing found." : "What your bots send you shows up here."}</p> : null}
