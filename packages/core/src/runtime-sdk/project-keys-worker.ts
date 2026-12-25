@@ -8,7 +8,7 @@ import { AgentTranscript, type AgentRecordFile } from "../agents/transcript";
 import { writeAgentRecord, type DaemonAgentRecord } from "../agents/records";
 import { writeJsonAtomic } from "../sessions/atomic-file";
 import { sessionMetaPath, sessionLogPath } from "../sessions/ids";
-import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
+import { compatibilityKeys } from "@waifucave/clover-agent-sdk/project-keys";
 import { repoRootFor } from "../agent/memory-dir";
 import { GitSlow } from "../platform/git-ask";
 import { askGitTop } from "./git-top";

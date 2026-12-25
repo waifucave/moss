@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { realpathSync } from "node:fs";
 import { storeHomeFor } from "./paths";
 import { askGit, GitSlow } from "../platform/git-ask";
-import { transcriptProjectKey } from "@waifucave/clover-agent-sdk";
+import { transcriptProjectKey } from "@waifucave/clover-agent-sdk/project-keys";
 
 /**
  * File-based memory (MEMDIR, T1) — project-key derivation + the per-project memory directory
