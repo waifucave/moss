@@ -6191,6 +6191,8 @@ async function computersRun(): Promise<void> {
         return got?.computer.state === "online";
       };
       const bothOnline = async () => (await Promise.all([linked(c, "Beta"), linked(betaApp, "Alpha")])).every(Boolean);
+      // (The rows before it leave a level that asks about every command, the one that moves the shell too.)
+      await bothAt("automatic");
       await toOwnFolder();
       await bothAt("automatic", bothOnline);
       // Include the first online read. A slow disk can already interrupt it
