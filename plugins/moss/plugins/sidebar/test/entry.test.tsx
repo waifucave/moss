@@ -234,6 +234,16 @@ describe("the sidebar entry", () => {
       expect(await openMenu("agent-1")).not.toContain("Move");
     });
 
+    test("what its agent's own program keeps back is said before the press", async () => {
+      const left = "Codex keeps the pictures of this conversation apart from it.";
+      let stand: unknown = null;
+      await mount(undefined, { computers: TWO, calls: { "session.moveStatus": () => stand, "session.move": () => { stand = { ...ready, left: [left] }; return { ok: true }; } } as never });
+      await open("code-1", "Laptop");
+      fireEvent.click(screen.getByRole("button", { name: "Continue without asking" }));
+      await act(() => settle());
+      expect([screen.queryByText(left) !== null, screen.queryByRole("button", { name: "Move to Laptop" }) !== null]).toEqual([true, true]);
+    });
+
     test("nothing is asked before a press; then the list, and exactly what is ticked goes along", async () => {
       let stand: unknown = null;
       const { core } = await mount(undefined, { computers: TWO, calls: { "session.moveStatus": () => stand, "session.move": () => { stand = ready; return { ok: true }; }, "session.moveGo": () => { stand = { state: "done", computer: "Laptop", root: "home/Laptop/projects/moss" }; return { ok: true }; } } as never });

@@ -5,7 +5,7 @@ description: MOSS has a small model of its own, and works best with yours. This 
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
-MOSS comes with a small model of its own. Where your environment can run it, it answers with no account and no internet. For everything else a bot talks through a model provider you add: an account or API key of your own, or a model server running on your own environment. What you write, and what a bot reads to answer you, goes to that provider, with your key or sign-in. [What leaves your environment](/docs/privacy/) has the rest.
+MOSS has a small model of its own, which it downloads once, by itself, some minutes after it first starts. From then on, where your environment can run it, it answers with no account and no internet. For everything else a bot talks through a model provider you add: an account or API key of your own, or a model server running on your own environment. What you write, and what a bot reads to answer you, goes to that provider, with your key or sign-in. [What leaves your environment](/docs/privacy/) has the rest.
 
 ## The setup guide
 
@@ -19,7 +19,7 @@ Choose a suggested provider or open **More providers** and search. Sign in throu
 
 If you use a local model server such as Ollama or LM Studio, start it and press **Check again**. If it has no models, add one on the server first.
 
-No provider yet? Press **Start without one**. Bots then answer with the small model MOSS brings ([below](#the-small-model-moss-brings)).
+No provider yet? Press **Skip for now**. Once the small model MOSS brings is downloaded ([below](#the-small-model-moss-brings)), bots answer with it, and the button says **Start without one**.
 
 ### Step 2. Choose a model
 
@@ -48,7 +48,9 @@ Each bot can use a model of its own. Open the bot's settings, and under **Model*
 
 ## The small model MOSS brings
 
-MOSS carries a small model and runs it itself. It answers when no provider is set up, needs no account, and works with no connection. What you write to it goes to no provider. It is good for questions, notes and files, not for big jobs. It needs at least 6 GB of memory; where an environment can't run it, Settings says so.
+MOSS downloads a small model once, by itself, some minutes after it first starts, and runs it itself. It answers when no provider is set up, needs no account, and then works with no connection. What you write to it goes to no provider. It is good for questions, notes and files, not for big jobs. It needs at least 6 GB of memory; where an environment can't run it, Settings says so.
+
+The download is 1.2 GB, serves both apps and needs 3 GB of room on the disk. **Settings**, **Models**, **Local model download** says how far it is, and pauses it, removes the model or downloads it again. Until it is there, a bot with no provider says so and offers other ways.
 
 You can also pick it yourself as a bot's model. **Settings**, **Models**, **Local model** turns it on or off.
 

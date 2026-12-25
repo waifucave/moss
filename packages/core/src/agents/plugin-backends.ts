@@ -27,6 +27,7 @@ import type { PluginRegistry } from "../contracts/plugin-registry";
 import { RESERVED_ENV } from "@waifucave/moss-plugin-sdk";
 import { AdapterDeclSchema, LockFileSchema, type AdapterDecl, type AdapterDeclFile } from "./adapter/types";
 import { ModelListDeclSchema, type ModelListDecl } from "./model-list";
+import { SavedSessionsSchema, type SavedSessionsDecl } from "./saved-sessions";
 
 /** The bundled plugin that holds a backend's row: `moss/agent-<id>`. */
 export const bundledAgentPluginId = (id: string): string => `moss/agent-${id}`;
@@ -103,6 +104,9 @@ export const QuirksFileSchema = z.strictObject({
    *  exists (`agents/model-list.ts`). Only MOSS's bundled plugin's is acted on (`ContributedBackend.modelList`): another
    *  plugin's would run a program of its choosing, or read a file of the user's home, with no OK. */
   modelList: ModelListDeclSchema.optional(),
+  /** Where the agent keeps its conversations (`agents/saved-sessions.ts`), so that one can be moved to another environment. Only MOSS's bundled
+   *  plugin's counts, as `modelList`'s. */
+  savedSessions: SavedSessionsSchema.optional(),
   quirks: AgentQuirksSchema,
 });
 
@@ -114,6 +118,7 @@ export interface QuirksFile {
   source: string;
   readOnlyMode?: { option: string; values: readonly string[] };
   modelList?: ModelListDecl;
+  savedSessions?: SavedSessionsDecl;
   /** `launch.adapter`: the program is an adapter MOSS provides (the lock not read yet: `readAdapter`). */
   adapter?: AdapterDeclFile;
   quirks: FileQuirks;
@@ -210,6 +215,8 @@ export interface ContributedBackend {
   adapter?: AdapterDecl;
   /** Where the agent's own model list is read from (`agents/model-list.ts`): MOSS's bundled plugin's declaration only. */
   modelList?: ModelListDecl;
+  /** Where its conversations lie: MOSS's bundled plugin's declaration only. */
+  savedSessions?: SavedSessionsDecl;
   /** Its look as the entry gives it (spec revision 20, §9.5): an icon file in the plugin's folder and its colours. Read
    *  by `BackendLooks`, never here: a bad icon never keeps a backend out. */
   look: { icon?: string; iconDark?: string; color?: string; color2?: string };
@@ -274,7 +281,7 @@ export function contributedBackends(registry: Pick<PluginRegistry, "entries" | "
     // come from its sessions.
     if (!bundled && declared !== undefined) log?.(`agents: ${c.pluginId}'s backend ${id} declares a model list, which only MOSS's own plugins may; its models come from its sessions`);
     const modelList = bundled ? declared : undefined;
-    candidates.push({ id, pluginId: c.pluginId, name, bundled, file, command, quirks: quirksWithCommand(fileQuirks, command), look, ...(modelList === undefined ? {} : { modelList }), ...(adapter === undefined ? {} : { adapter }) });
+    candidates.push({ id, pluginId: c.pluginId, name, bundled, file, command, quirks: quirksWithCommand(fileQuirks, command), look, ...(modelList === undefined ? {} : { modelList }), ...(bundled && file.savedSessions !== undefined ? { savedSessions: file.savedSessions } : {}), ...(adapter === undefined ? {} : { adapter }) });
   }
   // One entry per id: MOSS's bundled one while it is on, else the first claim.
   const out: ContributedBackend[] = [];

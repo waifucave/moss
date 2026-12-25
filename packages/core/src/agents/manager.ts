@@ -98,7 +98,7 @@ import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlot
 import { brakeRefusal, type ExchangeDepths } from "../sessions/exchange-depth";
 import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
 import type { SessionProposals } from "../sessions/proposals";
-import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-loop/input";
+import { formatSessionMessage, formatTurnInput, PAGE_MESSAGE_FRAME, type AboutAgent } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, namesUnlistedPaths } from "./paths";
 import { chatChangedSince, chatCopyWords, chatDeletes, chatFoldersLine, chatInstructions, chatPolicy, chatVersionWords, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
 import { agentPolicyOf, allInMemory, homeReach, reachesInside, realPathOf, withHomeDenied, withSecretsDenied } from "./memory";
@@ -109,6 +109,7 @@ import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 import { OutsideHistory, type OutsideSession } from "./acp/outside";
 import { FolderPoints } from "../sessions/work/points";
 import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, noteAgentSession, noteOpener, removeAgentRecord, removeBegan, writeAgentRecord, markMoving, settleMoving, unmarkMoving, type HandedRecord } from "./records";
+import { aboutSession, PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
 import { redactDeep, AgentTranscript, thereIn, type AgentRecordFile } from "./transcript";
 import type { StartAgentThere } from "./hand-over";
 import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remote";
@@ -168,6 +169,8 @@ export interface AgentManagerOptions {
   readRulesGap?: (backend: string) => void;
   /** This computer's name in the folder tree. */
   computer: string;
+  /** How the environments are named to an agent, and by one. */
+  environments?: EnvironmentNames;
   host: SessionHost;
   approvals: ApprovalBroker;
   tree: Pick<Tree, "resolve">;
@@ -875,9 +878,11 @@ export class AgentManager {
    *  another environment). Throws with what the bot can do instead. */
   async lookAtStart(q: StartLook & { computer?: string }): Promise<StartPlace> {
     const named = /^home\/([^/]+)(?:\/|$)/.exec(q.root?.trim() ?? "")?.[1];
-    const computer = q.computer ?? named ?? this.#o.computer;
-    if (named !== undefined && named !== computer) throw new ContractError("invalid", `the folder ${q.root!.slice(0, 200)} is on ${named}, not on ${computer}; leave computer out, or name a folder of ${computer}`);
-    const { computer: _computer, ...look } = q;
+    const computer = this.#environment(q.computer) ?? this.#environment(named) ?? this.#o.computer;
+    if (named !== undefined && this.#environment(named) !== computer) throw new ContractError("invalid", `the folder ${q.root!.slice(0, 200)} is on ${named}, not on ${computer}; leave environment_id out, or name a folder of ${computer}`);
+    const { computer: _computer, ...given } = q;
+    // (A folder may name its environment by its id.)
+    const look = named === undefined ? given : { ...given, root: `home/${computer}${q.root!.trim().slice(5 + named.length)}` };
     if (computer === this.#o.computer) return this.#lookHere(look);
     const peers = this.#peers;
     if (peers === undefined) throw new ContractError("refused", `${this.#o.computer} has no link to ${computer}; start the agent on ${this.#o.computer}`);
@@ -885,7 +890,15 @@ export class AgentManager {
     if (place !== undefined) return place;
     // An environment on an earlier version can't be asked: what is known here is checked, and its own start checks the rest.
     if (q.root === undefined) throw new ContractError("invalid", `${computer} runs an earlier version of MOSS; name a folder of it in root, as home/${computer}/<its path under the home folder>`);
-    return { computer, root: q.root };
+    return { computer, root: look.root! };
+  }
+
+  /** The name of an environment given by its id or name. */
+  #environment(given: string | undefined): string | undefined {
+    if (given === undefined) return undefined;
+    const at = (this.#o.environments ?? PLAIN_ENVIRONMENTS).nameOf(given);
+    if ("refused" in at) throw new ContractError("invalid", at.refused);
+    return at.name;
   }
 
   /** `agent.look` from another environment: `lookAtStart` for a bot of its, here. */
@@ -894,7 +907,8 @@ export class AgentManager {
   }
 
   /** What an agent offers to start with on `computer` (this one, or another over the link); undefined: it can't be told. */
-  async startOptions(backend: string, computer: string = this.#o.computer): Promise<AgentBackendOptions | undefined> {
+  async startOptions(backend: string, on?: string): Promise<AgentBackendOptions | undefined> {
+    const computer = this.#environment(on) ?? this.#o.computer;
     if (computer === this.#o.computer) return this.#o.startOptions?.(backend);
     if (this.#peers === undefined) throw new ContractError("refused", `${this.#o.computer} has no link to ${computer}`);
     return this.#peers.startOptions(computer, backend);
@@ -1354,7 +1368,7 @@ export class AgentManager {
       transcript: new AgentTranscript(this.#o.home, id, daemon.bot, undefined, { prepared: preparing }),
       record, daemon,
       driver: undefined as unknown as RemoteAgentEntry["driver"],
-      promptOf: (input) => this.#withUnread(id, r, input, (i) => promptOf(i, (s) => this.#o.host.get(s)?.title)),
+      promptOf: (input) => this.#withUnread(id, r, input, (i) => promptOf(i, (s) => this.#o.host.get(s)?.title, undefined, undefined, (s) => aboutSession(this.#o.host.get(s), this.#o.environments))),
       started: (agentSessionId) => {
         if (r.daemon.agentSessionId === agentSessionId) return;
         const { heard: _of, gaveUp: _older, ...before } = r.daemon;
@@ -1939,7 +1953,7 @@ export class AgentManager {
         if (root !== undefined) await this.points?.keep(id, root, this.#personText(entry, input) ?? "");
         const there = picturesHere(this.#o.home, id, this.#peerPrompt(input));
         const command = this.#isCommand(entry, input);
-        const own = (i: TurnInput, line?: string) => promptOf(i, (s) => this.#o.host.get(s)?.title, (path) => this.#hostPathOf(path), line);
+        const own = (i: TurnInput, line?: string) => promptOf(i, (s) => this.#o.host.get(s)?.title, (path) => this.#hostPathOf(path.startsWith("agents/") ? thereIn(this.#o.computer, path) : path), line, (s) => aboutSession(this.#o.host.get(s), this.#o.environments));
         const asked = there ?? await this.#withUnread(id, entry, input, (i) => own(i, i !== input || command ? undefined : deviceLineOf(this.#o, id, i)));
         // Only for what the agent began on its own: what follows waits for the next message.
         if (input.from === "task" && input.task === LATE_RESULT_TASK) return asked;
@@ -3373,6 +3387,7 @@ export class AgentManager {
           const folder = this.#o.terminals?.treePath?.(e.rootPath);
           const r: { text: string; isError: boolean; display?: ToolDisplay } = c.tool === SESSIONS.name
             ? await sessionsCall(c.input, {
+              environments: this.#o.environments ?? PLAIN_ENVIRONMENTS,
               self: e.id, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ask: (call, params) => this.#o.sessionCalls!(call, params),
               proposed: () => this.#o.proposals?.()?.of(e.id) ?? [],
               ...((w) => (w === undefined ? {} : { watch: (session: string, off?: true) => (off === true ? w.unwatch(e.id, session) : w.watch(e.id, session)) }))(this.#o.sessionWatches?.()),
@@ -3410,6 +3425,7 @@ export class AgentManager {
             })
             : c.tool === ROUTINES.name
             ? await routinesCall(c.input, {
+              environments: this.#o.environments ?? PLAIN_ENVIRONMENTS,
               readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", backend: e.backend.id, root: this.#o.host.get(e.id)?.root ?? `home/${e.computer}`,
               ask: (call, params) => this.#o.sessionCalls!(call, params), by: { session: e.id, atMost: this.#routineLevelOf(e) ?? this.#levelOf(e) },
               // By the level, as its own acts; with nothing to judge it, none is made.
@@ -3495,7 +3511,7 @@ export class AgentManager {
           e.loaded ??= new Set<string>();
           for (const n of r.load) e.loaded.add(n);
           await this.#syncTools(e).catch(() => {});
-          return { ...r, note: `The tools you loaded are on your tool list now${this.#listChangeMode(e) === "next-turn" ? ": you have them from your next message" : ""}.` };
+          return { ...r, note: [...(r.note === undefined ? [] : [r.note]), `The tools you loaded are on your tool list now${this.#listChangeMode(e) === "next-turn" ? ": you have them from your next message" : ""}.`].join("\n") };
         }
         return r;
       },
@@ -3999,7 +4015,7 @@ export function withEarlier(asked: { text: string; images?: PromptPicture[] }, e
   return { ...asked, text: [head, ...said, "And now:", asked.text].join("\n\n"), ...(images.length === 0 ? {} : { images }) };
 }
 
-export async function promptOf(input: TurnInput, titleOf?: (session: string) => string | undefined, filePath: (path: string) => string = (p) => p, deviceLine?: string): Promise<{ text: string; images?: PromptPicture[] }> {
+export async function promptOf(input: TurnInput, titleOf?: (session: string) => string | undefined, filePath: (path: string) => string = (p) => p, deviceLine?: string, about?: AboutAgent): Promise<{ text: string; images?: PromptPicture[] }> {
   switch (input.from) {
     case "user": {
       const missing: string[] = [];
@@ -4020,11 +4036,11 @@ export async function promptOf(input: TurnInput, titleOf?: (session: string) => 
     case "bot":
       return { text: input.text };
     case "agent":
-      return { text: `Message from agent ${input.agent}:\n\n${input.text}` };
+      return { text: formatTurnInput(input, "bot", undefined, about) };
     case "session":
       return { text: formatSessionMessage(input, titleOf?.(input.session)) };
     case "task-notification":
-      return { text: `Agent ${input.agent} (${input.backend}) finished: ${input.stopReason}. Transcript: ${input.transcript}\n\n${input.text}` };
+      return { text: formatTurnInput({ ...input, transcript: filePath(input.transcript) }, "bot", undefined, about) };
     case "routine":
       return { text: `From the routine "${input.name}":\n\n${input.text}` };
     case "plugin":
@@ -4033,7 +4049,8 @@ export async function promptOf(input: TurnInput, titleOf?: (session: string) => 
     case "notice":
       return { text: `[${input.label}] ${input.text}` };
     case "task":
-      return { text: input.status === "event" ? `Background task ${input.task} reported an event:\n\n${input.text}` : `Background task ${input.task} ${input.status}:\n\n${input.text}` };
+      // MOSS's own word to go on (an answer the agent finished between turns), not what a task printed.
+      return { text: input.task === LATE_RESULT_TASK ? input.text : formatTurnInput(input, "bot") };
   }
 }
 

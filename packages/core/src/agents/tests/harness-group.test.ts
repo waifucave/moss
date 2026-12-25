@@ -248,8 +248,6 @@ describe("the group a harness is fed", () => {
 
 /** One environment's status in list_environments' text, and whether the session started there. */
 function statusOf(text: string, name: string): { status?: string; session_start?: boolean } {
-  const block = text.split("\n- ").find((b) => b.includes(`\n  name: ${name}\n`));
-  if (block === undefined) return {};
-  const field = (k: string) => /^\s*([a-z_]+): (.*)$/m.exec(block.split("\n").find((l) => l.trim().startsWith(`${k}:`)) ?? "")?.[2];
-  return { status: field("status"), session_start: field("session_start") === "true" };
+  const fields = text.split("\n").filter((l) => l.startsWith("- ")).map((l) => Object.fromEntries(l.slice(2).split(" · ").map((f) => [f.slice(0, f.indexOf(": ")), f.slice(f.indexOf(": ") + 2)]))).find((f) => f["name"] === name);
+  return fields === undefined ? {} : { status: fields["status"], session_start: fields["session_start"] === "true" };
 }

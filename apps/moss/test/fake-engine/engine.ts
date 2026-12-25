@@ -20,6 +20,7 @@ import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
 import { appCardsAt, askingCard, editBotCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
+import type { LocalFiles } from "../../src/main/render-marker";
 import { FAKE_APP_ICONS, FakeSettings, listenerChoices } from "./settings";
 
 export const FAKE_DEVICE = "devstudio0000000001";
@@ -187,6 +188,8 @@ export interface FakeEngine {
   setLease(lease: Record<string, unknown>): void;
   /** The `lease_changed` event for what `leaseWhileFile` names now (its file was written or removed). */
   leaseFileChanged(): void;
+  /** Where the local model's files stand from now on; the window hears it as from the engine. */
+  localFiles(at: LocalFiles): void;
   /** What `plugin.auth.list` adds to the Anthropic model plugin's one sign-in from now on (key sync's `from` and `renewsOn`);
    *  `emit` also sends `plugin_auth_changed`, as the engine does after a quiet moment when an origin moved. */
   setAuthOrigin(o: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } }, emit?: boolean): void;
@@ -1016,6 +1019,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       event("devices", { type: "pairing_changed", pairingId: "pair_host", step: "done", peerName: "Pixel" });
     },
     setLease: (l) => { lease = l; event("devices", { type: "lease_changed", lease: l }); },
+    localFiles: (at) => { settings.localFiles(at); event("computers", { type: "settings_changed", computer: "Studio", ids: ["model.localFiles"] }); },
     leaseFileChanged: () => event("devices", { type: "lease_changed", lease: leaseNow() }),
     setAuthOrigin: (o, emit = false) => {
       authOrigin = o;

@@ -104,6 +104,32 @@ describe("one release, two apps' feeds", () => {
   });
 });
 
+describe("the local model's release, the newest in the list and a pre-release", () => {
+  const MODEL = "local-model-lfm3-vl-2b-1add221a";
+  const entry = (tag: string) => `<entry><id>${tag}</id><link rel="alternate" type="text/html" href="https://github.com/waifucave/moss/releases/tag/${tag}"/><title>${tag}</title><content>notes</content></entry>`;
+
+  test("both apps pass over it to the newest version of MOSS, on either channel, and ask for none of its files", async () => {
+    const key = generateFeedKey();
+    for (const channel of ["latest", "beta"] as const) for (const [cls, app, prefix] of [[VerifiedGitHubProvider, "MOSS-Code", ""], [VerifiedMossGitHubProvider, "MOSS", MOSS_APP_FEED_PREFIX]] as const) {
+      const files = release(key.privateKey);
+      files["/waifucave/moss/releases.atom"] = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">${entry(MODEL)}${entry("v1.2.3")}</feed>`;
+      const name = `${prefix}${channel}-mac.yml`;
+      files[`${DL}/${name}`] = feed(app);
+      files[`${DL}/${name}.sig`] = signFeed(name, new TextEncoder().encode(feed(app)), key.privateKey);
+      const ex = fakeExecutor(files);
+      // As `applyUpdateChannel` sets the two.
+      const p = new cls(
+        { provider: "github", owner: "waifucave", repo: "moss" } as never,
+        { channel, allowPrerelease: channel === "beta", currentVersion: "1.0.0", fullChangelog: false } as never,
+        { executor: ex, platform: "darwin", isUseMultipleRangeRequest: false } as never,
+      );
+      (p as unknown as { executor: unknown }).executor = verifyingExecutor(ex, key.publicKey, prefix);
+      expect([channel, app, (await p.getLatestVersion()).path]).toEqual([channel, app, `${app}-1.2.3-mac.zip`]);
+      expect(ex.asked.filter((u) => u.includes(MODEL))).toEqual([]);
+    }
+  });
+});
+
 describe("the shared code runs in Electron's Node", () => {
   test("no Bun API in the package's sources (both apps' main processes run them)", () => {
     const dir = join(import.meta.dir, "..", "src");

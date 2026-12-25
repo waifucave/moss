@@ -24,7 +24,7 @@ The opening is a bot list: the headline, "Bots that do the work on your environm
 | You stay in charge | Before anything risky the bot asks on a card, and you choose how much it may do alone. A real card is shown. |
 | MOSS Code | The second app runs the coding agents you already have, side by side, with the same cards. |
 | Plugins | Almost everything is a plugin, and nothing new runs until you say OK. |
-| Your model, what leaves | MOSS comes with a small model of its own; for more you bring an account, a key or a local model. The page lists, plainly, everything that leaves the environment: the provider, Exa's web search (on from the start), the updates (every 4 hours, no off switch), the devices' services, relays, STUN and time servers, and downloads you OK. |
+| Your model, what leaves | MOSS downloads a small model of its own after the first start; for more you bring an account, a key or a local model. The page lists, plainly, everything that leaves the environment: the provider, Exa's web search (on from the start), the updates (every 4 hours, no off switch), the devices' services, relays, STUN and time servers, and downloads you OK. |
 | Devices and phones | Your environments pair with each other. Phone apps are being built. |
 | Open source | Apache-2.0, on GitHub. |
 | Systems and download | macOS, Windows and Linux; not released yet, or a button per system; for people 13 and older. |

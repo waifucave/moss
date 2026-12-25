@@ -115,7 +115,7 @@ export async function checkAgentStart(q: { worker: string; root?: string; comput
   if (o.look !== undefined) {
     place = await o.look({ backend, bot: o.bot, ...(q.root === undefined ? {} : { root: q.root }), ...(q.computer === undefined ? {} : { computer: q.computer }) })
       .catch((err: unknown) => { throw isContractError(err, "computer_offline") || isContractError(err, "offline") || isContractError(err, "timeout") ? new ContractError("computer_offline", `${q.computer ?? "that environment"} is off or can't be reached; start the agent on another environment, or ask the person to turn it on`)
-        : isContractError(err, "not_found") && err.message.startsWith("no environment ") ? new ContractError("not_found", `${err.message}; name one of the person's environments, or leave computer out`) : err; });
+        : isContractError(err, "not_found") && err.message.startsWith("no environment ") ? new ContractError("not_found", `${err.message}; name one of the person's environments, or leave environment_id out`) : err; });
   } else place = { computer: q.computer ?? "", root: q.root ?? "" };
   const there = place.computer === "" ? undefined : place.computer;
   let model = asked;

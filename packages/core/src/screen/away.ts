@@ -46,10 +46,11 @@ export function windowsSleepMinutes(text: string): number | undefined {
 export type RunTool = (argv: string[]) => Promise<{ code: number | null; text: string }>;
 
 const TOOL_MS = 1_500;
-const run: RunTool = async (argv) => {
+/** A system's own tool, for what it prints; one that takes longer is ended, and says nothing. */
+export const runTool = async (argv: string[], ms = TOOL_MS): ReturnType<RunTool> => {
   try {
     const p = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "ignore", windowsHide: true });
-    const timer = setTimeout(() => p.kill(), TOOL_MS);
+    const timer = setTimeout(() => p.kill(), ms);
     try {
       const text = await new Response(p.stdout).text();
       return { code: await p.exited, text };
@@ -62,7 +63,7 @@ const run: RunTool = async (argv) => {
 };
 
 /** This computer's facts, each from the system's own tool. */
-export async function readAwayFacts(os: ScreenOs, tool: RunTool = run, env: Readonly<Record<string, string | undefined>> = process.env): Promise<AwayFacts> {
+export async function readAwayFacts(os: ScreenOs, tool: RunTool = runTool, env: Readonly<Record<string, string | undefined>> = process.env): Promise<AwayFacts> {
   if (os === "macos") {
     const [login, power, batt] = await Promise.all([
       tool(["/usr/bin/defaults", "read", "/Library/Preferences/com.apple.loginwindow", "autoLoginUser"]),
