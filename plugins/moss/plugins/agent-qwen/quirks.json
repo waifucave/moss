@@ -1,6 +1,28 @@
 {
-  "notes": "Qwen Code 0.26.5 (`qwen --acp`, from `qwen --help`; the older flag was `--experimental-acp`). Measured by `initialize` (protocol 1): `loadSession` true; MCP http and sse; sessionCapabilities list and resume (no close); one auth method, `openai` (an API key in the environment, not a login MOSS can run). Unmeasured (no session was started, so nothing that spends the user's plan was run): where a row isn't known it takes the cautious value (a reattach by `load` with its replay dropped, even where `resume` is advertised, MCP names unread, calls a cancel leaves open closed by MOSS), it is held as acting without asking (`unasked-actions`) since it loads the user's own approval settings, and no sandbox is admitted, so it asks for the user's OK. `subagents` is null: no vendor page consulted states how the agent reports its own. The agent suite's live gates measure each row.",
+  "notes": "Qwen Code 0.26.5 (`qwen --acp`, from `qwen --help`; the older flag was `--experimental-acp`). Measured by `initialize` (protocol 1): `loadSession` true; MCP http and sse; sessionCapabilities list and resume (no close); one auth method, `openai` (an API key in the environment, not a login MOSS can run). Unmeasured (no session was started, so nothing that spends the user's plan was run): where a row isn't known it takes the cautious value (a reattach by `load` with its replay dropped, even where `resume` is advertised, MCP names unread, calls a cancel leaves open closed by MOSS), it is held as acting without asking (`unasked-actions`) since it loads the user's own approval settings, and no sandbox is admitted, so it asks for the user's OK. `subagents` is null: no vendor page consulted states how the agent reports its own. The agent suite's live gates measure each row. Its permission modes (`levelModes`) are read from its source and docs. Where it can't show a form it puts a question as a permission request (`permissions.questions`).",
   "source": "measured by an `initialize` exchange (lane AP, 2026-11-21) and the CLI's `--help`; the rest cautious",
+  "levelModes": {
+    "modes": {
+      "read-only": [
+        "plan"
+      ],
+      "ask": [
+        "default"
+      ],
+      "ask-risky": [
+        "auto",
+        "default"
+      ],
+      "accept-edits": [
+        "auto-edit",
+        "default"
+      ],
+      "automatic": [
+        "yolo",
+        "default"
+      ]
+    }
+  },
   "quirks": {
     "capabilities": {
       "snakeCaseDuplicates": false,
@@ -61,7 +83,12 @@
         "reject_once"
       ],
       "neverAsks": [],
-      "mcpNames": null
+      "mcpNames": null,
+      "questions": {
+        "meta": "qwenInteractionKind",
+        "value": "user_question",
+        "optionIds": "^question:"
+      }
     },
     "config": {
       "modelOption": "model",

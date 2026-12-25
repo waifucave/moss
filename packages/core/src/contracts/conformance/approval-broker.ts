@@ -258,6 +258,15 @@ export function runApprovalBrokerConformance(make: ApprovalBrokerFactory): void 
       expect(broker.cards().map((c) => c.id)).toEqual([card.id]);
     });
 
+    test("rule 6: a coding agent's request waits for the person, whoever started its turn", async () => {
+      const { clock, broker } = setup();
+      const { card } = await carded(broker, bash({ kind: "agent-permission", origin: "agent" }));
+      expect(card.expiresAt).toBeNull();
+      clock.advance(UNATTENDED_CARD_TIMEOUT_MS * 6);
+      await flush();
+      expect(broker.cards().map((c) => c.id)).toEqual([card.id]);
+    });
+
     test("rule 6: a plugin's OK never expires, however the plugin was found (review minor)", async () => {
       const { clock, broker } = setup();
       const { card } = await carded(broker, bash({ kind: "plugin-ok", pluginId: "luna", origin: "bot", effect: "other" }));

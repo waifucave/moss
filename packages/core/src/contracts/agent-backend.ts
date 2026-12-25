@@ -100,6 +100,9 @@ export interface AgentQuirks {
     neverAsks: readonly string[];
     /** Where an MCP request names its server and tool, in the tool call's structured input. */
     mcpNames: { server: string; tool: string } | null;
+    /** How it marks a permission request that is really a question of its own (`agents/agent-questions.ts`): its answers' ids match
+     *  `optionIds`, or the call's `_meta` holds `meta` (with `value`, where given). Left out: it never sends one. */
+    questions?: { optionIds?: string; meta?: string; value?: string };
   };
   config: {
     /** `session/set_config_option` ids for model and effort (categories `model` and `thought_level`). */

@@ -218,7 +218,7 @@ describe("Agent", () => {
     expect(seen[1]!["pathsUnresolved"]).toBeUndefined();
   });
 
-  test("a bot no one had when the agent started is covered too: the whole home is denied, and a request into it is refused", async () => {
+  test("a bot no one had when the agent started is covered too: the whole home is denied to its sandbox, and a request into it is answered by the level", async () => {
     const w = make({ script: [[{ tool: { kind: "edit", title: "Edit notes", paths: [] } }, { say: "Done." }]] });
     // `latecomer` has no folder at the start; the home's denial and the request check still hold.
     const late = join(w.mossHome, "bots", "latecomer", "memory", "MEMORY.md");
@@ -233,7 +233,8 @@ describe("Agent", () => {
     expect(fence!.denyRead).toContain(w.mossHome);
     expect(fence!.denyWrite).toContain(w.mossHome);
     expect(w.approvals.cards()).toEqual([]);
-    expect(w.report("answer")).toMatchObject([{ kind: "reject_once" }]);
+    // (The world is at fully automatic, which answers yes to all it asks.)
+    expect(w.report("answer")).toMatchObject([{ kind: "allow_once" }]);
     // A bot's own Bash may work in its own memory (`ownMemory`); an agent's policy never carries it.
     expect("ownMemory" in fence!).toBe(false);
   });
@@ -263,7 +264,7 @@ describe("Agent", () => {
     expect(w.tokens.has(r.sessionId)).toBe(false);
   });
 
-  test("bots' memory is out of every agent's reach: denied to its sandbox, and a request into it refused without a card", async () => {
+  test("bots' memory is out of every agent's reach: denied to its sandbox; a request into it is a card at ask, never a silent no", async () => {
     const w = make({ script: [[{ tool: { kind: "read", title: "Read notes", paths: [] } }, { say: "Done." }]] });
     // Another bot's memory, under a folded name, and the delegating bot's own (which it doesn't have yet).
     const other = join(w.mossHome, "bots", "beta", "Memory", "notes.md");
@@ -274,17 +275,16 @@ describe("Agent", () => {
     let fence: { denyRead: string[]; denyWrite: string[] } | undefined;
     const start = w.backend.start.bind(w.backend);
     w.backend.start = async (spec) => ((fence = spec.fence), start(spec));
+    w.level = "ask";
     const r = await w.delegate();
-    expect((await waitFor(() => notification(w), "the notification")).stopReason).toBe("end_turn");
-    expect(w.approvals.cards()).toEqual([]);
-    expect(w.report("answer")).toMatchObject([{ kind: "reject_once" }]);
-    const calls = readFileSync(join(w.mossHome, "bots", "alpha", "agents", r.sessionId, "calls.ndjson"), "utf8");
-    expect(calls).toContain('"by":"moss-home"');
+    const card = await waitFor(() => w.approvals.cards()[0], "the card");
+    expect((card.fields["paths"] as { items: string[] }).items).toContain(other);
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
     expect(fence!.denyRead).toContain(w.mossHome);
     expect(fence!.denyWrite).toContain(w.mossHome);
   });
 
-  test("the user's secret places are out of every agent's reads: a read of ~/.aws/credentials is refused without a card, even at automatic", async () => {
+  test("the user's secret places are out of every agent's reads: denied to its sandbox; a read of ~/.aws/credentials it asks for gets the level's answer", async () => {
     const w = make({ script: [[{ tool: { kind: "read", title: "Read credentials", paths: [] } }, { tool: { kind: "read", title: "Read notes", paths: [] } }, { say: "Done." }]] });
     w.level = "automatic";
     const creds = join(w.userHome, ".aws", "credentials");
@@ -302,15 +302,13 @@ describe("Agent", () => {
     const r = await w.delegate();
     expect((await waitFor(() => notification(w), "the notification")).stopReason).toBe("end_turn");
     expect(w.approvals.cards()).toEqual([]);
-    expect(w.report("answer").map((a) => (a as { kind?: string }).kind)).toEqual(["reject_once", "allow_once"]);
+    expect(w.report("answer").map((a) => (a as { kind?: string }).kind)).toEqual(["allow_once", "allow_once"]);
     // Its own sandbox holds them too: what it reads by itself, never asking.
     expect(fence!.denyRead).toContain(join(w.userHome, ".aws"));
     expect(fence!.denyWrite).toContain(join(w.userHome, ".ssh"));
-    const calls = readFileSync(join(w.mossHome, "bots", "alpha", "agents", r.sessionId, "calls.ndjson"), "utf8");
-    expect(calls).toContain('"by":"secret-place"');
   });
 
-  test("a request touching a fenced path outside the home is a card even at automatic; one into the home is refused", async () => {
+  test("a request touching a fenced path is a card at ask for risky actions, outside the MOSS home and in it", async () => {
     const w = make({ script: [[{ tool: { kind: "edit", title: "Edit settings", paths: [] } }, { tool: { kind: "edit", title: "Edit tools", paths: [] } }]] });
     // The paths are only known once the world exists: the script is rewritten with them. A development folder is a
     // fenced item outside the MOSS home.
@@ -322,8 +320,13 @@ describe("Agent", () => {
     script.script[0]![0]!.tool.paths = [settings];
     script.script[0]![1]!.tool.paths = [join(dev, "x.sh")];
     await Bun.write(w.agent.config, JSON.stringify(script));
+    w.level = "ask-risky";
     const r = await w.delegate();
-    const card = await waitFor(() => w.approvals.cards()[0], "a card");
+    const home = await waitFor(() => w.approvals.cards()[0], "a card");
+    expect(home.fields["paths"]).toEqual({ type: "list", items: [settings] });
+    const frame = w.approvals.frameChannel(home.id)!;
+    expect(await w.approvals.answer(home.id, { optionId: home.options.find((o) => o.kind === "deny")!.id, hash: home.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" })).toBe("accepted");
+    const card = await waitFor(() => w.approvals.cards()[0], "the second card");
     expect(card.fields["paths"]).toEqual({ type: "list", items: [join(dev, "x.sh")] });
     expect(w.report("answer")).toMatchObject([{ kind: "reject_once" }]);
     // TaskStop with the card still open: the card is cancelled, and so is the agent's request.
@@ -988,9 +991,10 @@ describe("what never runs quietly", () => {
 });
 
 describe("check 2's minors", () => {
-  test("a fenced path behind 200 harmless ones is still a card at automatic, and listed first (minor 1)", async () => {
+  test("a fenced path behind 200 harmless ones is still a card at accept edits, and listed first (minor 1)", async () => {
     const w = make({ script: [[{ tool: { kind: "edit", title: "Edit many files", paths: [] } }]] });
-    // A fenced item outside the MOSS home (one in it is refused outright): a development folder.
+    w.level = "accept-edits";
+    // A fenced item: a development folder.
     const dev = join(w.userHome, "dev-tools");
     mkdirSync(dev, { recursive: true });
     w.fence.addDevFolder(dev);
@@ -1333,11 +1337,15 @@ describe("a hostile agent (review 12)", () => {
     expect(log).not.toMatch(/my token is [A-Za-z0-9_-]{20,}/);
   });
 
-  test("a flood of permission requests opens at most MAX_OPEN_ASKS cards; the rest are refused, and stopping takes the cards", async () => {
+  test("a flood of permission requests opens at most MAX_OPEN_ASKS cards; the rest wait for their place, and stopping takes the cards", async () => {
     const w = make({ level: "ask", script: [[{ flood: MAX_OPEN_ASKS + 12 }]] });
     const r = await w.delegate();
-    await waitFor(() => w.approvals.cards().length === MAX_OPEN_ASKS && w.report("answer").length === 12, "the cards and the refusals");
-    expect(w.report("answer").every((a) => a["kind"] === "reject_once")).toBe(true);
+    await waitFor(() => w.approvals.cards().length === MAX_OPEN_ASKS && w.report("blocked").length === MAX_OPEN_ASKS + 12, "the cards");
+    expect(w.report("answer")).toEqual([]);
+    const card = w.approvals.cards()[0]!;
+    const frame = w.approvals.frameChannel(card.id)!;
+    expect(await w.approvals.answer(card.id, { optionId: card.options.find((o) => o.kind === "approve")!.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" })).toBe("accepted");
+    await waitFor(() => w.report("answer").length === 1 && w.approvals.cards().length === MAX_OPEN_ASKS, "the next one's card");
     await w.manager.stop(r.sessionId, { bot: "alpha" });
     expect(w.approvals.cards()).toEqual([]);
   });
@@ -1366,7 +1374,8 @@ describe("live tabs: the user drives a bot's agent directly", () => {
     await w.host.sendUser(r.sessionId, { text: "Now build it.", device: "d".repeat(16), clientMessageId: "m1", sentAt: w.clock.now() });
     const card = await waitFor(() => w.approvals.cards()[0], "a card");
     expect(card.origin).toBe("user");
-    expect(w.report("prompt")[1]!["text"]).toBe("Now build it.");
+    // (With the one line that the person is there now.)
+    expect(w.report("prompt")[1]!["text"]).toBe("Now build it.\n\n[The person has written in this session themselves: they are here now, and you may ask them.]");
     await w.manager.stop(r.sessionId);
   });
 

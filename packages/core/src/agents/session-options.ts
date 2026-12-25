@@ -23,11 +23,13 @@ export interface OwnedOptions {
   effortOption: string | null;
   /** The option MOSS's approval level drives (the backend's `readOnlyMode.option`). */
   readOnlyOption?: string;
+  /** The other options that belong to the level (the backend's `levelModes.options`). */
+  levelOptions?: readonly string[];
 }
 
 /** Whether MOSS has a control of its own for this option, so the person never sets it as "an option". */
 export function ownedByMoss(option: { id: string; category?: string }, owned: OwnedOptions): boolean {
-  return option.id === owned.modelOption || option.id === owned.effortOption || option.id === owned.readOnlyOption
+  return option.id === owned.modelOption || option.id === owned.effortOption || option.id === owned.readOnlyOption || owned.levelOptions?.includes(option.id) === true
     || option.category === "model" || option.category === "thought_level" || option.category === "mode";
 }
 

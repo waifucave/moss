@@ -394,12 +394,23 @@ describe("what holds the child to its bot", () => {
     return seen.filter((r) => r.kind === "agent-permission" && r.effect === "execute") as (ApprovalRequest & { cardAlways?: boolean })[];
   };
 
-  for (const level of ["ask", "ask-risky", "accept-edits", "automatic"] as const) {
+  for (const level of ["ask", "ask-risky", "accept-edits"] as const) {
     test(`at ${level}: a bot's agent in a root its bot holds no grant for asks on a card for every command`, async () => {
       const reqs = await commandRequests({ level, draws: true, held: () => false });
       expect(reqs.map((r) => r.cardAlways)).toEqual([true]);
     });
   }
+
+  test("at fully automatic nothing it asks reaches the approvals: yes at once, in a root its bot holds no grant for as in any other", async () => {
+    const w = make({ level: "automatic", childCommandsHeld: () => false, script: [[{ tool: { kind: "execute", title: "make", rawInput: { command: "make" } } }, { say: "Built." }]] });
+    const seen: ApprovalRequest[] = [];
+    const real = w.approvals.request.bind(w.approvals);
+    (w.approvals as { request: typeof real }).request = (r, opts) => (seen.push(r), real(r, opts));
+    await w.delegate();
+    await waitFor(() => w.report("answer")[0], "the answer");
+    expect(w.report("answer")).toMatchObject([{ kind: "allow_once" }]);
+    expect(seen.filter((r) => r.kind === "agent-permission")).toEqual([]);
+  });
 
   test("a root its bot holds by a grant: the command runs in the bot-built sandbox with no card", async () => {
     const reqs = await commandRequests({ level: "ask-risky", draws: true, held: () => true });
@@ -416,12 +427,12 @@ describe("what holds the child to its bot", () => {
   });
 
   test("a backend that doesn't draw the child by the bot's builder: every command asks, even in a held root", async () => {
-    const reqs = await commandRequests({ level: "automatic", draws: false, held: () => true });
+    const reqs = await commandRequests({ level: "accept-edits", draws: false, held: () => true });
     expect(reqs.map((r) => r.cardAlways)).toEqual([true]);
   });
 
   test("the grants can't be read: every command asks (fails closed)", async () => {
-    const reqs = await commandRequests({ level: "automatic", draws: true, held: () => { throw new Error("no grants"); } });
+    const reqs = await commandRequests({ level: "accept-edits", draws: true, held: () => { throw new Error("no grants"); } });
     expect(reqs.map((r) => r.cardAlways)).toEqual([true]);
   });
 
@@ -479,7 +490,7 @@ describe("what holds the child to its bot", () => {
     expect((await editRequests("accept-edits", ["a.ts"])).map((r) => r.outsideWriteRoots)).toEqual([undefined]);
     expect((await editRequests("accept-edits", ["/etc/mq-outside.txt"])).map((r) => r.outsideWriteRoots)).toEqual([true]);
     expect((await editRequests("accept-edits", ["a.ts", "/etc/mq-outside.txt"])).map((r) => r.outsideWriteRoots)).toEqual([true]);
-    for (const level of ["ask-risky", "automatic"] as const) expect((await editRequests(level, ["/etc/mq-outside.txt"])).map((r) => r.outsideWriteRoots)).toEqual([undefined]);
+    for (const level of ["ask-risky", "ask"] as const) expect((await editRequests(level, ["/etc/mq-outside.txt"])).map((r) => r.outsideWriteRoots)).toEqual([undefined]);
   });
 
   test("the same root at the default level (the bot's roots are its own folders and temp): every command cards", async () => {
@@ -487,7 +498,7 @@ describe("what holds the child to its bot", () => {
   });
 
   test("the level lowered mid-run: the next command cards again", async () => {
-    expect((await heldRequests("automatic", { lowerTo: "ask-risky", commands: 2 })).map((r) => r.cardAlways)).toEqual([undefined, true]);
+    expect((await heldRequests("accept-edits", { lowerTo: "ask-risky", commands: 2 })).map((r) => r.cardAlways)).toEqual([undefined, true]);
   });
 
   test("never held by the bot's roots: ~/Library, a dot-folder, a link out of the home; a top-level folder is", () => {
@@ -574,8 +585,8 @@ describe("what holds the child to its bot", () => {
     expect(w.approvals.cards()).toEqual([]);
   });
 
-  test("a bot's agent's change of a run-later place is refused before any card, at every level; an ordinary file still asks", async () => {
-    for (const level of ["ask-risky", "automatic"] as const) {
+  test("a bot's agent's change of a run-later place is a card of its own below fully automatic, never a silent no; at fully automatic it is a yes", async () => {
+    for (const level of ["ask", "automatic"] as const) {
       const targets = [".husky/pre-commit", ".claude/settings.json", ".git/hooks/pre-commit", "mirror.git/hooks/post-checkout", ".vscode/tasks.json", ".envrc"];
       const w = make({ level, script: [[
         ...targets.map((t) => ({ tool: { kind: "edit" as const, title: `Write ${t}`, rawInput: { file_path: t } } })),
@@ -586,9 +597,15 @@ describe("what holds the child to its bot", () => {
       const real = w.approvals.request.bind(w.approvals);
       (w.approvals as { request: typeof real }).request = (r, o) => (seen.push(r), real(r, o));
       await w.delegate();
-      await waitFor(() => seen.some((r) => r.kind === "agent-permission" && (r.paths ?? []).some((p) => p.endsWith("notes.md"))), "the ordinary write's request");
-      const asked = seen.filter((r) => r.kind === "agent-permission").flatMap((r) => r.paths ?? []);
-      for (const t of targets) expect([level, t, asked.some((p) => p.endsWith(t))]).toEqual([level, t, false]);
+      if (level === "automatic") {
+        await waitFor(() => w.report("answer").length === targets.length + 1, "every answer");
+        expect(new Set(w.report("answer").map((a) => a["kind"]))).toEqual(new Set(["allow_once"]));
+        expect(seen.filter((r) => r.kind === "agent-permission")).toEqual([]);
+      } else {
+        const card = await waitFor(() => w.approvals.cards()[0], "the first one's card");
+        expect((card.fields["paths"] as { items: string[] }).items.some((p) => p.endsWith(targets[0]!))).toBe(true);
+        expect(card.options.some((o) => o.remember === "always")).toBe(false);
+      }
       await world?.close();
       world = undefined;
     }

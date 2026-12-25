@@ -70,7 +70,7 @@ import { toTrash } from "./trash";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
 import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type ProjectDetails, type SealedValue, type SessionContextFill, type SessionView, type TurnOrigin, type ToolDisplay } from "@waifucave/moss-protocol";
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession, SessionFork } from "../contracts/agent-backend";
-import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
+import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, WRITE_EFFECTS, acpOutcomeFor, writesRunLater } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
 import { ContractError, isContractError } from "../contracts/common";
@@ -79,6 +79,8 @@ import { prepareMemberFiles, ProjectKeysRefusal, projectRootsOffLoop } from "../
 import { RESUMABLE_STOP_REASONS, type SessionSpec, type SessionDriver, type SessionHost, type TurnInput } from "../contracts/session-host";
 import type { Tree } from "../contracts/tree";
 import type { AcpStartSpec, AgentWire } from "./backend";
+import { AcpAgentBackend } from "./backend";
+import { levelNotesOf } from "./level-modes";
 import { besideOf } from "./beside";
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
 import { acpHookCall } from "./acp-hook-call";
@@ -89,7 +91,7 @@ import { exposureOf, listChangeModeOf } from "./exposure";
 import { withCodeAnswers } from "./code-answers";
 import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, projectTools } from "./projects";
 import type { Told } from "../notify/core-updates";
-import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, bridgeInstructions, isBridgeOwnTool, waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
+import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, bridgeInstructions, isBridgeOwnTool, worksAlone, waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, lateResultsOf, LATE_RESULT_NOTE, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { AgentToolDisplays } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
@@ -101,7 +103,9 @@ import { brakeRefusal, type ExchangeDepths } from "../sessions/exchange-depth";
 import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
 import type { SessionProposals } from "../sessions/proposals";
 import { formatSessionMessage, formatTurnInput, PAGE_MESSAGE_FRAME, type AboutAgent } from "../runtime-sdk/turn-loop/input";
-import { agentPaths, namesUnlistedPaths } from "./paths";
+import { agentPaths, MAX_CHECKED_PATHS, namesUnlistedPaths } from "./paths";
+import { answeredWith, cardQuestions, formContent, type AgentForm, type AgentPage, type FormAnswer } from "./agent-questions";
+import type { AcpAgentSession } from "./acp/session";
 import { chatChangedSince, chatCopyWords, chatDeletes, chatFoldersLine, chatInstructions, chatPolicy, chatVersionWords, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
 import { agentPolicyOf, allInMemory, homeReach, reachesInside, realPathOf, withHomeDenied, withSecretsDenied } from "./memory";
 import { inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
@@ -229,7 +233,9 @@ export interface AgentManagerOptions {
   /** A computer's level (§9.1), for an agent that acts without asking; read-only when it isn't known. */
   levelOf?: (computer: string) => Level | undefined;
   /** Where a session's finished plan is put to the person (`bots/questions.ts`); absent: no session plans. */
-  plans?: () => Pick<BotQuestions, "askPlan" | "endPlans"> | undefined;
+  plans?: () => (Pick<BotQuestions, "askPlan" | "endPlans"> & Partial<Pick<BotQuestions, "canUseTool">>) | undefined;
+  /** Opens a page the person said yes to (an agent's sign-in), where they are. */
+  openPage?: (session: string, url: string) => Promise<void>;
   /** THE GROUP for the coding harnesses (`bridge/group.ts`): the door for a session recorded as attached (`routing`, the one MOSS Code
    *  and the bots have) and G4's exec tools. Given, a harness session recorded as attached is fed list_environments, attach_environment,
    *  exec_command, write_stdin, apply_patch, view_image and transfer_files beside SendMessage, ListSessions and Glossary, and
@@ -310,7 +316,7 @@ const DEFAULT_STYLE = "default";
 const FOLDERS_MAX = 20;
 
 /** What an agent takes from the person, as `session.offers` tells it. */
-export interface AgentOffers { joins: boolean; compacts: boolean; plans?: true; sideChats?: true; folders?: string[]; changesFolder?: true; style?: { now: string; list: { name: string; description: string }[] }; manyAgents?: { on: boolean; atOnce: number; helpers?: true }; compactAt?: { size: number | null; auto: CompactPlace; sizes: CompactPlace[] }; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
+export interface AgentOffers { joins: boolean; compacts: boolean; plans?: true; levelNotes?: Partial<Record<Level, string>>; sideChats?: true; folders?: string[]; changesFolder?: true; style?: { now: string; list: { name: string; description: string }[] }; manyAgents?: { on: boolean; atOnce: number; helpers?: true }; compactAt?: { size: number | null; auto: CompactPlace; sizes: CompactPlace[] }; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
 
 /** How often a held agent looks at the switch when the gate can't say it moved. */
 const PAUSE_POLL_MS = 1_000;
@@ -486,6 +492,17 @@ interface Entry extends ReadState {
   /** An agent run here for another computer: the approval level the person chose for it (`session.setLevel`), which that computer's
    *  view of the session holds; a session this computer keeps reads its own view. */
   chosen?: Level;
+  /** What waits to be said to the agent with its next message: why something was refused, where it takes nothing mid-turn (`#tellAgent`). */
+  untold?: string[];
+  /** Said to it in this turn already. */
+  toldNow?: Set<string>;
+  /** It was told that the person is there now. */
+  toldHere?: true;
+  /** Its permission requests that wait for the person, and whether its bot was told that it waits. */
+  waits?: number;
+  waitTold?: true;
+  /** What its running process was started by for its level (`#startKey`). */
+  startedAt?: string;
   /** A raise of the chosen level waits for the running turn's end: the level in force until then. */
   heldBack?: Level;
   /** Holds waiting for the pause switch. */
@@ -1992,12 +2009,13 @@ export class AgentManager {
         if (input.from === "task" && input.task === LATE_RESULT_TASK) return asked;
         const prompt = entry.daemon.first === undefined ? asked : { ...asked, text: `${entry.daemon.first}\n\n${asked.text}` };
         // One of the agent's own commands goes as it is: it would take these for its words. They wait for the next message.
-        const more = [this.#skillLine(entry, input), ...(command ? [] : [this.#rootLine(entry), this.#foldersLine(entry), this.#backLine(entry), this.#styleLine(entry)])].filter((l) => l !== undefined);
+        const more = [this.#skillLine(entry, input), ...(command ? [] : [this.#hereLine(entry), ...(entry.untold?.splice(0) ?? []), this.#rootLine(entry), this.#foldersLine(entry), this.#backLine(entry), this.#styleLine(entry)])].filter((l) => l !== undefined);
         return more.length === 0 ? prompt : { ...prompt, text: [prompt.text, ...more].join("\n\n") };
       },
       redact: (v) => transcript.redacted(v),
       // A paused agent is sent no new prompt until the switch is back.
       beforeTurn: async (session) => {
+        entry.toldNow = undefined;
         // A turn withdrawn while held ends `interrupted` (the driver checks its signal next).
         await this.#hold(entry).catch(() => {});
         // The plugins as they are now: a change made a moment ago (an install the debounce has not reported yet, a server still
@@ -2266,6 +2284,13 @@ export class AgentManager {
     if (level === before) return;
     e.appliedLevel = level;
     if (this.#o.host.get(e.id)?.planning !== undefined) return;
+    // Its start said a higher level (a flag it can't take back while it runs): the running turn ends here, and the next opens it again.
+    const at = this.#startKey(e);
+    if (before !== undefined && levelAbove(before, level) && at !== undefined && e.startedAt !== undefined && at !== e.startedAt && e.driver.busy()) {
+      e.transcript.call({ ts: this.#o.clock.now(), type: "level-dropped", level, cancelled: true });
+      void e.session.cancel().catch(warn);
+      return;
+    }
     if (level === "read-only" && before !== undefined && e.backend.quirks.marks.includes("unasked-actions")) {
       if (e.driver.busy()) {
         e.transcript.call({ ts: this.#o.clock.now(), type: "level-dropped", level, cancelled: true });
@@ -2602,8 +2627,10 @@ export class AgentManager {
         : {}),
     };
     t.mark("spec");
+    const startedAt = e.backend instanceof AcpAgentBackend && spec.level !== undefined ? e.backend.startKeyOf(spec.level) : undefined;
     const session = await e.backend.start({ ...spec, ...(detected === undefined ? {} : { detected }), mark: (step) => t.mark(step) } as AcpStartSpec);
     e.session = session;
+    if (startedAt === undefined) delete e.startedAt; else e.startedAt = startedAt;
     const pid = (session as { pid?: number }).pid;
     if (pid) this.#o.tokens.bind(e.id, pid);
     const { fork: _begun, ...daemon } = e.daemon;
@@ -2614,6 +2641,9 @@ export class AgentManager {
     e.record = { ...e.record, agentSessionId: session.agentSessionId };
     e.transcript.writeRecord(e.record);
     session.onPermission((ask, childSignal?: AbortSignal) => this.#permission(e, ask, e.background ? childSignal : undefined));
+    const asks = session as Partial<Pick<AcpAgentSession, "onQuestion" | "onPage">>;
+    asks.onQuestion?.((form, signal) => this.#question(e, form, signal));
+    asks.onPage?.((page, signal) => this.#page(e, page, signal));
     // A fresh session has no history until the agent says something; a reattached one has kept the one it had.
     e.heard = reattach !== undefined || fork !== undefined;
     session.onEvent((ev) => {
@@ -2741,55 +2771,34 @@ export class AgentManager {
         return option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" };
       }
     }
-    // The token never reaches a card, and the fence sees each path as it really is (reviews 8 and 9).
-    const resolved = agentPaths(raw.paths, e.rootPath);
-    if (resolved.over) {
-      // More paths than MOSS checks: refused without a card, never let through unchecked (check 2's minor 1).
-      e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by: "too-many-paths", paths: raw.paths.length });
+    const refused = (by: string, why?: string): AgentPermissionAnswer => {
+      e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by });
+      if (why !== undefined) this.#tellAgent(e, refusalWords(raw.title, why));
       const reject = raw.options.find((o) => o.kind === "reject_once");
       return reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };
-    }
-    // Anything in the MOSS home (a bot's memory, its conversations, the runtime's state), as written or through a link:
-    // refused without a card, at every level (the owner's decision, #208's check 2).
+    };
+    // The token never reaches a card, and the fence sees each path as it really is (reviews 8 and 9).
+    // (More paths than MOSS checks: a card every time below fully automatic, which says that it isn't the whole list.)
+    const over = agentPaths(raw.paths, e.rootPath).over;
+    const resolved = over ? agentPaths(raw.paths.slice(0, MAX_CHECKED_PATHS), e.rootPath) : agentPaths(raw.paths, e.rootPath);
+    // Places that count for more than an ordinary file (the owner's word of 2026-12-25: nothing of it is refused in silence, and at fully
+    // automatic nothing is refused at all): the MOSS home, the person's keys and sign-ins, and what runs by itself later. Below fully
+    // automatic a request that reaches one is judged as an unusual act is, a read of it too: by the level, on a card with no "always".
     // But for its root, when that is its bot's own work folder: `resolved.paths` holds each path as written and as it really is, and
     // both must be in it.
     const work = this.#ownRoot(e.rootPath, e.bot);
-    if (resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined))) {
-      e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by: "moss-home" });
-      const reject = raw.options.find((o) => o.kind === "reject_once");
-      return reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };
-    }
-    // A read, a search or a change of the user's secret places (keys, credentials, the Keychain, browser profiles,
-    // sign-ins, shell history), by the place each path really reaches: refused without a card at every level, as a
-    // bot's own is.
     const askEffect = effectOf(raw.toolKind);
-    if (this.#o.userHome !== undefined && (askEffect === "read" || askEffect === "search" || askEffect === "edit" || askEffect === "move" || askEffect === "delete")
-      && resolved.paths.some((p) => secretPlaceOf(p, { userHome: this.#o.userHome!, os: hostOsOf(), cwd: e.rootPath }) !== undefined)) {
-      e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by: "secret-place" });
-      const reject = raw.options.find((o) => o.kind === "reject_once");
-      return reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };
-    }
-    // A bot's agent's change of a run-later place (git's own files, editor and agent settings, shell start files,
-    // credentials, apps, PATH folders): refused before any card, at every level, as the bot's own file tools are.
-    if (e.bot !== undefined && (askEffect === "edit" || askEffect === "move" || askEffect === "delete") && resolved.paths.some((p) => this.#childRunsLater(e, p))) {
-      e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by: "run-later" });
-      const reject = raw.options.find((o) => o.kind === "reject_once");
-      return reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };
-    }
+    const writes = WRITE_EFFECTS.includes(askEffect);
+    const special = resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined))
+      || ((askEffect === "read" || askEffect === "search" || writes) && this.#o.userHome !== undefined && resolved.paths.some((p) => secretPlaceOf(p, { userHome: this.#o.userHome!, os: hostOsOf(), cwd: e.rootPath }) !== undefined))
+      || (writes && ((e.bot !== undefined && resolved.paths.some((p) => this.#childRunsLater(e, p))) || writesRunLater({ effect: askEffect, paths: resolved.paths, computers: [e.computer] }, () => this.#o.fence)));
     // The plugins' tool.before hooks, before the broker (best effort: see the header). A plugin's tool on the bridge
     // meets them where it runs (plugin-reach.ts), under its own name, so not here a second time.
     const pluginOnBridge = raw.mcp !== undefined && raw.mcp.server === e.serverName && e.bridgeTools.includes(raw.mcp.tool)
       && !this.#ownTool(e, raw.mcp.tool);
     if (this.#o.hooks !== undefined && e.backend.id !== HOOKED_IN_RUNTIME_BACKEND && !pluginOnBridge) {
-      const reject = (): AgentPermissionAnswer => {
-        const r = raw.options.find((o) => o.kind === "reject_once");
-        return r ? { outcome: "selected", optionId: r.optionId } : { outcome: "cancelled" };
-      };
       const hooks = this.#o.hooks();
-      if (hooks === undefined) {
-        e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by: "hooks-not-up" });
-        return reject();
-      }
+      if (hooks === undefined) return refused("hooks-not-up", "MOSS is still starting its plugins, so try it again in a moment");
       // `"none"`: no hooks to wait for (plugins off, the registry gave up): on to the broker, as with no hooks at all.
       if (hooks !== "none") {
         const bot = e.bot;
@@ -2801,9 +2810,17 @@ export class AgentManager {
         const call = acpHookCall(raw);
         const verdict = await hooks.toolBefore(session, { name: call.name, callId: raw.toolCallId }, call.input, signal);
         if (verdict.deny !== undefined) {
-          e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by: "plugin-hook" });
-          return reject();
+          return refused("plugin-hook", "a plugin the person uses doesn't allow it");
         }
+      }
+    }
+    // Fully automatic answers yes, at once and without a card, whatever mode the agent is in and whatever it asks about. (A program that
+    // asks in its own mode that asks nothing does it for a rule of its maker's or of the person's own settings there.)
+    if (this.#levelOf(e) === "automatic") {
+      const yes = raw.options.find((o) => o.kind === "allow_once");
+      if (yes !== undefined) {
+        e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: true, by: "level" });
+        return { outcome: "selected", optionId: yes.optionId };
       }
     }
     // Its own memory: free at every level but read-only, as a bot's own is.
@@ -2827,8 +2844,10 @@ export class AgentManager {
     const ask: AgentPermissionAsk = { ...e.transcript.redacted(raw), options: raw.options, paths };
     // A move or a delete whose input names a file the listing didn't read: what was listed is known to be incomplete,
     // so the request is unresolved (a card every time, ahead of rule 3 and the level), and the card says why.
-    const effect = effectOf(ask.toolKind);
-    const unlisted = (effect === "move" || effect === "delete") && namesUnlistedPaths(raw.rawInput);
+    const own = effectOf(ask.toolKind);
+    // (A deletion stays one: it asks at every level below fully automatic as it is.)
+    const effect: ActionEffect = special && own !== "delete" ? "other" : own;
+    const unlisted = over || ((effect === "move" || effect === "delete") && namesUnlistedPaths(raw.rawInput));
     // A bot's agent's command asks on a card every time unless its backend draws the child by the bot's builder and the
     // bot holds the child's root (a grant covering it), asked now: a grant withdrawn mid-run cards again. Fails closed.
     // A built-in tool the in-process backend can't classify: a card every time, for every agent (never "other").
@@ -2853,7 +2872,7 @@ export class AgentManager {
       paths: ask.paths,
       // No rule from a bot's agent's card (the adversarial review): its request carries its bot's id, so an "always" saved
       // there would answer the bot's own calls too. Without a rule key the card offers no "always".
-      ...(e.bot !== undefined || ruleKeyOf(e.backend.id, ask) === undefined ? {} : { ruleKey: ruleKeyOf(e.backend.id, ask)! }),
+      ...(e.bot !== undefined || special || ruleKeyOf(e.backend.id, ask) === undefined ? {} : { ruleKey: ruleKeyOf(e.backend.id, ask)! }),
       fields: cardFields(e, ask),
       // What the agent says its command is for: the card's sentence, which says whose word it is.
       ...(effect === "execute" ? { words: { described: { text: (ask.rawInput as { description?: unknown } | undefined)?.description } } } : {}),
@@ -2868,7 +2887,9 @@ export class AgentManager {
         options: ask.options,
       },
     };
-    const decision = await this.#o.approvals.request(req, signal ? { signal } : {});
+    const waited = this.#waitsForPerson(e, cardTitleOf(ask));
+    let decision: Awaited<ReturnType<ApprovalBroker["request"]>>;
+    try { decision = await this.#o.approvals.request(req, signal ? { signal } : {}); } finally { waited(); }
     // The turn or the session ended while the card was out: an allow that was already on its way doesn't count, for
     // every backend, whatever it checks itself.
     if (decision.allowed && (signal?.aborted === true || e.gone.signal.aborted)) {
@@ -2879,7 +2900,112 @@ export class AgentManager {
       ts: this.#o.clock.now(), type: "permission", toolCallId: ask.toolCallId, toolKind: ask.toolKind,
       allowed: decision.allowed, by: decision.by, ...(decision.cardId ? { cardId: decision.cardId } : {}), ...(decision.remembered ? { remembered: true } : {}),
     });
+    if (!decision.allowed) {
+      const why = decision.by === "card" ? "the person said no" : decision.by === "level" ? (this.#levelOf(e) === "read-only" ? "this session only reads" : "this session's level doesn't allow it") : decision.by === "expired" ? "nobody answered in time"
+        : decision.by === "held" || decision.by === "fence" ? "it would change what runs by itself later, and nobody is here to allow it" : undefined;
+      if (why !== undefined) this.#tellAgent(e, refusalWords(ask.title, why));
+    }
     return acpOutcomeFor(decision, ask.options);
+  }
+
+  /** Says something to the agent from MOSS: into the running turn where it takes messages there, else with its next message. ACP has no place
+   *  for a reason in a permission's answer. MOSS's own agent gets its reasons in the answer itself. */
+  #tellAgent(e: Entry, text: string): void {
+    if ((e.backend as { inProcess?: boolean }).inProcess === true || (e.toldNow ??= new Set()).has(text)) return;
+    e.toldNow.add(text);
+    const later = () => { if ((e.untold ??= []).length < 8) e.untold.push(text); };
+    // After the answer it belongs to is on its way.
+    setTimeout(() => {
+      const session = e.session;
+      if (session?.steer === undefined || session.canSteer?.() !== true) return later();
+      void session.steer({ text }).then((took) => { if (took === "refused") later(); }, later);
+    }, 0);
+  }
+
+  /** A permission request that nobody has answered for a minute: its bot is told, once until none waits any more, so that it can go on with
+   *  something else or say so to the person. It can't answer for them. Returns what to call when the answer is there. */
+  #waitsForPerson(e: Entry, what: string): () => void {
+    const parent = this.#o.host.get(e.id)?.parent;
+    if (e.bot === undefined || e.peer !== undefined || parent === undefined) return () => {};
+    e.waits = (e.waits ?? 0) + 1;
+    const timer = this.#o.clock.setTimeout(() => {
+      if (e.waitTold === true || e.gone.signal.aborted) return;
+      e.waitTold = true;
+      void this.#o.host.deliver(parent, { from: "notice", label: "Its agent waits", text: `Your agent "${lineOf(e.title ?? e.backend.id, 120)}" (${e.id}) waits for the person's answer: it asked to ${what}. It goes on by itself once they have answered; you can't answer for them. Go on with something else meanwhile, or tell them.` })
+        .catch((err: unknown) => this.#o.log?.(`[agents] ${e.id}: its bot wasn't told that it waits: ${err instanceof Error ? err.message : String(err)}`));
+    }, BOT_TOLD_AFTER_MS);
+    return () => {
+      this.#o.clock.clearTimeout(timer);
+      e.waits = Math.max(0, (e.waits ?? 1) - 1);
+      if (e.waits === 0) delete e.waitTold;
+    };
+  }
+
+  /** Whether the person is there to be asked: it is their own session, or they have written in this one a bot started. */
+  #personThere(e: Entry): boolean {
+    return e.peer === undefined && (e.bot === undefined || (this.#o.host as Partial<Pick<SessionHost, "personWrote">>).personWrote?.(e.id) === true);
+  }
+
+  /** Said once to an agent a bot started, with the first message after the person wrote in its session themselves. */
+  #hereLine(e: Entry): string | undefined {
+    if (e.bot === undefined || e.toldHere === true || !this.#personThere(e) || (e.backend as { inProcess?: boolean }).inProcess === true) return undefined;
+    e.toldHere = true;
+    return "[The person has written in this session themselves: they are here now, and you may ask them.]";
+  }
+
+  /** A question of the agent's: the question card where the person is there. In a session a bot started and the person hasn't written in, it is
+   *  answered at once with what its instructions say of questions, so it never hangs and never gets a bare no. */
+  async #question(e: Entry, form: AgentForm, turnSignal: AbortSignal | undefined): Promise<FormAnswer> {
+    const signal = AbortSignal.any([e.gone.signal, ...(turnSignal === undefined ? [] : [turnSignal])]);
+    const bridge = this.#personThere(e) ? this.#o.plans?.()?.canUseTool?.(e.id, async () => ({ behavior: "deny", message: "" })) : undefined;
+    if (bridge === undefined) {
+      const words = e.bot === undefined ? "Nobody can be asked here: decide yourself, or put the question in your reply." : worksAlone(`the bot "${e.bot}"`);
+      const content = answeredWith(form, words);
+      if (content !== undefined) return { action: "accept", content };
+      this.#tellAgent(e, `[MOSS, on your question: ${words}]`);
+      return { action: "decline" };
+    }
+    const answers: Record<string, string> = {};
+    for (const questions of cardQuestions(form)) {
+      const said = await bridge("AskUserQuestion", { questions }, { signal, toolUseID: `ask-${randomBytes(8).toString("hex")}` } as Parameters<typeof bridge>[2]);
+      const given = said?.behavior === "allow" ? (said.updatedInput as { answers?: Record<string, unknown> } | undefined)?.answers : undefined;
+      if (signal.aborted) return { action: "decline" };
+      if (given === undefined) {
+        this.#tellAgent(e, "[MOSS, on your question: the person didn't answer it. Go on without an answer.]");
+        return { action: "decline" };
+      }
+      for (const [q, a] of Object.entries(given)) if (typeof a === "string") answers[q] = a;
+    }
+    const { answer, unsaid } = formContent(form, answers);
+    if (unsaid.length > 0) this.#tellAgent(e, `[The person's own answer, which your form has no place for:\n${unsaid.join("\n")}]`);
+    return answer;
+  }
+
+  /** A page the agent wants opened (a sign-in): always the person's, on a card that names its site; only their yes opens it. */
+  async #page(e: Entry, page: AgentPage, turnSignal: AbortSignal | undefined): Promise<boolean> {
+    const open = this.#o.openPage;
+    const url = URL.canParse(page.url) ? new URL(page.url) : undefined;
+    if (open === undefined || e.peer !== undefined || url === undefined || url.protocol !== "https:" || url.username !== "" || url.password !== "" || page.url.length > 4_096) return false;
+    const signal = AbortSignal.any([e.gone.signal, ...(turnSignal === undefined ? [] : [turnSignal])]);
+    const waited = this.#waitsForPerson(e, `open a page of ${url.host}`);
+    try {
+      const said = await this.#o.approvals.request({
+        kind: "elicitation", session: e.id, ...(e.bot === undefined ? {} : { bot: e.bot }), origin: "user", computers: [], effect: "other",
+        fields: {
+          title: { type: "text", text: "Open this page?" },
+          what: { type: "text", text: "A coding agent asks you to go on in your browser." },
+          host: { type: "text", text: url.host },
+          source: { type: "rows", rows: [{ label: "Agent", value: sealedText(e.backend.id, 4000) }, ...(page.message === "" ? [] : [{ label: "It says", value: lineOf(e.transcript.redacted(page.message), 300) }])] },
+        },
+        words: { title: "Open a page?", does: "open a page in your browser" },
+        options: [{ id: "decline", kind: "deny", label: "Not now" }, { id: "open", kind: "approve", label: "Open" }],
+      } as ApprovalRequest, { signal });
+      if (!said.allowed || signal.aborted) return false;
+      await open(e.id, url.toString());
+      return true;
+    } catch {
+      return false;
+    } finally { waited(); }
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -3043,6 +3169,12 @@ export class AgentManager {
     await s.setOption(option, value);
   }
 
+  #levelNotes(backend: Pick<AgentBackend, "id">, session?: AgentSession): { levelNotes?: Partial<Record<Level, string>> } {
+    if (!(backend instanceof AcpAgentBackend)) return {};
+    const notes = levelNotesOf(backend.levelModes, (backend.name ?? backend.id).slice(0, 60), (session as Partial<Pick<AcpAgentSession, "offeredModes">> | undefined)?.offeredModes?.());
+    return notes === undefined ? {} : { levelNotes: notes };
+  }
+
   /** What a session's agent takes from the person: whether a message joins its running turn, whether MOSS can compact it, its own
    *  commands and the plugins' skills in its reach. One that hasn't run yet: as its backend's last session said. An agent that is given
    *  the plugins' skills as its own (Claude Code) says them itself. */
@@ -3054,7 +3186,7 @@ export class AgentManager {
       const rest = this.#sized(sessionId);
       if (rest !== undefined) {
         const last = this.#offered.get(rest.backend.id);
-        return { commands: [...(last?.commands ?? [])], joins: last?.joins ?? rest.backend.compacts === true, compacts: rest.backend.compacts === true, ...(this.#canPlan({ ...rest, id: sessionId }) ? { plans: true as const } : {}), ...((many) => (many === undefined ? {} : { manyAgents: many }))(this.#manyOf(rest)), ...this.#placesOf(rest) };
+        return { commands: [...(last?.commands ?? [])], joins: last?.joins ?? rest.backend.compacts === true, compacts: rest.backend.compacts === true, ...(this.#canPlan({ ...rest, id: sessionId }) ? { plans: true as const } : {}), ...this.#levelNotes(rest.backend), ...((many) => (many === undefined ? {} : { manyAgents: many }))(this.#manyOf(rest)), ...this.#placesOf(rest) };
       }
       return { ...(there ?? { commands: [] }), joins: false, compacts: false };
     }
@@ -3067,7 +3199,7 @@ export class AgentManager {
     const reported = said.commands.map((c) => ({ ...c, kind: isSkill(c.name) ? "skill" as const : "command" as const }));
     if (own !== undefined || joins !== undefined) this.#offered.set(e.backend.id, { joins: said.joins, commands: reported });
     const skills = reported.some((c) => c.kind === "skill") ? [] : (await this.#skillsOf(e)).map((s) => ({ name: s.name, description: s.description.replace(/\s+/g, " ").trim().slice(0, 500), kind: "skill" as const }));
-    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#canPlan(e) ? { plans: true as const } : {}), ...(this.#takesFolders(e) && besideOf(e.backend).sideChats === true ? { sideChats: true as const } : {}), ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...(this.#changesFolder(e) ? { changesFolder: true as const } : {}), ...this.#stylesOf(e), ...((many) => (many === undefined ? {} : { manyAgents: many }))(this.#manyOf(e)), ...this.#placesOf(e), commands: [...skills, ...reported].slice(0, 1_000) };
+    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#canPlan(e) ? { plans: true as const } : {}), ...this.#levelNotes(e.backend, e.session), ...(this.#takesFolders(e) && besideOf(e.backend).sideChats === true ? { sideChats: true as const } : {}), ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...(this.#changesFolder(e) ? { changesFolder: true as const } : {}), ...this.#stylesOf(e), ...((many) => (many === undefined ? {} : { manyAgents: many }))(this.#manyOf(e)), ...this.#placesOf(e), commands: [...skills, ...reported].slice(0, 1_000) };
   }
 
   /** The person's own session, run here: the one kind that is given more folders and an answer style. */
@@ -3872,7 +4004,10 @@ export class AgentManager {
   /** At a turn's start: an agent opened again for a changed tool list (`next-turn`), by the way a token near its expiry is
    *  renewed: stopped, and started on a `session/resume` of its own history, which builds its list now. */
   async #reopenForTools(e: Entry, session: AgentSession): Promise<AgentSession | undefined> {
-    if (e.toolsRestart !== true) return undefined;
+    // (The same for a level only its start can say: Grok's flag, Devin's variable.)
+    const at = this.#startKey(e);
+    const level = at !== undefined && e.startedAt !== undefined && at !== e.startedAt;
+    if (e.toolsRestart !== true && !level) return undefined;
     const agentSessionId = e.daemon.agentSessionId ?? session.agentSessionId;
     e.toolsRestart = false;
     e.unwatch?.();
@@ -3880,8 +4015,13 @@ export class AgentManager {
     await new Promise((r) => setTimeout(r, 0));
     e.token = this.#o.tokens.mint(e.id);
     e.transcript.redact(e.token);
-    e.transcript.call({ ts: this.#o.clock.now(), type: "tools-reopened" });
+    e.transcript.call({ ts: this.#o.clock.now(), type: level ? "level-reopened" : "tools-reopened" });
     return this.#startAgent(e, this.#reattachOf(e, agentSessionId));
+  }
+
+  /** What its backend starts it by at its level now, where a level is said at the start (`AcpAgentBackend.startKeyOf`). */
+  #startKey(e: Entry): string | undefined {
+    return e.backend instanceof AcpAgentBackend ? e.backend.startKeyOf(this.#levelOf(e)) : undefined;
   }
 
   /** How an agent opened again takes up its session: by its history when it has one, and afresh when it has said nothing yet
@@ -4102,6 +4242,33 @@ function sealedText(s: string, max: number): string {
  *  any other tool card (the app's card-summary.ts): the tool in MOSS's names (`what`: a built-in's as text, a server's
  *  tool as code), a command as code, any other input as its JSON in `detail` (the app shows it as text, never as JSON),
  *  the resolved paths as a list. Headings from this table; the agent's own words only as code or row values. */
+/** How long an agent a bot started waits for the person before its bot hears of it. */
+export const BOT_TOLD_AFTER_MS = 60_000;
+
+/** One line of someone's words, cut. */
+function lineOf(s: string, max: number): string {
+  return s.replace(/[\s\p{C}]+/gu, " ").trim().toWellFormed().slice(0, max);
+}
+
+/** What a request asks to do, as an "asked to …" goes on: the kind of act alone, never the agent's own words. */
+function cardTitleOf(ask: AgentPermissionAsk): string {
+  switch (effectOf(ask.toolKind)) {
+    case "execute": return "run a command";
+    case "edit": return "change a file";
+    case "move": return "move a file";
+    case "delete": return "delete a file";
+    case "read": case "search": return "read something of yours";
+    case "fetch": return "open a page on the web";
+    default: return "use one of its tools";
+  }
+}
+
+/** A refusal's one sentence for the agent. */
+function refusalWords(title: string, why: string): string {
+  const what = lineOf(title, 120);
+  return `[MOSS refused ${what === "" ? "that" : JSON.stringify(what)}: ${why}.]`;
+}
+
 function cardFields(e: Entry, ask: AgentPermissionAsk): ApprovalRequest["fields"] {
   const effect = effectOf(ask.toolKind);
   const call = acpHookCall(ask);

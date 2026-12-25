@@ -33,6 +33,7 @@ import type { FakeAcpStep } from "../testing/fake-acp-agent";
 import { StallWatchdog } from "../watchdog";
 import type { SandboxAdmission, SandboxWriter } from "../sandbox/admission";
 import type { ModeFloor } from "../acp/session";
+import type { LevelModes } from "../level-modes";
 import type { AgentOks } from "../sandbox/oks";
 
 /** The scripted agent's "own sandbox", admitted for the tests: the fenced set written as a file its env names. */
@@ -139,6 +140,8 @@ export interface WorldOptions {
   editsFollowMode?: boolean;
   modeConfirmMs?: number;
   readOnlyMode?: { option: string; values: readonly string[] };
+  /** The backend's table of its own modes by level (`agents/level-modes.ts`). */
+  levelModes?: LevelModes;
   askDuringReplay?: boolean;
   /** How the scripted agent answers a steer (`FakeAcpConfig.steer`). */
   steer?: "injected" | "startedNewTurn" | "failed" | "hang";
@@ -254,6 +257,7 @@ export class World {
       admissions: { [o.backendId ?? "fake"]: fakeAdmissions(o.sandbox ?? "protected", o.modeFloor).fake },
       ...(o.modeConfirmMs === undefined ? {} : { modeConfirmMs: o.modeConfirmMs }),
       ...(o.place ? { place: o.place } : {}),
+      ...(o.levelModes ? { levelModes: o.levelModes } : {}), ...(o.log ? { log: o.log } : {}),
       ...(o.readOnlyMode ? { readOnlyMode: o.readOnlyMode } : {}), ...(o.selections ? { selections: o.selections } : {}),
     });
     const extra = o.extraBackends?.((id) => manager.wire(id), this) ?? [];

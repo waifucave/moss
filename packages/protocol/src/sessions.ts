@@ -1062,6 +1062,9 @@ export const SESSIONS_METHODS = {
       changesFolder: z.literal(true).optional(),
       /** Its agent has a plan mode: `session.setLevel` takes `planning`. */
       plans: z.literal(true).optional(),
+      /** One line for a level that means something else for this session's agent (it has no mode of its own for it), by level: shown in place of the
+       *  level's own line. */
+      levelNotes: z.object({ "read-only": utf16(200, 1), ask: utf16(200, 1), "ask-risky": utf16(200, 1), "accept-edits": utf16(200, 1), automatic: utf16(200, 1) }).partial().optional(),
       /** It can split a big task among many agents at once (`session.setManyAgents`): whether that is on, and how many work at the same time. `helpers`: its
        *  environment has no way to run such a task (Windows), so its ordinary helpers do the work. */
       manyAgents: z.object({ on: z.boolean(), atOnce: z.number().int().positive(), helpers: z.literal(true).optional() }).optional(),

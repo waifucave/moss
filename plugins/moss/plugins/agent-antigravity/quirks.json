@@ -13,6 +13,27 @@
       "line": "^(?<id>\\S+)\\t(?<name>\\S.*)$"
     }
   },
+  "levelModes": {
+    "modes": {
+      "read-only": [
+        "plan"
+      ],
+      "ask": [
+        "default"
+      ],
+      "ask-risky": [
+        "auto",
+        "default"
+      ],
+      "accept-edits": [
+        "accept-edits",
+        "default"
+      ],
+      "automatic": [
+        "default"
+      ]
+    }
+  },
   "quirks": {
     "launch": {
       "identity": {

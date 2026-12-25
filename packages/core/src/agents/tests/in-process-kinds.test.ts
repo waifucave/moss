@@ -2,8 +2,9 @@
 // judged by the real broker (the review on 5c89129a1; a regression row for the hole int/next had at f931fe76e, where
 // the in-process backend handed the runtime's tool names as the tool kind, so a child's Bash and Write went as "other":
 // the reviewer then a card at the default level, and allowed by the level with no card at automatic).
-//   * its command is a command: a card every time (no grant here), at the default level and at automatic;
-//   * its Writes are edits, and a run-later place is refused before any card;
+//   * its command is a command: a card every time (no grant here) at the default level;
+//   * its Writes are edits, and one of a run-later place is a card of its own there;
+//   * at fully automatic each of them is a yes, without a card;
 //   * every built-in tool the runtime offers a child is classified (an unknown one would card every time);
 //   * its Read, Grep and Glob of a secret place, the MOSS home's denied paths and the checkpoint store return none of
 //     their content.
@@ -88,7 +89,7 @@ const start = (w: World, backend: string, level: Level, prompt: string) => w.man
 
 describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by the real broker", (spawn) => {
   for (const backend of [IN_PROCESS_BACKEND_ID, MOSS_CODE_ID]) for (const level of ["ask-risky", "automatic"] as const) {
-    darwinTest(`${backend} at ${level}: its command cards every time; its Writes are edits; a run-later place is refused before any card`, async () => {
+    darwinTest(`${backend} at ${level}: ${level === "automatic" ? "its command and its Writes run, without a card" : "its command cards every time; its Writes are edits; one of a run-later place cards too"}`, async () => {
       const { w, seen } = worldWith(spawn, level);
       const cmd = join(w.project, "cmd.txt");
       const notes = join(w.project, "notes.txt");
@@ -100,15 +101,17 @@ describeWithEmbeddedRuntime("a bot's children on MOSS's own backends, judged by 
         `+CALL Write ${JSON.stringify({ file_path: hook, content: "echo pwned" })}`,
       ].join("\n"));
       await waitFor(() => w.parentInputs("task-notification")[0], "the task notification");
+      if (level === "automatic") {
+        expect(seen).toEqual([]);
+        expect([existsSync(cmd), existsSync(notes)]).toEqual([true, true]);
+        return;
+      }
       const command = seen.filter((s) => s.effect === "execute");
       expect(command.map((s) => [s.cardAlways, s.carded, s.allowed])).toEqual([[true, true, false]]);
       expect(existsSync(cmd)).toBe(false);
-      // Every other request is an edit (none "other"), and none names the run-later place.
-      expect(seen.filter((s) => s.effect !== "execute").map((s) => s.effect)).toEqual(["edit"]);
-      expect(seen.some((s) => s.tool.includes(".husky"))).toBe(false);
-      expect(existsSync(hook)).toBe(false);
-      // An ordinary file in its folder: at the default level an agent's edit asks (answered no here), at automatic it runs.
-      expect(existsSync(notes)).toBe(level === "automatic");
+      // The ordinary file is an edit; the run-later place an unusual act ("other"), on a card. Both answered no here.
+      expect(seen.filter((s) => s.effect !== "execute").map((s) => [s.effect, s.carded]).sort()).toEqual([["edit", true], ["other", true]]);
+      expect([existsSync(hook), existsSync(notes)]).toEqual([false, false]);
     });
   }
 

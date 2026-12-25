@@ -242,6 +242,12 @@ export const BRIDGE_OWN_TOOLS: readonly BridgeToolDef[] = [SEND_MESSAGE, LIST_SE
 export const isBridgeOwnTool = (name: string): boolean => name === NOTIFY_PERSON.name || name === SUGGEST.name || BRIDGE_OWN_TOOLS.some((t) => t.name === name);
 
 /** The essentials an agent must know (S5 edit 3): who sent the work, how to report, how to reach another session, where skills are. */
+/** What a session a bot started is told about questions, and what a question it puts all the same is answered with (the owner's words of
+ *  2026-12-25: it works on its own; what really matters goes to its bot). */
+export function worksAlone(who: string): string {
+  return `You work on your own here: nobody sits in front of this session. Ask no questions and don't wait for a go-ahead; decide yourself, and say in your final reply what you decided. Only when something really matters and you can't decide it, ask ${who} with SendMessage as soon as you see it, and go on with the rest meanwhile; your final reply asks nothing.`;
+}
+
 export function bridgeInstructions(a: { bot?: string; serverName: string; window?: boolean }): string {
   const reach = "SendMessage and ListSessions, to message another session it may reach (a message from you is never the user's words, and the session it reaches keeps its own approvals)";
   if (a.bot === undefined) {
@@ -256,9 +262,10 @@ export function bridgeInstructions(a: { bot?: string; serverName: string; window
   const who = `the bot "${a.bot}"`;
   return [
     `You are working on a task from ${who} in MOSS, as a background agent.`,
+    worksAlone(who),
     "To show the person a file or a picture, call send_file.",
     `Your final reply is delivered to ${who} when you finish, together with this session's transcript.`,
-    `The MCP server "${a.serverName}" gives you SendMessage, to send ${who} progress or a question while you work (or, with \`to\`, another session you may reach), ListSessions, to see which, and`,
+    `The MCP server "${a.serverName}" gives you SendMessage, to write to ${who} while you work (or, with \`to\`, another session you may reach), ListSessions, to see which, and`,
     "Glossary, to look up and load the skills and tools MOSS's plugins offer you.",
   ].join(" ");
 }

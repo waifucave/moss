@@ -115,6 +115,7 @@ export interface AgentsOptions {
   startOptions?: AgentManagerOptions["startOptions"];
   outputStyles?: AgentManagerOptions["outputStyles"];
   contextWindowOf?: AgentManagerOptions["contextWindowOf"];
+  openPage?: AgentManagerOptions["openPage"];
   /** The plugins' turn hooks (the bots' `pluginHooks`), read at each call: an agent's permission requests meet
    *  `tool.before` (the manager), and an in-process delegation's tool calls run them in its runtime. */
   hooks?: HookSource;
@@ -278,6 +279,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.startOptions ? { startOptions: o.startOptions } : {}),
     ...(o.outputStyles ? { outputStyles: o.outputStyles } : {}),
     ...(o.contextWindowOf ? { contextWindowOf: o.contextWindowOf } : {}),
+    ...(o.openPage ? { openPage: o.openPage } : {}),
     ...(o.hooks ? { hooks: o.hooks } : {}),
     ...(o.levelOf ? { levelOf: o.levelOf } : {}),
     ...(o.plans ? { plans: o.plans } : {}),
@@ -331,6 +333,8 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     admissions: c.bundled ? ADMISSIONS : {},
     ...(c.bundled && c.id in place ? { place: place[c.id as keyof typeof place] } : {}),
     ...(c.file.readOnlyMode ? { readOnlyMode: c.file.readOnlyMode } : {}),
+    ...(c.file.levelModes ? { levelModes: c.file.levelModes } : {}),
+    ...(o.log ? { log: o.log } : {}),
     ...(c.modelList ? { modelList: c.modelList } : {}),
     ...(c.savedSessions ? { savedSessions: c.savedSessions } : {}),
     ...(c.adapter ? { adapter: c.adapter, adapters, runtime: () => pluginBunForStart(o.home) } : {}),

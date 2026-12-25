@@ -242,6 +242,8 @@ export interface DaemonBotsInput {
   /** The session panels' reads (`session.context`, `session.connectors`): a model's context window from the catalog, and
    *  the plugin MCP servers a session gets with their plugins' sign-ins (sessions/panel-reads.ts). */
   contextWindowOf?: SessionPanelDeps["contextWindowOf"];
+  /** Opens a page a coding agent asked for, once the person said yes (`AgentManagerOptions.openPage`). */
+  openAgentPage?: (session: string, url: string) => Promise<void>;
   connectorsOf?: SessionPanelDeps["connectorsOf"];
   signInConnector?: SessionPanelDeps["signInConnector"];
   /** The engine's titles of code sessions (§9.5 "Titles"): the titler and the light model of a session's model's family. */
@@ -983,6 +985,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(b.agentStartOptions === undefined ? {} : { startOptions: b.agentStartOptions }),
             ...(b.outputStyles === undefined ? {} : { outputStyles: b.outputStyles }),
             ...(b.contextWindowOf === undefined ? {} : { contextWindowOf: b.contextWindowOf }),
+            ...(b.openAgentPage === undefined ? {} : { openPage: b.openAgentPage }),
             // The book keeps the device (a name only where no device was known).
             attachedOf: (session: string) => { const at = attachments.get(session); return at === undefined ? undefined : (n.registry.byDevice(at) ?? n.registry.get(at))?.device; },
             mossCode: {

@@ -37,6 +37,7 @@ import { programHash } from "./sandbox/oks";
 import { startablePath } from "./program-path";
 import { buildAgentEnv, launchContained, spawnPlan, type AgentJobLike } from "./process/launch";
 import { versionSatisfies } from "./version";
+import { levelStartKey, type LevelModes } from "./level-modes";
 import type { ModelListDecl } from "./model-list";
 import { SavedSessions, type SavedSessionsDecl } from "./saved-sessions";
 import { adapterPin, type AdapterStore } from "./adapter/store";
@@ -89,6 +90,9 @@ export interface AcpBackendOptions {
   makeJob?: () => AgentJobLike | null;
   /** The agent's read-only mode, for an agent that acts without asking (its quirks file's `readOnlyMode`). */
   readOnlyMode?: { option: string; values: readonly string[] };
+  /** Which of its own permission modes fits each level (its quirks file's `levelModes`). */
+  levelModes?: LevelModes;
+  log?: (line: string) => void;
   /** Where the agent keeps its own model list (its quirks file's `modelList`, a bundled plugin's only). */
   modelList?: ModelListDecl;
   /** Where it keeps its conversations (its quirks file's `savedSessions`, a bundled plugin's only). */
@@ -182,6 +186,8 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
   readonly name: string | undefined;
   readonly quirks: AgentQuirks;
   readonly #opts: AcpBackendOptions;
+  /** The requests it made that MOSS doesn't know, each named in the log once. */
+  readonly #unknown = new Set<string>();
   readonly #selections: UserSelections;
   /** What happened at the last offer of the adapter's download (`noteAdapter`), for `detect`'s reason. */
   #adapterNote: { declined: true } | { failed: string } | undefined;
@@ -218,8 +224,19 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
   }
 
   /** The agent's read-only mode (the approval level's option), which MOSS owns. */
+  /** Which of its own permission modes fits each level. */
+  get levelModes(): LevelModes | undefined {
+    return this.#opts.levelModes;
+  }
+
+  /** What a start at `level` differs by (`levelStartKey`): a session whose level changed to another key is opened again. */
+  startKeyOf(level: Level): string {
+    return levelStartKey(this.#opts.levelModes, level);
+  }
+
   get readOnlyMode(): { option: string; values: readonly string[] } | undefined {
-    return this.#opts.readOnlyMode;
+    const plan = this.#opts.levelModes?.modes?.["read-only"];
+    return this.#opts.readOnlyMode ?? (plan === undefined ? undefined : { option: "mode", values: plan });
   }
 
   /** The backend's own program and identity: a list command of the same program is checked against these. */
@@ -458,7 +475,8 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
     }
     if (!this.quirks.mcp.transports.includes("stdio")) throw new ContractError("refused", `${this.id} takes no stdio MCP server, so the bridge can't reach it`);
     const readOnly = spec.readOnly === true && this.quirks.marks.includes("unasked-actions");
-    if (readOnly && !this.#opts.readOnlyMode) throw new ContractError("refused", `${this.id} acts without asking and has no read-only mode, so it can't start at read-only`);
+    const readOnlyMode = this.readOnlyMode;
+    if (readOnly && !readOnlyMode) throw new ContractError("refused", `${this.id} acts without asking and has no read-only mode, so it can't start at read-only`);
     const cmd = this.command()!;
     const wire: AgentWire = spec.listing ? { setupDir: spec.setupDir } : this.#opts.wire?.(spec.sessionId) ?? {};
     // The fenced set, in the backend's own format, where its sandbox is admitted.
@@ -508,11 +526,13 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       usesEnv = uses.env;
     }
     mark("backend.place+uses");
+    // What only its start can say of the level (a flag, a variable): MOSS's own table, for this process alone.
+    const atLevel = spec.listing || spec.level === undefined ? undefined : this.#opts.levelModes?.start?.[spec.level];
     const proc = launchContained({
       command,
-      args: [...prefix, ...cmd.acpArgs, ...(setup.args ?? [])],
+      args: [...prefix, ...(atLevel?.args ?? cmd.acpArgs), ...(setup.args ?? [])],
       cwd: spec.root,
-      env: { ...this.#env(), ...usesEnv, ...(spec.listing ? setup.env : harnessSessionEnv(this.id, setup.env ?? {}, this.#env(), { server: spec.bridge.name, bridge: spec.bridge, ...(spec.attachedInstruction === undefined ? {} : { instruction: spec.attachedInstruction }) })) },
+      env: { ...this.#env(), ...(atLevel?.env ?? {}), ...usesEnv, ...(spec.listing ? setup.env : harnessSessionEnv(this.id, setup.env ?? {}, this.#env(), { server: spec.bridge.name, bridge: spec.bridge, ...(spec.attachedInstruction === undefined ? {} : { instruction: spec.attachedInstruction }) })) },
       ...(wire.stderr ? { onStderr: wire.stderr } : {}),
     }, { ...(this.#opts.table ? { table: this.#opts.table } : {}), ...(job ? { job } : {}) });
     if (!proc.contained) throw new ContractError("refused", `${this.id} wasn't started: it couldn't be put in its job object`);
@@ -541,9 +561,16 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       ...(wire.tap ? { tap: wire.tap } : {}),
       ...(this.#opts.clientInfo ? { clientInfo: this.#opts.clientInfo } : {}),
       selections: { keeper: this.#selections, backend: this.id },
-      ...(this.#opts.readOnlyMode ? { readOnlyMode: this.#opts.readOnlyMode } : {}),
+      ...(readOnlyMode ? { readOnlyMode } : {}),
       ...(readOnly ? { readOnly: true } : {}),
-      ...(setup.modeFloor ? { modeFloor: setup.modeFloor, ...(spec.level ? { level: spec.level } : {}) } : {}),
+      ...(setup.modeFloor ? { modeFloor: setup.modeFloor } : {}),
+      ...(this.#opts.levelModes && !spec.listing ? { levelModes: this.#opts.levelModes } : {}),
+      ...(spec.level ? { level: spec.level } : {}),
+      unknownRequest: (method) => {
+        if (this.#unknown.has(method) || this.#unknown.size >= 64) return;
+        this.#unknown.add(method);
+        this.#opts.log?.(`[agents] ${this.id} asked for ${JSON.stringify(method.slice(0, 128))}, which MOSS doesn't know: it was told that it isn't supported`);
+      },
       ...(this.#opts.modeConfirmMs === undefined ? {} : { modeConfirmMs: this.#opts.modeConfirmMs }),
       ...(this.#opts.startTimeoutMs === undefined ? {} : { startTimeoutMs: this.#opts.startTimeoutMs }),
     });

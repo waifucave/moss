@@ -13,6 +13,25 @@
       "line": "^ {2}(?<id>\\S+) {2,}(?<name>\\S.*?)(?: {2}\\[.*)?$"
     }
   },
+  "levelModes": {
+    "start": {
+      "ask-risky": {
+        "env": {
+          "DEVIN_PERMISSION_MODE": "smart"
+        }
+      },
+      "accept-edits": {
+        "env": {
+          "DEVIN_PERMISSION_MODE": "accept-edits"
+        }
+      },
+      "automatic": {
+        "env": {
+          "DEVIN_PERMISSION_MODE": "dangerous"
+        }
+      }
+    }
+  },
   "quirks": {
     "capabilities": {
       "snakeCaseDuplicates": false,

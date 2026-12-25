@@ -4178,7 +4178,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const info = daemonParts?.agents?.manager.sessionOptions(id);
       const lists = daemonParts?.agents?.lists;
       if (info === undefined || lists === undefined || !(info.backend instanceof AcpAgentBackend)) return { kind: "catalog" };
-      const options = selectableOptions(info.session, { modelOption: info.backend.quirks.config.modelOption, effortOption: info.backend.quirks.config.effortOption, ...(info.backend.readOnlyMode ? { readOnlyOption: info.backend.readOnlyMode.option } : {}) });
+      const options = selectableOptions(info.session, { modelOption: info.backend.quirks.config.modelOption, effortOption: info.backend.quirks.config.effortOption, ...(info.backend.readOnlyMode ? { readOnlyOption: info.backend.readOnlyMode.option } : {}), ...(info.backend.levelModes?.options ? { levelOptions: info.backend.levelModes.options.map((o) => o.id) } : {}) });
       return { kind: "own", models: await agentSessionListing(info.backend, info.options, lists), options };
     },
   };
@@ -6164,6 +6164,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The session panels' reads (sessions/panel-reads.ts): a model's context window from the catalog; and the plugin
       // MCP servers a session gets (the driver's own list), with how many belong to a plugin that has sign-ins and none
       // of them signed in.
+      openAgentPage: (session, url) => openPage(programOf(session), url),
       contextWindowOf: (model) => {
         const w = rowForTag(model)?.contextWindow?.value;
         return typeof w === "number" && w > 0 ? w : undefined;
