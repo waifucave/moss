@@ -387,6 +387,8 @@ class FakeEngineClient(
             }
             Scenario.multiHost, Scenario.joinedHosts, Scenario.olderSettings -> {}
         }
+        // These are about the message box, or what stands over it: no bot's card waits in its place (as in the iPhone's samples).
+        if (scenario in setOf(Scenario.visualReply, Scenario.midTurn, Scenario.shortChat, Scenario.longNames, Scenario.sendFails, Scenario.delivery)) cardList.removeAll { it.bot != null }
         if (paired != null && scenario != Scenario.unreachable && scenario != Scenario.empty) paired = paired?.copy(lastSeen = SampleData.now - 20_000)
         paired?.let { p ->
             hostEntries.add(
