@@ -15,6 +15,7 @@
 // `moss-core hook-shim --timeout <ms> -- <command> [args…]` in the shipped binary; `bun hook-shim.ts …` from source.
 import { spawn } from "node:child_process";
 import { join } from "node:path";
+import { afterLastWords } from "../../platform/program-answer";
 import { AgentJob } from "../../platform/win-job";
 import { isCompiled } from "../process/compiled";
 import { spawnPlan } from "../process/spawn-plan";
@@ -130,7 +131,7 @@ export function runHook(command: string, args: readonly string[], input: string,
       if (stderr.length < 100_000) stderr += c;
     });
     child.on("error", (err) => finish({ code: 0, stdout: "", stderr: `moss hook shim: the hook didn't start (${err.message}); skipped\n` }));
-    child.on("close", (code) => {
+    afterLastWords(child, "a hook", (code) => {
       // A hook that exits leaves nothing behind either: what it started in the background goes with it (K-M2 check 2).
       killAll();
       // Exit 2 is Claude Code's block: a deny, passed on with its reason. Any other failure skips the hook.

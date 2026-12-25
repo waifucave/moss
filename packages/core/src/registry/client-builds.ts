@@ -33,6 +33,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, renameSync, rmSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
+import { afterLastWords } from "../platform/program-answer";
 import { fileURLToPath } from "node:url";
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import type { Unsubscribe } from "../contracts/common";
@@ -71,11 +72,6 @@ export async function builderBundleText(o: { compiled?: boolean } = {}): Promise
   return result.outputs[0]!.text();
 }
 
-/** How long after the child's end its answer may still be on its way. */
-const LAST_WORDS_MS = 1_000;
-/** The child's one answer, whole. */
-const ANSWERED = /^\{.*\n/m;
-
 /** Runs one job; the default starts the child (`childRunner`). */
 export type ClientBuildRunner = (job: ClientBuildJob, signal: AbortSignal) => Promise<ClientBuildResult>;
 
@@ -111,19 +107,13 @@ export function childRunner(o: { mossHome: string; userHome?: string; bun?: stri
       let out = "";
       let err = "";
       let settled = false;
-      let ended: number | null | undefined;
-      let lastWords: ReturnType<typeof setTimeout> | undefined;
       const done = (r: ClientBuildResult) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        clearTimeout(lastWords);
         clearInterval(watch);
         signal.removeEventListener("abort", onAbort);
         if (child.exitCode === null) child.kill("SIGKILL");
-        // Something else may hold the other end for as long as it lives.
-        child.stdout.destroy();
-        child.stderr.destroy();
         resolve(r);
       };
       const timeoutMs = o.timeoutMs ?? CLIENT_BUILD_LIMITS.timeoutMs;
@@ -142,15 +132,12 @@ export function childRunner(o: { mossHome: string; userHome?: string; bun?: stri
       signal.addEventListener("abort", onAbort);
       child.stdout.on("data", (b: Buffer) => {
         if (out.length < 64 * 1024) out += b.toString("utf8");
-        if (ended !== undefined && ANSWERED.test(out)) over(ended);
       });
       child.stderr.on("data", (b: Buffer) => {
         if (err.length < 8 * 1024) err += b.toString("utf8");
       });
       child.on("error", (e) => done({ ok: false, message: `the build couldn't start: ${e.message}` }));
-      // Over when the child has ended and its answer is there, not when its output closes: on Windows a program another thread starts in the same moment
-      // inherits that and holds it for as long as it lives, and a finished build was then thrown away at its time limit, its plugin's parts with it.
-      const over = (code: number | null) => {
+      afterLastWords(child, "a plugin's build", (code) => {
         const line = out.split("\n").find((l) => l.startsWith("{"));
         try {
           const r = line === undefined ? undefined : (JSON.parse(line) as ClientBuildResult);
@@ -158,13 +145,7 @@ export function childRunner(o: { mossHome: string; userHome?: string; bun?: stri
         } catch { /* below */ }
         if (err.trim() !== "") o.log?.(`plugins: the client builder said: ${plainNote(err).slice(0, 300)}`);
         done({ ok: false, message: `the build stopped (exit ${code ?? "by a signal"})` });
-      };
-      child.on("exit", (code) => {
-        ended = code;
-        if (ANSWERED.test(out)) over(code);
-        else lastWords = setTimeout(() => over(code), LAST_WORDS_MS);
       });
-      child.on("close", over);
       child.stdin.end(JSON.stringify(job));
     });
   };

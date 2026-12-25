@@ -26,6 +26,7 @@ import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { afterLastWords } from "../platform/program-answer";
 import { UserSelections } from "./acp/selections";
 import { AcpAgentSession, type WireTap } from "./acp/session";
 import { ADMISSIONS, admissionFor, type SandboxAdmission } from "./sandbox/admission";
@@ -608,7 +609,7 @@ export function runCapture(cmd: string, args: string[], env: Record<string, stri
       clearTimeout(timer);
       reject(e);
     });
-    child.on("close", () => {
+    afterLastWords(child, "an agent's version", () => {
       clearTimeout(timer);
       resolve(out);
     });

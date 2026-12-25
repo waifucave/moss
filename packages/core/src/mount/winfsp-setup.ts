@@ -11,6 +11,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, win32 } from "node:path";
+import { outputOf } from "../platform/program-answer";
 import { WINFSP_MISSING, winfspInstalled, winfspInstalledAsync } from "./windows-mounts";
 
 export { WINFSP_CREDIT, WINFSP_PIN, WINFSP_REPOSITORY } from "./winfsp-pin";
@@ -185,7 +186,7 @@ export async function runLinesOf(argv: readonly string[], onLine: (line: string)
   let rest = "";
   const dec = new TextDecoder();
   try {
-    for await (const chunk of p.stdout as ReadableStream<Uint8Array>) {
+    for await (const chunk of outputOf(p, p.stdout as ReadableStream<Uint8Array>, "the WinFsp installer")) {
       const text = dec.decode(chunk, { stream: true });
       out += text;
       rest += text;

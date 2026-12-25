@@ -11,10 +11,10 @@
 //    CARGO_HOME stays the command's own (the person's `.cargo` holds credentials).
 // The same PATH read feeds the bot sandbox's PATH folders (`hostPathFolders`), so what is on a command's PATH and what
 // is write-denied by name agree.
-import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { win32 } from "node:path";
+import { programAnswer } from "../platform/program-answer";
 import { pathWithin } from "./fold";
 import { blocking } from "../loop-watch";
 import { runHelper } from "./win-profile";
@@ -98,8 +98,8 @@ export function parseRegExact(stdout: string): { machine: RegValue[]; user: RegV
 export function readPersonEnv(systemRoot: string, o: { query?: (key: string) => string | null; exact?: () => { machine: RegValue[]; user: RegValue[] } | null } = {}): PersonEnv | null {
   const query = o.query ?? ((key: string) => {
     if (process.platform !== "win32") return null;
-    const r = blocking("reg query (child process)", () => spawnSync(win32.join(systemRoot, "System32", "reg.exe"), ["query", key], { encoding: "utf8", windowsHide: true, timeout: 15_000 }));
-    return r.status === 0 ? r.stdout : null;
+    const r = blocking("reg query (child process)", () => programAnswer(win32.join(systemRoot, "System32", "reg.exe"), ["query", key], { limitMs: 15_000 }));
+    return r.code === 0 ? r.stdout : null;
   });
   const m = query(MACHINE_KEY);
   if (m === null) return null;
@@ -110,8 +110,8 @@ export function readPersonEnv(systemRoot: string, o: { query?: (key: string) => 
     const exact = (o.exact ?? (() => {
       if (process.platform !== "win32") return null;
       const [exe, ...args] = regExactArgs(systemRoot);
-      const r = blocking("reg query, exact values (child process)", () => spawnSync(exe!, args, { encoding: "utf8", windowsHide: true, timeout: 30_000 }));
-      return r.status === 0 ? parseRegExact(r.stdout) : null;
+      const r = blocking("reg query, exact values (child process)", () => programAnswer(exe!, args, { limitMs: 30_000 }));
+      return r.code === 0 ? parseRegExact(r.stdout) : null;
     }))();
     if (exact !== null) return { machine: byName(exact.machine), user: byName(exact.user) };
   }
