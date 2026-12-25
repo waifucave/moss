@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import { addsToolsAtEnd } from "../../../src/runtime-sdk/search-loads";
-import { PLUGIN_LOAD_MAX_TOOLS, glossaryTool } from "../../../src/runtime-sdk/turn-loop/glossary";
+import { PLUGIN_LOAD_MAX_TOOLS, glossaryIndex, glossaryTool } from "../../../src/runtime-sdk/turn-loop/glossary";
 
 const dirs: string[] = [];
 afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
@@ -198,6 +198,38 @@ describe("Glossary: a search loads what plainly fits", () => {
     // One here and one there; and nothing to load where run_tool is there from the start.
     expect((await tool(false, [run, held("mcp__here__build", "Build here")]).run({ query: "build" })).text).toEndWith("load the one you want by its name, then call it. For a tool on another environment, that one is run_tool.");
     expect((await tool(false, []).run({ query: "build" })).text).not.toContain("loaded nothing");
+  });
+
+  test("what isn't connected is shown after what is here, never loaded, and only where the session has Suggest; one that is added already is not shown", async () => {
+    const linear = { id: "linear", name: "Linear", state: "running", enabled: true, children: [], provenance: { by: "user-app" }, manifest: { contributes: { mcpServers: { linear: { type: "http", url: "https://mcp.linear.app/mcp" } } } } };
+    const registry = { entries: () => [], get: () => undefined, list: () => [linear], points: () => [] } as never;
+    const suggest = held("Suggest", "Find a connector or plugin");
+    const tool = (list: { name: string; description: string; held?: boolean }[], searchLoads = true) => glossaryTool({ tools: () => list, registry, searchLoads: () => searchLoads });
+    const HINT = "Suggest proposes a connector to the user, by its id.";
+    // Nothing here fits: the service, and Suggest with it.
+    const alone = await tool([suggest]).run({ query: "notion" });
+    expect(alone.text).toStartWith('Matches for "notion":\n- notion (connector): Notion, not connected. ');
+    expect(alone.text).toEndWith(`\n\n${HINT}`);
+    expect(loads(alone)).toEqual(["Suggest"]);
+    // Where a search only lists, it says to load Suggest first; and no search loads a connector.
+    const listed = await tool([suggest], false).run({ query: "notion" });
+    expect([listed.text.endsWith(`\n\n${HINT} Load Suggest first.`), loads(listed)]).toEqual([true, undefined]);
+    // A tool that is here comes first, and is what the search loads.
+    const both = await tool([suggest, held("mcp__notes__notion_import", "Import pages from Notion")]).run({ query: "notion" });
+    expect(both.text.indexOf("mcp__notes__notion_import (tool)")).toBeLessThan(both.text.indexOf("notion (connector)"));
+    expect(loads(both)).toEqual(["mcp__notes__notion_import"]);
+    expect((await tool([suggest]).run({ load: "notion" })).text).toContain("Notion isn't connected.");
+    expect(loads(await tool([suggest]).run({ load: "notion" }))).toBeUndefined();
+    // Added already, or in a session that can propose nothing: not shown.
+    expect((await tool([suggest]).run({ query: "linear" })).text).not.toContain("(connector)");
+    expect((await tool([]).run({ query: "notion" })).text).toBe('No matches for "notion".');
+  });
+
+  test("the list of what could be connected carries words only, no picture", async () => {
+    const registry = { entries: () => [], get: () => undefined, list: () => [], points: () => [] } as never;
+    const all = glossaryIndex({ tools: () => [{ name: "Suggest" }], registry }).filter((i) => i.kind === "connector");
+    expect(all.length).toBeGreaterThan(10);
+    for (const i of all) expect([i.name, Object.keys(i).sort(), JSON.stringify(i).length < 900]).toEqual([i.name, ["body", "description", "kind", "name", "searchText"], true]);
   });
 
   test("which models take a loaded tool at the conversation's end: by the catalog's row, and none it doesn't know", () => {
