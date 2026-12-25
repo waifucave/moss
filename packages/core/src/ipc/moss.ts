@@ -76,7 +76,7 @@ export interface MossConn {
   /** An `app` connection that said it is the host: the identity (volume and file number) of the program its pid ran when it said hello, on
    *  Windows and Linux (`platform/image-identity.ts`); kept, so a pid reused later names nothing. Never a field the client sends. */
   readonly peerImageId?: string;
-  /** On Windows, the name the peer's program was started under, 8.3 names expanded (read with `peerImageId`). */
+  /** The name the peer's program was started under (read with `peerImageId`): on Windows with its 8.3 names expanded, on Linux its path. */
   readonly peerImageName?: string;
   /** Areas this connection subscribed to (`events.subscribe`). */
   readonly areas: Set<string>;
