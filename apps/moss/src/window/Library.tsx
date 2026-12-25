@@ -133,7 +133,7 @@ export function Library({ bots, bot, onFile, onHomeFile }: { bots: readonly BotR
   const senders = [...new Set(bots.map((b) => b.name))].filter((name) => items?.some((i) => i.of === name));
   // It is written to about the file in its tab: the bot that sent it, else the open one.
   const fileOf = (i: LibraryRow): { bot: string; file: Attachment } => ({ bot: bots.find((b) => b.name === i.of)?.id ?? bot.id, file: { name: i.name, kind: i.kind === "picture" ? "image" : "file", library: i.id } });
-  const pick = (name: string, on: boolean, set: () => void) => <button key={name} type="button" role="menuitemradio" aria-checked={on} onClick={() => { set(); setMenu(false); }}><span>{on ? <MossIcon name="check" size={16} /> : null}</span>{name}</button>;
+  const pick = (name: string, on: boolean, set: () => void, folder?: true) => <button key={name} type="button" role="menuitemradio" data-bot-folder={folder} aria-checked={on} onClick={() => { set(); setMenu(false); }}><span>{on ? <MossIcon name="check" size={16} /> : null}</span>{name}</button>;
   const press = (i: LibraryRow) => { const { bot: to, file } = fileOf(i); return { type: "button" as const, title: i.away === undefined ? i.name : `${i.name}, on ${i.away}, which is off`, disabled: i.away !== undefined, ...(i.away === undefined ? dragOf({ ...file, bot: to }) : {}), onClick: () => onFile(to, file), ...(i.kept === undefined ? {} : { onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); setHeld({ row: i, x: e.clientX, y: e.clientY }); } }) }; };
   const line = (i: LibraryRow): string => [whose(i), ...(i.away !== undefined ? [`On ${i.away}, which is off`] : [endOf(i.name).toUpperCase() || "File", shortTime(i.at)])].filter(Boolean).join(" · ");
   const remove = async (i: LibraryRow): Promise<boolean> => {
@@ -170,7 +170,7 @@ export function Library({ bots, bot, onFile, onHomeFile }: { bots: readonly BotR
           {pick("All kinds", kind === undefined, () => setKind(undefined))}{KINDS.filter((k) => items?.some((i) => kindOf(i) === k)).map((k) => pick(k, kind === k, () => setKind(k)))}
           <hr />{pick("All bots", from === undefined, () => setFrom(undefined))}{senders.map((name) => pick(name, from === name, () => setFrom(name)))}
           {/* The open bot's own folder: the controller's choice of 2026-12-24, all of it in this entry and the page below. */}
-          <hr />{pick(`${bot.name}'s folder`, false, () => setFolder(true))}
+          <hr />{pick(`${bot.name}'s folder`, false, () => setFolder(true), true)}
         </div> : null}
       </div>
       {held !== undefined ? <FileMenu key={held.row.id} {...held} onDelete={() => remove(held.row)} onClose={() => setHeld(undefined)} /> : null}
