@@ -39,8 +39,8 @@ class SettingsTest {
         val code = SettingsModel(c, "1.0 (1)", PhoneApp.code)
         moss.load(); code.load()
 
-        assertEquals(listOf("levels", "keys", "devices", "notifications", "account", "tools"), moss.sections.map { it.id })
-        assertEquals(listOf("levels", "keys", "devices", "tools", "account"), code.sections.map { it.id })
+        assertEquals(listOf("levels", "keys", "devices", "appearance", "notifications", "account", "tools"), moss.sections.map { it.id })
+        assertEquals(listOf("levels", "keys", "devices", "appearance", "tools", "account"), code.sections.map { it.id })
         // App filtering
         assertTrue(moss.sections.flatMap { it.entries }.any { it.id == "notifications.enabled" })
         assertFalse(moss.sections.flatMap { it.entries }.any { it.id == "tools.maxConcurrent" })

@@ -32,6 +32,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasClickAction
@@ -245,7 +247,7 @@ val PICTURES = listOf(
     moss("chat-thread", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember"), press = "reply-line"),
     moss("chat-held", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember"), press = "hold-ember"),
     moss("chat-known-sites", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "wren")),
-    moss("chat-held-link", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "wren"), press = "hold-link"),
+    moss("chat-link-held", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "wren"), press = "hold-link"),
     moss("chat-held-more", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember"), press = "hold-ember-more"),
     moss("chat-reactions", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember"), press = "react-ember"),
     moss("chat-top-tile", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollBy = -80)),
@@ -748,11 +750,17 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             // No keyboard is there to be drawn: its room is told to the window, and a plain one stands in it.
             compose.runOnUiThread {
                 val room = (KEYBOARD.value * compose.activity.resources.displayMetrics.density).toInt()
-                androidx.core.view.ViewCompat.dispatchApplyWindowInsets(compose.activity.window.decorView, androidx.core.view.WindowInsetsCompat.Builder()
-                    .setInsets(androidx.core.view.WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.of(0, 0, 0, room)).setVisible(androidx.core.view.WindowInsetsCompat.Type.ime(), true).build())
+                val ime = androidx.core.view.WindowInsetsCompat.Type.ime()
+                // Told to the app's own view: the window's frame keeps such words to itself.
+                val page = compose.activity.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)
+                androidx.core.view.ViewCompat.dispatchApplyWindowInsets(page, androidx.core.view.WindowInsetsCompat.Builder()
+                    .setInsets(ime, androidx.core.graphics.Insets.of(0, 0, 0, room)).setVisible(ime, true).build())
                 keys = true
             }
             compose.waitForIdle()
+            val foot = compose.onNodeWithTag("panel-search").getUnclippedBoundsInRoot().bottom
+            val above = compose.onRoot().getUnclippedBoundsInRoot().bottom - KEYBOARD
+            org.junit.Assert.assertTrue("The search field ends at $foot, the keyboard begins at $above.", foot <= above)
         }
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
@@ -781,7 +789,7 @@ private fun chatPicture(name: String, fake: FakeEngineClient) {
             ChatMessage("s_alpha#2", bot, "The settings page has its new form. The agent is on the tests now.\n\n```moss-bot\n{\"type\":\"session\",\"id\":\"c2\",\"title\":\"Settings page\"}\n```\n\nTwo pages to read on the way:\n\n" +
                 "```moss-bot\n{\"type\":\"links\",\"items\":[{\"title\":\"Forms that forgive\",\"caption\":\"What to check, and when\",\"url\":\"https://example.org/forms\"},{\"title\":\"Names of things in a settings page, all of them\",\"url\":\"https://example.org/names\"}]}\n```", now - 60_000)))
         name == "moss-place-agents" -> fake.startAgents(SampleData.botAgents)
-        name == "moss-chat-known-sites" || name == "moss-chat-held-link" -> fake.setConversation("s_wren", listOf(
+        name == "moss-chat-known-sites" || name == "moss-chat-link-held" -> fake.setConversation("s_wren", listOf(
             ChatMessage("s1", MessageRole.user, "Which commit had the broken links, and is there a video of the fix?", SampleData.now - 120_000),
             ChatMessage("s2", MessageRole.bot, "https://github.com/example/garden/commit/1a2b3c4d5e6f708192a3b4c5d6e7f80912345678 has them.\n\nThe fix is https://github.com/example/garden/pull/42, and the video is at https://youtu.be/dQw4w9WgXcQ. The rest is in [the notes](https://example.com/notes).", SampleData.now - 60_000)))
         name.startsWith("moss-library") -> {
