@@ -3,6 +3,7 @@ import XCTest
 /// The drawn card's own buttons, on the fake, headless in a simulator. Allow answers only what was on screen: a cut part is
 /// opened in place and read to its end, the heading has been in sight below the bars, and a list that grows when opened
 /// grows where the person is reading, not out of sight behind the buttons.
+@MainActor
 final class CardGateUITests: XCTestCase {
     private var running: XCUIApplication?
     private func launch(_ args: [String]) -> XCUIApplication {
@@ -59,7 +60,6 @@ final class CardGateUITests: XCTestCase {
 
     /// The path lines (`notes/file-N.md`, and the 15th `~/.ssh/authorized_keys`) wholly inside the band a person can see: from the navigation
     /// bar's bottom edge to the composer's top edge, or, for a card in the message box (the design of 2026-12-24), what its own scroll view shows.
-    @MainActor
     private func visiblePaths(_ app: XCUIApplication) -> Set<String> {
         // A live element's exists, frame and label each query the app again. Take one snapshot
         // per scroll position so every path and both edges are measured in the same frame.
@@ -102,7 +102,6 @@ final class CardGateUITests: XCTestCase {
     }
 
     /// Behind the bell a card is a line; a press opens it in place (the design of 2026-12-24).
-    @MainActor
     private func openLine(_ app: XCUIApplication, _ title: String) {
         let line = app.buttons.matching(NSPredicate(format: "label ENDSWITH %@", ": " + title)).firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 10), title)
@@ -110,7 +109,6 @@ final class CardGateUITests: XCTestCase {
         XCTAssertTrue(line.wait(for: \.isOpenLine, toEqual: true, timeout: 5), "\(title) opens")
     }
     /// What a card knows beside its question stands behind Details, open from the start where a part of it is cut short.
-    @MainActor
     private func openDetails(_ app: XCUIApplication) {
         let details = app.buttons["Details"].firstMatch
         XCTAssertTrue(details.waitForExistence(timeout: 5))
@@ -142,7 +140,6 @@ final class CardGateUITests: XCTestCase {
 
     /// A bot asks to start a coding agent: one sentence, and behind Details what it is asked to do and what "Always" keeps; it is
     /// answered here, from an engine that has words for it and from an older one that sent a table.
-    @MainActor
     func testStartingAnAgentIsReadAndAnsweredHere() throws {
         for (scenario, heading, always) in [("startAgent", "Alpha wants to start OpenCode on Beta", "Always: Alpha may start OpenCode on Beta"), ("startAgentOld", "Start an agent", "Always: Alpha may start opencode on Beta")] {
             let app = launch(["-screen", "cards", "-scenario", scenario])
@@ -163,7 +160,6 @@ final class CardGateUITests: XCTestCase {
 
     /// A bot asks to use an app, at the end of its conversation: the answer in view is pressed as the card stands there, and the
     /// others come into view when they are opened.
-    @MainActor
     func testACardAboutAnAppIsAnsweredWhereItStands() throws {
         for (opens, answer) in [(false, "Always allow"), (true, "Allow once"), (true, "Refuse")] {
             let app = launch(["-screen", "conversation", "-scenario", "appAccess"])
@@ -190,7 +186,6 @@ final class CardGateUITests: XCTestCase {
     }
 
     /// A card of a kind, fields, shapes and an answer this phone has never heard of: each part under its heading, and the unknown answer answers.
-    @MainActor
     func testACardOfThingsThisPhoneHasNeverHeardOfIsDrawnAndAnswered() throws {
         let app = launch(["-screen", "cards", "-scenario", "inventedCard"])
         openLine(app, "Alpha wants to book a picnic for Saturday")
@@ -222,7 +217,6 @@ final class CardGateUITests: XCTestCase {
     /// The reviewer's case: in a conversation (opened at its bottom) a card at the foot lists 8 paths and 30 more, the
     /// 15th `~/.ssh/authorized_keys`. After "Show all 38" Allow stays disabled until the 15th path has been on screen and
     /// the list's end was reached.
-    @MainActor
     func testInAConversationAnOpenedListMustBeReadBeforeAllow() throws {
         let app = launch(["-screen", "conversation", "-scenario", "longCardChat", "-open", "alpha"])
         let show = app.buttons["showAll-paths"].firstMatch
@@ -263,7 +257,6 @@ final class CardGateUITests: XCTestCase {
 
     /// A list too long for opening to show the rest at once (120 paths): Allow is disabled right after opening, and enables
     /// only after the last line has been on screen, every line before it having been seen too.
-    @MainActor
     func testAHugeOpenedListIsNotReadByOpeningIt() throws {
         let app = launch(["-screen", "conversation", "-scenario", "hugeCardChat", "-open", "alpha"])
         let show = app.buttons["showAll-paths"].firstMatch
