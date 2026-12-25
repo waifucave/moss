@@ -386,6 +386,7 @@ private fun ProviderKeyPage(id: String, model: SettingsModel, saved: () -> Unit)
         typed = ""
         if (key.isNotEmpty()) scope.launch { if (host.saveKey(provider, key)) { model.reloadSettings(); saved() } }
     }
+    if (provider.onComputer) return SettingsGroup { HostNote("Turn it on on a computer.") }
     SettingsGroup {
         TypedOnce(typed, { typed = it }, "Paste a key", "settings-key-field", ::save)
         PressRow("Save", "settings-key-save", enabled = typed.isNotBlank() && "key" !in host.busy, press = ::save)

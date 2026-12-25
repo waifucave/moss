@@ -245,6 +245,8 @@ val PICTURES = listOf(
     moss("60-card-start-old", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgentOld)),
     moss("60-card-start", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgent)),
     moss("60-card-start-model", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgentModel)),
+    moss("60-card-connect", FakeLaunch.of(Screen.conversation, scenario = Scenario.connect)),
+    moss("60-card-connect-all", FakeLaunch.of(Screen.cards, scenario = Scenario.connectAll)),
     moss("60-card-app", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess)),
     moss("60-card-app-more", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess), press = "More options"),
     moss("60-card-app-all", FakeLaunch.of(Screen.cards, scenario = Scenario.appAccessAll)),
@@ -263,7 +265,7 @@ val PICTURES = listOf(
     moss("37-browser", FakeLaunch.of(Screen.browser, scenario = Scenario.browserTab), waitFor = "Live"),
     // The computer's screen (Settings, Screen): its displays, and the live view of the main one (stills, the pointer, the relay line).
     moss("38-screen-displays", FakeLaunch.of(Screen.screenDisplays, scenario = Scenario.screenShare), waitFor = "Main display"),
-    moss("39-screen-watch", FakeLaunch.of(Screen.screenWatch, scenario = Scenario.screenShare), waitFor = "Live"),
+    moss("39-screen-watch", FakeLaunch.of(Screen.screenWatch, scenario = Scenario.screenShare), waitFor = "You're in control"),
     moss("25-file-too-big", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(bigFile = true))),
     moss("32-visual-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply)),
     moss("33-visual-reply-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply), fontScale = 2f),

@@ -151,7 +151,7 @@ describe("credential.list / credential.set / credential.remove (WS-19)", () => {
     c.close();
   });
 
-  test("`console` through credential.set/remove is a typed refusal naming its own door — never a write into the bearer account", async () => {
+  test("`console` through credential.set/remove is a typed refusal naming an Anthropic API key — never a write into the bearer account", async () => {
     const { socketPath, harnessToken, secrets } = await boot();
     await writeCredentialMaterial(secrets, ANTHROPIC_CONSOLE_CREDENTIAL_SECRET_NAME, { kind: "bearer", token: `${SENTINEL}-console` });
     const c = await TestClient.connect(socketPath);
@@ -159,12 +159,12 @@ describe("credential.list / credential.set / credential.remove (WS-19)", () => {
 
     const set = await c.request(METHODS.credentialSet, { providerId: "console", apiKey: SENTINEL });
     expect(set.error.data).toEqual({ code: "credential_kind_unsupported", door: "provider.login" });
-    expect(set.error.message).toContain("moss login --anthropic-console");
+    expect(set.error.message).toBe("Anthropic Console has no sign-in in MOSS. Add an Anthropic API key in Settings, or run `moss login anthropic`.");
     expect(JSON.stringify(set)).not.toContain(SENTINEL);
     const removed = await c.request(METHODS.credentialRemove, { providerId: "console" });
     expect(removed.error.data).toEqual({ code: "credential_kind_unsupported", door: "provider.login" });
-    expect(removed.error.message).toContain("moss logout --anthropic-console");
-    // Neither door touched the bearer — its only ways in and out are the Console sign-in/sign-out.
+    expect(removed.error.message).toBe("Anthropic Console has no sign-in in MOSS. Add an Anthropic API key in Settings, or run `moss login anthropic`.");
+    // Neither door touched the bearer — it stays as it was.
     expect(await readCredentialMaterial(secrets, ANTHROPIC_CONSOLE_CREDENTIAL_SECRET_NAME)).toEqual({ kind: "bearer", token: `${SENTINEL}-console` });
     c.close();
   });

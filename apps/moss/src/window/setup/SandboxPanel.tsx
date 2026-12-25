@@ -29,7 +29,7 @@ export function SandboxPanel(props: { onRow?: (row: SandboxRow) => void }) {
   if (row === undefined || !row.supported) return null;
   const press = async (): Promise<void> => {
     setNote(undefined);
-    try { if (!take(await bridge().setUpSandbox())) setNote("The engine didn't answer. Try again in a moment."); } catch { setNote("The engine didn't answer. Try again in a moment."); }
+    try { if (!take(await bridge().setUpSandbox())) setNote("MOSS didn't answer. Try again in a moment."); } catch { setNote("MOSS didn't answer. Try again in a moment."); }
   };
   return (
     <div className="ma2-sandbox" data-sandbox={row.working ? "working" : row.kind}>

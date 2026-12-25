@@ -482,6 +482,7 @@ public struct ConversationScreen: View {
                                 // Deleted on the computer: nothing to send to.
                                 EmptyView()
                             } else if let q = drawn.question {
+                                if !model.handed.isEmpty { HandedLine(model: model, behindQuestion: true) }
                                 // A bot's question can always be skipped; an agent's where its environment takes a skip.
                                 QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
                                                      onSkip: model.canSkipQuestion ? { drawn in await model.skipQuestion(drawn) } : nil)
@@ -525,6 +526,7 @@ public struct ConversationScreen: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .modifier(KeepsSessions(model: model))
+        .modifier(TakesHandedFiles(model: model))
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
         .sheet(item: $linked) { target in
             NavigationStack {

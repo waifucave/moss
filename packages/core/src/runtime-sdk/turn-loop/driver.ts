@@ -33,6 +33,7 @@
 //   main-loop request's whole prompt, cache included (lane D's ask).
 // * **Records** are the inherited session events, projected from the runtime's frames by the core's projector: tool
 //   calls and results, the reply, thinking and the streaming deltas (which the host never logs).
+import { addsToolsAtEnd } from "../search-loads";
 import { junctionHint } from "./junction-hint";
 import { runtimeStderrSink } from "./runtime-stderr";
 import { constants as fsConstants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
@@ -67,7 +68,9 @@ import { rowForTag, testProviderNameFor, toolsRefusedFor } from "../provider-sel
 import { modelProviderKey } from "../model-plugins";
 import { sessionKept } from "../session-kept";
 import { MEMORY_GONE } from "../../agents/heard";
-import { earlyReason, RuntimeNeverUp } from "../../projector/errors";
+import type { ResultFrame } from "../../projector/conversation";
+import { classifyResult, earlyReason, RuntimeNeverUp } from "../../projector/errors";
+import { failureWords } from "../../projector/failure-words";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
@@ -2318,6 +2321,7 @@ export class BotSessionDriver implements SessionDriver {
     });
     this.#builtMcp = mcpFingerprint(promptServers);
     const glossary = glossaryTool({
+      searchLoads: () => addsToolsAtEnd(this.#builtModel === undefined ? bot.model : modelOf(this.#builtModel)),
       modelName: names.model,
       tools: () => [...ON_DEMAND_BUILTINS.map((t) => ({ ...t, held: true })), ...others().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, held: ON_DEMAND_CORE_TOOLS.has(t.name) })), ...mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((s) => s.tools.map((t) => ({ name: names.model(`mcp__${s.server}__${t.name}`), ...(t.description === undefined ? {} : { description: t.description }), inputSchema: t.inputSchema, held: t.load === "on-demand" })))],
       ...(this.#d.registry === undefined ? {} : { registry: this.#d.registry }),
@@ -2783,7 +2787,14 @@ export class BotSessionDriver implements SessionDriver {
       }
       const isError = msg.is_error === true || (typeof msg.subtype === "string" && msg.subtype.startsWith("error_"));
       if (terminal === "refusal") t.finish({ reason: "refusal", usage: { ...t.usage }, ...(t.text === undefined ? {} : { text: t.text }) });
-      else if (isError) t.finish({ reason: "failed", failure: "error", usage: { ...t.usage }, text: typeof msg.result === "string" && msg.result !== "" ? msg.result : `the turn failed (${String(msg.subtype)})` });
+      else if (isError) {
+        const failed = classifyResult(msg as unknown as ResultFrame);
+        this.#log(`bot driver ${this.#ctx.sessionId}: a turn failed (${failed.code}): ${failed.message}`);
+        t.finish({
+          reason: "failed", failure: "error", usage: { ...t.usage }, text: typeof msg.result === "string" && msg.result !== "" ? msg.result : `the turn failed (${String(msg.subtype)})`,
+          said: failureWords(failed.code, msg.result, providerOfModel(this.#ctx.current().model)),
+        });
+      }
       else t.finish({ reason: "end_turn", usage: { ...t.usage }, ...(t.text === undefined ? {} : { text: t.text }) });
     }
   }

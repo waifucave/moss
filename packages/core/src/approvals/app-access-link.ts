@@ -78,6 +78,10 @@ export interface AccessLinkOptions {
 
 /** A conversation of another environment, as this environment keeps its answers: never one of its own by accident. */
 export const peerSession = (device: string, session: string): string => `peer:${device}:${session}`;
+export function partsOfPeerSession(key: string): { device: string; session: string } | undefined {
+  const [, device, session] = /^peer:([^:]+):(.+)$/.exec(key) ?? [];
+  return device === undefined || session === undefined ? undefined : { device, session };
+}
 
 /** The environment a session's call of a plugin's tool runs on, as the router will send it: an attached session's follows it or stays
  *  at home (attached to a phone, always at home: `followPlace`), the one the call names, else the first that runs the server.

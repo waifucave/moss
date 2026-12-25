@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Shell",
-  "description": "The default shell: the window frame with a translucent title bar, the panel host and its toggles, a session's live tab and the page that starts one. It places every spot it declares: the sidebar, main keyed by route, the panels, the column beside the conversation, the status bar and a dialog layer for Settings.",
+  "description": "MOSS Code's window: its bar, session tabs and panels, and the page that starts a session.",
   "engines": {
     "moss": "^1.0.0"
   },

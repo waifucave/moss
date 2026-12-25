@@ -682,6 +682,20 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .menu-bots [data-moss-icon] { flex: none; }
 .menu-bots button:hover, .menu-name:hover, .menu-full:hover { background: var(--menu-hover); }
 .menu-bots span, .menu-name span { display: block; overflow: hidden; white-space: nowrap; padding-right: 8px; margin-right: -8px; mask-image: linear-gradient(to left, transparent, black 8px); }
+/* Who uses this computer now, one line each (both apps' panels). There only while somebody does. */
+.menu-work { margin: 12px 6px 0; }
+.menu-work > div { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 3px 4px 3px 10px; text-align: left; font-size: 13px; background: var(--menu-fill); }
+.menu-work > div:first-child { border-radius: 12px 12px 0 0; }
+.menu-work > div:last-child { border-radius: 0 0 12px 12px; }
+.menu-work > div:only-child { border-radius: 12px; }
+.menu-work svg { flex: none; }
+.menu-work b, .menu-work span { min-width: 0; overflow: hidden; white-space: nowrap; padding-right: 8px; mask-image: linear-gradient(to left, transparent, black 8px); }
+.menu-work span { flex: 1 1 auto; }
+/* A long name gives way before what is done and where; the row's own gap and the name's end make one space between them. */
+.menu-work b { flex: 0 1 auto; font-weight: 600; padding-right: 6px; margin-right: -7px; mask-image: linear-gradient(to left, transparent, black 6px); }
+.menu-work b + span { flex: 1 0 auto; max-width: 62%; }
+.menu-work button { flex: none; margin-left: auto; height: 24px; padding: 0 10px; border: 0; border-radius: 9px; background: var(--menu-key); font-size: 12px; font-weight: 600; }
+.menu-work button:hover, .menu-work button:focus-visible { background: var(--menu-hover); }
 .menu-field { margin-top: 12px; padding: 6px 6px 0; text-align: left; }
 .menu-tip { display: flex; align-items: flex-start; gap: 7px; padding: 6px 7px; color: var(--muted); font-size: 13px; line-height: 21px; }
 .menu-tip strong { color: var(--text); }
@@ -1203,3 +1217,5 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 :root[data-opaque] :is(.conversation[data-floating]:not(:has(.card)) .conversation__capsule, .round-button, .jump, .conversation[data-floating] .composer__box) { background: var(--surface); backdrop-filter: none; will-change: auto; }
 :root[data-opaque] .composer__box[data-asking]::before { background: var(--surface); backdrop-filter: none; }
 :root[data-opaque] .soft-edge > i { backdrop-filter: none; }
+/* Nothing softens what lies under it then, so it pales all the way: half pale, letters could be read at the window's top. */
+:root[data-opaque] .soft-edge::after { opacity: 1; }

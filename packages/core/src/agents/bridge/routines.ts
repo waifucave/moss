@@ -7,6 +7,7 @@
 //   of the session that made it, or changed what it does, whatever its environment's is later (`CodeRoutineBy`), and says whose it is.
 // * Removing one, starting a run and stopping one stay on their page.
 import { timeWords } from "../../clock/time-words";
+import { outcomeWord } from "../../routines/outcome-word";
 import { environmentOf, PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../../tree/environment-names";
 import { levelAbove, type CodeRoutineBy, type CodeRoutineOpened, type CodeRoutineView, type Level } from "@waifucave/moss-protocol";
 import type { MakesRoutine } from "../../approvals/bot-check";
@@ -49,7 +50,7 @@ export const ROUTINES: BridgeToolDef = {
 const quoted = (text: string, max = 200) => JSON.stringify(text.length > max ? `${text.slice(0, max)} (cut)` : text);
 const lineOf = (r: CodeRoutineView, environments: EnvironmentNames): string => `- ${[
   r.id, quoted(r.name), `on ${environments.said(r.computer)}`, r.schedule, `in ${quoted(r.root)}`, `agent ${r.backend}`, r.offline === true ? "its environment can't be reached now" : r.state,
-  ...(r.level === undefined ? [] : [`works at ${r.level} at most`]), ...(r.madeBy === undefined ? [] : [`made by session ${r.madeBy.session}`]), ...(r.running === undefined ? [] : [`running now in session ${r.running}`]), ...(r.nextRunAt === undefined || r.state === "paused" ? [] : [`next ${timeWords(r.nextRunAt)}`]), ...(r.last === undefined ? [] : [`last ${timeWords(r.last.startedAt)}, ${r.last.outcome}`]),
+  ...(r.level === undefined ? [] : [`works at ${r.level} at most`]), ...(r.madeBy === undefined ? [] : [`made by session ${r.madeBy.session}`]), ...(r.running === undefined ? [] : [`running now in session ${r.running}`]), ...(r.nextRunAt === undefined || r.state === "paused" ? [] : [`next ${timeWords(r.nextRunAt)}`]), ...(r.last === undefined ? [] : [`last ${timeWords(r.last.startedAt)}, ${outcomeWord(r.last.outcome)}`]),
 ].join(" · ")}`;
 
 export async function routinesCall(raw: unknown, o: {
@@ -105,7 +106,7 @@ export async function routinesCall(raw: unknown, o: {
     }
     const { routine, instructions, runs } = await o.ask("coderoutines.get", { computer, id }) as CodeRoutineOpened;
     if (doing === "read") {
-      return yes([line(routine), `What each run is told:\n${instructions}`, ...(runs.length === 0 ? [routine.running === undefined ? "It hasn't run yet." : "Its first run is going on now."] : [`Its runs, the latest first:\n${runs.slice(0, 10).map((r) => `- ${timeWords(r.startedAt)} · ${r.outcome}${r.session === undefined ? "" : ` · session ${r.session}`}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n")}`])].join("\n\n"));
+      return yes([line(routine), `What each run is told:\n${instructions}`, ...(runs.length === 0 ? [routine.running === undefined ? "It hasn't run yet." : "Its first run is going on now."] : [`Its runs, the latest first:\n${runs.slice(0, 10).map((r) => `- ${timeWords(r.startedAt)} · ${outcomeWord(r.outcome)}${r.session === undefined ? "" : ` · session ${r.session}`}${r.summary === undefined ? "" : ` · ${quoted(r.summary, 300)}`}`).join("\n")}`])].join("\n\n"));
     }
     const patch: Record<string, unknown> = { ...given("name", "schedule", "instructions", "model", "effort"), ...(words("folder") === "" ? {} : { root: words("folder") }), ...(routine.state === "paused" ? { paused: false } : {}) };
     if (Object.keys(patch).length === 0) return no("Name what changes.");

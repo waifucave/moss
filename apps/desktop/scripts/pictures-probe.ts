@@ -540,7 +540,7 @@ async function answerCard(rpc: MossClient, cdp: Cdp, card: CardRow, label = "App
     const ok = await until(`card ${card.id} answered`, 8_000, async () => ((await gone()) ? true : undefined), 400).catch(() => false);
     if (ok) { say(`card ${card.id} (${card.kind}): ${label} pressed in the window`); return true; }
   }
-  const option = card.options.find((o) => o.kind === (label === "Deny" ? "deny" : "approve")) ?? card.options[0];
+  const option = card.options.find((o) => o.kind === (label === "Deny" || label === "Not now" ? "deny" : "approve")) ?? card.options[0];
   if (option === undefined) return false;
   const frame = await rpc.request<{ channel: string }>("card.frame", { id: card.id });
   const r = await rpc.request<{ accepted?: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option: option.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
@@ -1349,7 +1349,7 @@ export async function run(ctx: Ctx): Promise<void> {
   });
 
   // A connector: the one an agent proposes, one the person adds that MOSS knows, and one at an address it doesn't know.
-  await scene(cdp, "05", "a connector's OK card", 6 * 60_000, async () => {
+  await scene(cdp, "05", "a connector's OK card", 9 * 60_000, async () => {
     const id = await start(web, SUGGEST_FIRST);
     await openSession(id);
     await until("the first answer", 120_000, async () => ((await rpc.request<{ session: { status?: string } }>("session.get", { id })).session.status === "idle" ? true : undefined));
@@ -1360,11 +1360,16 @@ export async function run(ctx: Ctx): Promise<void> {
       // The window's own card is a page of its own over the window, so it is pictured as itself.
       await shootSurface(cdp, "05", `window-${name}`, "own card", card.id);
       await islandWith("06", `island-${name}`, card.id);
-      await answerCard(rpc, cdp, card, "Deny").catch((e: unknown) => say(`05: ${name} was not answered: ${why(e)}`));
+      await answerCard(rpc, cdp, card, "Not now").catch((e: unknown) => say(`05: ${name} was not answered: ${why(e)}`));
     };
     await pictured("suggest-card", await cardFor((c) => c.kind === "plugin-ok", 120_000));
     for (const [name, value] of [["connector-card", "https://mcp.notion.com/mcp"], ["unknown-connector-card", "https://mcp.tracker.example/mcp"]] as const) {
       const made = await rpc.request<{ card?: string }>("plugin.install", { source: { from: "wrap", kind: "mcp-url", value } }, 60_000);
+      await pictured(name, await cardFor((c) => c.id === made.card, 30_000));
+    }
+    // The person's own apps on this Mac: the card alone, answered with a no, so macOS is never asked.
+    for (const [name, part] of [["calendar-card", "moss/mac-calendar"], ["message-history-card", "moss/mac-message-history"]] as const) {
+      const made = await rpc.request<{ card?: string }>("plugin.install", { source: { from: "part", id: part } }, 60_000);
       await pictured(name, await cardFor((c) => c.id === made.card, 30_000));
     }
   });

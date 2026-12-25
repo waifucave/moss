@@ -643,8 +643,9 @@ export class AgentManager {
 
   /** What decides which plugins reach the session, and where its calls are judged. */
   #facts(e: Entry): AgentSessionFacts {
-    const off = this.#o.host.pluginsOff?.(e.id) ?? [];
+    const off = this.#o.host.pluginsOff?.(e.id) ?? [], model = this.#modelOf(e);
     return {
+      ...(model === undefined ? {} : { model }),
       ...(off.length === 0 ? {} : { off }),
       id: e.id, kind: e.bot === undefined ? "coding" : "agent", backend: e.backend.id, ...(e.bot === undefined ? {} : { bot: e.bot }), computer: e.computer, root: e.rootPath,
       exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(), told: (e.told ??= new Set<string>()), onDemand: this.#onDemand(e),

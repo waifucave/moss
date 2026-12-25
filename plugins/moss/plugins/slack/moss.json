@@ -1,0 +1,65 @@
+{
+  "manifest": 1,
+  "name": "Slack",
+  "description": "Your channels, direct messages and searches in Slack, through Slack's own service, with a Slack app of your own workspace. Its secret is kept in the keychain of your own environments. Nobody has tried this with Slack yet.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "enabledByDefault": false,
+  "guide": [
+    {
+      "text": "Open Slack's page for a new app, signed in to Slack. It is filled in already: choose your workspace, then press Next and Create. Some workspaces want an admin to approve it first.",
+      "url": "https://api.slack.com/apps?new_app=1&manifest_json=%7B%22display_information%22%3A%7B%22name%22%3A%22MOSS%22%7D%2C%22oauth_config%22%3A%7B%22redirect_urls%22%3A%5B%22http%3A%2F%2Flocalhost%3A28417%2Fcallback%22%5D%2C%22scopes%22%3A%7B%22user%22%3A%5B%22search%3Aread.public%22%2C%22search%3Aread.private%22%2C%22search%3Aread.mpim%22%2C%22search%3Aread.im%22%2C%22search%3Aread.files%22%2C%22search%3Aread.users%22%2C%22channels%3Ahistory%22%2C%22groups%3Ahistory%22%2C%22mpim%3Ahistory%22%2C%22im%3Ahistory%22%2C%22chat%3Awrite%22%5D%7D%7D%2C%22settings%22%3A%7B%22org_deploy_enabled%22%3Afalse%2C%22socket_mode_enabled%22%3Afalse%2C%22token_rotation_enabled%22%3Afalse%2C%22is_mcp_enabled%22%3Atrue%7D%7D"
+    },
+    {
+      "text": "On the page that opens, under App Credentials, copy the Client ID into App id below, and the Client Secret into App secret."
+    },
+    {
+      "text": "Press Turn on above, then sign in under Sign-ins."
+    }
+  ],
+  "settings": {
+    "appId": {
+      "type": "string",
+      "title": "App id",
+      "required": true,
+      "scope": "account"
+    },
+    "appSecret": {
+      "type": "secret",
+      "title": "App secret",
+      "required": true
+    }
+  },
+  "contributes": {
+    "mcpServers": {
+      "slack": {
+        "type": "http",
+        "url": "https://mcp.slack.com/mcp",
+        "oauth": {
+          "clientId": "${setting:appId}",
+          "clientSecret": "${secret:appSecret}",
+          "scopes": [
+            "search:read.public",
+            "search:read.private",
+            "search:read.mpim",
+            "search:read.im",
+            "search:read.files",
+            "search:read.users",
+            "channels:history",
+            "groups:history",
+            "mpim:history",
+            "im:history",
+            "chat:write"
+          ],
+          "issuer": "https://mcp.slack.com",
+          "callbackPort": 28417,
+          "callbackHost": "localhost"
+        },
+        "tools": {
+          "*": "on-demand"
+        }
+      }
+    }
+  }
+}

@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Building plugins",
-  "description": "Skills a bot follows to build a MOSS plugin (the manifest, what a plugin can add, the client and host halves, the loop, the cards, worked examples), and PluginNew, which makes a plugin's starting files from a template.",
+  "description": "Teaches your bots to build MOSS plugins: what a plugin can add, worked examples, and PluginNew, which makes a plugin's first files from a template.",
   "engines": {
     "moss": "^1.0.0"
   },

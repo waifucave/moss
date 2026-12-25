@@ -1,6 +1,7 @@
 // Settings' one way to the engine for what the pages draw from the settings list and its neighbours: the same calls in both apps,
 // over each app's own gate (MOSS Code: apps/desktop/src/main/ui/tree-calls.ts; MOSS: apps/moss/src/main/settings-calls.ts), which
 // takes a change only right after the person's press. Nothing is kept here: a change goes to the engine and the list is read again.
+import { guideSteps, type GuideStep } from "@waifucave/moss-plugin-sdk/guide-steps";
 import { S } from "./strings";
 import type { PluginState, SettingsPlugin } from "./types";
 
@@ -43,6 +44,23 @@ export interface OtherAgentFoundRow {
 }
 export interface TakenRow { id: string; ok: boolean; card?: string; why?: string }
 
+/** One of a plugin's sign-ins, as the engine lists it. */
+export interface SetUpSignIn { index: number; name?: string; state: "signed-out" | "signed-in" | "expired" | "refreshing" | "failed"; account?: string; reason?: string }
+/** What the page of a service set up by hand draws: its steps, whether it has sign-ins of its own, and those. */
+export interface SetUpPlugin { guide: GuideStep[]; signs: boolean; signIns: SetUpSignIn[] }
+/** One of those services, for the list (protocol `KnownPart`). */
+export interface SetUpService { plugin: string; name: string; about: string; on: boolean; picture?: string }
+export interface SetUpDoor {
+  services(): Promise<SetUpService[]>;
+  /** None: this plugin has no steps. */
+  read(pluginId: string): Promise<SetUpPlugin | undefined>;
+  /** Each answers the short line to show, or nothing; it rejects with the engine's sentence. */
+  turn(pluginId: string, on: boolean): Promise<string | undefined>;
+  signIn(pluginId: string, index: number): Promise<string | undefined>;
+  signOut(pluginId: string, index: number): Promise<string | undefined>;
+  openLink(url: string): void;
+}
+
 /** Each change answers nothing when it is kept, or the short line to show (a card to answer); it rejects when it wasn't taken. */
 export interface SettingsDoor {
   environments: readonly ListedEnvironment[];
@@ -57,6 +75,8 @@ export interface SettingsDoor {
   mutes(): Promise<string[]>;
   setMuted(pluginId: string, muted: boolean): Promise<void>;
   removePlugin(pluginId: string): Promise<string | undefined>;
+  /** Services the person sets up by hand; none where the app opens no pages. */
+  setUp?: SetUpDoor;
   renameDevice(id: string, name: string): Promise<string | undefined>;
   reads(): Promise<string[]>;
   denyRead(place: string): Promise<string[]>;
@@ -76,7 +96,7 @@ export interface SettingsDoor {
 }
 
 /** `changed`: reads the list again and settles once it is in, so a control never flashes its old value. */
-export function settingsDoor(call: SettingsCall, o: { environments: readonly ListedEnvironment[]; changed(): Promise<void>; openKey?: SettingsDoor["openKey"]; secrets?: boolean }): SettingsDoor {
+export function settingsDoor(call: SettingsCall, o: { environments: readonly ListedEnvironment[]; changed(): Promise<void>; openKey?: SettingsDoor["openKey"]; secrets?: boolean; openLink?: (url: string) => void; signIn?: SetUpDoor["signIn"]; signOut?: SetUpDoor["signOut"] }): SettingsDoor {
   const change = async (method: string, params: unknown): Promise<string | undefined> => {
     const r = (await call(method, params)) as { applied?: boolean } | undefined;
     await o.changed();
@@ -99,6 +119,20 @@ export function settingsDoor(call: SettingsCall, o: { environments: readonly Lis
     mutes: async () => ((await call("notify.mutes", {})) as { muted: string[] }).muted,
     setMuted: async (pluginId, muted) => { await call("notify.setMuted", { pluginId, muted }); },
     removePlugin: (id) => change("plugin.remove", { id }),
+    ...(o.openLink !== undefined ? { setUp: {
+      services: async () => (((await call("plugin.connector.list", {})) as { parts?: (SetUpService & { setUp?: true })[] }).parts ?? []).filter((p) => p.setUp === true),
+      read: async (id) => {
+        const { plugin } = (await call("plugin.get", { id })) as { plugin: { manifest?: { guide?: unknown; contributes?: { mcpServers?: Record<string, { oauth?: unknown }> } } } };
+        const guide = guideSteps(plugin.manifest?.guide, (t) => (typeof t === "string" ? t : String((t as { en?: unknown } | null | undefined)?.en ?? "")));
+        if (guide.length === 0) return undefined;
+        const signs = Object.values(plugin.manifest?.contributes?.mcpServers ?? {}).some((s) => s.oauth !== undefined);
+        return { guide, signs, signIns: signs ? ((await call("plugin.auth.list", { id })) as { auth: SetUpSignIn[] }).auth : [] };
+      },
+      turn: async (id, enabled) => { await call("plugin.setEnabled", { id, enabled }); await o.changed(); return undefined; },
+      signIn: o.signIn ?? (async (id, index) => { await call("plugin.auth.signIn", { id, index }); return S.setUpFinish; }),
+      signOut: o.signOut ?? (async (id, index) => { await call("plugin.auth.signOut", { id, index }); return S.cardNote; }),
+      openLink: o.openLink,
+    } } : {}),
     renameDevice: (id, name) => change("device.rename", { id, name }),
     reads: async () => rules(await call("reads.list", {})),
     denyRead: async (rule) => rules(await call("reads.deny", { rule })),

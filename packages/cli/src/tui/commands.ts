@@ -639,8 +639,8 @@ export const COMMANDS: SlashCommand[] = [
   // the ONE-LINE command-palette hint stays as it was.
   { name: "model", args: "[slug] [--effort <level>]", description: "Show or switch the active model/effort", run: (ctx, argText) => runModel(ctx, argText) },
   { name: "output-style", args: "[name]", description: "Show or switch the output style", run: (ctx, argText) => runOutputStyle(ctx, argText) },
-  { name: "status", description: "Show daemon status and provider info", run: (ctx) => runStatus(ctx) },
-  { name: "quota", description: "Show token usage and quota state", run: (ctx) => runQuota(ctx) },
+  { name: "status", description: "Show how MOSS is running and which providers it has", run: (ctx) => runStatus(ctx) },
+  { name: "quota", description: "Show what was used and what is left of your plan", run: (ctx) => runQuota(ctx) },
   { name: "sessions", description: "List resumable sessions", run: (ctx) => runSessions(ctx) },
   { name: "add-dir", args: "<path> [--persist]", description: "Add a directory to the session's roots", run: (ctx, argText) => runAddDir(ctx, argText) },
   { name: "cd", args: "<path>", description: "Change the session's working directory", run: (ctx, argText) => runCd(ctx, argText) },

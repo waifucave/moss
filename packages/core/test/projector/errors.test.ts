@@ -4,7 +4,7 @@ import { CLASS_MESSAGE, NOT_OPENED_AGAIN, NOT_STARTED, RuntimeNeverUp } from "..
 import type { AgentErrorCode } from "../../src/projector";
 import { accept, acceptError, assistantText, init, makeProjector, result } from "./harness";
 
-type TC = { type: string; code?: string; message?: string; stopReason?: string };
+type TC = { type: string; code?: string; message?: string; detail?: string; stopReason?: string };
 const res = (over: Record<string, unknown>) => ({ type: "result", subtype: "success", permission_denials: [], ...over } as never);
 
 /**
@@ -418,7 +418,8 @@ describe("status-less provider failures are classed by the runtime's own code (a
     }));
     const err = out.find((e) => (e as TC).type === "agent_error") as TC;
     expect(err.code).toBe("bad_request");
-    expect(err.message).toBe(`the provider refused the request: ${CREDIT}`);
+    expect(err.message).toBe(`The provider refused this message. Try again, or choose another model. It said: ${CREDIT}`);
+    expect(err.detail).toBe(`the provider refused the request: ${CREDIT}`);
     expect((out.at(-1) as TC).stopReason).toBe("error");
   });
 });

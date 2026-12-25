@@ -215,6 +215,9 @@ export interface WindowsShellToolsOptions {
   readonly kind: "bot" | "side-thread";
   /** The session's working folder: every call starts there. */
   readonly cwd: () => string;
+  /** That folder is a person's project (a coding agent's; a bot works in a folder of MOSS's own): nothing of MOSS's stands in it, so a command's home and its
+   *  temporary files are in the session's own temp folder (`tempOf`). */
+  readonly project?: boolean;
   /** The sandbox settings the runtime is given for this session now (the driver's `botSandbox(…)` of the host's). */
   readonly sandbox: () => SandboxSettingsConfig;
   /** Made before each draw, off the event loop: what the draw would look up on the disk (its look for repositories), so
@@ -257,6 +260,16 @@ export function escapedSandbox(s: SandboxSettingsConfig, o: { userHome: string; 
   };
 }
 
+/** Where a command's temporary files go, and with them the home it has for as long as it runs (win-fenced.ts, rule 6). A bot's: its working folder, its own
+ *  scratch. In a person's project: the session's own temp folder, which the Windows leg takes when none is named (`%TEMP%\\moss-<session>`) and which the command
+ *  may write already, because its settings write the temp folder (or the home, which holds it): `windowsRoots` makes that folder of either. Settings that write
+ *  neither leave it closed: the working folder then, as before, or the command would have nowhere to write. */
+function tempOf(o: Pick<WindowsShellToolsOptions, "project" | "temp" | "userHome">, cwd: string, sandbox: SandboxSettingsConfig): Record<string, string> {
+  const at = (p: string): string => win32.normalize(p).replace(/[\\/]+$/, "").toLowerCase();
+  const own = o.project === true && (sandbox.filesystem?.allowWrite ?? []).some((w) => at(w) === at(o.temp) || at(w) === at(o.userHome));
+  return own ? {} : { TMPDIR: win32.normalize(cwd) };
+}
+
 /** What the model reads of a finished command. */
 function resultText(r: { stdout: string; stderr: string; code?: number | null; timedOut?: boolean }): string {
   const parts = [r.stdout.replace(/\s+$/, ""), r.stderr.replace(/\s+$/, "")].filter((s) => s.length > 0);
@@ -271,8 +284,8 @@ function resultText(r: { stdout: string; stderr: string; code?: number | null; t
  *  keep it apart from every bot's command). Never outside the sandbox (an agent's escape is refused, no card), and in the
  *  background only where its end can be told (`wake`, `tasks`: the daemon gives them). The pool's
  *  accounts are shared with the bots' commands: each is reset after every command. */
-export function agentShellTools(o: Omit<WindowsShellToolsOptions, "kind">): CoreToolDef[] {
-  return windowsShellTools({ ...o, kind: "side-thread" });
+export function agentShellTools(o: Omit<WindowsShellToolsOptions, "kind" | "project">): CoreToolDef[] {
+  return windowsShellTools({ ...o, kind: "side-thread", project: true });
 }
 
 /** The two tools, for a session on Windows. */
@@ -314,7 +327,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
       if (inBackground) return startBackground(name, shell, i.command, cwd, sandbox, person, i.description);
       point("win shell tool: run asked");
       const r = await o.spawner.run({
-        command: i.command, cwd, env: { TMPDIR: win32.normalize(cwd) }, timeoutMs: Math.min(asked, WIN_SHELL_MAX_TIMEOUT_MS),
+        command: i.command, cwd, env: tempOf(o, cwd, sandbox), timeoutMs: Math.min(asked, WIN_SHELL_MAX_TIMEOUT_MS),
         who: { caller: o.caller }, shell, sandbox, ...(o.personReadRules !== undefined ? { personReadDenies: person } : {}),
         // Rule E: the approved escape runs as the person, outside the sandbox (the controller's ruling: as on the other systems).
         ...(escape ? { network: true } : {}),
@@ -358,7 +371,7 @@ export function windowsShellTools(o: WindowsShellToolsOptions): CoreToolDef[] {
     const abort = new AbortController();
     try { backgroundWatch?.started(o.caller.sessionId, id, command); } catch { /* a report never stops the command */ }
     const run = o.spawner.run({
-      command, cwd, env: { TMPDIR: win32.normalize(cwd) }, timeoutMs: WIN_SHELL_BACKGROUND_MAX_MS,
+      command, cwd, env: tempOf(o, cwd, sandbox), timeoutMs: WIN_SHELL_BACKGROUND_MAX_MS,
       who: { caller: o.caller }, shell, sandbox, ...(o.personReadRules !== undefined ? { personReadDenies: person } : {}), signal: abort.signal, onOutput: (t) => onOutput(t),
       // Rule 8c: what the fence protects grew while it ran; it ends, and the bot is told to run it again.
       onFenceGrew: () => {

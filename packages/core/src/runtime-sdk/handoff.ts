@@ -241,20 +241,17 @@ function fitOf(review: SwitchReview): SwitchFit | undefined {
   return typeof r.fits === "boolean" && typeof r.estimatedTokens === "number" && typeof r.window === "number" ? { fits: r.fits, estimatedTokens: r.estimatedTokens, window: r.window } : undefined;
 }
 
-/** The console door's label — the router's own for the `anthropic`/`console-profile` alternative, used
- *  for a `console` row too (whose router label is its bare id) so the one door renders once. */
-const CONSOLE_DOOR_LABEL = "Anthropic Console login";
+/** The one way in for Anthropic's models. MOSS has no Anthropic Console sign-in (2026-12-24), so the router's Console
+ *  alternatives name it too, and it renders once. */
+const ANTHROPIC_KEY_DOOR = "Anthropic API key: add it in Settings, or run `moss login anthropic`";
 
 /**
  * Winter Phase 10b (D1-7, W18-3): the no-credential refusal's hint, built FROM the router's own
  * `alternatives` — never a hardcoded provider list, so a catalog change (a new Claude-serving
  * gateway) widens the hint automatically. Each door names ITS OWN way in:
- *   - `anthropic`/`api-key` → `moss login --anthropic-key`;
- *   - `anthropic`/`console-profile`, and any alternative on the `console` catalog provider → the ONE
- *     console door, `moss login --anthropic-console`, rendered once. The router lists a `console`
- *     row under its bare id with whatever auth kind the host declared (none — `console-profile` has no
- *     spelling in presence), so it used to fall through to the generic branch below and tell a Console
- *     user to "add a credential" (the WS-23 live-gate report) — there is no key to add;
+ *   - `anthropic`/`api-key`, `anthropic`/`console-profile`, and any alternative on the `console` catalog
+ *     provider → the ONE Anthropic key door, rendered once. MOSS has no Console sign-in, and a `console`
+ *     row has no key of its own to add, so it never falls through to the generic branch below;
  *   - `anthropic`/`claude-oauth` (the claude.ai subscription door) → never rendered: WS-23 retired the
  *     only runtime that could have used it, and it never shipped;
  *   - every other alternative (OpenRouter, Bedrock, Vertex, …) → the app's Providers settings.
@@ -270,10 +267,8 @@ export function renderNoCredentialHint(alternatives: readonly SelectionAlternati
   const doors: string[] = [];
   const push = (door: string): void => { if (!doors.includes(door)) doors.push(door); };
   for (const alt of alternatives) {
-    if (alt.providerId === "anthropic" && alt.authKind === "api-key") {
-      push(`${alt.label}: run \`moss login --anthropic-key\``);
-    } else if ((alt.providerId === "anthropic" && alt.authKind === "console-profile") || alt.providerId === "console") {
-      push(`${CONSOLE_DOOR_LABEL}: run \`moss login --anthropic-console\``);
+    if ((alt.providerId === "anthropic" && (alt.authKind === "api-key" || alt.authKind === "console-profile")) || alt.providerId === "console") {
+      push(ANTHROPIC_KEY_DOOR);
     } else if (alt.providerId === "anthropic" && alt.authKind === "claude-oauth") {
       continue;
     } else {
