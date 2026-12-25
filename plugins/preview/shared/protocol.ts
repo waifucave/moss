@@ -4,8 +4,12 @@
 export const DOWNLOAD = "baguette";
 export const BAGUETTE = "download:baguette/Baguette";
 export const XCRUN = "xcrun";
+/** Why there is no list of simulators when xcrun didn't answer in its time: the Mac is busy, nothing is missing. */
+export const NO_ANSWER = "xcrun gave no answer in time";
 /** The system's property-list reader, for a device type's `mainScreenScale`. */
 export const PLUTIL = "plutil";
+/** The system's picture tool: an agent's picture is turned as the screen is and made one pixel to a point. */
+export const SIPS = "sips";
 /** The byte stream the host half opens to the panel: baguette's AVCC chunks, as they came. */
 export const FRAMES_STREAM = "frames";
 /** The stream's picture is in pixels, the tool's touches in points. An iPhone's screen is three pixels to a point, an iPad's two; a device whose
@@ -35,7 +39,7 @@ export type StatusAnswer = { tool: ToolState; devices: Device[]; problem?: strin
 
 /** `open`'s answer: the screen is on its way over the `frames` stream, or why it is not. */
 export type OpenAnswer =
-  | { kind: "streaming"; udid: string; liveInput?: boolean }
+  | { kind: "streaming"; udid: string; liveInput?: boolean; turn?: string }
   | { kind: "needs-tool"; state: "absent" | "fetching" | "failed"; size: number; error?: string }
   | { kind: "cannot-stream"; message: string }
   | { kind: "failed"; message: string };
@@ -51,3 +55,8 @@ export interface PictureSwipe { udid: string; fromX: number; fromY: number; toX:
 export const ENDED_EVENT = "preview.ended";
 /** How a run ended: its exit code, or (code null) the signal that ended it; both null when the engine didn't say; `why` when the engine cut the run short (another attach, a stop). */
 export interface EndedEvent { owner?: string; udid: string; code: number | null; signal: string | null; why?: string }
+
+/** The host half tells the panel what an agent does on the simulator: how the picture is turned, and where a touch is (parts of the unturned
+ *  picture's width and height, one for each finger), until it is up. */
+export const AGENT_EVENT = "preview.agent";
+export interface AgentEvent { udid: string; turn?: string; touch?: { points: { x: number; y: number }[]; up: boolean } }

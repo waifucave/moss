@@ -64,6 +64,7 @@ final class MossIconTests: XCTestCase {
         XCTAssertEqual(MossIcon.tool(named: "mcp__moss_core__transfer_files"), .attach)
         XCTAssertEqual(MossIcon.tool(named: "mcp__moss__browser__browser"), .computerUse)
         XCTAssertEqual(MossIcon.tool(named: "mochi_export_movie"), .mochi)
+        XCTAssertEqual(MossIcon.tool(named: "Simulator"), .preview)
         XCTAssertEqual(MossIcon.tool(named: "PreviewScreenshot"), .preview)
         XCTAssertEqual(MossIcon.tool(named: "EnterWorktree"), .worktree)
         XCTAssertEqual(MossIcon.tool(named: "mcp__notes__Read"), .plugin)

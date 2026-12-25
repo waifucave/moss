@@ -805,8 +805,8 @@ describe("the scope a run states", () => {
   });
 
   test("the device preview area (parked): its own sources only, and `--only-area` runs it alone with no acceptance unit", () => {
-    for (const f of ["plugins/preview/moss.json", "plugins/preview/host/index.ts", "packages/core/src/plugin-host/api/outside-spawns.ts", "packages/core/src/plugin-downloads/store.ts", "scripts/acceptance/preview-device-step.ts"]) expect(areasFor([f]).previewdevice, f).toBe(true);
-    for (const f of [".github/workflows/ci.yml", "package.json", "plugins/media/moss.json", "scripts/ci-changes.ts"]) expect(areasFor([f]).previewdevice, f).toBe(false);
+    for (const f of ["plugins/preview/moss.json", "plugins/preview/host/index.ts", "scripts/acceptance/preview-device-step.ts", "scripts/acceptance/simulator-real.ts", "scripts/acceptance/simulator-sample/Sample.swift"]) expect(areasFor([f]).previewdevice, f).toBe(true);
+    for (const f of [".github/workflows/ci.yml", "package.json", "plugins/media/moss.json", "scripts/ci-changes.ts", "packages/core/src/plugin-host/api/outside-spawns.ts", "packages/core/src/plugin-downloads/store.ts"]) expect(areasFor([f]).previewdevice, f).toBe(false);
     expect(areasFor(undefined).previewdevice).toBe(false);
     const out = Bun.spawnSync([process.execPath, join(import.meta.dir, "ci-changes.ts"), "--only-area", "previewdevice", "--why", "a manual run of only: preview-device"], { stdout: "pipe", env: { ...process.env, GITHUB_OUTPUT: "" } }).stdout.toString();
     expect(out).toContain("previewdevice=true\n");

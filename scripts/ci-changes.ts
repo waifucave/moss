@@ -209,9 +209,9 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   cowork: ["apple/Cowork/", "packages/core/src/cowork/"],
   // the cross-computer mount helper's own unit tests: `cargo test` for the Linux launcher and `go test` for the macOS helper (the `mount` job); what both read is native/mount/ itself
   mount: ["native/mount/"],
-  // PARKED: the device preview plugin against the real tool (the `preview-device` job, a macOS runner that downloads baguette and boots nothing yet): the plugin's own folder, the
-  // plugin host's outside/spawn code and the download store it runs on, and the unit's step file. It runs when one of them changes, and by hand with `only=preview-device`.
-  previewdevice: ["plugins/preview/", "packages/core/src/plugin-host/api/outside.ts", "packages/core/src/plugin-host/api/outside-process.ts", "packages/core/src/plugin-host/api/outside-spawns.ts", "packages/core/src/plugin-downloads/", "scripts/acceptance/preview-device-step.ts"],
+  // PARKED: the device preview plugin against the real tool (the `preview-device` job, a macOS runner that downloads baguette and drives a real simulator, some 20 minutes): the
+  // plugin's own folder and the unit's own scripts. It runs when one of them changes, and by hand with `only=preview-device`: the engine code it runs on has tests of its own.
+  previewdevice: ["plugins/preview/", "scripts/acceptance/preview-device-step.ts", "scripts/acceptance/simulator-real.ts", "scripts/acceptance/simulator-panel-shot.cjs", "scripts/acceptance/simulator-sample/"],
 };
 
 /** Areas that build parts the first release does not ship, on a macOS runner (the old Chrome extension's native host, Cowork's launcher):

@@ -32,6 +32,8 @@ On an Apple silicon Mac, the MOSS Code installer includes the simulator helper. 
 2. Choose a simulator under **Device**. If it’s off, press **Start this device**. If the picture stops, press **Show the screen** to reconnect.
 3. Click to tap, drag to swipe, or click the screen and type.
 
+Agents can use a simulator too, with the panel open or closed: they read its screen as text, tap things by name, type, swipe, press Home, turn it and install the app you are building. Just ask, for example "open the app in a simulator and check that the sign-in works". The panel marks where an agent taps.
+
 If the helper is missing, choose **Get the tool**. If the download fails, choose **Try again**. Device preview is unavailable on Windows and Linux.
 
 ## A small window above other apps
