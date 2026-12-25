@@ -71,6 +71,8 @@ public actor FakeEngineClient: EngineClient {
         case connectHistory
         case connectService
         case connectSetUp
+        /// GitHub proposed, which isn't set up yet: its token is entered on the computer.
+        case connectToken
         case connectAll
         /// Paired; Alpha asks for the person's own browser, or can't use it: refused, or macOS's permissions missing.
         case browserAsks, browserRefused, browserPermissions
@@ -441,6 +443,9 @@ public actor FakeEngineClient: EngineClient {
         case .startAgentModel:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentModelCard]
+        case .connectToken:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.setUpTokenCard]
         case .connect, .connectHistory, .connectService, .connectSetUp, .connectAll:
             cardList = scenario == .connectAll ? SampleData.connectCards : [SampleData.connectCards[scenario == .connect ? 0 : scenario == .connectHistory ? 1 : scenario == .connectService ? 2 : 3]]
         case .appAccess, .appAccessAll:
@@ -1858,6 +1863,7 @@ public actor FakeEngineClient: EngineClient {
     private func withHost<T>(_ work: (inout FakeHostSettings) throws -> T) rethrows -> T {
         let key = activeHostID ?? ""
         var state = hostStates[key] ?? .sample(paired?.name ?? SampleData.computerName, now: clock())
+        if hostStates[key] == nil, scenario == .connectToken { state.plugins.append(.init(id: "moss/github", name: "GitHub", enabled: false, state: "off", missing: "Token")) }
         defer { hostStates[key] = state }
         return try work(&state)
     }

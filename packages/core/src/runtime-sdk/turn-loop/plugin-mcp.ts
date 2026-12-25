@@ -43,6 +43,7 @@ import type { Contribution, PluginRecord, PluginRegistry } from "../../contracts
 import { NAMESPACE_RE, parseInterpolation } from "@waifucave/moss-plugin-sdk";
 import { handedFile, mcpToolName, parseMcpToolName, placementFields, saveHandedFiles, type McpCaller, type McpFields, type McpResult, type McpServerPlacement, type McpToolDef, type ToolUi } from "../../computers/mcp";
 import { isBundledMoss } from "../model-plugins/load";
+import { macPart } from "../../registry/connector-list";
 import { toolDisplayTitle } from "../tool-display";
 import { toolVisibilityOf, uiResourceUriOf } from "../../mcp-apps/resource";
 import type { BotMcpServer, BotMcpTool, McpRunner } from "./servers";
@@ -1779,19 +1780,26 @@ export class PluginMcp {
 
   /** The tools only other computers have (their servers this computer doesn't list itself), for an attached session: never
    *  registered as its tools, found through `Glossary` and run with `run_tool` on the environment named. Each tool with its
-   *  own schema (no placement field) and the computers that run it (`computers`). In memory. */
+   *  own schema (no placement field) and the computers that run it (`computers`). In memory.
+   *  The person's own apps (`macPart`) that home has too are among them, marked `home`, with the other computers alone: home's answer first, and
+   *  `run_tool` reaches another Mac's when the person names it. */
   remoteOnly(kind: "bot" | "side-thread" | "agent" | "coding", backend?: string, bot?: string): BotMcpServer[] {
-    const have = this.servers(kind, backend, bot, { oneHome: true, keepOff: true });
-    return this.#remoteFill(kind, bot, have, false, true);
+    const have = this.servers(kind, backend, bot, { oneHome: true, keepOff: true }), self = this.#o.self();
+    const apps = this.servers(kind, backend, bot, { oneHome: true }).flatMap((s): BotMcpServer[] => {
+      const computers = macPart(s.plugin) === undefined ? [] : (s.computers ?? []).filter((c) => c !== self);
+      return computers.length === 0 || s.tools.length === 0 ? [] : [{ ...s, computers, home: true }];
+    });
+    return [...this.#remoteFill(kind, bot, have, false, true), ...apps];
   }
 
-  /** A built-in tool that acts on its own machine's screen: a bundled plugin's server whose plugin brings a native helper
-   *  (its manifest's `helper`). Its calls follow an attached session (`BotMcpTool.followsAttach`). No plugin is named here. */
+  /** A built-in tool that acts on its own machine's screen: a bundled plugin's server whose plugin brings a native helper of its own
+   *  (its manifest's `helper`). Its calls follow an attached session (`BotMcpTool.followsAttach`). One that only borrows another's helper
+   *  (`helper.of`: the person's own apps, through MOSS Connect) has nothing to do with a screen and answers from home. No plugin is named here. */
   #followsAttach(pluginId: string): boolean {
     const record = this.#o.registry.get(pluginId);
     if (record === undefined || !isBundledMoss(record)) return false;
-    const helper = (record.manifest as { helper?: unknown } | undefined)?.helper;
-    return helper !== undefined && helper !== null;
+    const helper = (record.manifest as { helper?: { of?: unknown } | null } | undefined)?.helper;
+    return helper !== undefined && helper !== null && helper.of === undefined;
   }
 
   /** The user's tool setting applied to one server's tools as they are offered (the one place it is read for a list):

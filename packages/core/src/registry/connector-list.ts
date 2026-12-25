@@ -94,6 +94,11 @@ const SET_UP: readonly Omit<KnownPart, "on">[] = [
   { id: "slack", plugin: "moss/slack", name: "Slack", about: "Your channels, direct messages and searches in Slack, through a Slack app of your own workspace.", asks: "You make an app on Slack's page, which is filled in already, and paste its two codes here.", setUp: true },
   { id: "github", plugin: "moss/github", name: "GitHub", about: "Your repositories, issues and pull requests on GitHub, with a token of your own.", asks: "You make a token on GitHub's page, which is filled in already, and paste it here.", setUp: true },
 ];
+/** What a bot is told of one that is set up when its tools aren't there: a token has an end, which nothing here is told of. */
+const NOT_THERE: Readonly<Record<string, string>> = {
+  github: "If they aren't there, its token has most likely run out (GitHub's page proposes 90 days): say so, and that the user makes a new one with the steps in MOSS, Settings, Plugins, GitHub.",
+};
+export const whereNotThere = (id: string): string => (Object.hasOwn(NOT_THERE, id) ? ` ${NOT_THERE[id]!}` : "");
 /** Those, whatever the system. */
 export const setUpList = (plugins: readonly Pick<PluginRecord, "id" | "state" | "enabled">[]): KnownPart[] =>
   SET_UP.flatMap((p) => { const r = plugins.find((x) => x.id === p.plugin); return r === undefined ? [] : [{ ...p, on: r.enabled, ...pictured(p.id) }]; });

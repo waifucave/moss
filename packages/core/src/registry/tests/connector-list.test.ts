@@ -1,7 +1,7 @@
 // The connectors MOSS knows by itself: what each entry has to say, and what is offered.
 import { PLUGINS_METHODS } from "@waifucave/moss-protocol";
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { CONNECTOR_PICTURES } from "../connector-pictures";
 import { join } from "node:path";
 import { beforePluginsOpen } from "../../plugin-host/registry-methods";
@@ -22,6 +22,13 @@ describe("the connectors MOSS knows", () => {
     const offered = connectorList([]).map((c) => c.id);
     expect(CONNECTORS.filter((c) => !offered.includes(c.id)).map((c) => c.id)).toEqual(["calendly", "zapier", "dropbox"]);
     expect(JSON.stringify(connectorList([]))).not.toContain("heldBack");
+  });
+
+  test("a bundled part that borrows MOSS Connect's helper is one of the person's own apps, and the other way round: it answers from home and is found on another environment", () => {
+    const parts = join(import.meta.dir, "../../../../../plugins/moss/plugins");
+    const borrows = readdirSync(parts).filter((d) => existsSync(join(parts, d, "moss.json"))
+      && (JSON.parse(readFileSync(join(parts, d, "moss.json"), "utf8")) as { helper?: { of?: string } }).helper?.of !== undefined).map((d) => `moss/${d}`);
+    expect(borrows.sort()).toEqual(MAC_PARTS.map((p) => p.plugin).sort());
   });
 
   test("it is served as the protocol says, before the plugins are read too", () => {

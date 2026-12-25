@@ -4,6 +4,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { otherToolsOf } from "../../../src/tree/run-tool";
 import type { Caller } from "@waifucave/moss-protocol";
 import { Listeners } from "../../../src/contracts/common";
 import type { McpChannel } from "../../../src/contracts/plugin-host";
@@ -1997,8 +1998,10 @@ test("one home (an attached session's list): no environment field, a bundled plu
     entry("moss/sky", "sky", { type: "host", perComputer: true, tools: { "*": "preload" } }),
     entry("moss/browse", "browse", { type: "host", perComputer: true, tools: { "*": "preload" } }),
     entry("acme", "blender", { type: "host", perComputer: true, tools: { "*": "preload" } }),
-  ], { "moss/sky": "/nonexistent", "moss/browse": "/nonexistent", acme: "/nonexistent" }, { "moss/sky": { helper: { app: "Sky Helper.app" } } });
-  const running: Record<string, string[]> = { sky: ["Studio", "Laptop"], browse: ["Studio", "Laptop"], "acme-blender": ["Studio", "Laptop"] };
+    entry("moss/mac-calendar", "calendar", { type: "host", perComputer: true, tools: { "*": "on-demand" } }),
+  ], { "moss/sky": "/nonexistent", "moss/browse": "/nonexistent", acme: "/nonexistent", "moss/mac-calendar": "/nonexistent" }, { "moss/sky": { helper: { app: "Sky Helper.app" } }, "moss/mac-calendar": { helper: { of: "moss/mac-connect", asks: "calendar" } } });
+  const CALENDAR = "calendar";
+  const running: Record<string, string[]> = { sky: ["Studio", "Laptop"], browse: ["Studio", "Laptop"], "acme-blender": ["Studio", "Laptop"], [CALENDAR]: ["Studio", "Laptop"] };
   const remote = { server: "acme-maya", plugin: "acme", tools: [{ name: "Render", inputSchema: { type: "object" as const, properties: { scene: { type: "string" } } }, load: "on-demand" as const }], computers: ["Laptop"], reachable: true };
   const mcp = new PluginMcp({ registry, host: fakeHost().host, self: () => "Studio", computers: (s) => running[s] ?? [], remoteServers: () => [remote], otherServers: () => [remote] });
   try {
@@ -2009,17 +2012,39 @@ test("one home (an attached session's list): no environment field, a bundled plu
     expect(placed.map((s) => s.server)).toContain("acme-maya");
     // One home: this computer's servers only, each tool's own schema, the same wherever the session is attached.
     const one = mcp.servers("bot", undefined, undefined, { oneHome: true });
-    expect(one.map((s) => s.server).sort()).toEqual(["acme-blender", "browse", "sky"]);
+    expect(one.map((s) => s.server).sort()).toEqual(["acme-blender", "browse", CALENDAR, "sky"]);
+    // The person's own apps borrow a helper that acts on no screen: they answer from home, and another environment's is reached by its name.
+    expect(one.find((s) => s.server === CALENDAR)!.tools.some((t) => t.followsAttach === true)).toBe(false);
     for (const s of one) for (const t of s.tools) expect(Object.keys((t.inputSchema.properties ?? {}) as Record<string, unknown>)).not.toContain("computer");
     expect(one.find((s) => s.server === "sky")!.tools.every((t) => t.followsAttach === true)).toBe(true);
     expect(one.find((s) => s.server === "browse")!.tools.some((t) => t.followsAttach === true)).toBe(false);
     expect(one.find((s) => s.server === "acme-blender")!.tools.some((t) => t.followsAttach === true)).toBe(false);
     expect(one.find((s) => s.server === "sky")!.computers).toEqual(["Studio", "Laptop"]);
     // What only the Laptop has: found through Glossary and run with run_tool, never in the list.
-    expect(mcp.remoteOnly("bot").map((s) => s.server)).toEqual(["acme-maya"]);
+    expect(mcp.remoteOnly("bot").map((s) => [s.server, s.home === true, s.computers])).toEqual([["acme-maya", false, ["Laptop"]], [CALENDAR, true, ["Laptop"]]]);
     expect(mcp.remoteOnly("bot")[0]!.tools[0]!.inputSchema).toEqual(remote.tools[0]!.inputSchema);
   } finally {
     mcp.close();
+  }
+});
+
+test("one of the person's own apps that is off at home and on on another environment: found for run_tool under its own name, there alone, and in no list of home's", async () => {
+  const listed = { server: "calendar", plugin: "moss/mac-calendar", tools: [{ name: "FindEvents", inputSchema: { type: "object" as const }, load: "on-demand" as const }], computers: ["Laptop"], reachable: true };
+  for (const state of ["off", "missing"]) {
+    const registry = fakeRegistry([], state === "off" ? { "moss/mac-calendar": "/nonexistent" } : {}, { "moss/mac-calendar": { helper: { of: "moss/mac-connect", asks: "calendar" } } }, { "moss/mac-calendar": { enabled: false, state: "off" } });
+    const mcp = new PluginMcp({ registry, host: fakeHost().host, self: () => "Studio", computers: () => ["Laptop"], otherServers: () => [listed] });
+    try {
+      await mcp.refresh();
+      for (const kind of ["bot", "coding"] as const) {
+        expect(mcp.servers(kind, undefined, undefined, { oneHome: true })).toEqual([]);
+        const [there, ...more] = mcp.remoteOnly(kind);
+        expect(more).toEqual([]);
+        expect([there!.home, there!.computers]).toEqual([undefined, ["Laptop"]]);
+        expect(otherToolsOf([there!])[0]).toMatchObject({ full: "mcp__calendar__FindEvents", app: true, computers: ["Laptop"] });
+      }
+    } finally {
+      mcp.close();
+    }
   }
 });
 

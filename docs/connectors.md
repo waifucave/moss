@@ -43,6 +43,14 @@ workflow "connector sign-ins".
 The app is named MOSS at the maker's: a service that reads who asks at an address is given MOSS's own page (`https://moss.waifucave.com/oauth-client.json`), and one that
 registers the app is given the same name by the agent SDK (from 0.0.143).
 
+## Which Mac answers
+
+The person's own apps (`MAC_PARTS`) answer from the session's home when home has them connected, whatever it is attached to: only a part with a helper of its own, which acts on a screen,
+follows the attachment (`PluginMcp.#followsAttach`). When home doesn't have one, the tool search finds it on the environment that does, without attaching there, and `run_tool` runs it there
+under that environment's level and cards; it names every environment that has it, and says so when the only one is off. `run_tool` also reaches another Mac's app when home has its own and the
+person means the other. `Suggest` offers none that is connected on an environment that is on. What an environment has is known from its last hello while this engine runs: after a restart of
+this engine an environment that is off is known again once it was on.
+
 ## Set up once by the person: Google and GitHub
 
 `plugins/moss/plugins/google` reaches Gmail, Google Calendar and Google Drive with a Google app the person makes for themselves, on Google's one page for it
@@ -51,6 +59,14 @@ small card, "Set up Google?", whose yes opens that page in Settings, in the app 
 runs with the token). A no is kept until the person names the service themselves. On a phone the card says where the steps are: a sign-in has to come back to the computer MOSS runs on,
 so none is begun there. **Nobody has tried it with Google yet**; the sign-in with a fixed app id is tested against a made-up service.
 Not known until somebody does: whether Google takes the runtime's way back (`http://127.0.0.1:<port>/callback`) and its `resource` parameter.
+
+A yes given on another device opens nothing: the bot is told that the steps are on the computer, and says so. `Glossary` finds these services by name like any other that isn't connected.
+
+**A command's own sign-in stays closed.** A bot's command that needs one (`gh` reading `~/.config/gh`) is refused as before. Its result then says in one line whose sign-in it is and names
+MOSS's own connector for that service, to propose with `Suggest`; where MOSS has none, that the person can run the command (`runtime-sdk/turn-loop/closed-sign-ins.ts`). A page of such a
+service that answers 401, 403 or 404 gets the same way, once a session.
+
+**What GitHub's token covers** the bot reads with the tools (`plugins/github/instructions.md`): the chosen repositories only, no pushing, and an end after 90 days.
 
 **GitHub** (`plugins/moss/plugins/github`) needs no app: its server takes a token the person makes for themselves
 (https://github.com/github/github-mcp-server#readme), and GitHub's page for one opens filled in
