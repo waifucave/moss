@@ -8,7 +8,7 @@ import { ChannelTooLarge } from "../client/channel";
 import { fitImage } from "../client/images";
 import { imageSize } from "../host/image-size";
 import { PanelRelay } from "../host/relay";
-import { resultOf, TEXT_MAX } from "../host/tools";
+import { resultOf } from "../host/tools";
 import { fromBase64 } from "../shared/blobs";
 import { MAX_IMAGE_SIDE, NO_PANEL } from "../shared/protocol";
 import { callTool, channelFor, fakeMochi, fakeScaler, jpegUrl, openPanel, pngUrl, startHost, type FakeMochi, type Hub } from "./fakes";
@@ -122,10 +122,18 @@ describe("a call reaches the panel for its session", () => {
     expect(a.calls.filter((c) => c.method === "undo" || c.method === "redo").map((c) => [c.method, c.args[0]])).toEqual([["undo", 3], ["redo", 1]]);
   });
 
-  test("a result's text is cut so one call never fills a session", () => {
-    const r = resultOf({ ok: true, value: "x".repeat(TEXT_MAX + 5000) });
-    const first = r.content[0];
-    expect(first?.type === "text" && first.text.length < TEXT_MAX + 400).toBe(true);
+  test("a long answer comes whole; past what can be handed over, whole objects with the count and how to ask for the rest", () => {
+    const items = (n: number) => ({ total: n, items: Array.from({ length: n }, (_, i) => ({ uid: `mesh_${i}`, name: "x".repeat(60) })) });
+    const said = (n: number) => { const c = resultOf({ ok: true, value: items(n) }).content[0]!; return c.type === "text" ? c.text : ""; };
+    expect(JSON.parse(said(3_000))).toEqual(items(3_000));
+    const [line, ...rest] = said(20_000).split("\n"), v = JSON.parse(rest.join("\n")) as ReturnType<typeof items>;
+    expect(v.total).toBe(20_000);
+    expect(line).toBe(`Too long to hand over whole. Here is items: the first ${v.items.length.toLocaleString("en-US")} of 20,000 items. Ask for less with mochi_query's where, fields, offset and limit.`);
+  });
+
+  test("mochi_status names the model, the folder it is saved in and whether it has unsaved changes", async () => {
+    await openPanel(hub, "s1", a, { deps: { about: () => ({ name: "Hana", folder: null, unsaved: true }) } });
+    expect(JSON.parse(textOf(await callTool(hub, "mochi_status", {}, "s1")))).toEqual({ name: "Hana", folder: null, unsaved: true, revision: 7, transactions: 2, pose: { ParamAngleX: 0 }, selection: { uid: null, vertices: [] } });
   });
 });
 
@@ -141,6 +149,22 @@ describe("pictures", () => {
     expect(size).toEqual({ width: 1024, height: 768 });
     // The pose was set first, and the view settled before the picture was taken.
     expect(a.calls.find((c) => c.method === "setPose")?.args[0]).toEqual({ ParamAngleX: 30 });
+  });
+
+  test("a look leaves the person's pose as it was: render, evaluate and sweep put back what they set, and not what the person moved meanwhile", async () => {
+    await openPanel(hub, "s1", a);
+    a.poseNow = { ParamAngleX: 5, ParamMouth: 1 };
+    const render = JSON.parse(textOf(await callTool(hub, "mochi_render", { pose: { ParamAngleX: 30 } }, "s1"))) as { pose: unknown };
+    expect(render.pose).toEqual({ ParamAngleX: 30, ParamMouth: 1 });
+    expect(a.poseNow).toEqual({ ParamAngleX: 5, ParamMouth: 1 });
+    await callTool(hub, "mochi_evaluate", { pose: { ParamAngleX: 30, ParamMouth: 0 } }, "s1");
+    expect(a.poseNow).toEqual({ ParamAngleX: 5, ParamMouth: 1 });
+    a.screenshot = async () => { a.poseNow.ParamAngleX = 12; return a.shot; };
+    await callTool(hub, "mochi_render", { pose: { ParamAngleX: 30, ParamMouth: 0 } }, "s1");
+    expect(a.poseNow).toEqual({ ParamAngleX: 12, ParamMouth: 1 });
+    a.screenshot = async () => { throw new Error("no picture"); };
+    expect((await callTool(hub, "mochi_sweep", { parameter: "ParamMouth", values: [0.2, 0.4] }, "s1")).isError).toBe(true);
+    expect(a.poseNow).toEqual({ ParamAngleX: 12, ParamMouth: 1 });
   });
 
   test("a render asked for smaller is smaller, and never larger than 1024", async () => {
@@ -215,9 +239,9 @@ describe("pictures", () => {
 describe("exports into the project's folder", () => {
   test("an export names a folder inside the project, and one outside it is refused", async () => {
     const seen: [string | undefined, string][] = [];
-    await openPanel(hub, "s1", a, { deps: { exportViaEditor: async (only, into) => { seen.push([only, into]); return { dir: `Hana/${into}`, files: 5 }; } } });
-    const ok = JSON.parse(textOf(await callTool(hub, "mochi_export", { motionsOnly: true, into: "out/model" }, "s1"))) as { dir: string; files: number; report: unknown };
-    expect([ok.dir, ok.files]).toEqual(["Hana/out/model", 5]);
+    await openPanel(hub, "s1", a, { deps: { exportViaEditor: async (only, into) => { seen.push([only, into]); return { dir: `Hana/${into}`, files: ["motions/idle.motion3.json"] }; } } });
+    const ok = JSON.parse(textOf(await callTool(hub, "mochi_export", { motionsOnly: true, into: "out/model" }, "s1"))) as { dir: string; files: string[]; report: unknown };
+    expect([ok.dir, ok.files]).toEqual(["Hana/out/model", ["motions/idle.motion3.json"]]);
     expect(seen).toEqual([["motions", "out/model"]]);
     for (const into of ["../up", "/abs", "a/../../b"]) expect((await callTool(hub, "mochi_export", { into }, "s1")).isError).toBe(true);
   });
@@ -231,6 +255,15 @@ describe("exports into the project's folder", () => {
     expect(body.dir).toBe("Hana/export");
     expect(body.files).toEqual([{ name: "frame-0001.png", size: 3 }, { name: "frame-0002.png", size: 3 }]);
     expect(a.calls.find((c) => c.method === "exportMovie")?.args[0]).toEqual({ motion: "idle", format: "png" });
+  });
+
+  test("a movie's range is the whole motion or its work area; seconds are refused, never dropped for the whole motion", async () => {
+    await openPanel(hub, "s1", a);
+    const seconds = await callTool(hub, "mochi_export_movie", { motion: "idle", range: [1, 3] }, "s1");
+    expect([seconds.isError, textOf(seconds)]).toEqual([true, expect.stringContaining("range is scene (the whole motion) or workArea; it can't be given in seconds. Nothing was exported.")]);
+    expect(a.calls.filter((c) => c.method === "exportMovie")).toEqual([]);
+    await callTool(hub, "mochi_export_movie", { motion: "idle", range: "workArea" }, "s1");
+    expect(a.calls.find((c) => c.method === "exportMovie")?.args[0]).toEqual({ motion: "idle", range: "workArea" });
   });
 });
 

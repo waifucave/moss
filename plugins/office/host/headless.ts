@@ -20,6 +20,7 @@ import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { APPS, appForFile, baseName, CLI_SIZES, extOf, samePath, type AppId, type OfficeApp } from "../shared/apps";
 import { copyFormat, looksLike } from "../shared/save";
 import { isRefusalText, refusalText } from "../shared/save-guard";
+import { fittedCells, fittedLines, fittedText } from "../shared/fit";
 import { changedText, hashOf } from "../shared/last-saved";
 import { changedSince, readWhole, sameFile, writeDocument, writeInPlace, type FileCalls, type SaveGuards } from "./files";
 
@@ -343,13 +344,24 @@ export class Headless {
       throw e;
     }
     c.dirty = true;
-    return `${lineOf(c)}\n${said === "" ? "Done." : said}\n(applied to the document's copy; OfficeSave writes it to ${c.target !== undefined ? baseName(c.target) : "a path you give"})`;
+    return `${lineOf(c)}\n${said === "" ? "Done." : fittedText(said)}\n(applied to the document's copy; OfficeSave writes it to ${c.target !== undefined ? baseName(c.target) : "a path you give"})`;
   }
 
-  async inspect(app: OfficeApp, path: unknown, by = ""): Promise<string> {
+  /** The document's structure, or with `cells` what `sheet.read` answers for them (a query: the copy stays as it is). */
+  async inspect(app: OfficeApp, path: unknown, by = "", cells?: Record<string, unknown>): Promise<string> {
     const c = await this.#copyFor(app, path, false, by);
     const prog = await this.program(app, false);
-    return `${lineOf(c)}\n${await this.#exec(prog, [...CLI[app.id].inspect, c.file], c.dir)}`;
+    if (cells !== undefined) {
+      const said = await this.#exec(prog, ["run", CLI[app.id].in, c.file, "--cmd", `sheet.read=${JSON.stringify(cells)}`], c.dir);
+      let read: unknown;
+      try {
+        read = JSON.parse(said);
+      } catch {
+        return `${lineOf(c)}\n${fittedLines(said, "Read a smaller range.")}`;
+      }
+      return `${lineOf(c)}\n${fittedCells((read as { result?: unknown } | null)?.result ?? read)}`;
+    }
+    return `${lineOf(c)}\n${fittedText(await this.#exec(prog, [...CLI[app.id].inspect, c.file], c.dir))}`;
   }
 
   async commands(app: OfficeApp, search: string, path: unknown, by = ""): Promise<string> {
@@ -367,7 +379,7 @@ export class Headless {
     const lines = all.split("\n");
     const q = search.trim().toLowerCase();
     const found = q === "" ? lines : lines.filter((l) => l.toLowerCase().includes(q));
-    return `${found.length} of ${lines.length} lines${q !== "" ? ` matching "${q}"` : ""}:\n${found.join("\n")}`;
+    return `${found.length} of ${lines.length} lines${q !== "" ? ` matching "${q}"` : ""}:\n${fittedLines(found.join("\n"), "Find one with search.")}`;
   }
 
   /** Saves the copy session `by` used last, or the copy of the file `to` names, in place; any other `to` is a copy made there. */

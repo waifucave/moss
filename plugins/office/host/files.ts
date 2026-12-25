@@ -45,8 +45,8 @@ export function writeFailure(err: unknown, path = ""): Error {
 const lastSaved = new LastSaved((path) => keyOf(path));
 export const changedSince = (files: FileCalls, path: string, was: string | undefined): Promise<Changed | undefined> => lastSaved.since((p) => readWhole(files, p), path, was);
 
-/** How the last save was written, for OfficeStatus: always `pieced` (`writeLarge`). */
-export interface WriteRecord { via: "pieced"; bytes: number }
+/** The last save, for OfficeStatus: which file, whose (a session's id, or `IN_A_PANEL`) and when. */
+export interface WriteRecord { path: string; bytes: number; by: string; at: number }
 let last: WriteRecord | undefined;
 export const lastWrite = (): WriteRecord | undefined => last;
 
@@ -60,7 +60,7 @@ export async function writeDocument(files: FileCalls, path: string, bytes: Uint8
     throw writeFailure(e, path);
   }
   lastSaved.saved(path, bytes, by);
-  last = { via: "pieced", bytes: bytes.length };
+  last = { path, bytes: bytes.length, by, at: Date.now() };
   return last;
 }
 

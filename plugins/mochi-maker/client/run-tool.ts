@@ -35,7 +35,9 @@ export interface RunDeps {
   /** The most bytes of picture the link to the host half carries in one reply. */
   imageBytes: number;
   /** Has the editor write its export (`.moc3` set, or only the motions) into a folder inside the open project's folder. */
-  exportViaEditor(only: "motions" | undefined, into: string): Promise<{ dir: string; files: number }>;
+  exportViaEditor(only: "motions" | undefined, into: string): Promise<{ dir: string; files: string[] }>;
+  /** The open project as the editor has it: its name, the folder it is saved in, if any, and whether it has unsaved changes. */
+  about?(): { name?: string; folder: string | null; unsaved?: boolean };
   /** Writes files inside the open project's folder. */
   writeInProject(into: string, files: Files): Promise<{ dir: string }>;
   author?: string;
@@ -72,9 +74,23 @@ export function filesOfResult(result: unknown): Files {
   return Object.entries(obj(files)).map(([p, b]) => [p, b as Uint8Array]);
 }
 
-async function setPoseThenSettle(mochi: MochiLike, pose: unknown): Promise<void> {
-  if (pose !== undefined) mochi.setPose(obj(pose) as Record<string, number>);
-  await mochi.settled();
+/** Runs `body` with parameters of the pose set, and puts back those it set, once `body` has what it came for: a look leaves the person's pose
+ *  as it was. One the person has moved in the meantime is left where they put it. */
+async function posed<T>(mochi: MochiLike, body: (set: (values: Record<string, number>) => Promise<void>) => Promise<T>): Promise<T> {
+  const before = mochi.pose();
+  let ours: Record<string, number> = {};
+  try {
+    return await body(async (values) => {
+      mochi.setPose(values);
+      const now = mochi.pose();
+      ours = Object.fromEntries(Object.entries(now).filter(([k, v]) => before[k] !== v));
+      await mochi.settled();
+    });
+  } finally {
+    const now = mochi.pose();
+    const back = Object.fromEntries(Object.entries(ours).filter(([k, v]) => now[k] === v && before[k] !== undefined).map(([k]) => [k, before[k]!]));
+    if (Object.keys(back).length > 0) mochi.setPose(back);
+  }
 }
 
 export async function runPanelTool(req: PanelRequest, d: RunDeps): Promise<PanelReply> {
@@ -85,7 +101,7 @@ export async function runPanelTool(req: PanelRequest, d: RunDeps): Promise<Panel
     switch (req.tool) {
       case "mochi_status": {
         const history = mochi.history();
-        return { ok: true, value: { revision: (await mochi.settled()).revision, transactions: Array.isArray(history) ? history.length : undefined, pose: mochi.pose(), selection: mochi.selection() } };
+        return { ok: true, value: { ...d.about?.(), revision: (await mochi.settled()).revision, transactions: Array.isArray(history) ? history.length : undefined, pose: mochi.pose(), selection: mochi.selection() } };
       }
       case "mochi_describe": {
         if (args.errorCodes === true) return { ok: true, value: mochi.errorCodes() };
@@ -113,29 +129,31 @@ export async function runPanelTool(req: PanelRequest, d: RunDeps): Promise<Panel
       case "mochi_validate":
         return { ok: true, value: mochi.validate() };
       case "mochi_evaluate": {
-        await setPoseThenSettle(mochi, args.pose);
-        return { ok: true, value: mochi.evaluate() };
+        return { ok: true, value: await posed(mochi, async (set) => {
+          await set(obj(args.pose) as Record<string, number>);
+          return mochi.evaluate();
+        }) };
       }
       case "mochi_render": {
-        await setPoseThenSettle(mochi, args.pose);
-        const image = await fitImage(await mochi.screenshot(), { maxSide: typeof args.maxSide === "number" ? args.maxSide : undefined, maxBytes: d.imageBytes }, d.scaler);
-        return imageReply(image, { pose: mochi.pose() });
+        const { shot, pose } = await posed(mochi, async (set) => {
+          await set(obj(args.pose) as Record<string, number>);
+          return { shot: await mochi.screenshot(), pose: mochi.pose() };
+        });
+        const image = await fitImage(shot, { maxSide: typeof args.maxSide === "number" ? args.maxSide : undefined, maxBytes: d.imageBytes }, d.scaler);
+        return imageReply(image, { pose });
       }
       case "mochi_sweep": {
         const values = Array.isArray(args.values) ? args.values.filter((v): v is number => typeof v === "number") : [];
         if (typeof args.parameter !== "string" || values.length < 1 || values.length > 16) return { ok: false, error: { message: "mochi_sweep takes a parameter and 1 to 16 values.", category: "invalid_arguments" } };
-        const before = mochi.pose();
-        const shots: string[] = [];
-        try {
+        const parameter = args.parameter;
+        const shots = await posed(mochi, async (set) => {
+          const out: string[] = [];
           for (const v of values) {
-            mochi.setPose({ [args.parameter]: v });
-            await mochi.settled();
-            shots.push(await mochi.screenshot());
+            await set({ [parameter]: v });
+            out.push(await mochi.screenshot());
           }
-        } finally {
-          const original = before[args.parameter];
-          if (original !== undefined) mochi.setPose({ [args.parameter]: original });
-        }
+          return out;
+        });
         const columns = typeof args.columns === "number" ? args.columns : Math.ceil(Math.sqrt(shots.length));
         return imageReply(await sheetOf(shots, columns, { maxBytes: d.imageBytes }, d.scaler), { parameter: args.parameter, values, columns });
       }
@@ -148,6 +166,7 @@ export async function runPanelTool(req: PanelRequest, d: RunDeps): Promise<Panel
       case "mochi_export_movie": {
         const into = intoOf(args);
         if (typeof args.motion !== "string") return { ok: false, error: { message: "mochi_export_movie takes the motion's name.", category: "invalid_arguments" } };
+        if (args.range !== undefined && args.range !== "scene" && args.range !== "workArea") return { ok: false, error: { message: "range is scene (the whole motion) or workArea; it can't be given in seconds. Nothing was exported.", category: "invalid_arguments" } };
         const settings: Record<string, unknown> = { motion: args.motion };
         for (const k of ["format", "width", "height", "fps", "background", "range"]) if (args[k] !== undefined) settings[k] = args[k];
         const result = await mochi.exportMovie(settings);

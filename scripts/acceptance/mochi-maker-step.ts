@@ -81,6 +81,18 @@ export async function mochiMakerStep(ctx: ExampleCtx): Promise<string> {
   if (read.result.isError || !read.result.text.includes(PARAMETER)) fail(`${read.called} did not read ${PARAMETER} back: ${read.result.text.slice(0, 300)}`);
   done.push(`${read.called} read it back (${read.result.text.replace(/\s+/g, " ").slice(0, 80)}…)`);
 
+  // The model by its name with no folder yet; a look needs no card and leaves the pose; an export is refused until the project has a folder.
+  const pose = async () => String(await cdp.evaluate(layer, `JSON.stringify(${EDITOR}.mochi.pose())`));
+  const posed = await pose();
+  const status = await callTurn(ctx, session, "mochi_status", {});
+  if (status.result.isError || !/"name": "[^"]+"/.test(status.result.text) || !/"folder": null/.test(status.result.text)) fail(`${status.called} didn't name the model and say it has no folder: ${status.result.text.slice(0, 300)}`);
+  const look = await callTurn(ctx, session, "mochi_render", { pose: { [PARAMETER]: 1 }, maxSide: 256 });
+  if (look.result.isError || look.cards.length > 0) fail(`${look.called} raised ${look.cards.length} cards and answered ${look.result.text.slice(0, 300)}`);
+  if ((await pose()) !== posed) fail(`${look.called} left the pose at ${await pose()}, it was ${posed}`);
+  const out = await callTurn(ctx, session, "mochi_export", {});
+  if (!out.result.isError || !/Save the project to a folder first/.test(out.result.text)) fail(`${out.called} of a model with no folder answered ${out.result.text.slice(0, 300)}`);
+  done.push(`${status.called} named the model and said it has no folder; ${look.called} drew it posed with no card and left the pose as it was; ${out.called} was refused until it has a folder`);
+
   await ctx.pictureOpenEditor?.("mochi");
 
   // 6. Closing the panel with unsaved work asks first; Close anyway closes it.

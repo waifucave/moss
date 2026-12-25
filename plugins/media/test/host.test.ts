@@ -175,14 +175,18 @@ describe("the media tools", () => {
 });
 
 describe("a long answer", () => {
-  test("a JSON answer over the limit is a JSON note, never JSON cut in the middle", async () => {
-    const { text, ANSWER_MAX } = await import("../host/tools");
-    const long = JSON.stringify({ rows: "x".repeat(ANSWER_MAX + 10) });
-    const r = JSON.parse((text(long).content[0] as { text: string }).text);
-    expect(r).toMatchObject({ tooLong: true, characters: long.length });
-    expect(r.start.length).toBe(4000);
-    const plain = (text("y".repeat(ANSWER_MAX + 5)).content[0] as { text: string }).text;
-    expect(plain).toContain("cut at");
+  test("300,000 characters come whole; past what can be handed over, whole items with the count, still readable", async () => {
+    const answer = async (n: number) => {
+      const frames = new Frames();
+      const items = Array.from({ length: n }, (_, i) => ({ id: i, name: "x".repeat(60) }));
+      await panel(frames, { answer: (m) => (m.op === "call" ? { result: { items, last: "end" } } : undefined) });
+      return textOf(await runTool(deps(frames), "MediaInspect", { app: "video", what: "clips" }));
+    };
+    expect(JSON.parse((await answer(3_000)).split("\n").slice(1).join("\n"))).toMatchObject({ last: "end" });
+    const [doc, said, ...rest] = (await answer(20_000)).split("\n");
+    const v = JSON.parse(rest.join("\n")) as { items: unknown[]; last: string };
+    expect([doc, v.last]).toEqual(["In a project with no file yet (the Video panel):", "end"]);
+    expect(said).toBe(`Too long to hand over whole. Here is items: the first ${v.items.length.toLocaleString("en-US")} of 20,000 items. Ask for less with what: clips, media, exports or sequence.`);
   });
 });
 
@@ -438,7 +442,7 @@ describe("two panels: which editor a call goes to, and what each answer says", (
     expect(textOf(await runTool(d, "MediaExport", { format: "gif", path: "home/S/a.gif" }))).toContain("both open");
   });
 
-  test("MediaExport's resolution reaches Motion's panel and no other", async () => {
+  test("MediaExport's resolution is Motion's: in Video the export is refused with why, and nothing is asked of the editor", async () => {
     const files = fakeFiles();
     const f = new Frames();
     const answer = (m: ToPanel) => (m.op === "export" ? new TextEncoder().encode("GIF89a-x") : undefined);
@@ -446,9 +450,9 @@ describe("two panels: which editor a call goes to, and what each answer says", (
     const m = await panel(f, { app: "effectcraft", answer });
     const d = { ...deps(f, files), downloads: downloads({ filmcraft: "ready", effectcraft: "ready" }) };
     await runTool(d, "MediaExport", { app: "motion", format: "gif", path: "home/S/m.gif", resolution: "quarter" });
-    await runTool(d, "MediaExport", { app: "video", format: "gif", path: "home/S/v.gif", resolution: "quarter" });
+    expect(textOf(await runTool(d, "MediaExport", { app: "video", format: "gif", path: "home/S/v.gif", resolution: "quarter" }))).toBe("Video exports at the sequence's own size, so nothing was exported: leave out resolution (it is Motion's).");
     expect(m.asked).toEqual([{ op: "export", format: "gif", resolution: "quarter" }]);
-    expect(v.asked).toEqual([{ op: "export", format: "gif" }]);
+    expect(v.asked).toEqual([]);
   });
 });
 

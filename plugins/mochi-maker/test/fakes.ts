@@ -223,7 +223,7 @@ export async function openPanel(hub: Hub, session: string, mochi: MochiLike, o: 
     channel, session, peer,
     run: (req: PanelRequest) => runPanelTool(req, {
       mochi, scaler: o.scaler ?? fakeScaler(), imageBytes: Math.max(16 * 1024, channel.limit - 8 * 1024),
-      exportViaEditor: async () => ({ dir: "Hana/export", files: 3 }),
+      exportViaEditor: async () => ({ dir: "Hana/export", files: ["Hana.moc3", "Hana.model3.json"] }),
       writeInProject: async (into) => ({ dir: `Hana/${into}` }),
       ...o.deps,
     }),

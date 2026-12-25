@@ -2,6 +2,7 @@
 // channel, and answered with what the editor said, or plainly with why it couldn't be (no panel open, the panel not showing, the
 // editor not there or not started). A save or an export is reported only once it was written. Media files are only ever read:
 // a save is a .fcproj, an export is one file of an offered format, and neither is written over a media file the panel loaded.
+import { fitted } from "../../office/shared/fit";
 import { changedText } from "../../office/shared/last-saved";
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { APPS, appNamed, baseName, extOf, kindOf, samePath, type MediaApp } from "../shared/apps";
@@ -29,8 +30,6 @@ export interface ToolDeps {
   restartWaitMs?: number;
 }
 
-/** The longest text a tool answers with. */
-export const ANSWER_MAX = 100_000;
 /** How long MediaSave and MediaExport wait for the panel: above its worst case, every step of which is bounded, so the panel always answers first. */
 export const SAVE_RELAY_MS = 150_000;
 export const RESTART_WAIT_MS = 60_000;
@@ -51,22 +50,12 @@ export const TOOLS: readonly ToolDef[] = [
   { name: "MediaExecute", description: "Runs one of the editor's commands (from MediaCommands) on the open project, with its parameters. The answer starts with the project it changed.", inputSchema: obj({ app: APP_PARAM, command: { type: "string" }, params: { type: "object" } }, ["command"]) },
   { name: "MediaSave", description: "Saves the open project. With no path: to its own file (.fcproj in Video, .ecproj in Motion). With a path ending .fcproj or .ecproj: a copy there (the open project keeps its own file). A Motion project that records footage is never saved in place: only as a copy at another path. A file already there is only replaced with replace: true; a media file is never written.", inputSchema: obj({ app: APP_PARAM, path: { type: "string" }, replace: REPLACE_PARAM }) },
   { name: "MediaScreenshot", description: "A picture of the editor as it is drawn now.", inputSchema: obj({ app: APP_PARAM }), annotations: { readOnlyHint: true } },
-  { name: "MediaExport", description: `Exports the active sequence (Video) or composition (Motion) to one file of an offered format (${allExportNames().join(", ")}) at \`path\`, which ends with the format's extension; a file already there is only replaced with replace: true. Video offers all of them but webm; Motion offers gif and webm (see MediaStatus). MP4 (H.264, HEVC, AV1) isn't offered yet.`, inputSchema: obj({ app: APP_PARAM, format: { type: "string", enum: allExportNames() }, path: { type: "string" }, resolution: { type: "string", enum: ["full", "half", "third", "quarter"], description: "Motion only: the render's size against the composition's own (default full; a smaller one renders faster)." }, replace: REPLACE_PARAM }, ["format", "path"]) },
+  { name: "MediaExport", description: `Exports the active sequence (Video) or composition (Motion) to one file of an offered format (${allExportNames().join(", ")}) at \`path\`, which ends with the format's extension; a file already there is only replaced with replace: true. Video offers all of them but webm; Motion offers gif and webm (see MediaStatus). MP4 (H.264, HEVC, AV1) isn't offered yet.`, inputSchema: obj({ app: APP_PARAM, format: { type: "string", enum: allExportNames() }, path: { type: "string" }, resolution: { type: "string", enum: ["full", "half", "third", "quarter"], description: "Motion only (refused in Video): the render's size against the composition's own (default full; a smaller one renders faster)." }, replace: REPLACE_PARAM }, ["format", "path"]) },
 ];
 
 export const READ_ONLY_TOOLS = TOOLS.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
 
-/** A tool's answer. One longer than ANSWER_MAX is never cut in the middle of its JSON: a JSON answer becomes a JSON note that says how long
- *  it was and what to ask for instead, with its start as a string; any other text is cut with a plain note. */
-export const text = (t: string, isError = false): ToolResult => {
-  let out = t;
-  if (t.length > ANSWER_MAX) {
-    out = /^\s*[\[{]/.test(t)
-      ? JSON.stringify({ tooLong: true, characters: t.length, note: "this answer is too long to hand over whole: ask for a smaller part (MediaInspect what: clips, media, exports or sequence)", start: t.slice(0, 4000) })
-      : `${t.slice(0, ANSWER_MAX)}\n… (cut at ${ANSWER_MAX} characters)`;
-  }
-  return { content: [{ type: "text", text: out }], ...(isError ? { isError: true } : {}) };
-};
+export const text = (t: string, isError = false): ToolResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError: true } : {}) });
 /** An answer with its first line put before it. */
 const about = (line: string, r: ToolResult): ToolResult => ({ ...r, content: r.content.map((c, i) => (i === 0 && c.type === "text" ? { type: "text", text: `${line}\n${c.text}` } : c)) });
 const json = (v: unknown): string => {
@@ -176,20 +165,20 @@ export async function runTool(deps: ToolDeps, name: string, raw: unknown): Promi
         const list = commandList(result(await relay(d, await readyFrame(d, app), { op: "call", method: "commands", args: [] })));
         const q = typeof args.search === "string" ? args.search.trim().toLowerCase() : "";
         const found = q === "" ? list : list.filter((c) => JSON.stringify(c).toLowerCase().includes(q));
-        return text(`${found.length} of ${list.length} commands${q !== "" ? ` matching "${q}"` : ""}:\n${json(found)}`);
+        return text(`${found.length} of ${list.length} commands${q !== "" ? ` matching "${q}"` : ""}:\n${fitted(found, "Find one with search.")}`);
       }
       case "MediaInspect": {
         const app = appOf(d, args);
         const what = args.what === "ui" || args.what === "sequence" || args.what === "files" || args.what === "clips" || args.what === "exports" || args.what === "media" || args.what === "beside" || args.what === "head" ? args.what : "project";
         const frame = await readyFrame(d, app);
-        return about(lineOf(d, app, frame), text(json(result(await relay(d, frame, { op: "call", method: "inspect", args: [what, args.path] })))));
+        return about(lineOf(d, app, frame), text(fitted(result(await relay(d, frame, { op: "call", method: "inspect", args: [what, args.path] })), "Ask for less with what: clips, media, exports or sequence.")));
       }
       case "MediaExecute": {
         const app = appOf(d, args);
         if (typeof args.command !== "string" || args.command === "") refuse("MediaExecute needs a command (see MediaCommands)");
         const frame = await readyFrame(d, app);
         const line = lineOf(d, app, frame);
-        return about(line, text(json(result(await relay(d, frame, { op: "call", method: "execute", args: [args.command, args.params ?? {}] })))));
+        return about(line, text(fitted(result(await relay(d, frame, { op: "call", method: "execute", args: [args.command, args.params ?? {}] })))));
       }
       case "MediaScreenshot": {
         const app = appOf(d, args);
@@ -349,6 +338,7 @@ async function exportTo(d: Served, args: Record<string, unknown>): Promise<strin
   const ro = readOnlyReason(app, frame, path);
   if (ro !== undefined) return refuse(ro);
   await mayWrite(d, path, args.replace === true);
+  if (args.resolution !== undefined && app.id !== "effectcraft") return refuse(`${app.title} exports at the sequence's own size, so nothing was exported: leave out resolution (it is Motion's).`);
   const resolution = typeof args.resolution === "string" && ["full", "half", "third", "quarter"].includes(args.resolution) ? args.resolution : undefined;
   const got = await relay(d, frame, { op: "export", format: kind.id, ...(resolution !== undefined && app.id === "effectcraft" ? { resolution } : {}) }, d.saveTimeoutMs ?? SAVE_RELAY_MS);
   if (got.bytes === undefined || got.bytes.length === 0) {

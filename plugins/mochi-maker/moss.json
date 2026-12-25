@@ -44,6 +44,8 @@
           "mochi_query",
           "mochi_history",
           "mochi_diff",
+          "mochi_render",
+          "mochi_sweep",
           "mochi_evaluate",
           "mochi_validate"
         ]

@@ -567,17 +567,20 @@ export async function officeSaveStep(ctx: ExampleCtx): Promise<string> {
   if (!status.text.includes(WORKBOOK)) fail(`OfficeStatus doesn't name ${WORKBOOK} as open`);
   await tool(ctx, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A2", input: MARK } });
   const read = await tool(ctx, "OfficeRequest", { app: "sheets", method: "cell.get", params: { cell: "A2" } });
+  // Cells are read with a tool that only reads: no card.
+  const cells = await callTurn(ctx, run.session!, "OfficeInspect", { app: "sheets", what: "cells", params: { range: "A1:B3" } });
+  out(`inspect_cells cards=${cells.cards.length} isError=${cells.result.isError} text=${cells.result.text.slice(0, 300)}`);
+  if (cells.result.isError || cells.cards.length > 0 || !answerOf(cells.result.text).startsWith('{"sheet": ') || !cells.result.text.includes(MARK)) fail(`OfficeInspect of the cells: ${cells.cards.length} cards, ${cells.result.text.slice(0, 240)}`);
   out(`cell_get_A2_has_mark=${read.text.includes(MARK)}`);
   const saved = await callTurn(ctx, run.session!, "OfficeSave", { app: "sheets" });
-  // How the save was written, as the host half says it, whether or not it succeeded: every save goes by the pieced write.
+  // Which file was written last, as the host half says it.
   const how = await toolSoft(ctx, "OfficeStatus", {}, 20_000);
-  let wrote = "(none reported)";
-  try { wrote = (JSON.parse(how) as { lastSave?: { wrote?: string } }).lastSave?.wrote ?? wrote; } catch { /* not JSON */ }
-  const via = wrote.includes("pieced write") ? "pieced" : wrote.includes("one write") ? "single" : wrote;
-  out(`save_write_path ${via}; OfficeSave isError=${saved.result.isError} text=${saved.result.text.slice(0, 600)}`);
+  let via = "(none reported)";
+  try { via = (JSON.parse(how) as { lastSave?: { file?: string } }).lastSave?.file ?? via; } catch { /* not JSON */ }
+  out(`last_save ${via}; OfficeSave isError=${saved.result.isError} text=${saved.result.text.slice(0, 600)}`);
   // The engine's own line, unchanged (on Windows it names the program holding the file).
   if (saved.result.isError || !saved.result.text.startsWith("Saved")) fail(`OfficeSave: ${saved.result.text.slice(0, 600)}`);
-  if (via !== "pieced") fail(`the save didn't go by the pieced write (OfficeStatus said: ${wrote})`);
+  if (!via.endsWith(`/${WORKBOOK}`)) fail(`OfficeStatus names ${via} as the last file saved, not ${WORKBOOK}`);
   const { after, line } = onDisk(run.workbook!, before, MARK, "xl/workbook.xml", CELL_PARTS);
   run.savedSha = sha(after);
   return `office ${osName()}: with Sheets closed, the Files preview's "Open in Sheets" opened the panel with ${WORKBOOK}; the coding session's OfficeExecute set A2 to ${MARK} and its OfficeSave said "${saved.result.text.slice(0, 80)}"; on disk ${line}`;
@@ -1710,6 +1713,7 @@ export async function officeOwnCopyStep(ctx: ExampleCtx): Promise<string> {
   await call(two, "OfficeOpen", { path: b.path }, "Opened Own-b.xlsx");
   await call(one, "OfficeExecute", { command: "cell.set", params: { cell: "B5", input: "EDIT-ONE" } }, "In Own-a.xlsx (without the panel):");
   await call(two, "OfficeExecute", { command: "cell.set", params: { cell: "B5", input: "EDIT-TWO" } }, "In Own-b.xlsx (without the panel):");
+  await call(one, "OfficeInspect", { what: "cells", params: { range: "B5:B5" } }, "EDIT-ONE");
   await call(one, "OfficeSave", { path: a.path }, "Saved Own-a.xlsx");
   await call(two, "OfficeSave", {}, "Saved Own-b.xlsx");
   const after = `${marks(a.file)} ${marks(b.file)}`;
