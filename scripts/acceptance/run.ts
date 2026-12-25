@@ -175,6 +175,7 @@ import { DRAG_STEP, dragStep } from "./drag-step";
 import { REVIEW_STEP, reviewStep } from "./review-step";
 import { SURFACE_COPY_STEP, surfaceCopyStep } from "./surface-copy-step";
 import { MOCHI_MAKER_STEP, mochiMakerStep } from "./mochi-maker-step";
+import { MOCHI_FOLDER_STEP, mochiFolderStep } from "./mochi-folder-step";
 import { OUTSIDE_SERVERS_STEP, outsideServersStep } from "./outside-servers-step";
 import { OUTSIDE_SPAWNS_STEP, outsideSpawnsStep } from "./outside-spawns-step";
 import { CODE_VOICE_STEP, codeVoiceStep } from "./code-voice-step";
@@ -7298,6 +7299,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [STAGE_COPY_STEP, () => stageCopyStep(ctx, session)],
     // Mochi Maker: its panel drawn in a coding session, the editor booted from the build that comes with MOSS, one bot tool call changing the open model and a second reading it back.
     [MOCHI_MAKER_STEP, () => mochiMakerStep(ctx)],
+    // Its projects' folders: a model made, brought in or dropped while a project is open is saved where the person picks, never over that project.
+    [MOCHI_FOLDER_STEP, () => mochiFolderStep(ctx)],
     // A plugin's own server (host.outside.servers, outside.serve) framed by its sidebar page.
     [OUTSIDE_SERVERS_STEP, () => outsideServersStep(ctx)],
     // A plugin's own spawned program (host.outside.spawns, outside.spawn): a marker through its input and output, a stop, a clean end.
