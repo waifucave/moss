@@ -481,6 +481,10 @@ describe("the sidebar hidden", () => {
     for (const [size, pen] of [["12", "2.4"], ["13", "2.2"], ["14", "2"]] as const) expect(decl(`.cl-window svg[data-moss-icon][width="${size}"] path`, "stroke-width")).toBe(pen);
   });
 
+  test("a tab's cross, drawn 16, has a line of 1.2", () => {
+    expect([decl(".cl-window .cl-tab__close > svg.cl-tab__icon", "width"), decl(".cl-window .cl-tab__close > svg.cl-tab__icon[width] path", "stroke-width")]).toEqual(["16px", "1.5"]);
+  });
+
   test("the show button starts after the window's own controls, and the bar's content after it", () => {
     expect(decl(".cl-window__reveal", "left")).toBe("max(var(--moss-space-s), var(--cl-safe-left, 0px) + 4px)");
     expect(decl(".cl-window__reveal", "-webkit-app-region")).toBe("no-drag");

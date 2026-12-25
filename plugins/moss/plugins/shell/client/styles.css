@@ -760,6 +760,11 @@ button.cl-tab--start[data-selected] {
   height: 16px;
 }
 
+/* It is written as 12 and drawn 16 here, so it has the pen of its own size. */
+.cl-window .cl-tab__close > svg.cl-tab__icon[width] path {
+  stroke-width: 1.5;
+}
+
 /* The signs at the end of the first row, the panel's among them, are as strong as the words; the two halves of a window are drawn a little larger, so
    beside the others they weigh the same. */
 .cl-window .cl-panel-toggle,

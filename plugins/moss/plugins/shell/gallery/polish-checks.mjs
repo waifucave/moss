@@ -87,6 +87,24 @@ export async function readStill(page, id) {
       // four (all four is a control's or a card's outline) draws it in the line's colour (in a menu, the menus' own). A border in the colour of the ground behind it is a gap,
       // not a line. The steps of a run stand in a frame of their own, fainter than the window's lines (the owner's picture 168): what divides them there is
       // the frame's colour.
+      // Some lines are fainter or stronger in the owner's reference than the window's own, each measured there: they are held to exactly that.
+      const text = (part) => `light-dark(var(--moss-color-hairline), color-mix(in srgb, var(--moss-color-text) ${part}%, transparent))`;
+      const own = [
+        [".cl-conv-edits__top", "var(--cl-edits-line)"],
+        [".cl-search__kinds, .cl-search__keys", text(11)],
+        [".cl-recent-files__picture", text(12)],
+        [".cv-project__suggested, .cv-project__folders > li", text(10)],
+        ["[data-code-settings] .cl-settings__row", text(5.5)],
+      ];
+      const ownLine = (el) => {
+        const line = own.find(([where]) => el.matches(where))?.[1];
+        if (line === undefined) return undefined;
+        probe.style.background = line;
+        el.appendChild(probe);
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+      };
       const groundOf = (el) => { for (let e = el; e; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (b !== "rgba(0, 0, 0, 0)" && b !== "transparent") return b; } return ""; };
       const off = new Map();
       for (const el of win.querySelectorAll("*")) {
@@ -97,7 +115,7 @@ export async function readStill(page, id) {
           const color = cs[`border${k}Color`];
           if (cs[`border${k}Width`] !== "1px" || color === "rgba(0, 0, 0, 0)" || color === groundOf(el)) continue;
           const steps = el.closest(".cl-conv-tools__calls");
-          if (color !== (steps ? getComputedStyle(steps).borderTopColor : el.closest(".cl-menu") ? lineOf(el.closest(".cl-menu")) : want.color)) {
+          if (color !== (steps ? getComputedStyle(steps).borderTopColor : el.closest(".cl-menu") ? lineOf(el.closest(".cl-menu")) : ownLine(el) ?? want.color)) {
             const name = `${el.tagName.toLowerCase()}.${[...el.classList].join(".")} (${k.toLowerCase()} ${color})`;
             off.set(name, (off.get(name) ?? 0) + 1);
           }

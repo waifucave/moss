@@ -994,7 +994,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         const scale = bar.offsetHeight > 0 ? b.height / bar.offsetHeight : 1;
         const line = b.bottom - scale;
         const f = story?.querySelector(".g-frame")?.getBoundingClientRect() ?? b;
-        const out = { has: true, top: p.top - b.top, bottom: line - p.bottom, scale, x: p.left - f.left + 9, y: (p.top + p.bottom) / 2 - f.top };
+        const out = { has: true, top: p.top - b.top, bottom: line - p.bottom, scale, x: p.left - f.left + 9, y: (p.top + p.bottom) / 2 - f.top, window: b.top - f.top };
         const title = pill.querySelector(".cl-tab__title");
         if (title) {
           const t = title.getBoundingClientRect();
@@ -1292,9 +1292,9 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       else console.log(`  ${theme}/${id}: the picture shows the focus line (edge pixel ${px.line}, ground ${px.ground})`);
     }
     if (tabsAt !== undefined) {
-      // From the picture itself (device pixels): the rows of the window above the selected tab's shape, and the rows between its bottom and the bar's line,
+      // From the picture itself (device pixels): the rows of the window (from its own top: the frame's edge drawn round it is not counted) above the selected tab's shape, and the rows between its bottom and the bar's line,
       // read down a column where its corner of 8 has ended (in the corner the two ends are smoothed differently). They must be equal within one device pixel.
-      const px = await page.evaluate(async ([b64, x, y, dpr]) => {
+      const px = await page.evaluate(async ([b64, x, y, dpr, first]) => {
         const img = new Image();
         await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
         const c = document.createElement("canvas");
@@ -1312,8 +1312,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         let bottom = mid; while (bottom < img.height - 1 && far(at(bottom + 1), bar, 8)) bottom++;
         const gap = at(Math.min(img.height - 1, bottom + 3));
         let line = bottom + 1; while (line < img.height - 1 && !far(at(line), gap, 12)) line++;
-        return { above: top, below: line - bottom - 1, width: img.width };
-      }, [shot.toString("base64"), tabsAt.x, tabsAt.y, 2]);
+        return { above: top - Math.round(first * dpr), below: line - bottom - 1, width: img.width };
+      }, [shot.toString("base64"), tabsAt.x, tabsAt.y, 2, tabsAt.window]);
       if (Math.abs(px.above - px.below) > 1) problems.push(`${theme}/${id}: in the picture the selected tab's shape has ${px.above} px of the window above it and ${px.below} px between it and the bar's line (device pixels)`);
       else console.log(`  ${theme}/${id}: picture rows above the shape ${px.above} / below it to the line ${px.below}`);
     }
