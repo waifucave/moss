@@ -16,6 +16,9 @@ import { MCP_APP_HTML_MAX } from "@waifucave/moss-protocol";
 export const MCP_APPS_EXTENSION = "io.modelcontextprotocol/ui";
 export const MCP_APPS_SPEC_VERSION = "2026-01-26";
 export const UI_MIME = "text/html;profile=mcp-app";
+/** What MOSS says of itself where a page can be shown, among the extensions of its capabilities: the kinds of page it draws. Servers look for the
+ *  kind in it, not for the extension's name alone. */
+export const showsPages = (): Record<string, { mimeTypes: string[] }> => ({ [MCP_APPS_EXTENSION]: { mimeTypes: [UI_MIME] } });
 export const UI_URI_MAX = 2_048;
 /** The most declared domains of one kind, and of all kinds together; a page that declares more is refused, not trimmed. */
 export const CSP_DOMAINS_PER_KIND_MAX = 16;

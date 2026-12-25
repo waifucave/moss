@@ -89,6 +89,7 @@ import { exposureOf, listChangeModeOf } from "./exposure";
 import { withCodeAnswers } from "./code-answers";
 import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, projectTools } from "./projects";
 import type { Told } from "../notify/core-updates";
+import { windowWords } from "../mcp-apps/window-words";
 import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, bridgeInstructions, isBridgeOwnTool, waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, lateResultsOf, LATE_RESULT_NOTE, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { AgentToolDisplays } from "./tool-shows";
@@ -414,6 +415,8 @@ export interface SessionTurn { origin(): TurnOrigin; started?: TurnInput }
 interface Entry extends ReadState {
   /** What started its turn. */
   began?: TurnInput;
+  /** The running turn is the person's own from a window of MOSS Code, and nothing else joined it (`mcp-apps/window-words.ts`). */
+  inWindow?: boolean;
   /** What fills its context, as its agent last said it. */
   said?: SessionContextFill;
   importHistory?: OutsideHistory;
@@ -1971,10 +1974,12 @@ export class AgentManager {
         // The person wrote on: a plan that still waits is out of date.
         if (entry.bot === undefined && this.#o.host.get(id)?.planning !== undefined) this.#o.plans?.()?.endPlans(id);
         entry.began = input;
+        entry.inWindow = entry.bot === undefined && origin === "user" && windowWords.from(input);
         entry.toldNotOpened = entry.notOpened === true;
         entry.notOpened = false;
         this.#o.turnStarted?.(id, input, origin);
       },
+      turnJoined: (input) => { if (!windowWords.from(input)) entry.inWindow = false; },
       toolShows: entry.shows,
       ownCallNote: (call) => this.#ownCallNote(entry, call),
       keepsLines: (file) => this.#mayRead(entry, file),
@@ -3643,6 +3648,7 @@ export class AgentManager {
           computer: e.computer, origin: e.driver.currentOrigin() ?? "agent",
           ...(e.bot === undefined ? {} : { bot: e.bot }), ...(this.#routineLevelOf(e) === undefined ? {} : { level: this.#routineLevelOf(e)! }), ...(signal ? { signal } : {}),
           session: this.#facts(e),
+          ...(e.inWindow === true && e.driver.currentOrigin() === "user" ? { inWindow: true } : {}),
         });
         // What its result shows stays in MOSS, for the conversation; the agent gets the content.
         if (r.display !== undefined && !r.isError) e.shows.put(c.tool, c.input, r.display);

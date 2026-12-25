@@ -327,7 +327,7 @@ function pipeline(d: AgentPluginReachDeps) {
     const served = `mcp__${found.server.server}__${found.tool.name}`;
     at("the plugin's server (sent, no answer yet)");
     // `place`: the environment the call runs on (an attached session's built-in that follows it, or `run_tool`'s), judged there.
-    const { result } = await d.runner.run(found.server.server, found.tool.name, g.input, { session: s.id, as, callId, ...(signal === undefined ? {} : { signal }), ...(place === undefined ? {} : { at: place }), inlineImages: true });
+    const { result } = await d.runner.run(found.server.server, found.tool.name, g.input, { session: s.id, as, callId, ...(signal === undefined ? {} : { signal }), ...(place === undefined ? {} : { at: place }), inlineImages: true, ...(d.mcpApps !== undefined && ctx.inWindow === true ? { pages: true } : {}) });
     const out = { content: Array.isArray(result.content) && result.content.length > 0 ? result.content : [{ type: "text", text: "" }], isError: result.isError === true };
     try { d.observeResult?.(agentCheckContext(s, ctx.level), served, out, g.input); } catch { /* an observer never fails a call */ }
     let final = out;
@@ -356,7 +356,8 @@ function pendingApp(
   const { gate, execute } = pipeline(d);
   // The turn that drew the page has ended by the time a page calls (a card, a press, minutes later): its signal is dead, and a
   // card asked under it would be withdrawn before it shows. A page's call carries no turn signal; the page's own is used.
-  const { signal: _turn, ...pageCtx } = ctx;
+  // (The page itself is in the window: what it asks its server for, it is asked as somebody who is shown one.)
+  const { signal: _turn, ...rest } = ctx, pageCtx: BridgeCallContext = { ...rest, inWindow: true };
   // A ticket is what `approve` hands back for a call it allowed (its hooks and session, as gated); only a ticket made here runs.
   const issued = new WeakSet<object>();
   return {
