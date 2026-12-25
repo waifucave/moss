@@ -59,12 +59,10 @@ struct HostMark: View {
     }
 }
 
-/// The person's own mark (Settings), as the first screen's corner had it.
+/// The person's own mark (Settings): a plain sign, like the plus and the search.
 struct ProfileMark: View {
-    var size: CGFloat = 40
     var body: some View {
-        MossGlyph(.account, size: size * 0.55).foregroundStyle(.primary)
-            .frame(width: size, height: size).background(Color.primary.opacity(0.1), in: Circle())
+        MossGlyph(.account, size: 22).foregroundStyle(.primary)
             .dynamicTypeSize(...DynamicTypeSize.large)
     }
 }
@@ -72,14 +70,40 @@ struct ProfileMark: View {
 extension View {
     func railButton(_ label: String, id: String, selected: Bool = false) -> some View {
         self.frame(width: 44, height: 44).contentShape(Rectangle())
+            .contentShape(.hoverEffect, SignMark()).hoverEffect(.highlight)
             .accessibilityLabel(label)
             .accessibilityIdentifier(id)
             .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }
 
+/// The highlight of a sign on the strips: a rounded square of 36 in its room of 44; a row with its name beside it wears it whole.
+struct SignMark: Shape {
+    static let radius: CGFloat = 10
+    func path(in rect: CGRect) -> Path {
+        let room = min(4, max(0, (rect.height - 36) / 2))
+        return Path(roundedRect: rect.insetBy(dx: room, dy: room), cornerRadius: Self.radius, style: .continuous)
+    }
+}
+
+/// Under a pointer a face grows a little, as on the desktop.
+private struct GrowsUnderPointer: ViewModifier {
+    @State private var over = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    func body(content: Content) -> some View {
+        content.scaleEffect(over && !still ? 1.1 : 1)
+            .animation(.spring(duration: 0.22, bounce: 0.3), value: over)
+            .onHover { over = $0 }
+    }
+}
+
 struct HostRail: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.windowControls) private var windowControls
+    /// In a window the plus and the bots stand this much higher than the system's bar, which must stay clear of the window's own buttons (it
+    /// drops the plus otherwise). The plus is then just clear of those buttons once they have grown, at a press on them, to 54 points
+    /// down: iPadOS says nothing to the app when they do, so nothing can move out of their way.
+    private var raised: CGFloat { windowControls.height > 0 ? 12 : 0 }
     let model: BotsListModel
     let cards: CardsModel
     let current: String?
@@ -185,6 +209,7 @@ struct HostRail: View {
             BotFaceView(name: row.bot.name, face: row.bot.face, mood: key.mood, size: 40, inPanel: true)
                 .prepared(portraits[key])
                 .frame(width: 56, height: 56)
+                .modifier(GrowsUnderPointer())
                 .overlay {
                     if waiting {
                         Circle().fill(Theme.waiting).frame(width: 11, height: 11).overlay(Circle().stroke(Theme.drawer, lineWidth: 2))
@@ -353,9 +378,21 @@ struct HostRail: View {
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { listTop = $0.minY; listHeight = $0.height }
                                 .animation(quiet ? nil : .snappy(duration: 0.22), value: held?.landing)
                                 .animation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: current)
+                                .padding(.top, -raised)
                             }
                             .scrollPosition($scroll)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewHeight = $0 }
+                            // Under the window's own buttons the strip begins lower: the faces are gone before that edge, as at the foot.
+                            .overlay(alignment: .top) {
+                                if windowControls.height > 0 {
+                                    LinearGradient(stops: [.init(color: Theme.drawer, location: 0), .init(color: Theme.drawer.opacity(0.92), location: 0.3),
+                                                           .init(color: Theme.drawer.opacity(0.55), location: 0.65), .init(color: Theme.drawer.opacity(0), location: 1)],
+                                                   startPoint: .top, endPoint: .bottom)
+                                        .frame(height: 64)
+                                        .ignoresSafeArea(.container, edges: .top)
+                                        .allowsHitTesting(false)
+                                }
+                            }
                             .overlay(alignment: .topLeading) { inHand }
                             // The list's, not a row's: a row on its way to another place may be drawn anew, and the hold goes on.
                             .gesture(HoldToMove(began: { lift(at: $0.y) }, moved: { follow($0.y) }, ended: { drop(cancelled: $0) }))
@@ -366,7 +403,7 @@ struct HostRail: View {
                             .safeAreaBar(edge: .bottom, spacing: 0) {
                                 // At the panel's foot, level with the tab bar beside it.
                                 VStack(spacing: 4) {
-                                    Button(action: onSearch) { MossGlyph(.search) }
+                                    Button(action: onSearch) { MossGlyph(.search, size: 22) }
                                         .buttonStyle(.plain)
                                         .railButton("Search bots and messages", id: "bot-search")
                                     Button(action: onSettings) { ProfileMark() }
@@ -386,6 +423,7 @@ struct HostRail: View {
                                 }
                             }
                         }
+                        .ignoresSafeArea(.keyboard)
                         .containerBackground(Theme.drawer, for: .navigation)
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
@@ -395,7 +433,7 @@ struct HostRail: View {
                                     .accessibilityIdentifier("new")
                                     // Level with the round buttons of the page beside it, which start a little lower than the
                                     // system's bar. The bar itself stays: moved off the safe area it would sink further.
-                                    .offset(y: BotTopBar.buttonTop)
+                                    .offset(y: BotTopBar.buttonTop - raised)
                             }
                         }
                     }
@@ -469,7 +507,7 @@ struct FirstScreenBar: ViewModifier {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: onPlus) { MossGlyph(.plus, size: 23) }
+                    Button(action: onPlus) { MossGlyph(.plus, size: 22) }
                         .accessibilityLabel(plusLabel)
                         .accessibilityIdentifier("new")
                 }

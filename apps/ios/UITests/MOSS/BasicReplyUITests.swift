@@ -8,12 +8,11 @@ final class BasicReplyUITests: XCTestCase {
         app.launch()
         return app
     }
-    func testAChoiceSendsExactlyItsWords() {
+    /// A bot asks with a question card since 2026-12-24; choices in an older reply are read as its words.
+    func testChoicesOfAnOlderReplyAreItsWords() {
         let app = launch("choices")
-        let choice = app.buttons["Before lunch"]
-        XCTAssertTrue(choice.waitForExistence(timeout: 20))
-        choice.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["You: Before lunch"].waitForExistence(timeout: 10))
+        for words in ["Before lunch", "After 3 pm", "Friday instead"] { XCTAssertTrue(app.staticTexts["• " + words].waitForExistence(timeout: 20), words) }
+        XCTAssertFalse(app.buttons["Before lunch"].exists)
     }
     /// What a new bot should do is written while making it, and is there afterwards on the Instructions tab of its settings.
     func testANewBotIsToldWhatItShouldDoAndTheWordsAreInItsSettings() {
@@ -45,11 +44,23 @@ final class BasicReplyUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Move the settings page to the new form"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["Done"].exists)
     }
-    func testPhotoChangesLocally() {
+    /// Photos stand side by side, and a swipe brings the last one in.
+    func testPhotosAreSwipedThrough() {
         let app = launch("photos")
-        let next = app.buttons["Next photo"]
-        XCTAssertTrue(next.waitForExistence(timeout: 20))
-        next.tap()
-        XCTAssertTrue(app.staticTexts["One eye closed"].waitForExistence(timeout: 6))
+        let first = app.buttons["Harbour house, Two rooms, right at the water"], last = app.buttons["Dune cabin"]
+        XCTAssertTrue(first.waitForExistence(timeout: 20))
+        XCTAssertTrue(first.isHittable)
+        let before = first.frame, page = app.windows.firstMatch.frame
+        // Swiped at the place the first stood: the first itself is out of sight after one.
+        let row = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+        for _ in 0..<2 {
+            row.withOffset(CGVector(dx: page.maxX - 60, dy: before.midY)).press(forDuration: 0.05, thenDragTo: row.withOffset(CGVector(dx: 60, dy: before.midY)))
+        }
+        // One swipe more than there are photos answers nothing.
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "reply-thread").firstMatch.waitForExistence(timeout: 2))
+        XCTAssertFalse(app.buttons["Cancel reply"].exists)
+        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertLessThan(first.frame.minX, before.minX)
+        XCTAssertLessThanOrEqual(last.frame.maxX, page.maxX + 1)
     }
 }

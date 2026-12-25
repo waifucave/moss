@@ -74,6 +74,8 @@ export interface HarnessPromptInput {
   readRulesUnreadable?: boolean;
   /** How its shell commands get a folder (default: the bot asks). */
   folders?: FolderRequests;
+  /** What the bot writes is its own, and it messages the person with a tool (`bots/messages/`). */
+  ownThread?: true;
 }
 
 /** The cap on one server's instructions in the prompt: about 4 KB, since it is third-party text (§6.1). */
@@ -253,7 +255,7 @@ function whoBlock(i: HarnessPromptInput): string {
   if (i.kind === "side-thread") {
     return `${who} This is a side thread of your conversation${i.routine !== undefined ? `, running the routine ${JSON.stringify(defuseTags(i.routine).slice(0, 200))}` : ""}: work on it, then end with a short result, which is posted into your main conversation with the user.`;
   }
-  return `${who} This is your one continuous conversation with the user: it carries on across days, devices and restarts.`;
+  return `${who} This is your one continuous conversation with the user: it carries on across days, devices and restarts.${i.ownThread === true ? " What you write in it is your own working thread, which the user never sees: you talk with them by sending messages with MessagePerson." : ""}`;
 }
 
 /** The whole system prompt. */

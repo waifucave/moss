@@ -2,7 +2,7 @@
 // this test process, `TMPDIR` pointed at it, the whole tree removed at exit — has run before anything below
 // (or any test file) can call `os.tmpdir()`. See ./per-process-tmp.ts. Every `mkdtempSync(join(tmpdir(), …))`
 // in this file therefore lands inside that root too.
-import "./per-process-tmp";
+import { leftInSharedTemp } from "./per-process-tmp";
 // SECOND import, on purpose: this process's tests get a throwaway home (HOME, and USERPROFILE on Windows), set before any module below can
 // read it, and the account's home (the password database's) is guarded, with the home the run started with when that is the account's (./throwaway-home.ts, ./real-home-fs-guard.ts).
 import "./throwaway-home";
@@ -70,10 +70,7 @@ await import("./test-keychain");
 process.env.WINTER_HOME = mkdtempSync(join(tmpdir(), "moss-test-sdk-home-"));
 process.env.WINTER_TMPDIR = mkdtempSync(join(tmpdir(), "moss-test-sdk-tmp-"));
 process.env.WINTER_TEST_KEYCHAIN = "memory";
-// The C0 check: an ambient `MOSS_TMPDIR` (the developer's own) would take every session's scratch folder
-// (`agent/session-tmp.ts`) out of this run's temp root. Unset here, so it falls back to `os.tmpdir()`, which is that
-// root, for this process and every daemon it spawns; a test of the variable sets it itself.
-delete process.env.MOSS_TMPDIR;
+// (`MOSS_TMPDIR`, where a session's scratch folder and the runtime's temp folder go, is this run's own root: ./per-process-tmp.ts sets it.)
 // Login-shell PATH (`src/login-shell-path.ts`): every `startDaemon` boot resolves the user's login
 // shell PATH by default. No test may run the developer's REAL login shell (their rc files, their
 // agents) — this turns that off for every in-process boot AND every daemon subprocess a test spawns
@@ -109,6 +106,11 @@ try {
   afterAll(() => {
     const left = hostStoragePolicyConsumerCount();
     if (left > 0) throw new Error(`${left} host-storage policy consumer(s) left registered at the end of a test file; stop every daemon / drivers / embedded host the file creates. Registered from: ${hostStoragePolicyConsumerOrigins().join(" ; ")}`);
+  });
+  // The runtime's temp folder of every session a test runs lies in the run's own root, never in the one the person's own MOSS uses.
+  afterAll(() => {
+    const left = leftInSharedTemp();
+    if (left.length > 0) throw new Error(`${left.length} temp folder(s) of this run's sessions lie in the shared folder: ${left.slice(0, 5).join(", ")}; a program started without this run's environment (MOSS_TMPDIR) made them`);
   });
 } catch { /* not inside the test runner */ }
 

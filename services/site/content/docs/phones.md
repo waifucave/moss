@@ -60,7 +60,7 @@ If a bot asks for a password or key, use its [private entry card](/docs/secrets/
 
 ## Watching and controlling an environment
 
-A paired phone can also watch an environment's screen and drive it, with touches and the keyboard. In MOSS Code it is **Screen** under the environment you choose on **Environments**; in MOSS it is **Screen** at the top of **Files**. The phone goes to that environment and opens its screen; if it isn't paired with it yet, it offers to pair. On a Mac, the program that shares the screen is **MOSS Screen**, and you allow it two things in MOSS's Settings, where the row **Screen viewing** has an **Allow…** button: Screen Recording, to view the screen, and Accessibility, to control it. Until Screen Recording is allowed the phone says so instead of showing the screen. Without Accessibility the phone can still watch, and says that control needs it.
+A paired phone can also watch an environment's screen and drive it, with touches and the keyboard. In MOSS Code it is **Screen** under the environment you choose on **Environments**; in MOSS it is under **Computer**, behind the grid sign at the end of the bar (on an iPad, in the strip on the right). The phone goes to that environment and opens its screen; if it isn't paired with it yet, it offers to pair. On a Mac, the program that shares the screen is **MOSS Screen**, and you allow it two things in MOSS's Settings, where the row **Screen viewing** has an **Allow…** button: Screen Recording, to view the screen, and Accessibility, to control it. Until Screen Recording is allowed the phone says so instead of showing the screen. Without Accessibility the phone can still watch, and says that control needs it.
 
 **Allow…** opens a small window beside System Settings that says what to switch on, one thing after the other, and closes when both are on. If macOS asks to quit MOSS Screen, press either button; the window stays.
 
@@ -82,10 +82,19 @@ The environment can also be a Windows or a Linux one. What it needs:
 
 **The buttons beside the screen.** **Clipboard** has **Copy**, which brings what is marked there onto the phone, and **Paste**, which sends what is on the phone: text and pictures, with the limits below. The phone's clipboard is read only when you paste. **Sound** lets you hear the environment on the phone; it is off each time you open a screen, stops when you unplug your headphones, and is heard even when the phone is on silent, because you turned it on. **More** has the other displays, **Direct touch**, and how the connection runs. A button is there only when that environment offers it: one with an older MOSS, or Linux with Wayland, has no **Clipboard**. The phone stays awake while you watch.
 
-**From another environment** you can watch and control a screen in the same way: the **Screen** tab of the side panel, in MOSS and in MOSS Code. Between two Macs, what you copy there can be pasted here and the other way round while you control it: text and pictures, up to 8 MB. Through a relay it is text alone, up to 256 KB. Files, and formatting in text, don't go this way.
+**From another environment** you can watch and control a screen in the same way: **Computer** in the strip on the right of MOSS, and the **Screen** tab of the side panel in MOSS Code. Between two Macs, what you copy there can be pasted here and the other way round while you control it: text and pictures, up to 8 MB. Through a relay it is text alone, up to 256 KB. Files, and formatting in text, don't go this way.
 
 On a Windows or Linux environment, holding ⌘ on a hardware keyboard sends Ctrl, so ⌘C copies there. On Linux, an environment with no H.264 encoder shows still pictures instead of video. Nobody has to be signed in at a Mac or a Windows environment's screen for it to be listed, but on Linux someone has to be signed in to a desktop.
 
 ## If you lose a phone
 
 On any of your environments, open MOSS → **Settings** → **Devices**. Press **Remove** beside the phone and answer the card. The phone is then out on all of your devices; one that is off cuts it off as soon as it is back and hears of it. To use the phone again, pair it again.
+
+## The MOSS folder on your phone
+
+Your bots and agents can read and change files in one folder on your phone, called MOSS. Ask for it in your own words: "put the packing list on my phone", or "read the notes I saved in the MOSS folder on my phone". They see nothing else on the phone: no photos, and no other app's files.
+
+- **On an iPhone** the folder is in Files, under **On My iPhone**. **On Android** it is a place of its own in the Files app.
+- In MOSS on the phone, **Settings, This phone** shows how much is in it, and **Open in Files** goes there.
+- It works while MOSS is open on the phone. When it is not, the bot tells you so and asks you to open it.
+- Your approval level holds as on a computer: below **Fully automatic**, a bot asks before it deletes a file there.

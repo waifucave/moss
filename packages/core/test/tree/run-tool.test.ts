@@ -96,7 +96,7 @@ test("run_tool's checks: a home tool, a phone, the wrong environment, an offline
   const ok = { target: "app", options: { depth: 1 } };
   expect(prepareRunTool(deps, { tool: "mcp__forge__build", environment: "Beta", arguments: ok })).toMatchObject({ at: "Beta", arguments: ok, tool: { server: "forge", tool: "build" } });
   expect(prepareRunTool(deps, { tool: "mcp__notes__write", environment: "Beta", arguments: {} })).toEqual({ error: "mcp__notes__write is one of your tools here: call it directly, not through run_tool." });
-  expect(prepareRunTool(deps, { tool: "mcp__forge__build", environment: "Pixel", arguments: ok })).toEqual({ error: "Pixel is a phone, which has MOSS's built-in browser only: mcp__forge__build doesn't run there. Nothing ran." });
+  expect(prepareRunTool(deps, { tool: "mcp__forge__build", environment: "Pixel", arguments: ok })).toEqual({ error: "Pixel is a phone, which runs no plugin's tools: mcp__forge__build doesn't run there. Nothing ran." });
   expect(prepareRunTool(deps, { tool: "mcp__forge__build", environment: "Gamma", arguments: ok })).toEqual({ error: "Gamma has no tool mcp__forge__build (it has: mcp__kiln__build). Nothing ran." });
   expect(prepareRunTool(deps, { tool: "mcp__kiln__build", environment: "Gamma", arguments: ok })).toEqual({ error: "environment offline: Gamma is offline, so mcp__kiln__build didn't run." });
   expect((prepareRunTool(deps, { tool: "mcp__forge__build", environment: "Beta", arguments: { target: "app", options: {} } }) as { error: string }).error)

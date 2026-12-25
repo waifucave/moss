@@ -188,7 +188,7 @@ public final class BotsListModel {
             bots.removeAll { $0.id == id }; summaries[id] = nil
         case .statusLine(let subject, let line): lines[subject] = line
         case .message(let subject, let m):
-            if let b = bots.first(where: { $0.mainSession == subject }), m.role != .note {
+            if let b = bots.first(where: { $0.mainSession == subject }), m.role != .note, !m.takenBack {
                 summaries[b.id] = BotSummary(id: b.id, last: .init(text: m.text, from: m.role == .user ? .user : .bot, at: m.at), unread: m.role != .user)
             }
         case .connection(let c): connection = c

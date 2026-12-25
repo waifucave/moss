@@ -112,6 +112,14 @@ public struct AskedQuestion: Hashable, Sendable {
             }
             return rows
         }
+
+        /// The options an answer names; none when it is the person's own words.
+        func picks(in answer: String?) -> [String] {
+            guard let answer else { return [] }
+            if options.contains(answer) { return [answer] }
+            let parts = answer.components(separatedBy: ", ")
+            return parts.allSatisfy(options.contains) ? parts : []
+        }
     }
     public var callId: String
     /// Every question of the call (up to four).
@@ -183,6 +191,22 @@ public extension ChatMessage {
     }
 }
 
+/// Which message one answers, by the ids they have in the conversation.
+public struct ReplyLink: Hashable, Sendable {
+    /// How the answered message begins, as it stands now.
+    public struct Said: Hashable, Sendable {
+        public var mine: Bool
+        public var text: String
+        public var files: [String]
+        public var takenBack: Bool
+        public init(mine: Bool, text: String, files: [String] = [], takenBack: Bool = false) { self.mine = mine; self.text = text; self.files = files; self.takenBack = takenBack }
+    }
+    public var id: String
+    public var thread: String
+    public var said: Said?
+    public init(id: String, thread: String, said: Said? = nil) { self.id = id; self.thread = thread; self.said = said }
+}
+
 public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var id: String
     public var role: MessageRole
@@ -231,17 +255,54 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     var became: String?
     /// The person sent it from this phone, just now.
     var sent = false
+    /// Something only the bot is told (an agent's end or message, another session's or bot's words): its chat doesn't show it.
+    var forBot = false
+    /// The coding session this message says the bot started (`agent_opened`): its block stands here, and not again where the bot names it.
+    var opened: String?
+
+    // In a bot's conversation (an older MOSS says none of it):
+    /// The engine's id of it, which a reply to it and a reaction name; of files sent with a message, that message's.
+    public var message: String?
+    /// These files were sent with a message, in one: they go when it is taken back.
+    public var withMessage = false
+    /// The message it answers and the first one of that thread of replies (their `id`s), and how the answered one begins, for when it isn't loaded.
+    public var replyTo: String?
+    public var thread: String?
+    public var replied: ReplyLink.Said?
+    /// The bot's reaction to it, and the person's own by piece ("0" and up: the nth of `Markdown.pieces`; "f1": the file with that `n`).
+    public var reaction: String?
+    public var reactions: [String: String] = [:]
+    /// The bot corrected it; its sender took it back: then nothing of it is here but its place.
+    public var edited = false
+    public var takenBack = false
+
+    /// A bot corrected it: its words, or the line over files it sent without any.
+    mutating func correct(_ words: String) {
+        if text.isEmpty && !files.isEmpty { replyCaption = words } else { text = words }
+        edited = true
+    }
+    public mutating func takeBack() {
+        text = ""; file = nil; files = []; replyCaption = nil; delivery = nil
+        reaction = nil; reactions = [:]; edited = false; takenBack = true
+    }
+    public mutating func answers(_ to: ReplyLink?) { replyTo = to?.id; thread = to?.thread; replied = to?.said }
+    mutating func react(_ emoji: String?, by person: Bool, on piece: String) {
+        if person { reactions[piece] = emoji } else { reaction = emoji }
+    }
 
     public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
         var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
         message.markdownOnly = true
+        message.forBot = true
         return message
     }
 
     public static func routine(id: String, name: String?, text: String, failed: Bool, at: Int64) -> ChatMessage {
         let label = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let title = (label.isEmpty ? "Routine" : label) + (failed ? " failed" : "")
-        return report(id: id, title: title, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No result was returned." : text, at: at)
+        var result = report(id: id, title: title, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No result was returned." : text, at: at)
+        result.forBot = false
+        return result
     }
 
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
@@ -469,12 +530,16 @@ public enum EngineEvent: Hashable, Sendable {
     case statusLine(subject: String, line: String?)
     /// What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `nil`: it has answered.
     case turnStep(subject: String, text: String?)
-    /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it.
-    case replyBubble(subject: String, text: String, first: Bool)
+    /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to.
+    case replyBubble(subject: String, text: String, first: Bool, answers: ReplyLink? = nil)
     case toolActivity(subject: String, callId: String, icon: MossIcon?)
     case message(subject: String, ChatMessage)
     /// A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `nil` for none.
     case delivered(subject: String, id: String, mark: Delivery?)
+    /// A bot corrected a message already shown (`message_changed`): its words now, or the line over files it sent without any.
+    case corrected(subject: String, id: String, text: String)
+    /// A reaction to a message already shown (`message_reaction`), the person's own to one piece of it or the bot's; `emoji` `nil`: taken back.
+    case reacted(subject: String, id: String, mine: Bool, piece: String, emoji: String?)
     case sessionChanged(SessionRow)
     case sessionLink(SessionConnection)
     case cardRequested(Card)
@@ -934,14 +999,31 @@ public enum AgentReport {
     /// A background agent's end (`agent_finished`).
     public static func finished(id: String, backend: String?, end: AgentEnd, text: String, at: Int64, agent: String? = nil) -> ChatMessage {
         let title = title(backend: backend, end: end)
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ChatMessage(id: id, role: .note, text: title, at: at, agent: agent, backend: backend) }
-        return ChatMessage(id: id, role: .agent, text: text, at: at, title: title, agent: agent, backend: backend)
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return forBot(ChatMessage(id: id, role: .note, text: title, at: at, agent: agent, backend: backend)) }
+        return forBot(ChatMessage(id: id, role: .agent, text: text, at: at, title: title, agent: agent, backend: backend))
     }
 
     /// A background agent's message while it works (`agent_message`): its words with its name and no end; none, nothing to draw.
     public static func message(id: String, backend: String?, text: String, at: Int64, agent: String? = nil) -> ChatMessage? {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : ChatMessage(id: id, role: .agent, text: text, at: at, title: title(backend: backend, end: nil), agent: agent, backend: backend)
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : forBot(ChatMessage(id: id, role: .agent, text: text, at: at, title: title(backend: backend, end: nil), agent: agent, backend: backend))
     }
+
+    /// An agent that wasn't started (`agent_start_refused`): the bot is told, and says itself what the person should know.
+    public static func notStarted(id: String, backend: String, reason: String, at: Int64) -> ChatMessage {
+        forBot(ChatMessage(id: id, role: .note, text: DeliveryWords.agentNotStarted(backend: AgentLook.of(backend).name, reason: reason), at: at, backend: backend))
+    }
+
+    /// A coding agent its bot started is up (`agent_opened`): its session's block, as the bot's own, where it stands in the chat.
+    public static func opened(id: String, session: String, backend: String?, title: String?, at: Int64) -> ChatMessage {
+        struct Block: Encodable { let type = "session", id: String, title: String }
+        let name = title.map { $0.components(separatedBy: .controlCharacters).joined(separator: " ") }.map { String($0.prefix(120)) } ?? AgentLook.of(backend).name
+        let block = (try? JSONEncoder().encode(Block(id: session, title: name))).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        var message = ChatMessage(id: id, role: .agent, text: "```moss-bot\n\(block)\n```", at: at)
+        message.opened = session
+        return message
+    }
+
+    private static func forBot(_ m: ChatMessage) -> ChatMessage { var m = m; m.forBot = true; return m }
 
     /// An agent's message names no backend; one of the same agent's other items on the page (its end) may. Such a message
     /// takes that backend's name; with none, it stays "Agent".

@@ -28,10 +28,11 @@ internal class SolidSign(private val icon: MossIcon) {
         val d = if (i == 0) part else "M$part"
         val open = when (icon) {
             MossIcon.Calendar -> i >= 3
-            MossIcon.Chat, MossIcon.Folder -> i > 0
+            MossIcon.Chat, MossIcon.Folder, MossIcon.Memory -> i > 0
+            MossIcon.Agent -> i > 2
             else -> false
         }
-        Triple(PathParser().parsePathString(d).toPath(), open, part.endsWith("Z"))
+        Triple(PathParser().parsePathString(d).toPath(), open, part.endsWith("Z") || icon == MossIcon.Laptop)
     }
 
     /** Into a layer of its own: what stays open is taken out of it. */

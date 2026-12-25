@@ -22,7 +22,7 @@ import { AttachmentBook } from "../../../src/tree/computer-tools";
 import type { McpResult, McpServerPlacement } from "../../../src/computers/mcp";
 import { otherComputersLine } from "../../../src/bots/prompt";
 import { devicesBlock } from "../../../src/runtime-sdk/turn-loop/prompt";
-import { phoneOnlyLine } from "../../../src/tree/route";
+import { phoneNoShellLine } from "../../../src/tree/route";
 import { toolsNamedIn } from "../../helpers/named-tools";
 import { Cluster, type TestComputer, until } from "../../tree/cluster-support";
 
@@ -182,7 +182,7 @@ test("what an attached bot reads about its environments names no tool it doesn't
     textOf(await s.tool("list_environments")),
     textOf(await s.tool("attach_environment", { environment_id: "Beta" })),
     textOf(await s.tool("attach_environment", { environment_id: "Alpha" })),
-    phoneOnlyLine("Sam-s-iPhone", "Alpha"),
+    phoneNoShellLine("Sam-s-iPhone", "Alpha"),
   ];
   expect(read.flatMap((text) => toolsNamedIn(text).filter((name) => !has.has(name)))).toEqual([]);
   // The rule sees a name it should: the sentence that stood here before.

@@ -51,6 +51,8 @@ struct VACardHeader: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+        // Read as one heading, its second line with it, as a list's rows are.
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -217,15 +219,15 @@ struct VAListItem: View {
 
     var body: some View {
         if action == nil {
-            words(host: nil).frame(maxWidth: .infinity, alignment: .leading)
+            words.frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            let to = VisualLinks.destination(action, shown: title)
+            let to = VisualLinks.destination(action)
             let allowed = VisualLinks.sends(action) ? block.canSend : VisualLinks.opens(action) ? (block.canOpen && to != nil) : true
             SwiftUI.Button {
                 block.press(title) { trigger(title, action, validateForm: false) }
             } label: {
                 HStack {
-                    words(host: to?.host)
+                    words
                     Spacer(minLength: 4)
                     MossGlyph(.chevronRight, size: 15).foregroundStyle(VisualTheme.subtle).accessibilityHidden(true)
                 }
@@ -235,8 +237,8 @@ struct VAListItem: View {
             .buttonStyle(UndimmedButtonStyle())
             .disabled(block.live || title.isEmpty || !allowed)
             .opacity(block.live || title.isEmpty || !allowed ? VisualTheme.waitingOpacity : 1)
-            .accessibilityLabel(to?.host.map { "\(VisualInline.spoken(title)) (\($0))" } ?? VisualInline.spoken(title))
-            .accessibilityHint(to?.url.absoluteString ?? "")
+            .accessibilityLabel(VisualInline.spoken(title))
+            .accessibilityHint(to?.absoluteString ?? "")
         }
     }
 
@@ -245,13 +247,10 @@ struct VAListItem: View {
         action == nil && [title, subtitle ?? ""].allSatisfy { text in !VisualInline.attributed(text).runs.contains { $0.link != nil } }
     }
 
-    /// The row's words: inline Markdown, a link in it a link in a plain row and its words (and host) in a pressable one.
-    private func words(host: String?) -> some View {
+    /// The row's words: inline Markdown, a link in it a link in a plain row and its words in a pressable one.
+    private var words: some View {
         VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 0) {
-                VisualInlineText(text: title, links: action == nil).font(.subheadline.weight(.medium)).foregroundStyle(action == nil ? Color.primary : CardPalette.reply(accent, .text))
-                if let host { VisualHost(host: host) }
-            }
+            VisualInlineText(text: title, links: action == nil).font(.subheadline.weight(.medium)).foregroundStyle(action == nil ? Color.primary : CardPalette.reply(accent, .text))
             if let subtitle, !subtitle.isEmpty {
                 VisualInlineText(text: subtitle, links: action == nil).font(.footnote).foregroundStyle(VisualTheme.subtle)
             }
@@ -366,7 +365,7 @@ struct VAButton: View {
     @Environment(\.openUITrigger) private var trigger
 
     var body: some View {
-        let to = VisualLinks.destination(action, shown: label)
+        let to = VisualLinks.destination(action)
         let allowed = VisualLinks.sends(action) ? block.canSend : VisualLinks.opens(action) ? (block.canOpen && to != nil) : true
         let primary = (variant ?? (form?.buttons == 1 ? .primary : .secondary)) == .primary
         // A primary button is filled with its own colour, else the card's accent, else the text's colour; a secondary one is
@@ -379,10 +378,7 @@ struct VAButton: View {
         SwiftUI.Button {
             block.press(visualMessage(label: label, form: form)) { trigger(label, action, validateForm: false) }
         } label: {
-            HStack(spacing: 0) {
-                Text(verbatim: label)
-                if let host = to?.host { VisualHost(host: host, onInverse: primary, ink: fill != nil ? words : nil) }
-            }
+            Text(verbatim: label)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(words)
             .padding(.vertical, 8).padding(.horizontal, 14)
@@ -394,8 +390,7 @@ struct VAButton: View {
         .buttonStyle(.plain)
         .disabled(off)
         .opacity(off ? VisualTheme.waitingOpacity : 1)
-        .accessibilityLabel(to?.host.map { "\(label) (\($0))" } ?? label)
-        .accessibilityHint(to?.url.absoluteString ?? "")
+        .accessibilityHint(to?.absoluteString ?? "")
     }
 }
 
@@ -713,19 +708,6 @@ struct VASlider: View {
 }
 
 // MARK: Shared pieces
-
-/// The host after a control's words: isolated left to right, so the real host reads as itself.
-struct VisualHost: View {
-    let host: String
-    var onInverse = false
-    /// The words' colour on a coloured fill (the palette's ink), when the fill is a named colour.
-    var ink: Color? = nil
-    var body: some View {
-        Text(verbatim: " (\u{2066}\(host)\u{2069})")
-            .foregroundStyle(ink.map { $0.opacity(0.75) } ?? (onInverse ? VisualTheme.onInverse.opacity(0.75) : VisualTheme.subtle))
-            .environment(\.layoutDirection, .leftToRight)
-    }
-}
 
 private struct VisualFieldLine: ViewModifier {
     let slot: VisualFieldSlot?

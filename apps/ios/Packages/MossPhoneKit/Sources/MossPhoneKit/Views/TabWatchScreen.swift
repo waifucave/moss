@@ -8,10 +8,13 @@ extension TabWatchModel: Identifiable {
 /// The live view of a tab a bot or a coding session is driving on the person's computer. Watching only.
 public struct TabWatchScreen: View {
     @Bindable var model: TabWatchModel
+    /// It is part of a page (the bot's Screen) and no sheet of its own: no title and no Done.
+    var within = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
     public init(model: TabWatchModel) { self.model = model }
+    init(model: TabWatchModel, within: Bool) { self.model = model; self.within = within }
 
     public var body: some View {
         VStack(spacing: 12) {
@@ -55,9 +58,7 @@ public struct TabWatchScreen: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16).padding(.top, 8)
-        .navigationTitle("Browser")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        .modifier(SheetBar(shown: !within) { dismiss() })
         .task { model.start() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } }
         .onDisappear { model.stop() }
@@ -128,6 +129,17 @@ public struct TabWatchScreen: View {
                     .frame(minHeight: 44)
             }
         }
+    }
+}
+
+private struct SheetBar: ViewModifier {
+    let shown: Bool
+    let done: () -> Void
+    func body(content: Content) -> some View {
+        if shown {
+            content.navigationTitle("Browser").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { done() } } }
+        } else { content }
     }
 }
 

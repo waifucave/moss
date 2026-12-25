@@ -36,7 +36,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
-	<false/>
+	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>MOSS uses the camera to read the pairing code shown on your environment, and to take a picture you choose to send. Nothing is recorded otherwise.</string>
 	<key>NSLocalNetworkUsageDescription</key>
@@ -51,6 +51,8 @@
 	<string>$(MOSS_COMMIT)</string>
 	<key>MossPairingGroup</key>
 	<string>$(AppIdentifierPrefix)com.waifucave.moss.pairing</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

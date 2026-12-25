@@ -39,7 +39,7 @@ final class PhoneTabRowUITests: XCTestCase {
 
     func testTapAndDragSelectTheReleaseSlot() {
         let code = Bundle(for: Self.self).bundleURL.lastPathComponent.contains("MOSSCode")
-        let names = code ? ["Home", "Canvas", "Environments"] : ["Chat", "Routines", "Files"]
+        let names = code ? ["Home", "Canvas", "Environments"] : ["Chat", "Routines", "Library", "More"]
         let app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")
         app.launchArguments = ["-screen", code ? "home" : "conversation", "-scenario", "quiet"]
         app.launch()
@@ -56,22 +56,27 @@ final class PhoneTabRowUITests: XCTestCase {
             let item = button(index)
             XCTAssertTrue(item.waitForExistence(timeout: 20))
             XCTAssertTrue(item.wait(for: \.isSelected, toEqual: true, timeout: 10))
-            XCTAssertEqual(row.buttons.count, 3)
+            XCTAssertEqual(row.buttons.count, names.count)
             let page: XCUIElement
             if index == 0 {
                 page = code ? app.staticTexts["What shall we work on?"] : app.descendants(matching: .any)["bot-top-name"]
+            } else if names[index] == "More" {
+                // (What a bot remembers is in its settings since 2026-12-24; the page begins with its plugins.)
+                page = app.descendants(matching: .any)["place-plugins"]
             } else {
                 page = app.navigationBars[names[index]]
             }
             XCTAssertTrue(page.waitForExistence(timeout: 10), "The matching page opens")
             XCTAssertFalse(app.buttons["rail-settings"].exists)
             let frame = row.frame
-            XCTAssertEqual(frame.width, 252, accuracy: 2)
+            // Three share 252; a bot's four (its library and the page with every block, 2026-12-24) have 68 each.
+            let slot: CGFloat = names.count < 4 ? 84 : 68
+            XCTAssertEqual(frame.width, slot * CGFloat(names.count), accuracy: 2)
             XCTAssertEqual(frame.height, 44, accuracy: 1)
-            XCTAssertEqual(item.frame.width, 84, accuracy: 1)
+            XCTAssertEqual(item.frame.width, slot, accuracy: 1)
             XCTAssertGreaterThanOrEqual(item.frame.height, 44)
             XCTAssertEqual(row.buttons.allElementsBoundByIndex.filter { $0.isSelected }.count, 1)
-            XCTAssertEqual(item.frame.midX, frame.minX + (CGFloat(index) + 0.5) * 84, accuracy: 4)
+            XCTAssertEqual(item.frame.midX, frame.minX + (CGFloat(index) + 0.5) * slot, accuracy: 4)
             print("IW picker \(code ? "code" : "moss") \(phase) \(names[index]) frame=\(frame)")
             XCTAssertEqual(frame, original, "The same control stays fixed across tabs and keyboard dismissal")
             XCTAssertEqual(app.otherElements.matching(identifier: "phone-tabs").count, 1)
@@ -113,7 +118,7 @@ final class PhoneTabRowUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         phase = "after-keyboard"
         check(0)
-        for index in [1, 2, 0] {
+        for index in Array(1..<names.count) + [0] {
             button(index).tap()
             check(index)
         }
@@ -162,36 +167,37 @@ final class PhoneTabRowUITests: XCTestCase {
             let shot = XCUIScreen.main.screenshot()
             try shot.pngRepresentation.write(to: rest, options: .atomic)
             if code { try checkHomeField(app, in: shot) }
-            let from = row.coordinate(withNormalizedOffset: CGVector(dx: 1.0 / 6, dy: 0.5))
+            let slots = CGFloat(code ? 3 : 4)
+            let from = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5 / slots, dy: 0.5))
             // Hold off-centre so the picture distinguishes tracking from snapping.
-            let to = row.coordinate(withNormalizedOffset: CGVector(dx: 0.58, dy: 0.5))
+            let to = row.coordinate(withNormalizedOffset: CGVector(dx: 1.74 / slots, dy: 0.5))
             let marker = folder.appendingPathComponent("moss-native-row-hold-\(appearance)")
             try Data().write(to: marker)
             from.press(forDuration: 0.2, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 12)
             XCTAssertTrue(row.buttons.element(boundBy: 1).wait(for: \.isSelected, toEqual: true, timeout: 10))
             // A continuous return sweep gives the picture runner both the
             // lens crossing an icon and the spring settling after release.
-            let center = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let center = row.coordinate(withNormalizedOffset: CGVector(dx: 1.5 / slots, dy: 0.5))
             center.press(forDuration: 0.3, thenDragTo: from, withVelocity: XCUIGestureVelocity(rawValue: 75),
                          thenHoldForDuration: 0.4)
             XCTAssertTrue(first.wait(for: \.isSelected, toEqual: true, timeout: 10))
             XCTAssertTrue(first.isHittable)
-            // Hold on the original page, then traverse all three names in
+            // Hold on the original page, then traverse every name in
             // one gesture. Only the last destination should open on release.
-            let last = row.coordinate(withNormalizedOffset: CGVector(dx: 5.0 / 6, dy: 0.5))
+            let last = row.coordinate(withNormalizedOffset: CGVector(dx: 1 - 0.5 / slots, dy: 0.5))
             from.press(forDuration: 1.0, thenDragTo: last, withVelocity: XCUIGestureVelocity(rawValue: 75),
                        thenHoldForDuration: 0.5)
-            let third = row.buttons.element(boundBy: 2)
-            XCTAssertTrue(third.wait(for: \.isSelected, toEqual: true, timeout: 10))
+            let end = row.buttons.element(boundBy: code ? 2 : 3)
+            XCTAssertTrue(end.wait(for: \.isSelected, toEqual: true, timeout: 10))
             try FileManager.default.removeItem(at: marker)
-            XCTAssertTrue(third.isHittable)
+            XCTAssertTrue(end.isHittable)
             app.terminate()
         }
     }
 
     func testTabIconsAtLargestSizeInBothAppearances() throws {
         let code = Bundle(for: Self.self).bundleURL.lastPathComponent.contains("MOSSCode")
-        let names = code ? ["Home", "Canvas", "Environments"] : ["Chat", "Routines", "Files"]
+        let names = code ? ["Home", "Canvas", "Environments"] : ["Chat", "Routines", "Library", "More"]
         for dark in [false, true] {
             let app = XCUIApplication(bundleIdentifier: code ? "com.waifucave.moss.code.ios" : "com.waifucave.moss.ios")
             app.launchArguments = ["-screen", code ? "home" : "conversation", "-scenario", "quiet",
@@ -201,7 +207,7 @@ final class PhoneTabRowUITests: XCTestCase {
             XCTAssertTrue(row.waitForExistence(timeout: 30))
             XCTAssertEqual(row.elementType, .other)
             XCTAssertFalse(app.segmentedControls["phone-tabs"].exists)
-            XCTAssertEqual(row.buttons.count, 3)
+            XCTAssertEqual(row.buttons.count, names.count)
             XCTAssertTrue(row.buttons[names[0]].wait(for: \.isSelected, toEqual: true, timeout: 10))
             let shot = row.screenshot()
             let attachment = XCTAttachment(screenshot: shot)
@@ -219,8 +225,8 @@ final class PhoneTabRowUITests: XCTestCase {
             // The unselected slots must match plain paper or black,
             // while the selected icon has a visible resting mark.
             let page = dark ? 0 : 255
-            for slot in 0..<3 {
-                let x = slot * w / 3 + w / 15
+            for slot in names.indices {
+                let x = slot * w / names.count + w / (5 * names.count)
                 let difference = abs(Int(gray[(h / 2) * w + x]) - page)
                 print("IW track dark=\(dark) slot=\(slot) difference=\(difference)")
                 if slot == 0 { XCTAssertGreaterThan(difference, 8) }
@@ -231,7 +237,7 @@ final class PhoneTabRowUITests: XCTestCase {
                 XCTAssertTrue(item.exists && item.isHittable)
                 XCTAssertEqual(item.label, name)
                 // Sample just the icon at the centre of each slot.
-                let mid = (2 * i + 1) * w / 6
+                let mid = (2 * i + 1) * w / (2 * names.count)
                 var samples = [UInt8]()
                 for y in (h / 4)..<(3 * h / 4) {
                     for x in (mid - w / 22)..<(mid + w / 22) { samples.append(gray[y * w + x]) }

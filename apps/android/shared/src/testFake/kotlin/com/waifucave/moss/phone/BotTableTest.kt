@@ -88,7 +88,7 @@ class BotTableTest {
         .map { File(it, "plugins/moss/plugins/conversation/bubble-cases.json") }.first { it.isFile }.readText())
     private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
     private fun JSONArray.words() = List(length()) { getString(it) }
-    private fun words(cell: List<MdInline>) = cell.filter { !it.muted }.joinToString("") { it.text }
+    private fun words(cell: List<MdInline>) = cell.joinToString("") { it.text }
     /** The answer as it stands: the words of its bubbles, and its tables. */
     private fun drawn(text: String): Pair<List<String>, List<MdBlock.Table>> {
         val pieces = replyPieces(MarkdownParser.segments(text)) ?: listOf(ReplyPiece.Words(MarkdownParser.parse(MarkdownTables.whole(text), tables = true)))
@@ -202,7 +202,7 @@ class BotTableTest {
     @Test fun aRowIsReadWithItsHeadsAndItsLinksOpen() {
         show("| Name | Note | Size |\n|---|---|---|\n| One | [the notes](https://example.org/n) |  |\n| Two | `run` | 4 GB |")
         val rows = compose.onAllNodesWithTag("table-row", useUnmergedTree = true).fetchSemanticsNodes()
-        assertEquals(listOf("Name: One. Note: the notes (example.org)", "Name: Two. Note: run. Size: 4 GB"), rows.map { it.config[SemanticsProperties.ContentDescription].single() })
+        assertEquals(listOf("Name: One. Note: the notes", "Name: Two. Note: run. Size: 4 GB"), rows.map { it.config[SemanticsProperties.ContentDescription].single() })
         assertEquals(listOf("Open example.org"), rows[0].config[SemanticsActions.CustomActions].map { it.label })
         compose.onNode(hasContentDescription("Table: Name, Note, Size"), useUnmergedTree = true).assertExists()
     }

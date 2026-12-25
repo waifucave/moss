@@ -241,7 +241,7 @@ class MarkdownTest {
                 com.waifucave.moss.phone.ui.MessageRow(result, "Wren", com.waifucave.moss.phone.ui.ReplyStyle.Bubbles)
             }
         }
-        val words = "Morning brief: Two updates before the team meeting.\n• The release checks passed.\n• Three new issues need review.\nRead the weekly report (example.com)."
+        val words = "Morning brief: Two updates before the team meeting.\n• The release checks passed.\n• Three new issues need review.\nRead the weekly report."
         assertEquals(1, compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(words)).fetchSemanticsNodes().size)
         for (mark in listOf("**", "](")) {
             assertTrue(compose.onAllNodes(hasText(mark, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
@@ -258,36 +258,31 @@ class MarkdownTest {
         assertTrue(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Codex finished: Fixed it.")).fetchSemanticsNodes().isNotEmpty())
     }
 
-    @Test fun aLinkWhoseWordsAreNotItsTargetShowsTheRealHost() {
-        val r = inl("[https://bank.com](https://evil.example/login)")
-        val note = r.single { it.muted }
-        assertEquals(" (evil.example)", note.text)
-        assertTrue(note.link == null)
-        // The host after a user@ is the real one.
-        assertEquals(" (evil.example)", inl("[bank](https://bank.com@Evil.Example/x)").single { it.muted }.text)
-        assertEquals(" (a@b.co)", inl("[write](mailto:a@b.co)").single { it.muted }.text)
-        // Words that are the target or its host need no note; a bare URL none either.
-        assertTrue(inl("[https://example.com/a](https://example.com/a)").none { it.muted })
-        assertTrue(inl("[example.com](https://example.com/a)").none { it.muted })
-        assertTrue(inl("see https://example.com/a").none { it.muted })
-        // A refused target gets no link and no note.
-        assertTrue(inl("[x](javascript:alert(1))").none { it.muted || it.link != null })
+    /** The owner, 2026-12-23: a link shows its words alone on every surface. (The host stood after the words.) The iPhone's rows. */
+    @Test fun aLinkShowsItsWordsAlone() {
+        assertEquals("https://bank.com and the notes", plain(inl("[https://bank.com](https://evil.example/login) and [the notes](https://example.com/n)")))
+        assertEquals("write", plain(inl("[write](mailto:a@b.co)")))
+        assertEquals("https://example.com/a", plain(inl("[https://example.com/a](https://example.com/a)")))
+        assertEquals("see https://example.com/a", plain(inl("see https://example.com/a")))
+        // Where it goes stays the link's; a refused target gets no link.
+        assertEquals(listOf("https://evil.example"), inl("[bank](https://evil.example)").mapNotNull { it.link })
+        assertTrue(inl("[x](javascript:alert(1))").none { it.link != null })
     }
 
     @Test fun aBackslashInAWebAddressIsNotALink() {
         val r = inl("[good.com](https://evil.com\\@good.com)")
         assertEquals("good.com", plain(r))
-        assertTrue(r.none { it.link != null || it.muted })
+        assertTrue(r.none { it.link != null })
         assertNull(MarkdownParser.safeLink("http://evil.com\\@good.com"))
         assertEquals("evil.com", MarkdownParser.hostOf("https://evil.com\\@good.com"))
     }
 
     @Test fun aScreenReaderGetsTheRenderedText() {
         val plainText = MarkdownParser.plainText(parse("## Title\n\n**bold** and [a link](https://example.com/x)\n\n- one\n- two\n\n1. first"))
-        assertEquals("Title\nbold and a link (example.com)\n\u2022 one\n\u2022 two\n1. first", plainText)
+        assertEquals("Title\nbold and a link\n\u2022 one\n\u2022 two\n1. first", plainText)
         assertTrue(!plainText.contains("**") && !plainText.contains("]("))
         compose.setContent { MossTheme(false) { MarkdownText("**bold** [a link](https://example.com/x)", speaker = "Alpha") } }
-        assertTrue(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Alpha: bold a link (example.com)")).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Alpha: bold a link")).fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test fun deepNestingDoesNotThrow() {

@@ -253,7 +253,7 @@ export function prepareRunTool(d: Omit<RunToolDeps, "run">, input: unknown): Run
   if (d.home().has(name)) return { error: `${name} is one of your tools here: call it directly, not through run_tool.` };
   const env = d.environment(wanted);
   if ("refused" in env) return { error: env.refused };
-  if ("phone" in env) return { error: `${env.phone} is a phone, which has MOSS's built-in browser only: ${name} doesn't run there. Nothing ran.` };
+  if ("phone" in env) return { error: `${env.phone} is a phone, which runs no plugin's tools: ${name} doesn't run there. Nothing ran.` };
   if (env.computer === d.self()) return { error: `${name} isn't one of this environment's tools. Nothing ran.` };
   const others = d.others();
   const tool = others.find((t) => t.full === name && t.computers.includes(env.computer));

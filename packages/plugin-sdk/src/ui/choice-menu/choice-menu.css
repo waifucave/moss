@@ -140,6 +140,8 @@
 }
 
 .cl-menu__end {
+  /* The sign for the Backspace key isn't in Windows' own face: without a font that has it named, the window stood still for up to 5 s while one was looked for. */
+  font-family: var(--moss-font-sans, system-ui, sans-serif), "Segoe UI Symbol";
   justify-content: flex-end;
   min-width: 14px;
   color: var(--moss-color-text-muted);

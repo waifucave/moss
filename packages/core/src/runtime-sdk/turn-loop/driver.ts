@@ -81,14 +81,18 @@ import { RESOURCES_NAME } from "./mcp-resources";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
-import { formatTurnInput, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
-import { besideMessage } from "../../bots/basic-replies";
+import { formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
+import { besideMessage, BOT_TURN_LINE } from "../../bots/basic-replies";
+import { cutOffLine, INTO_YOUR_THREAD, NEW_WAY, ONLY_SENT, personLine, reactionInput } from "../../bots/messages/lines";
+import { MESSAGE_TOOL, messageTools, replyIdOf, TALKING_NAMES, TALKING_TOOLS, type PersonMessages } from "../../bots/messages/tools";
+import { inOwnThread, ROUTINE_REPORT_OWN } from "../../bots/messages/ways";
+import { WordsOfCall } from "../../bots/messages/writing";
 import { botPageCalls, type PageCallDoors } from "./page-calls";
 import { embeddedSessionOptions, fillProvider } from "./embedded-session";
 import { mergedHooks } from "./hook-merge";
 import { NAMESPACE_RE } from "@waifucave/moss-plugin-sdk";
 import { GLOSSARY_TOOL_NAME, glossaryTool, type GlossaryDeps } from "./glossary";
-import { GONE_BOT_TOOLS, GONE_BUILTINS, GONE_TWINS, goneToolsHook } from "./gone-tools";
+import { GONE_BOT_TOOLS, GONE_OWN_THREAD, GONE_BUILTINS, GONE_TWINS, goneToolsHook } from "./gone-tools";
 import { pluginLine, textInPrompt, textsWithLoad } from "./plugin-texts";
 import { GET_FILE_TOOL } from "../../sessions/get-file-tool";
 import { FileFormStream, filesInWords, takeFileForms } from "../../bots/file-forms";
@@ -374,7 +378,10 @@ export interface BotDriverDeps {
   /** `get_file` for a session (`sessions/get-file-tool.ts`). */
   getFile?(ctx: BotSessionContext, elsewhere: () => boolean): CoreToolDef | undefined;
   /** Records the files one `send_file` call showed, in that session's conversation. */
-  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string): boolean | Promise<boolean>;
+  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string, sent?: { of?: string; replyTo?: string }): boolean | Promise<boolean>;
+  /** A bot's own conversation: what the bot writes stays its own, and it messages the person with a tool (`bots/messages/`). Left out, with the local model,
+   *  and with a model that takes no tools: what it writes is what the person reads, as it was. */
+  messages?: PersonMessages;
   /** What the conversation saw, for the approvals (lane C's `SeenUrls`: a page whose address came from the user or a
    *  search hit runs without asking, a few a user's turn): each new turn's start (never a fold) with the origin the
    *  host gave it, each input as it arrived (folds too), and each tool's result as the tool returned it, before any
@@ -497,7 +504,7 @@ export function takesTurnInput(msg: Record<string, unknown>): boolean {
 /** The persisted half of a session's runtime: the transcript's id; the background tasks its runtime runs (written as each
  *  starts and ends, so an engine that stops or crashes leaves them on disk); and those a runtime that went away took with
  *  it, which the bot is told of at its next turn (`cutTasksNote`), once. */
-interface DriverState { backendSessionId: string; tasks?: KeptTask[]; cut?: KeptTask[]; /** The plugin texts the conversation has had (`textKeyOf`). */ texts?: string[] }
+interface DriverState { backendSessionId: string; /** The conversation knows that what the bot writes is its own thread (`NEW_WAY`). */ ownThread?: true; tasks?: KeptTask[]; cut?: KeptTask[]; /** The plugin texts the conversation has had (`textKeyOf`). */ texts?: string[] }
 
 function keptTasks(v: unknown): KeptTask[] | undefined {
   if (!Array.isArray(v)) return undefined;
@@ -688,6 +695,8 @@ const LIVE_FOLDER_FILE_TOOLS: ReadonlySet<string> = new Set(["Read", "Write", "E
 const PROMPT_HOLD_TIMEOUT_S = Math.floor(2_147_483_647 / 1000);
 /** The most times one host turn goes on after a core tool ended the runtime's turn (`CoreToolResult.endTurn`). */
 export const MAX_CONTINUATIONS = 4;
+/** The runtime ends the turn at a hook's word, as MOSS asked for a message that is the last thing (`ends_turn`): the person is told nothing of it. */
+const ENDS_WITH_MESSAGE = "The turn ends with the message.";
 const SANDBOX_CHANGED = "MOSS continues this turn under a changed sandbox.";
 /** The most times one host turn tells the bot of files it named that were not shown. */
 const MAX_FILE_NOTES = 3;
@@ -1036,6 +1045,15 @@ export class BotSessionDriver implements SessionDriver {
   #recordsWaiting = 0;
   /** The bot's message as it is being written, its files blocks left out. */
   readonly #writing = new FileFormStream();
+  /** What the bot writes is its own thread now, and it messages the person with a tool (`BotDriverDeps.messages`): as the runtime was opened. */
+  #ownThread = false;
+  /** The message being written now, by its call: followed until it is sent or refused. One at a time: another one of the same round comes whole. */
+  #draft: { call: string; index: number; words: WordsOfCall; begun?: boolean } | undefined;
+  /** What was sent to the person in this host turn, and the call its turn ends with. */
+  #sent: string[] = [];
+  #endsWith: string | undefined;
+  /** The message the bot was cut off in that it has been told of. */
+  #cutOffTold: string | undefined;
   /** What the bot is to be told of files that were not shown and no runtime turn has taken, and how many times it was told in this host turn. */
   #fileNotes: string[] = [];
   #fileNotesSaid = 0;
@@ -1067,7 +1085,7 @@ export class BotSessionDriver implements SessionDriver {
     // older build that holds a NAME is resolved by that name once.
     let attached: string | undefined;
     let attachedDevice: string | undefined;
-    // A phone the session was attached to (its device recorded): it starts there again, with the built-in browser only.
+    // A phone the session was attached to (its device recorded): it starts there again, in the files of its MOSS folder.
     let phone: { device: string; name: string } | undefined;
     if (deps.tree !== undefined && shell === "attached") {
       const recorded = ctx.attachedComputer ?? (ctx.parentSession === undefined ? undefined : deps.tree.attachments?.get(ctx.parentSession));
@@ -1115,7 +1133,7 @@ export class BotSessionDriver implements SessionDriver {
       folder: ctx.paths.root,
       replyFiles: () => this.#d.replyFiles?.(ctx),
       getFile: (elsewhere) => this.#d.getFile?.(ctx, elsewhere),
-      recordReplyFiles: (entries, caption) => this.#d.recordReplyFiles?.(ctx.sessionId, entries, caption) ?? false,
+      recordReplyFiles: (entries, caption, sent) => this.#d.recordReplyFiles?.(ctx.sessionId, entries, caption, sent) ?? false,
       ...(ctx.visitedChanged === undefined ? {} : { visitedChanged: (visited) => ctx.visitedChanged!(visited) }),
     }, this.#router, deps.tree);
     this.#log = deps.log ?? (() => {});
@@ -1139,7 +1157,7 @@ export class BotSessionDriver implements SessionDriver {
         this.#ranBefore = true;
         const tasks = keptTasks(raw.tasks);
         const cut = keptTasks(raw.cut);
-        return (this.#state = { backendSessionId: raw.backendSessionId, ...(tasks === undefined ? {} : { tasks }), ...(cut === undefined ? {} : { cut }), ...(Array.isArray(raw.texts) ? { texts: raw.texts.filter((t): t is string => typeof t === "string").slice(0, 500) } : {}) });
+        return (this.#state = { backendSessionId: raw.backendSessionId, ...(raw.ownThread === true ? { ownThread: true as const } : {}), ...(tasks === undefined ? {} : { tasks }), ...(cut === undefined ? {} : { cut }), ...(Array.isArray(raw.texts) ? { texts: raw.texts.filter((t): t is string => typeof t === "string").slice(0, 500) } : {}) });
       }
     } catch (err) {
       // None yet, or nothing in it that can be read as one. A file that can't be read just now (too many open files) is not "none": a new
@@ -2068,7 +2086,9 @@ export class BotSessionDriver implements SessionDriver {
     try { this.#d.observe?.toolResult?.(this.#ctx, seenName, response, seenInput); } catch { /* an observer never fails the call */ }
     // A core tool asked for the turn to end here (`#continueWith`): the runtime stops after this round, and `turn`
     // goes on in a new runtime turn.
-    const stop = this.#continueWith !== undefined ? { continue: false, stopReason: SANDBOX_CHANGED } : {};
+    const ends = this.#endsWith !== undefined && this.#endsWith === (input.tool_use_id ?? toolUseId);
+    if (ends) this.#endsWith = undefined;
+    const stop = this.#continueWith !== undefined ? { continue: false, stopReason: SANDBOX_CHANGED } : ends ? { continue: false, stopReason: ENDS_WITH_MESSAGE } : {};
     // A command that ran here, failed, and names another computer's path: told where that path is, beside its result.
     const failedHere = !remote && name === "Bash" && typeof input.tool_response === "string" && bashFailed(input.tool_response);
     // And a command that ran in the sandbox and failed for want of a network: the one line saying it can be asked to run outside.
@@ -2301,15 +2321,17 @@ export class BotSessionDriver implements SessionDriver {
     const servers = all.filter((s) => !refused.has(`${s.plugin}\u0000${s.server}`));
     const origin = () => this.#origin;
     const mcpServers: Record<string, McpServerConfig> = {};
+    const ownThread = this.#ownThread = this.#takesMessages();
     // The core tools, and `Glossary` over everything the session has (spec §6.8): it loads the on-demand tools.
-    const others = (): readonly CoreToolDef[] => [...(this.#d.coreTools?.(ctx, origin, () => this.#started) ?? []), ...this.#computerTools()].filter((t) => t.name !== GLOSSARY_TOOL_NAME && (small === undefined || small.coreTools.has(t.name))).map((t) => this.#endTurnAware(t));
+    const others = (): readonly CoreToolDef[] => [...(this.#d.coreTools?.(ctx, origin, () => this.#started) ?? []), ...this.#computerTools()].filter((t) => t.name !== GLOSSARY_TOOL_NAME && (small === undefined || small.coreTools.has(t.name))).concat(ownThread ? this.#messageTools() : []).map((t) => this.#endTurnAware(t));
     const names = botModelNames(merged, [...BOT_BUILTIN_TOOLS, ...others().map(t => t.name)]);
     const promptServers = this.#promptServers(servers, names);
     // The person's read rules this runtime holds (read with the sandbox at the turn's start, or now for a direct open).
     const person = hostSandbox !== undefined ? hostSandbox.person : this.#d.readRules?.();
     this.#builtPerson = person?.signature;
     const systemPrompt = small !== undefined ? small.prompt(ctx) : harnessPrompt({
-      bot: { id: bot.id, name: typeof bot.name === "string" ? bot.name : (bot.name as { en: string }).en, instructions: bot.instructions },
+      bot: { id: bot.id, name: typeof bot.name === "string" ? bot.name : (bot.name as { en: string }).en, instructions: ownThread ? inOwnThread(bot.instructions) : bot.instructions },
+      ...(ownThread ? { ownThread: true as const } : {}),
       kind: ctx.kind, computer: ctx.computer, memory: ctx.memoryBlock(this.#router === undefined ? undefined : { shell: this.#router.shell }),
       ...(this.#router?.shell === "attached" ? { attached: true } : {}),
       ...(this.#attachedNoteLine() === undefined ? {} : { attachedNote: this.#attachedNoteLine()! }),
@@ -2334,7 +2356,7 @@ export class BotSessionDriver implements SessionDriver {
       told: (change) => this.#textsTold(change),
       loaded: (tools) => this.#d.mcp?.loads?.loaded(ctx.sessionId, tools.map((n) => names.host(n))),
       ...(this.#d.mcp?.starting === undefined ? {} : { starting: () => this.#d.mcp!.starting!(ctx) }),
-      gone: { ...GONE_TWINS, ...GONE_BOT_TOOLS },
+      gone: { ...GONE_TWINS, ...(ownThread ? GONE_OWN_THREAD : GONE_BOT_TOOLS) },
       bot: bot.id,
       // The tools only another environment has, on the ones this session attached to: found with their schemas, run with run_tool.
       others: () => this.#otherToolItems(),
@@ -2474,7 +2496,7 @@ export class BotSessionDriver implements SessionDriver {
       disallowedTools: [...(base.disallowedTools ?? []), ...(small !== undefined ? [] : GONE_BUILTINS)],
       // `Glossary` finds and loads what isn't loaded (the agent SDK's `hostToolSearch`); `Glob` and `Grep` start
       // on-demand (§6.7 [D]), as do plugin tools their manifest doesn't preload.
-      ...(small !== undefined ? { toolSearchEnabled: false, toolDescriptions: { ...small.toolWords }, persistSession: false, autoMemory: { enabled: false } } : this.#builtExec ? { execTool: true, toolSearchEnabled: false } : {
+      ...(small !== undefined ? { toolSearchEnabled: false, toolDescriptions: { ...small.toolWords }, persistSession: false, autoMemory: { enabled: false } } : this.#builtExec ? { execTool: true, toolSearchEnabled: false, ...(ownThread ? { topLevelNames: { ...TALKING_NAMES } } : {}) } : {
         hostToolSearch: GLOSSARY_TOOL_NAME,
         toolSearchEnabled: true,
         deferTools: ON_DEMAND_BUILTINS.map((t) => t.name),
@@ -2483,7 +2505,7 @@ export class BotSessionDriver implements SessionDriver {
       canUseTool: this.#gatedCanUseTool(this.#d.canUseTool(ctx, origin)),
       // The driver's hooks first, the base's kept but never allowing, and the pause and the lease again last, behind any
       // hook the runtime ranks first (hook-merge.ts).
-      hooks: mergedHooks({ ...base.hooks, PreToolUse: [goneToolsHook(GONE_BOT_TOOLS, (name) => others().some((t) => t.name === name)), ...(base.hooks?.PreToolUse ?? [])] }, this.#toolHooks(life), { last: { PreToolUse: [this.#trailingGate(), this.#treeHandOff()] } }),
+      hooks: mergedHooks({ ...base.hooks, PreToolUse: [goneToolsHook(ownThread ? GONE_OWN_THREAD : GONE_BOT_TOOLS, (name) => others().some((t) => t.name === name)), ...(base.hooks?.PreToolUse ?? [])] }, this.#toolHooks(life), { last: { PreToolUse: [this.#trailingGate(), this.#treeHandOff()] } }),
       permissionMode: "default",
       abortController: abort,
       includePartialMessages: true,
@@ -2602,6 +2624,74 @@ export class BotSessionDriver implements SessionDriver {
     }
   }
 
+  /** Whether this driver's runtime gets the messaging tools: a bot's own conversation, on a model that can call them. */
+  #takesMessages(): boolean {
+    if (this.#d.messages === undefined || this.#d.small !== undefined || this.#ctx.kind !== "bot") return false;
+    const row = rowForTag(this.#ctx.current().model);
+    return row === undefined || !toolsRefusedFor(row);
+  }
+
+  readonly #talking = new Set<string>();
+
+  #messageTools(): CoreToolDef[] {
+    const messages = this.#d.messages!, session = this.#ctx.sessionId;
+    return messageTools({
+      messages, session,
+      answers: (given) => this.#answers(given),
+      out: (text) => this.#hooks.messageOut(this.#hookSession, text),
+      ready: () => this.#recordChain.catch(() => {}),
+      files: async (paths, { title, ...sent }) => {
+        if (this.#door === undefined) return { shown: 0, missed: paths.map((p) => `${p}: files can't be shown in this conversation.`), notes: [] };
+        const missed = await this.#door.showFiles(paths, title, sent);
+        return { shown: paths.length - missed.length, missed, notes: this.#door.notKeptLines() };
+      },
+      sent: (text, files) => {
+        this.#draft = undefined;
+        this.#writing.end();
+        this.#sent.push([text, ...(files.length === 0 ? [] : [`Files: ${files.map((f) => { const id = this.#door?.keptAs(f); return id === undefined ? f : `${f} (${id})`; }).join(", ")}`])].filter((p) => p !== "").join("\n\n"));
+        if (text !== "") this.#heard(text);
+      },
+      ends: (call) => { this.#endsWith = call; },
+    });
+  }
+
+  /** A message as the model writes its call: each bubble is shown when it is whole (`WordsOfCall`). While a hook may change what is sent, it comes whole. */
+  #follow(t: RunningTurn, frame: unknown): void {
+    const f = frame as { type?: string; index?: number; content_block?: { type?: string; id?: string; name?: string }; delta?: { type?: string; partial_json?: string } } | null;
+    if (f?.type === "message_start") {
+      // The model is asked again: what was begun before was never sent.
+      if (this.#draft !== undefined) this.#dropDraft();
+    } else if (f?.type === "content_block_start" && f.content_block?.type === "tool_use" && f.content_block.name === MESSAGE_TOOL && typeof f.content_block.id === "string") {
+      if (this.#draft === undefined && !this.#hooks.rewritesReplies()) this.#draft = { call: f.content_block.id, index: f.index ?? 0, words: new WordsOfCall() };
+    } else if (f?.type === "content_block_delta" && f.delta?.type === "input_json_delta" && typeof f.delta.partial_json === "string" && this.#draft?.index === (f.index ?? 0)) {
+      const { words: reads, begun } = this.#draft, words = reads.push(f.delta.partial_json);
+      this.#draft.begun = true;
+      // A provider that gives a call in one piece: the message comes whole, and the host lets its bubbles go at a person's pace (`say`).
+      if (begun !== true && reads.whole) { this.#draft = undefined; return; }
+      const shown = words === "" ? "" : this.#writing.next(words);
+      const to = this.#answers(reads.replyTo);
+      if (shown !== "" && !t.interrupted) t.ctl.record({ type: "assistant_delta", threadId: "main", delta: shown, ...(to === undefined ? {} : { replyTo: to }) });
+    }
+  }
+
+  /** The person's message the bot was given last, when they wrote it as a reply: what the bot then sends stays in that thread. */
+  #thread: string | undefined;
+  #heardOf(input: TurnInput, begins: boolean): void {
+    if (input.from === "user") this.#thread = input.replyTo === undefined ? undefined : input.id;
+    // A reaction to a message in a thread is their word there: what follows from it stays with that message.
+    else if (input.from === "reaction") this.#thread = this.#d.messages?.message(this.#ctx.sessionId, input.message)?.replyTo === undefined ? undefined : input.message;
+    else if (begins) this.#thread = undefined;
+  }
+  /** Which message one that the bot writes answers: the one it names, else the person's in their thread. */
+  #answers(given: string | undefined): string | undefined { return given === undefined || given.trim() === "" ? this.#thread : replyIdOf(given); }
+
+  /** What was shown of a message that isn't sent after all goes. */
+  #dropDraft(): void {
+    this.#draft = undefined;
+    this.#writing.end();
+    try { this.#d.messages?.unsaid(this.#ctx.sessionId); } catch { /* the session went meanwhile */ }
+  }
+
   #emit(event: { type: string; [k: string]: unknown }): void {
     if (HOST_OWNED.has(event.type)) return;
     const t = this.#turn;
@@ -2609,6 +2699,14 @@ export class BotSessionDriver implements SessionDriver {
     // wakes (lane D's `ctx.wake`), `#promptHold` hands it over before it runs, and nothing reaches here; where it
     // doesn't, that turn's records are dropped (it was held while paused, and ran after).
     if (t === undefined || t.ended) return;
+    if (this.#ownThread) {
+      // Its own words stay with it, and what these tools did is in the conversation itself.
+      if (event.type === "assistant_delta" || event.type === "assistant_message") { t.ctl.alive?.(); return; }
+      if (event.type === "hook_notice" && event["stopsTurn"] === true && String(event["text"]).endsWith(ENDS_WITH_MESSAGE)) return;
+      const call = typeof event["callId"] === "string" ? event["callId"] : undefined;
+      if (event.type === "tool_call" && call !== undefined && TALKING_TOOLS.has(String(event["name"]))) { this.#talking.add(call); t.ctl.alive?.(); return; }
+      if (event.type === "tool_result" && call !== undefined && this.#talking.delete(call)) { if (this.#draft?.call === call) this.#dropDraft(); return; }
+    }
     const message = event.type === "assistant_message" && typeof event.text === "string" ? event.text : undefined;
     // While a `message.out` hook is on, the bot's text shows only after it ran (§5.3): no streaming deltas, and each
     // record waits its turn behind the reply before it, so the log keeps the runtime's order. The same for a message whose files are being checked.
@@ -2701,6 +2799,11 @@ export class BotSessionDriver implements SessionDriver {
         inc.ended.push({ task: msg.task_id, status, text: `${summary}${out}` });
         if (inc.ended.length > 64) inc.ended.splice(0, inc.ended.length - 64);
       }
+    }
+    if (this.#ownThread && main && t !== undefined && !t.ended) {
+      if (msg.type === "stream_event") this.#follow(t, msg.event);
+      // The provider refused, and no message of the bot's says so: the person reads the refusal, as before.
+      else if (msg.type === "system" && msg.subtype === "model_refusal_no_fallback" && typeof msg.content === "string" && msg.content.trim() !== "") t.ctl.record({ type: "assistant_message", threadId: "main", text: msg.content });
     }
     // In-turn compaction: the runtime's own, when the context fills (§6.3).
     if (main && msg.type === "system" && msg.subtype === "status" && msg.status === "compacting") {
@@ -2898,7 +3001,7 @@ export class BotSessionDriver implements SessionDriver {
         }
       }
     }
-    const toolsChanged = open && this.#d.small === undefined && this.#builtExec !== (this.#d.execTool?.(this.#ctx.botId) === true);
+    const toolsChanged = open && this.#d.small === undefined && (this.#builtExec !== (this.#d.execTool?.(this.#ctx.botId) === true) || this.#ownThread !== this.#takesMessages());
     // The local model's small context is nearly full: its next turn starts a new, short conversation.
     const smallFull = open && this.#smallFull;
     if (open && !this.#rebuild && !coldCache && !sandboxChanged && !personChanged && !modelChanged && !serversChanged && !catalogChanged && !instructionsChanged && !toolsChanged && !smallFull) return this.#inc!;
@@ -3103,7 +3206,9 @@ export class BotSessionDriver implements SessionDriver {
     // turn, its runtime turns and the gaps between and after them: a fold that comes while no runtime turn runs is never
     // lost to an empty channel; it waits for the next runtime turn, or goes back to the host's line when none comes.
     const firstIn = this.#messageIn(this.#inputText(input), ctl.signal);
+    this.#heardOf(input, true);
     const offFold = ctl.onFold((folded) => {
+      this.#heardOf(folded, false);
       try { this.#d.observe?.input?.(this.#ctx, folded); } catch { /* an observer never fails the turn */ }
       const index = ++book.given;
       this.#messageIn(this.#inputText(folded), ctl.signal, (text) => this.#foldIn(book, { text: this.#beside(folded, text), index }), () => book.closed);
@@ -3141,6 +3246,10 @@ export class BotSessionDriver implements SessionDriver {
       ...carried,
       ...(kept === undefined ? [] : [kept.text]),
     ];
+    const own = this.#ownThread, before = own && this.#readState().ownThread !== true && this.#d.messages!.wayBefore(this.#ctx.sessionId);
+    if (before) lead.push(NEW_WAY);
+    this.#sent = [];
+    this.#endsWith = undefined;
     const text = lead.length === 0 ? first : `${lead.join("\n\n")}\n\n${first}`;
     this.#continueWith = undefined;
     this.#continued = 0;
@@ -3152,6 +3261,8 @@ export class BotSessionDriver implements SessionDriver {
       if (mcpNote !== undefined) this.#builtMcp = mcpFingerprint(nowServers);
       if (cut.length > 0) this.#cutToldOf(cut);
       if (this.#keptOwed === kept) this.#keptOwed = undefined;
+      const state = this.#readState();
+      if (own && state.ownThread !== true) this.#writeState({ ...state, ownThread: true });
     };
     let end = await this.#runtimeTurn(inc, { text, index: 1, onTaken }, book);
     // A core tool ended the runtime's turn to go on (`CoreToolResult.endTurn`): the runtime opens again if the host's
@@ -3181,9 +3292,16 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#d.small !== undefined && (end.usage?.contextTokens ?? 0) > this.#d.small.renewAt) this.#smallFull = true;
     // What a `message.out` hook held back is recorded before the turn ends.
     await this.#recordChain.catch(() => {});
+    this.#draft = undefined;
+    this.#writing.end();
+    // What the bot said in this turn is what it sent; a turn that broke off keeps what it says of that.
+    if (own && (end.reason === "end_turn" || end.reason === "interrupted")) {
+      const { text: _own, ...rest } = end;
+      end = this.#sent.length === 0 ? rest : { ...rest, text: this.#sent.join("\n\n") };
+    }
     await this.#settleTurn(end);
     try { this.#d.shellGrants?.turnEnded(this.#ctx); } catch { /* the watch never fails a turn */ }
-    return end.text === undefined ? end : { ...end, text: filesInWords(await this.#hooks.messageOut(hs, end.text).catch(() => end.text!), (path) => this.#door?.keptAs(path)) };
+    return end.text === undefined || own ? end : { ...end, text: filesInWords(await this.#hooks.messageOut(hs, end.text).catch(() => end.text!), (path) => this.#door?.keptAs(path)) };
   }
 
   /** A core tool whose result asks the turn to go on (`endTurn`) noted for `turn`, while a host turn runs. */
@@ -3302,14 +3420,29 @@ export class BotSessionDriver implements SessionDriver {
   #inputText(input: TurnInput): string {
     const small = this.#d.small;
     const line = this.#deviceLine(input);
-    if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line, (id) => { try { return this.#d.aboutAgent?.(id); } catch { return undefined; } });
+    const about = (id: string): AgentAbout | undefined => { try { return this.#d.aboutAgent?.(id); } catch { return undefined; } };
+    if (this.#ownThread && input.from === "reaction") return reactionInput(input);
+    if (this.#ownThread && input.from === "routine" && input.notify === true) return formatTurnInput(input, this.#ctx.kind, line, about).replace(ROUTINE_REPORT_FRAME, () => ROUTINE_REPORT_OWN);
+    if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line, about);
     const { images, ...rest } = input;
     return [formatTurnInput(rest, this.#ctx.kind, line), ...images.map((img) => small.picture(img.n, img.path))].join("\n");
   }
 
   /** What the engine itself says beside a person's message to a bot: after the hooks, which see the person's words alone. The local model isn't told. */
   #beside(input: TurnInput, text: string): string {
-    return input.from === "user" && this.#ctx.kind === "bot" && this.#d.small === undefined ? besideMessage(input.text, text) : text;
+    if (this.#ownThread) {
+      if (input.from === "reaction") return text;
+      if (input.from !== "user") return `${INTO_YOUR_THREAD}\n${text}`;
+      if (input.text.trimStart().startsWith("/")) return text;
+      const cut = this.#d.messages!.latest(this.#ctx.sessionId), told = cut?.cutOff !== true || cut.id === this.#cutOffTold;
+      this.#cutOffTold = cut?.id;
+      return [...(told ? [] : [cutOffLine(cut)]), personLine(input), `${BOT_TURN_LINE.slice(0, -1)} ${ONLY_SENT}]`, text].filter((l) => l !== "").join("\n");
+    }
+    if (input.from !== "user" || this.#ctx.kind !== "bot") return text;
+    const read = this.#d.small === undefined ? besideMessage(input.text, text) : text;
+    // Which message it answers and what they reacted to is said to every model.
+    const about = input.text.trimStart().startsWith("/") ? "" : personLine({ ...input, id: undefined });
+    return about === "" ? read : `${about}\n${read}`;
   }
 
   /** The device line due before this input, or none; a failing lookup says nothing. */

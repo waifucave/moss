@@ -43,7 +43,6 @@ struct TranscriptPan: UIViewRepresentable {
                         MainActor.assumeIsolated { self?.updateViewport() }
                     }
                     scroll.panGestureRecognizer.addTarget(self, action: #selector(pan(_:)))
-                    if let touches = edge?.touches, touches.view !== scroll { scroll.addGestureRecognizer(touches) }
                     return
                 }
                 parent = view.superview

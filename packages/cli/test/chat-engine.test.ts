@@ -55,7 +55,7 @@ describe.skipIf(process.platform !== "linux" || process.env.MOSS_PRIVATE_SECRET_
   const written = join(user, ".notes", "written.txt");
   const kept = ["PATH", "SHELL", "DBUS_SESSION_BUS_ADDRESS", "MOSS_PRIVATE_SECRET_SERVICE", "XDG_RUNTIME_DIR"].flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]!]]));
   const env: Record<string, string> = {
-    ...Object.fromEntries(kept), HOME: user, TMPDIR: join(root, "tmp"), LANG: "en_US.UTF-8", MOSS_HOME: home, MOSS_PROFILE: "dev",
+    ...Object.fromEntries(kept), HOME: user, TMPDIR: join(root, "tmp"), MOSS_TMPDIR: join(root, "tmp"), LANG: "en_US.UTF-8", MOSS_HOME: home, MOSS_PROFILE: "dev",
     MOSS_KEYCHAIN_SERVICE: "com.waifucave.moss.core.test.terminal-chat", MOSS_TEST_KEYCHAIN: join(root, "none.keychain-db"),
   };
   let fake: FakeProvider, engine: ChildProcess | undefined, app: MossClient, session = "";

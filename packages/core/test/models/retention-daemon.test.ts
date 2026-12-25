@@ -43,21 +43,22 @@ async function appConn(path: string, token: string) {
   return { request, close: () => socket.end() };
 }
 
-/** Anthropic's address for that organisation: Opus 5.6 refused, anything else answered with the model's name. */
+/** Anthropic's address for that organisation: Opus 5.6 refused, anything else answered with the model's name, by a bot as the message it sends its person. */
 function anthropic(): { url: string; asked: string[] } {
   const asked: string[] = [];
   server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     async fetch(req) {
-      const { model } = (await req.json()) as { model: string };
+      const { model, tools } = (await req.json()) as { model: string; tools?: { name: string }[] };
+      const text = `from ${model}`, sends = tools?.some((t) => t.name === "MessagePerson") === true;
       asked.push(model);
       if (model === "claude-opus-5-6") return Response.json({ type: "error", error: { type: "invalid_request_error", message: "In order to access this model, your organization or workspace must have data retention enabled." } }, { status: 400 });
       const events: [string, object][] = [
         ["message_start", { message: { id: "msg_1", type: "message", role: "assistant", model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 5, output_tokens: 1 } } }],
-        ["content_block_start", { index: 0, content_block: { type: "text", text: "" } }],
-        ["content_block_delta", { index: 0, delta: { type: "text_delta", text: `from ${model}` } }],
+        ["content_block_start", { index: 0, content_block: sends ? { type: "tool_use", id: `toolu_${asked.length}`, name: "MessagePerson", input: {} } : { type: "text", text: "" } }],
+        ["content_block_delta", { index: 0, delta: sends ? { type: "input_json_delta", partial_json: JSON.stringify({ text, ends_turn: true }) } : { type: "text_delta", text } }],
         ["content_block_stop", { index: 0 }],
-        ["message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } }],
+        ["message_delta", { delta: { stop_reason: sends ? "tool_use" : "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } }],
         ["message_stop", {}],
       ];
       return new Response(events.map(([type, d]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });

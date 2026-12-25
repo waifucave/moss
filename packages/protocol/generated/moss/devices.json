@@ -4031,6 +4031,10 @@
                   ]
                 }
               },
+              "replyTo": {
+                "type": "string",
+                "pattern": "^m\\d{1,15}-[0-9a-z]{5}$"
+              },
               "wait": {
                 "type": "boolean",
                 "const": true

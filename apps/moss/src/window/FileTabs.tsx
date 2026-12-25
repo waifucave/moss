@@ -62,22 +62,24 @@ export function FileTabs({ tabs }: { tabs: Tabs }) {
   );
 }
 
+const MOVED = "It couldn’t be opened. It may have been moved.";
+
 /** The file in front, as large as the page. */
 export function FilePage({ open, corner, strip }: { open: OpenFile; /** The bell and the strip's button. */ corner?: ReactNode; /** The cards of other bots that wait. */ strip?: ReactNode }) {
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string>();
   const file = shownFile(open), { bot, seq, n } = file;
   const act = bridge().openShown !== undefined ? (action: "open" | "reveal") => bridge().openShown!(file, action)
     : seq !== undefined && n !== undefined && bridge().openReplyFile !== undefined ? (action: "open" | "reveal") => bridge().openReplyFile!(bot, seq, n, action) : undefined;
-  const press = (action: "open" | "reveal"): void => void act?.(action).then((r) => setFailed(!r.ok), () => setFailed(true));
+  const press = (action: "open" | "reveal"): void => void act?.(action).then((r) => setFailed(r.ok ? undefined : r.why ?? MOVED), () => setFailed(MOVED));
   return (
     <main className="file-page" aria-label={open.name}>
       {corner !== undefined ? <div className="conversation__actions">{corner}</div> : null}
       {strip}
-      {"file" in open ? <FileView bare bot={open.bot} file={open.file} /> : <HomeFile bot={open.bot} path={open.path} />}
+      {"file" in open ? <FileView key={open.key} bare bot={open.bot} file={open.file} /> : <HomeFile bot={open.bot} path={open.path} />}
       {act === undefined ? null : <div className="file-page__does">
         <button type="button" className="round-button" aria-label="Open in its own app" title="Open in its own app" onClick={() => press("open")}><MossIcon name="open" size={20} /></button>
         <button type="button" className="round-button" aria-label="Show in folder" title="Show in folder" onClick={() => press("reveal")}><MossIcon name="folder" size={20} /></button>
-        {failed ? <p role="alert">It couldn’t be opened. It may have been moved.</p> : null}
+        {failed !== undefined ? <p role="alert">{failed}</p> : null}
       </div>}
     </main>
   );

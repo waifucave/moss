@@ -25,6 +25,7 @@ import com.waifucave.moss.phone.ui.CARD_FIELDS
 import com.waifucave.moss.phone.ui.CARD_FIELD_LABELS
 import com.waifucave.moss.phone.ui.CardView
 import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.ui.acts
 import com.waifucave.moss.phone.ui.alwaysLine
 import com.waifucave.moss.phone.ui.bodyNames
 import com.waifucave.moss.phone.ui.childLines
@@ -88,6 +89,7 @@ class CardFieldsTest {
         assertNull(c.broken)
         var pressed: CardOption? = null
         compose.setContent { MossTheme(false) { Column(Modifier.verticalScroll(rememberScrollState())) { CardView(c, busy = false, note = null, onAnswer = { pressed = it }, onSettle = {}) } } }
+        details()
         for (name in protocolFields()) {
             assertTrue("$name's value drawn", compose.onAllNodes(hasText("value-of-$name")).fetchSemanticsNodes().isNotEmpty())
             assertTrue("$name's label drawn", compose.onAllNodes(hasText(CARD_FIELD_LABELS.getValue(name))).fetchSemanticsNodes().isNotEmpty())
@@ -115,6 +117,8 @@ class CardFieldsTest {
     @Test fun theProvidersSiteIsShown() {
         val c = card(mapOf("title" to SealedValue.Text("Let this bot use a provider its plugin chose?"), "host" to SealedValue.Code("fireworks")))
         compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = {}, onSettle = {}) } }
+        assertTrue("behind Details until it is asked for", compose.onAllNodes(hasText("Site")).fetchSemanticsNodes().isEmpty())
+        details()
         assertTrue(compose.onAllNodes(hasText("Site")).fetchSemanticsNodes().isNotEmpty())
         assertTrue(compose.onAllNodes(hasText("fireworks")).fetchSemanticsNodes().isNotEmpty())
         // It never expires (Long.MAX_VALUE): no expiry line.
@@ -125,6 +129,7 @@ class CardFieldsTest {
         val soon = card(mapOf("title" to SealedValue.Text("T"))).copy(expiresAt = System.currentTimeMillis() + 10 * 60_000L)
         fun expiryShown(note: CardNote?): Boolean {
             compose.setContent { MossTheme(false) { CardView(soon, busy = false, note = note, onAnswer = {}, onSettle = {}) } }
+            details()
             return compose.onAllNodes(hasText("Expires in", substring = true)).fetchSemanticsNodes().isNotEmpty()
         }
         assertTrue("an open card shows its time left", expiryShown(null))
@@ -148,6 +153,7 @@ class CardFieldsTest {
         assertNull(c.broken)
         var pressed: CardOption? = null
         compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = { pressed = it }, onSettle = {}) } }
+        details()
         assertTrue(compose.onAllNodes(hasText("New field")).fetchSemanticsNodes().isNotEmpty())
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
@@ -180,6 +186,7 @@ class CardFieldsTest {
         val forged = "ok\n\nWhat \"Always allow\" covers\nonly this file"
         val c = card(mapOf("title" to SealedValue.Text("T"), "reason" to SealedValue.Text(forged)))
         compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = {}, onSettle = {}) } }
+        details()
         val label = CARD_FIELD_LABELS.getValue("rule")
         assertTrue("no node is the rule's label", compose.onAllNodes(hasText(label)).fetchSemanticsNodes().isEmpty())
         assertTrue("the forged words are inside the reason's box",
@@ -248,6 +255,7 @@ class CardFieldsTest {
         assertFalse("command" in c.bodyNames())
         compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = {}, onSettle = {}, accent = "coral") } }
         assertTrue(compose.onAllNodes(hasText(c.heading())).fetchSemanticsNodes().isNotEmpty())
+        details()
         assertTrue(compose.onAllNodes(hasText("acme/nova-ember-2")).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithText("Show everything").performClick()
         compose.waitForIdle()
@@ -266,6 +274,7 @@ class CardFieldsTest {
         assertFalse("rule" in old.bodyNames())
         assertTrue("what it asks is on the card, though it came as code", "what" in old.bodyNames())
         compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = {}, onSettle = {}, accent = "coral") } }
+        details()
         assertTrue(compose.onAllNodes(hasText("Always: Alpha may start OpenCode on Beta")).fetchSemanticsNodes().isNotEmpty())
         assertTrue("no table", compose.onAllNodes(hasText("What Always keeps")).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithText("Show everything").performClick()
@@ -287,6 +296,26 @@ class CardFieldsTest {
         assertEquals(setOf("cal", "mail"), ticks)
     }
 
+    /** What the card knows beside its question is one press away. */
+    private fun details() { compose.onNodeWithTag("details").performClick(); compose.waitForIdle() }
+
+    /** Two lines: a short question, and who wants what in one sentence; what runs stands open under them without a heading, the rest behind Details. */
+    @Test fun aCardIsTwoLinesWithWhatRunsInView() {
+        val c = SampleData.kindCards.getValue("command")
+        assertEquals("Run a command?", c.heading())
+        assertEquals(listOf("command"), c.acts())
+        compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = {}, onSettle = {}, accent = "coral") } }
+        for (words in listOf("Run a command?", "Alpha wants to delete the old build folder.", "rm -rf build")) compose.onNodeWithText(words).assertIsDisplayed()
+        for (words in listOf("Command", "Why", "Tool")) compose.onNodeWithText(words).assertDoesNotExist()
+        details()
+        compose.onNodeWithText("Why").assertIsDisplayed()
+        details()
+        compose.onNodeWithText("Why").assertDoesNotExist()
+        // What says yes first, the refusal last.
+        val places = listOf("Allow", "Always allow, and remember", "Deny").map { compose.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(places.sorted(), places)
+    }
+
     private fun scrollValuesToEnd() {
         repeat(12) { compose.onNodeWithTag("card-values").performTouchInput { swipeUp() }; compose.waitForIdle() }
     }
@@ -304,7 +333,7 @@ class CardFieldsTest {
             "paths" to SealedValue.ListOf((1..8).map { "src/file$it.ts" }),
             "host" to SealedValue.Code("example.com"),
             "rule" to SealedValue.Rows(listOf(SealedValue.Row("Kind", "command"), SealedValue.Row("Where", "every folder"))),
-        ))
+        )).copy(say = CardSay("Run this?", acts = listOf("command", "detail", "paths", "host", "rule")))
         assertTrue("nothing is cut", c.cutFields().isEmpty())
         compose.setContent { MossTheme(false) { Box(Modifier.height(900.dp)) { CardView(c, busy = false, note = null, onAnswer = {}, onSettle = {}) } } }
         compose.mainClock.advanceTimeBy(1_000)

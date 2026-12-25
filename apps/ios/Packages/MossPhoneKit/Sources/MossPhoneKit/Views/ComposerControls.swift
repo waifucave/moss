@@ -159,10 +159,15 @@ struct ModelEffortLabel: View {
 struct CodeSendGlyph: View {
     @Environment(\.personalShard) private var design
     static let size: CGFloat = 32
+    /// With a keyboard attached Return sends, and the button wears its sign.
+    var keys = false
     var body: some View {
         let fill = ShardLibrary.shared.accent(for: design)
         Circle().fill(fill).frame(width: Self.size, height: Self.size)
-            .overlay { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize, weight: 1.2).foregroundStyle(Self.arrow(on: UIColor(fill))) }
+            .overlay {
+                if keys { ReturnSign(size: 20, color: Self.arrow(on: UIColor(fill))) }
+                else { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize, weight: 1.2).foregroundStyle(Self.arrow(on: UIColor(fill))) }
+            }
             .dynamicTypeSize(...ComposerMetrics.iconCap)
             .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
     }

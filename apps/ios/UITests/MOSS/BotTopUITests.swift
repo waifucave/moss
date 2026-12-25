@@ -64,21 +64,25 @@ final class BotTopUITests: XCTestCase {
         XCTAssertEqual(centre, app.windows.firstMatch.frame.midX, accuracy: 2, "centred at the top")
     }
 
-    func testSwipeRepliesAndMenuSelectsText() {
-        let app = launch(["-scrollTop"])
+    func testSwipeRepliesAndAHoldOffersReplyAndCopy() {
+        // (Without a waiting card, which has the message field's place.)
+        let app = launch(["-scenario", "quiet", "-scrollTop"])
         let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
         XCTAssertTrue(bubble.waitForExistence(timeout: 30))
         bubble.swipeLeft()
-        let cancel = app.buttons["Cancel reply"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        // A reply is written in the message's thread (2026-12-24).
+        let thread = element(app, "reply-thread")
+        XCTAssertTrue(thread.waitForExistence(timeout: 10))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
-        cancel.tap()
-        XCTAssertTrue(cancel.waitForNonExistence(timeout: 10))
+        // Beside its messages, under the bar with the bot's name: with the keyboard up the button begins behind that bar and ends at the message box.
+        XCTAssertTrue(app.buttons["Close thread"].exists)
+        app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 40, dy: element(app, "bot-top-name").frame.maxY + 40)).tap()
+        XCTAssertTrue(thread.waitForNonExistence(timeout: 10))
         bubble.press(forDuration: 0.8)
         XCTAssertTrue(app.buttons["Reply"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Copy"].exists)
-        app.buttons["Select Text"].tap()
-        XCTAssertTrue(app.navigationBars["Select Text"].waitForExistence(timeout: 10))
+        // (Reply and Copy only: the owner's picture of 2026-12-24.)
+        XCTAssertFalse(app.buttons["Select Text"].exists)
     }
 
     /// The app is busy for 200 ms just after the finger went down: the way the finger went meanwhile counts.
@@ -87,7 +91,7 @@ final class BotTopUITests: XCTestCase {
         let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
         XCTAssertTrue(bubble.waitForExistence(timeout: 30))
         bubble.swipeLeft()
-        XCTAssertTrue(app.buttons["Cancel reply"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "reply-thread").waitForExistence(timeout: 10))
     }
 
     /// A drag that goes mostly up is the list's, however far it also goes to the left.
@@ -98,7 +102,7 @@ final class BotTopUITests: XCTestCase {
         let before = bubble.frame
         let from = bubble.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         from.press(forDuration: 0.01, thenDragTo: from.withOffset(CGVector(dx: -80, dy: -160)))
-        XCTAssertFalse(app.buttons["Cancel reply"].waitForExistence(timeout: 3))
+        XCTAssertFalse(element(app, "reply-thread").waitForExistence(timeout: 3))
         XCTAssertTrue(!bubble.exists || bubble.frame.minY < before.minY - 60, "the list went with the finger: \(before) to \(bubble.exists ? bubble.frame : .zero)")
     }
 
@@ -131,9 +135,9 @@ final class BotTopUITests: XCTestCase {
     /// Run, pause and edit where the routine stands: what was changed is there once the sheet closes.
     func testARoutineIsRunPausedAndEditedHere() {
         let app = launch(["-scenario", "quiet"])
-        let face = element(app, "bot-top-name")
-        XCTAssertTrue(face.waitForExistence(timeout: 30))
-        face.tap()
+        let tab = app.otherElements["phone-tabs"].buttons["Routines"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 30))
+        tab.tap()
         let options = app.buttons["Options for Morning summary"]
         XCTAssertTrue(options.waitForExistence(timeout: 10))
         let row = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary' AND label CONTAINS %@", words)).firstMatch }
@@ -142,6 +146,9 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(row("Running now").waitForExistence(timeout: 15))
         options.tap()
         app.buttons["Pause"].firstMatch.tap()
+        // The page shows one kind at a time since 2026-12-24: a paused one leaves Active and stands under Paused.
+        XCTAssertTrue(options.waitForNonExistence(timeout: 15))
+        app.buttons["Paused"].firstMatch.tap()
         XCTAssertTrue(row("Paused").waitForExistence(timeout: 15))
         options.tap()
         app.buttons["Edit"].firstMatch.tap()
@@ -166,31 +173,30 @@ final class BotTopUITests: XCTestCase {
         XCTAssertGreaterThan(matching, 100, "the rendered face uses the saved mint colour")
     }
 
-    func testFaceTapOpensRoutinesAndReturnsToChat() {
+    /// (A press on the face opens the bot's look since 2026-12-24.)
+    func testTheRoutinesTabOpensThemAndReturnsToChat() {
         let app = launch()
         let face = element(app, "bot-top-name")
         XCTAssertTrue(face.waitForExistence(timeout: 30))
-        face.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).tap()
+        app.otherElements["phone-tabs"].buttons["Routines"].tap()
         XCTAssertTrue(app.navigationBars["Routines"].waitForExistence(timeout: 10))
         let routine = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary'")).firstMatch
         XCTAssertTrue(routine.waitForExistence(timeout: 10))
-        app.otherElements["phone-tabs"].buttons["Files"].tap()
-        XCTAssertTrue(app.navigationBars["Files"].waitForExistence(timeout: 10))
+        app.otherElements["phone-tabs"].buttons["Library"].tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
         app.otherElements["phone-tabs"].buttons["Chat"].tap()
         XCTAssertTrue(app.navigationBars["Routines"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(face.waitForExistence(timeout: 10))
     }
 
-    func testHoldFaceChangesTheHeaderAndDrawerWithoutRelaunch() throws {
+    /// A press on the face or the name opens the bot's look, a page of its own (the design of 2026-12-24; it was a hold, and a tab of its settings).
+    func testTheFaceOpensTheLookWhichChangesTheHeaderAndDrawerWithoutRelaunch() throws {
         let app = launch()
         let face = element(app, "bot-top-name")
         XCTAssertTrue(face.waitForExistence(timeout: 30))
         XCTAssertTrue(app.scrollViews["conversation-transcript"].firstMatch.waitForExistence(timeout: 15))
-        face.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).press(forDuration: 0.8)
-        let look = app.segmentedControls.buttons["Look"].firstMatch
-        XCTAssertTrue(look.waitForExistence(timeout: 10))
-        XCTAssertTrue(look.isSelected)
-        XCTAssertTrue(app.segmentedControls.buttons["Conversation"].firstMatch.exists)
+        face.tap()
+        XCTAssertTrue(app.navigationBars["Customize"].waitForExistence(timeout: 10))
         let mint = app.buttons["look-color-mint"]
         XCTAssertTrue(mint.waitForExistence(timeout: 10))
         mint.tap()
@@ -234,28 +240,29 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(jump.waitForNonExistence(timeout: 10))
     }
 
+    /// The newest first, all over the person's bots and sessions; a press opens one, and one that lies only on an environment that is off stays shut.
     func testFilesShowNewestFirstAndOpen() {
-        let app = launch(["-scenario", "replyFiles"])
-        XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Files"].waitForExistence(timeout: 30))
-        app.otherElements["phone-tabs"].buttons["Files"].tap()
-        let newest = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sketch.png'")).firstMatch
-        let older = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Notes.txt'")).firstMatch
+        let app = launch(["-scenario", "keptFiles"])
+        XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Library"].waitForExistence(timeout: 30))
+        app.otherElements["phone-tabs"].buttons["Library"].tap()
+        let newest = app.buttons["library-Trip plan.pdf"], second = app.buttons["library-Harbour.jpg"], notes = app.buttons["library-Notes from the call.md"], off = app.buttons["library-Photos.zip"]
         XCTAssertTrue(newest.waitForExistence(timeout: 10))
-        XCTAssertFalse(newest.isEnabled)
-        XCTAssertLessThan(newest.frame.midY, older.frame.midY)
-        older.tap()
+        XCTAssertEqual(newest.frame.midY, second.frame.midY, accuracy: 2, "the first row of the grid")
+        XCTAssertLessThan(newest.frame.midX, second.frame.midX)
+        XCTAssertLessThan(newest.frame.midY, notes.frame.midY)
+        let preview = app.navigationBars.matching(NSPredicate(format: "identifier CONTAINS 'Notes' OR label CONTAINS 'Notes'")).firstMatch
+        off.tap()
+        XCTAssertFalse(app.navigationBars.matching(NSPredicate(format: "identifier CONTAINS 'Photos'")).firstMatch.waitForExistence(timeout: 3))
+        notes.tap()
         // The system's preview, with the file's name.
-        XCTAssertTrue(app.navigationBars.matching(NSPredicate(format: "identifier CONTAINS 'Notes' OR label CONTAINS 'Notes'")).firstMatch.waitForExistence(timeout: 15) || app.otherElements["QLPreviewControllerView"].exists)
+        XCTAssertTrue(preview.waitForExistence(timeout: 15) || app.otherElements["QLPreviewControllerView"].exists)
     }
 
-    /// Every file of the person's, from the bot's own: found by name, opened, and deleted after one question.
+    /// Every file of the person's: found by name, opened, and deleted after one question.
     func testTheLibraryFindsOpensAndDeletes() {
         let app = launch(["-scenario", "keptFiles"])
-        XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Files"].waitForExistence(timeout: 30))
-        app.otherElements["phone-tabs"].buttons["Files"].tap()
-        let all = app.buttons["all-files"]
-        XCTAssertTrue(all.waitForExistence(timeout: 10))
-        all.tap()
+        XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Library"].waitForExistence(timeout: 30))
+        app.otherElements["phone-tabs"].buttons["Library"].tap()
         let plan = app.buttons["library-Trip plan.pdf"], budget = app.buttons["library-Budget 2027.xlsx"]
         XCTAssertTrue(plan.waitForExistence(timeout: 10))
         XCTAssertLessThan(plan.frame.midY, budget.frame.midY)
@@ -274,21 +281,20 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(budget.exists)
     }
 
-    /// A list longer than the screen: its last line comes to rest above the tab row.
+    /// A list longer than the screen: its last line comes to rest above the search over the tab row.
     func testTheLibrarysEndScrollsFreeOfTheTabs() {
         let app = launch(["-scenario", "keptFiles", "-libraryMany"])
         let tabs = app.otherElements["phone-tabs"]
-        XCTAssertTrue(tabs.buttons["Files"].waitForExistence(timeout: 30))
-        tabs.buttons["Files"].tap()
-        XCTAssertTrue(app.buttons["all-files"].waitForExistence(timeout: 10))
-        app.buttons["all-files"].tap()
+        XCTAssertTrue(tabs.buttons["Library"].waitForExistence(timeout: 30))
+        tabs.buttons["Library"].tap()
         XCTAssertTrue(app.buttons["library-Trip plan.pdf"].waitForExistence(timeout: 10))
         let last = app.buttons["library-Report 30.pdf"], foot = app.staticTexts["library-space"]
-        for _ in 0..<10 where !foot.exists { app.swipeUp() }
-        app.swipeUp()
+        // (The line under the list is in the tree before it is in sight: the list is at its end once that line has stopped moving.)
+        var at = CGFloat.infinity
+        for _ in 0..<15 where !foot.exists || foot.frame.maxY < at { at = foot.exists ? foot.frame.maxY : .infinity; app.swipeUp() }
         XCTAssertTrue(last.exists && foot.exists)
-        // (Free of the fade above the row too, which is 28 tall.)
-        XCTAssertLessThanOrEqual(foot.frame.maxY, tabs.buttons["Files"].frame.minY - 28)
+        // (The search stands over the row of tabs since 2026-12-24.)
+        XCTAssertLessThanOrEqual(foot.frame.maxY, app.textFields["library-search"].frame.minY)
         XCTAssertTrue(last.isHittable)
     }
 

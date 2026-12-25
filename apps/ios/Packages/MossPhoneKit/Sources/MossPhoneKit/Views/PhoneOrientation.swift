@@ -45,3 +45,17 @@ open class PhoneAppDelegate: NSObject, UIApplicationDelegate {
         return window
     }
 }
+
+#if DEBUG
+/// For the design: `-dots unified` or `-dots minimal` asks iPadOS for that style of the window's own buttons.
+extension PhoneSceneDelegate {
+    func preferredWindowingControlStyle(for windowScene: UIWindowScene) -> UIWindowScene.WindowingControlStyle {
+        let args = ProcessInfo.processInfo.arguments
+        switch args.firstIndex(of: "-dots").flatMap({ $0 + 1 < args.count ? args[$0 + 1] : nil }) {
+        case "unified": return .unified
+        case "minimal": return .minimal
+        default: return .automatic
+        }
+    }
+}
+#endif

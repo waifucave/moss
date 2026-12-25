@@ -290,7 +290,7 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
         ChatMessage("d5", MessageRole.user, "Then archive the old branch.", ago(120),
             delivery = Delivery.NotDelivered(DeliveryWords.stoppedBeforeRunWhy)),
         ChatMessage("d6", MessageRole.note, DeliveryWords.interrupted, ago(100)),
-        ChatMessage("d7", MessageRole.note, DeliveryWords.agentNotStarted("Codex", "The tool was refused: the person declined it."), ago(60)),
+        ChatMessage.agentNotStarted("d7", "codex", "The tool was refused: the person declined it.", ago(60)),
     )
 
     fun conversation(bot: String): List<ChatMessage> = when (bot) {
@@ -307,7 +307,9 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
             ChatMessage("m7", MessageRole.bot, "The release notes are written up at https://example.com/notes", ago(140)),
             ChatMessage("m8", MessageRole.bot, "", ago(130), file = ChatFile("Release notes.pdf", "12 pages · 1.2 MB")),
             ChatMessage("m9", MessageRole.bot, MARKDOWN_REPLY, ago(120)),
-            // A background agent's message while it works, then each way an agent's end is told.
+            ChatMessage.agentOpened("m9a", "c2", "claude-code", "Settings page", ago(119)),
+            ChatMessage("m9b", MessageRole.bot, "I put Claude Code on the settings page.", ago(118)),
+            // What the bot alone is told: an agent's message while it works, then each way it ends. Not in the chat.
             ChatMessage.agentMessage("m10", null, "Tests pass; opening the PR next.", ago(125), "s_agent_1")!!,
             ChatMessage.agentFinished("m11", "codex", AgentEnd.finished, "Fixed the login bug; PR #12.\n\n- 3 files changed\n- the tests pass", ago(120), "s_agent_1"),
             ChatMessage.agentFinished("m12", "claude-code", AgentEnd.finished, "", ago(115)),
@@ -441,22 +443,22 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
         Card("card_connect0007", "plugin-ok", computer = computerName, session = "s_alpha", bot = "alpha", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "7".repeat(64),
             fields = linkedMapOf("title" to SealedValue.Text("Connect Apple Calendar?"), "reason" to SealedValue.Text("macOS asks next. Choose Allow Full Access."), "detail" to SealedValue.Text("Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS names MOSS Connect when it asks: a part of MOSS, for this alone. This is on Beta."), "computer" to SealedValue.Text("Beta")),
             options = listOf(CardOption("approve", CardOption.Kind.approve, "Connect"), CardOption("deny", CardOption.Kind.deny, "Not now")),
-            say = CardSay("Connect Apple Calendar?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), line = "Alpha wants to find an evening when you are free."),
+            say = CardSay("Connect Apple Calendar?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), title = "Connect Apple Calendar?", line = "Alpha wants to find an evening when you are free.", acts = listOf("reason"), words = "Alpha wrote the reason above."),
             access = "app", accessRow = "connector:apple-calendar"),
         Card("card_connect0008", "plugin-ok", computer = computerName, session = "s_alpha", bot = "alpha", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "8".repeat(64),
             fields = linkedMapOf("title" to SealedValue.Text("Connect iMessage history?"), "reason" to SealedValue.Text("This switch lets MOSS Connect read your whole disk."), "detail" to SealedValue.Text("Reads the messages kept on your Mac. System Settings opens next, at Full Disk Access: switch on MOSS Connect there. The switch is for all your files; MOSS Connect reads only your messages. This is on Beta."), "computer" to SealedValue.Text("Beta")),
             options = listOf(CardOption("approve", CardOption.Kind.approve, "Connect"), CardOption("deny", CardOption.Kind.deny, "Not now")),
-            say = CardSay("Connect iMessage history?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), line = "Alpha wants to see what Lin wrote about Friday."),
+            say = CardSay("Connect iMessage history?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), title = "Connect iMessage history?", line = "Alpha wants to see what Lin wrote about Friday.", acts = listOf("reason"), words = "Alpha wrote the reason above."),
             access = "app", accessRow = "connector:imessage-history"),
         Card("card_connect0009", "plugin-ok", session = "s_alpha", bot = "alpha", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "9".repeat(64),
             fields = linkedMapOf("title" to SealedValue.Text("Connect Linear?"), "reason" to SealedValue.Text("You sign in at Linear next."), "detail" to SealedValue.Text("Finds, writes and updates your Linear issues, projects and comments.")),
             options = listOf(CardOption("approve", CardOption.Kind.approve, "Connect"), CardOption("deny", CardOption.Kind.deny, "Not now")),
-            say = CardSay("Connect Linear?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), line = "Alpha wants to read the issue you named."),
+            say = CardSay("Connect Linear?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), title = "Connect Linear?", line = "Alpha wants to read the issue you named.", acts = listOf("reason"), words = "Alpha wrote the reason above."),
             access = "app", accessRow = "connector:linear"),
         Card("card_connect0010", "plugin-ok", session = "s_alpha", bot = "alpha", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "a".repeat(64),
             fields = linkedMapOf("title" to SealedValue.Text("Set up Google?"), "reason" to SealedValue.Text("The steps are on Beta: MOSS, Settings, Plugins, Google."), "detail" to SealedValue.Text("Gmail, Google Calendar and Google Drive, through a Google app of your own. Google lets only registered apps in. Making one for yourself takes a few minutes and costs nothing. This is on Beta.")),
             options = listOf(CardOption("approve", CardOption.Kind.approve, "Set up"), CardOption("deny", CardOption.Kind.deny, "Not now")),
-            say = CardSay("Set up Google?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), line = "Alpha wants to read your calendar for tomorrow."),
+            say = CardSay("Set up Google?", mapOf("title" to "Request", "reason" to "Next", "detail" to "What it does"), said = setOf("computer", "title"), title = "Set up Google?", line = "Alpha wants to read your calendar for tomorrow.", acts = listOf("reason"), words = "Alpha wrote the reason above."),
             access = "app", accessRow = "connector:google"),
     )
     /** Made-up pictures for the two apps: a calendar's and a speech bubble's. */
@@ -517,6 +519,62 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
                 "source" to SealedValue.Text("From the folder you picked"), wantedByLuna),
             options = approveOrDeny, say = CardSay("Turn on this plugin?", mapOf("title" to "Request", "what" to "What it asks", "source" to "From", "reason" to "Why"), said = setOf("title"))),
     )
+    /** What a bot remembers, with the words. */
+    val memory = listOf(
+        com.waifucave.moss.phone.model.BotMemoryFile("about-you.md", ago(3_600)) to "Prefers short answers. Up at seven, no messages after ten in the evening.",
+        com.waifucave.moss.phone.model.BotMemoryFile("people.md", ago(260_000)) to "Jo likes window seats. Kim is vegetarian. The book club meets every other Thursday.",
+        com.waifucave.moss.phone.model.BotMemoryFile("release-checklist.md", ago(7_200)) to "Run the checks first. Write the notes before the build. Never on a Friday evening.",
+    )
+    /** Agents that bots started: the iPhone's own sample. */
+    val botAgents: List<SessionRow> = listOf(
+        SessionRow("a1", bot = "luna", computer = computerName, title = "Read the receipts into one table", status = SessionStatus.prompting, startedAt = ago(1800), updatedAt = ago(20), backend = "claude-code"),
+        SessionRow("a2", bot = "luna", computer = computerName, title = "Check the totals against the bank", status = SessionStatus.idle, startedAt = ago(9000), updatedAt = ago(2400), backend = "codex"),
+        SessionRow("a3", bot = "juniper", computer = computerName, title = "Watch the timetable for changes", status = SessionStatus.prompting, startedAt = ago(5000), updatedAt = ago(60), backend = "opencode"),
+        SessionRow("a4", bot = "luna", computer = computerName, title = "Tidy the scans folder", status = SessionStatus.failed, startedAt = ago(30000), updatedAt = ago(18000), backend = "opencode"),
+        SessionRow("a5", bot = "wren", computer = computerName, title = "Fix the broken links in the docs", status = SessionStatus.idle, startedAt = ago(40000), updatedAt = ago(26000), backend = "codex"),
+        SessionRow("a6", bot = "luna", computer = computerName, title = "Rename the invoices by date", status = SessionStatus.idle, startedAt = ago(90000), updatedAt = ago(86000), backend = "claude-code"),
+        SessionRow("a7", bot = "luna", computer = computerName, title = "Find last year's tax folder", status = SessionStatus.idle, startedAt = ago(190000), updatedAt = ago(180000), backend = "codex"),
+    )
+    /** Ember's chat: replies to older messages, a reaction of the bot's, a corrected message and one taken back. The iPhone's own sample. */
+    val threadConversation: List<ChatMessage> = run {
+        val all = mutableListOf(
+            ChatMessage("ember-1", MessageRole.user, "Can you book us the train to the coast on Friday?", ago(5400)),
+            ChatMessage("ember-2", MessageRole.bot, "Booked: the 9:40, coach 4, seats 31 and 32.", ago(5300)),
+            ChatMessage("ember-3", MessageRole.bot, "Your dentist can also see you on Tuesday at 11.", ago(5200)),
+            ChatMessage("ember-4", MessageRole.user, "Is one of the two by the window?", ago(5100)),
+            ChatMessage("ember-5", MessageRole.bot, "Both are now: I changed them to seats 35 and 36.", ago(5000), edited = true),
+            ChatMessage("ember-6", MessageRole.user, "Tuesday works, thanks!", ago(4900), reaction = "\uD83D\uDC4D"),
+            ChatMessage("ember-7", MessageRole.bot, "", ago(4800), takenBack = true),
+            ChatMessage("ember-8", MessageRole.bot, "It's in your calendar.", ago(4700)),
+            ChatMessage("ember-9", MessageRole.bot, "The 9:40 leaves from platform 3, not 5.", ago(4600)),
+        )
+        for ((i, to, first) in listOf(Triple(3, 1, 1), Triple(4, 3, 1), Triple(5, 2, 2), Triple(8, 4, 1)))
+            all[i] = all[i].answers(ReplyLink(all[to].id, all[first].id, ReplyLink.Said(all[to].role == MessageRole.user, all[to].text)))
+        all
+    }
+    /** Cards as the engine words them now: a short question, one sentence, what it is done to in view, everything else behind Details. */
+    val kindCards: Map<String, Card> = run {
+        val labels = mapOf("title" to "Request", "what" to "Tool", "command" to "Command", "paths" to "Files", "computer" to "Environment", "reason" to "Why", "detail" to "Details", "source" to "From", "rule" to "What Always keeps")
+        fun card(n: Int, kind: String, title: String, line: String, fields: Map<String, SealedValue>, options: List<CardOption>, acts: List<String>, always: String? = null, children: List<CardChild> = emptyList()) =
+            Card("card_kind000$n", kind, computer = computerName, session = "s_alpha", bot = "alpha", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "$n".repeat(64),
+                fields = linkedMapOf<String, SealedValue>("title" to SealedValue.Text(title)) + fields + ("computer" to SealedValue.Text(computerName)), options = options, children = children,
+                say = CardSay(title, labels, always, setOf("title", "computer"), title, line, acts))
+        fun two(yes: String = "Allow", no: String = "Deny") = listOf(CardOption("approve", CardOption.Kind.approve, yes), CardOption("deny", CardOption.Kind.deny, no))
+        val three = listOf(CardOption("approve", CardOption.Kind.approve, "Allow"), CardOption("always", CardOption.Kind.approve, "Always allow", true), CardOption("deny", CardOption.Kind.deny, "Deny"))
+        linkedMapOf(
+            "command" to card(1, "tool", "Run a command?", "Alpha wants to delete the old build folder.",
+                mapOf("command" to SealedValue.Code("rm -rf build", "sh"), "reason" to SealedValue.Text("The bot didn't wait for this: if you allow it, it runs once, by itself, in the background, and the bot gets what it printed."),
+                    "detail" to SealedValue.Rows(listOf(SealedValue.Row("Working folder", "/home/ada/site")))), three, listOf("command"), "Always: Alpha may run exactly this command on Studio, in any folder"),
+            "file" to card(2, "tool", "Change a file?", "Alpha wants to write your packing list.",
+                mapOf("paths" to SealedValue.Code("/home/ada/Documents/packing.txt"), "reason" to SealedValue.Text("This file is outside the folders its tools may write to.")),
+                listOf(CardOption("once", CardOption.Kind.approve, "Just this file"), CardOption("folder", CardOption.Kind.approve, "Any file in Documents"), CardOption("deny", CardOption.Kind.deny, "Deny")), listOf("paths")),
+            "mail" to card(3, "tool", "Send an email?", "Ember wants to send the answer to your dentist.", mapOf("detail" to SealedValue.Rows(listOf(SealedValue.Row("To", "The practice"), SealedValue.Row("Subject", "Tuesday at 11")))), two("Send", "Don't send"), emptyList()),
+            "delete" to card(4, "change", "Delete a bot?", "Alpha wants to delete Fern for good. It can't be undone.", mapOf("detail" to SealedValue.Rows(listOf(SealedValue.Row("Bot", "Fern")))), two("Delete", "Keep"), emptyList()),
+            "plugin" to card(5, "plugin-ok", "Turn on a plugin?", "Alpha wants to turn on Office, which works with documents.", mapOf("source" to SealedValue.Text("From the plugins of MOSS")), two("Turn on", "Don't"), emptyList(),
+                children = listOf(CardChild("office", "Office", true), CardChild("office-sheets", "Office: spreadsheets", true), CardChild("office-mail", "Office: sends mail", false))),
+            "app" to accessCards[0].copy(id = "card_kind0006", say = accessCards[0].say!!.copy(title = "Use Notebook?", line = "Alpha wants to use this app on Studio.", acts = emptyList())),
+        )
+    }
     /** A connector an agent proposed from its session: the card as the engine makes it (`Suggest`). */
     val proposalCards = listOf(
         Card("card_proposal001", "plugin-ok", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "9".repeat(64),
@@ -746,6 +804,17 @@ The page's layout stays as it is. What I am least sure of: the charts keep colou
                         SettingChoice(SettingValue.Text("direct"), "Direct only"),
                     ),
                     value = SettingValue.Text("n0"),
+                    change = SettingChange.yes,
+                    asOf = ago(10),
+                ),
+                SettingsEntry(
+                    id = "ui.appearance",
+                    section = "appearance",
+                    title = "Light or dark",
+                    apps = listOf("moss", "moss-code"),
+                    kind = "choice",
+                    choices = listOf(SettingChoice(SettingValue.Text("light"), "Light"), SettingChoice(SettingValue.Text("dark"), "Dark"), SettingChoice(SettingValue.Text("system"), "System")),
+                    value = SettingValue.Text("system"),
                     change = SettingChange.yes,
                     asOf = ago(10),
                 ),

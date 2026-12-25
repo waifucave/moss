@@ -13,17 +13,19 @@ import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import type { Fence } from "../contracts/fence";
-import type { LinkTransport } from "../contracts/link-transport";
-import { LocalHolder, type Holder } from "../tree/holder";
+import type { Link, LinkTransport } from "../contracts/link-transport";
+import { LocalHolder, type Holder, type HolderCall } from "../tree/holder";
+import { PhoneHolder, sourceThere } from "../tree/phone-holder";
+import type { PhoneLink } from "../tree/phone-link";
 import { hostOs } from "../tree/names";
 import { RemoteHolder } from "../tree/remote";
 import { ensureTreeRoot } from "../tree/root";
-import { serveTransfer, transferAsking } from "../tree/transfer";
+import { serveTransfer, sourceHere, transferAsking, transferChange, type ReceiveParams, type TransferResult } from "../tree/transfer";
 import { BulkSlots, TreeService, type ToolExecutor } from "../tree/service";
 import { TreeTools } from "../tree/tools";
 import type { AnswerAsker, PeerReviewer } from "../tree/judge";
 import { LocalTerminals, serveTerminals, TerminalRouter, type ShellLauncher } from "../tree/terminals";
-import { CoreTree } from "../tree/tree";
+import { CoreTree, type TreePhone } from "../tree/tree";
 import { FolderWatches } from "../tree/watch";
 import type { Lease } from "../contracts/lease";
 import { leaseFence } from "../tree/fencing";
@@ -121,6 +123,8 @@ export interface ComputerNodeOptions {
   /** Lane H's sync for the bots' memories (`home/memory/`, kept on every computer that runs the core): told of each
    *  change here once it is on disk, so it reaches the other computers now, or when they are back. */
   memoryChanged?: (bot: string, rel: string) => void;
+  /** The person's phones that serve their MOSS folder, and the way to them. Read at each call. */
+  phones?: { list(): readonly TreePhone[]; link: Pick<PhoneLink, "ask"> };
   /** The terminal panel's shells here (R4): how a shell starts, and the card for a paste of several lines. */
   terminals?: { launch?: ShellLauncher; confirmPaste?: (text: string, terminalId: string, signal?: AbortSignal) => Promise<boolean> };
   /** This computer's lease (lane H): its fencing token goes on every act this computer asks of another, and every act
@@ -417,8 +421,30 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     ...(o.answers ? { answers: o.answers } : {}), ...(fence ? { fence } : {}),
   });
   const remotes = new Map<string, RemoteHolder>();
+  // The person's phones that serve their MOSS folder (`tree/phone-holder.ts`).
+  const phoneNamed = (name: string): TreePhone | undefined => {
+    const low = name.toLowerCase();
+    return o.phones?.list().find((p) => p.name.toLowerCase() === low || p.alias?.toLowerCase() === low);
+  };
+  const phoneHolders = new Map<string, PhoneHolder>();
+  const phoneHolder = (name: string): PhoneHolder | undefined => {
+    const phone = registry.get(name) === undefined ? phoneNamed(name) : undefined;
+    if (phone === undefined || o.phones === undefined) return undefined;
+    let h = phoneHolders.get(phone.device);
+    if (h === undefined) {
+      const { device, name: first } = phone;
+      phoneHolders.set(device, (h = new PhoneHolder({
+        link: o.phones.link, name: () => o.phones!.list().find((p) => p.device === device)?.name ?? first, level: () => registry.self().level,
+        now: () => o.clock.now(), userHome: o.home, ...(o.personReads ? { personReads: o.personReads } : {}), ...(o.answers ? { answers: o.answers } : {}),
+        ...(o.reviewer ? { reviewer: o.reviewer } : {}), ...(o.askUser ? { ask: o.askUser } : {}),
+      })));
+    }
+    return h;
+  };
   const holderFor = (name: string): Holder => {
     const c = registry.get(name);
+    const phone = c === undefined ? phoneHolder(name) : undefined;
+    if (phone !== undefined) return phone;
     if (!c) throw new ContractError("not_found", `no environment ${name}`);
     if (c.name === registry.self().name) return holder;
     let r = remotes.get(c.device);
@@ -432,15 +458,44 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
   const directory = peers.directory();
   const where = (name: string) => {
     const c = registry.get(name);
+    const phone = c === undefined ? phoneNamed(name) : undefined;
+    if (phone !== undefined) return { computer: phone.name, device: phone.device };
     if (!c) throw new ContractError("not_found", `no environment ${name}`);
     return { computer: c.name, device: c.name === registry.self().name ? null : c.device };
   };
   // The direct path (edit J8, review S1): this computer as the destination or the source of a move or copy.
-  const xfer = serveTransfer({ transport: o.transport, holder, mayCall, bulk, deviceFor: (path) => where(tree.computersFor([path])[0]!), ...(fence ? { fence } : {}) });
+  // A copy or a move from a phone, by its own params while it is under way: what stands for the link to it.
+  const sending = new WeakMap<ReceiveParams, Pick<Link, "openStream" | "request">>();
+  const xfer = serveTransfer({ transport: o.transport, holder, mayCall, bulk, sourceOf: (p) => sending.get(p), deviceFor: (path) => where(tree.computersFor([path])[0]!), ...(fence ? { fence } : {}) });
+  /** A copy or a move with a phone at one end. This computer's end is judged as any session's call here (`TreeTools`' transfer, and each
+   *  file as it lands); the phone's end here too, once for the whole, with one card. */
+  const phoneTransfer = async (t: { from: string; to: string; move: boolean; source: string; destination: string; call: HolderCall; fromPhone: PhoneHolder | undefined; toPhone: PhoneHolder | undefined; session: string | undefined }): Promise<TransferResult> => {
+    const self = registry.self().name, other = t.fromPhone === undefined ? t.source : t.toPhone === undefined ? t.destination : self;
+    if (other !== self && (t.toPhone === undefined || t.move)) {
+      throw new ContractError("refused", `${t.toPhone === undefined ? `${t.from} goes to ${other}` : `${t.from} moves to ${t.destination}`} in two steps: ${t.toPhone === undefined ? "copy" : "move"} it to home/${self}/… first, then on from there`);
+    }
+    const judge = t.toPhone ?? t.fromPhone!;
+    const run = async (): Promise<TransferResult> => {
+      if (t.toPhone !== undefined) {
+        const source = t.fromPhone !== undefined ? await t.fromPhone.source(t.from, t.call) : other === self ? await sourceHere(holder, t.call, t.from, t.move) : await sourceThere(holderFor(other), t.from, t.call);
+        return t.toPhone.receive(source, t.to, t.from, t.move, t.call);
+      }
+      const p: ReceiveParams = { from: t.from, to: t.to, move: t.move, level: t.call.level ?? registry.self().level, ...(t.session === undefined ? {} : { session: t.session }) };
+      sending.set(p, t.fromPhone!.sendingLink(t.call));
+      return xfer.receiveHere(p, t.call.as, t.call.here);
+    };
+    // Taking a copy from the phone only reads there.
+    if (t.toPhone === undefined && !t.move) return run();
+    return judge.judged(t.call, transferChange(t.move, t.from, t.to, t.source, t.destination), t.move ? "move" : "edit", run);
+  };
   const tree: CoreTree = new CoreTree({
-    directory, holder: holderFor, botComputer: (bot) => peers.botComputer(bot),
-    transfer: ({ from, to, move, source, destination, call }) => {
+    directory, holder: holderFor, botComputer: (bot) => peers.botComputer(bot), phone: phoneNamed,
+    transfer: async ({ from, to, move, source, destination, call }) => {
       const session = call.as.kind === "session" || call.as.kind === "peer" ? call.as.sessionId : undefined;
+      const fromPhone = phoneHolder(source), toPhone = phoneHolder(destination);
+      if (fromPhone !== undefined || toPhone !== undefined) {
+        return phoneTransfer({ from, to, move, source, destination, call, fromPhone, toPhone, session });
+      }
       // R1: asks the user up front for each holder whose level needs their answer, then sends the call once.
       return transferAsking({
         ...(fence ? { fence } : {}),

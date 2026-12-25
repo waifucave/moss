@@ -36,6 +36,10 @@ public struct QuestionDraft: Equatable, Sendable {
         return parts.joined(separator: ", ")
     }
 
+    /// How many options are picked, the person's own words as one.
+    func count(for part: Int) -> Int { (picked[part]?.count ?? 0) + ((other[part] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : 1) }
+    public func isAnswered(_ part: Int) -> Bool { !answer(for: part).isEmpty }
+
     /// How many of the call's questions still have no answer.
     public var unanswered: Int { question.questions.indices.filter { answer(for: $0).isEmpty }.count }
 

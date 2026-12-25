@@ -12,15 +12,17 @@ const { Library } = await import("../src/window/Library");
 const bots = [{ id: "luna", name: "Luna", mood: "idle", unread: false }, { id: "wren", name: "Wren", mood: "idle", unread: false }] as BotRow[];
 const row = (id: string, name: string, kind: string, over: Partial<LibraryRow> = {}): LibraryRow => ({ id, name, kind, at: 1_000, of: "Luna", ...over });
 const ALL = [
-  row("k.1", "Harbour.jpg", "picture"), row("k.2", "Trip plan.pdf", "document", { of: "Wren" }), row("k.3", "Budget.xlsx", "sheet", { of: "Plan the year" }), row("k.4", "Notes.md", "document"),
+  row("k.1", "Harbour.jpg", "picture", { kept: { on: "Studio", files: ["file_1", "file_9"] } }), row("k.2", "Trip plan.pdf", "document", { of: "Wren" }), row("k.3", "Budget.xlsx", "sheet", { of: "Plan the year" }), row("k.4", "Notes.md", "document"),
   row("k.5", "Photos.zip", "file", { away: "Laptop" }), row("k.6", "Ticket.pdf", "document", { attached: true }), row("k.7", "Receipts.csv", "sheet"),
 ];
+let removed: unknown[] = [], refuse = false;
 let asked: [string, string | undefined][] = [], shown: [ShownFile, string][] = [], seen: (() => void) | undefined;
 beforeEach(() => {
-  asked = []; shown = []; seen = undefined;
+  removed = []; refuse = false; asked = []; shown = []; seen = undefined;
   (globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = class { constructor(fn: (e: { isIntersecting: boolean }[]) => void) { seen = () => fn([{ isIntersecting: true }]); } observe() {} disconnect() {} };
   (window as unknown as { moss: unknown }).moss = {
     library: async (query: string, cursor?: string) => { asked.push([query, cursor]); return cursor === undefined ? { items: ALL.filter((i) => i.name.toLowerCase().includes(query.toLowerCase())), asking: false, ...(query === "" ? { next: "more" } : {}) } : { items: [row("k.8", "Older.pdf", "document", { of: "Wren" })], asking: false }; },
+    settingsCall: async (method: string, params: unknown) => { removed.push([method, params]); return refuse ? { ok: false } : { ok: true, value: {} }; },
     libraryPreview: async () => ({ picture: "data:image/jpeg;base64,AA" }),
     botHome: async (_bot: string, path: string) => (path === "" ? { entries: [{ name: "Packing list.md", folder: false }] } : { text: "Tickets" }),
     openShown: async (file: ShownFile, action: string) => { shown.push([file, action]); return { ok: true }; }, handFile: async () => {},
@@ -81,4 +83,20 @@ test("the open bot's own folder is an entry of the filter, with its files and th
   fireEvent.click(r.getByLabelText("Luna's folder, remove"));
   await settle();
   expect(r.getByTitle("Harbour.jpg")).toBeDefined();
+});
+
+test("the right button on a file the library keeps gives Delete, which asks first; one that isn't kept has no menu", async () => {
+  const { r, names, opened } = await draw();
+  const under = (title: string) => fireEvent.contextMenu(r.getByTitle(title));
+  under("Trip plan.pdf");
+  expect(r.queryByRole("menu")).toBeNull();
+  under("Harbour.jpg"); fireEvent.click(r.getByRole("menuitem", { name: "Delete" }));
+  expect(r.getByRole("alertdialog").textContent).toContain("Delete Harbour.jpg?It goes from the library on Studio, for all your devices. Its messages can't open it any more.");
+  fireEvent.click(r.getByText("Keep it"));
+  expect([removed, r.queryByRole("alertdialog")]).toEqual([[], null]);
+  const say = async () => { under("Harbour.jpg"); fireEvent.click(r.getByRole("menuitem", { name: "Delete" })); fireEvent.click(r.getByText("Delete")); await settle(); };
+  refuse = true; await say();
+  expect(r.getByRole("alert").textContent).toBe("It wasn't deleted. Try again.");
+  refuse = false; fireEvent.click(r.getByText("Delete")); await settle();
+  expect([removed.at(-1), names().includes("Harbour"), r.queryByRole("alertdialog"), opened]).toEqual([["library.remove", { files: ["file_1", "file_9"] }], false, null, []]);
 });

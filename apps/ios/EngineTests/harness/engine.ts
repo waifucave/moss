@@ -42,6 +42,8 @@ const { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS } = 
 
 const { startLaptop } = await import(join(import.meta.dir, "laptop"));
 const { chatAgent } = await import(join(import.meta.dir, "chat-agent"));
+const { PhoneFolderHarness } = await import(join(import.meta.dir, "phone-folder"));
+const phoneFolder = new PhoneFolderHarness();
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -130,8 +132,8 @@ async function boot(): Promise<void> {
     parts: {
       userHome,
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
-      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: ({ side }: { side: () => { questions: { canUseTool: AskTool } } | undefined }) =>
-          (ctx: { sessionId: string }) => new ReplyDriver(ctx.sessionId, () => side()?.questions.canUseTool.bind(side()!.questions)), defaultModel: () => ({ model: "winter-test/calls" }),
+      bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: ({ side, node, phones }: { side: () => { questions: { canUseTool: AskTool } } | undefined; node?: { tree: unknown }; phones?: unknown }) => (phoneFolder.use({ node, phones }),
+          (ctx: { sessionId: string }) => new ReplyDriver(ctx.sessionId, () => side()?.questions.canUseTool.bind(side()!.questions))), defaultModel: () => ({ model: "winter-test/calls" }),
         // The composer's model list (a test daemon's bots carry none by default, and without it the engine serves no
         // `session.composerOffers`): none listed, so the composer offers what the doors give (pictures, files).
         composerModels: async () => ({ models: [] }) },
@@ -264,6 +266,12 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       const d = await ok<{ devices: { id: string; kind?: string; isThis: boolean }[] }>("device.list", {});
       return d.devices.filter((x) => !x.isThis && x.kind === "phone").map((x) => x.id);
     }
+    case "folderWrite":
+      return phoneFolder.write(String(cmd.path), String(cmd.text));
+    case "folderRead":
+      return phoneFolder.read(String(cmd.path));
+    case "folderNames":
+      return phoneFolder.names();
     case "makeBot": {
       const bots = await ok<{ bots: { id: string; name: string; mainSession: string }[] }>("bot.list", {});
       const have = bots.bots.find((b) => b.name === cmd.name);

@@ -108,7 +108,7 @@ struct PrivateEntryCard: View {
             }
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 20))
+        .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 20)).cardRim(20)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("private-entry-card")
         .onChange(of: phase) { _, state in if state != .active { input.clear() } }
