@@ -508,6 +508,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
           if (!transientFor(ctx.caller, event.type)) return;
           stream!.send({ ...event, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
         });
+        // The answer a code session is writing: whoever starts to follow in the middle of it gets it from its first word, before what comes
+        // next. (A phone's app puts the pieces together itself and doesn't take this for a code session yet.)
+        if (v.kind !== "bot" && (ctx.caller.kind === "plugin" || transientFor(ctx.caller, "reply_bubble")) && !isPhoneCaller(ctx.caller)) {
+          const written = host.writtenSoFar(id);
+          if (written !== "") stream!.send({ type: "reply_bubble", text: written, first: true, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
+        }
         // What the bot is doing right now, in words, to the person's own app and devices: after the records and live events
         // it is read from, so an answer is always sent before the step it ends.
         if (v.kind !== "bot" || !transientFor(ctx.caller, "turn_step")) return () => { offRecords(); offTransient(); };

@@ -14704,11 +14704,12 @@
       }
     },
     "reply_bubble": {
-      "doc": "The next whole bubbles of the answer a bot is writing.",
+      "doc": "The next whole bubbles of the answer a bot is writing; for a code session, the answer so far, told once to whoever starts to follow in the middle of it.",
       "owner": "D",
       "scope": "session",
       "roles": [
         "app",
+        "layer",
         "remote",
         "web"
       ],

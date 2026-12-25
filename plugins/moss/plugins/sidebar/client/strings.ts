@@ -44,6 +44,7 @@ export const S = {
   openIn: "Open in",
   openInFolder: "Its folder",
   permissions: "Permission mode",
+  inWorktree: (branch: string | undefined) => (branch === undefined ? "In a worktree of its own" : `In a worktree of its own, on ${branch}`),
   branchOff: "Branch off",
   transcript: "Transcript",
   transcriptViews: { short: "Short", standard: "Standard", all: "Every step" } as const,

@@ -464,6 +464,15 @@ export interface IpcHooks {
   shellState?(windowId: number, state: ShellState): void;
   /** A window's shell asks about a session in a window of its own (session-windows.ts), checked to come from that window's shell. */
   sessionWindow?(windowId: number, ask: unknown): void;
+  /** What a window had open and what stands in its boxes (kept-windows.ts), asked by the app's own parts alone; none: nothing is kept. */
+  kept?: {
+    here(windowId: number): unknown;
+    window(windowId: number, state: unknown): void;
+    box(box: string, words: string, files: readonly string[]): void;
+    /** The word for a file the person attached: its place, or its grant's token with the plugin that holds it. */
+    file(at: { path: string } | { token: string; pluginId: string }): string | undefined;
+    files(box: string): unknown;
+  };
   /** How many tabs the window's shell could close now (the panel's and the session strip's): what the close chord asks. */
   shellTabs?(windowId: number, tabs: { panel: number; sessions: number }): void;
   /** The root's measured title-bar area, for the frame's variables. */
@@ -1014,6 +1023,31 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     }
     hooks.sessionWindow?.(s.windowId, a.ask);
   });
+  /** The app's own part that asks; nothing for any other's, or one that is gone. */
+  const keeper = (event: IpcMainEvent | IpcMainInvokeEvent, a: Record<string, unknown>) => {
+    const mount = str(a.mount, 32);
+    if (mount === undefined || hooks.kept === undefined) return undefined;
+    try { return runtime.ownPart(sender(event).frame, mount); } catch { return undefined; }
+  };
+  on("moss:kept", (event, a) => {
+    event.returnValue = undefined; // (A window waits for the answer: there is one whatever comes of it.)
+    const by = keeper(event, a);
+    if (by !== undefined) event.returnValue = hooks.kept!.here(by.windowId);
+  });
+  on("moss:keep", (event, a) => {
+    const by = keeper(event, a);
+    const what = typeof a.what === "object" && a.what !== null ? (a.what as Record<string, unknown>) : {};
+    if (by === undefined) return;
+    if (typeof what.box === "string") {
+      if (typeof what.words === "string" && Array.isArray(what.files)) hooks.kept!.box(what.box, what.words, what.files.filter((f): f is string => typeof f === "string"));
+    } else if (what.window !== undefined) hooks.kept!.window(by.windowId, what.window);
+  });
+  handle("moss:keep-file", (event, a) => {
+    const by = keeper(event, a);
+    const path = str(a.path, 4_096), token = str(a.token, 128);
+    return by === undefined ? undefined : path !== undefined ? hooks.kept!.file({ path }) : token !== undefined ? hooks.kept!.file({ token, pluginId: by.pluginId }) : undefined;
+  });
+  handle("moss:kept-files", (event, a) => (keeper(event, a) === undefined || typeof a.box !== "string" ? [] : hooks.kept!.files(a.box)));
   handle("moss:terminal-input", (event, a) => {
     const s = sender(event);
     const mount = str(a.mount, 32);
@@ -1278,8 +1312,8 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   });
 
   return () => {
-    for (const c of ["moss:describe", "moss:resolve", "moss:reload", "moss:wake", "moss:menu", "moss:drag-offer", "moss:drag-claim", "moss:surface-environment", "moss:open", "moss:open-link", "moss:root-call", "moss:entries", "moss:user-send", "moss:composer", "moss:api", "moss:terminal-input", "moss:shell", "moss:sealed-frame", "moss:app-view", "moss:sealed-answer", "moss:sealed-visible", "moss:sealed-fresh", "moss:sleep"]) ipcMain.removeHandler(c);
-    for (const c of ["moss:props", "moss:callback", "moss:size", "moss:hold", "moss:release", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:session-window", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
+    for (const c of ["moss:describe", "moss:resolve", "moss:reload", "moss:wake", "moss:menu", "moss:drag-offer", "moss:drag-claim", "moss:surface-environment", "moss:open", "moss:open-link", "moss:root-call", "moss:entries", "moss:user-send", "moss:composer", "moss:api", "moss:terminal-input", "moss:shell", "moss:sealed-frame", "moss:app-view", "moss:sealed-answer", "moss:sealed-visible", "moss:sealed-fresh", "moss:sleep", "moss:keep-file", "moss:kept-files"]) ipcMain.removeHandler(c);
+    for (const c of ["moss:props", "moss:callback", "moss:size", "moss:hold", "moss:release", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:session-window", "moss:kept", "moss:keep", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
   };
 }
 

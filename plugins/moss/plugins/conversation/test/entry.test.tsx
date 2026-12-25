@@ -6,7 +6,7 @@ import type { CardMeta } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PluginApi } from "@waifucave/moss-plugin-sdk";
-import { ConversationEntry, followedFrom } from "../client/entry";
+import { besideIt, ConversationEntry, followedFrom } from "../client/entry";
 import { project, toolHint, type CoreEvent } from "../client/project";
 import type { ApprovalItem, BotItem, ToolItem } from "../client/types";
 
@@ -47,6 +47,24 @@ describe("project", () => {
     // A tool's own error still reads as failed.
     const failed = project([ev("turn_started"), ev("tool_call", { callId: "c2", name: "Bash" }), ev("tool_result", { callId: "c2", output: "exit 1", isError: true })]);
     expect(failed.items.find((i): i is ToolItem => i.kind === "tool")?.call.status).toBe("failed");
+  });
+
+  test("a provider asked again is said from the second time on, and no longer once words come", () => {
+    const asked = (attempt: number) => ev("provider_retry", { attempt, maxRetries: 10, retryDelayMs: 1_000, status: null, message: "unknown" });
+    const begun = [ev("user_message", { text: "go" }), ev("turn_started")];
+    expect(project([...begun, asked(1)]).turn.phase).toBe("thinking");
+    expect(project([...begun, asked(1), asked(2)]).turn).toMatchObject({ running: true, phase: "retrying", retry: { attempt: 2, maxRetries: 10, status: null, forMs: 6_000 } });
+    expect(project([...begun, asked(2), ev("assistant_delta", { delta: "Yes" })]).turn.phase).toBe("working");
+    expect(project([...begun, ev("turn_completed", { stopReason: "end_turn" }), asked(3)]).turn.running).toBe(false);
+  });
+
+  test("a session opened while it writes shows the answer from its first word, goes on in the same row, and is never shortened by the same news told again", () => {
+    const said = (events: CoreEvent[]) => project(events).items.filter((i): i is BotItem => i.kind === "bot").map((i) => [i.text, i.streaming === true]);
+    const opened = [ev("turn_started"), ev("reply_bubble", { first: true, text: "Year one. The shop" }), ev("assistant_delta", { delta: " opened" })];
+    expect(said(opened)).toEqual([["Year one. The shop opened", true]]);
+    expect(said([...opened, ev("reply_bubble", { first: true, text: "Year one." })])).toEqual([["Year one. The shop opened", true]]);
+    expect(said([...opened, ev("reply_bubble", { first: true, text: "Year one. The shop opened in May" })])).toEqual([["Year one. The shop opened in May", true]]);
+    expect(said([...opened, ev("assistant_message", { text: "Year one. The shop opened in May." })])).toEqual([["Year one. The shop opened in May.", false]]);
   });
 
   test("a turn: the user's message, streamed text, a tool call with its diff, and the answer", () => {
@@ -515,6 +533,19 @@ describe("the conversation entry", () => {
     expect(document.querySelector(".cl-conv-approval")).toBeNull();
   });
 
+  test("a card that waits comes with its conversation, never alone before it is read", async () => {
+    let read!: (page: { events: CoreEvent[]; hasMore: boolean }) => void;
+    const cards = { list: [card("card_waits", { kind: "tool", session: "s_alpha", bot: "alpha", issuedAt: 5_000 })] as CardMeta[], listeners: new Set<() => void>() };
+    mount({ cards, liveHistory: () => new Promise((r) => { read = r as typeof read; }) });
+    await act(() => settle());
+    act(() => { for (const l of cards.listeners) l(); });
+    await act(() => settle());
+    expect(document.querySelector(".cl-conv-approval")).toBeNull();
+    await act(async () => { read({ events: HISTORY, hasMore: false }); await settle(); });
+    expect(document.querySelector(".cl-conv-approval")).toBeTruthy();
+    expect(document.querySelectorAll(".cl-conv__unit").length).toBeGreaterThan(1);
+  });
+
   test("a note on a card reaches the agent as the person's message, or they are told it didn't, with their words and a way to send them", async () => {
     const cards = { list: [] as CardMeta[], listeners: new Set<() => void>() };
     const tell = () => act(() => { for (const l of cards.listeners) l(); });
@@ -858,4 +889,15 @@ describe("a reply's own ways on", () => {
     expect(sent).toEqual([[{ session: "main" }, { text: "Oak" }]]);
     getSelection()!.removeAllRanges();
   });
+});
+
+test("an agent at work in the background is one agent, not also a command", () => {
+  const agent = (state: string) => ({ id: state, name: "Check the texts", state, startedAt: 1 });
+  const beside = (tasks: number, ...states: string[]) => besideIt({ waiting: { tasks, children: 0 }, subagents: states.map(agent) } as never);
+  expect(beside(2, "running", "running")).toEqual({ agents: 2, commands: 0 });
+  expect(beside(3, "running", "running", "done")).toEqual({ agents: 2, commands: 1 });
+  expect(beside(1, "done")).toEqual({ agents: 0, commands: 1 });
+  // One it waits for in the turn itself is no task.
+  expect(beside(0, "running")).toEqual({ agents: 1, commands: 0 });
+  expect(besideIt({} as never)).toEqual({ agents: 0, commands: 0 });
 });

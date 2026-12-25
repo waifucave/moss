@@ -385,6 +385,23 @@ describe("the new session page", () => {
     expect(d.of("agent.start").map((p) => p.root)).toEqual(["r1b", "again"]);
   });
 
+  test("a press the window didn't take for the person's own: said plainly, the folder and the words stay, and the next press starts it", async () => {
+    let n = 0;
+    const d = door({ "agent.start": () => { if (n++ === 0) throw new Error("agent.start goes only right after the user's own key press or click"); return { session: "s3" }; } });
+    const { started } = show(d);
+    const folder = (await pill(/^Folder/)).textContent;
+    write("Go");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    const lists = d.of("agent.folders").length;
+    press(send());
+    expect((await screen.findByRole("alert")).textContent).toContain("It wasn't started. Press again.");
+    expect((await pill(/^Folder/)).textContent).toBe(folder);
+    expect(d.of("agent.folders").length).toBe(lists);
+    expect((box() as HTMLTextAreaElement).value).toBe("Go");
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s3"]));
+  });
+
   test("a session started where it can't be opened from yet: said as a line, the words are gone from the box, and nothing is offered to start them again", async () => {
     const note = "Laptop can't be reached now, and your session was started there. It is in your list when it is back.";
     const d = door({ "agent.start": () => ({ session: "s4", note }) });
@@ -508,3 +525,16 @@ describe("the new session page", () => {
     noSend();
   });
 });
+
+test("the files that stood in the box come back by their names, and what stands there is told only once they are here", async () => {
+  const told: string[][] = [];
+  let give: (v: { id: string; file: { name: string; data: Uint8Array } }[]) => void = () => undefined;
+  const files = { came: () => new Promise<{ id: string; file: { name: string; data: Uint8Array } }[]>((r) => { give = r; }), lies: async () => "place-2", now: (at: readonly string[]) => { told.push([...at]); } };
+  show(door(), { files }, "A new idea");
+  await act(async () => { await Promise.resolve(); });
+  expect(told).toEqual([]);
+  await act(async () => { give([{ id: "f1", file: { name: "orders.csv", data: new Uint8Array([97]) } }]); await Promise.resolve(); });
+  expect(await screen.findByText("orders.csv")).toBeTruthy();
+  expect(told.at(-1)).toEqual(["f1"]);
+});
+

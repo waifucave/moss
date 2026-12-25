@@ -567,6 +567,8 @@ interface Hosted {
   followers: number;
   /** A bot's answer while it is written, let go bubble by bubble (`reply-bubbles.ts`). */
   reply?: ReplyBubbles;
+  /** The words of the answer a code session is writing now, all of them; none once the answer is in the log or its turn ended. */
+  written?: string;
   /** The same of a bot that runs on another computer, as that one says it; none once its answer or its turn's end is here. */
   mirrored?: string;
   /** Inputs waiting for a turn of their own, in the order they will run. */
@@ -1007,7 +1009,7 @@ function isInterruptedClose(event: { type: string; [key: string]: unknown }): bo
 /** The session graph's record of links between sessions, in the transcripts folder (a file, which the restore's scan of
  *  bots' folders passes over). */
 export const SESSION_LINKS_FILE = "links.json";
-/** How many of a log's first records `#titleAfterTurn` reads for the session's first message. */
+/** How many of a log's first records `#titleFromFirst` reads for the session's first message. */
 const FIRST_MESSAGE_SCAN = 200;
 /** How many subagent events a replay keeps (the newest). */
 const SUBAGENT_EVENTS_KEPT = 1_024;
@@ -1707,6 +1709,12 @@ export class DurableSessionHost implements SessionHost {
     if (this.graph.has(id)) this.graph.taskStarted(id, task);
   }
 
+  /** The provider is asked again for the turn that runs: told live to whoever follows, never recorded. */
+  retrying(id: string, retry: { attempt: number; maxRetries: number; retryDelayMs: number; status: number | null; message: string }): void {
+    const s = this.#sessions.get(id);
+    if (s?.running !== undefined) this.#emitLive(s, { type: "provider_retry", threadId: "main", ...retry });
+  }
+
   taskEnded(id: string, task: string, failed = false): void {
     this.#agentEnded(id, task, failed);
     this.tasks.ended(id, task, failed);
@@ -2324,6 +2332,9 @@ export class DurableSessionHost implements SessionHost {
     let on = true;
     return () => { if (on) { on = false; s.followers--; } };
   }
+
+  /** The answer a code session is writing now, from its first word; empty when it writes none. */
+  writtenSoFar(id: string): string { return this.#sessions.get(id)?.written ?? ""; }
 
   /** The whole bubbles of the answer a bot is writing now; empty when there are none. */
   replySoFar(id: string): string {
@@ -3582,6 +3593,7 @@ export class DurableSessionHost implements SessionHost {
     s.interruptAfterCompaction = false;
     const running: Running = { origin, abort: new AbortController(), folds: new FoldChannel(), openCalls: new Map(), start: { ...first }, acks, taken: 0, startedSeq, ...(s.reply !== undefined ? { times: new TurnTimes(() => this.#clock.now()) } : {}) };
     s.running = running;
+    this.#titleFromFirst(s);
     delete s.mirrored;
     const pending = driver.canFold ? s.pending : [];
     if (keeps) running.notes = s.pending;
@@ -3719,8 +3731,9 @@ export class DurableSessionHost implements SessionHost {
     };
   }
 
-  /** A turn of a code session ended: one with no title is titled from its first message (fire and forget). */
-  #titleAfterTurn(s: Hosted): void {
+  /** A turn of a code session began, or ended with no title made meanwhile: one with no title is titled from its first message (fire and
+   *  forget). At its beginning, so a session has its name while its first turn works, however long that is or whatever it waits for. */
+  #titleFromFirst(s: Hosted): void {
     const titles = this.titles;
     if (titles === undefined || (s.meta.kind !== "coding" && s.meta.kind !== "agent") || s.meta.title !== undefined) return;
     let first: string | undefined;
@@ -3739,7 +3752,7 @@ export class DurableSessionHost implements SessionHost {
       return;
     }
     if (first === undefined) return;
-    void titles.turnEnded({ session: s.meta.id, kind: s.meta.kind, ...(s.meta.model === undefined ? {} : { model: s.meta.model }), ...(s.meta.backend === undefined ? {} : { backend: s.meta.backend }), firstMessage: first }).catch(() => {});
+    void titles.wanted({ session: s.meta.id, kind: s.meta.kind, ...(s.meta.model === undefined ? {} : { model: s.meta.model }), ...(s.meta.backend === undefined ? {} : { backend: s.meta.backend }), firstMessage: first }).catch(() => {});
   }
 
   /** The inputs of a turn that ends now that go back in line, in order: what no listener was handed, and, for a driver that
@@ -3830,9 +3843,10 @@ export class DurableSessionHost implements SessionHost {
     // If the disk refuses it, the turn has still ended, and a restart records it interrupted.
     this.#tryRecord(s, { type: "turn_ended", end });
     delete s.running;
+    delete s.written;
     // A release's or an engine stop's late acks may still take what went back out of line.
     s.lastEnded = running.acks && s.releasing ? running : undefined;
-    if (!s.stopping && !isEnded(s.view.status)) this.#titleAfterTurn(s);
+    if (!s.stopping && !isEnded(s.view.status)) this.#titleFromFirst(s);
     s.turnCompaction = false;
     s.interruptAfterCompaction = false;
     if (s.stopping || isEnded(s.view.status)) return;
@@ -4462,8 +4476,15 @@ export class DurableSessionHost implements SessionHost {
       this.#warn(`session ${s.meta.id}: its driver's ${event.type} for call ${callId}, which MOSS had closed as interrupted, was dropped`);
       return;
     }
-    // A bot's own words, not a helper's of its.
-    if (s.reply !== undefined && (event.threadId === undefined || event.threadId === "main" || event.threadId === s.meta.id)) {
+    // The session's own words, not a helper's of its.
+    const own = event.threadId === undefined || event.threadId === "main" || event.threadId === s.meta.id;
+    if (s.reply === undefined && own) {
+      // (A coding agent's reply comes in recorded pieces, `agent_text` with the reply's id, and its end; a page of history leaves the pieces out.)
+      const piece = event.type === "assistant_delta" ? event["delta"] : event.type === "agent_text" && typeof event["reply"] === "string" && event["reply"] !== "" ? event["text"] : undefined;
+      if (typeof piece === "string") s.written = (s.written ?? "") + piece;
+      else if (event.type === "assistant_message" || event.type === "agent_text" || event.type === "agent_text_end") delete s.written;
+    }
+    if (s.reply !== undefined && own) {
       if (event.type === "tool_result") running.times?.toolDone();
       if (event.type === "assistant_message" && typeof event.text === "string") {
         running.times?.answered();

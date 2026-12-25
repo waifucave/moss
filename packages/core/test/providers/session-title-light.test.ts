@@ -71,10 +71,10 @@ describe("a session's title on its own family's light model", () => {
     const t = mossSessionTitles(r, () => s);
     const used: string[] = [];
     const titles = new EngineSessionTitles({ titler: async (_text, model) => (used.push(model), "A title"), lightModelFor: t.lightModelFor });
-    await titles.turnEnded({ session: "s_acp", kind: "agent", model: "openai/gpt-6.1-terra", backend: "opencode", firstMessage: "fix it" });
+    await titles.wanted({ session: "s_acp", kind: "agent", model: "openai/gpt-6.1-terra", backend: "opencode", firstMessage: "fix it" });
     expect(titles.title("s_acp")?.title).toBe("A title");
     // The same string on MOSS's own runtime has no key for its provider: no title, not another provider's.
-    await titles.turnEnded({ session: "s_own", kind: "coding", model: "openai/gpt-6.1-terra", backend: "moss-code", firstMessage: "fix it" });
+    await titles.wanted({ session: "s_own", kind: "coding", model: "openai/gpt-6.1-terra", backend: "moss-code", firstMessage: "fix it" });
     expect(titles.title("s_own")).toBeUndefined();
     expect(used).toEqual(["anthropic/claude-haiku-5-5"]); // only the ACP session's title ran, on the default's light model
   });

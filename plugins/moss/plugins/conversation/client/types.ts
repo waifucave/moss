@@ -408,7 +408,7 @@ export interface TurnState {
   /** `waiting`: held on an approval or a question. */
   phase?: "thinking" | "working" | "waiting" | "compacting" | "retrying";
   /** A provider retry: "busy, retrying 3 of 10". */
-  retry?: { attempt: number; maxRetries: number; status?: number | null };
+  retry?: { attempt: number; maxRetries: number; /** Null: no answer at all. */ status?: number | null; /** It holds this long; no newer one by then means that the provider answers. */ forMs?: number };
   /** When this turn began, by the shared clock; none when the transcript read doesn't reach its start. */
   startedAt?: SharedTime;
 }

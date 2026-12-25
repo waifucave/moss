@@ -254,7 +254,7 @@ describe("subagent rows", () => {
 });
 
 describe("titles", () => {
-  test("a code session is titled after its first turn, from its first message, on its model's light model; once; kept across a restart", async () => {
+  test("a code session is titled while its first turn works, from its first message, on its model's light model; once; kept across a restart", async () => {
     const asked: { text: string; model: string }[] = [];
     const titles = {
       titler: async (text: string, model: string) => { asked.push({ text, model }); return "Fix the login loop"; },
@@ -267,10 +267,13 @@ describe("titles", () => {
     host.open({ id: "s_a", kind: "coding", model: "anthropic/claude-opus-5-5", computer: "Studio" }, d);
     await host.sendUser("s_a", user("the login page loops"));
     await flush();
-    expect(asked).toEqual([]);
+    // The turn has not ended: it may work for a long time, or wait for an answer, and its session has its name already.
+    expect(host.get("s_a")!.status).not.toBe("idle");
+    expect(host.get("s_a")!.title).toBe("Fix the login loop");
+    expect(asked).toEqual([{ text: "the login page loops", model: "anthropic/claude-haiku-5" }]);
     d.end({ text: "Looking." });
     await flush();
-    expect(asked).toEqual([{ text: "the login page loops", model: "anthropic/claude-haiku-5" }]);
+    expect(asked.length).toBe(1);
     expect(host.get("s_a")!.title).toBe("Fix the login loop");
     expect(views.filter((v) => v.id === "s_a").at(-1)!.title).toBe("Fix the login loop");
     await host.sendUser("s_a", user("and again"));
@@ -282,7 +285,7 @@ describe("titles", () => {
     expect(again.titles!.title("s_a")).toEqual({ title: "Fix the login loop", by: "engine" });
   });
 
-  test("a spawn's title is never replaced; a bot's conversation is never titled; a failed titler tries again next turn", async () => {
+  test("a spawn's title is never replaced; a bot's conversation is never titled; a failed titler tries again at the turn's end and with the next one", async () => {
     let fail = true;
     const asked: string[] = [];
     const titles = { titler: async (text: string) => { asked.push(text); if (fail) throw new Error("no model"); return "Second try"; }, lightModelFor: () => "light" };
@@ -304,14 +307,14 @@ describe("titles", () => {
     expect(host.get("agent_1")!.title).toBe("Tidy the notes");
     expect(host.get("b_moss")!.title).toBeUndefined();
     expect(host.get("s_a")!.title).toBeUndefined();
-    expect(asked).toEqual(["first"]);
+    expect(asked).toEqual(["first", "first"]);
     fail = false;
     await host.sendUser("s_a", user("second"));
     await flush();
+    expect(host.get("s_a")!.title).toBe("Second try");
     code.end({});
     await flush();
-    expect(host.get("s_a")!.title).toBe("Second try");
-    expect(asked).toEqual(["first", "first"]);
+    expect(asked).toEqual(["first", "first", "first"]);
   });
 });
 

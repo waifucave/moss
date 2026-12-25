@@ -23,7 +23,8 @@ export const PANEL_STEP_BIG = DIVIDER_STEP_BIG;
 /** The conversation never goes below this, and the panel never takes more than this share of the area right of the sidebar. */
 export const CONVERSATION_MIN = 360;
 export const PANEL_MAX_SHARE = 0.6;
-/** Under this window width the panel is an overlay drawer, which may take up to this share of the window. */
+/** Under this window width, or where the room beside the sidebar can't hold the conversation and the panel at their least, the panel is an overlay
+ *  drawer, which may take up to this share of the window. */
 export const NARROW_WINDOW = 720;
 export const DRAWER_MAX_SHARE = 0.92;
 
@@ -118,7 +119,7 @@ export function usePanelResize({ shapePanel, asideShown, kept, onKeep, root, sid
     onKeep?.(px === undefined ? undefined : Math.min(PANEL_STORE_MAX, px));
   };
 
-  const narrow = geo.win > 0 && geo.win < NARROW_WINDOW;
+  const narrow = geo.win > 0 && (geo.win < NARROW_WINDOW || geo.win - geo.side < CONVERSATION_MIN + PANEL_MIN);
   const mode: PanelMode = narrow && shapePanel === "column" ? "drawer" : shapePanel;
   const room = geo.win > 0 && mode !== "sheet" && asideShown ? panelLimits(geo.win, geo.side, mode !== "column") : undefined;
   // No room to move (a window about as narrow as the panel's least): no handle, and the width is the drawn default.

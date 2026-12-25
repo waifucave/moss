@@ -2350,3 +2350,34 @@ test("a new project's welcome says it is looking, then what could come first; a 
   fireEvent.click(screen.getByRole("button", { name: /Read the code/ }));
   expect(taken).toEqual(["Have a session read the code."]);
 });
+
+describe("a window opens as it was closed", () => {
+  const at = (session: string) => ({ route: "agent", params: { session } });
+  const strip = () => [...document.querySelectorAll(".cl-window__bar .cl-tab:not(.cl-tab--start) .cl-tab__title")].map((t) => t.textContent);
+  const named = (...ids: string[]) => ids.map((id) => SESSIONS.find((x) => x.id === id)!.title!);
+
+  test("its tabs, the one in front and the side panel are there; what it has open is told again as it changes", async () => {
+    const told: { route?: unknown; tabs: string[]; panelTabs: Record<string, unknown> }[] = [];
+    const kept = { route: at("code-1"), tabs: ["code-0", "code-1"], panels: {}, panelTabs: { "agent:code-1": { tabs: [{ id: "terminal:1", kind: "terminal" }], front: "terminal:1", shown: true, seq: 0 } } };
+    await mount(undefined, [], SESSIONS, undefined, { kept, onKeep: (s: never) => told.push(s) });
+    expect([strip(), title()]).toEqual([named("code-0", "code-1"), named("code-1")[0]!]);
+    expect(document.querySelector(".cl-panel-tabs")).toBeTruthy();
+    expect(told.at(-1)).toMatchObject({ route: at("code-1"), tabs: ["code-0", "code-1"], panelTabs: { "agent:code-1": { shown: true, front: "terminal:1" } } });
+  });
+
+  test("the session in front is gone meanwhile: the window opens at another of its tabs, with no empty one and no word of it", async () => {
+    await mount(undefined, [], SESSIONS, undefined, { kept: { route: at("code-gone"), tabs: ["code-0", "code-gone"], panels: {}, panelTabs: {} } }, {}, { get: async () => { throw new Error("not_found"); } });
+    await act(() => settle(20));
+    expect([strip(), title()]).toEqual([named("code-0"), named("code-0")[0]!]);
+  });
+
+  test("a private chat is in the window and in nothing it tells", async () => {
+    const told: unknown[] = [];
+    const sessions = SESSIONS.map((x) => (x.id === "code-1" ? ({ ...x, private: true } as SessionView) : x));
+    await mount(undefined, [], sessions, undefined, { kept: { tabs: ["code-0"], route: at("code-1"), panels: {}, panelTabs: {} }, onKeep: (s: unknown) => told.push(s) });
+    expect(title()).toBe(named("code-1")[0]!);
+    expect(JSON.stringify(told)).not.toContain("code-1");
+    expect(told.at(-1)).toMatchObject({ tabs: ["code-0"] });
+  });
+});
+

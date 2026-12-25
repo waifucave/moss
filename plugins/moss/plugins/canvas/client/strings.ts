@@ -58,6 +58,9 @@ export const S = {
   startsIn: (folder: string, environment?: string) => (environment === undefined ? `in ${folder}` : `in ${folder} on ${environment}`),
   needsFolder: "It needs a folder to work in.",
   startSession: "Start the session",
+  /** A start the window didn't take for a press of the person's own, and one that failed without a word. */
+  pressAgain: "It wasn't started. Press again.",
+  notStarted: "It wasn't started. Try again.",
   sendMessage: "Send",
   add: "Add",
   addFiles: "Add files or pictures",

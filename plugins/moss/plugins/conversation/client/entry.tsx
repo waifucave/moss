@@ -19,6 +19,7 @@
 // next page comes as the reader nears the end (the view's `onLoadLater`), until the whole session is shown.
 import { S } from "./strings";
 import { useLeftNote } from "./card-notes";
+import { WHOLE_MS } from "./card-whole";
 import { isConnectorTool } from "./tool-phrases";
 import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
@@ -152,6 +153,12 @@ const atWorkOf = (s: Pick<SessionView, "subagents">): { agents: number; atWork?:
 };
 const viewOf = (v: Pick<SessionView, "transcript" | "chat">): TranscriptView => v.transcript ?? (v.chat !== undefined ? "short" : "standard");
 const nextView = (view: TranscriptView, chat: boolean): TranscriptView => (chat && view === "short" ? "all" : NEXT_VIEW[view]);
+
+/** What runs beside the conversation: the agents its agent reported, and its commands. An agent sent into the background is among the tasks too, and counts once. */
+export function besideIt(s: Pick<SessionView, "waiting" | "subagents">): { commands: number; agents: number } {
+  const agents = (s.subagents ?? []).filter((a) => a.state === "running").length;
+  return { agents, commands: Math.max(0, (s.waiting?.tasks ?? 0) - agents) };
+}
 
 /** An agent session's statuses while it works. */
 const AGENT_AT_WORK: ReadonlySet<string> = new Set(["starting", "prompting", "working", "cancelling"]);
@@ -364,6 +371,13 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const returning = useRef<{ session: string; at?: { seq: number; top: number; ask: number } } | undefined>(undefined);
   if (returning.current?.session !== props.session) returning.current = { session: props.session, ...(place === undefined ? {} : { at: { ...place, ask: -1 } }) };
   const goTo = props.at ?? returning.current.at, ready = loadedFor === props.session;
+  // A card that waits is known before the conversation is read: it comes with it, never alone at the top of an empty page (unless the reading takes long).
+  const [waited, setWaited] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (ready) return;
+    const t = setTimeout(() => setWaited(props.session), WHOLE_MS);
+    return () => clearTimeout(t);
+  }, [ready, props.session]);
   const reached = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!ready || goTo === undefined || reached.current === goTo.ask) return;
@@ -425,14 +439,14 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     if (!core || archived) return;
     let live = true;
     const count = (s: Pick<SessionView, "waiting" | "subagents" | "turnTokens">) => setOwn((was) => {
-      const next = { session: props.session, commands: s.waiting?.tasks ?? 0, ...atWorkOf(s), ...(s.waiting?.app === undefined ? {} : { app: s.waiting.app }), ...(s.turnTokens === undefined ? {} : { tokens: s.turnTokens }) };
+      const next = { session: props.session, ...besideIt(s), ...atWorkOf(s), ...(s.waiting?.app === undefined ? {} : { app: s.waiting.app }), ...(s.turnTokens === undefined ? {} : { tokens: s.turnTokens }) };
       return was?.session === next.session && was.commands === next.commands && was.agents === next.agents && was.atWork === next.atWork && was.app === next.app && was.tokens === next.tokens ? was : next;
     });
     // Those already at work when the tab opens: listed once, then followed. What was heard meanwhile is newer, so it stays.
     void Promise.resolve(conv?.list?.()).then((list) => {
       if (!live || !Array.isArray(list)) return;
       const self = list.find((s) => s.id === props.session);
-      if (self) setOwn((was) => was?.session === props.session ? was : { session: props.session, commands: self.waiting?.tasks ?? 0, ...atWorkOf(self), ...(self.waiting?.app === undefined ? {} : { app: self.waiting.app }) });
+      if (self) setOwn((was) => was?.session === props.session ? was : { session: props.session, ...besideIt(self), ...atWorkOf(self), ...(self.waiting?.app === undefined ? {} : { app: self.waiting.app }) });
       const mine = list.filter((s) => s.kind === "agent" && s.parent === props.session);
       if (mine.length > 0) setAgentStatus((m) => ({ ...Object.fromEntries(mine.map((s) => [s.id, { status: failureEndWhenIdle({ status: s.status, failure: s.failure }) ?? s.status, ...(s.backend ? { backend: s.backend } : {}), ...(s.definition ? { definition: s.definition } : {}) }])), ...m }));
     }, () => undefined);
@@ -600,6 +614,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     <Spot key={entry} name="composer.action" spotKey="voice" entry={entry} props={{ bot: micBot, session: props.session, insert }} />
   ))), [archived, mics, micBot?.id, props.session]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const shown = useMemo(() => (ready || waited === props.session ? items as ConversationItem[] : (items as ConversationItem[]).filter((i) => i.kind !== "approval" || i.state !== "pending")), [items, ready, waited, props.session]);
+
   return (
     <SpotHints.Provider value={hints}>
      <ReplyLibrary.Provider value={shownKind === "coding" ? codeLibrary : library}>
@@ -617,7 +633,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         session={props.session}
         navigateTurns={shownKind === "coding" || shownKind === "agent"}
         {...(accent !== undefined ? { accent } : {})}
-        items={items as ConversationItem[]}
+        items={shown}
         turn={turn}
         {...(own?.session === props.session && own.tokens !== undefined ? { turnTokens: own.tokens } : {})}
         {...(fresh !== undefined ? { fresh } : {})}

@@ -335,6 +335,56 @@ describe("the sessions area's methods", () => {
     await b.shutdown();
   });
 
+  test("a code session opened while it writes: the answer from its first word, then what comes next; nothing once it is written", async () => {
+    const { b, call } = await setup();
+    const d = new FakeSessionDriver({ canFold: false });
+    b.host.open({ id: "s_code", kind: "coding", computer: "Studio" }, d);
+    await call(M.sessionSend, { id: "s_code", message: { text: "the history", clientMessageId: "h" } });
+    await flush();
+    const attach = async (caller: Caller) => {
+      const got: WireEvent[] = [];
+      await call(M.sessionAttach, { id: "s_code" }, caller, { stream: { send: (e: WireEvent) => got.push(e), follows: new Map() } });
+      return got;
+    };
+    const words = (got: WireEvent[]) => got.filter((e) => e.type === "reply_bubble" || e.type === "assistant_delta").map((e) => [e.type, e.text ?? e.delta]);
+    const say = (delta: string, threadId = "main") => d.emit({ type: "assistant_delta", threadId, delta });
+    const early = await attach(theUser);
+    say("Year one. The shop ");
+    say("A helper's own words.", "call_1");
+    say("opened");
+    await flush();
+    const late = await attach(theUser), page = await attach(aPlugin);
+    say(" in May.");
+    await flush();
+    expect(words(early).filter(([type]) => type === "reply_bubble")).toEqual([]);
+    // The provider asked again is told live to the window too, and the log has nothing of it.
+    b.host.retrying("s_code", { attempt: 2, maxRetries: 10, retryDelayMs: 800, status: null, message: "unknown" });
+    await flush();
+    for (const got of [late, page]) expect(got.at(-1)).toMatchObject({ type: "provider_retry", attempt: 2, maxRetries: 10, status: null });
+    expect((await call(M.sessionHistory, { id: "s_code", limit: 500 })).events.some((e) => e.type === "provider_retry")).toBe(false);
+    for (const got of [late, page]) expect(words(got)).toEqual([["reply_bubble", "Year one. The shop opened"], ["assistant_delta", " in May."]]);
+    d.emit({ type: "assistant_message", threadId: "main", text: "Year one. The shop opened in May." });
+    await flush();
+    expect(words(await attach(theUser))).toEqual([]);
+    // As MOSS's own coding agent says it: in recorded pieces, then its end with the whole.
+    const piece = (text: string) => d.emit({ type: "agent_text", text, reply: "r1" });
+    piece("Year two. The ");
+    piece("second shop");
+    await flush();
+    const inPieces = await attach(aPlugin);
+    piece(" too.");
+    await flush();
+    expect(words(inPieces)).toEqual([["reply_bubble", "Year two. The second shop"], ["assistant_delta", " too."]]);
+    d.emit({ type: "agent_text_end", reply: "r1", text: "Year two. The second shop too." });
+    await flush();
+    expect(words(await attach(theUser))).toEqual([]);
+    say("Year three");
+    d.end({});
+    await flush();
+    expect(words(await attach(theUser))).toEqual([]);
+    await b.shutdown();
+  });
+
   test("the bubbles of an answer the person stopped stay in the conversation", async () => {
     const { b, call } = await setup();
     await call(M.sessionSend, { id: "b_alpha", message: { text: "dinner?", clientMessageId: "s" } });

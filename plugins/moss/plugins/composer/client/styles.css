@@ -656,7 +656,7 @@
   cursor: default;
 }
 
-.cl-composer__pill:not(.cl-composer__pill--static):hover,
+.cl-composer__pill:not(.cl-composer__pill--static, :disabled):hover,
 .cl-composer__pill[aria-expanded="true"] {
   background: var(--moss-color-hover);
   color: var(--moss-color-text);

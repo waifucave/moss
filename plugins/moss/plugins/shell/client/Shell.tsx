@@ -22,6 +22,7 @@ import { IconGlobe } from "./icons";
 import { useMadeCount } from "./made-count";
 import { handOver } from "./handed";
 import * as T from "./panel-tabs";
+import { toKeep, type KeptShell } from "./kept-window";
 import { SHARED_VIEW_KINDS, type PanelTabs } from "./panel-tabs";
 import { usePageHost } from "./page-host";
 import { SiteIcon } from "./SiteIcon";
@@ -149,6 +150,10 @@ export interface ShellProps {
   waiting?: readonly WaitingSession[];
   /** What of a panel floats in a small window now, as the app last said, and whether this system can (`cannot`: why not). */
   floating?: FloatingNow;
+  /** What this window had open when it was last closed (`kept-window.ts`); a reload of its document has its own, newer. */
+  kept?: KeptShell;
+  /** What it has open now, for the next time. */
+  onKeep?: (state: KeptShell) => void;
   /** Asks the app about a session in a window of its own (open, a drop, focus, move back, the main window, the title). */
   onWindow?: (ask: SessionWindowAsk) => void;
 }
@@ -234,7 +239,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // document: installing, turning on or updating a plugin with its own layer loads it again, and the window shows the
   // same place from its first frame (`useKept`, the window's own session storage). A kept route that names a bot (from
   // before bots left this window) is dropped.
-  const [keptRoute, setRoute] = useKept<ShellRoute | null>("shell.route", () => props.start?.route ?? (props.session !== undefined ? { route: "agent", params: { session: props.session } } : null));
+  const [keptRoute, setRoute] = useKept<ShellRoute | null>("shell.route", () => props.start?.route ?? (props.session !== undefined ? { route: "agent", params: { session: props.session } } : props.kept?.route ?? null));
   // A session window shows its one session, or Settings over it; nothing else.
   const pinned = props.session;
   const pinnedRoute: ShellRoute | undefined = pinned !== undefined ? { route: "agent", params: { session: pinned } } : undefined;
@@ -245,11 +250,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const under = pinnedRoute ?? keptRouteOf(keptUnder);
   const startTab = props.start?.route?.route === "settings" ? props.start.under : props.start?.route;
   // Each session tab's side column (beside the conversation; `session` in its list) and its panel's tabs (`panel-tabs.ts`).
-  const [panels, setPanels] = useKept<Record<string, string[]>>("shell.panels", () => (startTab && props.start?.panels?.includes("session") ? { [tabKey(startTab)]: ["session"] } : {}));
-  const [tabStates, setTabStates] = useKept<Record<string, PanelTabs>>("shell.panelTabs", () => (startTab && props.start?.chat ? { [tabKey(startTab)]: T.openChat(T.fromKinds(props.start.panels ?? []), props.start.chat) } : startTab && props.start?.options ? { [tabKey(startTab)]: { ...T.fromKinds(props.start.panels ?? []), front: null, shown: true } } : startTab && props.start?.panels ? { [tabKey(startTab)]: T.setFull(T.fromKinds(props.start.panels), props.start.full === true) } : {}));
+  const [panels, setPanels] = useKept<Record<string, string[]>>("shell.panels", () => (startTab && props.start?.panels?.includes("session") ? { [tabKey(startTab)]: ["session"] } : props.kept?.panels ?? {}));
+  const [tabStates, setTabStates] = useKept<Record<string, PanelTabs>>("shell.panelTabs", () => (startTab && props.start?.chat ? { [tabKey(startTab)]: T.openChat(T.fromKinds(props.start.panels ?? []), props.start.chat) } : startTab && props.start?.options ? { [tabKey(startTab)]: { ...T.fromKinds(props.start.panels ?? []), front: null, shown: true } } : startTab && props.start?.panels ? { [tabKey(startTab)]: T.setFull(T.fromKinds(props.start.panels), props.start.full === true) } : props.kept?.panelTabs ?? {}));
   // The open session tabs in the top bar's strip, in the order they were opened: a session the window shows has one (added below), and closing
   // a tab only drops it from here. Kept with the route, so a reload of this document shows the same strip.
-  const [keptTabs, setTabs] = useKept<string[]>("shell.tabs", () => props.start?.tabs ?? []);
+  const [keptTabs, setTabs] = useKept<string[]>("shell.tabs", () => props.start?.tabs ?? props.kept?.tabs ?? []);
   // A session in a window of its own has no tab here (one place at a time); a session window's bar holds its own session alone.
   const tabs = useMemo(() => (pinned !== undefined ? [pinned] : elsewhere.size === 0 ? keptTabs : keptTabs.filter((id) => !elsewhere.has(id))), [pinned, keptTabs, elsewhere]);
   const [agents] = useKept<Record<string, string | undefined>>("shell.agents", () => (startTab && props.start?.agent ? { [tabKey(startTab)]: props.start.agent } : {}));
@@ -311,6 +316,16 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // twice at most: once the list has loaded, and once more after the list next changes. What it finds joins the list; the list's own view wins.
   const [byId, setById] = useState<SessionView[]>([]);
   const askedFor = useRef(new Map<string, number>());
+  /** The session this window was closed at, gone since (deleted, its environment left): it doesn't come back, and the window opens at another of its tabs, or as a
+   *  fresh one does. Only that first place: a session that goes while it is looked at says so itself. */
+  const openedAt = useRef(pinned === undefined ? props.kept?.route?.params.session : undefined);
+  const goneSince = (id: string) => {
+    if (openedAt.current !== id) return;
+    openedAt.current = undefined;
+    const other = tabs.findLast((t) => t !== id && listed?.some((x) => x.id === t));
+    dropTab(id);
+    setRoute((at) => (at?.route === "agent" && at.params.session === id ? other === undefined ? null : { route: "agent", params: { session: other } } : at));
+  };
   const asking = useRef(false);
   const wanted = (route?.route === "settings" ? under : route);
   const wantedId = wanted?.route === "agent" ? wanted.params.session : undefined;
@@ -321,8 +336,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     askedFor.current.set(wantedId, n + 1);
     asking.current = true;
     void (async () => api.sessions?.get?.(wantedId))().then(
-      (found) => { if (found) setById((l) => (l.some((x) => x.id === found.id) ? l : [...l, found])); },
-      () => undefined,
+      (found) => { if (found) setById((l) => (l.some((x) => x.id === found.id) ? l : [...l, found])); else goneSince(wantedId); },
+      () => goneSince(wantedId),
     ).finally(() => { asking.current = false; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wantedId, listed]);
@@ -847,6 +862,15 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [leads, filled.has("members"), key]); // eslint-disable-line react-hooks/exhaustive-deps
   // The browser's pages, as this panel's tabs: the one browser view told which page to show and reporting its pages back.
   const pages = usePageHost({ model, setModel, kind });
+  // What it has open goes to the app for the next time, once the sessions are known (a private chat leaves nothing).
+  const addresses = useRef<Record<string, { url: string }>>({});
+  for (const [page, i] of Object.entries(pages.info)) if (i.url !== "") addresses.current[page] = { url: i.url };
+  const { onKeep } = props;
+  const keeping = onKeep === undefined || sessions === undefined || route === undefined ? undefined : JSON.stringify(toKeep({
+    route: shown, tabs: pinned === undefined ? tabIds : [], panels, panelTabs: tabStates, pages: addresses.current,
+    leaves: (id) => sessions.some((x) => x.id === id && (x as { private?: boolean }).private === true),
+  }));
+  useEffect(() => { if (keeping !== undefined) onKeep!(JSON.parse(keeping) as KeptShell); }, [keeping]); // eslint-disable-line react-hooks/exhaustive-deps
   // What each view's part says it shows (`useTabTitle`): its tab's title in place of the panel's name. A browser page's comes from the page.
   const tabTitles = useTabTitles();
   // One drawn view for all the tabs of a kind that shares one (the browser's pages); every other tab, a terminal among them, is a view of its own.
@@ -1114,7 +1138,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const madeCount = useMadeCount(core, kind && madeHere && model.shown && T.frontTab(model) === undefined ? tabSession : undefined);
   const noteOf = (id: string): Pick<PanelOption, "note"> => {
     const added = session?.added ?? 0, removed = session?.removed ?? 0;
-    const on = (session?.waiting?.tasks ?? 0) + (session?.subagents ?? []).filter((a) => a.state === "running").length;
+    const on = Math.max(session?.waiting?.tasks ?? 0, (session?.subagents ?? []).filter((a) => a.state === "running").length); // (An agent in the background is one of its tasks too.)
     if (id === "diff" && added + removed > 0) return { note: <>{added > 0 && <span className="cl-panel-options__added">+{added.toLocaleString("en-US")}</span>}{removed > 0 && <span className="cl-panel-options__removed">−{removed.toLocaleString("en-US")}</span>}</> };
     if (id === "outputs" && madeCount !== undefined) return { note: madeCount };
     return id === "tasks" && on > 0 ? { note: S.tasksOn(on) } : {};

@@ -173,6 +173,8 @@ export interface PageDeps {
   unverified?(): boolean;
   /** The engine failed to start or could not be verified. */
   daemonDown?(): boolean;
+  /** The engine went while the app was open, and none answers yet. */
+  engineAway?(): boolean;
   /** What the app says about its release (release.ts): updating before it connects, offline, or waiting for work to finish. */
   releaseNotice?(): unknown;
   /** The person's "Switch now" while a newer app waits to bring its engine in. */
@@ -212,7 +214,7 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   if (name === "registry.state") {
     const release = deps.releaseNotice?.();
     const environment = deps.environment?.();
-    return { ready: deps.registryReady(), ...(environment ? { environment } : {}), ...(deps.unverified?.() ? { unverified: true } : {}), ...(deps.daemonDown?.() === true ? { down: true } : {}), ...(release !== undefined ? { release } : {}) };
+    return { ready: deps.registryReady(), ...(environment ? { environment } : {}), ...(deps.engineAway?.() === true ? { away: true } : {}), ...(deps.unverified?.() ? { unverified: true } : {}), ...(deps.daemonDown?.() === true ? { down: true } : {}), ...(release !== undefined ? { release } : {}) };
   }
   if (name === "release.switchNow") {
     deps.switchNow?.();

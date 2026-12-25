@@ -6,6 +6,7 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { LayerBridge, LayerMessage } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { HELD_CHANNEL, tellHeld } from "./held-press";
 import { cardPageScheme } from "./sealed-scheme";
+import { bridgeWords } from "./ui/bridge-words";
 
 const where = location.protocol;
 const isRoot = where === "moss-core:" && location.host === "app" && window.top === window;
@@ -89,47 +90,62 @@ if (isRoot && location.pathname === "/menu.html") {
         console.error(err);
       }
     }
-  });  const bridge: LayerBridge = {
+  });
+  /** A call to the main process: one that fails says why, without the bridge's own words before it (`bridgeWords`). */
+  const ask = async (channel: string, args?: unknown, more?: unknown): Promise<any> => {
+    try { return await (more === undefined ? ipcRenderer.invoke(channel, args) : ipcRenderer.invoke(channel, args, more)); } catch (err) { throw new Error(bridgeWords(err instanceof Error ? err.message : String(err))); }
+  };
+  const bridge: LayerBridge = {
     token,
-    describe: () => ipcRenderer.invoke("moss:describe", { token }),
-    resolve: (mount, spot, key, hints) => ipcRenderer.invoke("moss:resolve", { mount, spot, key, hints }),
-    entries: (mount, spot, key, bot, session) => ipcRenderer.invoke("moss:entries", { mount, spot, key, ...(bot !== undefined ? { bot } : {}), ...(session !== undefined ? { session } : {}) }),
+    describe: () => ask("moss:describe", { token }),
+    resolve: (mount, spot, key, hints) => ask("moss:resolve", { mount, spot, key, hints }),
+    entries: (mount, spot, key, bot, session) => ask("moss:entries", { mount, spot, key, ...(bot !== undefined ? { bot } : {}), ...(session !== undefined ? { session } : {}) }),
     setProps: (child, props) => ipcRenderer.send("moss:props", { child, props }),
     callback: (id, args) => ipcRenderer.send("moss:callback", { id, args }),
     reportSize: (height) => ipcRenderer.send("moss:size", { height }),
     reportDrawn: () => ipcRenderer.send("moss:drawn", {}),
     holdAwake: (held, opts) => ipcRenderer.send("moss:hold", { held, ...(opts?.survivesQuit === true ? { survivesQuit: true } : {}) }),
     release: (mounts) => ipcRenderer.send("moss:release", { mounts: [...mounts] }),
-    reload: (child) => ipcRenderer.invoke("moss:reload", { child }),
-    sleep: (child) => ipcRenderer.invoke("moss:sleep", { child }),
-    wake: (child) => ipcRenderer.invoke("moss:wake", { child }),
+    reload: (child) => ask("moss:reload", { child }),
+    sleep: (child) => ask("moss:sleep", { child }),
+    wake: (child) => ask("moss:wake", { child }),
     rectReply: (id, rect) => ipcRenderer.send("moss:rect-reply", { id, rect }),
-    menu: (mount, items, x, y) => ipcRenderer.invoke("moss:menu", { mount, items, x, y }),
+    menu: (mount, items, x, y) => ask("moss:menu", { mount, items, x, y }),
     surface: (request) => ipcRenderer.send("moss:surface", request),
-    surfaceEnvironment: () => ipcRenderer.invoke("moss:surface-environment", {}),
-    open: (mount, target) => ipcRenderer.invoke("moss:open", { mount, target, active: activated() }),
-    openLink: (mount, url) => ipcRenderer.invoke("moss:open-link", { mount, url, active: activated() }),
+    surfaceEnvironment: () => ask("moss:surface-environment", {}),
+    open: (mount, target) => ask("moss:open", { mount, target, active: activated() }),
+    openLink: (mount, url) => ask("moss:open-link", { mount, url, active: activated() }),
     viewFrame: (mount, name, rect, used) => ipcRenderer.send("moss:view-frame", { mount, name, rect, used: used === true }),
     webFrame: (mount, rect) => ipcRenderer.send("moss:web-frame", { mount, rect }),
     activeSession: (mount, session) => ipcRenderer.send("moss:active-session", { mount, session }),
     windowDrag: (mount) => ipcRenderer.send("moss:window-drag", { mount }),
     // The frame's OWN transient user activation, read here in the preload (a page's script can't set it or this read): a
     // key press or click that came to another frame does not activate this one, so it can't unlock a gated call here.
-    composer: (mount, op, args) => ipcRenderer.invoke("moss:composer", { mount, op, args, active: activated() }),
-    userSend: (mount, to, message) => ipcRenderer.invoke("moss:user-send", { mount, to, message, active: activated() }),
-    talk: (mount, session, environment) => ipcRenderer.invoke("moss:talk", { mount, session, ...(environment !== undefined ? { environment } : {}), active: activated() }),
-    shell: (mount, method, args) => ipcRenderer.invoke("moss:shell", { mount, method, args, active: activated() }),
+    composer: (mount, op, args) => ask("moss:composer", { mount, op, args, active: activated() }),
+    userSend: (mount, to, message) => ask("moss:user-send", { mount, to, message, active: activated() }),
+    talk: (mount, session, environment) => ask("moss:talk", { mount, session, ...(environment !== undefined ? { environment } : {}), active: activated() }),
+    shell: (mount, method, args) => ask("moss:shell", { mount, method, args, active: activated() }),
     shellReport: (mount, report) => ipcRenderer.send("moss:shell-report", { mount, report }),
     sessionWindow: (mount, ask) => ipcRenderer.send("moss:session-window", { mount, ask }),
-    api: (mount, method, params) => ipcRenderer.invoke("moss:api", { mount, method, params, active: activated() }),
-    terminalInput: (mount, terminalId, input) => ipcRenderer.invoke("moss:terminal-input", { mount, terminalId, input }),
-    dragOffer: (mount, offer) => ipcRenderer.invoke("moss:drag-offer", { mount, offer }),
-    dragClaim: (mount, token) => ipcRenderer.invoke("moss:drag-claim", { mount, token }),
-    appView: (mount, call, rect, gone) => ipcRenderer.invoke("moss:app-view", { mount, session: call.session, callId: call.callId, rect, ...(gone === true ? { gone } : {}) }),
-    sealedFrame: (mount, cardId, element, look, tokens) => ipcRenderer.invoke("moss:sealed-frame", { mount, cardId, element, ...(look !== undefined ? { look } : {}), ...(tokens !== undefined ? { tokens } : {}) }),
-    cardKey: (mount, cardId) => ipcRenderer.invoke("moss:card-key", { mount, cardId }),
-    cardNote: (mount, cardId, text) => ipcRenderer.invoke("moss:card-note", { mount, cardId, text }),
-    cardPage: (mount, cardId) => ipcRenderer.invoke("moss:card-page", { mount, cardId, active: activated() }),
+    kept: (mount) => ipcRenderer.sendSync("moss:kept", { mount }) as ReturnType<NonNullable<LayerBridge["kept"]>>,
+    keep: (mount, what) => ipcRenderer.send("moss:keep", { mount, what }),
+    // Where a file of the person's lies is known only here, and goes to the main process alone; a File a page made up has no place.
+    keepFile: async (mount, file) => {
+      if (typeof file === "string") return ask("moss:keep-file", { mount, token: file });
+      let path = "";
+      try { path = webUtils.getPathForFile(file); } catch { /* not a file of the OS's */ }
+      return path === "" ? undefined : ask("moss:keep-file", { mount, path });
+    },
+    keptFiles: (mount, box) => ask("moss:kept-files", { mount, box }),
+    api: (mount, method, params) => ask("moss:api", { mount, method, params, active: activated() }),
+    terminalInput: (mount, terminalId, input) => ask("moss:terminal-input", { mount, terminalId, input }),
+    dragOffer: (mount, offer) => ask("moss:drag-offer", { mount, offer }),
+    dragClaim: (mount, token) => ask("moss:drag-claim", { mount, token }),
+    appView: (mount, call, rect, gone) => ask("moss:app-view", { mount, session: call.session, callId: call.callId, rect, ...(gone === true ? { gone } : {}) }),
+    sealedFrame: (mount, cardId, element, look, tokens) => ask("moss:sealed-frame", { mount, cardId, element, ...(look !== undefined ? { look } : {}), ...(tokens !== undefined ? { tokens } : {}) }),
+    cardKey: (mount, cardId) => ask("moss:card-key", { mount, cardId }),
+    cardNote: (mount, cardId, text) => ask("moss:card-note", { mount, cardId, text }),
+    cardPage: (mount, cardId) => ask("moss:card-page", { mount, cardId, active: activated() }),
     onMessage: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

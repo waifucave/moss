@@ -195,13 +195,26 @@ export function workingText(turn: TurnState | undefined, botName: string, last: 
     case "compacting":
       return S.turnCompacting;
     case "retrying":
-      return turn.retry ? S.turnRetrying(turn.retry.attempt, turn.retry.maxRetries) : S.turnWorking(botName);
+      return turn.retry ? (turn.retry.status === null ? S.turnUnreachable : S.turnRetrying)(turn.retry.attempt, turn.retry.maxRetries) : S.turnWorking(botName);
     case "waiting":
       return S.turnWaiting(botName);
   }
   if (last?.type === "message" && last.item.kind === "bot" && last.item.streaming) return undefined;
   if (last?.type === "thinking" && last.item.live) return undefined;
   return turn.phase === "working" ? S.turnWorking(botName) : S.turnThinking(botName);
+}
+
+/** The turn, with a provider that was asked again taken as answering once no newer word of it comes. */
+function useRetryOver(turn: TurnState | undefined): TurnState | undefined {
+  const retry = turn?.running === true && turn.phase === "retrying" ? turn.retry : undefined;
+  const key = retry === undefined ? undefined : `${turn!.startedAt} ${retry.attempt}`;
+  const [over, setOver] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (key === undefined || retry?.forMs === undefined) return;
+    const t = setTimeout(() => setOver(key), retry.forMs);
+    return () => clearTimeout(t);
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return key !== undefined && over === key ? { ...turn!, phase: "working" } : turn;
 }
 
 function MessageUnit({
@@ -369,7 +382,7 @@ export function ConversationView(props: ConversationViewProps) {
   const {
     bot,
     items,
-    turn,
+    turn: said,
     device,
     hasEarlier,
     loaded = true,
@@ -409,6 +422,7 @@ export function ConversationView(props: ConversationViewProps) {
     onPin,
     agentStatus,
   } = props;
+  const turn = useRetryOver(said);
   // The clock the view was opened at, when the host passes none: never a new one per render.
   const [openedAt] = useState(() => Date.now());
   const now = props.now ?? openedAt;
