@@ -137,6 +137,9 @@ export class SealedFrames {
   /** The frame tokens whose page has reported itself visible (IOv2), for the fallback rule (§5.5: only show the
    *  fallback when no plugin has both buttons visible within 2 s). */
   private readonly visible = new Set<string>();
+  /** What the person has ticked on a card that still waits, by card. Its page is drawn anew whenever the window takes the card back (the person looked
+   *  at another app, or at another page), and a box they unticked stays so. A card with other contents (its hash) starts from the engine's own ticks. */
+  private readonly ticked = new Map<string, { hash: string; ids: ReadonlySet<string> }>();
   /** Each sealed page's numbered press: "received", the press's own fresh report, one answer (press-bound.ts). */
   private readonly pressBound: PressBound;
 
@@ -192,7 +195,23 @@ export class SealedFrames {
     this.dropChannels(id);
   }
 
+  /** The own page's word that the person changed a box: exactly the boxes ticked on it now. Ids the card has no box for change nothing. */
+  keepTicks(token: string, ids: readonly string[]): boolean {
+    const ch = this.channels.get(token), card = ch !== undefined && ch.element === OWN_ELEMENT ? this.cards.get(ch.cardId) : undefined;
+    if (card === undefined || !checkTicks(card.children, "approve", ids).ok) return false;
+    this.ticked.set(card.id, { hash: card.hash, ids: new Set(ids) });
+    return true;
+  }
+
+  /** A card's boxes as its page draws them now: the engine's own, ticked as the person left them. */
+  childrenOf(card: SealedCard): SealedCard["children"] {
+    const kept = this.ticked.get(card.id);
+    if (card.children === undefined || kept === undefined || kept.hash !== card.hash) return card.children;
+    return card.children.map((c) => ({ ...c, checked: kept.ids.has(c.id) }));
+  }
+
   private dropChannels(cardId: string): void {
+    this.ticked.delete(cardId);
     for (const [t, ch] of [...this.channels]) if (ch.cardId === cardId) this.channels.delete(t);
     this.spent.delete(cardId);
   }
