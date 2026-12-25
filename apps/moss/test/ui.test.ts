@@ -1,7 +1,7 @@
 // MOSS for real, in Electron, against the fake engine: it starts headless (no window shown, no Dock icon, no focus, no
 // sound), connects with `surface: "moss"`, registers its own answer key, reports its presence, and draws the three
 // columns from the engine's data: the bots with their living faces and their moods in words, the selected bot's
-// conversation with its attachment and the card the router placed in it, the strip with another bot's card, and the
+// conversation with its attachment and the card the router placed in it, another bot's card (in the strip, on a Mac behind the bell), and the
 // side panel with the live picture and the routines. Its own page has the bridge and no Node; no plugin part is in it.
 //
 // CI runs it (CI=true and MOSS_UI_TESTS=1). Locally it runs only when MOSS_UI_LOCAL_ELECTRON names an Electron that can
@@ -46,6 +46,8 @@ interface Facts {
   attachments: number;
   cards: string[];
   cardFrames: number;
+  behindBell: number;
+  fromBell: { says: string; place: string } | null;
   composer: string | null;
   freeComposer: string | null;
   panel: number;
@@ -130,9 +132,15 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       // While a card waits it stands in the message box, which is there again where none does.
       expect(f.composer).toBeNull();
       expect(f.freeComposer).toBe("Message Cobalt");
-      // Juniper's card in the conversation, Kite's in the strip, each in its own sealed frame.
-      expect(f.cards.sort()).toEqual(["conversation", "strip"]);
-      expect(f.cardFrames).toBe(2);
+      // Juniper's card stands in the message box, in its own sealed frame. Kite's has the strip over the conversation, in one too; on a Mac it
+      // waits behind the bell, which says so, and is drawn there once the person opens it.
+      if (process.platform === "darwin") {
+        expect({ cards: f.cards, frames: f.cardFrames, behindBell: f.behindBell }, output).toEqual({ cards: ["conversation"], frames: 1, behindBell: 1 });
+        expect(f.fromBell?.place, JSON.stringify(f.fromBell)).toBe("strip");
+        expect(f.fromBell?.says).toStartWith("Kite: ");
+      } else {
+        expect({ cards: f.cards.sort(), frames: f.cardFrames, behindBell: f.behindBell }, output).toEqual({ cards: ["conversation", "strip"], frames: 2, behindBell: 0 });
+      }
       // The strip on the right: the live picture, and in its place the routines.
       expect(f.picture).toBe(1);
       expect(f.panel).toBe(3);
