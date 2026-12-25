@@ -66,7 +66,7 @@ async function world(o: { home?: string; level?: Level; clock?: FakeClock; failA
   const tasks: string[] = [];
   const warnings: string[] = [];
   const deferred = deferredCommands({
-    host, broker, clock, warn: (line) => warnings.push(line),
+    host, broker, clock, warn: (line) => warnings.push(line), again: (_c, command) => command.includes("home/Beta"),
     ...(o.runs === false ? {} : { runs: {
       runner: fake.runner, here: () => o.here ?? computer, levelOf: () => levels.now, gate: b.gate, limitMs: LIMIT_MS,
       tasks: { started: (_s, id) => tasks.push(`+${id}`), ended: (_s, id) => tasks.push(`-${id}`) },
@@ -115,6 +115,19 @@ describe("a bot's command that needs the person doesn't hold its turn", () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({ tool: "Bash", input: '{"command":"rm -rf build"}', computer: "Studio", level: "ask-risky", cardId: w.cards()[0]!.id, cwd, taskId });
     expect(APPROVED_TASK_ID.test(taskId)).toBe(true);
+    await w.shutdown();
+  });
+
+  test("a command the bot must run again itself (in another environment's live folder, with no sandbox): the reply and the card say so, a yes starts nothing, and exactly that command then runs once", async () => {
+    const w = await world();
+    const command = cmd("make -C home/Beta/project deploy");
+    expect(await w.call("Bash", command)).toEqual({ behavior: "deny", message: WAITING_REPLY_OUTSIDE });
+    expect(JSON.stringify(w.cards()[0]!.fields.reason)).toContain(CARD_SENTENCE_OUTSIDE);
+    await w.answer(w.cards()[0]!, "approve");
+    await flush();
+    expect([w.jobs.length, w.notices()[0]!.text.startsWith("Approved: run it now")]).toEqual([0, true]);
+    expect((await w.call("Bash", command)).behavior).toBe("allow");
+    expect((await w.call("Bash", command)).behavior).toBe("deny");
     await w.shutdown();
   });
 

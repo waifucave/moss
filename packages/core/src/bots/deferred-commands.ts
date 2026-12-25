@@ -273,6 +273,9 @@ export interface DeferredCommandsOptions {
   broker: Pick<MossApprovalBroker, "raiseHeld" | "withdrawHeld" | "get">;
   clock: Pick<Clock, "now" | "setTimeout" | "clearTimeout">;
   /** What runs an allowed ordinary command. Without it, such a command never runs: the bot is told so. */
+  /** Whether an allowed command is one the bot runs again itself, as one outside the sandbox is, never one run by itself in the background: the daemon says so of a
+   *  command in another environment's live folder with no sandbox, since only the conversation's own command has that folder. */
+  again?: (ctx: BotSessionContext, command: string) => boolean;
   runs?: ApprovedRuns;
   warn?: (line: string) => void;
 }
@@ -744,7 +747,8 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     ask(ctx, callId, tool, input, req, level) {
       const state = stateOf(ctx.sessionId);
       const canonical = canonicalJson(input);
-      const outside = outsideOf(canonical);
+      // Allowed, the bot runs it again itself: outside the sandbox, or where only its own turn has what the command needs (`again`).
+      const outside = outsideOf(canonical) || o.again?.(ctx, commandOfInput(canonical)) === true;
       const cwd = realOrSelf(ctx.paths.scratch);
       const key = keyOf(tool, canonical, cwd);
       for (const id of state.open) {

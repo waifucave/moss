@@ -5148,14 +5148,16 @@ async function computersRun(): Promise<void> {
       mossInFrontTimer = setInterval(() => { mossInFrontReport().catch(() => undefined); }, PRESENCE_REFRESH_MS);
       mossInFrontTimer.unref();
     };
-    const carded = (kind: "approve" | "deny") => {
+    const carded = (kind: "approve" | "deny", own = false) => {
       const shown: Card[] = [];
       const answer = async (card: Card) => {
         shown.push(card);
         // MOSS's window reports itself in front right before its press (a new report places every pending card again), as the
         // app's main process does on focus; a report that fails leaves the press to say what the router did.
         if (mossInFrontTimer !== undefined) await mossInFrontReport().catch(() => undefined);
-        const names = namesBeta(card);
+        // `own`: also the bot's own card for its command on Alpha. With no sandbox at its level a command that isn't plainly harmless is the reviewer's to
+        // read, and this run has no model for one, so it asks.
+        const names = namesBeta(card) || (own && process.platform !== "win32" && card.kind === "tool" && card.fields.command !== undefined);
         await pressAsMoss(card, names ? kind : "deny");
         return `a ${card.kind} card${names ? " naming Beta" : ""}, ${names ? kind : "deny"} signed as MOSS`;
       };
@@ -5167,8 +5169,14 @@ async function computersRun(): Promise<void> {
     const throughMount = async (command: string, description: string) => {
       await bothAt(DEFAULT_LEVEL);
       await mossInFront();
-      const a = carded("approve");
-      const r = await callOn("Bash", { command, description }, 180_000, a.answer);
+      const a = carded("approve", true);
+      const asked = fake!.requests.length;
+      let r = await callOn("Bash", { command, description }, 180_000, a.answer);
+      // Its own card doesn't hold the turn: the bot is told of the yes in a message and runs exactly this command again, now in the live folder.
+      if (r?.text.startsWith("Waiting for the person's approval") === true) {
+        await until("the bot told of the person's yes", 60_000, () => (fake!.requests.slice(asked).some((q) => JSON.stringify(q).includes("Approved: run it now")) ? true : undefined), 250);
+        r = await callOn("Bash", { command, description }, 180_000, a.answer);
+      }
       return { r, cards: a.beta().length };
     };
     const onBeta = (name: string) => join(betaUser, "project", name);
@@ -5223,7 +5231,20 @@ async function computersRun(): Promise<void> {
       if (existsSync(onBeta("mnt-a.txt"))) fail(`the rename left the old name on Beta (${text})`);
       if (existsSync(onBeta("mnt-c.txt"))) fail(`the deleted file is still on Beta (${text})`);
       if (changed.cards !== 1) fail(`not one card naming Beta for the command's write grant (${changed.cards})`);
-      return `ls and cat through home/Beta at fully automatic (Beta's note in the output, run on Alpha); at ${DEFAULT_LEVEL}, one card naming Beta for the write grant, answered yes: written, renamed and deleted, each on Beta's disk`;
+      // Beta at read only, Alpha at fully automatic: the stricter one counts. Beta's folder still reads, and a write there is refused with the reason.
+      await bothAt("automatic");
+      await tb.t.request("computer.setLevel", { name: "Beta", level: "read-only" });
+      await until("Beta at read-only on Alpha", 60_000, async () => (await c.request<{ computer: { level?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined))?.computer.level === "read-only" ? true : undefined);
+      let refused: Seen | undefined, still: Seen | undefined;
+      try {
+        still = await callOn("Bash", { command: "ls home/Beta/project && cat home/Beta/project/notes.md", description: "read Beta's folder at read only" });
+        refused = await callOn("Bash", { command: "true && echo m3 > home/Beta/project/mnt-ro.txt", description: "write there at read only" });
+      } finally { await bothAt("automatic"); }
+      if (still === undefined || still.isError || !still.text.includes(BETA_NOTE)) fail(`with Beta at read only its folder wasn't read (${still?.text.slice(0, 600) ?? "no result"})`);
+      if (existsSync(onBeta("mnt-ro.txt"))) fail("with Beta at read only the write landed");
+      const reason = refused === undefined ? undefined : /[^\n]*(?:read.?only|gave this command no write access|at its level|refused a write|[Rr]ead-only file system)[^\n]*/.exec(refused.text)?.[0];
+      if (reason === undefined) fail(`with Beta at read only the bot wasn't told why its write failed (${refused?.text.slice(-600) ?? "no result"})`);
+      return `ls and cat through home/Beta at fully automatic (Beta's note in the output, run on Alpha); at ${DEFAULT_LEVEL}, one card naming Beta for the write grant, answered yes: written, renamed and deleted, each on Beta's disk; Beta at read only: still read, and a write refused ("${reason!.trim().slice(0, 200)}")`;
     });
     await mstep(MOUNT_TOOLS_STEP, async () => {
       await bothAt("automatic");
@@ -6177,12 +6198,15 @@ async function computersRun(): Promise<void> {
           return got !== undefined && got.computer.online !== true && got.computer.state !== "online" ? true : undefined;
         });
         const from = fake!.requests.length;
+        const askedOff = Date.now();
         const off = await callOn("Bash", { command: "ls home/Beta/project", description: "list Beta's folder" });
+        const offMs = Date.now() - askedOff;
         // Everything the model was given after the call: the result whole (its first 2000 characters are all `toolResult` keeps; a
         // long sandbox note can push a hook's line past them) and the hook's context beside it.
         const heard = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).flatMap((t) => [t.text, t.tail]), q.afterResults]).filter((t): t is string => t !== undefined).join("\n");
         if (off === undefined || !heard.includes("Beta is offline")) fail(`the bot wasn't told Beta is offline (${off?.text.slice(0, 300) ?? "no result"} … ${heard.slice(-600)})`);
         const said = heard.split("\n").find((l) => l.includes("Beta is offline")) ?? "";
+        if (offMs > scaled(20_000)) fail(`the bot was told only after ${offMs} ms: "${said.trim().slice(0, 200)}"`);
         const mountedOff = hostLiveMounts();
         if (mountedOff !== 0) fail(`${mountedOff} live folder(s) left mounted on this computer with Beta offline`);
         betaProc = await startBeta();
@@ -6193,7 +6217,7 @@ async function computersRun(): Promise<void> {
           .catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
         const back = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
         if (back === undefined || back.isError || !back.text.includes(BETA_NOTE)) fail(`not read through home/Beta once Beta was back (${back?.text.slice(0, 300) ?? "no result"})`);
-        return `read through home/Beta; Beta stopped: the bot told "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again (Alpha's link lines: ${alphaLinksSince(alphaFrom)}; ${await diskSaid()})`;
+        return `read through home/Beta; Beta stopped: the bot told in ${offMs} ms "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again (Alpha's link lines: ${alphaLinksSince(alphaFrom)}; ${await diskSaid()})`;
       } finally {
         // On a failure too: its lines are printed beside the engines'.
         if (!diskDone) await diskSaid().catch(() => undefined);
