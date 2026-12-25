@@ -425,7 +425,6 @@ if (!app.requestSingleInstanceLock()) {
   });
   // Dropped on the Dock's icon or opened with MOSS Code: the Mac says it here, also before the app is ready.
   app.on("open-file", (event, path) => { event.preventDefault(); if (program === "code" && !quiet) openedPaths.add([path]); });
-  if (app.isPackaged && program === "code" && !quiet) openedPaths.add(pathsIn(process.argv));
   app.on("window-all-closed", () => {
     // Closing a window only closes it: the app stays in the menu bar. The preview has no menu-bar icon: closing its window ends it
     // (and the command that started it ends the engine and the fakes it started, and removes its folders).
@@ -2349,9 +2348,9 @@ function makePair(): Pair {
       const id = (params as { id?: unknown }).id;
       if (typeof id === "string") {
         if (waiting.gone(id)) tellBell();
+        floatNow?.sessionRemoved(id);
         iconSessions.gone(id);
         tellIconMenu();
-        floatNow?.sessionRemoved(id);
       }
     }
     if (type === "card_requested") {
@@ -2470,6 +2469,8 @@ let handedFolder: { name: string; path: string } | undefined;
 let handedCount = 0;
 const HANDED_FOR_MS = 60_000;
 const openedPaths = new OpenedPaths((paths) => { openedWaiting.push(...paths); void placeOpened().catch((err: unknown) => log(`opened: ${why(err)}`)); });
+// Windows and Linux put them in this start's own arguments.
+if (app.isPackaged && program === "code" && !quiet) openedPaths.add(pathsIn(process.argv));
 async function placeOpened(): Promise<void> {
   if (openedWaiting.length === 0 || program !== "code" || quiet || !mayOpen) return;
   const win = await openMainWindow();

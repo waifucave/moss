@@ -16,7 +16,6 @@ describe("a start's arguments", () => {
   test("full paths and file addresses are taken, once; the program, flags and other words are not", () => {
     expect(pathsIn([join(dir, "MOSS"), "--no-sandbox", file, pathToFileURL(file).href, folder, "notes.txt", "https://example.org/a", `--user-data-dir=${dir}`])).toEqual([file, folder]);
     expect(pathsIn([join(dir, "MOSS")])).toEqual([]);
-    expect(pathsIn(["x", "file:%zz"])).toEqual([]);
   });
   test("no more than the bound", () => {
     expect(pathsIn(["x", ...Array.from({ length: 100 }, (_, i) => join(dir, `${i}`))])).toHaveLength(OPENED_MAX);

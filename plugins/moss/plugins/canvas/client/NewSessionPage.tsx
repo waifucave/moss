@@ -154,7 +154,8 @@ export function NewSessionPage(p: NewSessionPageProps) {
     setFolder(f);
     setGit(undefined);
     setWorktree(undefined);
-    setRefusal(undefined);
+    // What was said of the message (a file that wasn't added) is not the folder's to take away: the last folder is chosen while the page loads.
+    setRefusal((was) => (was?.about === "message" ? was : undefined));
     if (!source.wide() || on === undefined) return;
     void source.folders(on, f.token).then((l) => {
       if (mine !== turn.current) return;
