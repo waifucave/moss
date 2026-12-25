@@ -2853,7 +2853,8 @@ export class AgentManager {
     // bot holds the child's root (a grant covering it), asked now: a grant withdrawn mid-run cards again. Fails closed.
     // From ask for risky actions up it is judged as the bot's own commands are: the harmless at once, the reviewer reads the rest.
     // A built-in tool the in-process backend can't classify: a card every time, for every agent (never "other").
-    const alwaysCard = ask.toolKind === UNCLASSIFIED_TOOL_KIND || (e.chat === true && effect === "delete") || (e.bot !== undefined && effect === "execute" && !REVIEWED.has(this.#levelOf(e)) && !(await this.#childCommandsHeld(e)));
+    const heldCommand = e.bot === undefined || effect !== "execute" || await this.#childCommandsHeld(e);
+    const alwaysCard = ask.toolKind === UNCLASSIFIED_TOOL_KIND || (e.chat === true && effect === "delete") || (!heldCommand && !REVIEWED.has(this.#levelOf(e)));
     // At accept edits a coding session's file edit is free only where its sandbox writes (the owner's ruling, 2026-12-01):
     // a path outside those folders asks on a card (the broker, `outsideWriteRoots`). A bot's OWN coding agent is judged the same way,
     // against its sandbox's write folders (`writable`: its policy's, or its root), as the owner's "tie them" ruling reaches it too.
@@ -2869,8 +2870,9 @@ export class AgentManager {
       computers: [e.computer],
       ...(this.#routineLevelOf(e) === undefined ? {} : { level: this.#routineLevelOf(e)! }),
       effect,
-      // R5: a command of an agent whose sandbox MOSS admitted runs inside it (never unsandboxed), so it is contained.
-      ...(e.sandboxHeld === true && effect === "execute" ? { contained: true } : {}),
+      // R5: a command of an agent whose sandbox MOSS admitted runs inside it (never unsandboxed), so it is contained;
+      // a bot's agent's in a folder its bot doesn't hold isn't: the reviewer reads it.
+      ...(e.sandboxHeld === true && effect === "execute" && heldCommand ? { contained: true } : {}),
       paths: ask.paths,
       // No rule from a bot's agent's card (the adversarial review): its request carries its bot's id, so an "always" saved
       // there would answer the bot's own calls too. Without a rule key the card offers no "always".

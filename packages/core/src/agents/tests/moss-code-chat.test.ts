@@ -629,10 +629,12 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     await say(w, id, call("Edit", { file_path: join(w.project, "a.txt"), old_string: "first", new_string: "second" }));
     expect([readFileSync(join(w.project, "a.txt"), "utf8"), w.approvals.cards().length]).toEqual(["second a.txt", 0]);
     const remove = api.asked.at(-1)!.tools.find((t) => /delete_file/.test(t))!;
-    await w.host.sendUser(id, { text: call(remove, { paths: [join(w.project, "a.txt")], for_good: true }), device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
-    await waitFor(() => w.approvals.cards().length === 1, "the card");
+    // (The broker makes a card of one that says so at every level; the stand-in of it here knows the levels alone.)
+    const seen: { effect: string; cardAlways?: boolean }[] = [];
+    (w.approvals as { request: unknown }).request = async (r: { effect: string; cardAlways?: boolean }) => { seen.push(r); return { allowed: false, by: "card" }; };
+    await say(w, id, call(remove, { paths: [join(w.project, "a.txt")], for_good: true }));
+    expect(seen.map((r) => [r.effect, r.cardAlways])).toEqual([["delete", true]]);
     expect(existsSync(join(w.project, "a.txt"))).toBe(true);
-    await w.manager.stop(id);
   }, 60_000);
 
   test("a folder added from a paired phone is read by the chat; removed from the phone, it isn't any more", async () => {
