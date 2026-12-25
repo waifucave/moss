@@ -8,7 +8,7 @@ import { join } from "node:path";
 import art from "../../packages/plugin-sdk/src/ui/icons/icons.json" with { type: "json" };
 import { fail, layerDocs, sleep, until, type ExampleCtx } from "./example-steps";
 
-export const MOCHI_STATES = ["parameters", "parts", "selected", "mesh", "timeline", "physics", "home"] as const;
+export const MOCHI_STATES = ["parameters", "parts", "selected", "mesh", "timeline", "physics", "home", "question"] as const;
 export type MochiState = (typeof MOCHI_STATES)[number] | "model";
 
 const EDITOR = "document.querySelector('iframe')?.contentWindow";
@@ -51,9 +51,12 @@ export async function showMochi(ctx: ExampleCtx, plugin: string, state: MochiSta
     timeline: "e.playback.select(e.editor.view.ofKind('motion')[0].uid); e.dock.switchTo('animation');",
     physics: "e.keymap.run('model.physics');",
     home: "e.keymap.run('file.new');",
+    // The panel's own question before MOSS's picker opens.
+    question: "e.keymap.run('file.open');",
   };
   const done = await inEditor<string>(ctx, plugin, `
     const pick = () => e.editor.select(e.editor.view.ofKind('artMesh').find((m) => m.exportId === 'ArtMesh_Hair_front').uid, []);
+    document.querySelector('[data-mochi-ask] button')?.click();
     if (e.editor.meshEdit) e.keymap.run('mesh.cancel');
     doc.querySelectorAll('.dialog .float-close').forEach((b) => b.click());
     e.dock.switchTo('modeling'); e.dock.setHideAll(true); e.playback.select(null); e.editor.select(null); w.mochi.setPose({ ParamAngleZ: 0 });

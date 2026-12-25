@@ -66,7 +66,7 @@ function paint(el: HTMLElement) {
 
 // The panel layout's own colours (Mochi Maker's packages/editor/src/panel.css), by the same rule as the other Quiet editors
 // (vendor/craft/quiet/moss_quiet.rs, `Palette::of`): the quieter surface is behind, and the cards are lighter than it in both.
-const quiet = (dark: boolean) => ({
+export const quiet = (dark: boolean) => ({
   ground: dark ? "color.surface" : "color.canvas", card: dark ? "color.raised" : "color.surface", field: "color.control",
   hover: "state.hover.background", on: "state.selected.background", line: "color.hairline.raised", text: "color.text",
   dim: "color.text.muted", faint: "color.text.placeholder", main: "color.accent.fill", "main-ink": "color.accent.contrast",

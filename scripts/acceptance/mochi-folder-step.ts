@@ -8,7 +8,8 @@
 //  4. A open again, a .mochi.zip dropped on the editor, then Save: asked again, and D holds it.
 // After each, every file of A is byte for byte what it was.
 //
-// Every one of these is pressed in the editor's own menus, since MOSS opens its picker only right after the person's own press.
+// Every one of these is pressed: in the editor's own menus, then on the panel's question (plugins/mochi-maker/client/ask.tsx), since MOSS
+// opens its picker only for the page the person's own press landed in, and the editor is a frame of its own.
 // The picker is the test build's: it answers from the unit's file, and an empty file is a person who cancels.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -76,6 +77,18 @@ export async function mochiFolders(ctx: ExampleCtx): Promise<string> {
     await ctx.cdp.click(at.session, at.xy[0], at.xy[1]);
     await sleep(200);
   };
+  /** The panel's own question, answered with its button: the picker opens on that press. */
+  const answer = async (what: string) => {
+    const at = await until(`the panel's question for ${what}`, 60_000, async () => {
+      for (const l of await layerDocs(ctx.cdp, PLUGIN)) {
+        const c = await ctx.cdp.centerOf(l.session, "[data-mochi-ask] button:last-of-type").catch(() => undefined);
+        if (c !== undefined) return { session: l.session, c };
+      }
+      return undefined;
+    }, async () => JSON.stringify(await state()));
+    await ctx.cdp.click(at.session, at.c.x, at.c.y);
+    await sleep(200);
+  };
   const button = (testid: string) => `doc.querySelector('[data-testid="${testid}"]')`;
   /** One entry of a menu: its button pressed, then the entry. */
   const choose = async (menu: string, entry: string) => {
@@ -95,6 +108,7 @@ export async function mochiFolders(ctx: ExampleCtx): Promise<string> {
   const saveTo = async (folder: string, id: string, what: string) => {
     pick(folder);
     await choose("project-name", "Save");
+    await answer(what);
     await until(`${what} saved where the person picked`, 60_000, async () => (holds(folder, id) && !(await state()).dirty ? true : undefined),
       async () => `the editor: ${JSON.stringify(await state())}; the folder: ${filesOf(folder) || "empty"}`);
     pick(undefined);
@@ -102,6 +116,7 @@ export async function mochiFolders(ctx: ExampleCtx): Promise<string> {
   const openA = async () => {
     pick(a);
     await choose("project-name", "Open Project…");
+    await answer("project A");
     await until("A open again", 60_000, async () => { const s = await state(); return s.dir !== null && s.parameters.includes("ParamInA") ? true : undefined; });
     pick(undefined);
   };
@@ -119,6 +134,7 @@ export async function mochiFolders(ctx: ExampleCtx): Promise<string> {
     await mark("ParamInB");
     if ((await state()).dir !== null) fail(`a new model still has a folder: ${JSON.stringify(await state())}`);
     await choose("project-name", "Save");
+    await answer("a Save that is then cancelled in the picker");
     await sleep(2_000);
     const cancelled = await state();
     if (cancelled.dir !== null || !cancelled.dirty) fail(`Save with no folder picked: ${JSON.stringify(cancelled)}`);
@@ -135,6 +151,7 @@ export async function mochiFolders(ctx: ExampleCtx): Promise<string> {
       await choose("project-name", "Import Model…");
       // The first import says what may be imported; its button goes on to the picker.
       if ((await editor<boolean>(`return ${button("model-notice-ok")} !== null;`)) === true) await press("the import's notice", button("model-notice-ok"));
+      await answer("the model to import");
       await until("the imported model", 60_000, async () => ((await state()).parameters.includes("ParamAngleZ") ? true : undefined), async () => JSON.stringify(await state()));
       // The import's report lies over the panel until it is closed.
       await editor("doc.querySelectorAll('.dialog .float-close').forEach((x) => x.click()); return true;");
@@ -144,6 +161,7 @@ export async function mochiFolders(ctx: ExampleCtx): Promise<string> {
       pick(out);
       await press("Export", button("share"));
       await press("the first export", "doc.querySelector('.panel-menu button')");
+      await answer("the export");
       await until("the export where the person picked", 60_000, async () => (filesOf(out).includes(".moc3 ") ? true : undefined), async () => `the editor: ${JSON.stringify(await state())}; the folder: ${filesOf(out) || "empty"}`);
       keptA("the export");
       // One that takes long: the picker is asked before the frames are rendered, since the press is too old for it afterwards.
@@ -153,6 +171,7 @@ export async function mochiFolders(ctx: ExampleCtx): Promise<string> {
       await press("Export", button("share"));
       await press("Image Sequence… in the menu", button("menu-file.exportImages"));
       await press("the dialog's Export", button("movie-export"));
+      await answer("the frames");
       const started = Date.now();
       await until("the motion's frames where the person picked", 300_000, async () => ((await editor<boolean>(`return ${button("movie-export")} === null;`)) === true ? true : undefined), async () => `the editor: ${JSON.stringify(await state())}; the folder: ${filesOf(frames).split("\n").length} files`);
       const took = Date.now() - started, count = filesOf(frames).split("\n").filter((l) => l.includes(".png ")).length;

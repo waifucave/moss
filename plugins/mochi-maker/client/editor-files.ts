@@ -5,6 +5,7 @@
 //
 // A "dir" the editor holds is a label (the folder's name); this keeps the grant token behind it.
 import type { FileStat, FilesApi, FilePickResult } from "@waifucave/moss-plugin-sdk";
+import type { Ask, PressFor } from "./ask";
 import type { PanelChannel } from "./channel";
 import { filesFromWire, filesToWire, type Files, type WireFiles } from "../shared/blobs";
 import { CAPS, isProjectFile, isRelativeInside, KEEP, PROJECT_FILE, type FolderCaps } from "../shared/project-files";
@@ -52,6 +53,8 @@ export const WRITE_ONE = 1_000_000;
 const ART = [{ name: "Art", extensions: ["psd", "psb", "ora", "png"] }];
 const PHYSICS = [{ name: "Physics", extensions: ["json"] }];
 
+const WHERE = { project: "Where should this project be saved? Its files go into the folder you choose.", export: "Where should the export go?" } as const;
+
 const baseName = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
 const join = (a: string, b: string): string => (a === "" ? b : `${a}/${b}`);
 const MiB = 2 ** 20;
@@ -61,6 +64,8 @@ const tooLarge = (what: string, n: string, limit: string): Error => new Error(`$
 export interface MossDesktopOptions {
   files: FilesLike;
   channel: PanelChannel;
+  /** Gets the person's press the picker needs (ask.tsx): the panel's own question. Without it the picker is asked for at once. */
+  press?: PressFor;
   /** Hears the editor's unsaved-work flag (the panel may show it). */
   onDirty?(state: { dirty: boolean; name: string; key: string }): void;
 }
@@ -97,8 +102,13 @@ export class MossDesktop implements DesktopApi {
     return token;
   }
 
-  private async askFolder(forWriting: boolean): Promise<{ token: string; label: string; name: string } | null> {
-    const r = await this.o.files.pickFolder(forWriting ? { forWriting: true } : undefined);
+  /** One of MOSS's pickers, opened by the person's press on the panel's question. */
+  private async picked(ask: Ask, go: () => Promise<FilePickResult>): Promise<FilePickResult> {
+    return (this.o.press === undefined ? await go() : await this.o.press(ask, go)) ?? { cancelled: true };
+  }
+
+  private async askFolder(text: string, forWriting = false): Promise<{ token: string; label: string; name: string } | null> {
+    const r = await this.picked({ text, button: "Choose folder…" }, () => this.o.files.pickFolder(forWriting ? { forWriting: true } : undefined));
     if ("cancelled" in r) return null;
     const grant = r.grants[0];
     if (grant === undefined || grant.kind !== "folder") return null;
@@ -149,7 +159,7 @@ export class MossDesktop implements DesktopApi {
   }
 
   async openProject(): Promise<{ dir: string; name: string; files: Files } | null> {
-    const picked = await this.askFolder(false);
+    const picked = await this.askFolder("Which project folder should Mochi Maker open?");
     if (picked === null) return null;
     const r = await this.load(picked.token, picked.label, picked.name, CAPS.project);
     this.project = picked.label;
@@ -170,7 +180,7 @@ export class MossDesktop implements DesktopApi {
   }
 
   async pickModel(): Promise<{ dir: string; name: string; files: Files } | null> {
-    const picked = await this.askFolder(false);
+    const picked = await this.askFolder("Which model folder should be imported?");
     return picked === null ? null : this.load(picked.token, picked.label, picked.name, CAPS.model);
   }
 
@@ -215,7 +225,7 @@ export class MossDesktop implements DesktopApi {
     let token: string;
     let label: string;
     if (dir === null) {
-      const picked = await this.askFolder(true);
+      const picked = await this.askFolder(WHERE.project, true);
       if (picked === null) return null;
       ({ token, label } = picked);
     } else {
@@ -246,7 +256,7 @@ export class MossDesktop implements DesktopApi {
   // ---- art, physics, exports ---------------------------------------------------------------------------------------
 
   async pickArt(): Promise<{ path: string; name: string; bytes: Uint8Array; mtime: number } | null> {
-    const r = await this.o.files.pickOpen({ filters: ART });
+    const r = await this.picked({ text: "Which art file should be opened? A PSD, an OpenRaster file or a PNG.", button: "Choose file…" }, () => this.o.files.pickOpen({ filters: ART }));
     if ("cancelled" in r) return null;
     const grant = r.grants[0];
     if (grant === undefined) return null;
@@ -285,7 +295,7 @@ export class MossDesktop implements DesktopApi {
   }
 
   async pickPhysics(): Promise<{ path: string; name: string; text: string } | null> {
-    const r = await this.o.files.pickOpen({ filters: PHYSICS });
+    const r = await this.picked({ text: "Which .physics3.json file should be imported?", button: "Choose file…" }, () => this.o.files.pickOpen({ filters: PHYSICS }));
     if ("cancelled" in r) return null;
     const grant = r.grants[0];
     if (grant === undefined) return null;
@@ -303,7 +313,7 @@ export class MossDesktop implements DesktopApi {
   async pickFolder(use: "project" | "export"): Promise<string | null> {
     // A tool's export has its place already (`exportInto`): nobody is asked.
     if (use === "export" && this.exportInto !== undefined) return this.exportInto;
-    return (await this.askFolder(true))?.label ?? null;
+    return (await this.askFolder(WHERE[use], true))?.label ?? null;
   }
 
   async exportToFolder(files: Files, picked?: string): Promise<{ dir: string } | null> {
