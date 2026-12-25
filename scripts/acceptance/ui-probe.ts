@@ -60,9 +60,12 @@ function end(p: ChildProcess, signal: "SIGTERM" | "SIGKILL"): void {
   try { process.kill(-p.pid, signal); } catch { /* gone */ }
 }
 const children: ChildProcess[] = [];
+/** (On Windows the engine has a console without a window, as `moss-win-launch.exe` gives an installed one. With none, Windows makes one for each git it starts, 0.2 s
+ *  each, and every time measured here would be longer than a person's.) */
 function start(name: string, cmd: string, args: string[], e: Record<string, string>): ChildProcess {
   const fd = openSync(join(logs, `${name}.log`), "a");
-  const p = spawn(cmd, args, { cwd: REPO, env: e, detached: true, stdio: ["ignore", fd, fd] });
+  const withConsole = process.platform === "win32" && name === "daemon";
+  const p = spawn(cmd, args, { cwd: REPO, env: e, detached: !withConsole, windowsHide: withConsole, stdio: ["ignore", fd, fd] });
   closeSync(fd);
   children.push(p);
   return p;
