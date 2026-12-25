@@ -20,6 +20,7 @@ import type { ChildProcess } from "node:child_process";
 import { instructionsEditRule, LEVELS, programCardAnswerSigningInput } from "../../packages/protocol/src/index";
 import { answerKeyStatement } from "../../packages/core/src/devices/registry";
 import { Cdp } from "./cdp";
+import { barProblem } from "./bar-look";
 import type { MossClient } from "./client";
 import type { FakeProvider, FakeRequest } from "./fake-anthropic";
 import type { Status } from "./steps";
@@ -1485,12 +1486,15 @@ async function glassRow(s: UnitState): Promise<string> {
     { name: "prefers-contrast", value: reduced ? "more" : "no-preference" },
     { name: "forced-colors", value: "none" },
   ] }, await w.main());
-  const materials = () => w.eval<{ reduced: boolean; contrast: boolean; forced: boolean; header: string; composer: string; edge: string }>(`(() => ({
+  const materials = () => w.eval<{ reduced: boolean; contrast: boolean; forced: boolean; plain: boolean; header: string; headerGround: string; composer: string; composerGround: string; edge: string }>(`(() => ({
     reduced: matchMedia("(prefers-reduced-transparency: reduce)").matches,
     contrast: matchMedia("(prefers-contrast: more)").matches,
     forced: matchMedia("(forced-colors: active)").matches,
+    plain: document.documentElement.hasAttribute("data-opaque"),
     header: getComputedStyle(document.querySelector(".conversation__head")).backdropFilter,
+    headerGround: getComputedStyle(document.querySelector(".conversation__head")).backgroundColor,
     composer: getComputedStyle(document.querySelector(".composer__box")).backdropFilter,
+    composerGround: getComputedStyle(document.querySelector(".composer__box")).backgroundColor,
     edge: getComputedStyle(document.querySelector(".cl-conversation-edge")).display
   }))()`);
   const scrollUnderGlass = async () => {
@@ -1514,7 +1518,9 @@ async function glassRow(s: UnitState): Promise<string> {
     await scrollUnderGlass();
     const native = await materials();
     console.log("MOSS_MATERIAL native " + JSON.stringify(native));
-    if (!(native.reduced || native.contrast || native.forced) && !native.header.includes("blur")) x.fail("the native conversation bar has no blur with transparency enabled");
+    // The app's own word decides the look (bar-look.ts): frosted with graphics, opaque without them.
+    const nativeLook = native.reduced || native.contrast || native.forced ? undefined : barProblem("the native conversation bar", { plain: native.plain, filter: native.header, ground: native.headerGround });
+    if (nativeLook !== undefined) x.fail(nativeLook);
     // Run the unchanged glass checks under the normal preference, and independently require
     // solid controls when accessibility requests them. The runner may start in either state.
     await media(true);
@@ -1541,7 +1547,10 @@ async function glassRow(s: UnitState): Promise<string> {
     await scrollUnderGlass();
     const normal = await materials();
     console.log("MOSS_MATERIAL normal " + JSON.stringify(normal));
-    if (!normal.header.includes("blur") || !normal.composer.includes("blur") || normal.edge !== "block") x.fail("missing bar, composer or lower edge with transparency enabled");
+    const normalLook = barProblem("the conversation's bar", { plain: normal.plain, filter: normal.header, ground: normal.headerGround })
+      ?? barProblem("the composer", { plain: normal.plain, filter: normal.composer, ground: normal.composerGround });
+    if (normalLook !== undefined) x.fail(normalLook);
+    if (normal.edge !== "block") x.fail("missing lower edge with transparency enabled");
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
       const g = await geometry();
@@ -1582,15 +1591,16 @@ async function glassRow(s: UnitState): Promise<string> {
     await sleep(400);
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
-      const u = await w.eval<{ over: number; stack: string; frost: string; tint: string; box: { x: number; w: number; top: number; bottom: number }; bar: { left: number; top: number; bottom: number }; dpr: number }>(`(() => {
+      const u = await w.eval<{ over: number; stack: string; frost: string; tint: string; plain: boolean; box: { x: number; w: number; top: number; bottom: number }; bar: { left: number; top: number; bottom: number }; dpr: number }>(`(() => {
         const bar = document.querySelector('.conversation__head'); const br = bar.getBoundingClientRect(); const b = document.querySelector('[data-glass-under]'); const r = b.getBoundingClientRect();
         const at = document.elementsFromPoint(r.left + r.width / 2, br.bottom - 6);
         const cs = getComputedStyle(bar);
-        return { over: Math.round((Math.min(r.bottom, br.bottom) - Math.max(r.top, br.top)) / r.height * 100), stack: at.map((e) => e.closest('.conversation__head') ? 'bar' : e.closest('[data-glass-under]') ? 'bubble' : '').filter(Boolean).join(','), frost: cs.backdropFilter, tint: cs.backgroundColor, box: { x: r.left, w: r.width, top: r.top, bottom: r.bottom }, bar: { left: br.left, top: br.top, bottom: br.bottom }, dpr: devicePixelRatio }; })()`);
+        return { over: Math.round((Math.min(r.bottom, br.bottom) - Math.max(r.top, br.top)) / r.height * 100), stack: at.map((e) => e.closest('.conversation__head') ? 'bar' : e.closest('[data-glass-under]') ? 'bubble' : '').filter(Boolean).join(','), frost: cs.backdropFilter, tint: cs.backgroundColor, plain: document.documentElement.hasAttribute('data-opaque'), box: { x: r.left, w: r.width, top: r.top, bottom: r.bottom }, bar: { left: br.left, top: br.top, bottom: br.bottom }, dpr: devicePixelRatio }; })()`);
       if (u.over < 30 || u.over > 70) x.fail(`the message couldn't be scrolled half under the bar (${u.over}% of it is under)`);
       if (!u.stack.startsWith("bar,") || !u.stack.includes("bubble")) x.fail(`the message isn't beneath the bar where they meet (what is there, top first: ${u.stack})`);
-      if (!/blur/.test(u.frost)) x.fail(`the bar over the message isn't frosted (backdrop-filter: ${u.frost})`);
-      if (!/rgba\(.*, 0?\.\d+\)/.test(u.tint)) x.fail(`the bar's tint is opaque (${u.tint}): it is no longer frosted glass`);
+      const look = barProblem("the bar over the message", { plain: u.plain, filter: u.frost, ground: u.tint });
+      if (look !== undefined) x.fail(look);
+      if (!u.plain && !/rgba\(.*, 0?\.\d+\)/.test(u.tint)) x.fail(`the bar's tint is opaque (${u.tint}): it is no longer frosted glass`);
       const img = await shoot(`moss-glass-bar-${which}`);
       const lum = (x0: number, y0: number) => { const row = img.rows[Math.round(y0 * u.dpr)]!; const i = Math.round(x0 * u.dpr) * img.bpp; return (row[i]! + row[i + 1]! + row[i + 2]!) / 3; };
       const y = u.bar.bottom - 6;
@@ -1601,7 +1611,8 @@ async function glassRow(s: UnitState): Promise<string> {
       notes.push(`${which}: the message ${u.over}% under the bar (${u.frost}, ${u.tint}), the bar ${over.toFixed(0)} over it and ${empty.toFixed(0)} beside it`);
     }
     // Distinguish real sampling from a translucent fill with an ignored filter.
-    // The high-frequency stripes behind each surface should disappear with blur.
+    // The high-frequency stripes behind each surface should disappear with blur, and not show at all through the opaque ground of an app that draws without
+    // graphics; there the reference takes the ground away as well, or it would show no stripes to compare with.
     const probes = await w.eval<{ x: number; y: number; name: string; dpr: number }[]>(`[".conversation__head", ".composer__box"].map(name => {
       const target = document.querySelector(name);
       const r = target.getBoundingClientRect();
@@ -1615,7 +1626,7 @@ async function glassRow(s: UnitState): Promise<string> {
     try {
       await sleep(250);
       const blurred = await shoot("moss-material-stripes");
-      await w.eval(`document.querySelectorAll(".conversation__head,.composer__box").forEach(e => e.style.setProperty("backdrop-filter","none","important"))`);
+      const opaque = await w.eval<boolean>(`(() => { const plain = document.documentElement.hasAttribute("data-opaque"); document.querySelectorAll(".conversation__head,.composer__box").forEach(e => { e.style.setProperty("backdrop-filter","none","important"); if (plain) e.style.setProperty("background","transparent","important"); }); return plain; })()`);
       await sleep(250);
       const plain = await shoot("moss-material-stripes-reference");
       for (const probe of probes) {
@@ -1625,11 +1636,12 @@ async function glassRow(s: UnitState): Promise<string> {
           return Math.max(...values) - Math.min(...values);
         };
         const before = range(plain), after = range(blurred);
-        console.log(`MOSS_MATERIAL ${probe.name} stripe range ${before} -> ${after}`);
-        if (before < 4 || after > before / 2) x.fail(`${probe.name}: backdrop did not blur the stripe pattern (${before} to ${after})`);
+        console.log(`MOSS_MATERIAL ${probe.name} stripe range ${before} -> ${after}${opaque ? " (opaque)" : ""}`);
+        if (before < 4 || after > before / 2) x.fail(`${probe.name}: ${opaque ? "the opaque ground did not cover" : "backdrop did not blur"} the stripe pattern (${before} to ${after})`);
+        if (opaque && after >= 4) x.fail(`${probe.name}: the stripe pattern shows through the opaque ground (${after} of 255)`);
       }
     } finally {
-      await w.eval(`document.querySelectorAll("[data-blur-probe]").forEach(e => e.remove()); document.querySelectorAll(".conversation__head,.composer__box").forEach(e => e.style.removeProperty("backdrop-filter"))`);
+      await w.eval(`document.querySelectorAll("[data-blur-probe]").forEach(e => e.remove()); document.querySelectorAll(".conversation__head,.composer__box").forEach(e => { e.style.removeProperty("backdrop-filter"); e.style.removeProperty("background"); })`);
     }
     if (process.platform === "darwin") await scrollMaterials(w);
     // The newest: scrolled to the end it stands clear above the composer (the bar covers the top only).
