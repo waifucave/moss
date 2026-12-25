@@ -243,7 +243,11 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         throw notOffered()
     }
     func sessions() async throws -> [SessionRow] { lock.withLock { sessionRows } }
-    func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage { LinkPage(session: session, items: [], hasMore: false) }
+    func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {
+        // Its own page where a row gives one for this session; a bot's pages are read by `conversation`.
+        if let p = pages[beforeSeq], p.session == session { return p }
+        return LinkPage(session: session, items: [], hasMore: false)
+    }
     func stop(session: String) async throws {}
     func setMode(session: String, option: String, mode: String) async throws {}
     func setModel(session: String, model: String, effort: String?) async throws {}
