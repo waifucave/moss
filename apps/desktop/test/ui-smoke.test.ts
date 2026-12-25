@@ -412,12 +412,12 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
   }, 120_000);
 
   test("while a plugin's page is still being built, its place says that the part is being prepared, with no error, and a button's place in the message box stays empty", () => {
-    const r = smoke(electron(), [root], "waiting", { MOSS_SMOKE_LAYERS: "1", MOSS_SMOKE_WAIT_TEXT: PREPARING, MOSS_SMOKE_WAIT_PARTS: "1" });
+    const r = smoke(electron(), [root], "waiting", { MOSS_SMOKE_LAYERS: "1", MOSS_SMOKE_WAIT_TEXT: PREPARING, MOSS_SMOKE_WAIT_PARTS: "tall" });
     const place = (x: ReturnType<typeof smoke>) => ({ text: x.facts!.frames.find((f) => f.origin === "moss-plugin://fixture-composer")?.text, height: x.facts!.frames.flatMap((f) => f.parts).find((p) => p.layer === "fixture-composer")?.height });
     expect(place(r), r.output).toEqual({ text: PREPARING, height: expect.any(Number) });
     // As tall as its one line, not a frame's stock 150.
-    expect(place(r).height).toBeGreaterThan(20);
-    expect(place(r).height).toBeLessThan(60);
+    expect(place(r).height, r.output).toBeGreaterThan(20);
+    expect(place(r).height, r.output).toBeLessThan(60);
     expect(stoppedWhy(r)).toBe("");
     const b = smoke(electron(), [root], "button", { MOSS_SMOKE_LAYERS: "1", MOSS_SMOKE_WAIT_PARTS: "1" });
     expect(place(b), b.output).toEqual({ text: "", height: 0 });
