@@ -14,6 +14,9 @@ struct CodeSessionHeader: View {
     @State private var moving = false
     @State private var foldering = false
     @State private var nesting = false
+    @State private var opened = false
+    @State private var chosen: (() -> Void)?
+    @State private var menuTop: CGFloat = 0
     let session: SessionControls
 
     private func change(_ edit: SessionEdit) {
@@ -24,6 +27,44 @@ struct CodeSessionHeader: View {
         }
     }
 
+    /// Down to the message box at most; with the keyboard up, or a question in the box's place, down to the end of the screen.
+    private var menuHeight: CGFloat {
+        let room = messageBox() - menuTop
+        return room > 320 ? room - 16 : .infinity
+    }
+
+    private func menu(_ name: String) -> [SessionMenu.Group] {
+        typealias Entry = SessionMenu.Entry
+        let row = session.row
+        var own = [
+            Entry(title: row.pinned == true ? "Unpin" : "Pin", icon: row.pinned == true ? .unpin : .pin) { change(.pinned(row.pinned != true)) },
+            Entry(title: "Rename", icon: .pencil) {
+                title = row.title ?? ""
+                renaming = true
+            },
+        ]
+        if session.client != nil, MoveModel.can(row) { own.append(Entry(title: "Move", icon: .monitor) { moving = true }) }
+        if SessionNest.upper(of: row, in: sessions.rows) != nil { own.append(Entry(title: "Move to top level", icon: .outdent) { change(.under(nil)) }) }
+        if !SessionNest.places(for: row, in: sessions.rows).isEmpty { own.append(Entry(title: "Nest under", icon: .indent) { nesting = true }) }
+        own.append(Entry(title: "Copy session ID", icon: .copy) { UIPasteboard.general.string = row.id })
+        if row.isProjectLead { own.append(Entry(title: "Finish project", icon: .checkCircle, off: finishing) { finish = true }) }
+        own.append(Entry(title: "Archive", icon: .archive, removes: true) { change(.archived(true)) })
+        var panels: [Entry] = []
+        // A chat has files of its own, and no changes to a project.
+        if !row.chat { panels.append(Entry(title: "Changes", icon: .branch) { panel = .changes }) }
+        panels.append(Entry(title: "Files", icon: .folder) { panel = .files })
+        if session.client != nil, FoldersModel.can(row) { panels.append(Entry(title: "Folders", icon: .folder) { foldering = true }) }
+        panels.append(Entry(title: "Options", icon: .gear) { panel = .options })
+        if session.cards != nil, !sessions.beside.of(row.id).isEmpty { panels.append(Entry(title: "Side chats", icon: .chat) { side = Side(chat: nil) }) }
+        return [
+            .init(id: 0, entries: [Entry(title: row.chat ? "New chat" : "New session", icon: .edit, act: session.create)]),
+            .init(id: 1, title: name, entries: own),
+            .init(id: 2, entries: panels),
+        ]
+    }
+
+    /// Where the message box begins, on the screen; 0 where there is none.
+    var messageBox: () -> CGFloat = { 0 }
     let onBrowser: (() -> Void)?
     let siteIcon: String?
 
@@ -55,43 +96,25 @@ struct CodeSessionHeader: View {
                     .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
                     .accessibilityLabel("Browser").accessibilityIdentifier("browser-button")
             }
-            Menu {
-                Section {
-                    Button(row.chat ? "New chat" : "New thread", moss: .edit, action: session.create)
-                }
-                Section(name) {
-                    Button(row.pinned == true ? "Unpin" : "Pin", moss: row.pinned == true ? .unpin : .pin) {
-                        change(.pinned(row.pinned != true))
-                    }
-                    Button("Rename", moss: .pencil) {
-                        title = row.title ?? ""
-                        renaming = true
-                    }
-                    if session.client != nil, MoveModel.can(row) { Button("Move", moss: .monitor) { moving = true } }
-                    if SessionNest.upper(of: row, in: sessions.rows) != nil { Button("Move to top level", moss: .outdent) { change(.under(nil)) } }
-                    if !SessionNest.places(for: row, in: sessions.rows).isEmpty { Button("Nest under", moss: .indent) { nesting = true } }
-                    Button("Copy session ID", moss: .copy) { UIPasteboard.general.string = row.id }
-                    if row.isProjectLead {
-                        Button("Finish project", moss: .checkCircle) { finish = true }
-                            .disabled(finishing)
-                    }
-                    Button("Archive", moss: .archive, role: .destructive) { change(.archived(true)) }
-                }
-                Section {
-                    // A chat has files of its own, and no changes to a project.
-                    if !row.chat { Button("Changes", moss: .branch) { panel = .changes } }
-                    Button("Files", moss: .folder) { panel = .files }
-                    if session.client != nil, FoldersModel.can(row) { Button("Folders", moss: .folder) { foldering = true } }
-                    Button("Options", moss: .gear) { panel = .options }
-                    if session.cards != nil, !sessions.beside.of(row.id).isEmpty {
-                        Button("Side chats", moss: .chat) { side = Side(chat: nil) }
-                    }
-                }
-            } label: {
+            Button { opened = true } label: {
                 MossGlyph(.more, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44)
                     .glassEffect(.regular.interactive(), in: .circle)
             }
-            .menuOrder(.fixed).buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("session-more")
+            .buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("session-more")
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { menuTop = $0 }
+            .popover(isPresented: $opened, arrowEdge: .top) {
+                SessionMenu(groups: menu(name), height: menuHeight) { entry in
+                    chosen = entry.act
+                    opened = false
+                }
+                .presentationCompactAdaptation(.popover)
+                // What an entry opens is presented here too, so it waits until the menu has gone.
+                .onDisappear {
+                    let act = chosen
+                    chosen = nil
+                    act?()
+                }
+            }
         }
         if session.cards != nil { SideChatWaits(session: row.id) { side = Side(chat: $0) } }
         }

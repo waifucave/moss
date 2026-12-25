@@ -136,6 +136,9 @@ final class CodeLayoutPictures: XCTestCase {
         try launch("session", session: "c3", scenario: "nested")
         app.buttons["session-more"].tap()
         try capture("nest-menu", when: item("Move to top level"))
+        // Every entry stands in the menu whole, over the message box.
+        for name in ["New session", "Folders", "Options"] { XCTAssertTrue(app.buttons[name].firstMatch.isHittable, name) }
+        XCTAssertLessThanOrEqual(app.buttons["Options"].firstMatch.frame.maxY, identified("chrome-composer").frame.minY)
         item("Nest under").tap()
         try capture("nest-under", when: identified("nest-under-c1"))
         XCTAssertTrue(identified("nest-under-c2").isSelected)
