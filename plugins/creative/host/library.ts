@@ -1,7 +1,7 @@
 // The Photo library's host half: the library's own backup kept in the plugin's data folder (written in pieces, read back in pieces, the
 // old file kept until a new one is whole), the once-only sentence's mark, and the tools a bot uses on the library. The library itself
 // lives in the editor in the panel frame; every tool is relayed to that frame over its channel and answered plainly.
-import { fitted } from "../../office/shared/fit";
+import { fitted, fittedLines } from "../../office/shared/fit";
 import { appendFile, mkdir, readFile, rename, rm, stat, writeFile, open } from "node:fs/promises";
 import { join } from "node:path";
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
@@ -287,6 +287,28 @@ const NOT_HERE: Record<string, string> = {
   "file.backupLibrary": "use LibraryBackup (it writes through MOSS's files)",
   "file.restoreLibrary": "use LibraryRestore (it asks the person first)",
 };
+
+interface ListedCommand { id?: unknown; label?: unknown; params?: unknown; enabled?: unknown; disabled_reason?: unknown }
+
+/** The editor's commands, a line each: id, title, params, and why one can't run now. Those with a tool of their own are left out. */
+export async function libraryCommands(d: LibraryDeps, args: Record<string, unknown>): Promise<string> {
+  const frame = await readyLibrary(d);
+  let list: ListedCommand[];
+  try {
+    const got = (await ask(d, frame, { op: "lib-call", command: "engine.commands", params: {} })).msg?.result;
+    list = Array.isArray(got) ? got : [];
+  } catch (e) {
+    if (!/unknown command/i.test(message(e))) throw e;
+    return refuse("this build of the editor can't list its commands; develop.controls with LibraryExecute names every setting");
+  }
+  const lines = list.filter((c) => typeof c.id === "string" && NOT_HERE[c.id] === undefined).map((c) => {
+    const off = c.enabled === false ? `(not now${typeof c.disabled_reason === "string" && c.disabled_reason !== "" ? `: ${c.disabled_reason}` : ""})` : "";
+    return [c.id, c.label, c.params, off].filter((x) => typeof x === "string" && x !== "").join("  ");
+  });
+  const q = typeof args.search === "string" ? args.search.trim().toLowerCase() : "";
+  const found = q === "" ? lines : lines.filter((l) => l.toLowerCase().includes(q));
+  return `${found.length} of ${lines.length} commands${q !== "" ? ` matching "${q}"` : ""}:\n${fittedLines(found.join("\n"), "Find one with search.")}`;
+}
 
 export async function libraryExecute(d: LibraryDeps, args: Record<string, unknown>): Promise<string> {
   const command = typeof args.command === "string" && args.command !== "" ? args.command : refuse("LibraryExecute needs a command");

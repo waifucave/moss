@@ -11,7 +11,7 @@ import { isPicked } from "../../office/shared/picked";
 import { changedSince, readForPanel, writeDocument, type FileCalls } from "./files";
 import { RELAY_TIMEOUT_MS, sessionOf, type Frame, type Frames } from "./frames";
 import type { Photo } from "./photo";
-import { libraryAdd, libraryBackup, libraryExecute, libraryExport, libraryInspect, libraryList, libraryRestore, libraryStatus, Refusal as LibraryRefusal, type BackupStore } from "./library";
+import { libraryAdd, libraryBackup, libraryCommands, libraryExecute, libraryExport, libraryInspect, libraryList, libraryRestore, libraryStatus, Refusal as LibraryRefusal, type BackupStore } from "./library";
 
 export interface ToolDef { name: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> }
 export type ToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -70,7 +70,8 @@ export const TOOLS: readonly ToolDef[] = [
   { name: "LibraryAdd", description: "Adds a photo (.jpg, .png, .webp, .tif; RAW is untested) to the library: a copy inside the library's own storage; the file on disk is never changed. Needs the Photo library panel open and showing.", inputSchema: obj({ path: { type: "string", description: "The photo's path." } }, ["path"]) },
   { name: "LibraryList", description: "The library's photos (id, file name, size, edited), optionally only those whose name contains `search`. Every photo in it was added by the person or a bot; a new library is empty.", inputSchema: obj({ search: { type: "string" }, limit: { type: "number", description: "At most this many lines (default 20, at most 50)." }, after: { type: "number", description: "The id of the last photo you have: the ones listed after it." } }), annotations: { readOnlyHint: true } },
   { name: "LibraryInspect", description: "One photo's file name, size, exposure and edits, in a few lines. All its settings: LibraryExecute develop.get {id}.", inputSchema: obj({ id: { type: "number" } }, ["id"]), annotations: { readOnlyHint: true } },
-  { name: "LibraryExecute", description: "Runs one of the editor's commands on the library (for example develop.set {values: {\"light.exposure\": 0.8}, ids: [id]}). develop.controls names every setting with its range, develop.get {id} reads a photo's, develop.adjust {control, delta} moves one, library.select {ids} selects, photo.rate {rating} rates the selected ones, edit.undo undoes. Backup and restore have their own tools.", inputSchema: obj({ command: { type: "string" }, params: { type: "object" } }, ["command"]) },
+  { name: "LibraryCommands", description: "The Photo library editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with LibraryExecute.", inputSchema: obj({ search: { type: "string" } }), annotations: { readOnlyHint: true } },
+  { name: "LibraryExecute", description: "Runs one of the editor's commands (from LibraryCommands) on the library (for example develop.set {values: {\"light.exposure\": 0.8}, ids: [id]}). develop.controls names every setting with its range, develop.get {id} reads a photo's, develop.adjust {control, delta} moves one, library.select {ids} selects, photo.rate {rating} rates the selected ones, edit.undo undoes. Backup and restore have their own tools.", inputSchema: obj({ command: { type: "string" }, params: { type: "object" } }, ["command"]) },
   { name: "LibraryExport", description: "Exports one photo (its edits applied) to a NEW file: .jpg, .png, .tif or .webp by the path's extension. A path that already exists, the photo the library took in included, is refused.", inputSchema: obj({ id: { type: "number" }, path: { type: "string", description: "The new file's path." } }, ["id", "path"]) },
   { name: "LibraryBackup", description: "Writes the library's backup (a .zip) to a new file through MOSS's files.", inputSchema: obj({ path: { type: "string", description: "The new .zip file's path." } }, ["path"]) },
   { name: "LibraryRestore", description: "Restores the library from a backup .zip: asks the person first. The panel then shows the backup's library.", inputSchema: obj({ path: { type: "string", description: "The backup's path." } }, ["path"]) },
@@ -232,6 +233,8 @@ export async function runTool(deps: ToolDeps, name: string, raw: unknown): Promi
         return text(await libraryList(libraryOf(d), args));
       case "LibraryInspect":
         return text(await libraryInspect(libraryOf(d), args));
+      case "LibraryCommands":
+        return text(await libraryCommands(libraryOf(d), args));
       case "LibraryExecute":
         return text(await libraryExecute(libraryOf(d), args));
       case "LibraryExport":

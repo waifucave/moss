@@ -1,0 +1,164 @@
+diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
+index c9ee827..dbf5374 100644
+--- a/crates/ui-egui/src/canvas.rs
++++ b/crates/ui-egui/src/canvas.rs
+@@ -162,7 +162,8 @@ pub(crate) fn show_document(app: &mut VectorcraftApp, ui: &mut Ui, win: Win, kin
+     // that shows the canvas.
+     let measuring = craft::ui::runtime::measure::active(ui.ctx());
+     // Presentation Mode shows the active artboard on the whole screen: it fits again when the screen changes.
+-    let refits = |v: &crate::state::View| !v.fitted || (presenting && v.rect != area);
++    // MOSS: so does an artboard the panel fitted, until the person zooms or moves it.
++    let refits = |v: &crate::state::View| !v.fitted || (presenting && v.rect != area) || (!presenting && crate::quiet::fits_again(v, area));
+     // The view command this pass runs, made for the display the window is on (Display Print Size at 100% Zoom).
+     let command = doc_windows::view(app, win)
+         .filter(|_| !measuring)
+@@ -333,6 +334,9 @@ pub(crate) fn show_document(app: &mut VectorcraftApp, ui: &mut Ui, win: Win, kin
+         view.fitted |= refit;
+         // An edit of the compass or a scroll bar reaches the next pass, which stops a running ease.
+         view.moved = jumped.then_some(ViewMove::Jump);
++        if !presenting && matches!(command, Some(ViewCommands::FitArtboard)) {
++            crate::quiet::has_fitted(view, area);
++        }
+     }
+     if let Some(command) = command {
+         app.after_view_command(win, command);
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+index f63803a..a2a7ef1 100644
+--- a/crates/ui-egui/src/quiet.rs
++++ b/crates/ui-egui/src/quiet.rs
+@@ -27,6 +27,18 @@ struct State {
+     last: std::collections::BTreeMap<&'static str, String>,
+     /// How many messages the editor has given, and until when the last one shows.
+     said: (u64, f64),
++    /// The artboard fitted last.
++    fit: Option<Fit>,
++}
++
++/// A view that shows its artboard whole: which, the room it has, and where it was put.
++#[derive(Clone, Copy)]
++struct Fit {
++    view: u64,
++    room: egui::Vec2,
++    center: vectorcraft_geom::Point,
++    zoom: f64,
++    rotation: f64,
+ }
+ 
+ thread_local! {
+@@ -217,6 +229,25 @@ pub(crate) fn fitted(view: craft::behavior::CanvasView, board: Option<vectorcraf
+     out
+ }
+ 
++/// The artboard of `view` was just fitted to `area`.
++pub(crate) fn has_fitted(view: &crate::state::View, area: Rect) {
++    if parts::hosted() {
++        let fit = Fit { view: view.runtime_id, room: area.size(), center: view.center, zoom: view.zoom, rotation: view.rotation };
++        STATE.with_borrow_mut(|s| s.fit = Some(fit));
++    }
++}
++
++/// Whether `view` is to be fitted once more: its room is another one, and it lies as the last fit put it.
++pub(crate) fn fits_again(view: &crate::state::View, area: Rect) -> bool {
++    let Some(fit) = STATE.with_borrow(|s| s.fit).filter(|f| parts::hosted() && f.view == view.runtime_id) else { return false };
++    let moved = (view.center.x - fit.center.x).hypot(view.center.y - fit.center.y) * view.zoom;
++    view.request.is_none()
++        && (area.size() - fit.room).length() > 0.5
++        && moved < 1.0
++        && (view.zoom / fit.zoom - 1.0).abs() < 1e-4
++        && (view.rotation - fit.rotation).abs() < 1e-3
++}
++
+ fn font() -> FontId {
+     FontId::proportional(13.0)
+ }
+diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
+index 2cd953b..defddbc 100644
+--- a/crates/ui-egui/src/quiet_tests.rs
++++ b/crates/ui-egui/src/quiet_tests.rs
+@@ -98,6 +98,71 @@ fn the_artboard_lies_clear_of_the_strip_and_the_bar() {
+     }
+ }
+ 
++#[test]
++fn a_fitted_artboard_is_fitted_again_when_the_panel_changes_and_a_zoomed_or_moved_one_is_left() {
++    deep(|| {
++        let mut p = Panel::new(1286.0);
++        let whole = |p: &Panel, width: f32| {
++            let (board, more) = (p.artboard(), p.at("more").unwrap());
++            assert!(board.min.x >= 0.0 && board.max.x <= width && board.min.y >= parts::TOP && board.max.y <= more.min.y, "at {width}: {board:?}");
++            let (sides, above) = (width - board.width(), more.min.y - parts::TOP - board.height());
++            assert!(sides < 40.0 || above < 40.0, "at {width} it is smaller than its room: {board:?}");
++        };
++        for width in [900.0, 460.0, 380.0, 1286.0] {
++            p.size.x = width;
++            p.frames(4);
++            whole(&p, width);
++        }
++        // Their own zoom stays, and Fit Artboard has it follow the panel again.
++        p.run("view.zoomIn", json!({}));
++        p.frames(20);
++        let zoomed = p.artboard().size();
++        p.size.x = 460.0;
++        p.frames(4);
++        assert!((p.artboard().size() - zoomed).length() < 0.5, "{:?} was {zoomed:?}", p.artboard().size());
++        p.run("view.fitArtboard", json!({}));
++        p.frames(20);
++        whole(&p, 460.0);
++        p.size.x = 800.0;
++        p.frames(4);
++        whole(&p, 800.0);
++        // One moved with the wheel stays where they put it.
++        let at = p.artboard().center();
++        p.frame(vec![Event::PointerMoved(at)]);
++        for _ in 0..5 {
++            p.frame(vec![Event::MouseWheel {
++                unit: egui::MouseWheelUnit::Line,
++                delta: vec2(0.0, -3.0),
++                modifiers: Default::default(),
++                phase: egui::TouchPhase::Move,
++                source: egui::MouseWheelSource::Unknown,
++            }]);
++        }
++        p.frames(20);
++        assert!((p.artboard().center().y - at.y).abs() > 5.0, "the wheel moved nothing");
++        let moved = p.artboard().size();
++        p.size.x = 460.0;
++        p.frames(4);
++        assert!((p.artboard().size() - moved).length() < 0.5);
++    });
++}
++
++#[test]
++fn a_drawing_with_a_view_of_its_own_opens_whole() {
++    deep(|| {
++        let mut p = Panel::new(460.0);
++        let st = p.app.session.active_mut().unwrap();
++        st.view = Some(vectorcraft_engine::doc::SavedView {
++            name: String::new(),
++            center: vectorcraft_geom::Point::new(0.0, 0.0),
++            zoom: 8.0,
++            rotation: 0.0,
++        });
++        let opened = crate::state::View::of(p.app.session.active().unwrap());
++        assert!(!opened.fitted && opened.zoom != 8.0, "it takes the view it was saved with");
++    });
++}
++
+ #[test]
+ fn every_tool_of_the_bar_is_one_of_the_editors() {
+     for (_, name, tools) in crate::quiet::KINDS {
+diff --git a/crates/ui-egui/src/state.rs b/crates/ui-egui/src/state.rs
+index a50daf6..bdeeaeb 100644
+--- a/crates/ui-egui/src/state.rs
++++ b/crates/ui-egui/src/state.rs
+@@ -146,7 +146,9 @@ impl View {
+     /// else the first.
+     pub fn of(st: &vectorcraft_engine::DocState) -> Self {
+         let artboard = st.doc.opened_artboard.and_then(|id| st.doc.artboards.iter().position(|a| a.id == id)).unwrap_or(0);
+-        Self { artboard, ..st.view.as_ref().and_then(Self::saved).unwrap_or_default() }
++        // MOSS: in the panel a drawing opens whole, whatever view it was saved with.
++        let kept = st.view.as_ref().filter(|_| !crate::moss_quiet::hosted());
++        Self { artboard, ..kept.and_then(Self::saved).unwrap_or_default() }
+     }
+ 
+     /// The view `v` saved (the one a document was saved with, or a View → New View… one), within
