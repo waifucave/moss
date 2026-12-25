@@ -1115,7 +1115,16 @@ export async function run(ctx: Ctx): Promise<void> {
     await until("the words said in a session", 20_000, () => docWith(cdp, ".cl-search__said"));
     say(`08: found by its words: ${String(await cdp.evaluate(at.session, "document.querySelector('.cl-search__row[data-said]').innerText.replace(/\\n/g, ' | ')"))}`);
     await shoot(cdp, "08", "look-search-said", undefined, ...LOOK);
+    // MEASURE (goes with the branch's last commit): what scrolls the conversation as the found session opens.
+    await cdp.evaluate(at.session, `(() => { const log = (window.__scrolls = []), t0 = performance.now(); const say = (what) => { const v = document.querySelector('.cl-conv__viewport'); log.push([Math.round(performance.now() - t0), what, v && Math.round(v.scrollTop), v && v.scrollHeight, v && v.clientHeight].join(' ')); };
+      const top = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop'); Object.defineProperty(Element.prototype, 'scrollTop', { configurable: true, get() { return top.get.call(this); }, set(n) { top.set.call(this, n); if (this.matches('.cl-conv__viewport')) say('set ' + Math.round(n) + ' by ' + (new Error().stack || '').split('\\n').slice(2, 4).map((l) => l.trim().slice(0, 60)).join(' < ')); } });
+      const into = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = function (o) { into.call(this, o); say('into ' + (this.dataset.key || this.className) + ' h ' + Math.round(this.getBoundingClientRect().height)); };
+      const focus = HTMLElement.prototype.focus; HTMLElement.prototype.focus = function (o) { focus.call(this, o); say('focus ' + String(this.className).slice(0, 40)); };
+      document.addEventListener('scroll', (e) => { if (e.target instanceof Element && e.target.matches('.cl-conv__viewport')) say('scrolled'); }, true); return true; })()`);
     await press(cdp, "the session it found", ".cl-search__row[data-said]");
+    await sleep(4_000);
+    say(`08: scrolls ${String(await cdp.evaluate(at.session, `window.__scrolls.slice(0, 80).join('\\n')`))}`);
+    say(`08: rows ${String(await cdp.evaluate(at.session, `JSON.stringify([...document.querySelectorAll('.cl-conv__viewport .cl-conv__unit')].map((u) => { const r = u.getBoundingClientRect(); return [u.dataset.key, u.dataset.unit, Math.round(r.top), Math.round(r.height), u.innerText.length, u.textContent.includes('Still open')]; }))`))}`);
     await until("that session", 20_000, () => docWith(cdp, ".cl-conv__unit", "Still open"));
     await press(cdp, "back", "button[aria-label=Back]");
     await press(cdp, "forward", "button[aria-label=Forward]");
