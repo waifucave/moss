@@ -37,6 +37,9 @@ export const CREATIVE_DESIGN_FIG_STEP = "creative: a .fig opened in Design is ne
 export const CREATIVE_DESIGN_OPEN_STEP = "creative: the Files panel offers \"Open in Design\" for a .fig (a way in, never a preview of the plugin's), and pressing it opens the .fig in the Design panel as a copy";
 export const CREATIVE_DESIGN_KEY_STEP = "creative: the person's own Cmd+S (macOS, a real Meta key press) or Ctrl+S (Linux) in the Design editor saves the open .figcraft through the managed save: the file on disk changes and the panel shows no unsaved dot";
 export const CREATIVE_DESIGN_DISCARD_STEP = "creative: in Design, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true";
+export const CREATIVE_LARGE_PDF_STEP = "creative: a .pdf of more than 8 MB opens in PDF, is changed by the bot and saved in place: whole on disk, still a PDF, and it opens again";
+export const CREATIVE_LARGE_VECTOR_STEP = "creative: an .svg of more than 8 MB opens in Vector and is saved as an .svg beside it with a shape added: whole on disk, the first file unchanged, and it opens again";
+export const CREATIVE_LARGE_DESIGN_STEP = "creative: a design with a large picture in it is saved as a .figcraft of more than 8 MB, opens again, a shape is added and saved in place: whole on disk, and it opens again with the shape";
 export const CREATIVE_PHOTO_ASK_STEP = "creative: with no Photo panel (there is none), a bot's PhotoStatus, PhotoCommands and PhotoInspect never ask for PhotoCraft's command-line program (each says it isn't downloaded yet, with no card); its first PhotoOpen raises the plugin's own confirm card, answered no, the bot is told plainly and nothing is downloaded";
 export const CREATIVE_PHOTO_INVERT_STEP = "creative: the confirm card answered yes, the engine places PhotoCraft's command-line program (its path printed) and a bot's PhotoExecute image.adjustments.invert and PhotoSave change a PNG on disk: its pixels are really inverted, it is still a PNG, no PhotoCraft application is running and no panel opened";
 export const CREATIVE_PHOTO_CONVERT_STEP = "creative: a bot's PhotoSave with a path makes a copy by the program's convert: a PNG saved as a .jpg starts FF D8 FF, and the PNG on disk is unchanged";
@@ -49,7 +52,7 @@ export const CREATIVE_LIBRARY_RESTART_STEP = "creative: the library survives an 
 export const CREATIVE_LIBRARY_BROKEN_STEP = "creative: a kept backup that is not a zip: after an app restart the Photo library panel says plainly that the library could not be brought back, LibraryStatus says the restore failed, and the backup file's bytes are unchanged";
 export const CREATIVE_VIEW_STEP = "creative: the library shows a .pdf and an .eps a session made beside its list, each in its editor and unchanged on disk";
 export const CREATIVE_LIBRARY_NAME_STEP = "creative: a .pdf of the person's own, open beside the library's list with a change that isn't saved, gets another name in its editor: the page, the list, the disk and a later opening go by it, the change stays and is saved there; a name that is taken is said and changes nothing";
-export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
+export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_LARGE_PDF_STEP, CREATIVE_LARGE_VECTOR_STEP, CREATIVE_LARGE_DESIGN_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
 
 /** What a save of a REST .json opened in Design says (the plugin's `JSON_READ_ONLY`). */
 export const JSON_SENTENCE = "a .json is opened read-only; save as .figcraft";
@@ -139,6 +142,49 @@ export function smallEps(): Uint8Array {
 
 /** The count of drawn shapes in an .svg's text. */
 export const shapeCount = (svg: string): number => (svg.match(/<(rect|path|polygon|circle|ellipse)\b/g) ?? []).length;
+
+/** From here a panel reads and writes a file itself, past its channel (the plugin's `LARGE`). */
+export const LARGE_FILE = 8 * 1024 * 1024;
+
+/** Bytes that don't get smaller when packed, the same ones each time. */
+function noise(length: number): Buffer {
+  const out = Buffer.alloc(length);
+  let x = 0x2545f491;
+  for (let i = 0; i < length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; out[i] = x & 255; }
+  return out;
+}
+
+/** A page with a picture of about 10 MB on it. */
+export function largePdf(): Uint8Array {
+  const w = 2000, h = 1700, picture = noise(w * h * 3), content = "q 200 0 0 140 10 10 cm /P Do Q";
+  const objs = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 220 160]/Contents 4 0 R/Resources<</XObject<</P 5 0 R>>>>>>",
+    `<</Length ${content.length}>>\nstream\n${content}\nendstream`,
+  ].map((o) => Buffer.from(o, "latin1"));
+  objs.push(Buffer.concat([
+    Buffer.from(`<</Type/XObject/Subtype/Image/Width ${w}/Height ${h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Length ${picture.length}>>\nstream\n`, "latin1"),
+    picture, Buffer.from("\nendstream", "latin1"),
+  ]));
+  const parts: Buffer[] = [Buffer.from("%PDF-1.4\n", "latin1")];
+  let at = parts[0]!.length;
+  const offsets = objs.map((o, i) => {
+    const here = at, part = Buffer.concat([Buffer.from(`${i + 1} 0 obj\n`, "latin1"), o, Buffer.from("\nendobj\n", "latin1")]);
+    parts.push(part);
+    at += part.length;
+    return here;
+  });
+  parts.push(Buffer.from(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${at}\n%%EOF\n`, "latin1"));
+  return new Uint8Array(Buffer.concat(parts));
+}
+
+/** A rectangle and a picture of about 9 MB in the file itself. */
+export function largeSvg(): Uint8Array {
+  const w = 1800, h = 1700, n = noise(w * h * 3);
+  const png = Buffer.from(paintedPng(w, h, (x, y) => { const i = (y * w + x) * 3; return [n[i]!, n[i + 1]!, n[i + 2]!]; })).toString("base64");
+  return new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160"><rect id="r1" x="10" y="10" width="60" height="40" fill="#cc3344"/><image x="80" y="10" width="150" height="140" href="data:image/png;base64,${png}"/></svg>\n`);
+}
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex").slice(0, 16);
 const bytesOf = (file: string): Uint8Array => new Uint8Array(readFileSync(file));
@@ -1015,7 +1061,7 @@ export async function creativeReadStep(ctx: ExampleCtx): Promise<string> {
   })();
 }
 
-async function addBox(ctx: ExampleCtx, name: string): Promise<void> {
+async function addBox(ctx: ExampleCtx, name: string): Promise<number> {
   const rect = { x: 20, y: 20, width: 60, height: 40 };
   let made = await tool(ctx, "CreativeExecute", { app: "design", command: "shape.rectangle", params: rect }, true);
   if (made.isError) {
@@ -1025,6 +1071,7 @@ async function addBox(ctx: ExampleCtx, name: string): Promise<void> {
   }
   const id = /"id":\s*(\d+)/.exec(made.text)?.[1] ?? fail(`shape.rectangle answered no id: ${made.text.slice(0, 160)}`);
   await tool(ctx, "CreativeExecute", { app: "design", command: "node.set", params: { ids: [Number(id)], props: { name } } });
+  return Number(id);
 }
 
 /** Row 8: Design: get the editor, open a .json, Save as .figcraft, add a shape, save in place, open again. */
@@ -1255,10 +1302,13 @@ const crc32 = (b: Uint8Array): number => { let c = 0xffffffff; for (const x of b
 
 /** A true RGB PNG of one colour, `w` x `h`. */
 export function solidPng(w: number, h: number, rgb: [number, number, number]): Uint8Array {
-  const row = new Uint8Array(1 + w * 3);
-  for (let x = 0; x < w; x++) row.set(rgb, 1 + x * 3);
-  const raw = new Uint8Array(row.length * h);
-  for (let y = 0; y < h; y++) raw.set(row, y * row.length);
+  return paintedPng(w, h, () => rgb);
+}
+
+/** A true RGB PNG, `w` x `h`, whose pixel at (x, y) is `pixel(x, y)`. */
+export function paintedPng(w: number, h: number, pixel: (x: number, y: number) => readonly [number, number, number]): Uint8Array {
+  const raw = new Uint8Array((1 + w * 3) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw.set(pixel(x, y), y * (1 + w * 3) + 1 + x * 3);
   const chunk = (type: string, data: Uint8Array): Uint8Array => {
     const out = new Uint8Array(12 + data.length);
     const v = new DataView(out.buffer);
@@ -1289,6 +1339,87 @@ function photoProcesses(): string[] {
 const photoPlaced = (ctx: ExampleCtx): boolean => existsSync(downloadNameFolder(ctx.home, PLUGIN_ID, `photocraft-cli-${thisPlatform()}`));
 const PHOTO_PNG = "Photo-source.png";
 const PHOTO_RGB: [number, number, number] = [200, 40, 10];
+
+/** One large file's way: opened, changed, saved to `to` (none: in place), whole on disk, opened again. Every time is printed. */
+async function largeFile(ctx: ExampleCtx, p: PanelSel, app: string, file: string, to: string | undefined, edit: () => Promise<unknown>): Promise<{ after: Uint8Array; said: string }> {
+  const folder = need(), before = bytesOf(join(folder, file)), target = to ?? file;
+  if (before.length < LARGE_FILE) fail(`${file} is only ${before.length} bytes`);
+  const timed = async (name: string, input: Record<string, unknown>, starts: string): Promise<number> => {
+    const t = Date.now(), r = await tool(ctx, name, input);
+    if (!r.text.startsWith(starts)) fail(`${name} ${target}: ${r.text.slice(0, 200)}`);
+    return Date.now() - t;
+  };
+  await editorUp(ctx, p);
+  const opened = await timed("CreativeOpen", { path: await treePath(ctx, file), app, discard: true }, "Opened");
+  await named(ctx, p, file);
+  await edit();
+  await until("the unsaved dot after the edit", 60_000, async () => ((await dirtyDot(ctx, p)) ? true : undefined));
+  const saved = await timed("CreativeSave", { app, ...(to === undefined ? {} : { path: await treePath(ctx, to) }) }, "Saved");
+  await until("the unsaved dot gone after the save", 60_000, async () => ((await dirtyDot(ctx, p)) ? undefined : true));
+  const after = bytesOf(join(folder, target));
+  if (after.length < LARGE_FILE) fail(`${target} is ${after.length} bytes after the save, less than what it holds`);
+  if (to === undefined ? same(before, after) : !same(before, bytesOf(join(folder, file)))) fail(to === undefined ? `${file} on disk didn't change` : `${file} on disk changed`);
+  const again = await timed("CreativeOpen", { path: await treePath(ctx, target), app, discard: true }, "Opened");
+  await named(ctx, p, target);
+  const mb = (n: number) => (n / 1024 / 1024).toFixed(1);
+  const said = `${file} (${mb(before.length)} MB) opened in ${opened} ms, saved${to === undefined ? "" : ` as ${to}`} (${mb(after.length)} MB) in ${saved} ms, opened again in ${again} ms`;
+  out(`large ${said}`);
+  return { after, said };
+}
+
+const putLarge = (name: string, make: () => Uint8Array): void => { const at = join(need(), name); if (!existsSync(at)) writeFileSync(at, make()); };
+
+/** A large .pdf, saved in place. */
+export async function creativeLargePdfStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("large pdf", async () => {
+    putLarge("Large.pdf", largePdf);
+    const { after, said } = await largeFile(ctx, PDF, "pdf", "Large.pdf", undefined, () => editPdf(ctx));
+    if (new TextDecoder().decode(after.subarray(0, 5)) !== "%PDF-" || !new TextDecoder("latin1").decode(after.subarray(-64)).includes("%%EOF")) fail("the saved file isn't a whole PDF");
+    return `creative ${osName()}: ${said}`;
+  })();
+}
+
+/** A large .svg, saved beside it. */
+export async function creativeLargeVectorStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("large vector", async () => {
+    putLarge("Large.svg", largeSvg);
+    const { after, said } = await largeFile(ctx, VECTOR, "vector", "Large.svg", "Large-out.svg", () => tool(ctx, "CreativeExecute", { app: "vector", command: "shape.rectangle", params: { x: 20, y: 70, width: 40, height: 40 } }));
+    const text = new TextDecoder().decode(after), shapes = shapeCount(text);
+    if (!text.trimEnd().endsWith("</svg>") || shapes < 2) fail(`the saved .svg isn't whole, or the added shape is missing (${shapes} shapes)`);
+    return `creative ${osName()}: ${said}; it holds ${shapes} shapes`;
+  })();
+}
+
+/** A large design: a picture of about 9 MB put into a shape as a person's paste is, saved as a .figcraft, then that file changed and saved in place. */
+export async function creativeLargeDesignStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("large design", async () => {
+    await editorUp(ctx, DESIGN);
+    await tool(ctx, "CreativeOpen", { path: await treePath(ctx, DESIGN_JSON), app: "design", discard: true });
+    await named(ctx, DESIGN, DESIGN_JSON);
+    const id = await addBox(ctx, "First box");
+    const put = await inLayer<string>(ctx, `(async () => {
+      if (window.figcraft === undefined) return "";
+      const w = 1800, h = 1700, c = new OffscreenCanvas(w, h), g = c.getContext("2d"), px = g.createImageData(w, h);
+      for (let i = 0, x = 0x2545f491; i < px.data.length; i++) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; px.data[i] = i % 4 === 3 ? 255 : x & 255; }
+      g.putImageData(px, 0, 0);
+      const url = await new Promise(async (done) => { const r = new FileReader(); r.onload = () => done(r.result); r.readAsDataURL(await c.convertToBlob({ type: "image/png" })); });
+      const said = await window.figcraft.execute("image.replace", { ids: [${id}], index: 0, data: url.slice(url.indexOf(",") + 1) });
+      return "put " + url.length + " " + JSON.stringify(said ?? null).slice(0, 200);
+    })().catch((e) => "failed " + e)`);
+    out(`large design ${put?.value}`);
+    if (put?.value.startsWith("put ") !== true) fail(`the picture wasn't put in the shape: ${put?.value}`);
+    const t = Date.now(), first = await tool(ctx, "CreativeSave", { app: "design", path: await treePath(ctx, "Large.figcraft") }), ms = Date.now() - t;
+    if (!first.text.startsWith("Saved")) fail(`CreativeSave Large.figcraft: ${first.text.slice(0, 200)}`);
+    const { after, said } = await largeFile(ctx, DESIGN, "design", "Large.figcraft", undefined, () => addBox(ctx, "Second box"));
+    if (new TextDecoder("latin1").decode(after.subarray(0, 2)) !== "PK") fail("the saved .figcraft isn't a ZIP archive");
+    const outline = await tool(ctx, "CreativeInspect", { app: "design", params: { outline: true } });
+    for (const name of ["First box", "Second box"]) if (!outline.text.includes(`"${name}"`)) fail(`${name} is missing after opening again: ${outline.text.slice(0, 200)}`);
+    return `creative ${osName()}: saved as Large.figcraft in ${ms} ms; ${said}; both added shapes are in it`;
+  })();
+}
 
 /** Row 205: read-only tools never ask; the first PhotoOpen asks and a no downloads nothing. */
 export async function creativePhotoAskStep(ctx: ExampleCtx): Promise<string> {

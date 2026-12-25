@@ -17,7 +17,12 @@
       "0010-page-grid.patch": "477e71340734a3a73779013a637b43cd6de39f81a7eadc10f246c0d05e0fb4d7",
       "0011-progress-card.patch": "99d12c441aada64b3d47eb56836011b1065ae548cd75dc572cdd13cdab9d0f98",
       "0012-signature-paper.patch": "bd224bab9d11db33f207ab9ef994192d9f1dab81a3eaa7f839257ac60ed6e5bb",
-      "0013-quiet-menu-row.patch": "7aeff76702b1bc28e93b0449071d4278e92d927b1b3f843c116c8a5f4b3e4a55"
+      "0013-quiet-menu-row.patch": "7aeff76702b1bc28e93b0449071d4278e92d927b1b3f843c116c8a5f4b3e4a55",
+      "0014-spot-plates-name.patch": "2201b1ad082a311b1d9e351a806daef41b38f360c2fad69e0900dede37688fa5",
+      "0015-sentence-case.patch": "a3588d17e612424e9b8b69d89115a4717a3a9e680ffdeff239b05b0a14676726",
+      "0016-hosted-task-bar.patch": "9d18ab7b46b540ee99204b0eb0d7520752b4a27b615d4c013d22eed61d7367dc",
+      "0017-layer-rows-and-page-shadow.patch": "278cba83a343f3754ea27e0adc80f067718dfbeb786265789e9826b34cadfb85",
+      "0018-bar-lines.patch": "85c21d6791a019b9c4eba9c19b2959a01aeb40c9800c4f4b8a5b259462360a4b"
     },
     "apply": [
       "0001-web-host-theme-message.patch",
@@ -32,7 +37,8 @@
       "pdfcraft": "9888a585552d872ec94734daf064f96a0a25c41e",
       "lightcraft": "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39",
       "wordcraft": "21804e1e7e523b7d17d6ad6b80d401eee3e14320",
-      "filmcraft": "a4db799563c9ccd7217e1731ec34c58f6ba57248"
+      "filmcraft": "a4db799563c9ccd7217e1731ec34c58f6ba57248",
+      "photocraft": "5645472602bd6021c93542c3706c83d58ee1795d"
     }
   },
   "egui": {
@@ -314,6 +320,35 @@
         "0002-moss-icons.patch": "e266c3fbf022733bb543e7f03d4c4f21e36281d39ee6eb8dc1be957b0a97272f",
         "0003-moss-symbols.patch": "1f00b2af72f7c71004e6c1bf95348a877b3b8d49f41072890bb7b6746bad907e",
         "0004-quiet.patch": "dd959700a9fadb3239fb46ebb936785df4d9a95c71eb729be8cf7d8796fcb2bb"
+      }
+    },
+    "photocraft": {
+      "repo": "storytold/photocraft",
+      "tag": "v0.24.6",
+      "commit": "3d66f4ef4448acd3ff969884df052d4b8cacf2f7",
+      "libsRev": "5645472602bd6021c93542c3706c83d58ee1795d",
+      "eguiRev": "c4550042e06a4bb43b2c453464b21e247e295dff",
+      "libsPatches": [
+        "0002-theme-name.patch",
+        "0005-vector-control-names.patch",
+        "0006-moss-disclosures.patch",
+        "0014-spot-plates-name.patch",
+        "0015-sentence-case.patch",
+        "0016-hosted-task-bar.patch",
+        "0017-layer-rows-and-page-shadow.patch",
+        "0018-bar-lines.patch"
+      ],
+      "patches": {
+        "0001-the-page-keeps-the-documents.patch": "f886fd605b16acc521d0caf0e8be0bc8697ea98be2d2f6d56357dbae3f2d5f01",
+        "0002-commands-for-the-page.patch": "d64270b9f52be9d416e1a5f41fb0912dc39d373be0566e02cd2ca965a9e41c1b",
+        "0003-the-pages-theme.patch": "0d2223f1307536bae566ae19de0b1b7d69d07b8f2bf655335ea2444e8718ccc8",
+        "0004-names-out.patch": "c8b9c4a86f12e3ecf188110a45db445daee3ddc4cad0db91929883ea7306c74f",
+        "0005-moss-symbols.patch": "75fd5cf71e7ce2a1559bcfe9b3341f8209b72ab55ff45b9315f9a0d1dfc8cbc6",
+        "0006-quiet.patch": "014b5dd2e3463e8b41c80c7c3a6e15d764729ac849c5237ac7d0097e900a0d31",
+        "0007-names-out.patch": "83cff2b8d9e053c965c9b3727f1340dbeb60a0ac9fda68d0740a0b5279b7edb3",
+        "0008-quiet-mends.patch": "4771fb5b7af1dceb95fd70b0c7d99db3dc6a880bae2d6d095219d4decc863b49",
+        "0009-quiet-details.patch": "554f6c9510a6d0e4c7e080190c1413cc6e66617305b30be1322be22a674f3a0f",
+        "0010-built-for-speed.patch": "87e956117135feadee9ed19ebd449249f71f0b10140e674c37157621a9451a48"
       }
     }
   },

@@ -73,6 +73,13 @@ describe("a queued message", () => {
 describe("where the person's waiting messages stand over the box", () => {
   const words = (events: CoreEvent[]) => project(events, { waitingAbove: true }).items.map((i) => (i as { text?: string }).text);
   const said = ev("assistant_message", 3, { text: "Still at it." });
+
+  test("the person's last message is counted from the moment it is sent, over the box or not; nobody else's is", () => {
+    expect(project([said]).sent).toBe(0);
+    const sent = [ev("user_message", 1, { text: "one" }), said, queued(MESSAGES[0]!, 4)];
+    expect(project(sent, { waitingAbove: true }).sent).toBe(4);
+    expect(project([...sent, ...MESSAGES.slice(1).map((m, n) => ev(m.type, 5 + n, m.extra))], { waitingAbove: true }).sent).toBe(4);
+  });
   const waits = queued(MESSAGES[0]!, 2);
 
   test("the conversation has one only once a turn takes it, and then where that was", () => {

@@ -4,6 +4,7 @@
     "editors/figcraft-web",
     "editors/vectorcraft-web",
     "editors/pdfcraft-web",
-    "editors/lightcraft-web"
+    "editors/lightcraft-web",
+    "editors/photocraft-web"
   ]
 }

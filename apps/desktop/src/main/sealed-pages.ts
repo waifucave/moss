@@ -13,7 +13,7 @@
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { SealedLook, TokenValue } from "@waifucave/moss-plugin-sdk";
 import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
-import { CUT_LOOK, QUESTION_STYLE, ROWS_STYLE, SHORT_MARK, TITLED_STYLE, SIZE_SCRIPT, commandLineHtml, esc, sealedButtonHtml, sealedPage, shellLinesHtml } from "@waifucave/moss-plugin-sdk/sealed-look";
+import { CUT_LOOK, QUESTION_STYLE, ROWS_STYLE, SHORT_MARK, TITLED_STYLE, SIZE_SCRIPT, commandInOneLineHtml, esc, sealedButtonHtml, sealedPage, shellLinesHtml } from "@waifucave/moss-plugin-sdk/sealed-look";
 // The token and colour readers moved with the pages' look (the test layer draws from the same module); they stay named here for the app's own code and tests.
 export { colourAlpha, readable } from "@waifucave/moss-plugin-sdk/sealed-look";
 import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableValue, type CardSay } from "@waifucave/moss-protocol";
@@ -231,7 +231,7 @@ export function previewHtml(s: CardSummary): string {
   const block = ((): string => {
     switch (p.kind) {
       case "command":
-        return `<div class="codeblock command-line" style="white-space:pre;overflow:hidden">${commandLineHtml(p.command)}</div><p class="more" hidden>Show everything to read the full command.</p>`;
+        return `<div class="codeblock command-line" style="white-space:pre;overflow:hidden">${commandInOneLineHtml(p.command)}</div><p class="more" hidden>Show everything to read the full command.</p>`;
       case "diff": {
         const lines = [
           ...p.removed.map((l) => `<div class="line del"><span class="sign">−</span><span class="text">${e(l)}</span></div>`),

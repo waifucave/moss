@@ -2,7 +2,7 @@
 // import methods as the panel. Only the location of the web build is different.
 import { Editor } from "../../plugins/office/client/editor";
 import { appById as office } from "../../plugins/office/shared/apps";
-import { FigEditor, PdfEditor, VectorEditor } from "../../plugins/creative/client/editor";
+import { FigEditor, PdfEditor, PhotoEditor, VectorEditor } from "../../plugins/creative/client/editor";
 import { LightEditor } from "../../plugins/creative/client/light";
 import { appById as creative } from "../../plugins/creative/shared/apps";
 import { LIBRARY } from "../../plugins/creative/shared/library";
@@ -33,6 +33,7 @@ function client(id: Canvas, files: Files) {
     case "deckcraft": return new Editor({ ...office(id)!, ...files });
     case "vectorcraft": return new VectorEditor({ ...creative(id)!, ...files });
     case "pdfcraft": return new PdfEditor({ ...creative(id)!, ...files });
+    case "photocraft": return new PhotoEditor({ ...creative(id)!, ...files });
     case "filmcraft": return new FilmEditor({ ...media(id)!, ...files });
     case "effectcraft": return new EffectEditor({ ...media(id)!, ...files });
     case "lightcraft":
@@ -159,7 +160,7 @@ export async function show(id: Canvas, files: Files, documentName: string) {
     if (panel instanceof Editor && id === "wordcraft") {
       await panel.call("execute", ["file.new", {}]);
     }
-    const result = await panel.open(documentName, bytes);
+    const result = await panel.open(documentName, id === "photocraft" ? await picture(c => sky(c, 749)) : bytes);
     if (!result.opened) {
       const step = result.reason.includes("wasn't tried") ? "list the initial documents" : "confirm the new document";
       throw new Error(id + " could not " + step);

@@ -1,0 +1,951 @@
+diff --git a/apps/photocraft-web/src/web.rs b/apps/photocraft-web/src/web.rs
+index 70f9a06..57e5bea 100644
+--- a/apps/photocraft-web/src/web.rs
++++ b/apps/photocraft-web/src/web.rs
+@@ -115,6 +115,13 @@ pub fn start() {
+                     let mut services = services(inbox.clone(), place_inbox.clone(), drag_pos_service(pen_target.clone(), drag));
+                     let page_theme = PageTheme::default();
+                     if let Some(page) = &app_page {
++                        // MOSS's panel: the Quiet parts.
++                        photocraft_ui_egui::moss_quiet::host(true);
++                        let wake = cc.egui_ctx.clone();
++                        crate::moss_quiet_web::connect("photocraft", &theme_canvas, move |what| {
++                            photocraft_ui_egui::moss_quiet::ask(what);
++                            wake.request_repaint();
++                        });
+                         let (slot, wake) = (page_theme.clone(), cc.egui_ctx.clone());
+                         crate::moss_quiet_web::theme("photocraft", &theme_canvas, move |text, dark| {
+                             *slot.borrow_mut() = Some((text.to_string(), dark));
+@@ -599,6 +606,12 @@ impl eframe::App for WebShell {
+             });
+         }
+         self.app.ui_frame(ui, frame);
++        if photocraft_ui_egui::moss_quiet::hosted() {
++            crate::moss_quiet_web::tell(&photocraft_ui_egui::moss_quiet::told());
++            for what in photocraft_ui_egui::moss_quiet::wanted() {
++                crate::moss_quiet_web::want(what);
++            }
++        }
+         self.save_presets(ui.ctx());
+     }
+ }
+diff --git a/crates/ui-egui/src/app/frame.rs b/crates/ui-egui/src/app/frame.rs
+index 695290c..a2954c4 100644
+--- a/crates/ui-egui/src/app/frame.rs
++++ b/crates/ui-egui/src/app/frame.rs
+@@ -48,7 +48,8 @@ impl PhotocraftApp {
+     pub(crate) fn home_screen_up(&mut self) -> bool {
+         let opening = !self.jobs.opens.is_empty();
+         let n = self.session.documents().len();
+-        !opening && self.ui.chrome.shows_home(n, self.session.prefs().general.auto_show_home_screen)
++        // MOSS's panel has no start screen of the editor's own.
++        !opening && !crate::moss_quiet::hosted() && self.ui.chrome.shows_home(n, self.session.prefs().general.auto_show_home_screen)
+     }
+ 
+     /// Shared logic body. A wrapping host owns the final reset tail after its own work.
+@@ -224,10 +225,12 @@ impl PhotocraftApp {
+         // Home is only the menu bar and the Home content; the saved panel prefs are untouched.
+         let home = self.home_screen_up();
+         let panels_on = &self.ui.panels;
+-        let (menu_bar, options_bar, status_bar) = (panels_on.menu_bar, panels_on.options_bar, panels_on.status_bar);
++        // MOSS's panel shows the picture alone: the bars and the docks around it are parts of crate::quiet.
++        let quiet = crate::moss_quiet::hosted();
++        let (menu_bar, options_bar, status_bar) = (panels_on.menu_bar && !quiet, panels_on.options_bar && !quiet, panels_on.status_bar && !quiet);
+         // The tool preset picker hangs from the options bar's tool icon: with the bar not drawn nothing could show or
+         // close it, so it is closed rather than reopening unasked when the bar returns.
+-        if home || !options_bar {
++        if home || !(options_bar || quiet && crate::quiet::options_shown()) {
+             self.ui.tool_preset_picker = false;
+         }
+         let shell_status = status_bar && !home && panels::status_bar::uses_shell_slot(self);
+@@ -258,7 +261,9 @@ impl PhotocraftApp {
+             .body(|ui, cx, app| {
+                 // The body runs every pass; the dock's columns and the document area replay while their versions hold.
+                 canvas::document_area::each_pass(app, ui.ctx());
+-                if home {
++                if quiet {
++                    crate::quiet::body(app, ui);
++                } else if home {
+                     canvas::document_area(app, ui);
+                 } else {
+                     // Shift+Tab hides the panels and keeps the tools: the toolbar is a panel of the dock.
+diff --git a/crates/ui-egui/src/app/prefs.rs b/crates/ui-egui/src/app/prefs.rs
+index 901ce47..bd6146e 100644
+--- a/crates/ui-egui/src/app/prefs.rs
++++ b/crates/ui-egui/src/app/prefs.rs
+@@ -71,7 +71,8 @@ impl PhotocraftApp {
+     /// Shows the theme the page that runs the editor sent (a `craft-design-theme` file), in its dark or light mode. It is
+     /// never saved as the person's pick. A file that doesn't parse changes nothing.
+     pub fn show_page_theme(&mut self, ctx: &egui::Context, text: &str, dark: bool) -> Result<(), String> {
+-        let def = craft::theme::format::parse(text.as_bytes()).map_err(|e| format!("{e:?}"))?.theme;
++        let quiet = crate::moss_quiet::hosted().then(|| crate::quiet::theme(text, dark)).flatten();
++        let def = craft::theme::format::parse(quiet.as_deref().unwrap_or(text).as_bytes()).map_err(|e| format!("{e:?}"))?.theme;
+         let theme = super::framework::Framework::given_theme(def, dark, ctx);
+         self.page_theme = Some(theme.clone());
+         self.apply_theme(ctx, theme);
+diff --git a/crates/ui-egui/src/canvas/document_area.rs b/crates/ui-egui/src/canvas/document_area.rs
+index 2ef10be..0b33131 100644
+--- a/crates/ui-egui/src/canvas/document_area.rs
++++ b/crates/ui-egui/src/canvas/document_area.rs
+@@ -211,7 +211,8 @@ fn documents(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+     app.dock_drop_rect = Some(Rect::from_min_size(area.min, egui::vec2(area.width(), DOCK_BAND.min(area.height()))));
+     // Files opening in the background (#210) have tabs before they have documents.
+     let opening = !app.jobs.opens.is_empty();
+-    let has_tabs = opening || app.ui.document_windows.docked.iter().any(|group| !group.documents.is_empty());
++    // MOSS's panel shows one document, and its strip has the name.
++    let has_tabs = !crate::moss_quiet::hosted() && (opening || app.ui.document_windows.docked.iter().any(|group| !group.documents.is_empty()));
+     // The tabs region and the document run one after the other inside `show`, each with the app to itself.
+     let out = {
+         let shared = RefCell::new(&mut *app);
+diff --git a/crates/ui-egui/src/icons.rs b/crates/ui-egui/src/icons.rs
+index 42c5698..6dd2854 100644
+--- a/crates/ui-egui/src/icons.rs
++++ b/crates/ui-egui/src/icons.rs
+@@ -13,6 +13,14 @@ use crate::icon_data::PHOTOCRAFT_ICONS;
+ use crate::panels::tool_commands::{ToolCommand, command_of};
+ use crate::state::Tool;
+ 
++#[allow(dead_code)]
++mod moss_icons;
++
++/// MOSS: the drawing of `name`, painted where a part of the panel's own needs it ([`crate::quiet`]).
++pub(crate) fn mark(p: &egui::Painter, r: egui::Rect, name: &str, c: egui::Color32) {
++    moss_icons::paint(p, r, name, c, false);
++}
++
+ /// Registers the app's own icon set with the framework. The registry is process-wide and ignores a set
+ /// registered twice, so a second window or a test may call it again.
+ pub fn register() {
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index 4469b6f..0fde92a 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -55,12 +55,14 @@ pub mod memory_warning;
+ pub mod menu_catalog;
+ pub mod menus;
+ mod modifier_keys;
++pub mod moss_quiet;
+ pub mod monitor_status;
+ pub mod notices;
+ pub mod os_window;
+ pub mod panels;
+ pub mod preset_files_ui;
+ pub mod proxy;
++pub(crate) mod quiet;
+ pub mod render_path;
+ pub(crate) mod scratch_reads;
+ pub mod state;
+@@ -90,6 +92,8 @@ pub use state::{Tool, UiState};
+ 
+ #[cfg(test)]
+ mod paint_test_support;
++#[cfg(test)]
++mod quiet_tests;
+ 
+ mod app;
+ mod input;
+diff --git a/crates/ui-egui/src/panels/options_bar.rs b/crates/ui-egui/src/panels/options_bar.rs
+index 2aa37dd..32b51ca 100644
+--- a/crates/ui-egui/src/panels/options_bar.rs
++++ b/crates/ui-egui/src/panels/options_bar.rs
+@@ -116,12 +116,15 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+     // Systems where Share can't work don't get the button.
+     let share_enabled = app.session.active().is_some();
+     let mut share_clicked = false;
+-    bar = bar.trailing(|ui, _| {
+-        if crate::export_dialog::share_supported() {
+-            share_button(ui, share_enabled, &mut share_clicked);
+-        }
+-        right_end(ui, searching, &workspaces, &mut ends);
+-    });
++    // MOSS: sharing is the panel's black button, and there are no workspaces to pick.
++    if !crate::moss_quiet::hosted() {
++        bar = bar.trailing(|ui, _| {
++            if crate::export_dialog::share_supported() {
++                share_button(ui, share_enabled, &mut share_clicked);
++            }
++            right_end(ui, searching, &workspaces, &mut ends);
++        });
++    }
+     // The bar's dropdowns take the wheel without a click; its number fields only once clicked into, and then over the
+     // bar's body (not its leading or trailing group, which lie outside the scope's area) but not over the canvas
+     // (#19747).
+diff --git a/crates/ui-egui/src/panels/panel_docking.rs b/crates/ui-egui/src/panels/panel_docking.rs
+index dd0e14d..799c436 100644
+--- a/crates/ui-egui/src/panels/panel_docking.rs
++++ b/crates/ui-egui/src/panels/panel_docking.rs
+@@ -40,12 +40,19 @@ fn permissions(panel: &str) -> Permissions {
+ 
+ /// Whether `panel` is in the workspace, docked or floating.
+ pub(crate) fn is_shown(app: &PhotocraftApp, id: &str) -> bool {
++    // MOSS: a panel shows as a card, not in the dock (crate::quiet).
++    if crate::moss_quiet::hosted() {
++        return crate::quiet::shows(id);
++    }
+     app.ui.docking.layout().contains(&id.to_owned())
+ }
+ 
+ /// Whether `panel` is open: it is in the layout, or, in a column collapsed to icons, its flyout is open. The Window
+ /// menu ticks by [`window_menu_checked`].
+ pub(crate) fn is_checked(app: &PhotocraftApp, id: &str) -> bool {
++    if crate::moss_quiet::hosted() {
++        return crate::quiet::shows(id);
++    }
+     let panel = id.to_owned();
+     if app.ui.docking.layout().opens_in_flyout(&panel) { app.ui.flyout.as_ref() == Some(&panel) } else { is_shown(app, id) }
+ }
+@@ -55,6 +62,9 @@ pub(crate) fn is_checked(app: &PhotocraftApp, id: &str) -> bool {
+ /// tab. Not measured, so as [`is_checked`] has it: a column collapsed to icons ticks the panel whose flyout is open, and
+ /// a panel in a stack of entries (no tabs) is ticked while it is in the layout.
+ pub(crate) fn window_menu_checked(app: &PhotocraftApp, id: &str) -> bool {
++    if crate::moss_quiet::hosted() {
++        return crate::quiet::shows(id);
++    }
+     let panel = id.to_owned();
+     let layout = app.ui.docking.layout();
+     if layout.opens_in_flyout(&panel) {
+@@ -70,6 +80,9 @@ pub(crate) fn window_menu_checked(app: &PhotocraftApp, id: &str) -> bool {
+ /// Whether `panel` shows: the active tab of its group in an expanded column, neither the group minimized nor its column
+ /// collapsed, or the panel open in a collapsed column's flyout.
+ pub(crate) fn is_front(app: &PhotocraftApp, id: &str) -> bool {
++    if crate::moss_quiet::hosted() {
++        return crate::quiet::shows(id);
++    }
+     let panel = id.to_owned();
+     let layout = app.ui.docking.layout();
+     layout.panel_state(&panel) == PanelState::Front || (layout.opens_in_flyout(&panel) && app.ui.flyout.as_ref() == Some(&panel))
+@@ -84,6 +97,9 @@ const TRANSIENT_PANEL: &str = "brushSettings";
+ /// closes its flyout instead, and stays in the layout. Returns whether the panel shows.
+ pub(crate) fn show_panel(app: &mut PhotocraftApp, id: &str, show: Option<bool>) -> Result<bool, String> {
+     let panel = registry::normalize(id).ok_or_else(|| format!("`{id}` is not a registered panel"))?;
++    if crate::moss_quiet::hosted() {
++        return Ok(crate::quiet::place(panel, show));
++    }
+     let owned = panel.to_owned();
+     // Brush Settings is a transient window (#17659): it shares the Brushes tab group, which is an icon, so a toggle
+     // (F5) that finds it in front closes it as it did when it floated, and does not only close the flyout. A locked
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+new file mode 100644
+index 0000000..3027ab0
+--- /dev/null
++++ b/crates/ui-egui/src/quiet.rs
+@@ -0,0 +1,591 @@
++//! MOSS: Photo in the Quiet style (vendor/craft/README.md). The picture fills the panel; one bar of tools, the tool's
++//! options in a bubble over the bar, and the layers and every other panel as a card that shows when asked for. Only in
++//! MOSS's panel ([`crate::moss_quiet::hosted`]).
++
++use std::cell::RefCell;
++
++use craft::keymap::CommandRef;
++use craft::menu::Node;
++use craft::ui::contract::{BodyCx, CommandSet as _, Props as _, Show as _, ShowContainer as _, Trigger};
++use craft::ui::display::Divider;
++use craft::ui::menu::{Menu, MenuItem, PanelRow};
++use egui::{Align2, Color32, FontId, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
++use serde_json::{Value, json};
++
++use crate::PhotocraftApp;
++use crate::moss_quiet::{self as parts, Look, Palette, Places, Side};
++use crate::panels::registry;
++use crate::panels::tool_commands::command_of;
++use crate::state::Tool;
++
++/// What the parts remember from one frame to the next.
++#[derive(Default)]
++struct State {
++    /// The panel the options card shows.
++    right: String,
++    /// The tool each button of the bar takes up: the one used last of its kind.
++    last: std::collections::BTreeMap<&'static str, Tool>,
++    /// Whether the tool's options show over the bar.
++    options: bool,
++    /// The editor's last word, and until when it shows.
++    said: (String, f64),
++}
++
++thread_local! {
++    static STATE: RefCell<State> = RefCell::new(State::default());
++    /// Where a frame put its buttons, for the tests.
++    #[cfg(test)]
++    pub(crate) static SEEN: RefCell<std::collections::BTreeMap<String, Rect>> = const { RefCell::new(std::collections::BTreeMap::new()) };
++}
++
++const PROPERTIES: &str = "properties";
++const LAYERS: &str = "layers";
++
++/// The height of the bubble with the tool's options.
++const OPTIONS: f32 = 44.0;
++/// Its greatest width.
++const OPTIONS_W: f32 = 920.0;
++
++// ---- the panel's colours ----
++
++/// The theme the panel sent (`vendor/craft/host-theme.ts`) with the ground the picture lies on and grey for what is
++/// selected.
++pub(crate) fn theme(json: &str, dark: bool) -> Option<String> {
++    let mut v: Value = serde_json::from_str(json).ok()?;
++    let neutral = v.get("seeds").and_then(|s| s.get("neutral")).cloned();
++    if let (Some(neutral), Some(seeds)) = (neutral, v.get_mut("seeds").and_then(Value::as_object_mut)) {
++        seeds.insert("accent".into(), neutral);
++    }
++    let pins = v.get_mut(if dark { "dark" } else { "light" })?.as_object_mut()?;
++    let hex = |name: &str| {
++        let n = u32::from_str_radix(pins.get(name)?.as_str()?.strip_prefix('#').filter(|h| h.len() == 6)?, 16).ok()?;
++        let [_, r, g, b] = n.to_be_bytes();
++        Some(Color32::from_rgb(r, g, b))
++    };
++    let p = Palette::of(dark, hex);
++    let written = |c: Color32| format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b());
++    // Every panel is in a card here, and has the card's colour.
++    pins.insert("surface.panel".into(), written(p.card).into());
++    pins.insert("surface.chrome".into(), written(p.card).into());
++    // Grey marks what is on; what is written on it stays the panel's text.
++    for name in ["accent.solid", "accent.pressed", "accent.soft"] {
++        pins.insert(name.into(), written(p.selected).into());
++    }
++    pins.insert("text.on_accent".into(), written(p.text).into());
++    pins.insert("accent.border".into(), written(p.text).into());
++    // A main button is the panel's: near black, near white in the dark, with what is written on it.
++    for name in ["accent.strong", "accent.strong_hover", "accent.strong_pressed"] {
++        pins.insert(name.into(), written(p.strong).into());
++    }
++    pins.insert("text.on_strong".into(), written(p.on_strong).into());
++    pins.insert("text.disabled".into(), written(Color32::from_gray(if dark { 0x5E } else { 0xAB })).into());
++    for name in ["surface.canvas", "surface.canvas_pattern"] {
++        pins.insert(name.into(), written(p.ground).into());
++    }
++    parts::set_palette(p);
++    serde_json::to_string(&v).ok()
++}
++
++// ---- which card shows which panel ----
++
++/// A command shows a panel or puts it away (`show`; `None` turns it over): the layers are the card at the left, every
++/// other panel takes the options' card. Says whether it shows.
++pub(crate) fn place(panel: &str, show: Option<bool>) -> bool {
++    if panel == registry::TOOLBAR || panel == registry::CANVAS {
++        return true;
++    }
++    let show = show.unwrap_or(!shows(panel));
++    if panel == LAYERS {
++        parts::set_left(show);
++    } else if show {
++        STATE.with_borrow_mut(|s| s.right = panel.to_owned());
++        parts::set_right(true);
++    } else if shows(panel) {
++        parts::set_right(false);
++    }
++    show
++}
++
++pub(crate) fn shows(panel: &str) -> bool {
++    let open = parts::open();
++    match panel {
++        registry::TOOLBAR | registry::CANVAS => true,
++        LAYERS => open.left,
++        _ => open.right && right() == panel,
++    }
++}
++
++fn right() -> String {
++    STATE.with_borrow(|s| if s.right.is_empty() { PROPERTIES.to_owned() } else { s.right.clone() })
++}
++
++/// Whether the tool's options show over the bar.
++pub(crate) fn options_shown() -> bool {
++    STATE.with_borrow(|s| s.options)
++}
++
++// ---- the panel ----
++
++fn begin(app: &mut PhotocraftApp, ctx: &egui::Context) {
++    parts::on_paper();
++    #[cfg(test)]
++    SEEN.with_borrow_mut(std::collections::BTreeMap::clear);
++    let redo = app.session.active().is_some_and(|d| d.history.can_redo());
++    if !app.ui.view.hides_chrome() && parts::tell(parts::palette().ground, redo, "") {
++        ctx.request_repaint();
++    }
++    for what in parts::asked() {
++        match what.as_str() {
++            "left" => parts::set_left(!parts::open().left),
++            "right" => {
++                // The button is for the options: another panel that shows there gives way to them.
++                let other = parts::open().right && right() != PROPERTIES;
++                STATE.with_borrow_mut(|s| s.right = PROPERTIES.to_owned());
++                parts::set_right(other || !parts::open().right);
++            }
++            _ => {
++                if let Some(id) = parts::asked_for(&what, "run") {
++                    run(app, ctx, id, json!({}));
++                }
++            }
++        }
++        ctx.request_repaint();
++    }
++}
++
++fn run(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: Value) {
++    if let Err(e) = crate::menus::invoke(app, ctx, id, params) {
++        app.ui.status = e;
++        app.ui.status_error = true;
++    }
++}
++
++/// The window without the editor's own frame around it.
++pub(crate) fn body(app: &mut PhotocraftApp, ui: &mut Ui) {
++    begin(app, ui.ctx());
++    parts::ink_caret(ui);
++    let p = parts::palette();
++    let full = ui.available_rect_before_wrap();
++    if app.ui.view.hides_chrome() {
++        crate::canvas::document_area(app, ui);
++        return;
++    }
++    let places = Places::new(full);
++    ui.painter().rect_filled(full, 0.0, p.ground);
++    // The picture is fitted to the room between the strip and the bar.
++    let top = full.min.y + parts::TOP;
++    let area = Rect::from_min_max(pos2(full.min.x, top), pos2(full.max.x, (places.bar(0.0).min.y - parts::GAP).max(top + 40.0)));
++    let mut canvas = ui.new_child(egui::UiBuilder::new().id_salt("quiet_canvas").max_rect(area));
++    canvas.set_clip_rect(area.intersect(ui.clip_rect()));
++    crate::canvas::document_area(app, &mut canvas);
++    if app.session.active().is_none() {
++        return;
++    }
++    let open = parts::settle(places.narrow());
++    let look = p.look();
++    foot(app, ui, &places, &p, &look);
++    bar(app, ui, &places, &p, &look);
++    options(app, ui, &places, &look);
++    if open.left {
++        parts::card(ui, &places, Side::Left, 270.0, LAYERS, &look, |ui| panel_card(app, ui, &places, LAYERS, &p));
++    }
++    if open.right {
++        let panel = right();
++        parts::card(ui, &places, Side::Right, 296.0, "options", &look, |ui| panel_card(app, ui, &places, &panel, &p));
++    }
++}
++
++fn font() -> FontId {
++    FontId::proportional(13.0)
++}
++
++#[cfg(test)]
++fn seen(id: &str, r: Rect) {
++    SEEN.with_borrow_mut(|s| s.insert(id.to_string(), r));
++}
++
++#[cfg(not(test))]
++fn seen(_id: &str, _r: Rect) {}
++
++/// A button of the bar with its mark; its name shows under the pointer.
++fn mark(ui: &Ui, r: Rect, id: &str, icon: &str, name: &str, on: bool, p: &Palette) -> Response {
++    let resp = parts::cell(ui, r, ui.scope_id().with(("quiet", id)), on, &p.look());
++    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
++    crate::icons::mark(ui.painter(), parts::mark_rect(r), icon, p.text);
++    seen(id, r);
++    resp.on_hover_text(name)
++}
++
++fn menu(ui: &mut Ui, name: &str, opener: &Response, body: impl FnMut(&mut Ui, &mut BodyCx<'_>)) {
++    let _ = Menu::new(name.to_string()).opened_by(opener, Trigger::Click).show(ui, body);
++}
++
++fn item(ui: &mut Ui, id: &str, label: &str) {
++    let _ = MenuItem::command(CommandRef::new(id)).label(label.to_string()).show(ui);
++}
++
++fn line(ui: &mut Ui) {
++    let _ = Divider::horizontal().show(ui);
++}
++
++// ---- a card with a panel ----
++
++/// The panels at the top of the card's list; all of them are under "All panels".
++const FIRST: [&str; 10] = [PROPERTIES, "adjustments", "color", "swatches", "brushSettings", "brushes", "history", "channels", "paths", "info"];
++
++fn panel_item(entry: &registry::PanelEntry) -> Node {
++    craft::menu::Item::new(CommandRef::with_params("window.panel", json!({ "panel": entry.id })), (entry.label)()).into()
++}
++
++fn panel_card(app: &mut PhotocraftApp, ui: &mut Ui, places: &Places, panel: &str, p: &Palette) {
++    let layers = panel == LAYERS;
++    let Some(entry) = registry::entry(panel) else { return };
++    let name = if panel == PROPERTIES { tl!("All options").to_string() } else { (entry.label)() };
++    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
++    let end = ui.painter().text(pos2(r.min.x + 2.0, r.center().y), Align2::LEFT_CENTER, &name, FontId::proportional(14.0), p.text).max.x;
++    if !layers {
++        let hit = Rect::from_min_max(pos2(r.min.x - 2.0, r.min.y), pos2(end + 24.0, r.max.y));
++        let resp = ui.interact(hit, ui.scope_id().with("panel_name"), Sense::click());
++        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Panels"));
++        seen("panels", hit);
++        crate::icons::mark(ui.painter(), Rect::from_center_size(pos2(end + 13.0, r.center().y), vec2(14.0, 14.0)), "chevron_down", p.muted);
++        let mut nodes: Vec<Node> = FIRST.iter().filter_map(|id| registry::entry(id)).map(panel_item).collect();
++        nodes.push(Node::Separator);
++        let all = registry::PANELS.iter().filter(|e| ![LAYERS, registry::TOOLBAR, registry::CANVAS].contains(&e.id)).map(panel_item).collect();
++        nodes.push(Node::submenu(tl!("All panels"), all));
++        menu(ui, "Panels", &resp, |ui, _| craft::menu::context::rows(ui, &nodes));
++    }
++    let close = Rect::from_center_size(pos2(r.max.x - 9.0, r.center().y), vec2(26.0, 26.0));
++    if mark(ui, close, if layers { "layers_close" } else { "card_close" }, "x", tl!("Close"), false, p).clicked() {
++        place(panel, Some(false));
++    }
++    // The panel's own menu, which its tab had.
++    let rows = (entry.rows)(app);
++    if !rows.is_empty() {
++        let more = Rect::from_center_size(pos2(close.min.x - 15.0, r.center().y), vec2(26.0, 26.0));
++        let resp = mark(ui, more, if layers { "layers_more" } else { "card_more" }, "ellipsis", tl!("More"), false, p);
++        menu(ui, tl!("More"), &resp, |ui, _| panel_rows(ui, &rows));
++    }
++    ui.add_space(6.0);
++    let room = places.tallest() - 2.0 * parts::CARD_PAD - 30.0;
++    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height(panel).clamp(120.0, room.max(120.0))), Sense::hover());
++    let mut inner = ui.new_child(egui::UiBuilder::new().id_salt(("quiet_panel", panel)).max_rect(r));
++    inner.set_clip_rect(r.expand2(vec2(4.0, 0.0)).intersect(ui.clip_rect()));
++    crate::panel_docking::body(app, &mut inner, panel);
++}
++
++fn panel_rows(ui: &mut Ui, rows: &[PanelRow]) {
++    for row in rows {
++        match row {
++            PanelRow::Command(command) => {
++                let _ = MenuItem::command(command.clone()).show(ui);
++            }
++            PanelRow::Separator => line(ui),
++            PanelRow::Submenu(label, rows) => {
++                Menu::submenu_row(ui, label.clone(), |ui, _| panel_rows(ui, rows));
++            }
++            _ => {}
++        }
++    }
++}
++
++/// How tall a panel is asked to be: a form as tall as there is room.
++fn height(panel: &str) -> f32 {
++    match panel {
++        LAYERS => 460.0,
++        "color" | "info" | "histogram" | "navigator" => 300.0,
++        "swatches" | "adjustments" | "channels" | "paths" => 380.0,
++        _ => 640.0,
++    }
++}
++
++// ---- the bar ----
++
++/// The bar's buttons: a kind of tool each, the first of a kind to start with.
++pub(crate) const KINDS: [(&str, &str, &[Tool]); 10] = [
++    ("move", "Move", &[Tool::Move, Tool::Artboard]),
++    (
++        "select",
++        "Select",
++        &[
++            Tool::RectMarquee,
++            Tool::EllipseMarquee,
++            Tool::Lasso,
++            Tool::PolygonLasso,
++            Tool::MagneticLasso,
++            Tool::ObjectSelection,
++            Tool::QuickSelection,
++            Tool::MagicWand,
++            Tool::SelectionBrush,
++            Tool::SingleRowMarquee,
++            Tool::SingleColumnMarquee,
++        ],
++    ),
++    ("crop", "Crop", &[Tool::Crop, Tool::PerspectiveCrop, Tool::Slice, Tool::SliceSelect, Tool::Frame]),
++    ("brush", "Brush", &[Tool::Brush, Tool::Pencil, Tool::MixerBrush, Tool::ColorReplacement, Tool::AdjustmentBrush, Tool::HistoryBrush, Tool::ArtHistoryBrush]),
++    ("eraser", "Eraser", &[Tool::Eraser, Tool::BackgroundEraser, Tool::MagicEraser]),
++    (
++        "repair",
++        "Repair",
++        &[
++            Tool::SpotHealing,
++            Tool::Remove,
++            Tool::Healing,
++            Tool::Patch,
++            Tool::ContentAwareMove,
++            Tool::RedEye,
++            Tool::CloneStamp,
++            Tool::PatternStamp,
++            Tool::Dodge,
++            Tool::Burn,
++            Tool::Sponge,
++            Tool::Blur,
++            Tool::Sharpen,
++            Tool::Smudge,
++        ],
++    ),
++    ("fill", "Fill", &[Tool::Gradient, Tool::PaintBucket]),
++    ("type", "Type", &[Tool::Type, Tool::VerticalType, Tool::HorizontalTypeMask, Tool::VerticalTypeMask]),
++    (
++        "shapes",
++        "Shapes",
++        &[
++            Tool::Rectangle,
++            Tool::EllipseShape,
++            Tool::Triangle,
++            Tool::Polygon,
++            Tool::Star,
++            Tool::Line,
++            Tool::CustomShape,
++            Tool::Pen,
++            Tool::FreeformPen,
++            Tool::CurvaturePen,
++            Tool::AddAnchorPoint,
++            Tool::DeleteAnchorPoint,
++            Tool::ConvertPoint,
++            Tool::PathSelection,
++            Tool::DirectSelection,
++        ],
++    ),
++    (
++        "look",
++        "Look",
++        &[Tool::Hand, Tool::Zoom, Tool::RotateView, Tool::Eyedropper, Tool::ColorSampler, Tool::Ruler, Tool::Note, Tool::Count],
++    ),
++];
++
++#[derive(Clone, Copy, PartialEq)]
++enum Cell {
++    Kind(usize),
++    Colour,
++    Options,
++    More,
++    Gap,
++}
++
++/// What the bar holds, with how soon each gives way in a narrow panel (`moss_quiet::lay_bar`).
++const BAR: [(Cell, u8); 16] = [
++    (Cell::Kind(0), 1),
++    (Cell::Kind(1), 4),
++    (Cell::Kind(2), 3),
++    (Cell::Gap, parts::GAP_ITEM),
++    (Cell::Kind(3), 2),
++    (Cell::Kind(4), 8),
++    (Cell::Kind(5), 6),
++    (Cell::Kind(6), 11),
++    (Cell::Colour, 7),
++    (Cell::Gap, parts::GAP_ITEM),
++    (Cell::Kind(7), 5),
++    (Cell::Kind(8), 9),
++    (Cell::Kind(9), 10),
++    (Cell::Gap, parts::GAP_ITEM),
++    (Cell::Options, 1),
++    (Cell::More, 0),
++];
++
++fn tool_item(tool: Tool) -> Node {
++    craft::menu::Item::new(CommandRef::new(command_of(tool).id()), tl!(tool.label())).into()
++}
++
++/// The tool a button takes up.
++fn current(kind: &'static str, tools: &[Tool]) -> Tool {
++    let first = tools.first().copied().unwrap_or(Tool::Move);
++    STATE.with_borrow(|s| s.last.get(kind).copied().filter(|t| tools.contains(t)).unwrap_or(first))
++}
++
++fn bar(app: &mut PhotocraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    let (rect, at) = parts::lay_bar(places, &BAR.map(|(_, keep)| keep));
++    ui.interact(rect, ui.scope_id().with("quiet_bar"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::BAR_R, look);
++    let active = app.ui.tool;
++    if let Some((kind, ..)) = KINDS.iter().find(|(.., tools)| tools.contains(&active)) {
++        STATE.with_borrow_mut(|s| s.last.insert(kind, active));
++    }
++    let mut hidden = Vec::new();
++    for ((cell, _), r) in BAR.into_iter().zip(at) {
++        match (cell, r) {
++            (Cell::Gap, Some(r)) => parts::divider(ui.painter(), r.min.x, r.center().y, look),
++            (Cell::Kind(i), None) => hidden.push(i),
++            (_, None) => {}
++            (Cell::Kind(i), Some(r)) => {
++                let Some((kind, name, tools)) = KINDS.get(i).copied() else { continue };
++                let on = tools.contains(&active);
++                let tool = current(kind, tools);
++                let icon = crate::icons::tool_icon(tool).name().to_string();
++                let resp = mark(ui, r, kind, &icon, if on { tl!(tool.label()) } else { tl!(name) }, on, p);
++                if on && tools.len() > 1 {
++                    // A second press opens the other tools of its kind.
++                    let nodes: Vec<Node> = tools.iter().copied().map(tool_item).collect();
++                    menu(ui, tl!(name), &resp, |ui, _| craft::menu::context::rows(ui, &nodes));
++                } else if resp.clicked() {
++                    crate::tool_memory::select(app, tool);
++                }
++            }
++            (Cell::Colour, Some(r)) => colour(app, ui, r, p, look),
++            (Cell::Options, Some(r)) => {
++                if mark(ui, r, "options", "adjustments", tl!("Tool Options"), options_shown(), p).clicked() {
++                    STATE.with_borrow_mut(|s| s.options = !s.options);
++                }
++            }
++            (Cell::More, Some(r)) => {
++                let resp = mark(ui, r, "more", "ellipsis", tl!("More"), false, p);
++                let nodes = more(app, ui.ctx(), &hidden);
++                menu(ui, tl!("More"), &resp, |ui, _| craft::menu::context::rows(ui, &nodes));
++            }
++        }
++    }
++}
++
++/// The tool's options, over the bar.
++fn options(app: &mut PhotocraftApp, ui: &mut Ui, places: &Places, look: &Look) {
++    if !options_shown() {
++        return;
++    }
++    let bar = places.bar(0.0);
++    let width = places.room().min(OPTIONS_W);
++    let rect = Rect::from_min_size(pos2(places.canvas.center().x - width / 2.0, bar.min.y - parts::GAP - OPTIONS), vec2(width, OPTIONS));
++    ui.interact(rect, ui.scope_id().with("quiet_options"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::CARD_R, look);
++    seen("options_bubble", rect);
++    let room = rect.shrink2(vec2(8.0, 4.0));
++    let mut inner = ui.new_child(egui::UiBuilder::new().id_salt("quiet_options_body").max_rect(room));
++    inner.set_clip_rect(rect.intersect(ui.clip_rect()));
++    crate::panels::options_bar(app, &mut inner);
++}
++
++/// The colour of what is painted next, with the one behind it: opens the colours.
++fn colour(app: &PhotocraftApp, ui: &mut Ui, r: Rect, p: &Palette, look: &Look) {
++    let tools = &app.session.tools;
++    let shown = |c: [f32; 4]| {
++        let [red, green, blue] = [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
++        Color32::from_rgb(red, green, blue)
++    };
++    let (front, back) = (shown(tools.foreground), shown(tools.background));
++    let resp = parts::cell(ui, r, ui.scope_id().with(("quiet", "colour")), shows("color"), look);
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tl!("Color")));
++    let rim = Stroke::new(1.0, if p.dark { Color32::from_white_alpha(110) } else { Color32::from_black_alpha(46) });
++    for (at, radius, c) in [(r.center() + vec2(3.5, 3.5), 6.5, back), (r.center() - vec2(3.0, 3.0), 7.5, front)] {
++        ui.painter().circle_filled(at, radius, c);
++        ui.painter().circle_stroke(at, radius, rim);
++    }
++    seen("colour", r);
++    if resp.on_hover_text(tl!("Color")).clicked() {
++        place("color", None);
++    }
++}
++
++/// What the bar had no room for, every tool there is, then the editor's own menus: everything it can do is in them. What
++/// the panel does (opening, saving, closing) is left out.
++fn more(app: &mut PhotocraftApp, ctx: &egui::Context, hidden: &[usize]) -> Vec<Node> {
++    const PANEL: [&str; 13] = [
++        "file.new",
++        "file.open",
++        "file.openAs",
++        "file.openRecent.clear",
++        "file.close",
++        "file.closeAll",
++        "file.closeOthers",
++        "file.save",
++        "file.saveAs",
++        "file.saveACopy",
++        "file.revert",
++        "file.revealInFinder",
++        "app.quit",
++    ];
++    fn trim(nodes: &mut Vec<Node>, recent: &str) {
++        nodes.retain(|n| match n {
++            Node::Item(i) => !PANEL.contains(&i.command.id.as_str()),
++            Node::Submenu { label, .. } => label != recent,
++            _ => true,
++        });
++        craft::menu::tidy(nodes);
++    }
++    let kind = |(_, name, tools): (&str, &'static str, &[Tool])| Node::submenu(tl!(name), tools.iter().copied().map(tool_item).collect());
++    let mut out: Vec<Node> = hidden.iter().filter_map(|i| KINDS.get(*i).copied()).map(kind).collect();
++    if !out.is_empty() {
++        out.push(Node::Separator);
++    }
++    out.push(Node::submenu(tl!("All tools"), KINDS.iter().copied().map(kind).collect()));
++    let recent = tl!("Open Recent");
++    for m in &crate::menus::model(app, ctx).bar.menus {
++        let mut nodes = m.children.clone();
++        trim(&mut nodes, recent);
++        if !nodes.is_empty() {
++            out.push(Node::submenu(m.title.clone(), nodes));
++        }
++    }
++    out
++}
++
++// ---- the row at the bottom left ----
++
++/// The picture's size, how large it is shown, and what was just said.
++fn foot(app: &mut PhotocraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    let shown = app.session.active().map(|d| format!("{} \u{d7} {}", d.doc.size.width, d.doc.size.height)).unwrap_or_default();
++    let size = format!("{}%", crate::canvas::fmt_zoom(app.current_zoom() * 100.0));
++    let r = places.foot(10.0);
++    let cy = r.center().y;
++    let width = ui.painter().layout_no_wrap(shown.clone(), font(), p.muted).rect.width().min(170.0);
++    let one = Rect::from_min_max(pos2(r.min.x + 6.0, cy - 15.0), pos2(r.min.x + 22.0 + width, cy + 15.0));
++    let resp = parts::cell(ui, one, ui.scope_id().with("quiet_picture"), false, look);
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &shown));
++    ui.painter().with_clip_rect(one.shrink2(vec2(4.0, 0.0))).text(pos2(one.min.x + 8.0, cy), Align2::LEFT_CENTER, &shown, font(), p.muted);
++    seen("foot", one);
++    menu(ui, tl!("Image"), &resp, |ui, _| {
++        item(ui, "image.imageSize", tl!("Image Size…"));
++        item(ui, "image.canvasSize", tl!("Canvas Size…"));
++    });
++    let less = Rect::from_min_size(pos2(one.max.x + 8.0, cy - 15.0), vec2(26.0, 30.0));
++    let middle = Rect::from_min_size(pos2(less.max.x, less.min.y), vec2(56.0, 30.0));
++    let plus = Rect::from_min_size(pos2(middle.max.x, less.min.y), vec2(26.0, 30.0));
++    let ctx = ui.ctx().clone();
++    if mark(ui, less, "zoom_less", "minus", tl!("Zoom Out"), false, p).clicked() {
++        run(app, &ctx, "view.zoomOut", json!({}));
++    }
++    if mark(ui, plus, "zoom_more", "plus", tl!("Zoom In"), false, p).clicked() {
++        run(app, &ctx, "view.zoomIn", json!({}));
++    }
++    let resp = parts::cell(ui, middle, ui.scope_id().with("quiet_size"), false, look);
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &size));
++    ui.painter().text(middle.center(), Align2::CENTER_CENTER, &size, font(), p.muted);
++    menu(ui, tl!("Zoom"), &resp, |ui, _| {
++        item(ui, "view.fitOnScreen", tl!("Fit on Screen"));
++        item(ui, "view.actualPixels", tl!("100%"));
++        line(ui);
++        item(ui, "view.rulers", tl!("Rulers"));
++    });
++    // The editor's last word, for a moment.
++    let now = ui.input(|i| i.time);
++    let until = STATE.with_borrow_mut(|s| {
++        if s.said.0 != app.ui.status {
++            s.said = (app.ui.status.clone(), now + 5.0);
++        }
++        s.said.1
++    });
++    if now < until && !app.ui.status.is_empty() {
++        let clip = Rect::from_min_max(pos2(plus.max.x + 12.0, cy - 15.0), pos2(places.canvas.max.x - parts::GAP, cy + 15.0));
++        let ink = if app.ui.status_error { p.danger } else { p.text };
++        ui.painter().with_clip_rect(clip).text(pos2(clip.min.x, cy), Align2::LEFT_CENTER, &app.ui.status, font(), ink);
++        ctx.request_repaint_after(std::time::Duration::from_millis(500));
++    }
++}
+diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
+new file mode 100644
+index 0000000..914c3dd
+--- /dev/null
++++ b/crates/ui-egui/src/quiet_tests.rs
+@@ -0,0 +1,122 @@
++//! MOSS: Photo in the Quiet style ([`crate::quiet`]).
++#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
++
++use egui::Rect;
++use egui_kittest::Harness;
++use serde_json::json;
++
++use crate::moss_quiet as parts;
++use crate::state::Tool;
++use crate::theme::AppTheme;
++use crate::{PhotocraftApp, quiet};
++
++type Panel = Harness<'static, Box<PhotocraftApp>>;
++
++fn panel(width: f32) -> Panel {
++    parts::host(true);
++    let mut h = Harness::builder().with_size(egui::vec2(width, 760.0)).build_eframe(move |cc| {
++        PhotocraftApp::setup_context(&cc.egui_ctx, AppTheme::pro());
++        let mut app = PhotocraftApp::with_context(cc.egui_ctx.clone(), photocraft_engine::Session::new(), Default::default());
++        app.run("file.new", json!({"width": 1200, "height": 800, "background": "white"})).unwrap();
++        app
++    });
++    h.run_steps(6);
++    h
++}
++
++fn at(id: &str) -> Option<Rect> {
++    quiet::SEEN.with_borrow(|s| s.get(id).copied())
++}
++
++fn press(h: &mut Panel, id: &str) {
++    let pos = at(id).unwrap_or_else(|| panic!("{id} does not show")).center();
++    h.hover_at(pos);
++    h.run_steps(1);
++    for pressed in [true, false] {
++        h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
++        h.run_steps(2);
++    }
++    h.run_steps(4);
++}
++
++fn ask(h: &mut Panel, what: &str) {
++    parts::ask(what.into());
++    h.run_steps(4);
++}
++
++/// The window's frame runs deep: a test thread's stack is too small for it.
++fn deep(run: impl FnOnce() + Send + 'static) {
++    std::thread::Builder::new().stack_size(16 << 20).spawn(run).unwrap().join().unwrap();
++}
++
++#[test]
++fn nothing_is_open_until_it_is_asked_for_and_the_bar_is_inside_the_panel() {
++    for width in [1286.0, 460.0] {
++        deep(move || {
++            let _h = panel(width);
++            let (more, foot) = (at("more").unwrap(), at("foot").unwrap());
++            assert!(more.max.x <= width && more.max.y <= foot.min.y, "the bar at {more:?} is over the row at {foot:?}");
++            let open = parts::open();
++            assert!(!open.left && !open.right && at("options_bubble").is_none());
++        });
++    }
++}
++
++#[test]
++fn a_tool_of_the_bar_is_taken_up_and_the_last_of_its_kind_is_remembered() {
++    deep(|| {
++        let mut h = panel(1286.0);
++        press(&mut h, "brush");
++        assert_eq!(h.state().ui.tool, Tool::Brush);
++        crate::tool_memory::select(h.state_mut(), Tool::EllipseShape);
++        h.run_steps(3);
++        press(&mut h, "move");
++        assert_eq!(h.state().ui.tool, Tool::Move);
++        press(&mut h, "shapes");
++        assert_eq!(h.state().ui.tool, Tool::EllipseShape);
++    });
++}
++
++#[test]
++fn every_tool_has_a_place_in_the_bar_once() {
++    let mut there: Vec<Tool> = quiet::KINDS.iter().flat_map(|(.., tools)| tools.iter().copied()).collect();
++    let n = there.len();
++    there.dedup();
++    assert_eq!(there.len(), n);
++    for tool in Tool::ALL.into_iter().filter(|t| *t != Tool::EditToolbar) {
++        assert!(there.contains(&tool), "{tool:?} is not in the bar");
++    }
++}
++
++#[test]
++fn the_layers_the_options_and_every_other_panel_are_cards_that_close_again() {
++    deep(|| {
++        let mut h = panel(1286.0);
++        ask(&mut h, "left");
++        assert!(quiet::shows("layers"));
++        press(&mut h, "layers_close");
++        assert!(!quiet::shows("layers"));
++        ask(&mut h, "right");
++        assert!(quiet::shows("properties"));
++        for entry in crate::panels::registry::PANELS {
++            h.state_mut().run("window.panel", json!({"panel": entry.id})).ok();
++            crate::panel_docking::show_panel(h.state_mut(), entry.id, Some(true)).unwrap();
++            h.run_steps(2);
++            assert!(quiet::shows(entry.id), "{} does not show", entry.id);
++        }
++        press(&mut h, "card_close");
++        assert!(!parts::open().right);
++    });
++}
++
++#[test]
++fn the_tools_options_show_over_the_bar_when_asked() {
++    deep(|| {
++        let mut h = panel(1286.0);
++        press(&mut h, "options");
++        let (bubble, more) = (at("options_bubble").expect("the options show"), at("more").unwrap());
++        assert!(bubble.max.y <= more.min.y, "{bubble:?} is over the bar at {more:?}");
++        press(&mut h, "options");
++        assert!(at("options_bubble").is_none());
++    });
++}

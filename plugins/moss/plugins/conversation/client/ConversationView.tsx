@@ -141,6 +141,9 @@ export interface ConversationViewProps extends ConversationActions {
    *  "This is the start of your conversation" only once the transcript is known to have nothing in it, never while it
    *  is merely not read yet (a tab drawn again, a session switched). Default: read. */
   loaded?: boolean;
+  /** The person's own last message (`Projection.sent`): when it goes up, they sent one, and the view goes to the end, wherever they were reading.
+   *  Nothing else moves a reader. */
+  sent?: number;
   /** Older items exist beyond what the host has handed over: the view asks for them as the reader nears the top, or when what it has doesn't fill the view. The
    *  button does the same by hand, and is the way on after `earlierFailed` (nothing is asked for by itself then). */
   hasEarlier?: boolean;
@@ -610,6 +613,21 @@ export function ConversationView(props: ConversationViewProps) {
     if (next.scrollToBottom) toBottom(el);
     setShowJump(next.showJump);
   }, [growth]);
+  // The person sent a message: the view goes to it, however far up they were, and follows from there. (The phones do the same.) One that waits over the box
+  // counts as it is sent; when the agent takes it, they may be reading again.
+  const sentTo = useRef<{ session: string | undefined; sent: number } | undefined>(undefined);
+  useLayoutEffect(() => {
+    const was = sentTo.current, sent = props.sent;
+    // What the first page holds was sent before.
+    sentTo.current = !loaded || sent === undefined ? undefined : { session: props.session, sent };
+    const el = viewport.current;
+    if (!el || was === undefined || sent === undefined || !loaded || was.session !== props.session || sent <= was.sent) return;
+    hold.drop();
+    following.current = true;
+    toBottom(el);
+    setShowJump(false);
+    freshLook.current?.();
+  }, [props.sent, props.session, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   // A transcript read from its start: the next part comes as the reader nears the end, and at once while what is
   // here doesn't fill the view (nothing to scroll yet).
   const nearEnd = (el: HTMLElement) => distanceFromBottom(el) <= el.clientHeight;

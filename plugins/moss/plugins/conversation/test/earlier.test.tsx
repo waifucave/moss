@@ -201,11 +201,13 @@ test("a page that can't be read says so, isn't asked for by itself again, and th
   expect(rowOf("question 190.")).toBeDefined();
 });
 
-test("opened at a message far back it is read back to and stands at the top; the same one can be gone to again; new words don't pull the reader away", async () => {
+test("opened at a message far back it is read back to and stands at the top; the same one can be gone to again; new words don't pull the reader away, their own message does", async () => {
   const s = await open(300, { at: { seq: 20 * 6, ask: 1 } });
   expect(placeOf("question 20.")).toBe(0);
-  await s.push({ type: "user_message", seq: 1_800, ts: 3_000, text: "one more" } as unknown as CoreEvent);
+  await s.push({ type: "assistant_message", seq: 1_800, ts: 3_000, text: "one more" } as unknown as CoreEvent);
   expect(placeOf("question 20.")).toBe(0);
+  await s.push({ type: "user_message", seq: 1_801, ts: 3_100, text: "mine" } as unknown as CoreEvent);
+  expect(placeOf("question 20.")).toBeLessThan(0);
   await scrollTo(whole());
   await s.again({ at: { seq: 20 * 6, ask: 2 } });
   expect(placeOf("question 20.")).toBe(0);

@@ -1,5 +1,5 @@
 {
-  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Design, Vector, PDF and Photo library, MOSS's own FigCraft, VectorCraft, PdfCraft and LightCraft web builds (vendor/craft), from a release of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts. Read only by the release and build scripts, never by the engine.",
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts): Design, Vector, PDF, Photo library and Photo, MOSS's own FigCraft, VectorCraft, PdfCraft, LightCraft and PhotoCraft web builds (vendor/craft), from a release of github.com/waifucave/moss-craft, pinned by scripts/craft/pin-release.ts. Read only by the release and build scripts, never by the engine.",
   "build": 1,
   "fetch": {
     "all": [
@@ -30,6 +30,13 @@
         "format": "zip",
         "strip": 0,
         "into": "editors/lightcraft-web"
+      },
+      {
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.7.0/photocraft-0.24.6-web.zip",
+        "sha256": "43267bb7989ed138e4c3854e6911a0134b885b0c98a71064ffe5bd9e4f571f23",
+        "format": "zip",
+        "strip": 0,
+        "into": "editors/photocraft-web"
       }
     ]
   },

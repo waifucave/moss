@@ -11,7 +11,7 @@ import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPlugin
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { APPS, appById, appForFile, appForMediaType, baseName, extOf } from "../shared/apps";
 import { CHANNEL, type ToHost } from "../shared/wire";
-import { readWhole, writeDocument, type FileCalls } from "./files";
+import { readForPanel, readWhole, writeDocument, type FileCalls } from "./files";
 import { renameFile } from "../shared/rename";
 import { Frames } from "./frames";
 import { Photo } from "./photo";
@@ -81,9 +81,17 @@ export function servePanel(channel: Channel, files: () => FileCalls, library: ()
       }
       return void (await reply({ ok: true }));
     }
+    if (m?.op === "there" && typeof m.path === "string") {
+      try {
+        return void (await reply({ there: (await files().stat(m.path)) !== null }));
+      } catch (e) {
+        return void (await reply.fail(e instanceof Error ? e.message : String(e)));
+      }
+    }
     if (m?.op !== "write") return;
     if (bytes === undefined) return void reply.fail("no bytes to write");
     const to = m.to.kind === "path" ? m.to.path : m.to.token;
+    if (m.fresh === true && (await files().stat(to)) !== null) return void reply.fail(`${baseName(to)} is already there`);
     await writeDocument(files(), to, bytes);
     await reply({ ok: true, bytes: bytes.length });
   });
@@ -157,8 +165,8 @@ export const ui = {
     const app = (typeof a.app === "string" ? appById(a.app) : undefined) ?? (typeof a.mediaType === "string" ? appForMediaType(a.mediaType) : undefined) ?? appForFile(a.path);
     if (app === undefined) throw new Error(`${baseName(a.path)}: no Creative editor opens it`);
     if (!app.opens.includes(extOf(a.path))) throw new Error(`${baseName(a.path)}: ${app.title} doesn't open .${extOf(a.path) || "(no extension)"} files`);
-    const bytes = await readWhole(filesOf(api), a.path);
-    const r = await ready().open(app, { name: baseName(a.path), path: a.path, bytes }, undefined, a.discard === true, typeof a.documentId === "string" ? a.documentId : undefined);
+    const file = await readForPanel(filesOf(api), a.path, app);
+    const r = await ready().open(app, { name: baseName(a.path), path: a.path, ...file }, undefined, a.discard === true, typeof a.documentId === "string" ? a.documentId : undefined);
     if ("refused" in r) return { delivered: false, app: app.id, unsaved: r.refused };
     if ("failed" in r) return { delivered: false, app: app.id, failed: r.failed };
     // Where it went: the session whose tab holds the panel that took it, for the preview to say.

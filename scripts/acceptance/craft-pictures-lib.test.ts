@@ -54,6 +54,11 @@ describe("the editors", () => {
     expect(parseEditors("motion, Sheets").map((e) => e.key)).toEqual(["sheets", "motion"]);
     expect(() => parseEditors("sheets,excel")).toThrow(/excel/);
   });
+  test("an editor with no release is pictured only when it is named", () => {
+    for (const all of ["", "all"]) expect(parseEditors(all).some((e) => e.key === "photo")).toBe(false);
+    expect(parseEditors("photo, vector").map((e) => e.key)).toEqual(["vector", "photo"]);
+    expect(selectorsOf(parseEditors("photo")[0]!)).toMatchObject({ view: '[data-view="creative#photo"]', root: "[data-creative-panel=photocraft]" });
+  });
   test("the selectors follow each plugin's own attributes", () => {
     expect(selectorsOf(EDITORS[1]!)).toEqual({ view: '[data-view="office#sheets"]', root: "[data-office-panel=gridcraft]", stateAttr: "data-office-state", primary: "button.office__primary", name: ".office__name", dirty: "[data-office-dirty]" });
     expect(selectorsOf(EDITORS[6]!).root).toBe("[data-creative-panel=lightcraft]");

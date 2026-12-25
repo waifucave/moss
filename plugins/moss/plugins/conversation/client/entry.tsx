@@ -536,7 +536,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     () => (cardsKey === "" ? [] : (JSON.parse(cardsKey) as { issuedAt?: number }[]).map((card) => ({ type: "card_pending", card, ...(typeof card.issuedAt === "number" ? { ts: card.issuedAt } : {}) }))),
     [cardsKey],
   );
-  const { items, turn, came } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session, waitingAbove: props.sessionKind === "coding" }), [events, cardEvents, names, nameOf, props.sessionKind]);
+  const { items, turn, came, sent } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session, waitingAbove: props.sessionKind === "coding" }), [events, cardEvents, names, nameOf, props.sessionKind]);
   const leftNote = useLeftNote(props.session, archived || send === undefined || loadedFor !== props.session ? undefined : (items as ConversationItem[]));
   // The sessions it leads or began: a project's own, when this conversation leads one, and those its agent started or proposed.
   const leads = props.leads === true;
@@ -663,6 +663,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer, notHere: kindOf.listed === true } : {})}
         {...(connectors?.session === props.session ? { connectors: connectors.pictures } : {})}
         loaded={loadedFor === props.session}
+        {...(archived ? {} : { sent })}
         {...(leads || began !== "" ? { members } : {})}
         {...(props.opening !== undefined ? { opening: props.opening } : {})}
         onOpenLink={(url) => void openLink(url)}

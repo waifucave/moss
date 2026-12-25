@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       editors:
-        description: "Which panels: a comma list of documents, sheets, slides, vector, pdf, design, photos, video, motion, mochi, vscode, scene, preview; empty or all is every one"
+        description: "Which panels: a comma list of documents, sheets, slides, vector, pdf, design, photos, video, motion, mochi, vscode, scene, preview, and photo (no release yet: only with web_builds); empty or all is every one but photo"
         type: string
         default: ""
       os:
@@ -42,7 +42,7 @@ on:
         type: boolean
         default: false
       web_builds:
-        description: "Same-commit web builds, e.g. vectorcraft=123,deckcraft=456. Empty uses the release pins."
+        description: "Web builds of craft-build runs with the same Craft sources, e.g. vectorcraft=123,deckcraft=456. Empty uses the release pins."
         type: string
         default: ""
 
@@ -150,7 +150,7 @@ jobs:
           MOSS_FENCE_SETUP_ONCE: "1"
         run: scripts/ci/windows-fence/setup.ps1
 
-      - name: Select same-commit editor builds for the pictures
+      - name: Select the named editor builds for the pictures
         if: inputs.web_builds != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
