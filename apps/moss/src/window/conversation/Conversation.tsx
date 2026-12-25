@@ -415,7 +415,13 @@ export function Conversation(props: { /** Opens the page with the bot's look and
   const stood = useMemo(() => Object.fromEntries(messages.flatMap((m) => Object.entries(m.ownReactions ?? {}).map(([piece, emoji]) => [`${m.id}/${piece}`, emoji]))), [messages]);
   useEffect(() => { setAsked((now) => { const left = Object.entries(now).filter(([key, emoji]) => (stood[key] ?? null) !== emoji); return left.length === Object.keys(now).length ? now : Object.fromEntries(left); }); }, [stood]);
   useEffect(() => { setAsked({}); }, [id]);
-  const reactions = useMemo(() => Object.fromEntries(Object.entries({ ...stood, ...asked }).filter((e): e is [string, string] => e[1] !== null)), [stood, asked]);
+  // The same object while none changed: every bubble reads it, and a message that comes would have each of them drawn again.
+  const reacted = useRef<Readonly<Record<string, string>>>({});
+  const reactions = useMemo(() => {
+    const now = Object.fromEntries(Object.entries({ ...stood, ...asked }).filter((e): e is [string, string] => e[1] !== null)), was = reacted.current;
+    const same = Object.keys(now).length === Object.keys(was).length && Object.entries(now).every(([key, emoji]) => was[key] === emoji);
+    return same ? was : (reacted.current = now);
+  }, [stood, asked]);
   const react = useCallback((key: string, emoji: string | null, says?: string) => {
     const cut = key.lastIndexOf("/"), drop = (): void => setAsked(({ [key]: _gone, ...rest }) => rest);
     setAsked((now) => ({ ...now, [key]: emoji }));
