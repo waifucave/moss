@@ -3,8 +3,8 @@
 // ends while an answer is still going out can crash there: SIGBUS on a Mac, SIGSEGV on Linux, 0xC0000005 on Windows, with no report from the system. A logout, a
 // Quit or an update just as a window loads its pages is enough.
 //
-// So every way out looks whether an answer is still going out. None is, nearly always: the app ends at once. Else its windows go first (nobody takes the answers in
-// any more, and each stops), and the app ends once they have, some milliseconds later, never more than `LONGEST_MS`.
+// So on every way out the windows go first: nothing is asked for any more, nobody takes an answer in, and each one stops. The app ends once none has gone out for
+// `SETTLE_MS`, and never later than `LONGEST_MS`.
 
 /** After the last answer stopped. */
 export const SETTLE_MS = 30;
@@ -20,13 +20,17 @@ export interface AnsweringSession {
 /** The answers that are going out now, of the sessions whose pages the app serves itself. */
 export class Answers {
   readonly #sessions = new Set<Set<number>>();
+  #cutAt = -Infinity;
+  constructor(private readonly now: () => number = Date.now) {}
   watch(ses: AnsweringSession): void {
     const going = new Set<number>(), ended = (d: Request) => { going.delete(d.id); if (going.size === 0) this.#sessions.delete(going); };
     ses.webRequest.onResponseStarted((d) => { going.add(d.id); this.#sessions.add(going); });
     ses.webRequest.onCompleted(ended);
-    ses.webRequest.onErrorOccurred(ended);
+    ses.webRequest.onErrorOccurred((d) => { if (going.has(d.id)) this.#cutAt = this.now(); ended(d); });
   }
   get going(): number { let n = 0; for (const s of this.#sessions) n += s.size; return n; }
+  /** None is going out, and none was cut off just now: that one's memory may still be read for a moment. */
+  get still(): boolean { return this.going === 0 && this.now() - this.#cutAt >= SETTLE_MS; }
 }
 
 interface Clock { now(): number; later(fn: () => void, ms: number): void }
@@ -44,18 +48,18 @@ export function onceSent(going: () => number, done: (ms: number, left: number) =
   look();
 }
 
-export interface LeavingWindow { isDestroyed(): boolean; destroy(): void; webContents: { isLoading(): boolean } }
+export interface LeavingWindow { isDestroyed(): boolean; destroy(): void }
 export interface LeavingApp { exit(code: number): void; on?(event: "will-quit", fn: (e: { preventDefault(): void }) => void): unknown }
 
 /** The one end of an app: `exit` ends it, and a quit that Electron carries out itself (a logout, an update's install) comes past here too. */
 export class Leaving {
   #ending = false;
-  constructor(private readonly o: { app: LeavingApp; answers: Pick<Answers, "going">; windows(): LeavingWindow[]; log(line: string): void; clock?: Clock }) {
-    // Electron has closed the windows by then and would end the app now.
+  constructor(private readonly o: { app: LeavingApp; answers: Pick<Answers, "going" | "still">; windows(): LeavingWindow[]; log(line: string): void; clock?: Clock }) {
+    // Electron has closed the windows by then and would end the app now, also in the middle of a wait.
     o.app.on?.("will-quit", (e) => {
-      if (this.#ending || o.answers.going === 0) return;
+      if (!this.#ending && o.answers.still) return;
       e.preventDefault();
-      this.#wait(0);
+      if (!this.#ending) this.#wait(0);
     });
   }
   /** It waits for its last answers: that its windows closed asks for nothing more. */
@@ -64,8 +68,7 @@ export class Leaving {
   exit(code = 0): void {
     if (this.#ending) return;
     const windows = this.o.windows().filter((w) => !w.isDestroyed());
-    // (A page that loads may have asked for something whose answer hasn't begun.)
-    if (this.o.answers.going === 0 && !windows.some((w) => w.webContents.isLoading())) return this.o.app.exit(code);
+    if (windows.length === 0 && this.o.answers.still) return this.o.app.exit(code);
     this.#ending = true;
     for (const w of windows) w.destroy();
     this.#wait(code);
@@ -75,7 +78,7 @@ export class Leaving {
     this.#ending = true;
     const n = this.o.answers.going;
     onceSent(() => this.o.answers.going, (ms, left) => {
-      this.o.log(`leaving: ${n} answer(s) to the app's pages were still going out; ${left === 0 ? "stopped" : `${left} still are`} after ${ms} ms`);
+      if (n > 0 || left > 0) this.o.log(`leaving: ${n} answer(s) to the app's pages were still going out; ${left === 0 ? "stopped" : `${left} still are`} after ${ms} ms`);
       this.o.app.exit(code);
     }, this.o.clock);
   }

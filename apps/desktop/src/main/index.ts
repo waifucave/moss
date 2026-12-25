@@ -479,7 +479,7 @@ if (!app.requestSingleInstanceLock()) {
     if (leaving) return;
     // The system ends the app: it ends itself. Electron's own quit closes the windows that are open now and waits for the list to be empty, and one that opens
     // after that (the app was still starting) keeps the app, and with it the logout.
-    if (shuttingDown) { event.preventDefault(); log("quit (os): the system ends the app (the engine is not told to quit)"); exitApp(); return; }
+    if (shuttingDown) { event.preventDefault(); log("quit (os): the system ends the app (the engine is not told to quit)"); prepareStop.abort(); newSessionKey.close(); exitApp(); return; }
     // The OS asked (the Dock's Quit): the app's own Quit stops both halves, so it asks first.
     event.preventDefault();
     void requestQuit("os");
