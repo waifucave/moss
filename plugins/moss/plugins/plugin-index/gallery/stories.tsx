@@ -9,6 +9,7 @@ import { PluginIndex } from "../client/PluginIndex";
 import { S } from "../client/strings";
 import type { AddWay, InstallState, PopularPlugin } from "../client/types";
 import { CHOICE_SETTINGS, CONNECTORS, ENTRIES, INDEXES, INSTALLED, INSTALLED_LOG, INSTALLED_SETTINGS, installedDetail, NOW, OWN_PICTURE } from "./fixtures";
+import { connectorAnswer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { Story } from "./story";
 
 const noop = () => undefined;
@@ -67,11 +68,11 @@ export function PopularDemo() {
   );
 }
 
-export function DetailDemo({ id, status, okFrom, settings }: { id: string; status?: { tone: "info" | "danger"; text: string }; okFrom?: string; settings?: typeof CHOICE_SETTINGS }) {
-  const plugin = { ...toDetail(installedDetail(id), { settings: settings ?? INSTALLED_SETTINGS[id] ?? [], auth: [], log: id === "tarot-panel" ? INSTALLED_LOG : [] }), ...(okFrom !== undefined ? { okFrom } : {}) };
+export function DetailDemo({ id, status, okFrom, settings, tools }: { id: string; tools?: ReturnType<typeof connectorAnswer>; status?: { tone: "info" | "danger"; text: string }; okFrom?: string; settings?: typeof CHOICE_SETTINGS }) {
+  const plugin = { ...toDetail(installedDetail(id), { settings: settings ?? INSTALLED_SETTINGS[id] ?? [], auth: [], log: id === "tarot-panel" ? INSTALLED_LOG : [], ...(tools !== undefined ? { tools } : {}) }), ...(okFrom !== undefined ? { okFrom } : {}) };
   return (
     <Page>
-      <Detail plugin={plugin} onBack={noop} onSwitch={noop} onRestart={noop} onRemove={noop} onKey={noop} onSignIn={noop} onSignOut={noop} onSetting={noop} {...(status ? { status } : {})} />
+      <Detail plugin={plugin} onBack={noop} onSwitch={noop} onRestart={noop} onRemove={noop} onKey={noop} onSignIn={noop} onSignOut={noop} onSetting={noop} onSetTools={noop} onTakeBackRule={noop} {...(status ? { status } : {})} />
     </Page>
   );
 }
@@ -108,6 +109,11 @@ export const pluginIndexStories: Story[] = [
   { id: "plugin-index/detail-removing", title: "Removing one", notes: "Remove asks on a sealed card; the page says so.", width: 900, height: 700, render: () => <DetailDemo id="tarot-panel" status={{ tone: "info", text: "Answer the card to remove it." }} /> },
   { id: "plugin-index/detail-okd-on", title: "OK'd on another environment", notes: "A plugin whose OK came from another of the person's computers: same files, so no card here; the page says where the OK came from.", width: 900, height: 1100, render: () => <DetailDemo id="tarot-panel" okFrom="Desk" /> },
   { id: "plugin-index/detail-invalid", title: "A plugin that can't load", notes: "Invalid, with the reason.", width: 900, height: 700, render: () => <DetailDemo id="story-mode" /> },
+  { id: "plugin-index/detail-connector", title: "A connector's page", notes: "Every tool in two groups by its server's own mark, each with Always allow, Ask and Always block, one choice for a whole group, and what a card's Always allow kept.", width: 1000, height: 1800, render: () => <DetailDemo id="mcp-linear" tools={connectorAnswer({ pluginId: "mcp-linear", title: "linear", server: "linear", set: true })} /> },
+  { id: "plugin-index/detail-connector-start", title: "A connector's page, nothing set yet", notes: "What only reads starts at Always allow, the rest at Ask.", width: 1000, height: 1700, render: () => <DetailDemo id="mcp-linear" tools={connectorAnswer({ pluginId: "mcp-linear", title: "linear", server: "linear" })} /> },
+  { id: "plugin-index/detail-connector-unmarked", title: "A connector that marks none of its tools", notes: "All of them start at Ask in one group, one line says why, and one press sets them all.", width: 1000, height: 1700, render: () => <DetailDemo id="mcp-linear" tools={connectorAnswer({ pluginId: "mcp-linear", title: "linear", server: "linear", unmarked: true })} /> },
+  { id: "plugin-index/detail-connector-narrow", title: "A connector's page, narrow", width: 480, height: 2500, render: () => <DetailDemo id="mcp-linear" tools={connectorAnswer({ pluginId: "mcp-linear", title: "linear", server: "linear", set: true })} /> },
+  { id: "plugin-index/detail-connector-waiting", title: "A connector that isn't connected yet", notes: "Its tools show once it is.", width: 900, height: 700, render: () => <DetailDemo id="mcp-linear" tools={{ plugins: [], unconnected: [{ pluginId: "mcp-linear", name: "linear" }] }} /> },
   { id: "plugin-index/detail-wrapped", title: "A wrapped MCP config", width: 900, height: 700, render: () => <DetailDemo id="mcp-linear" /> },
   { id: "plugin-index/all", title: "The plugin index", notes: "Everything the user's indexes hold: what's installed, what has a newer version, and one that says it's for adults.", width: 900, height: 900, render: () => <PluginIndexDemo /> },
   { id: "plugin-index/installing", title: "Installing", notes: "Install asks for the plugin's OK on a sealed card; the row says it waits on it.", width: 900, height: 900, render: () => <PluginIndexDemo installs={{ "weather-routine": "waiting", "terminal-plus": "failed" }} /> },

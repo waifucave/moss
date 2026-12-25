@@ -4,7 +4,7 @@ import Foundation
 /// The fake environment behind Settings' own pages: it takes the engine's calls and answers in the engine's JSON, so the screens and the
 /// tests read it exactly as they read the real one. A typed value is counted, never kept.
 struct FakeHostSettings {
-    struct Tool { var name: String; var title: String; var permission = "ask"; var availability = "on-demand"; var declared = "on-demand"; var isNew = false; var rules: [(bot: String, computers: [String])] = [] }
+    struct Tool { var name: String; var title: String; var permission = "ask"; var availability = "on-demand"; var declared = "on-demand"; var isNew = false; var readOnly = false; var rules: [(bot: String, computers: [String])] = [] }
     struct Plugin { var id: String; var name: String; var source = "bundled"; var enabled = true; var state = "running"; var reason: String?; var labels: [String] = []; var keys: [(secret: String, stored: Bool)] = []; /** What the person fills in on the computer before it can be on. */ var missing: String? }
     struct Device { var id: String; var name: String; var kind: String; var apps: [String] = []; var isThis = false; var isMain = false; var online = false; var lastSeenAt: Int64?; var isCaller = false }
     struct Refused: Error { var words: String }
@@ -35,11 +35,24 @@ struct FakeHostSettings {
     /// An older MOSS that shows them to a phone and keeps changing them to itself.
     var keepsInstructions = false
 
+    /// The connectors that aren't connected yet.
+    var waiting: [(String, String)] = [("moss/slack", "Slack")]
+    /// A connector of 25 tools: what only reads starts at Always allow, the rest at Ask; one of each was changed, one is new, a card kept two.
+    static func connectorTools(_ here: String) -> [Tool] {
+        let reads = ["Search", "Fetch a page", "List pages", "Read comments", "List databases", "Read a database", "List people", "Read a person", "List teams", "List views", "Read page history"]
+        let changes = ["Create a page", "Update a page", "Move a page", "Duplicate a page", "Delete a page", "Restore a page", "Create a database", "Update a database", "Add a row", "Update a row", "Comment on a page", "Resolve a comment", "Share a page", "Create a view"]
+        func name(_ t: String) -> String { t.lowercased().split(separator: " ").filter { $0 != "a" && $0 != "on" }.joined(separator: "_") }
+        return reads.map { Tool(name: name($0), title: $0, permission: $0 == "Read a person" ? "ask" : "allow", readOnly: true) }
+            + changes.map { Tool(name: name($0), title: $0, permission: $0 == "Delete a page" || $0 == "Share a page" ? "deny" : "ask", isNew: $0 == "Create a view",
+                                 rules: $0 == "Create a page" ? [("alpha", [here])] : $0 == "Add a row" ? [("", [here])] : []) }
+    }
+
     static func sample(_ name: String, now: Int64) -> FakeHostSettings {
         FakeHostSettings(
             plugins: [
                 Plugin(id: "moss/web", name: "Web"), Plugin(id: "moss/voice", name: "Voice"), Plugin(id: "moss/memory", name: "Memory"),
                 Plugin(id: "weather", name: "Weather", source: "index"),
+                Plugin(id: "mcp-notes", name: "Notes", source: "wrapped"), Plugin(id: "mcp-billing", name: "Billing", source: "wrapped"), Plugin(id: "moss/slack", name: "Slack"),
                 Plugin(id: "reading-list", name: "Reading list", source: "npm", enabled: false, state: "off"),
                 Plugin(id: "moss/maps", name: "Maps", enabled: false, state: "off", reason: "not available in this build yet"),
                 Plugin(id: "moss/model-anthropic", name: "Anthropic", labels: ["Model"], keys: [("API key", true)]),
@@ -49,9 +62,12 @@ struct FakeHostSettings {
                 Plugin(id: "moss/model-xai", name: "xAI", labels: ["Model"], keys: [("API key", false)]),
             ],
             tools: [
-                ("moss/web", "Web", "web", [Tool(name: "WebSearch", title: "Search the web", permission: "allow", availability: "always", declared: "preload"),
-                                            Tool(name: "WebFetch", title: "Read a page", rules: [("alpha", [name])])]),
+                ("moss/web", "Web", "web", [Tool(name: "WebSearch", title: "Search the web", permission: "allow", availability: "always", declared: "preload", readOnly: true),
+                                            Tool(name: "WebFetch", title: "Read a page", readOnly: true, rules: [("alpha", [name])])]),
                 ("weather", "Weather", "weather", [Tool(name: "Forecast", title: "Forecast", isNew: true), Tool(name: "Alerts", title: "Weather alerts")]),
+                ("mcp-notes", "Notes", "notes", connectorTools(name)),
+                // One whose server says of none of its tools whether it only reads.
+                ("mcp-billing", "Billing", "billing", ["List customers", "Find a payment", "Create an invoice", "Refund a payment"].map { Tool(name: $0.lowercased().replacingOccurrences(of: " ", with: "_"), title: $0) }),
             ],
             devices: [
                 Device(id: "studio0000000001", name: name, kind: "desktop", isThis: true, isMain: true, online: true),
@@ -101,18 +117,19 @@ struct FakeHostSettings {
             if p["muted"] as? Bool == true { muted.append(plugin) }
             return .json(ok)
         case "tool.permissions":
-            return .json(json(["plugins": tools.map { g -> [String: Any] in
-                ["pluginId": g.plugin, "name": g.name, "server": g.server, "tools": g.tools.map { t -> [String: Any] in
-                    ["name": t.name, "title": t.title, "permission": t.permission, "availability": t.availability, "declared": t.declared, "isNew": t.isNew,
-                     "cardRules": t.rules.map { ["bot": $0.bot, "computers": $0.computers] as [String: Any] }]
+            return .json(json(["unconnected": waiting.map { ["pluginId": $0.0, "name": $0.1] }, "plugins": tools.map { g -> [String: Any] in
+                ["pluginId": g.plugin, "name": g.name, "server": g.server, "unmarked": g.plugin == "mcp-billing", "tools": g.tools.map { t -> [String: Any] in
+                    ["name": t.name, "title": t.title, "permission": t.permission, "availability": t.availability, "declared": t.declared, "isNew": t.isNew, "readOnly": t.readOnly,
+                     "cardRules": t.rules.map { ($0.bot.isEmpty ? ["computers": $0.computers] : ["bot": $0.bot, "computers": $0.computers]) as [String: Any] }]
                 }]
             }]))
         case "tool.setPermission", "tool.setAvailability", "tool.takeBackRule":
             guard let g = tools.firstIndex(where: { $0.server == p["server"] as? String }) else { throw Refused(words: "that plugin gives no tools here") }
-            for t in tools[g].tools.indices where p["tool"] == nil || tools[g].tools[t].name == p["tool"] as? String {
+            let several = p["tools"] as? [String]
+            for t in tools[g].tools.indices where several?.contains(tools[g].tools[t].name) ?? (p["tool"] == nil || tools[g].tools[t].name == p["tool"] as? String) {
                 if let v = p["permission"] as? String { tools[g].tools[t].permission = v; tools[g].tools[t].isNew = false }
                 if let v = p["availability"] as? String { tools[g].tools[t].availability = v }
-                if let bot = p["bot"] as? String { tools[g].tools[t].rules.removeAll { $0.bot == bot } }
+                if method == "tool.takeBackRule" { tools[g].tools[t].rules.removeAll { $0.bot == p["bot"] as? String ?? "" } }
             }
             return .json(ok)
         case "routine.runNow":

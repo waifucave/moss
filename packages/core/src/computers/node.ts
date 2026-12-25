@@ -38,6 +38,7 @@ import { McpRouter, mirror, placementFields, serveMirror, type McpCaller, type M
 import { botServer, kindServed, RemoteMcpListings, servedKinds, serveMcpList, type KnownMcpPlugin, type McpListing, type McpScope } from "./mcp-listing";
 import { FileMcpTicks, mcpTicksPath, type McpTicks } from "./mcp-ticks";
 import type { BotMcpServer } from "../runtime-sdk/turn-loop/servers";
+import type { ToolSettingAnswer } from "../approvals/tool-permissions";
 import { ComputerPeers, type ComputerPeersOptions } from "./peers";
 import { type ComputerKind, installedAppsKind } from "./environment-kind";
 import { CoreComputerRegistry, type SelfStateStore } from "./registry";
@@ -104,7 +105,7 @@ export interface ComputerNodeOptions {
      *  ticked here run here, and the hello names them. */
     localServers?: () => readonly { server: string; plugin: string; bundled?: boolean }[];
     /** The person's choice for a tool here (Settings, Tools), for another computer's call of it (`TreeService`'s `mcpSetting`). */
-    setting?: (tool: string) => { setting: "allow" } | { setting: "deny"; message: string } | undefined;
+    setting?: (tool: string) => ToolSettingAnswer | undefined;
     /** Whether a tool here asks the person itself, app by app, on the computer that calls it (`TreeService`'s `mcpPerApp`). */
     perApp?: (call: { tool: string; device: string; session: string; level: Level }) => boolean;
     /** The host's listing of its local servers, tools as they are (lane A's `PluginMcp.listing`): the ones ticked

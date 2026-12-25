@@ -68,7 +68,7 @@ public enum ToolAvailability: String, CaseIterable, Hashable, Sendable {
     public var title: String { self == .off ? "Off" : self == .onDemand ? "On demand" : "Always on" }
 }
 
-/// What a card's "Always allow" kept for one bot's use of one tool.
+/// What a card's "Always allow" kept for one bot's use of one tool. An empty `bot` is the person's own coding sessions.
 public struct HostToolRule: Hashable, Sendable {
     public var bot: String
     public var environments: [String]
@@ -85,20 +85,42 @@ public struct HostTool: Identifiable, Hashable, Sendable {
     /// What the plugin itself declares, marked as the default.
     public var declared: ToolAvailability?
     public var isNew: Bool
+    /// Its server marks it as changing nothing. Nil from an engine that doesn't say it, which takes no several tools at once either.
+    public var readOnly: Bool?
     public var rules: [HostToolRule]
-    public init(name: String, title: String, permission: ToolPermission = .ask, availability: ToolAvailability? = nil, declared: ToolAvailability? = nil, isNew: Bool = false, rules: [HostToolRule] = []) {
-        self.name = name; self.title = title; self.permission = permission; self.availability = availability; self.declared = declared; self.isNew = isNew; self.rules = rules
+    public init(name: String, title: String, permission: ToolPermission = .ask, availability: ToolAvailability? = nil, declared: ToolAvailability? = nil, isNew: Bool = false, readOnly: Bool? = nil, rules: [HostToolRule] = []) {
+        self.readOnly = readOnly; self.name = name; self.title = title; self.permission = permission; self.availability = availability; self.declared = declared; self.isNew = isNew; self.rules = rules
     }
 }
 
-/// One plugin's tools (`tool.permissions`).
+/// The tools of one kind: those that only read, or those that can change things.
+public struct HostToolPart: Identifiable, Hashable, Sendable {
+    public var id: String
+    /// Nil where the engine doesn't say which is which: one list with no heading.
+    public var title: String?
+    public var tools: [HostTool]
+    public var permission: ToolPermission? { Set(tools.map(\.permission)).count == 1 ? tools.first?.permission : nil }
+}
+
+/// One plugin's tools (`tool.permissions`), or a connector that lists none until it is connected (`waits`).
 public struct HostToolGroup: Identifiable, Hashable, Sendable {
-    public var id: String { server }
+    public var id: String { waits ? plugin + "/" + name : server }
     public var plugin: String
     public var name: String
     public var server: String
     public var tools: [HostTool]
-    public init(plugin: String, name: String, server: String, tools: [HostTool]) { self.plugin = plugin; self.name = name; self.server = server; self.tools = tools }
+    public var waits: Bool
+    /// Its server says of none of its tools whether it only reads.
+    public var unmarked: Bool
+    public init(plugin: String, name: String, server: String, tools: [HostTool], waits: Bool = false, unmarked: Bool = false) { self.unmarked = unmarked; self.plugin = plugin; self.name = name; self.server = server; self.tools = tools; self.waits = waits }
+    /// Why every tool stands in one group, under a connector that marks none.
+    public var unmarkedLine: String? { unmarked ? "\(name) doesn't say which of its tools only read, so all of them start at Ask." : nil }
+    /// The engine's own two groups, the empty one left out.
+    public var parts: [HostToolPart] {
+        guard tools.allSatisfy({ $0.readOnly != nil }) else { return [HostToolPart(id: "all", title: nil, tools: tools)] }
+        return [HostToolPart(id: "read-only", title: "Read only", tools: tools.filter { $0.readOnly == true }),
+                HostToolPart(id: "can-change", title: "Can change things", tools: tools.filter { $0.readOnly != true })].filter { !$0.tools.isEmpty }
+    }
     /// The value every tool shares, or nil when they are set apart.
     public var permission: ToolPermission? { Set(tools.map(\.permission)).count == 1 ? tools.first?.permission : nil }
     public var availability: ToolAvailability? { Set(tools.map(\.availability)).count == 1 ? tools.first?.availability ?? nil : nil }
@@ -232,10 +254,11 @@ private enum Wire {
     struct PluginList: Decodable { let plugins: Lossy<PluginRow> }
     struct SignInRow: Decodable { let index: Int; let method: String; let state: String; let secret: String? }
     struct SignInList: Decodable { let auth: Lossy<SignInRow> }
-    struct RuleRow: Decodable { let bot: String; let computers: [String] }
-    struct ToolRow: Decodable { let name: String; let title: String?; let permission: String; let availability: String?; let declared: String?; let isNew: Bool?; let cardRules: Lossy<RuleRow> }
-    struct GroupRow: Decodable { let pluginId: String; let name: String; let server: String; let tools: Lossy<ToolRow> }
-    struct GroupList: Decodable { let plugins: Lossy<GroupRow> }
+    struct RuleRow: Decodable { let bot: String?; let computers: [String] }
+    struct ToolRow: Decodable { let name: String; let title: String?; let permission: String; let availability: String?; let declared: String?; let isNew: Bool?; let readOnly: Bool?; let cardRules: Lossy<RuleRow> }
+    struct GroupRow: Decodable { let pluginId: String; let name: String; let server: String; let unmarked: Bool?; let tools: Lossy<ToolRow> }
+    struct WaitingRow: Decodable { let pluginId: String; let name: String }
+    struct GroupList: Decodable { let plugins: Lossy<GroupRow>; let unconnected: Lossy<WaitingRow>? }
     struct MutedList: Decodable { let muted: [String] }
     struct RuleList: Decodable { let rules: [String] }
     struct SecretRow: Decodable { let name: String; let purpose: String; let lastUsedHere: Double? }
@@ -260,10 +283,14 @@ public extension HostRequest where Answer == Void {
     static func setTool(server: String, tool: String?, permission: ToolPermission) -> Self {
         change("tool.setPermission", ["server": server, "permission": permission.rawValue].merging(tool.map { ["tool": $0] } ?? [:]) { a, _ in a })
     }
+    /// Several at once, one of the two groups say.
+    static func setTools(server: String, tools: [String], permission: ToolPermission) -> Self {
+        change("tool.setPermission", ["server": server, "permission": permission.rawValue, "tools": tools])
+    }
     static func setTool(server: String, tool: String?, availability: ToolAvailability) -> Self {
         change("tool.setAvailability", ["server": server, "availability": availability.rawValue].merging(tool.map { ["tool": $0] } ?? [:]) { a, _ in a })
     }
-    static func takeBack(server: String, tool: String, bot: String) -> Self { change("tool.takeBackRule", ["server": server, "tool": tool, "bot": bot]) }
+    static func takeBack(server: String, tool: String, bot: String) -> Self { change("tool.takeBackRule", ["server": server, "tool": tool].merging(bot.isEmpty ? [:] : ["bot": bot]) { a, _ in a }) }
 }
 
 public extension HostRequest where Answer == HostOutcome {
@@ -340,16 +367,18 @@ public extension HostRequest where Answer == [KeySignIn] {
 public extension HostRequest where Answer == [HostToolGroup] {
     static var tools: Self {
         make("tool.permissions") { data, visible in
-            return try JSONDecoder().decode(Wire.GroupList.self, from: data).plugins.rows.compactMap { g in
+            let answer = try JSONDecoder().decode(Wire.GroupList.self, from: data)
+            let waiting = (answer.unconnected?.rows ?? []).map { HostToolGroup(plugin: $0.pluginId, name: visible($0.name), server: "", tools: [], waits: true) }
+            return answer.plugins.rows.compactMap { g -> HostToolGroup? in
                 guard visible(g.server) == g.server else { return nil }
                 let tools = g.tools.rows.compactMap { t -> HostTool? in
                     guard let permission = ToolPermission(rawValue: t.permission), visible(t.name) == t.name else { return nil }
                     return HostTool(name: t.name, title: visible(t.title ?? t.name), permission: permission, availability: t.availability.flatMap(ToolAvailability.init(rawValue:)),
-                                    declared: t.declared.map { $0 == "preload" ? .always : .onDemand }, isNew: t.isNew == true,
-                                    rules: t.cardRules.rows.filter { visible($0.bot) == $0.bot }.map { HostToolRule(bot: $0.bot, environments: $0.computers.map(visible)) })
+                                    declared: t.declared.map { $0 == "preload" ? .always : .onDemand }, isNew: t.isNew == true, readOnly: t.readOnly,
+                                    rules: t.cardRules.rows.filter { visible($0.bot ?? "") == $0.bot ?? "" }.map { HostToolRule(bot: $0.bot ?? "", environments: $0.computers.map(visible)) })
                 }
-                return tools.isEmpty ? nil : HostToolGroup(plugin: g.pluginId, name: visible(g.name), server: g.server, tools: tools)
-            }
+                return tools.isEmpty ? nil : HostToolGroup(plugin: g.pluginId, name: visible(g.name), server: g.server, tools: tools, unmarked: g.unmarked == true)
+            } + waiting
         }
     }
 }

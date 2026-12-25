@@ -415,6 +415,12 @@ export interface ToolRow {
   /** What the plugin declares, which is the default (`preload` is always on, `on-demand` on demand). */
   declared?: ToolAvailability;
   permission: "allow" | "ask" | "deny";
+  title?: string;
+  /** The server marks it as changing nothing: which of the page's two groups it stands in. */
+  readOnly?: boolean;
+  isNew?: boolean;
+  /** What a card's "Always allow" kept, for one bot or, with none, for the coding sessions. */
+  cardRules?: { bot?: string; botName: string; computers: string[] }[];
 }
 
 export interface PluginRow {
@@ -422,6 +428,11 @@ export interface PluginRow {
   name: string;
   enabled: boolean;
   tools: ToolRow[];
+  /** Its services by the names the person knows them by, when it has several, and those that list no tools until they are connected. */
+  services?: { server: string; name: string }[];
+  unconnected?: string[];
+  /** The servers of its connectors that say of none of their tools whether it only reads. */
+  unmarked?: string[];
 }
 
 /** MOSS's own Settings (spec §6.10, R8): each section is the engine's data, or "waiting" while its piece isn't served. */

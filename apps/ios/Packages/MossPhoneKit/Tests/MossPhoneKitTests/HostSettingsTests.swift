@@ -97,6 +97,32 @@ final class HostSettingsTests: XCTestCase {
         XCTAssertTrue(web().tools[1].rules.isEmpty)
     }
 
+    func testAConnectorsToolsStandInTheEnginesTwoGroupsAndAGroupIsSetAtOnce() async throws {
+        let (client, model) = await make()
+        let host = model.host
+        await host.loadTools()
+        func notes() -> HostToolGroup { host.tools!.first { $0.server == "notes" }! }
+        XCTAssertEqual(notes().parts.map(\.title), ["Read only", "Can change things"])
+        XCTAssertEqual(notes().parts.map(\.tools.count), [11, 14])
+        XCTAssertEqual(host.waitingTools.map(\.plugin), ["moss/slack"], "a connector that isn't connected yet has no tools to show")
+        // One that marks none of its tools: one group, all at Ask, and a line that says why.
+        let billing = try XCTUnwrap(host.tools?.first { $0.server == "billing" })
+        XCTAssertEqual(billing.parts.map(\.title), ["Can change things"])
+        XCTAssertEqual(billing.permission, .ask)
+        XCTAssertEqual(billing.unmarkedLine, "Billing doesn't say which of its tools only read, so all of them start at Ask.")
+        XCTAssertNil(notes().unmarkedLine)
+        await host.setTools(server: "notes", part: notes().parts[1], permission: .deny)
+        XCTAssertEqual(notes().parts[1].permission, .deny)
+        XCTAssertNil(notes().parts[0].permission, "the other group stays as it was")
+        let last = await client.hostCalls.last { $0.method == "tool.setPermission" }
+        XCTAssertTrue(last?.params.contains(#""tools":["create_page","#) == true, "each tool by its name: \(last?.params ?? "")")
+        // What a card kept for the coding sessions is on its tool's row, and is taken back there.
+        let kept = try XCTUnwrap(notes().tools.first { $0.name == "add_row" }?.rules.first)
+        XCTAssertEqual(host.botName(kept.bot), "Coding sessions")
+        await host.takeBack(server: "notes", tool: "add_row", bot: kept.bot)
+        XCTAssertEqual(notes().tools.first { $0.name == "add_row" }?.rules, [])
+    }
+
     func testPrivateFilesAreAddedAndRemoved() async {
         let (_, model) = await make()
         let host = model.host

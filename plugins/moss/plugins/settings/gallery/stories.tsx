@@ -1,12 +1,13 @@
 // Every settings state the gallery shows.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_SHARD, type ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
-import { settingsDoor } from "../client/door";
+import { settingsDoor, toolsView, type SettingsDoor } from "../client/door";
 import { LanguageChooser } from "../client/LanguageChooser";
 import { SettingsModal } from "../client/SettingsModal";
 import type { SettingsDevice, SettingsPairing, SettingsSection, ToolsView } from "../client/types";
 import { LANGUAGES, LOG_LINES, VALUES } from "./fixtures";
 import { OwnCardPicture, PairCardFrame } from "./pair-card";
+import { connectorAnswer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { Story } from "./story";
 import { keysStories } from "./keys-stories";
 
@@ -15,19 +16,31 @@ const noop = () => undefined;
 const TOOLS: ToolsView = {
   plugins: [
     { pluginId: "reel", name: "Reel", server: "reel-reel", tools: [
-      { name: "Export", permission: "ask", availability: "on-demand", declared: "on-demand", cardRules: [{ bot: "alpha", botName: "Alpha", computers: ["Studio"] }] },
-      { name: "Trim", permission: "allow", availability: "always", declared: "on-demand", isNew: true, cardRules: [] },
-      { name: "Cut", permission: "deny", availability: "off", declared: "preload", cardRules: [] },
+      { name: "Export", permission: "ask", readOnly: false, availability: "on-demand", declared: "on-demand", cardRules: [{ bot: "alpha", botName: "Alpha", computers: ["Studio"] }] },
+      { name: "Trim", permission: "allow", readOnly: false, availability: "always", declared: "on-demand", isNew: true, cardRules: [] },
+      { name: "Cut", permission: "deny", readOnly: false, availability: "off", declared: "preload", cardRules: [] },
     ] },
     // A tool only a Mac has (computer use): preloaded, with a titled name and a kept card rule.
     { pluginId: "moss/computer-use", name: "Computer use", server: "computer-use", tools: [
-      { name: "computer", title: "Computer", permission: "ask", availability: "always", declared: "preload", cardRules: [{ bot: "alpha", botName: "Alpha", computers: ["Studio"] }] },
+      { name: "computer", title: "Computer", permission: "ask", readOnly: false, availability: "always", declared: "preload", cardRules: [{ bot: "alpha", botName: "Alpha", computers: ["Studio"] }] },
     ] },
   ],
 };
 
+/** A connector opened on the Plugins page: its door answers nothing but its mutes. */
+function ConnectorDemo() {
+  const door = { environments: [{ computer: "Studio", self: true, entries: [] }], mutes: async () => [], setMuted: async () => {}, removePlugin: async () => undefined } as unknown as SettingsDoor;
+  return (
+    <SettingsModal
+      section="plugins" item="plugin:mcp-notes." onSection={noop} onClose={noop} onChange={noop} onOpenLanguage={noop} door={door}
+      values={{ ...VALUES, plugins: [{ id: "mcp-notes", name: "Notes", source: "Added by you", state: "running", enabled: true }, ...VALUES.plugins] }}
+      tools={toolsView(connectorAnswer({ set: true }), () => "Juniper")} onSetTool={noop} onTakeBackRule={noop}
+    />
+  );
+}
+
 /** Settings over the gallery's fixtures. A host that draws the cards Settings raises passes their doors. */
-export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = noop, logs, extra, pairing, fixedLevels, tools, paired, cards, devices }: { /** The person's devices, in place of the fixtures' own. */ devices?: SettingsDevice[]; paired?: boolean; /** The cards Settings places over its body. */ cards?: ReactNode; start: SettingsSection | string; onRequestLevel?: () => void; onRemoveDevice?: () => void; logs?: boolean; extra?: boolean; pairing?: SettingsPairing; /** The levels as MOSS Code's window draws them: no way to change one here. */ fixedLevels?: boolean; tools?: ToolsView }) {
+export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = noop, logs, extra, pairing, fixedLevels, tools, item, paired, cards, devices }: { /** The plugin whose tools stand open. */ item?: string; /** The person's devices, in place of the fixtures' own. */ devices?: SettingsDevice[]; paired?: boolean; /** The cards Settings places over its body. */ cards?: ReactNode; start: SettingsSection | string; onRequestLevel?: () => void; onRemoveDevice?: () => void; logs?: boolean; extra?: boolean; pairing?: SettingsPairing; /** The levels as MOSS Code's window draws them: no way to change one here. */ fixedLevels?: boolean; tools?: ToolsView }) {
   const [section, setSection] = useState<SettingsSection | string>(start);
   const [showLogs, setShowLogs] = useState(logs === true);
   return (
@@ -47,7 +60,7 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
       onOpenPluginManager={noop}
       onOpenPluginLogs={noop}
       {...(fixedLevels ? {} : { onRequestLevel })}
-      {...(tools ? { tools, item: "reel", onSetTool: noop, onSetAvailability: noop } : {})}
+      {...(tools ? { tools, item: item ?? "reel", onSetTool: noop, onSetAvailability: noop } : {})}
       onRemoveDevice={onRemoveDevice}
       onEditBot={noop}
       onMakeMain={onRequestLevel}
@@ -225,6 +238,9 @@ export const settingsStories: Story[] = [
   { id: "settings/take-over", title: "Settings: From other agents, before the press", notes: "It says which files it looks in; nothing is read yet.", width: 1060, height: 820, render: () => <CodingDemo press={["Open: From other agents"]} /> },
   { id: "settings/take-over-found", title: "Settings: From other agents, what was found", notes: "Each thing with a box of its own; what refuses stands first under what isn't taken over.", width: 1060, height: 1500, render: () => <CodingDemo whole press={["Open: From other agents", "Look for them", "Instructions, 14 lines", "issues"]} /> },
   { id: "settings/take-over-none", title: "Settings: From other agents, nothing found", notes: "None of the three has anything set up here.", width: 1060, height: 820, render: () => <CodingDemo press={["Open: From other agents", "Look for them"]} others={[]} /> },
+  { id: "settings/connector", title: "Settings: a connector's page", notes: "Every tool of a connector in two groups by its server's own mark, each with Always allow, Ask and Always block, and one choice for a whole group.", width: 1060, height: 1720, render: () => <ConnectorDemo /> },
+  { id: "settings/connector-narrow", title: "Settings: a connector's page, narrow", notes: "The choice goes under the tool's name.", width: 560, height: 2300, render: () => <ConnectorDemo /> },
+  { id: "settings/connector-tools", title: "Settings: Tools, a connector open", notes: "The same rows on the Tools tab, beside whether bots are offered each tool.", width: 1060, height: 2100, render: () => <SettingsDemo start="tools" tools={{ ...TOOLS, plugins: [...toolsView(connectorAnswer({ set: true }), () => "Juniper").plugins, ...TOOLS.plugins] }} item="mcp-notes" /> },
   { id: "settings/tools", title: "Settings: Tools", notes: "What each plugin tool may do, and whether bots are offered it (two short lines above the rows).", width: 1060, height: 820, render: () => <SettingsDemo start="tools" tools={TOOLS} /> },
   { id: "settings/devices", title: "Settings: Devices", notes: "The paired devices; removing one asks on a card first. At the foot, how agents reach your other environments: Attached, or By folder (Beta 1), from the one settings list.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" /> },
   ...GROUP_STORIES,
