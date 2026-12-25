@@ -150,6 +150,9 @@ class MossEndToEndTest {
         say("And on Laptop", version)
         val onLaptop = client.act(version, BoxAct.Branch(null, BranchPlace.folder))!!
         eventually("the new session, made on Laptop") { row(onLaptop)?.computer == "Laptop" }
+        // Put away: MOSS Code's test looks at the same engine's list next, and what stands above its session would push it out of sight.
+        for (made in listOf(branch, onLaptop)) client.organizeSession(made, SessionEdit.Archived(true))
+        eventually("both put away") { row(branch)?.archived == true && row(onLaptop)?.archived == true }
         Log.i(TAG, "the chat went to Laptop with what was said, and goes on there")
     }
 
