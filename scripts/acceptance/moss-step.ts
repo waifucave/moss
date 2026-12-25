@@ -1054,6 +1054,22 @@ async function makeRow(s: UnitState): Promise<string> {
 
 /** What a person has begun on a bot's questions, while they look at another bot and the Plugins page (BotQuestionCard.tsx). */
 async function questionKeptRow(s: UnitState): Promise<string> {
+  try {
+    return await questionKeptParts(s);
+  } catch (err) {
+    // What this row left half done would go into the next ones: the words out of the box (they'd be sent with the next message), and no question open.
+    await openBot(s, "alpha", "MOSS").catch(() => undefined);
+    await s.w.eval(`(() => { const e = document.querySelector('textarea[aria-label="Message MOSS"]'); if (e) { e.focus(); e.select(); document.execCommand('delete'); } })()`).catch(() => undefined);
+    const a = await alpha(s.c), log = (await s.c.request<{ events: Record<string, unknown>[] }>("bot.conversation", { id: "alpha", limit: 400 }).catch(() => ({ events: [] }))).events;
+    for (const e of log.filter((x) => x.type === "question_asked" && !log.some((y) => y.type === "question_resolved" && y.callId === x.callId))) {
+      const q = (e.questions as { question: string }[] | undefined) ?? [];
+      await s.c.request("session.answer", { id: a.mainSession, callId: e.callId, answers: Object.fromEntries(q.map((x) => [x.question, "Never mind"])) }, 30_000).catch(() => undefined);
+    }
+    throw err;
+  }
+}
+
+async function questionKeptParts(s: UnitState): Promise<string> {
   const a = await alpha(s.c), other = (await records(s.c)).find((b) => b.id === s.made) ?? s.x.fail("the make row made no bot to go to");
   const PARTS = ["Search", "Orders", "Receipts"], box = `textarea[aria-label="Message MOSS"]`;
   const events = async () => (await s.c.request<{ events: Record<string, unknown>[] }>("bot.conversation", { id: "alpha", limit: 400 })).events;
@@ -1095,6 +1111,7 @@ async function questionKeptRow(s: UnitState): Promise<string> {
   if (theirs !== "") s.x.fail(`the other bot's message box holds "${theirs}"`);
   await openBot(s, "alpha", "MOSS");
   await holds("the choices as they were left, back from the other bot", one, "pending", ["Search", "Orders"]);
+  await s.w.click("[data-person]");
   await s.w.click(".list__bottom .nav-item", "Plugins");
   await s.w.waitFor("the Plugins page in place of the conversation", `document.querySelector('main.conversation[aria-label="MOSS\'s conversation"]') === null ? 'there' : null`, 20_000);
   await openBot(s, "alpha", "MOSS");
