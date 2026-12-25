@@ -17,6 +17,9 @@ import { BUNDLED_IDENTIFIERS, buildHolder, buildScreenApp, guideDevSignArgs, HOL
 import { LINK_BUILD, LINK_OUTPUT } from "./build-packages";
 import { DYLD_ENTITLEMENT, sealFile } from "./seal-bun-doors";
 import { designatedRequirementOf, DEV_DAEMON_IDENTIFIER, DEV_LINK_IDENTIFIER, DEV_PLUGIN_BUN_IDENTIFIER, devDaemonRequirement, devHelperSignArgs, devLinkSidecarPlan, devPluginBunPath, devPluginBunSignArgs, devPluginBunStale, resolveDevSigningIdentity, signedFacts, type SigningIdentity } from "./dev-daemon-lib";
+import { NOT_STAGED } from "./dev-local-model";
+import { LOCAL_MODEL_IDENTIFIER, localModelNativeFiles } from "./local-model";
+import { localModelWithin } from "../packages/core/src/local-model/where";
 import { devBundledBuildSource, stageDevPluginFetches, type DevStageResult } from "./dev-plugin-stage";
 
 /** Thrown for a step that can't go on; the script prints it with its own prefix and exits. */
@@ -228,6 +231,41 @@ export function stageLinkSidecar(c: DevBuildContext, binary: string, sign: boole
   c.log(`beside it ${plan.to}${sign && plan.sign ? ` (${DEV_LINK_IDENTIFIER})` : ""}`);
 }
 
+/** Signs a helper with the dev identity under its own identifier, and checks that the signature took. */
+function signDevHelper(c: Pick<DevBuildContext, "identity">, path: string, identifier: string): void {
+  const signed = run("codesign", devHelperSignArgs(path, c.identity().hash, identifier));
+  if (signed.status !== 0) fail(`codesign of ${path} failed: ${signed.stderr.trim()}`);
+  const facts = signedFacts(run("codesign", ["-dv", path]).stderr);
+  if (facts.teamId !== MOSS_TEAM_ID || facts.identifier !== identifier || !facts.runtime) {
+    fail(`the signature on ${path} is not ${identifier} by MOSS's team with the hardened runtime (team ${facts.teamId ?? "none"}, identifier ${facts.identifier ?? "none"}, hardened runtime ${facts.runtime}) — expected team ${MOSS_TEAM_ID}, ${identifier}`);
+  }
+}
+
+/** The local model's engine beside the dev core, in a folder of its own: the file the release carries, staged by `root`'s own scripts (dev-local-model.ts), its
+ *  download kept in `cacheDir`, its programs and libraries signed with the dev identity. Without a network it says so and goes on: the copy then has no local
+ *  model. A file that isn't the pinned one stops the build. */
+export function stageDevLocalEngine(c: DevBuildContext, binary: string, cacheDir: string, sign: (path: string, identifier: string) => void = (path, identifier) => signDevHelper(c, path, identifier)): void {
+  const dir = localModelWithin(binary), fresh = `${dir}.new`;
+  const without = (why: string): void => {
+    rmSync(dir, { recursive: true, force: true });
+    c.log(`the local model isn't in this copy: ${why}`);
+  };
+  const script = join(c.root, "scripts", "dev-local-model.ts");
+  if (!existsSync(script)) return without("the commit is older than it");
+  const r = run(process.execPath, [script, fresh, cacheDir], { cwd: c.root });
+  const said = r.stdout.trim().split("\n").filter(Boolean);
+  if (r.status === NOT_STAGED) return without(said.at(-1) ?? "it was left out");
+  if (r.status !== 0) {
+    rmSync(fresh, { recursive: true, force: true });
+    fail(`the local model's engine: ${r.stderr.split("\n").find((l) => /error:/i.test(l))?.replace(/^\s*error:\s*/i, "") ?? `exit ${r.status}`}`);
+  }
+  for (const line of said) c.log(line);
+  for (const rel of localModelNativeFiles(fresh)) sign(join(fresh, rel), `${LOCAL_MODEL_IDENTIFIER}.dev`);
+  rmSync(dir, { recursive: true, force: true });
+  renameSync(fresh, dir);
+  c.log(`beside it ${dir} (${LOCAL_MODEL_IDENTIFIER}.dev)`);
+}
+
 /**
  * The bundled plugins, built from `root`'s plugins/ for this computer into the home's dev stage, WITH their staged folders: each
  * plugin's pinned fetches staged first (scripts/dev-plugin-stage.ts, from `cacheDir`'s checked downloads) and each helper app
@@ -241,12 +279,7 @@ export async function buildDevPlugins(c: Pick<DevBuildContext, "root" | "log" | 
   const fetched = await stageDevPluginFetches({
     sources: join(c.root, "plugins"), target, cacheDir, log: (l) => c.log(`plugins: ${l}`),
     signHelper: (app, identifier) => {
-      const signed = run("codesign", devHelperSignArgs(app, c.identity().hash, identifier));
-      if (signed.status !== 0) fail(`codesign of ${app} failed: ${signed.stderr.trim()}`);
-      const facts = signedFacts(run("codesign", ["-dv", app]).stderr);
-      if (facts.teamId !== MOSS_TEAM_ID || facts.identifier !== identifier || !facts.runtime) {
-        fail(`the signature on ${app} is not ${identifier} by MOSS's team with the hardened runtime (team ${facts.teamId ?? "none"}, identifier ${facts.identifier ?? "none"}, hardened runtime ${facts.runtime}) — expected team ${MOSS_TEAM_ID}, ${identifier}`);
-      }
+      signDevHelper(c, app, identifier);
       c.log(`plugins: signed ${app} (${identifier})`);
     },
   });

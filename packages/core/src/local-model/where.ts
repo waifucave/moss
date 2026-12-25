@@ -24,9 +24,14 @@ export function localModelBeside(enginePath: string): string {
   return join(dirname(dirname(enginePath)), LOCAL_MODEL_FOLDER);
 }
 
-/** The folders that may hold the engine, the likeliest first: this engine's own build, then the apps installed here. */
+/** Where a from-source copy keeps it (scripts/dev-engine.ts): with its other parts, in the engine's own folder. */
+export function localModelWithin(enginePath: string): string {
+  return join(dirname(enginePath), LOCAL_MODEL_FOLDER);
+}
+
+/** The folders that may hold the engine, the likeliest first: this engine's own build, packaged or from source, then the apps installed here. */
 export function localModelFolders(home: string, execPath: string = process.execPath, platform: NodeJS.Platform = process.platform): string[] {
-  const out = [localModelBeside(execPath)];
+  const out = [localModelBeside(execPath), localModelWithin(execPath)];
   for (const program of ["code", "moss"] as const) {
     const app = appRecordsSource(home, existsSync, program);
     const engine = app === undefined ? undefined : locateEngineIn(app.bundlePath, platform);
