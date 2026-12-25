@@ -121,6 +121,8 @@ describeWithEmbeddedRuntime("MOSS's coding agent, its instruction files and its 
   test("what it notes in one session is in the next one's request, with no card; another project's notes and the rest of MOSS's home stay closed", async () => {
     const api = anthropic();
     const w = make(spawn, api.url);
+    // (Held to its folders: fully automatic closes none of them.)
+    w.level = "ask";
     const memory = memoryDirFor(w.project, { mossHome: w.mossHome });
     const other = join(w.mossHome, "sdk", "projects", "another-project", "memory", "MEMORY.md");
     const chats = join(w.mossHome, "sessions", "s_beta.jsonl");
@@ -149,7 +151,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent, its instruction files and its 
   darwinTest("a command reads its notes, and no other project's", async () => {
     const api = anthropic();
     const w = make(spawn, api.url);
-    w.level = "ask-risky"; // (its sandbox; at fully automatic there is none)
+    w.level = "ask"; // (its sandbox; from ask if risky up there is none)
     const own = join(memoryDirFor(w.project, { mossHome: w.mossHome }), "MEMORY.md");
     const other = join(w.mossHome, "sdk", "projects", "another-project", "memory", "MEMORY.md");
     put(own, "notes-of-this-project");

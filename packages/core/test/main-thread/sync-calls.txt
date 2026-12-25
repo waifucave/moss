@@ -176,7 +176,7 @@ agents/code-agent/service.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agents/code-agent/service.ts | statSync | 1 | NOT YET JUDGED (LS)
 agents/index.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agents/manager.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-agents/manager.ts | realpathSync | 6 | kept sync: #rootPath (local computer home only, in sync openForPeer/reattach), execSandboxOf (local home/userHome), exported botRootRefusalOnDisk, and one read each of the MOSS home (#ownRoot) and the bot's work folder (the look before a start's card), both local; start() and permission checks use async realpath
+agents/manager.ts | realpathSync | 7 | kept sync: #rootPath (local computer home only, in sync openForPeer/reattach), execSandboxOf (local home/userHome), exported botRootRefusalOnDisk, and one read each of the MOSS home (#ownRoot; and #permission for a bot's agent's write, one local folder) and the bot's work folder (the look before a start's card), both local; start() and permission checks use async realpath
 agents/manager.ts | rmSync | 2 | NOT YET JUDGED (LS)
 agents/memory.ts | readdirSync | 1 | kept sync: deniesAround, once at a start in the bot's own work folder: the MOSS home's few levels down to that folder, on the local disk
 agents/memory.ts | realpathSync | 1 | NOT YET JUDGED (LS)
@@ -265,6 +265,8 @@ approvals/app-access.ts | writeSync | 1 | kept sync: the answers' file when the 
 approvals/bot-check.ts | lstatSync | 2 | TO FIX (LS)
 approvals/bot-check.ts | realpathSync | 2 | TO FIX (LS)
 approvals/edit-folders.ts | existsSync | 1 | NOT YET JUDGED (LS)
+approvals/harmless-command.ts | existsSync | 1 | kept sync: projectOf, .git looked for in the few folders above a command's own, only inside the person's home on this computer (never a hidden folder, so no live folder), kept 30 s
+approvals/harmless-command.ts | realpathSync | 1 | kept sync: harmlessHere, the session's own few folders and the temp folder, all on this computer
 approvals/ordinary-paths.ts | existsSync | 6 | TO FIX (LS)
 approvals/ordinary-paths.ts | lstatSync | 1 | TO FIX (LS)
 approvals/ordinary-paths.ts | readdirSync | 3 | TO FIX (LS)
