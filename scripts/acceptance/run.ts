@@ -10105,7 +10105,8 @@ async function keepForUpgrade(botSession: string | undefined, turnsWork: boolean
 
     // A chat of the person's own (MOSS Code's, no bot), with one reply.
     try {
-      const seam = join(REPO, "packages", "protocol", "src", "agents.ts");
+      // (A packaged old build is driven from this checkout: the try names that build's own tree.)
+      const seam = join(process.env.MOSS_ACCEPT_KEPT_TREE || REPO, "packages", "protocol", "src", "agents.ts");
       if (!existsSync(seam) || !readFileSync(seam, "utf8").includes("chat: z.literal(true)")) block(CHAT_NO_SEAM);
       const tag = `ACCEPTANCE-TAG-CHAT${randomBytes(4).toString("hex").toUpperCase()}`;
       const id = (await c!.request<{ session: string }>("agent.start", { backend: "moss-code", computer: await selfComputer(c!), chat: true, model: KEYED_MODEL }, 60_000)).session;
