@@ -2,7 +2,7 @@
 // takes only what still is as it was shown. A connector, a skill, a command and an agent go through the same door as one the person adds by hand (`plugin.install`), each
 // with an OK card of its own. The other agent's files are never changed.
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { TAKE_OVER_METHODS, type InstallSource, type NotTakenOver, type Os, type OtherAgent, type OtherAgentFound, type TakeOverItem } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
@@ -104,8 +104,8 @@ export class TakeOver {
         const stage = newStage(this.o.stagingDir);
         try {
           const folder = join(stage.dir, kind === "command" ? its : "agents"), file = join(folder, kind === "command" ? "SKILL.md" : "agent.md");
-          mkdirSync(folder, { mode: 0o700 });
-          writeFileSync(file, p.text, { mode: 0o600 });
+          await mkdir(folder, { mode: 0o700 });
+          await writeFile(file, p.text, { mode: 0o600 });
           return await this.o.install({ from: "wrap", ...(kind === "command" ? { kind: "skill-folder" as const, value: folder } : { kind: "agent-file" as const, value: file }) }, { asks: false });
         } finally { stage.done(); }
       }));
