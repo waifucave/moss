@@ -150,15 +150,16 @@ struct PluginPage: View {
             if let plugin {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
-                        Toggle(plugin.name, isOn: Binding(get: { plugin.enabled }, set: { on in Task { await host.setPlugin(plugin, enabled: on) } }))
+                        Toggle(plugin.setUp == nil ? plugin.name : "Turn on", isOn: Binding(get: { plugin.enabled }, set: { on in Task { await host.setPlugin(plugin, enabled: on) } }))
                             .tint(Theme.switchTint)
                             .disabled(host.busy.contains("plugin:" + id))
                             .accessibilityIdentifier("settings-plugin-switch")
                         if plugin.state != .running, plugin.state != .off { HostNote(text: plugin.stateWords) }
                         HostNote(text: plugin.reason)
                         HostNote(text: host.notes["plugin:" + id])
+                        if plugin.macAsks, !plugin.enabled { HostNote(text: "macOS asks on \(here). Connect it there: MOSS, Settings, Plugins.") }
                     }
-                    ForEach(model.fields(ofPlugin: id)) { entry in SettingEntryRow(model: model, entry: entry, onHelp: { onHelp(entry) }) }
+                    if plugin.setUp == nil { fields }
                     if plugin.mutable, let muted = host.muted {
                         VStack(alignment: .leading, spacing: 4) {
                             Toggle("Notifications", isOn: Binding(get: { !muted.contains(id) }, set: { on in Task { await host.setMuted(plugin, !on) } }))
@@ -169,6 +170,11 @@ struct PluginPage: View {
                         }
                     }
                 }
+                if let up = plugin.setUp {
+                    SetUpSteps(steps: up.steps)
+                    if !model.fields(ofPlugin: id).isEmpty { Section { fields } header: { FormHeader("Settings") } }
+                    if up.signIn { signIns(plugin) }
+                }
                 ToolsOfPlugin(model: model, plugin: id)
                 if plugin.removable {
                     Section {
@@ -176,11 +182,86 @@ struct PluginPage: View {
                         HostNote(text: host.notes["remove:" + id])
                     }
                 }
+            } else if !host.checked {
+                // Opened from a card, before the environment has answered.
+                Waits(model: model)
             } else {
                 Text("This plugin was removed.").foregroundStyle(Theme.subtle)
             }
         }
         .task { await host.loadMuted(); await host.loadTools() }
+        // A sign-in is made on the environment: this page sees it there.
+        .task(id: plugin.map { $0.enabled && $0.setUp?.signIn == true }) {
+            guard plugin?.enabled == true, plugin?.setUp?.signIn == true else { return }
+            while !Task.isCancelled {
+                await host.loadSignIns(id)
+                if let all = host.signIns[id], !all.isEmpty, all.allSatisfy(\.signedIn) { return }
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
+    }
+
+    private var here: String { model.computer?.name ?? "your environment" }
+    private var fields: some View { ForEach(model.fields(ofPlugin: id)) { entry in SettingEntryRow(model: model, entry: entry, onHelp: { onHelp(entry) }) } }
+
+    /// The sign-ins that follow. The maker's page sends the person back to an address on the environment, so none begins on this phone.
+    @ViewBuilder private func signIns(_ plugin: HostPlugin) -> some View {
+        let all = plugin.enabled ? host.signIns[id] ?? [] : []
+        Section {
+            ForEach(all) { FadingDetailRow(label: $0.name ?? plugin.name, value: $0.words) }
+            if all.isEmpty || !all.allSatisfy(\.signedIn) {
+                Text("You sign in on \(here): MOSS, Settings, Plugins, \(plugin.name).").foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings-sign-in-there").id("sign-in")
+            }
+        } header: { FormHeader("Sign-ins") }
+    }
+}
+
+/// What the person does once before a connector works, in the maker's order; a step with a page has its button.
+private struct SetUpSteps: View {
+    let steps: [PluginSetUp.Step]
+    @Environment(\.openURL) private var openURL
+    var body: some View {
+        Section {
+            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text("\(i + 1)").monospacedDigit().foregroundStyle(Theme.subtle)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(step.text).fixedSize(horizontal: false, vertical: true)
+                        if let page = step.page {
+                            Button { openURL(page) } label: {
+                                Text("Open the page").padding(.horizontal, 16).frame(minHeight: 44).background(Theme.quietButtonFill, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("In your browser")
+                            .accessibilityIdentifier("settings-set-up-page")
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+                .accessibilityElement(children: .contain)
+            }
+        } header: { FormHeader("Before it works") }
+    }
+}
+
+/// Said where the environment's settings will stand, until they do.
+struct Waits: View {
+    let model: SettingsModel
+    var body: some View {
+        if let text = model.waitingText {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 12) {
+                    if model.waiting == .loading { ProgressView() }
+                    Text(text).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                }
+                if model.waiting == .failed {
+                    Button("Try again") { Task { await model.reloadSettings() } }.buttonStyle(.plain).frame(minHeight: 44)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .accessibilityIdentifier("settings-waiting")
+        }
     }
 }
 

@@ -351,6 +351,7 @@ public final class CardsModel {
             try await client.answer(card: card, option: option, children: children(for: card, with: option))
             replace(with: cards.filter { $0.id != card.id })
             notes[card.id] = nil
+            if option.kind != .deny { await findSetUp(card) }
         } catch let e as CardAnswerError {
             answeredHere.remove(card.id)
             switch e {
@@ -364,6 +365,17 @@ public final class CardsModel {
             answeredHere.remove(card.id)
             notes[card.id] = .failed
         }
+    }
+
+    /// The plugin a yes given on this phone wants to set up: its page in Settings opens, and this is empty again.
+    public private(set) var setUpAsked: String?
+    public func setUpOpened() { setUpAsked = nil }
+    /// "Set up GitHub?" leads to that connector's page. Not where the card came from another environment than this phone is with: the card says where the steps are.
+    private func findSetUp(_ card: Card) async {
+        guard let row = card.accessRow, row.hasPrefix("connector:") else { return }
+        if let on = card.computer, await client.hosts().contains(where: { !$0.isActive && $0.name == on }) { return }
+        let plugins = (try? await client.host(HostRequest.plugins)) ?? []
+        setUpAsked = plugins.first { $0.setUp?.connector == String(row.dropFirst("connector:".count)) }?.id
     }
 
     /// Takes a settled card off the screen.

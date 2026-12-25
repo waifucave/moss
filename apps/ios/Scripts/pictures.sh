@@ -437,6 +437,13 @@ for AP in light dark; do
     shoot $AP $APP host-connector-changes -screen settings -scenario quiet -settingsTab 'plugins|mcp-notes' -scrollTo create_page
     shoot $AP $APP host-connector-end -screen settings -scenario quiet -settingsTab 'plugins|mcp-notes' -scrollTo update_row
   done
+  shoot $AP moss $MOSS set-up-empty -screen settings -scenario connectToken -settingsTab 'plugins|moss/github'
+  shoot $AP moss $MOSS set-up-empty-field -screen settings -scenario connectToken -settingsTab 'plugins|moss/github' -scrollTo plugin:moss/github.token
+  shoot $AP moss $MOSS set-up-saved -screen settings -scenario connectTokenKept -settingsTab 'plugins|moss/github' -scrollTo plugin:moss/github.token
+  shoot $AP moss $MOSS set-up-sign-in -screen settings -scenario connectToken -settingsTab 'plugins|moss/slack' -scrollTo sign-in
+  shoot $AP moss $MOSS set-up-mac-asks -screen settings -scenario connectToken -settingsTab 'plugins|moss/mac-calendar'
+  shoot $AP moss $MOSS settings-loading -screen settings -scenario loading
+  shoot $AP moss $MOSS settings-off -screen settings -scenario unreachable
   shoot $AP moss $MOSS host-connector-waiting -screen settings -scenario quiet -settingsTab 'plugins|moss/slack'
   shoot $AP moss $MOSS host-connector-largest -screen settings -scenario quiet -settingsTab 'plugins|mcp-notes' -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS host-connector-tools -screen settings -scenario quiet -settingsTab 'tools|notes'

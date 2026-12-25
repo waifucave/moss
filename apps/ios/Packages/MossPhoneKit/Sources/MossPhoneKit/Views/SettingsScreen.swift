@@ -246,6 +246,8 @@ public struct SettingsScreen: View {
                 }
                 if model.olderMoss {
                     Section { Text(model.olderMossLine).font(.subheadline).foregroundStyle(Theme.subtle) }
+                } else if model.waiting != nil {
+                    Section { Waits(model: model) }
                 } else if !model.environments.isEmpty {
                     if let line = model.offlineAsOfText(now: nowMs) ?? model.olderEnvironmentText() { Section { Text(line).font(.subheadline).foregroundStyle(Theme.subtle) } }
                     if model.tabsReady {
@@ -505,13 +507,54 @@ public struct SettingsScreen: View {
     }
 }
 
+/// A setting that is a key: typed or pasted once into the entry card's own field, sent, and never shown again. A saved one is replaced or removed.
+private struct KeyField: View {
+    let model: SettingsModel
+    let entry: SettingsEntry
+    @Environment(\.scenePhase) private var phase
+    @State private var input = PrivateInput()
+    @State private var replacing = false
+    @State private var unfit = false
+    private var saved: Bool { entry.set == true }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if model.saving(entry) {
+                ProgressView().frame(minHeight: 44)
+            } else if saved, !replacing {
+                HStack(spacing: 20) {
+                    Button("Replace") { replacing = true }.accessibilityLabel("Replace \(entry.title)")
+                    Button("Remove") { Task { await model.setSecret(entry, value: nil) } }.foregroundStyle(Theme.subtle).accessibilityLabel("Remove \(entry.title)")
+                }
+                .buttonStyle(.plain)
+                .frame(minHeight: 44)
+            } else {
+                HStack(spacing: 16) {
+                    PrivateEntryField(input: input, label: entry.title, placeholder: saved ? "Paste the new one" : "Paste it here").privacySensitive().frame(minHeight: 44)
+                    Button("Save", action: save).accessibilityLabel("Save \(entry.title)")
+                    if replacing { Button("Cancel") { input.clear(); unfit = false; replacing = false }.foregroundStyle(Theme.subtle) }
+                }
+                .buttonStyle(.plain)
+                .frame(minHeight: 44)
+                if unfit { HostNote(text: "Paste it first, up to 8,192 characters.") }
+            }
+        }
+        .onChange(of: phase) { _, now in if now != .active { input.clear() } }
+        .onDisappear { input.clear() }
+    }
+
+    private func save() {
+        guard phase == .active, let value = input.take() else { input.clear(); unfit = true; return }
+        unfit = false
+        Task { if await model.setSecret(entry, value: value) { replacing = false } }
+    }
+}
+
 struct SettingEntryRow: View {
     @Bindable var model: SettingsModel
     let entry: SettingsEntry
     let onHelp: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// Ephemeral local input for `secret` entries only: never stored in `SettingsModel`, cleared immediately on submit or disappear.
-    @State private var secretInput = ""
 
     private var editable: Bool { model.canEdit(entry) }
     private var hereLine: String? { entry.change == .here ? entry.hereLine : nil }
@@ -655,38 +698,10 @@ struct SettingEntryRow: View {
 
             case .secret:
                 rowLayout {
-                    Text(entry.set == true ? "Set" : "Not set")
+                    Text(entry.set == true ? "Saved" : "Not set")
                         .foregroundStyle(Theme.subtle)
                 }
-                if editable {
-                    HStack(spacing: 8) {
-                        SecureField(
-                            entry.title,
-                            text: $secretInput,
-                            prompt: Text(entry.set == true ? "New key" : "Enter key").foregroundStyle(Theme.subtle)
-                        )
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.done)
-                        .onSubmit { submitSecret() }
-
-                        if !secretInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Button("Save") { submitSecret() }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(Color.primary)
-                                .frame(minWidth: 44, minHeight: 44)
-                        } else if entry.set == true {
-                            Button("Remove") {
-                                secretInput = ""
-                                Task { await model.setSecret(entry, value: nil) }
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(Theme.subtle)
-                            .frame(minWidth: 44, minHeight: 44)
-                        }
-                    }
-                    .onDisappear { secretInput = "" }
-                }
+                if editable { KeyField(model: model, entry: entry) }
 
             case .state:
                 rowLayout {
@@ -720,12 +735,6 @@ struct SettingEntryRow: View {
                     .fadesWhenLong(wrapLines: 2)
             }
         }
-    }
-
-    private func submitSecret() {
-        let value = secretInput
-        secretInput = ""
-        Task { await model.setSecret(entry, value: value) }
     }
 
     @ViewBuilder

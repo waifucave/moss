@@ -33,8 +33,14 @@ public struct HostPlugin: Identifiable, Hashable, Sendable {
     public var source: String
     /// It brings a provider's models and nothing else: there are many, and they have a page of their own.
     public var provider: Bool
+    /// What the person does once, by hand, before it works.
+    public var setUp: PluginSetUp?
+    /// One of the person's own apps: macOS asks on the environment before it works.
+    public var macAsks: Bool
 
-    public init(id: String, name: String, state: State = .running, enabled: Bool = true, reason: String? = nil, source: String = "bundled", provider: Bool = false) {
+    public init(id: String, name: String, state: State = .running, enabled: Bool = true, reason: String? = nil, source: String = "bundled", provider: Bool = false,
+                setUp: PluginSetUp? = nil, macAsks: Bool = false) {
+        self.setUp = setUp; self.macAsks = macAsks
         self.id = id; self.name = name; self.state = state; self.enabled = enabled; self.reason = reason; self.source = source; self.provider = provider
     }
 
@@ -180,6 +186,30 @@ public struct KeylessProvider: Identifiable, Hashable, Sendable {
     public init(plugin: String, index: Int, name: String, onComputer: Bool = false) { self.plugin = plugin; self.index = index; self.name = name; self.onComputer = onComputer }
 }
 
+/// How a connector is set up by hand (`plugin.list`'s `setUp`): its steps, the id its card names it by, and whether a sign-in follows, which ends on
+/// the environment and so is made there.
+public struct PluginSetUp: Hashable, Sendable {
+    public struct Step: Hashable, Sendable {
+        public var text: String
+        /// The maker's page, for the phone's browser.
+        public var page: URL?
+        public init(text: String, page: URL? = nil) { self.text = text; self.page = page }
+    }
+    public var steps: [Step]
+    public var connector: String
+    public var signIn: Bool
+    public init(steps: [Step], connector: String, signIn: Bool = false) { self.steps = steps; self.connector = connector; self.signIn = signIn }
+}
+
+/// One of the sign-ins that follow, as the environment has it now.
+public struct ServiceSignIn: Identifiable, Hashable, Sendable {
+    public var id: Int
+    public var name: String?
+    public var signedIn: Bool
+    public var words: String
+    public init(id: Int, name: String?, signedIn: Bool, words: String) { self.id = id; self.name = name; self.signedIn = signedIn; self.words = words }
+}
+
 /// One of a plugin's sign-ins that takes a key, or that only a computer can do (`core`: with the person's MOSS account).
 public struct KeySignIn: Hashable, Sendable {
     public var index: Int
@@ -214,6 +244,8 @@ public struct HostSettingsNotOffered: Error, Equatable, Sendable {
 }
 /// A typed value wasn't confirmed as kept. It carries nothing of what was sent, nor of what the environment said.
 public struct NotSaved: Error, Equatable, Sendable { public init() {} }
+/// The environment's MOSS is too old to take a key for a setting. Nothing was sent.
+public struct KeyNeedsUpdate: Error, Equatable, Sendable { public init() {} }
 
 // MARK: The calls
 
@@ -243,9 +275,11 @@ private struct Lossy<T: Decodable>: Decodable {
 /// The answers as the engine sends them.
 private enum Wire {
     struct Icon: Decodable { let png: String? }
-    struct PluginRow: Decodable { let id: String; let name: Words; let state: String; let enabled: Bool; let reason: String?; let source: String; let labels: [String]? }
+    struct PluginRow: Decodable { let id: String; let name: Words; let state: String; let enabled: Bool; let reason: String?; let source: String; let labels: [String]?; let setUp: SetUp?; let macAsks: Bool? }
+    struct SetUp: Decodable { let steps: Lossy<Step>; let connector: String; let signIn: Bool? }
+    struct Step: Decodable { let text: Words; let url: String? }
     struct PluginList: Decodable { let plugins: Lossy<PluginRow> }
-    struct SignInRow: Decodable { let index: Int; let method: String; let state: String; let secret: String? }
+    struct SignInRow: Decodable { let index: Int; let method: String; let state: String; let secret: String?; let name: String?; let account: String?; let reason: String? }
     struct SignInList: Decodable { let auth: Lossy<SignInRow> }
     struct RuleRow: Decodable { let bot: String?; let computers: [String] }
     struct ToolRow: Decodable { let name: String; let title: String?; let permission: String; let availability: String?; let declared: String?; let isNew: Bool?; let readOnly: Bool?; let cardRules: Lossy<RuleRow> }
@@ -342,7 +376,24 @@ public extension HostRequest where Answer == [HostPlugin] {
             return try JSONDecoder().decode(Wire.PluginList.self, from: data).plugins.rows.compactMap { r in
                 guard let state = HostPlugin.State(rawValue: r.state), visible(r.id) == r.id else { return nil }
                 let name = visible(r.name.text)
-                return HostPlugin(id: r.id, name: name.isEmpty ? r.id : name, state: state, enabled: r.enabled, reason: r.reason.map(visible), source: r.source, provider: r.labels == ["Model"])
+                return HostPlugin(id: r.id, name: name.isEmpty ? r.id : name, state: state, enabled: r.enabled, reason: r.reason.map(visible), source: r.source, provider: r.labels == ["Model"],
+                                  setUp: r.setUp.map { up in
+                                      PluginSetUp(steps: up.steps.rows.map { .init(text: visible($0.text.text), page: $0.url.flatMap(page)) }, connector: up.connector, signIn: up.signIn == true)
+                                  }, macAsks: r.macAsks == true)
+            }
+        }
+    }
+}
+
+/// A step's page opens in the browser: a web address, nothing else.
+private func page(_ url: String) -> URL? { URL(string: url).flatMap { $0.scheme == "https" && $0.host != nil ? $0 : nil } }
+
+public extension HostRequest where Answer == [ServiceSignIn] {
+    static func serviceSignIns(_ plugin: String) -> Self {
+        make("plugin.auth.list", ["id": plugin]) { data, visible in
+            return try JSONDecoder().decode(Wire.SignInList.self, from: data).auth.rows.filter { $0.method != "api-key" && $0.method != "core" }.map { r in
+                let words = r.state == "signed-in" ? r.account.map(visible) ?? "Signed in" : r.state == "expired" ? "The sign-in ended" : r.reason.map(visible) ?? "Signed out"
+                return ServiceSignIn(id: r.index, name: r.name.map(visible), signedIn: r.state == "signed-in", words: words)
             }
         }
     }
