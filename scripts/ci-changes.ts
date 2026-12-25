@@ -453,10 +453,10 @@ export const RUNS_WINDOWS_SUITES: readonly Pattern[] = [...WINDOWS_CI, "scripts/
 /** The sources the two standard-user suites are for: OWN_SOURCES.windows_suite without the approval checks (rule 1). */
 const WINDOWS_USERS_SOURCES: readonly Pattern[] = [...OWN_SOURCES.windows_suite!, "!packages/core/src/approvals/"];
 
-/** The agent runtime's packages in a text of bun.lock, as one string; undefined when it cannot be read. */
+/** The agent runtime in a text of bun.lock, by its first package (they are all released as one version); undefined when it cannot be read. */
 function agentSdkIn(lock: string | undefined): string | undefined {
   if (lock === undefined) return undefined;
-  const lines = lock.split("\n").filter((l) => /^\s*"(?:[^"]*\/)?@waifucave\/clover-[^"]*": \[/.test(l)).map((l) => l.trim());
+  const lines = lock.split("\n").filter((l) => /^\s*"(?:[^"]*\/)?@waifucave\/clover-agent-sdk": \[/.test(l)).map((l) => l.trim());
   return lines.length === 0 ? undefined : lines.sort().join("\n");
 }
 
