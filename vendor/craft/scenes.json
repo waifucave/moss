@@ -187,5 +187,13 @@
     {"name": "more", "sizes": ["wide"], "steps": [{"from": "middle", "x": 206, "y": 264}]},
     {"name": "undo-steps", "steps": [{"x": 420, "y": 262, "double": true}, {"key": "Control+b"}, {"key": "Control+i"}, {"type": "Moss"}, {"press": "[aria-label=Undo]", "button": "right"}, {"key": "ArrowDown"}]},
     {"name": "table", "sizes": ["wide"], "steps": [{"x": 420, "y": 640}]}
+  ],
+  "photocraft": [
+    { "name": "layers", "steps": [{ "press": "[aria-label=Layers]" }] },
+    { "name": "options", "steps": [{ "press": "[aria-label='All options']" }] },
+    { "name": "adjust", "sizes": ["wide"], "steps": [{ "run": ["layer.newAdjustmentLayer.invert", {}] }] },
+    { "name": "color", "sizes": ["wide"], "steps": [{ "run": ["window.panel", { "panel": "color" }] }] },
+    { "name": "file", "steps": [{ "press": "[data-quiet-file]" }] },
+    { "name": "share", "steps": [{ "press": "[data-quiet-main]" }] }
   ]
 }

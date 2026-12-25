@@ -333,7 +333,8 @@
         "0002-commands-for-the-page.patch": "d64270b9f52be9d416e1a5f41fb0912dc39d373be0566e02cd2ca965a9e41c1b",
         "0003-the-pages-theme.patch": "0d2223f1307536bae566ae19de0b1b7d69d07b8f2bf655335ea2444e8718ccc8",
         "0004-names-out.patch": "c8b9c4a86f12e3ecf188110a45db445daee3ddc4cad0db91929883ea7306c74f",
-        "0005-moss-symbols.patch": "75fd5cf71e7ce2a1559bcfe9b3341f8209b72ab55ff45b9315f9a0d1dfc8cbc6"
+        "0005-moss-symbols.patch": "75fd5cf71e7ce2a1559bcfe9b3341f8209b72ab55ff45b9315f9a0d1dfc8cbc6",
+        "0006-quiet.patch": "014b5dd2e3463e8b41c80c7c3a6e15d764729ac849c5237ac7d0097e900a0d31"
       }
     }
   },
